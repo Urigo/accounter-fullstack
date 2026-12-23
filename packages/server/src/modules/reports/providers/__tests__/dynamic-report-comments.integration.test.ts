@@ -1,5 +1,11 @@
-import { createRequire } from 'node:module';
-import type { ExecutionResult, GraphQLScalarType, GraphQLSchema } from 'graphql';
+import {
+  buildASTSchema,
+  concatAST,
+  graphql,
+  parse,
+  type ExecutionResult,
+  type GraphQLSchema,
+} from 'graphql';
 import { DateTimeResolver, UUIDResolver } from 'graphql-scalars';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -172,20 +178,12 @@ type AnyResolver = (parent: unknown, args: unknown, context: unknown, info: unkn
 type ResolverMap = Partial<Record<string, Partial<Record<string, AnyResolver>>>>;
 
 /**
- * `graphql` as the packages in node_modules load it. Under vitest, source files resolve `graphql` to
- * its ESM build while `@graphql-tools/utils` (and graphql-modules) load the CommonJS one, and
- * graphql-js refuses to mix schema objects across the two. Building and executing the schema with
- * the CommonJS copy keeps everything in the realm `mapSchema` checks against.
- */
-const gql = createRequire(import.meta.url)('graphql') as typeof import('graphql');
-
-/**
  * The comments SDL and resolvers as an executable schema, with the server's real scalars and auth
  * directives: operations below run through parsing, validation, the directives, the resolvers and
  * serialization, exactly as the server would run them, minus the transport.
  */
 function buildCommentsSchema(): GraphQLSchema {
-  const base = gql.parse(`
+  const base = parse(`
     directive @requiresAuth on FIELD_DEFINITION
     directive @requiresAnyRole(roles: [String!]!) on FIELD_DEFINITION
     directive @agent(destructive: Boolean! = false, external: Boolean! = false) on FIELD_DEFINITION
@@ -195,15 +193,11 @@ function buildCommentsSchema(): GraphQLSchema {
     type Query { ping: Boolean }
     type Mutation { pong: Boolean }
   `);
-  // Re-created in the CommonJS realm from their configs: same parsing and serialization.
   const scalars = Object.fromEntries(
-    [UUIDResolver, DateTimeResolver, TimelessDateScalar].map(scalar => [
-      scalar.name,
-      new gql.GraphQLScalarType((scalar as GraphQLScalarType).toConfig()),
-    ]),
+    [UUIDResolver, DateTimeResolver, TimelessDateScalar].map(scalar => [scalar.name, scalar]),
   );
   const resolvers = dynamicReportCommentsResolver as unknown as ResolverMap;
-  const schema = mapSchema(gql.buildASTSchema(gql.concatAST([base, commentsTypeDefs])), {
+  const schema = mapSchema(buildASTSchema(concatAST([base, commentsTypeDefs])), {
     [MapperKind.SCALAR_TYPE]: type => scalars[type.name] ?? type,
     [MapperKind.OBJECT_FIELD]: (fieldConfig, fieldName, typeName) => {
       const resolve = resolvers[typeName]?.[fieldName];
@@ -220,7 +214,7 @@ async function execute(
   variables: Record<string, unknown>,
   context: ReturnType<typeof createContext>,
 ): Promise<ExecutionResult> {
-  return gql.graphql({ schema, source, variableValues: variables, contextValue: context });
+  return graphql({ schema, source, variableValues: variables, contextValue: context });
 }
 
 /** Runs an operation that must succeed, and returns its data. */

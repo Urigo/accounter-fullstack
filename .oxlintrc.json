@@ -21,7 +21,6 @@
     "**/.vitest/",
     "**/coverage/",
     "docker/.*",
-    "**/.bob/",
     "**/.DS_Store",
     "**/.pnp.*",
     ".yarn/*",

@@ -237,6 +237,28 @@ describe('useClassificationMoves', () => {
     expect(toastMock.success.mock.calls[0]?.[0]).toBe(`Moved 1 entity to ${formatIrsCode(7110)}`);
   });
 
+  it('keeps the ledger lock’s refusal on screen until it is closed', async () => {
+    const entities = [entity('b1', 'business', 1100), entity('t1', 'tax-category', 1100)];
+    await render({ entities, tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({
+      failedIds: ['b1'],
+      error: 'Business "Acme" is used by ledger records in the locked period',
+      lockRefused: true,
+    });
+
+    await act(async () => result.move(['b1', 't1'], 7110));
+
+    expect(toastMock.error.mock.calls[0]).toEqual([
+      'Could not move 1 of 2 entities',
+      {
+        description: 'Business "Acme" is used by ledger records in the locked period',
+        duration: Infinity,
+        closeButton: true,
+      },
+    ]);
+    expect(toastMock.success.mock.calls[0]?.[0]).toBe(`Moved 1 entity to ${formatIrsCode(7110)}`);
+  });
+
   it('reverts everything, shows no success and still refetches when all writes fail', async () => {
     await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
     classifyMock.mockResolvedValueOnce({ failedIds: ['b1'], error: 'boom' });

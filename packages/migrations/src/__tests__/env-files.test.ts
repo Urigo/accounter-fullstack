@@ -1,14 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadEnvFiles as loadEnvFilesTs } from '../env-files.js';
-
-const require = createRequire(import.meta.url);
-const { loadEnvFiles: loadEnvFilesCjs } = require('../../tools/env-files.cjs') as {
-  loadEnvFiles: typeof loadEnvFilesTs;
-};
+import { loadEnvFiles } from '../env-files.js';
 
 const packagesDir = resolve(import.meta.dirname, '../../..');
 
@@ -19,10 +13,7 @@ const COPIES = [
   'email-ingestion-gateway/src/env-files.ts',
 ];
 
-describe.each([
-  ['env-files.ts', loadEnvFilesTs],
-  ['tools/env-files.cjs', loadEnvFilesCjs],
-])('%s', (_name, loadEnvFiles) => {
+describe('loadEnvFiles', () => {
   let dir: string;
   const file = (name: string, text: string): string => {
     const path = join(dir, name);

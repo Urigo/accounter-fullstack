@@ -113,8 +113,6 @@ generated files. Prefer them to pasting the long command sequence.
   in the files they cover.
 - A new tsconfig that extends the root config inherits `incremental` — give it its own
   `tsBuildInfoFile` so it doesn't share build state with another program, placed per the rule above.
-  Packages built by `bob` are the exception: leave `tsBuildInfoFile` unset, since `bob` runs `tsc`
-  once per output format (the default location is already inside the output dir).
 - If a build ever looks stale, delete `node_modules/.cache/tsbuildinfo/` and the package's `dist/` —
   that forces the next `tsc` run to start from scratch.
 

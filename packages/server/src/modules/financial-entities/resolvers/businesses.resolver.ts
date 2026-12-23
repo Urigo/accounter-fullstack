@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
 import type { CountryCode } from '../../../shared/enums.js';
+import { LockedPeriodClassificationError } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { loadSuggestionTags } from '../../tags/helpers/suggestion-tags.helper.js';
@@ -12,6 +13,7 @@ import {
   suggestionDataSchema,
 } from '../helpers/business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from '../helpers/businesses.helper.js';
+import { irsCodeUpdateParams } from '../helpers/financial-entities.helper.js';
 import {
   relationColumn,
   roleColumn,
@@ -94,6 +96,10 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       try {
         return await updateSingleBusiness(injector, businessId, ownerId, fields);
       } catch (e) {
+        // a refusal over the ledger lock tells the user what to do; it must reach them as it is
+        if (e instanceof LockedPeriodClassificationError) {
+          throw e;
+        }
         return {
           __typename: 'CommonError',
           message: `Failed to update business ID="${businessId}": ${(e as Error).message}`,
@@ -298,10 +304,17 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     },
     batchUpdateBusinesses: async (_, { businessIds, fields }, { injector }) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      // A classification change the locked period does not allow refuses the whole batch before
+      // anything is written, naming every business in the way, rather than stopping part way at
+      // the first of them.
+      await injector.get(FinancialEntitiesProvider).assertClassificationChangeAllowed(businessIds, {
+        sortCode: fields.sortCode,
+        ...irsCodeUpdateParams(fields),
+      });
+      const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       // sequential: the external green-invoice sync inside updateSingleBusiness is not behind
       // the DB mutex, so a concurrent Promise.all would fire those calls in parallel, and a
       // failure mid-batch should stop rather than leave more partial updates behind
-      const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       for (const businessId of businessIds) {
         updatedBusinesses.push(await updateSingleBusiness(injector, businessId, ownerId, fields));
       }

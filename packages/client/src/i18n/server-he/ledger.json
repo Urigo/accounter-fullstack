@@ -391,5 +391,6 @@
   "Error fetching misc expense debtor": "שגיאה בטעינת החייב של ההוצאה השונה",
   "rate of {0}": "שער מ-{0}",
   "(cost rates of {0})": "(שערי עלות מ-{0})",
-  "(cost rate of {0})": "(שער עלות מ-{0})"
+  "(cost rate of {0})": "(שער עלות מ-{0})",
+  "The ledger cannot be locked until {0}: {1} charge(s) dated up to it are not ready ({2} with no ledger, {3} whose ledger differs from what the charge would generate now, {4} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.": "לא ניתן לנעול את הנהלת החשבונות עד {0}: {1} חיובים עם תאריך עד למועד זה אינם מוכנים ({2} ללא פקודות יומן, {3} שפקודות היומן שלהם שונות ממה שהחיוב היה מפיק כעת, {4} שהפקת פקודות היומן שלהם נכשלת). הפיקו אותם מחדש או תקנו אותם ונעלו שוב; מסך הביקורת השנתית, בשלב 8 (נעילת הנהלת חשבונות), מפרט אותם. כדי לנעול בכל זאת, ציינו סיבה בכתב (overrideReason), שתתועד ביומן."
 }

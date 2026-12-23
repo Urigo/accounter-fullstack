@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import type { PoolClient } from 'pg';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
@@ -23,9 +22,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  *
  * All data is synthetic.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql and graphql-modules in one module realm.
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 // Workspace packages the app imports but this suite never reaches (and the test job doesn't build).
 const unbuiltPackageStub = vi.hoisted(

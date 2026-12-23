@@ -74,6 +74,43 @@ describe('Hebrew of the server messages', () => {
   });
 });
 
+describe('the refusal of a classification change in the locked period', () => {
+  const translate = createServerTranslator(hebrew);
+  const rest =
+    'The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with 2024-06-29 as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.';
+
+  it.each([
+    ['Business "Acme"', 'sort code', 'עסק "Acme"', 'קוד המיון'],
+    ['Tax category "Fees"', 'tax-excluded flag', 'קטגוריית המס', 'מוחרג ממס'],
+    ['Sort code 990 (Financing)', 'default IRS code', 'קוד המיון', 'ברירת מחדל'],
+    ['Business "Acme"', 'sort code and IRS code', 'עסק "Acme"', 'קוד המיון וקוד 6111'],
+  ])('is whole in Hebrew for %s and its %s', (subject, what, hebrewSubject, hebrewWhat) => {
+    const translated = plain(
+      translate(
+        `${subject} is used by ledger records in the locked period (the ledger is locked until 2024-12-31), so its ${what} cannot be changed. ${rest}`,
+      ),
+    );
+
+    expect(translated).toContain(hebrewSubject);
+    expect(translated).toContain(hebrewWhat);
+    expect(translated).toContain('2024-06-29');
+    // only the names and the mutation are left in Latin letters
+    expect(translated.replace(/"[^"]*"|\(Financing\)|unlockLedger/g, '')).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('is whole in Hebrew for several businesses', () => {
+    const translated = plain(
+      translate(
+        `Businesses "Acme", "Beta" and 3 more are used by ledger records in the locked period (the ledger is locked until 2024-12-31), so their IRS code cannot be changed. ${rest.replaceAll(' its ', ' their ')}`,
+      ),
+    );
+
+    expect(translated).toContain('העסקים "Acme", "Beta" ועוד 3');
+    expect(translated).toContain('קוד 6111');
+    expect(translated.replace(/"[^"]*"|unlockLedger/g, '')).not.toMatch(/[A-Za-z]/);
+  });
+});
+
 describe('createServerTranslator', () => {
   const translate = createServerTranslator({
     'Tax category not found': 'קטגוריית המס לא נמצאה',
