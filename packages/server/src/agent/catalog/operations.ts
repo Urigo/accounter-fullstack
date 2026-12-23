@@ -1240,6 +1240,40 @@ query listBusinessTrips {
   {
     document: `
 """
+What is still open on one business trip (id from listBusinessTrips): transactions not fully
+categorized into trip expenses, the errors that limit its tax summary, and its charges with the
+info each still misses. A charge with documents and transactionsCount 0 has no payment. First 100
+charges; next: pageInfo.endCursor as $after.
+"""
+query businessTripOpenItems($tripId: UUID!, $after: String) {
+  businessTrip(id: $tripId) {
+    id
+    name
+    uncategorizedTransactions {
+      transaction { id chargeId eventDate amount { raw currency } sourceDescription }
+      categorizedAmount { raw currency }
+      errors
+    }
+    summary { errors }
+  }
+  charges(filters: { byBusinessTrips: [$tripId] }, first: 100, after: $after) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        userDescription
+        totalAmount { raw currency }
+        metadata { transactionsCount documentsCount }
+        validationData { missingInfo }
+      }
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
 The securities held (stocks, ETFs, bonds) with the position their ingested executions add up to:
 quantity, average cost, total bought and sold in the trade currency, and the first and last
 execution dates. Derived from the executions, not reported by the bank, so only as complete as
