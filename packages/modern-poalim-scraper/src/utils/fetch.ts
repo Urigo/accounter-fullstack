@@ -1,16 +1,94 @@
 import type { Page } from 'playwright';
 
 // The in-page helpers below call `page.evaluate` with one serializable argument (an object for
-// several values), which is all Playwright's `evaluate` accepts.
+// several values), which is all Playwright's `evaluate` accepts. They bring back the response as it
+// came (`InPageResponse`) and `readBankResponse` checks it here, outside the page: an error thrown
+// inside the page would reach the caller wrapped in Playwright's own message.
+
+/** A response as an in-page `fetch` hands it back: not checked, and not parsed. */
+export type InPageResponse = { status: number; text: string };
+
+/**
+ * Whether a JSON body that came with a failed status is still the caller's to read, because it
+ * recognises the bank's error body and reports it better than the status would.
+ */
+export type AcceptErrorBody = (body: object) => boolean;
+
+/** For a caller that checks every body itself: takes any JSON object, whatever the status. */
+export const acceptAnyErrorBody: AcceptErrorBody = () => true;
+
+/** The bank answered a request with a failure, or with something that is not its data. */
+export class BankResponseError extends Error {
+  override name = 'BankResponseError';
+}
+
+const NOT_JSON = Symbol('not JSON');
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return NOT_JSON;
+  }
+}
+
+/** The request for an error message, without the query, which can carry account data. */
+function describeRequest(method: string, url: string): string {
+  return `${method} ${URL.canParse(url) ? new URL(url).pathname : url.split('?')[0]}`;
+}
+
+/**
+ * The JSON of a bank's response. Throws when the bank answered with a failed status (unless
+ * `acceptErrorBody` takes the body) or with something that is not JSON, such as the login page an
+ * expired session is redirected to: a failure must never pass for a response with no data.
+ */
+export function readBankJson<TResult>(
+  method: string,
+  url: string,
+  { status, text }: InPageResponse,
+  acceptErrorBody?: AcceptErrorBody,
+): TResult {
+  const body = parseJson(text);
+  if (status < 200 || status >= 300) {
+    if (typeof body === 'object' && body !== null && acceptErrorBody?.(body)) {
+      return body as TResult;
+    }
+    const hint = status === 401 || status === 403 ? '; the session may have expired' : '';
+    throw new BankResponseError(
+      `${describeRequest(method, url)} failed with status ${status}${hint}`,
+    );
+  }
+  if (body === NOT_JSON) {
+    const what = text.trimStart().startsWith('<')
+      ? 'a web page instead of data; the session may have expired'
+      : 'something that is not JSON';
+    throw new BankResponseError(
+      `${describeRequest(method, url)} answered with ${what} (status ${status})`,
+    );
+  }
+  return body as TResult;
+}
+
+/** `readBankJson` for an endpoint that answers 204 when it has nothing: `null` for that. */
+function readBankResponse<TResult>(
+  method: string,
+  url: string,
+  response: InPageResponse,
+  acceptErrorBody?: AcceptErrorBody,
+): TResult | null {
+  if (response.status === 204) return null;
+  return readBankJson<TResult>(method, url, response, acceptErrorBody);
+}
 
 export async function fetchPostWithinPage<TResult>(
   page: Page,
   url: string,
   data: Record<string, unknown>,
   extraHeaders: Record<string, string> = {},
+  acceptErrorBody?: AcceptErrorBody,
 ): Promise<TResult | null> {
-  return page.evaluate(
-    ({
+  const response = await page.evaluate(
+    async ({
       url,
       data,
       extraHeaders,
@@ -18,57 +96,33 @@ export async function fetchPostWithinPage<TResult>(
       url: string;
       data: Record<string, unknown>;
       extraHeaders: Record<string, string>;
-    }) => {
-      return new Promise<TResult | null>((resolve, reject) => {
-        fetch(url, {
-          method: 'POST',
-          body: JSON.stringify(data),
-          credentials: 'include',
-          headers: new Headers(
-            Object.assign(
-              {
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-              },
-              extraHeaders,
-            ),
-          ),
-        })
-          .then(result => {
-            if (result.status === 204) {
-              // No content response
-              resolve(null);
-            } else {
-              resolve(result.json());
-            }
-          })
-          .catch(e => {
-            reject(e);
-          });
+    }): Promise<InPageResponse> => {
+      const result = await fetch(url, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        credentials: 'include',
+        headers: new Headers({
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          ...extraHeaders,
+        }),
       });
+      return { status: result.status, text: await result.text() };
     },
     { url, data, extraHeaders },
   );
+  return readBankResponse('POST', url, response, acceptErrorBody);
 }
 
 export async function fetchGetWithinPage<TResult>(
   page: Page,
   url: string,
+  acceptErrorBody?: AcceptErrorBody,
 ): Promise<TResult | null> {
-  return page.evaluate((url: string) => {
-    return new Promise<TResult | null>((resolve, reject) => {
-      fetch(url, { credentials: 'include' })
-        .then(result => {
-          if (result.status === 204) {
-            resolve(null);
-          } else {
-            resolve(result.json());
-          }
-        })
-        .catch(e => {
-          reject(e);
-        });
-    });
+  const response = await page.evaluate(async (url: string): Promise<InPageResponse> => {
+    const result = await fetch(url, { credentials: 'include' });
+    return { status: result.status, text: await result.text() };
   }, url);
+  return readBankResponse('GET', url, response, acceptErrorBody);
 }
 
 /** Matches a hostname against a cookie's domain, honouring the leading-dot wildcard form. */
@@ -189,6 +243,10 @@ export function captureMytradeSession(page: Page, timeoutMs = 30_000): Promise<M
  *
  * The method is per-endpoint: `account/view` is a POST, while the order
  * executions history is a GET (sending it as POST returns nothing).
+ *
+ * It reports failures, a dead session included, in the JSON body, so a JSON body is returned
+ * whatever its status: the callers look for the error in it, and one security's failure must not
+ * end a run over many.
  */
 export async function fetchPoalimMytradeWithinPage<TResult>(
   page: Page,
@@ -207,8 +265,8 @@ export async function fetchPoalimMytradeWithinPage<TResult>(
   }
   headers['Content-Type'] = 'application/json; charset=utf-8';
 
-  return page.evaluate(
-    ({
+  const response = await page.evaluate(
+    async ({
       url,
       headers,
       method,
@@ -216,33 +274,24 @@ export async function fetchPoalimMytradeWithinPage<TResult>(
       url: string;
       headers: Record<string, string>;
       method: 'GET' | 'POST';
-    }) => {
-      return new Promise<TResult | null>((resolve, reject) => {
-        fetch(url, {
-          method,
-          credentials: 'include',
-          headers: new Headers(headers),
-        })
-          .then(result => {
-            if (result.status === 204) {
-              resolve(null);
-            } else {
-              resolve(result.json());
-            }
-          })
-          .catch(e => {
-            reject(e);
-          });
+    }): Promise<InPageResponse> => {
+      const result = await fetch(url, {
+        method,
+        credentials: 'include',
+        headers: new Headers(headers),
       });
+      return { status: result.status, text: await result.text() };
     },
     { url, headers, method },
   );
+  return readBankResponse(method, url, response, acceptAnyErrorBody);
 }
 
 export async function fetchPoalimXSRFWithinPage<TResult>(
   page: Page,
   url: string,
   pageUuid: string,
+  acceptErrorBody?: AcceptErrorBody,
 ): Promise<TResult | null> {
   const xsrfToken = await getXsrfToken(page);
   const headers: Record<string, string> = {};
@@ -252,7 +301,7 @@ export async function fetchPoalimXSRFWithinPage<TResult>(
   headers['pageUuid'] = pageUuid;
   headers['uuid'] = crypto.randomUUID();
   headers['Content-Type'] = 'application/json;charset=UTF-8';
-  return fetchPostWithinPage(page, url, {}, headers);
+  return fetchPostWithinPage(page, url, {}, headers, acceptErrorBody);
 }
 
 /**
@@ -277,24 +326,18 @@ export async function fetchPoalimXSRFGetWithinPage<TResult>(
   if (xsrfToken != null) {
     headers['X-XSRF-TOKEN'] = xsrfToken;
   }
-  return page.evaluate(
-    ({ url, headers }: { url: string; headers: Record<string, string> }) => {
-      return new Promise<TResult | null>((resolve, reject) => {
-        fetch(url, { method: 'GET', credentials: 'include', headers })
-          .then(result => {
-            if (result.status === 204) {
-              resolve(null);
-            } else if (result.ok) {
-              resolve(result.json());
-            } else {
-              reject(new Error(`GET ${url} failed with status ${result.status}`));
-            }
-          })
-          .catch(e => {
-            reject(e);
-          });
-      });
+  const response = await page.evaluate(
+    async ({
+      url,
+      headers,
+    }: {
+      url: string;
+      headers: Record<string, string>;
+    }): Promise<InPageResponse> => {
+      const result = await fetch(url, { method: 'GET', credentials: 'include', headers });
+      return { status: result.status, text: await result.text() };
     },
     { url, headers },
   );
+  return readBankResponse('GET', url, response);
 }

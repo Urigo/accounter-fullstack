@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inPageResponse } from '../../__tests__/helpers/in-page-response.js';
 
 import { amex, type AmexCredentials, type AmexOptions } from '../amex.js';
 
@@ -21,7 +22,9 @@ function fakePage(loginResponse: unknown = { status: '1', returnCode: '1' }) {
     evaluate: vi.fn(async (_fn: unknown, arg: EvaluateArg) => {
       const url = typeof arg === 'string' ? arg : arg.url;
       urls.push(url);
-      return url.includes('reqName=performLogonI') ? loginResponse : { Header: { Status: '1' } };
+      return inPageResponse(
+        url.includes('reqName=performLogonI') ? loginResponse : { Header: { Status: '1' } },
+      );
     }),
   };
   return { page: page as unknown as Page, mock: page, urls };
