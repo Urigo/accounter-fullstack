@@ -525,11 +525,10 @@ describe('SHAAM 6111 report', () => {
     );
   });
 
-  // T40 (review of #5100, "manual amounts don't flow"): fails on main. A manual amount on a
-  // tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax report (and the tax
-  // expense charge, which reads the same computation) keeps the taxable income without it. The
-  // report stays valid, so the file can be downloaded with the two disagreeing.
-  it('matches the tax report when the year has manual amounts', async () => {
+  // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax
+  // report (and the tax expense charge, which reads the same computation) keeps the taxable income
+  // without it: the report is invalid and the file is refused until the two agree
+  it('blocks the file when manual amounts move 500 away from the tax report', async () => {
     // 160 (increase in the net severance reserve): 5,000 added back by hand
     await withAdminClient(client =>
       client.query(
@@ -545,11 +544,21 @@ describe('SHAAM 6111 report', () => {
         year: 2025,
       }),
     ]);
-    expect(amountOf(shaam6111.data.taxAdjustment, 160)).toBe(5000);
-    expect(shaam6111.validation.isValid).toBe(true);
-    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(
-      Math.round(taxReport.report.taxableIncome.raw),
-    );
+    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(45_000);
+    // the tax report is computed without the manual amount
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(40_000);
+    expect(shaam6111.validation.isValid).toBe(false);
+    expect(
+      shaam6111.validation.issues
+        .filter(issue => issue.severity === 'ERROR')
+        .map(issue => issue.path),
+    ).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+
+    const fileResponse = await executeRaw(SHAAM_6111_FILE_QUERY, {
+      year: 2025,
+      businessId: ADMIN_ID,
+    });
+    expect(fileResponse.errors?.[0]?.message).toMatch(/does not pass SHAAM validation/);
   });
 
   it('returns the file to upload: one framed record, Windows-1255 encoded', async () => {

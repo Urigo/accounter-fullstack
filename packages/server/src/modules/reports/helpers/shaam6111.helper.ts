@@ -344,7 +344,8 @@ export function taxAdjustmentWithOverrides(
 /**
  * Notes on the tax adjustment section that follow from how it is computed:
  * - manual amounts that move taxable income (400, 500) away from the computed amount: the tax
- *   computation (tax report, tax expense charge, form 1214) keeps the computed one
+ *   computation (tax report, tax expense charge) keeps the computed one, so the file would state
+ *   a taxable income the booked tax was not computed on. An error, which blocks the file
  * - tax depreciation (130) is taken as equal to book depreciation (120) unless a manual amount says
  *   otherwise, so the two always cancel
  */
@@ -357,9 +358,9 @@ export function taxAdjustmentIssues(
     const entry = taxAdjustment.find(line => line.code === code);
     if (entry?.computedAmount != null) {
       issues.push({
-        severity: 'WARNING',
+        severity: 'ERROR',
         path: `taxAdjustment.${code}`,
-        message: `Manual amounts change line ${code} to ${formatAmount(entry.amount)}; the tax computation (tax report, tax expense charge, form 1214) still uses ${formatAmount(entry.computedAmount)}. Book the difference, or check the manual amounts.`,
+        message: `Manual amounts change line ${code} to ${formatAmount(entry.amount)}, but the tax report and the tax expense charge are computed on ${formatAmount(entry.computedAmount)}. The file can't be downloaded until the two agree: correct or remove the manual amounts.`,
       });
     }
   }
