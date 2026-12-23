@@ -12,6 +12,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * function is as `2026-02-19T17-00-00.update-scraper-triggers-according-to-rls-restrictions` left
  * it. Fees already in the wrong charge are not moved.
  */
+// migration-conflict-allow: accounter_schema.insert_poalim_swift_transaction_handler because this replaces the latest version of the function, changing only how it picks among several charges
 export default {
   name: '2026-12-23T10-00-00.swift-fee-per-transfer.sql',
   run: ({ sql }) => sql`
