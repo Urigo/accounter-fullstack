@@ -571,6 +571,8 @@ export default gql`
     INVALID
     " generation succeeds but differs from the stored records: the charge changed after its ledger was written, run regenerateLedgerRecords "
     DIFF
+    " not compared, so it says nothing about the ledger: the request reads several businesses and the charge belongs to another one than the business the request works in, whose settings a generation needs. Read the charge again with only its own business (ownerId) in scope. The stored records and ledgerCount are right as they are "
+    NOT_CHECKED
   }
 
   extend interface Document {

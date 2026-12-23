@@ -134,15 +134,14 @@ export const notes: readonly Note[] = [
     id: 'ledger-regeneration',
     title: 'Ledger regeneration and validity: VALID, DIFF, INVALID and the ledger lock',
     body:
-      'Ledger records are generated from a charge and stored. Changing the charge (its ' +
-      'transactions, documents, misc expenses, type or tax category) does not update the stored ' +
-      'records: run regenerateLedger. The ledger status of a charge compares the stored records ' +
-      'with a fresh generation: VALID when they match, DIFF when they differ (regenerate), ' +
-      'INVALID when the generation fails, reports errors or does not balance (fix the charge ' +
-      'first; the errors say what is wrong). Read it with chargesLedgerStatus; a regenerate that ' +
-      'returned a Ledger proves it only when isBalanced is true and validate.errors is empty. A ' +
-      'charge on or before the ledger lock date is locked: it reads VALID and cannot be ' +
-      'regenerated.',
+      'Ledger records are generated from a charge and stored. Changing the charge does not update ' +
+      'them: run regenerateLedger. chargesLedgerStatus compares the stored records with a fresh ' +
+      'generation: VALID when they match, DIFF when they differ (regenerate), INVALID when the ' +
+      'generation fails, reports errors or does not balance (fix the charge first; the errors say ' +
+      'what is wrong). NOT_CHECKED says nothing: the request read several businesses, so read the ' +
+      'charge again with only its own in scope. A regenerate that returned a Ledger proves it only ' +
+      'when isBalanced is true and validate.errors is empty. A charge on or before the ledger lock ' +
+      'date is locked: it reads VALID and cannot be regenerated.',
   },
   {
     id: 'vat-report',

@@ -633,11 +633,11 @@ mutation regenerateLedger($chargeIds: [UUID!]!) {
   {
     document: `
 """
-Whether the ledger of some charges is valid, and why not: metadata.invalidLedger is VALID, DIFF
-(stored records out of date: run regenerateLedger) or INVALID (generation fails, reports errors
-or does not balance); ledger.validate.errors gives the reasons, and validate.isValid can be true
-next to errors. Costly: it generates each ledger, and stores it for a charge that has no records
-yet.
+Whether the ledger of some charges is valid: metadata.invalidLedger is VALID, DIFF (stored records
+out of date: run regenerateLedger), INVALID (generation fails, reports errors or does not balance)
+or NOT_CHECKED (read it again with only the charge's business in scope). ledger.validate.errors
+gives the reasons, and validate.isValid can be true next to errors. Costly: it generates each
+ledger.
 """
 query chargesLedgerStatus($chargeIds: [ID!]!) {
   nodes(ids: $chargeIds) {
