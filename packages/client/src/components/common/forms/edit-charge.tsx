@@ -2,11 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
-import {
-  AllBusinessTripsDocument,
-  type EditChargeQuery,
-  type UpdateChargeInput,
-} from '../../../gql/graphql.js';
+import { AllBusinessTripsDocument, type UpdateChargeInput } from '../../../gql/graphql.js';
 import {
   CHARGE_TYPE_NAME,
   EMPTY_UUID,
@@ -16,9 +12,10 @@ import {
   type TimelessDateString,
 } from '../../../helpers/index.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
-import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
+import type { EditChargeModalQuery } from '../../../relay/__generated__/EditChargeModalQuery.graphql.js';
+import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 import { Button } from '../../ui/button.js';
@@ -33,12 +30,13 @@ const chargeTypes = Object.entries(CHARGE_TYPE_NAME).map(([value, label]) => ({
 }));
 
 type Props = {
-  charge: EditChargeQuery['charge'];
+  charge: NonNullable<EditChargeModalQuery['response']['charge']>;
   close: () => void;
   onChange: () => void;
 };
 
 export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => {
+  const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching: isChargeLoading } = useUpdateCharge();
   const [businessTrips, setBusinessTrips] = useState<Array<{ value: string; label: string }>>([]);
   const offerSimilarCharges = useOfferSimilarCharges();
@@ -54,7 +52,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
       optionalDocuments: charge.optionalDocuments,
       optionalVAT: charge.optionalVAT,
       ownerId: charge.owner?.id,
-      type: getChargeTypeInputValue(charge.__typename),
+      type: getChargeTypeInputValue(charge.__typename as keyof typeof CHARGE_TYPE_NAME),
       userDescription: charge.userDescription,
       yearsOfRelevance: charge.yearsOfRelevance
         ?.map(record => ({

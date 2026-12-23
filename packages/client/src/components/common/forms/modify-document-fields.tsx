@@ -4,7 +4,6 @@ import { Controller, useWatch, type UseFormReturn } from 'react-hook-form';
 import {
   Currency,
   DocumentType,
-  type EditDocumentQuery,
   type InsertDocumentInput,
   type UpdateDocumentFieldsInput,
 } from '../../../gql/graphql.js';
@@ -12,6 +11,7 @@ import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../i18n/index.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
+import type { EditDocumentQuery } from '../../../relay/__generated__/EditDocumentQuery.graphql.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -33,7 +33,7 @@ export interface ModifyDocumentFieldsProps {
     unknown,
     UpdateDocumentFieldsInput | InsertDocumentInput
   >;
-  document?: EditDocumentQuery['documentById'];
+  document?: EditDocumentQuery['response']['documentById'];
   defaultCurrency?: Currency;
 }
 

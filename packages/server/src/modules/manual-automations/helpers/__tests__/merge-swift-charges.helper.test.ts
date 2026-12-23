@@ -5,7 +5,7 @@ import { buildSwiftMergePlans } from '../merge-swift-charges.helper.js';
 function candidate(
   swiftChargeId: string,
   transferChargeId: string,
-  match: { amount: boolean; name: boolean },
+  match: { amount: boolean; name: boolean; hasFee?: boolean },
   overrides: Partial<IGetSwiftMergeCandidatesResult> = {},
 ): IGetSwiftMergeCandidatesResult {
   return {
@@ -19,6 +19,7 @@ function candidate(
     transfer_charge_id: transferChargeId,
     amount_match: match.amount,
     name_match: match.name,
+    transfer_has_swift_fee: match.hasFee ?? false,
     ...overrides,
   };
 }
@@ -44,6 +45,26 @@ describe('buildSwiftMergePlans', () => {
     ).toEqual([
       { reference: 'REF-swift-1', baseChargeId: 'transfer-1', chargeIdsToMerge: ['swift-1'] },
     ]);
+  });
+
+  it('gives the fee to the one of two equal transfers that has none yet', () => {
+    expect(
+      buildSwiftMergePlans([
+        candidate('swift-1', 'a', { amount: true, name: true, hasFee: true }),
+        candidate('swift-1', 'b', { amount: true, name: true }),
+      ]),
+    ).toEqual([{ reference: 'REF-swift-1', baseChargeId: 'b', chargeIdsToMerge: ['swift-1'] }]);
+  });
+
+  it('leaves two fees alone when the same transfer is the only one without a fee', () => {
+    expect(
+      buildSwiftMergePlans(
+        ['swift-1', 'swift-2'].flatMap(swift => [
+          candidate(swift, 'a', { amount: true, name: true, hasFee: true }),
+          candidate(swift, 'b', { amount: true, name: true }),
+        ]),
+      ),
+    ).toEqual([]);
   });
 
   it('leaves a SWIFT charge alone when no single transfer charge is left', () => {

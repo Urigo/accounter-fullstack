@@ -27,6 +27,7 @@ import type {
   IGetDocumentsByHashesQuery,
   IGetDocumentsByIdsQuery,
   IGetDocumentsByMissingRequiredInfoQuery,
+  IGetIssuedInvoicesByNumbersQuery,
   IInsertDocumentsParams,
   IInsertDocumentsQuery,
   IReplaceDocumentsChargeIdParams,
@@ -52,6 +53,15 @@ const getDocumentsAllocationStatus = sql<IGetDocumentsAllocationStatusQuery>`
  */
 export type DocumentAllocationStatus =
   'NOT_REQUIRED' | 'PRESENT' | 'MISSING' | 'INCOMPLETE' | 'NO_RATE';
+
+const getIssuedInvoicesByNumbers = sql<IGetIssuedInvoicesByNumbersQuery>`
+  SELECT owner_id, serial_number, debtor_id, total_amount, currency_code
+  FROM accounter_schema.documents
+  WHERE owner_id = ANY ($ownerIds!)
+    AND creditor_id = owner_id
+    AND serial_number = ANY ($serialNumbers!)
+    AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA');
+`;
 
 const getDocumentsByChargeId = sql<IGetDocumentsByChargeIdQuery>`
   SELECT *
@@ -535,6 +545,30 @@ export class DocumentsProvider {
 
   public getDocumentsByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
     this.batchDocumentsByBusinessIds(businessIds),
+  );
+
+  private async batchIssuedInvoicesByNumber(
+    keys: readonly { ownerId: string; serialNumber: string }[],
+  ) {
+    const invoices = await getIssuedInvoicesByNumbers.run(
+      {
+        ownerIds: [...new Set(keys.map(key => key.ownerId))],
+        serialNumbers: [...new Set(keys.map(key => key.serialNumber))],
+      },
+      this.db,
+    );
+    return filterByKeys(
+      keys.map(key => `${key.ownerId}|${key.serialNumber}`),
+      invoices,
+      invoice => `${invoice.owner_id}|${invoice.serial_number}`,
+    );
+  }
+
+  /** The invoices an owner issued under a number, credit invoices aside. */
+  public getIssuedInvoicesByNumberLoader = new DataLoader(
+    (keys: readonly { ownerId: string; serialNumber: string }[]) =>
+      this.batchIssuedInvoicesByNumber(keys),
+    { cache: false },
   );
 
   private async batchDocumentsByHash(hashes: readonly number[]) {

@@ -282,6 +282,8 @@ const config: CodegenConfig = {
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
           TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          OwnTransferCounterpartySet:
+            '../modules/manual-automations/types.js#OwnTransferCounterpartySetProto',
           TransferOrderCounterpartyAssigned:
             '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
