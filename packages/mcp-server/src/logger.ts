@@ -11,6 +11,13 @@ import { elapsedMs } from './context.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+const LOG_LEVEL_RANK: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
+
+function configuredLogLevel(): LogLevel {
+  const raw = process.env.MCP_LOG_LEVEL;
+  return raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error' ? raw : 'info';
+}
+
 export interface LogEntry {
   timestamp: string;
   level: LogLevel;
@@ -19,6 +26,9 @@ export interface LogEntry {
 }
 
 export function log(level: LogLevel, message: string, fields?: Record<string, unknown>): void {
+  if (LOG_LEVEL_RANK[level] < LOG_LEVEL_RANK[configuredLogLevel()]) {
+    return;
+  }
   const entry: LogEntry = {
     ...fields,
     timestamp: new Date().toISOString(),

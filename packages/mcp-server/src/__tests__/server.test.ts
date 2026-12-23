@@ -201,6 +201,32 @@ describe('requestHandler routing', () => {
     expect(res.end).toHaveBeenCalledWith('{"error":"Not found"}');
   });
 
+  it('logs unknown routes as a single debug line only when debug logging is enabled', async () => {
+    const logSpy = console.log as unknown as ReturnType<typeof vi.fn>;
+    logSpy.mockClear();
+    vi.stubEnv('MCP_LOG_LEVEL', 'debug');
+    try {
+      await requestHandler(mockReq({ method: 'GET', url: '/nope' }), mockRes());
+      const entries = logSpy.mock.calls
+        .map(([line]) => JSON.parse(line as string) as Record<string, unknown>)
+        .filter(entry => entry.route === '/nope');
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        level: 'debug',
+        message: 'unknown route',
+        status: 404,
+        method: 'GET',
+        route: '/nope',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    logSpy.mockClear();
+    await requestHandler(mockReq({ method: 'GET', url: '/nope' }), mockRes());
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
   it('sets an X-Correlation-Id response header', async () => {
     const res = mockRes();
     await requestHandler(mockReq({ method: 'GET', url: '/health' }), res);

@@ -934,6 +934,7 @@ startup. The template documents every variable; the table below is the summary.
 | `GRAPHQL_UPSTREAM_URL`             | yes      | —                        | Base URL of the Accounter GraphQL server the tools call            |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
+| `MCP_LOG_LEVEL`                    | no       | `info`                   | Minimum level emitted (`debug`/`info`/`warn`/`error`); see below   |
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Expose mutating (write) tools (`1` on / `0` off)                   |
 | `MCP_LEGACY_TOOLS`                 | no       | `listed`                 | Per-capability tools: `listed` (as stubs), `callable` or `off`     |

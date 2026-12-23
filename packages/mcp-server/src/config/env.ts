@@ -48,6 +48,11 @@ export const envSchema = zod
       zod.coerce.number().int().positive().max(65_535).optional().default(3100),
     ),
     MCP_ENABLED: booleanFlag('1'),
+    // Minimum level emitted (debug | info | warn | error). Default info; debug also logs a single
+    // low-level line for requests to unknown routes. Read by `logger.ts`.
+    MCP_LOG_LEVEL: emptyStringAsUndefined(
+      zod.enum(['debug', 'info', 'warn', 'error']).optional().default('info'),
+    ),
     // Tool allowlist: an empty value imposes no restriction (every registered
     // tool is exposed); a non-empty value restricts `tools/list` and `tools/call`
     // to exactly the named tools. Enforced in `mcp/handler.ts` via

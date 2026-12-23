@@ -29,6 +29,23 @@ describe('log', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('filters entries below MCP_LOG_LEVEL', () => {
+    const debugSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubEnv('MCP_LOG_LEVEL', 'warn');
+    try {
+      log('info', 'hidden');
+      log('debug', 'hidden too');
+      log('warn', 'shown');
+      expect(debugSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(debugSpy.mock.calls[0][0] as string)).toMatchObject({
+        level: 'warn',
+        message: 'shown',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does not throw on non-serializable fields, emitting a safe fallback', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
