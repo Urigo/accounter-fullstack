@@ -484,5 +484,8 @@
   "Unknown currency: \"{0}\"": "מטבע לא מוכר: \"{0}\"",
   "Unknown currency code: \"{0}\". Using \"₪\" as default symbol.": "קוד מטבע לא מוכר: \"{0}\". נעשה שימוש ב-\"₪\" כסמל ברירת המחדל.",
   "Unknown string amount: \"{0}\". Using 0 instead.": "סכום לא מוכר: \"{0}\". נעשה שימוש ב-0 במקומו.",
-  "Owner ID is required but could not be determined from parameters or context": "נדרש מזהה בעלים, אך לא ניתן היה לקבוע אותו מהפרמטרים או מההקשר"
+  "Owner ID is required but could not be determined from parameters or context": "נדרש מזהה בעלים, אך לא ניתן היה לקבוע אותו מהפרמטרים או מההקשר",
+  "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so it cannot be merged into another charge. Make it the base charge and merge the other charge into it instead.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג אותו לתוך חיוב אחר. יש לבחור בו כחיוב הבסיס ולמזג לתוכו את החיוב האחר.",
+  "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג את החיובים האלה.",
+  "Charge ID=\"{0}\" has locked ledger records, and a charge that has ledger records of its own cannot be merged into it yet.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ובשלב זה לא ניתן למזג לתוכו חיוב שיש לו פקודות יומן משלו."
 }

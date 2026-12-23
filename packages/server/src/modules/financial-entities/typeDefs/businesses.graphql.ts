@@ -209,7 +209,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge duplicate businesses into one. Everything that references a merged business (bank transactions, documents, ledger records, misc expenses, salaries, business trips, dividends, its client record) is re-pointed to the target, the merged businesses' suggestion phrases are added to the target, and the merged businesses are deleted. Cannot be undone, and the steps are not one transaction. An owner business cannot be merged into another one. Returns the target business after the merge. "
+    " Merge duplicate businesses into one. Everything that references a merged business (bank transactions, documents, ledger records, misc expenses, salaries, business trips, dividends, its client record) is re-pointed to the target, the merged businesses' suggestion phrases are added to the target, and the merged businesses are deleted. Cannot be undone. Refused with code LEDGER_LOCK_ERROR when a merged business has locked ledger records (dated on or before the ledger lock date, or flagged as locked), because the merge would rewrite them: keep that business as the target instead; the records of the target are not touched. The merge is one transaction: when it fails or is refused, nothing is changed. An owner business cannot be merged into another one. Returns the target business after the merge. "
     mergeBusinesses(
       " the business that is kept and receives the records "
       targetBusinessId: UUID!

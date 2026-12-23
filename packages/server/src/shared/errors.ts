@@ -1,9 +1,13 @@
 import { GraphQLError } from 'graphql';
 
 export class LedgerLockError extends GraphQLError {
-  constructor(message = 'Cannot adjust locked ledger records') {
+  constructor(
+    message = 'Cannot adjust locked ledger records',
+    extensions: Record<string, unknown> = {},
+  ) {
     super(message, {
       extensions: {
+        ...extensions,
         code: 'LEDGER_LOCK_ERROR',
       },
     });
