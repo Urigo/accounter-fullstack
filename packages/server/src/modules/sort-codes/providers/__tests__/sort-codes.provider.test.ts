@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import type { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { SortCodesProvider } from '../sort-codes.provider.js';
 
 type SortCodeRow = {
@@ -8,48 +9,65 @@ type SortCodeRow = {
   name: string;
   default_irs_code: number | null;
   owner_id: string;
+  tax_treatment?: string | null;
+  used?: boolean;
 };
 
+/**
+ * `rows` is what every statement answers with, so an update finds its stored sort code in it. The
+ * lock check and the audit entry are covered against a real database in
+ * `__tests__/sort-code-lock.integration.test.ts`.
+ */
 function createProvider(rows: SortCodeRow[] = [], ownerId = 'owner-a') {
   const query = vi.fn().mockResolvedValue({ rows, rowCount: rows.length });
   const db = {
     query,
+    transaction: (fn: (client: { query: typeof query }) => Promise<unknown>) => fn({ query }),
   } as unknown as TenantAwareDBClient;
 
   const getVerifiedAdminContext = vi.fn().mockResolvedValue({ ownerId });
   const adminContextProvider = {
     getVerifiedAdminContext,
+    getLedgerLockForUpdate: vi.fn().mockResolvedValue(null),
   } as unknown as AdminContextProvider;
+  const auditLogsProvider = { log: vi.fn() } as unknown as AuditLogsProvider;
 
   return {
-    provider: new SortCodesProvider(db, adminContextProvider),
+    provider: new SortCodesProvider(db, adminContextProvider, auditLogsProvider),
     db,
     query,
     getVerifiedAdminContext,
   };
 }
 
+/** The values of the `UPDATE` statements sent, in order. */
+function updateCalls(query: ReturnType<typeof vi.fn>): unknown[][] {
+  return query.mock.calls
+    .filter(([text]) => String(text).includes('UPDATE accounter_schema.sort_codes'))
+    .map(([, values]) => values as unknown[]);
+}
+
+const STORED: SortCodeRow = { key: 100, name: 'Old', default_irs_code: null, owner_id: 'owner-a' };
+
 describe('SortCodesProvider.updateSortCode', () => {
   it('injects the context ownerId into the update query values (regression for #3787)', async () => {
-    const { provider, query, getVerifiedAdminContext } = createProvider([], 'owner-a');
+    const { provider, query, getVerifiedAdminContext } = createProvider([STORED], 'owner-a');
 
     await provider.updateSortCode({ key: 100, name: 'New Name', defaultIrsCode: undefined });
 
     expect(getVerifiedAdminContext).toHaveBeenCalledTimes(1);
-    expect(query).toHaveBeenCalledTimes(1);
-
-    const [queryText, values] = query.mock.calls[0];
-    expect(queryText).toContain('UPDATE accounter_schema.sort_codes');
+    const updates = updateCalls(query);
+    expect(updates).toHaveLength(1);
     // The WHERE clause is scoped by both key and owner_id; the ownerId must be supplied.
-    expect(values).toContain('owner-a');
+    expect(updates[0]).toContain('owner-a');
   });
 
   it('forwards key, name and defaultIrsCode to the update query', async () => {
-    const { provider, query } = createProvider([], 'owner-a');
+    const { provider, query } = createProvider([STORED], 'owner-a');
 
     await provider.updateSortCode({ key: 100, name: 'New Name', defaultIrsCode: 42 });
 
-    const [, values] = query.mock.calls[0];
+    const [values] = updateCalls(query);
     expect(values).toContain(100);
     expect(values).toContain('New Name');
     expect(values).toContain(42);
@@ -70,10 +88,11 @@ describe('SortCodesProvider.updateSortCode', () => {
     expect(query).toHaveBeenCalledTimes(1);
 
     await provider.updateSortCode({ key: 100, name: 'New', defaultIrsCode: undefined });
+    const callsAfterUpdate = query.mock.calls.length;
 
     // cache was cleared, so the next read re-queries
     await provider.getAllSortCodes();
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(query).toHaveBeenCalledTimes(callsAfterUpdate + 1);
   });
 });
 
@@ -137,14 +156,15 @@ describe('SortCodesProvider tax treatment', () => {
   });
 
   it('sets or clears the treatment on update only when asked to', async () => {
-    const { provider, query } = createProvider([], 'owner-a');
+    const { provider, query } = createProvider([{ ...STORED, used: false }], 'owner-a');
 
     await provider.updateSortCode({ key: 930, setTaxTreatment: true, taxTreatment: 'RESERVES' });
     await provider.updateSortCode({ key: 931, setTaxTreatment: true, taxTreatment: null });
     await provider.updateSortCode({ key: 932, name: 'Renamed' });
 
-    expect(query.mock.calls[0][1]).toEqual(expect.arrayContaining([true, 'RESERVES']));
-    expect(query.mock.calls[1][1]).toEqual(expect.arrayContaining([true, null]));
-    expect(query.mock.calls[2][1]).not.toContain(true);
+    const updates = updateCalls(query);
+    expect(updates[0]).toEqual(expect.arrayContaining([true, 'RESERVES']));
+    expect(updates[1]).toEqual(expect.arrayContaining([true, null]));
+    expect(updates[2]).not.toContain(true);
   });
 });
