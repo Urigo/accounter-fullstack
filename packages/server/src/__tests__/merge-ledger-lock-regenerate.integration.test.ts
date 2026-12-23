@@ -203,14 +203,14 @@ const mergeCharges = (base: string, merged: string[]) =>
     { base, merged },
   );
 
-const lockLedger = (date: string) =>
+const lockLedger = (date: string, overrideReason?: string) =>
   execute(
     /* GraphQL */ `
-      mutation ($date: TimelessDate!) {
-        lockLedgerRecords(date: $date)
+      mutation ($date: TimelessDate!, $overrideReason: String) {
+        lockLedgerRecords(date: $date, overrideReason: $overrideReason)
       }
     `,
-    { date },
+    { date, overrideReason },
   );
 
 async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -397,7 +397,8 @@ describe('merging an open charge into a charge with locked records, then regener
     await remove(openTable, openId);
     await regenerate(CLOSED_CHARGE_ID);
     await regenerate(OPEN_CHARGE_ID);
-    expect((await lockLedger(LOCK_DATE)).errors).toBeUndefined();
+    // half a charge is not ready for the lock, so the year was closed over it with a reason
+    expect((await lockLedger(LOCK_DATE, 'test: unmatched charge')).errors).toBeUndefined();
     const before = await storedRecords(CLOSED_CHARGE_ID, OPEN_CHARGE_ID);
     expect(before.filter(isFrozen)).toHaveLength(1);
     expect(before).toHaveLength(2);
