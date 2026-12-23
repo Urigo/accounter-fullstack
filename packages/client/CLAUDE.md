@@ -125,6 +125,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
   to wrap, and the glossary of accounting terms: read it before adding or changing text.
 - A new or changed sentence needs its Hebrew in the same PR, or
   `src/i18n/__tests__/dictionary.test.ts` fails.
+- The server writes its errors and warnings in English. GraphQL errors are translated on arrival;
+  text inside the data goes through `serverText()` from `src/i18n/server-text.js` where it is shown.
+  The Hebrew is in `src/i18n/server-he/*.json`, and `src/i18n/__tests__/server-text.test.ts` fails
+  when the server has a message without it.
 - Hebrew is right-to-left: use direction-aware classes (`ms-*`, `pe-*`, `start-*`, `text-end`,
   `border-s`), not `ml-*`, `pr-*`, `left-*`, `text-right`.
 - The Israeli tax forms and payslips are Hebrew in both languages and are not translated.

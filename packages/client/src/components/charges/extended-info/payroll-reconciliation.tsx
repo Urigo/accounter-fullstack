@@ -11,6 +11,7 @@ import {
 } from '../../../gql/graphql.js';
 import { formatIls, formatMonth } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import { getFinancialEntityHref, ROUTES } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
@@ -309,7 +310,9 @@ function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactEle
       )}
       {calculated.status !== ChargePayrollStatus.Matches &&
         calculated.status !== ChargePayrollStatus.Differs &&
-        calculated.reason && <p className="text-sm text-gray-600">{calculated.reason}</p>}
+        calculated.reason && (
+          <p className="text-sm text-gray-600">{serverText(calculated.reason)}</p>
+        )}
       {calculated.reconciliation && (
         <ReconciliationTable
           reconciliation={calculated.reconciliation}

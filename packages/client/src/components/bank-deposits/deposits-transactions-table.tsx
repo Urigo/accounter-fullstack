@@ -14,6 +14,7 @@ import {
   SharedDepositTransactionsDocument,
 } from '../../gql/graphql.js';
 import { t } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import {
   DiscussionCounter,
   itemDiscussionsOf,
@@ -279,7 +280,7 @@ export function DepositsTransactionsTable({
             </div>
           )}
           {timelineWarnings.map(warning => (
-            <div key={warning}>{warning}</div>
+            <div key={warning}>{serverText(warning)}</div>
           ))}
           {unmatchedTaxEvents.length > 0 && (
             <div>

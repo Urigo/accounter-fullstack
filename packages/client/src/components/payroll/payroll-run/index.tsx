@@ -19,6 +19,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -342,7 +343,7 @@ export function PayrollScreen(): ReactElement {
                   >
                     {skipped.worker.name}
                   </Link>
-                  : {skipped.reason}
+                  : {serverText(skipped.reason)}
                 </li>
               ))}
             </ul>
