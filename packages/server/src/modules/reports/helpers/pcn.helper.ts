@@ -13,6 +13,7 @@ import { getVatRecords } from '../resolvers/get-vat-records.resolver.js';
 import type { VatReportResultProto } from '../types.js';
 import {
   describeIncompleteVatReportDocuments,
+  incompleteDocumentsOfTheMonth,
   type RawVatReportRecord,
 } from './vat-report.helper.js';
 
@@ -325,9 +326,11 @@ export async function getPcn874VatRecords(
     injector,
     { includeChargeBuckets: false },
   );
-  if (!skipIncompleteDocuments && incompleteDocuments.length) {
+  // A document that belongs to no month (no date at all) is listed on the report and refuses nothing.
+  const blocking = incompleteDocumentsOfTheMonth(incompleteDocuments);
+  if (!skipIncompleteDocuments && blocking.length) {
     throw new Error(
-      `Cannot build the PCN874 records for ${monthDate}: ${describeIncompleteVatReportDocuments(incompleteDocuments)}`,
+      `Cannot build the PCN874 records for ${monthDate}: ${describeIncompleteVatReportDocuments(blocking)}`,
     );
   }
   return [...income, ...expenses];

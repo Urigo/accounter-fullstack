@@ -124,8 +124,9 @@ export type VatReportRecords = {
   businessTrips: IGetChargesByIdsResult[];
   /**
    * VAT-relevant documents left out of `income`/`expenses` because they lack an amount, currency
-   * or date. Always filled, also when the charge buckets are skipped, so callers whose output must
-   * cover the whole month (PCN874, ledger) can refuse or flag it (#4946).
+   * or date, or cannot be computed (no VAT or exchange rate, and the like). Always filled, for the
+   * whole month whatever the options or the `chargesType` filter, so callers whose output must
+   * cover the month (PCN874, ledger) can refuse or flag it (#4946, #4979).
    */
   incompleteDocuments: IncompleteVatReportDocument[];
 };
