@@ -134,15 +134,14 @@ export const notes: readonly Note[] = [
     id: 'ledger-regeneration',
     title: 'Ledger regeneration and validity: VALID, DIFF, INVALID and the ledger lock',
     body:
-      'Ledger records are generated from a charge and stored. Changing the charge (its ' +
-      'transactions, documents, misc expenses, type or tax category) does not update the stored ' +
-      'records: run regenerateLedger. The ledger status of a charge compares the stored records ' +
-      'with a fresh generation: VALID when they match, DIFF when they differ (regenerate), ' +
-      'INVALID when the generation fails, reports errors or does not balance (fix the charge ' +
-      'first; the errors say what is wrong). Read it with chargesLedgerStatus; a regenerate that ' +
-      'returned a Ledger proves it only when isBalanced is true and validate.errors is empty. A ' +
-      'charge on or before the ledger lock date is locked: it reads VALID and cannot be ' +
-      'regenerated.',
+      'Ledger records are generated from a charge and stored. Changing the charge does not update ' +
+      'them: run regenerateLedger. chargesLedgerStatus compares the stored records with a fresh ' +
+      'generation: VALID when they match, DIFF when they differ (regenerate), INVALID when the ' +
+      'generation fails, reports errors or does not balance (fix the charge first; the errors say ' +
+      'what is wrong). NOT_CHECKED says nothing: the request read several businesses, so read the ' +
+      'charge again with only its own in scope. A regenerate that returned a Ledger proves it only ' +
+      'when isBalanced is true and validate.errors is empty. Records up to the ledger lock ' +
+      'date never change: regenerating posts changes after it.',
   },
   {
     id: 'vat-report',
@@ -166,8 +165,8 @@ export const notes: readonly Note[] = [
       'in the type, date, amounts and parties. Pass isSensitive false to get OCR: true or ' +
       'omitted stores the file UNPROCESSED with no data. With a chargeId the documents join that ' +
       'charge; without one a single new charge is created for the batch. Results come one per ' +
-      'URL, in order. Sending the file bytes needs a multipart request ' +
-      '(Mutation.batchUploadDocuments), which a plain JSON GraphQL call cannot carry. ' +
+      'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
+      'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
       'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
   },
   {

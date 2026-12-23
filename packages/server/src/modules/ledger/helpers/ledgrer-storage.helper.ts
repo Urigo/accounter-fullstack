@@ -113,7 +113,7 @@ export function ledgerRecordsGenerationPartialMatchComparison(
   };
 }
 
-function isExactMatch(
+export function isExactMatch(
   storageRecord: IGetLedgerRecordsByChargesIdsResult,
   newRecord: IGetLedgerRecordsByChargesIdsResult,
 ): boolean {

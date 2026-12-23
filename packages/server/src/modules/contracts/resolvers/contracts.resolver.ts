@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { formatFinancialAmount, type OptionalOwnerId } from '../../../shared/helpers/index.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { normalizeDocumentType } from '../../documents/resolvers/common.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
@@ -87,16 +88,17 @@ export const contractsResolvers: ContractsModule.Resolvers = {
           purchaseOrders: [...input.purchaseOrders],
           remarks: input.remarks,
           startDate: input.startDate,
-          operationsLimit: input.operationsLimit?.toString(),
+          // The column is NOT NULL, and a NULL parameter bypasses its default of 0
+          operationsLimit: (input.operationsLimit ?? 0).toString(),
         };
-        if (input.deactivateContracts && input.deactivateContracts.length > 0) {
-          await Promise.all(
-            input.deactivateContracts.map(contractId =>
-              injector.get(ContractsProvider).updateContract({ contractId, isActive: false }),
-            ),
-          );
-        }
-        return injector.get(ContractsProvider).createContract(params);
+        const contractsProvider = injector.get(ContractsProvider);
+        // Together or not at all: a failed insert must not leave the old contracts deactivated.
+        return await injector.get(TenantAwareDBClient).transaction(async () => {
+          for (const contractId of input.deactivateContracts ?? []) {
+            await contractsProvider.updateContract({ contractId, isActive: false });
+          }
+          return contractsProvider.createContract(params);
+        });
       } catch (e) {
         console.error('Error creating contract', e);
         throw new GraphQLError('Error creating contract');
@@ -121,7 +123,7 @@ export const contractsResolvers: ContractsModule.Resolvers = {
           startDate: input.startDate,
           operationsLimit: input.operationsLimit?.toString(),
         };
-        return injector.get(ContractsProvider).updateContract(params);
+        return await injector.get(ContractsProvider).updateContract(params);
       } catch (e) {
         console.error('Error updating contract', e);
         throw new GraphQLError('Error updating contract');
@@ -129,7 +131,7 @@ export const contractsResolvers: ContractsModule.Resolvers = {
     },
     deleteContract: async (_, { id }, { injector }) => {
       try {
-        return injector.get(ContractsProvider).deleteContract(id);
+        return await injector.get(ContractsProvider).deleteContract(id);
       } catch (e) {
         console.error('Error deleting contract', e);
         throw new GraphQLError('Error deleting contract');

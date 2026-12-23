@@ -184,8 +184,16 @@ describe('buildInstructions', () => {
       const onlyIn = (a: string[], b: string[]) => a.filter(line => !b.includes(line));
 
       // The lead, and the lines about changes for the one line about there being none.
-      expect(onlyIn(withWrites, readOnly)).toHaveLength(3);
+      expect(onlyIn(withWrites, readOnly)).toHaveLength(4);
       expect(onlyIn(readOnly, withWrites)).toHaveLength(2);
+    });
+
+    it('sends a model with a shell to the direct upload instead of base64, only when it can attach', () => {
+      const withWrites = buildInstructions(auth, WRITE);
+
+      expect(withWrites).toContain('createDocumentUploadTarget');
+      expect(withWrites).toContain('batchUploadDocumentsFromUrls');
+      expect(buildInstructions(auth, READ_ONLY)).not.toContain('createDocumentUploadTarget');
     });
   });
 

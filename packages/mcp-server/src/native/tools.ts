@@ -796,7 +796,8 @@ const mutateInput = z.object({
     ),
   operation: operationInput,
   variables: variablesInput.describe(
-    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each).',
+    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each). ' +
+      'For a file on disk over a few KB, if you have a shell, upload it with createDocumentUploadTarget and curl instead, and attach its fileUrl.',
   ),
   business: businessInput.describe(
     'The business to change, by name or id. Needed only if the user has more than one (they are named in the server instructions).',
