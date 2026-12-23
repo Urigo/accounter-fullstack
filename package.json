@@ -85,7 +85,7 @@
     "concurrently": "10.1.0",
     "eslint": "10.17.0",
     "eslint-config-flat-gitignore": "2.4.0",
-    "graphql": "16.15.0",
+    "graphql": "17.1.0",
     "graphql-yoga": "6.2.0",
     "husky": "9.1.7",
     "lint-staged": "17.7.0",
@@ -101,8 +101,7 @@
     "vitest": "5.1.1"
   },
   "resolutions": {
-    "@slonik/pg-driver@npm:^49.15.0": "patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch",
-    "graphql": "16.15.0"
+    "@slonik/pg-driver@npm:^49.15.0": "patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"
