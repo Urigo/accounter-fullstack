@@ -42,6 +42,7 @@ import {
 import { DirtyTemplateSwitchConfirmation } from './dialogs/dirty-template-switch-confirmation.js';
 import { DiscardApprovalsConfirmation } from './dialogs/discard-approvals-confirmation.js';
 import { NewBranchDialog, type NewBranchDialogRef } from './dialogs/new-branch-dialog.js';
+import { OppositeSideDialog, type OppositeSideDialogRef } from './dialogs/opposite-side-dialog.js';
 import { RenameBranchDialog, type RenameBranchDialogRef } from './dialogs/rename-branch-dialog.js';
 import {
   RenameTemplateDialog,
@@ -73,6 +74,7 @@ import {
   setPeriodParams,
   writeParam,
 } from './utils/search-params.js';
+import { splitBySign } from './utils/sign-split.js';
 import { buildSnapshotInput } from './utils/snapshot.js';
 import { serializeReportTree } from './utils/template-serialization.js';
 import { isBuiltFrom, patchLeafValues, type TreeBuildInputs } from './utils/tree-sync.js';
@@ -162,6 +164,10 @@ const dynamicReportTemplateQuery = graphql`
           isOpen
           hebrewText
           sortCode
+          oppositeSide {
+            side
+            branchId
+          }
         }
       }
     }
@@ -337,11 +343,16 @@ export function DynamicReport() {
   // Tree state
   const [bankTree, setBankTree] = useState<FlatNode<CustomData>[]>([]);
   const [reportTree, setReportTree] = useState<FlatNode<CustomData>[]>([]);
+  // The report as it is presented: accounts whose balance is on the other side of their branch's
+  // rule are shown and summed under that rule's branch (see splitBySign). Every layer reads this
+  // one; saves, drags and edits work on `reportTree`, where each account stays where it was placed.
+  const shownReportTree = useMemo(() => splitBySign(reportTree), [reportTree]);
 
   // Dialogs
   const renameBranchDialogRef = useRef<RenameBranchDialogRef>(null);
   const deleteBranchConfirmationRef = useRef<DeleteBranchConfirmationRef>(null);
   const newBranchDialogRef = useRef<NewBranchDialogRef>(null);
+  const oppositeSideDialogRef = useRef<OppositeSideDialogRef>(null);
 
   const saveAsNewTemplateDialogRef = useRef<SaveAsNewTemplateDialogRef>(null);
   const renameTemplateDialogRef = useRef<RenameTemplateDialogRef>(null);
@@ -457,7 +468,7 @@ export function DynamicReport() {
     toDate,
     scopeOwnerId,
     selectedBaselineId,
-    reportTree,
+    reportTree: shownReportTree,
     businessSums,
   });
 
@@ -485,7 +496,7 @@ export function DynamicReport() {
     handleBranchApprovalChange,
     resolveSaveApprovals,
   } = useApprovalLayer({
-    reportTree,
+    reportTree: shownReportTree,
     approvalOverrides,
     setApprovalOverrides,
     baseline,
@@ -510,7 +521,7 @@ export function DynamicReport() {
   // guard, and not gated by the Edit switch, the lock or a pinned baseline.
   const comments = useCommentsLayer({
     templateName: currentTemplate?.name ?? null,
-    reportTree,
+    reportTree: shownReportTree,
     ghosts: reportDiff?.ghosts,
     fromDate,
     toDate,
@@ -658,7 +669,7 @@ export function DynamicReport() {
       onDrop({ source, location }) {
         const payload = source.data as DragPayload;
         const target = location.current.dropTargets[0];
-        if (!target) return;
+        if (!target || target.data.ignoreDrop) return;
         const targetNodeId = target.data.nodeId as string;
         const targetTreeId = target.data.treeId as 'bank' | 'report';
         const instruction = extractInstruction(target.data);
@@ -701,6 +712,10 @@ export function DynamicReport() {
 
   const handleRenameBranch = useCallback((nodeId: string, currentName: string) => {
     renameBranchDialogRef.current?.renameBranch(nodeId, currentName);
+  }, []);
+
+  const handleEditOppositeSide = useCallback((nodeId: string) => {
+    oppositeSideDialogRef.current?.editOppositeSide(nodeId);
   }, []);
 
   const handleDeleteBranch = useCallback((nodeId: string) => {
@@ -934,10 +949,10 @@ export function DynamicReport() {
   );
 
   const handleDownloadCSV = useCallback(() => {
-    // The export walks the full reportTree, so the Needs review filter doesn't narrow it.
+    // The export walks the whole report as shown, so the Needs review filter doesn't narrow it.
     const csv = buildReportCsv(
-      reportTree,
-      buildNodeStats(reportTree),
+      shownReportTree,
+      buildNodeStats(shownReportTree),
       nodeId => effectiveStatuses.get(nodeId)?.status,
       branchId => branchStatus(approvalStats.get(branchId)),
     );
@@ -949,7 +964,7 @@ export function DynamicReport() {
     link.download = `dynamic-report-${fromDate}-${toDate}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [reportTree, effectiveStatuses, approvalStats, fromDate, toDate]);
+  }, [shownReportTree, effectiveStatuses, approvalStats, fromDate, toDate]);
 
   useEffect(() => {
     setFiltersContext(null);
@@ -1058,7 +1073,7 @@ export function DynamicReport() {
           <TreePanel
             treeId="report"
             title={t('Report')}
-            nodes={reportTree}
+            nodes={shownReportTree}
             editMode={editMode}
             emptyMessage={t('Drop entities here to build your report')}
             isCollapsed={collapsedPanel === 'report'}
@@ -1067,6 +1082,7 @@ export function DynamicReport() {
             onToggleExpand={handleToggleRevealedExpand}
             onRename={handleRenameBranch}
             onDelete={handleDeleteBranch}
+            onEditOppositeSide={handleEditOppositeSide}
             diff={reportDiff}
             leafStatuses={effectiveStatuses}
             approvalStats={approvalStats}
@@ -1112,6 +1128,13 @@ export function DynamicReport() {
         setBankTree={setBankTree}
         reportTree={reportTree}
         setReportTree={setReportTree}
+      />
+
+      <OppositeSideDialog
+        ref={oppositeSideDialogRef}
+        reportTree={reportTree}
+        setReportTree={setReportTree}
+        setIsDirty={setIsDirty}
       />
 
       <NewBranchDialog

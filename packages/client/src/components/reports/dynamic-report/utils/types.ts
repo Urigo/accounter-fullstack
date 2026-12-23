@@ -3,12 +3,32 @@ import { rollup } from './rollup.js';
 
 export type NodeType = 'sort-code-branch' | 'synthetic-branch' | 'financial-entity';
 
+/** The side of an account's balance. Leaf values are debit positive: above zero is a debit. */
+export type BalanceSide = 'debit' | 'credit';
+
+/**
+ * A branch's rule for the accounts under it whose balance is on `side`: they are shown, and summed,
+ * under the branch `branchId` instead, as audited statements split a group of counterparties
+ * (suppliers paid ahead are an asset, the suppliers owed a liability). See `splitBySign`.
+ */
+export type OppositeSide = { side: BalanceSide; branchId: string };
+
+/** Where a leaf the split moved is placed, for its row to say so. */
+export type ShownFrom = { branchId: string; branchText: string; side: BalanceSide };
+
 export type CustomData = {
   nodeType: NodeType;
   hebrewText?: string;
   value?: number | null;
   sortCode?: number | null;
   isOpen: boolean;
+  /** On a branch: where its accounts with a balance on the other side are shown. Persisted. */
+  oppositeSide?: OppositeSide;
+  /**
+   * On a leaf `splitBySign` moved: the branch it is placed under, which it is shown apart from
+   * because of the side of its balance. Runtime-only — never serialized.
+   */
+  shownFrom?: ShownFrom;
   entityType?: 'business' | 'person';
   /**
    * The entity's GraphQL type, read with its value, so its name can link to the right page (a tax
