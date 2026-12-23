@@ -188,3 +188,34 @@ describe('buildReportTree', () => {
     });
   });
 });
+
+describe('buildReportTree — a branch splitting its accounts by side', () => {
+  it('reads the rule of a branch, with its branch id as a string', () => {
+    const suppliers: TemplateNode = {
+      ...tmplBranch('suppliers', 0),
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: false,
+        oppositeSide: { side: 'debit', branchId: '7' },
+      },
+    };
+    const { reportTree } = buildReportTree([tmplBranch(7, 0), suppliers], []);
+    expect(reportTree.find(n => n.id === 'suppliers')!.data.oppositeSide).toEqual({
+      side: 'debit',
+      branchId: '7',
+    });
+  });
+
+  it('ignores a rule with an unknown side', () => {
+    const suppliers: TemplateNode = {
+      ...tmplBranch('suppliers', 0),
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: false,
+        oppositeSide: { side: 'both', branchId: 'x' },
+      },
+    };
+    const { reportTree } = buildReportTree([suppliers], []);
+    expect(reportTree[0].data.oppositeSide).toBeUndefined();
+  });
+});

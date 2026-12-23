@@ -1,5 +1,5 @@
 import type { DynamicReportQuery } from '../../../../gql/graphql.js';
-import type { CustomData, FlatNode } from './types.js';
+import type { CustomData, FlatNode, OppositeSide } from './types.js';
 
 export const REPORT_ROOT = 'report';
 
@@ -20,10 +20,19 @@ type TemplateNode = {
   data: {
     nodeType: string;
     isOpen: boolean;
-    hebrewText?: string;
+    hebrewText?: string | null;
     sortCode?: number | null;
+    oppositeSide?: { side: string; branchId: string } | null;
   };
 };
+
+/** The persisted rule of a branch, or undefined for none or a malformed one. */
+export function readOppositeSide(
+  raw: { side: string; branchId: string | number } | null | undefined,
+): OppositeSide | undefined {
+  if (!raw || (raw.side !== 'debit' && raw.side !== 'credit')) return undefined;
+  return { side: raw.side, branchId: String(raw.branchId) };
+}
 
 type BusinessSum = Extract<
   NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
@@ -54,6 +63,8 @@ export function buildReportTree(
         ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
         ...(node.data.sortCode == null ? {} : { sortCode: node.data.sortCode }),
       };
+      const oppositeSide = readOppositeSide(node.data.oppositeSide);
+      if (oppositeSide) data.oppositeSide = oppositeSide;
 
       if (node.data.nodeType === 'sort-code-branch' && typeof node.id === 'number') {
         data.sortCode = node.id;

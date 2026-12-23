@@ -3,12 +3,25 @@ import { TIMELESS_DATE_REGEX, UUID_REGEX } from '../../../shared/constants.js';
 import { AccountantStatus } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 
+/**
+ * A branch's rule for the accounts under it whose balance is on `side`: they are shown, and summed,
+ * under the branch `branchId` instead. Suppliers paid ahead (a debit balance) under advances to
+ * suppliers, customers who paid ahead (a credit balance) under advances from customers.
+ */
+const dynamicReportOppositeSide = z
+  .object({
+    side: z.enum(['debit', 'credit']),
+    branchId: z.union([z.string(), z.number()]),
+  })
+  .strict();
+
 const dynamicReportNodeData = z
   .object({
     nodeType: z.enum(['synthetic-branch', 'sort-code-branch', 'financial-entity']),
     isOpen: z.boolean(),
     hebrewText: z.string().optional(),
     sortCode: z.number().nullable().optional(),
+    oppositeSide: dynamicReportOppositeSide.optional(),
   })
   .strict();
 

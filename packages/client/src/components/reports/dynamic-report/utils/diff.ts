@@ -1,5 +1,6 @@
 import { t } from '../../../../i18n/index.js';
-import { REPORT_ROOT } from './report-tree.js';
+import { readOppositeSide, REPORT_ROOT } from './report-tree.js';
+import { splitBySign } from './sign-split.js';
 import { buildNodeStats, type CustomData, type FlatNode, type NodeStats } from './types.js';
 
 /**
@@ -19,6 +20,7 @@ export type BaselineNode = {
     isOpen: boolean;
     hebrewText?: string | null;
     sortCode?: number | null;
+    oppositeSide?: { side: string; branchId: string } | null;
   };
 };
 
@@ -78,6 +80,9 @@ function rehydrateBaseline(baseline: Baseline): FlatNode<CustomData>[] {
       ...(node.droppable ? {} : { value: baseline.values.get(node.id) ?? 0 }),
       ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
       ...(node.data.sortCode == null ? {} : { sortCode: node.data.sortCode }),
+      ...(node.droppable && readOppositeSide(node.data.oppositeSide)
+        ? { oppositeSide: readOppositeSide(node.data.oppositeSide) }
+        : {}),
     },
   }));
 }
@@ -100,7 +105,9 @@ function subtree(stats: NodeStats, id: string): number {
  * persisted to anchor it, so every reorder would read as a change to every following sibling.
  */
 export function buildReportDiff(current: FlatNode<CustomData>[], baseline: Baseline): ReportDiff {
-  const baselineTree = rehydrateBaseline(baseline);
+  // `current` is the report as shown (see splitBySign), so the baseline is split the same way, by
+  // its own rules and values: an account whose balance changed side reads as moved.
+  const baselineTree = splitBySign(rehydrateBaseline(baseline));
 
   const currentById = new Map(current.map(node => [node.id, node]));
   const baselineById = new Map(baselineTree.map(node => [node.id, node]));
