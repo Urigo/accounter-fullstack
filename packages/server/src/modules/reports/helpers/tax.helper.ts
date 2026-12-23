@@ -185,9 +185,13 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
     negate: true,
   };
+  // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      reservesSortCodes.has(sortCode) && !excludedTaxCategories.includes(financialEntityId),
+      reservesSortCodes.has(sortCode) &&
+      !excludedTaxCategories.includes(financialEntityId) &&
+      financialEntityId !== salaryExcessExpensesTaxCategoryId,
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
