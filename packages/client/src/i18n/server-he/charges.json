@@ -182,6 +182,7 @@
   "Failed to fetch validation data": "טעינת נתוני האימות נכשלה",
   "Failed to fetch charge spread records": "טעינת רשומות הפריסה של החיוב נכשלה",
   "Failed to fetch charge for document": "טעינת החיוב של המסמך נכשלה",
+  "Document was not inserted": "המסמך לא נשמר",
   "Admin context not found for the requested business": "הגדרות הניהול (admin context) של העסק המבוקש לא נמצאו",
   "Unknown year-end financial charge kind \"{0}\"": "סוג לא מוכר של חיוב פיננסי לסוף שנה: \"{0}\"",
   "Balance charge must include balance records": "חיוב האיזון חייב לכלול רשומות יתרה",
