@@ -54,8 +54,8 @@ export {
 export type * from '../email-ingestion/types.js'
 ```
 
-It contains no logic. The legacy listener package (`packages/gmail-listener`) continues to work
-through this shim until it is decommissioned.
+It contains no logic. The legacy listener package (`packages/gmail-listener`) that needed it was
+removed from the repository in December 2026; the shim and the deprecated GraphQL fields can follow.
 
 ### End-to-end idempotency/dedup/quarantine flow
 
@@ -177,11 +177,12 @@ by unit tests in
 
 ### Rollback procedure
 
-1. **Immediate stop** — set `EMAIL_INGESTION_V2_ENABLED=0` and redeploy (gateway returns `503`;
-   legacy listener continues unaffected).
+1. **Immediate stop** — set `EMAIL_INGESTION_V2_ENABLED=0` and redeploy (gateway returns `503`, and
+   the Worker forwards each message to `FALLBACK_EMAIL`).
 2. **If in shadow mode** — set `EMAIL_INGESTION_SHADOW_MODE=0` instead (gateway responds but stops
    calling server).
-3. **Verify legacy path** — confirm legacy listener is processing new messages.
+3. **Verify the fallback** — confirm new messages arrive in the `FALLBACK_EMAIL` mailbox. Nothing
+   ingests them automatically.
 4. **Capture incident data**:
    - Collect gateway logs with `correlation_id`, `reason_code`, `outcome`.
    - Collect server-side decision_id and audit_id for any affected messages.

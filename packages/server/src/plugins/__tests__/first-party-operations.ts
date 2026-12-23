@@ -86,8 +86,6 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     minOperations: 2,
   },
   { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 40 },
-  // Frozen, and kept only for a rollback: drop this entry when the package goes.
-  { name: 'gmail-listener', roots: ['packages/gmail-listener/src'], minOperations: 2 },
 ];
 
 /** The Relay compiler's output: git-ignored, so measured only when it is there. */

@@ -20,7 +20,6 @@ const config: CodegenConfig = {
     './packages/client/**/*.graphql.ts',
     // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
     '!./packages/client/src/relay/**',
-    './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
     './packages/mcp-server/src/tools/*.ts',
@@ -324,24 +323,6 @@ const config: CodegenConfig = {
             output: 'bigint',
           },
           CountryCode: {
-            input: 'string',
-            output: 'string',
-          },
-        },
-      },
-    },
-    'packages/gmail-listener/src/gql/': {
-      preset: 'client',
-      config: {
-        documentMode: 'string',
-        enumType: 'const',
-        useTypeImports: true,
-        scalars: {
-          FileScalar: {
-            input: 'File',
-            output: 'string',
-          },
-          UUID: {
             input: 'string',
             output: 'string',
           },
