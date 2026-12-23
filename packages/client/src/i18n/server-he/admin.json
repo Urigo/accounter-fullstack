@@ -310,5 +310,8 @@
   "Error fetching sort code {0}": "שגיאה בטעינת קוד המיון {0}",
   "Error adding sort code \"{0}\"": "שגיאה בהוספת קוד המיון \"{0}\"",
   "Error updating sort code {0}": "שגיאה בעדכון קוד המיון {0}",
-  "The ledger lock date changed while the charges were being checked. Nothing was locked: try again.": "תאריך נעילת הנהלת החשבונות השתנה בזמן שהחיובים נבדקו. דבר לא ננעל: נסו שוב."
+  "The ledger lock date changed while the charges were being checked. Nothing was locked: try again.": "תאריך נעילת הנהלת החשבונות השתנה בזמן שהחיובים נבדקו. דבר לא ננעל: נסו שוב.",
+  "A business cannot be merged into itself": "לא ניתן למזג עסק לתוך עצמו",
+  "Business \"{0}\" has locked ledger records, which a merge would rewrite, so it cannot be merged into another business. Keep it as the target and merge the other business into it instead.": "לעסק \"{0}\" יש פקודות יומן נעולות, ומיזוג היה משנה אותן, ולכן לא ניתן למזג אותו לתוך עסק אחר. יש להשאיר אותו כעסק היעד ולמזג לתוכו את העסק האחר.",
+  "Business \"{0}\" has locked ledger records, which a merge would rewrite, so these businesses cannot be merged.": "לעסק \"{0}\" יש פקודות יומן נעולות, ומיזוג היה משנה אותן, ולכן לא ניתן למזג את העסקים האלה."
 }
