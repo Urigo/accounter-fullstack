@@ -604,19 +604,22 @@ export class DocumentsProvider {
 
   /**
    * Pass `dbConnection` to run the update in a transaction scope. The document is read through
-   * `getDocumentsByIdLoader` first, to invalidate its caches: load it before the scope opens, so
-   * that read is a cache hit rather than a DataLoader query inside the scope.
+   * `getDocumentsByIdLoader` before the write so its pre-write keys are known, and all affected
+   * loader entries are cleared after the write resolves.
    */
   public async updateDocument(params: IUpdateDocumentParams, dbConnection?: IDatabaseConnection) {
-    if (params.documentId) {
-      const document = await this.getDocumentsByIdLoader.load(params.documentId);
-      if (document?.charge_id) {
-        this.getDocumentsByChargeIdLoader.clear(document.charge_id);
-      }
-      this.invalidateById(params.documentId);
-    }
+    const previous = params.documentId
+      ? await this.getDocumentsByIdLoader.load(params.documentId).catch(() => undefined)
+      : undefined;
     const totalAmount = params.totalAmount == null ? undefined : Math.abs(params.totalAmount); // ensure amount is positive, as the sign is determined by debtor/creditor
-    return updateDocument.run({ ...params, totalAmount }, dbConnection ?? this.db);
+    const result = await updateDocument.run({ ...params, totalAmount }, dbConnection ?? this.db);
+    if (previous) this.clearDocumentCacheKeys(previous);
+    if (result[0]) {
+      this.clearDocumentCacheKeys(result[0]);
+    } else if (params.documentId) {
+      this.clearDocumentCacheKeys({ id: params.documentId });
+    }
+    return result;
   }
 
   /**
@@ -625,43 +628,35 @@ export class DocumentsProvider {
    * is made in SQL rather than by the caller.
    */
   public async fillDocumentFromOcr(params: IFillDocumentFromOcrParams) {
-    if (params.documentId) {
-      const document = await this.getDocumentsByIdLoader.load(params.documentId);
-      if (document?.charge_id) {
-        this.getDocumentsByChargeIdLoader.clear(document.charge_id);
-      }
-      await this.invalidateById(params.documentId);
-    }
+    const previous = params.documentId
+      ? await this.getDocumentsByIdLoader.load(params.documentId).catch(() => undefined)
+      : undefined;
     const totalAmount = params.totalAmount == null ? undefined : Math.abs(params.totalAmount); // ensure amount is positive, as the sign is determined by debtor/creditor
     const result = await fillDocumentFromOcr.run({ ...params, totalAmount }, this.db);
-    // The write happened after the invalidation above, so anything that read the document in
-    // between re-cached the pre-write row. Clear again rather than leave the stale copy behind.
-    if (params.documentId) {
-      this.getDocumentsByIdLoader.clear(params.documentId);
-      this.getAllocationStatusByDocumentIdLoader.clear(params.documentId);
+    if (previous) this.clearDocumentCacheKeys(previous);
+    if (result[0]) {
+      this.clearDocumentCacheKeys(result[0]);
+    } else if (params.documentId) {
+      this.clearDocumentCacheKeys({ id: params.documentId });
     }
     return result;
   }
 
   /** Pass `client` to run the delete in a transaction scope. */
   public async deleteDocument(params: IDeleteDocumentParams, client?: PoolClient) {
-    if (params.documentId) {
-      const document = await this.getDocumentsByIdLoader.load(params.documentId);
-      if (document?.charge_id) {
-        this.getDocumentsByChargeIdLoader.clear(document.charge_id);
-      }
-      // awaited: inside a transaction scope, nothing may run after the scope has ended
-      await this.invalidateById(params.documentId);
+    const previous = params.documentId
+      ? await this.getDocumentsByIdLoader.load(params.documentId).catch(() => undefined)
+      : undefined;
+    const result = await deleteDocument.run(params, client ?? this.db);
+    if (previous) {
+      this.clearDocumentCacheKeys(previous);
+    } else if (params.documentId) {
+      this.clearDocumentCacheKeys({ id: params.documentId });
     }
-    return deleteDocument.run(params, client ?? this.db);
+    return result;
   }
 
   public async insertDocuments(params: IInsertDocumentsParams, dbConnection?: IDatabaseConnection) {
-    if (params.documents.length) {
-      params.documents.map(doc => {
-        if (doc.chargeId) this.invalidateByChargeId(doc.chargeId);
-      });
-    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const documentsWithOwnerId = params.documents.map(doc =>
       reassureOwnerIdExists(
@@ -669,33 +664,63 @@ export class DocumentsProvider {
         ownerId,
       ),
     );
-    return insertDocuments.run({ documents: documentsWithOwnerId }, dbConnection ?? this.db);
+    const result = await insertDocuments.run(
+      { documents: documentsWithOwnerId },
+      dbConnection ?? this.db,
+    );
+    for (const doc of params.documents) {
+      if (doc.chargeId) this.getDocumentsByChargeIdLoader.clear(doc.chargeId);
+      if (doc.debtorId) this.getDocumentsByBusinessIdLoader.clear(doc.debtorId);
+      if (doc.creditorId) this.getDocumentsByBusinessIdLoader.clear(doc.creditorId);
+    }
+    for (const document of result) {
+      this.clearDocumentCacheKeys(document);
+    }
+    if (params.documents.length) this.allDocumentsCache = null;
+    return result;
   }
 
   public async replaceDocumentsChargeId(
     params: IReplaceDocumentsChargeIdParams,
     client?: PoolClient,
   ) {
-    if (params.assertChargeID) {
-      this.invalidateByChargeId(params.assertChargeID);
-    }
+    const result = await replaceDocumentsChargeId.run(params, client ?? this.db);
+    // Clear after the move: invalidating the asserted charge loads the moved documents and clears
+    // their by-id entries; the replaced charge key is cleared directly.
+    if (params.assertChargeID) await this.invalidateByChargeId(params.assertChargeID);
     if (params.replaceChargeID) {
-      this.invalidateByChargeId(params.replaceChargeID);
+      this.getDocumentsByChargeIdLoader.clear(params.replaceChargeID);
     }
-    return replaceDocumentsChargeId.run(params, client ?? this.db);
+    this.allDocumentsCache = null;
+    return result;
+  }
+
+  /** Clears every loader key a document row can be cached under. */
+  private clearDocumentCacheKeys(document: {
+    id?: string | null;
+    charge_id?: string | null;
+    file_hash?: string | number | null;
+    debtor_id?: string | null;
+    creditor_id?: string | null;
+  }) {
+    if (document.id) {
+      this.getDocumentsByIdLoader.clear(document.id);
+      this.getAllocationStatusByDocumentIdLoader.clear(document.id);
+    }
+    if (document.charge_id) this.getDocumentsByChargeIdLoader.clear(document.charge_id);
+    if (document.file_hash) this.getDocumentByHash.clear(Number(document.file_hash));
+    if (document.debtor_id) this.getDocumentsByBusinessIdLoader.clear(document.debtor_id);
+    if (document.creditor_id) this.getDocumentsByBusinessIdLoader.clear(document.creditor_id);
+    this.allDocumentsCache = null;
   }
 
   public async invalidateById(id: string) {
-    const document = await this.getDocumentsByIdLoader.load(id);
+    const document = await this.getDocumentsByIdLoader.load(id).catch(() => undefined);
     if (document) {
-      if (document.charge_id) this.getDocumentsByChargeIdLoader.clear(document.charge_id);
-      if (document.file_hash) this.getDocumentByHash.clear(Number(document.file_hash));
-      if (document.debtor_id) this.getDocumentsByBusinessIdLoader.clear(document.debtor_id);
-      if (document.creditor_id) this.getDocumentsByBusinessIdLoader.clear(document.creditor_id);
+      this.clearDocumentCacheKeys(document);
+    } else {
+      this.clearDocumentCacheKeys({ id });
     }
-    this.getDocumentsByIdLoader.clear(id);
-    this.getAllocationStatusByDocumentIdLoader.clear(id);
-    this.allDocumentsCache = null;
   }
 
   public async invalidateByChargeId(chargeId: string) {
