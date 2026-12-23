@@ -63,6 +63,19 @@ export const UNSCOPED_OPERATION_CONTEXT: Partial<OperationContext> = Object.free
 });
 
 /**
+ * The `accept` header of every urql request. urql's own asks for `application/graphql-response+json`
+ * first and the server answers with the first type it is asked for, but the proxy in front of the
+ * deployed API compresses `application/json` and `multipart/mixed`, not that one: large lists
+ * reached the browser uncompressed, several times their compressed size. `multipart/mixed` is for
+ * `@defer`.
+ *
+ * With `application/json` the server answers 200 when an operation fails with GraphQL errors, where
+ * the other type may give a 4xx or 5xx. Read a failure from the result's `error`, which is the same
+ * for both, not from the response status.
+ */
+const GRAPHQL_ACCEPT = 'application/json, text/event-stream, multipart/mixed';
+
+/**
  * Operation context that sends one operation to a single business, whatever the app-wide scope:
  * `x-business-scope` names that business alone. For a write that must land in the business a
  * record belongs to, when the screen lists records of several. Pass it per call (a mutation's
@@ -71,7 +84,8 @@ export const UNSCOPED_OPERATION_CONTEXT: Partial<OperationContext> = Object.free
 export function operationContextForBusiness(businessId: string): Partial<OperationContext> {
   return {
     [SKIP_BUSINESS_SCOPE]: true,
-    fetchOptions: { headers: { 'x-business-scope': businessId } },
+    // An operation's `fetchOptions` replace the client's, so `accept` is repeated here.
+    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT, 'x-business-scope': businessId } },
   };
 }
 
@@ -376,6 +390,7 @@ export function getUrqlClient(): Client {
     // urql's default sends queries as GET with the query and variables in the URL, so every new
     // page or filter was a new URL and paid a preflight round trip of its own.
     preferGetMethod: false,
+    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT } },
     // Aborts a request a task after urql does, so ending a deferred query mid-stream logs no
     // uncaught AbortError. See `urql-fetch.ts`.
     fetch: deferAbortFetch(),
