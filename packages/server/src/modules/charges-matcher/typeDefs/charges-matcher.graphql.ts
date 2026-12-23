@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Find potential matches for a single unmatched charge: up to 5 charges it could be merged with, highest confidence first. An unmatched charge has bank / card transactions and no receipt-type document, or accounting documents (invoices, receipts) and no transactions; the suggestions are charges of the other kind. Candidates are the COMMON and BUSINESS_TRIP charges of the request's primary business dated within 12 months before or after the charge. Fails when the charge is not found, is already matched, or has neither transactions nor accounting documents. To accept a suggestion call mergeCharges. "
+    " Find potential matches for a single unmatched charge: up to 5 charges it could be merged with, highest confidence first. An unmatched charge has bank / card transactions and no receipt-type document, or accounting documents (invoices, receipts) and no transactions; the suggestions are charges of the other kind. A charge with one side of a transfer between two of the business's own accounts (a Payoneer withdrawal, or the bank deposit it arrived as) also gets the charges that hold the other side, listed first. Other candidates are the COMMON and BUSINESS_TRIP charges of the request's primary business dated within 12 months before or after the charge. Fails when the charge is not found, is already matched, or has neither transactions nor accounting documents. To accept a suggestion call mergeCharges. "
     findChargeMatches(
       " The unmatched charge to find matches for "
       chargeId: UUID!

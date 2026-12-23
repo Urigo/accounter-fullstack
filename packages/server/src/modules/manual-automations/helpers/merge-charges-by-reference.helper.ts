@@ -24,10 +24,17 @@ type ChargeMatchGroup = {
   transactions: IGetReferenceMergeCandidatesResult[];
 };
 
+export type TransactionCounterparty = {
+  transactionId: string;
+  businessId: string;
+};
+
 export type MergeChargePlan = {
   reference: string;
   baseChargeId: string;
   chargeIdsToMerge: string[];
+  /** Counterparties to set together with the merge, for the steps that work them out */
+  counterparties?: TransactionCounterparty[];
 };
 
 type BuildMergeChargePlanParams = {
