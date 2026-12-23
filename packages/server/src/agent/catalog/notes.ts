@@ -54,14 +54,15 @@ export const notes: readonly Note[] = [
     id: 'charge-types',
     title: 'Charge types: common, conversion, payroll, internal transfer, dividend, financial',
     body:
-      'The type of a charge decides how its ledger is generated and which info it needs. Read it ' +
-      'from __typename (CommonCharge, ConversionCharge, SalaryCharge, InternalTransferCharge, ' +
-      'MonthlyVatCharge, FinancialCharge, ...): a charge has no type field. COMMON is the ' +
-      'ordinary income or expense with documents and payments. A charge with no stored type gets ' +
-      'one derived on every read: INTERNAL when its transactions are on more than one account, ' +
-      'and VAT, DIVIDEND, CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from well-known ' +
-      'businesses of the admin context. CONVERSION, PAYROLL and FINANCIAL are never derived: set ' +
-      'them with updateCharge fields.type. Filter by type with ChargeFilter.byChargeTypes.',
+      'The type of a charge decides how its ledger is generated and which info it needs. Read ' +
+      'it from __typename (CommonCharge, FinancialCharge, ...): a charge has no type field. ' +
+      'COMMON is ordinary income or expense. Without a stored type one is derived per read: ' +
+      'INTERNAL when its transactions are on more than one account, and VAT, DIVIDEND, ' +
+      'CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from well-known businesses. ' +
+      'CONVERSION and PAYROLL are never derived: set them with updateCharge fields.type. ' +
+      'FINANCIAL is accounting-only, with no bank transactions, made by the generate mutations:' +
+      ' it is refused on a charge with transactions. Bank fees alone are COMMON on the general ' +
+      'fees category.',
   },
   {
     id: 'business-scope',
