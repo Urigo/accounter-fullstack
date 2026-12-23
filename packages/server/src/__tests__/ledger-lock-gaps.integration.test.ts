@@ -491,7 +491,7 @@ describe('gap 1: a charge with dates on both sides of the lock', () => {
 });
 
 /*
- * Gaps 2, 3, 5, 6 and 7 of #5742 are open: each test below states what should hold and is marked
+ * Gaps 2, 3, 5 and 6 of #5742 are open: each test below states what should hold and is marked
  * `it.fails`, so it turns red on the day the gap is closed and the mark has to come off.
  */
 describe('gap 2: a document of the locked year', () => {
@@ -715,7 +715,7 @@ describe('gap 6: a write to a locked record that bypasses the application', () =
 });
 
 describe('gap 7: the lock date itself', () => {
-  it.fails('is locked for a business trip expense, as it is for the ledger', async () => {
+  it('is locked for a business trip expense, as it is for the ledger', async () => {
     const result = await graphql(
       /* GraphQL */ `
         mutation ($fields: AddBusinessTripTravelAndSubsistenceExpenseInput!) {
