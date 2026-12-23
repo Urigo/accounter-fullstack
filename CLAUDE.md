@@ -10,7 +10,7 @@
 
 # Monorepo Structure
 
-Yarn Berry (v4) monorepo with 22 packages under `packages/`:
+Yarn Berry (v4) monorepo with 20 packages under `packages/`:
 
 - **Core**: `server` (GraphQL API), `client` (React SPA), `migrations` (Postgres DDL/DML)
 - **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`,
@@ -25,31 +25,7 @@ Yarn Berry (v4) monorepo with 22 packages under `packages/`:
 - **Generators**: `pcn874-generator`, `opcn1214-generator`, `shaam6111-generator`,
   `shaam-uniform-format-generator`, `masav-generator` (MASAV bank credit-transfer files, e.g.
   salaries)
-- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI; replaces
-  `scraper-local-app`)
-- **Deprecated**: `scraper-local-app` (legacy CLI scrape runner; superseded by `scraper-app` — kept
-  only for rollback until `scraper-app` is fully in production use), `gmail-listener` (legacy
-  single-inbox email listener; superseded by `email-ingestion-gateway` — kept only for rollback
-  during cutover), `old-accounter` (excluded from workspaces), `hashavshevet-mesh` and `payper-mesh`
-  (GraphQL Mesh v0 clients with no consumers; excluded from workspaces)
-
-## Frozen packages
-
-`gmail-listener`, `scraper-local-app`, `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are
-frozen: **no dependency upgrades** (Renovate is disabled for them in `renovate.json`), **not part of
-the monorepo build**, and **not published or deployed**. Do not bump their dependencies or add them
-back to build scripts.
-
-- None of them has dependents or source imports anywhere. Build `gmail-listener` or
-  `scraper-local-app` by hand (`yarn workspace <name> build`) if a rollback ever needs them.
-- `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are excluded from the Yarn workspaces, so
-  their dependencies are not in the root lockfile. The two Mesh packages keep their own GraphQL Mesh
-  v0 dependencies and build tooling; to build one, run
-  `touch yarn.lock && yarn install && yarn build` inside its directory. Do not add them back to
-  `workspaces`.
-- `gmail-listener` is still covered by root `yarn generate` (it has its own GraphQL client under
-  `src/gql/`), so it stays typecheckable for a rollback. Its server-side GraphQL surface lives in
-  `packages/server/src/modules/email-ingestion` behind a deprecated re-export shim.
+- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI)
 
 Package-specific conventions live in `packages/<name>/CLAUDE.md` (loaded on demand when you work in
 that package).
@@ -104,11 +80,10 @@ generated files. Prefer them to pasting the long command sequence.
 
 # TypeScript Versions
 
-- `typescript` is TypeScript 7 everywhere outside the frozen packages, which keep TypeScript 6.
-  TypeScript 7 has no JavaScript compiler API at `typescript` itself (its main entry exports only
-  `version`): code that parses TypeScript imports `typescript/sync` (a parser running in a separate
-  process) and `typescript/ast` (node kinds and type guards). See
-  `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
+- `typescript` is TypeScript 7 everywhere. TypeScript 7 has no JavaScript compiler API at
+  `typescript` itself (its main entry exports only `version`): code that parses TypeScript imports
+  `typescript/sync` (a parser running in a separate process) and `typescript/ast` (node kinds and
+  type guards). See `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
 - Do not add a dependency that loads the TypeScript 6 compiler API from `typescript` as a peer
   (`typescript-eslint` and its parser, `ts-morph`, `react-docgen-typescript` and the like): it gets
   TypeScript 7 and fails. ESLint reads the client's TypeScript files only for the GraphQL in them,

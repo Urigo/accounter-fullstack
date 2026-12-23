@@ -25,10 +25,10 @@ report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentiv
 vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
-> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
-> superseded by the v2 `email-ingestion-gateway`. Its GraphQL surface (`businessEmailConfig`,
-> `insertEmailDocuments`) is `@deprecated` and scheduled for removal after cutover. New code must
-> import from `email-ingestion` directly.
+> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
+> from the repo; `email-ingestion-gateway` replaced it. Its GraphQL surface (`businessEmailConfig`,
+> `insertEmailDocuments`) is `@deprecated` and can be removed once no deployed listener calls it.
+> New code must import from `email-ingestion` directly.
 
 ## Provider Patterns
 
