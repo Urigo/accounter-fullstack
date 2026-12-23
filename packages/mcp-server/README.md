@@ -660,13 +660,15 @@ Two deliberate exceptions:
 
 ## OAuth discovery
 
-`GET /.well-known/oauth-protected-resource` serves an
+`GET /.well-known/oauth-protected-resource/mcp` serves an
 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected-resource metadata document so Claude
-clients can discover the authorization server:
+clients can discover the authorization server. The root path
+`GET /.well-known/oauth-protected-resource` serves the same document for clients that probe the
+origin; the 401 `WWW-Authenticate` pointer uses the path-suffixed URL.
 
 ```json
 {
-  "resource": "<MCP_PUBLIC_BASE_URL>",
+  "resource": "<MCP_PUBLIC_BASE_URL>/mcp",
   "authorization_servers": ["<AUTH0_ISSUER_URL>"],
   "bearer_methods_supported": ["header"]
 }
@@ -975,8 +977,8 @@ With the four required env vars set and the server running
 # 1. Health (no auth) → 200 {"status":"ok",...}
 curl -s http://localhost:3100/health
 
-# 2. OAuth discovery (no auth) → resource + authorization_servers
-curl -s http://localhost:3100/.well-known/oauth-protected-resource
+# 2. OAuth discovery (no auth) → resource (<base>/mcp) + authorization_servers
+curl -s http://localhost:3100/.well-known/oauth-protected-resource/mcp
 
 # 3. Unauthenticated MCP call → 401 with a WWW-Authenticate resource_metadata pointer
 curl -si -X POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
