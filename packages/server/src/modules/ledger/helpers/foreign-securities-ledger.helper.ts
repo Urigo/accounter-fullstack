@@ -803,16 +803,17 @@ function slotLine(entry: StrictLedgerProto, slot: EntrySlot) {
 }
 
 /**
- * A securities action whose event date (trade, redemption or payment date) is not the day the bank
- * moved its cash, booked through the securities clearing account instead of as one entry:
+ * A securities action whose event date (trade, redemption or payment date) is not the bank row's
+ * event date and debit date both, booked through the securities clearing account instead of as one
+ * entry:
  *
  * 1. the action itself on its event date, at that day's rate: the entry as booked, with the
  *    clearing account in place of the bank;
- * 2. the cash between the clearing account and the bank on the bank's date, at the bank row's own
- *    rate;
+ * 2. the cash between the clearing account and the bank on the bank row's own dates (its event
+ *    date as the invoice date, its debit date as the value date), at the bank row's own rate;
  * 3. the difference the two rates leave on the clearing account, in the local currency, to the
- *    exchange rate account on the bank's date. None when the rates agree or the cash is in the
- *    local currency.
+ *    exchange rate account on the bank row's dates. None when the rates agree or the cash is in
+ *    the local currency.
  *
  * `entry` is the action's entry priced at its event date, the bank on its cash slot; `cashEntry` is
  * the bank row's own entry, before that pricing, whose cash slot holds the bank's account, amount,
@@ -844,8 +845,9 @@ export function splitThroughClearingAccount(params: {
   tradeEntry.invoiceDate = params.eventDate;
   tradeEntry.valueDate = params.eventDate;
 
+  // the bank row's record keeps the row's own dates: its event date and its debit date
   const cashDates = {
-    invoiceDate: cashEntry.valueDate,
+    invoiceDate: cashEntry.invoiceDate,
     valueDate: cashEntry.valueDate,
   };
   const cashIn = slot === 'debit1';

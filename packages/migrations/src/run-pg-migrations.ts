@@ -286,6 +286,7 @@ import migration_2026_12_22T12_00_00_shaam_6111_settings from './actions/2026-12
 import migration_2026_12_22T14_00_00_payroll_leave_days from './actions/2026-12-22T14-00-00.payroll-leave-days.js';
 import migration_2026_12_22T15_00_00_security_execution_event_date_overrides from './actions/2026-12-22T15-00-00.security-execution-event-date-overrides.js';
 import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/2026-12-22T16-00-00.year-end-financial-charges.js';
+import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -568,6 +569,7 @@ export const MIGRATIONS = [
   migration_2026_12_20T10_02_00_rls_discussion_tables,
   migration_2026_12_20T11_00_00_security_eod_prices,
   migration_2026_12_07T22_00_00_admin_business_1214_company_details,
+  migration_2026_12_21T10_00_00_charges_missing_info_bank_deposit,
   migration_2026_12_21T12_00_00_salaries_leave_days,
   migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in,
   migration_2026_12_22T10_00_00_sort_code_tax_treatment,
@@ -575,7 +577,7 @@ export const MIGRATIONS = [
   migration_2026_12_22T14_00_00_payroll_leave_days,
   migration_2026_12_22T15_00_00_security_execution_event_date_overrides,
   migration_2026_12_22T16_00_00_year_end_financial_charges,
-  migration_2026_12_21T10_00_00_charges_missing_info_bank_deposit,
+  migration_2026_12_23T10_00_00_swift_fee_per_transfer,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

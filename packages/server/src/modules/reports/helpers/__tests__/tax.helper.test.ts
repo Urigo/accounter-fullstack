@@ -183,6 +183,24 @@ describe('reserves (sort code 931 in the standard chart) in the tax computation'
     expect(taxableIncomeAmount).toBe(700);
   });
 
+  it('adds salary excess expenses on a reserves sort code back once, not as a reserve too', async () => {
+    const ledgerByYear = new Map([
+      [YEAR, [revenue(1000), reserve(300), reserve(200, 'salary-excess')]],
+    ]);
+
+    const { profitBeforeTax, reserves, salaryExcessExpensesAmount, taxableIncomeAmount } =
+      await taxableIncome(ledgerByYear);
+
+    expect(profitBeforeTax).toBe(500);
+    expect(reserves.amount).toBe(300);
+    expect(
+      reserves.records.flatMap(record => record.records.map(sub => sub.financialEntityId)),
+    ).toEqual(['vacation-reserve']);
+    expect(salaryExcessExpensesAmount).toBe(200);
+    // 500 profit + 300 reserves + 200 salary excess expenses
+    expect(taxableIncomeAmount).toBe(1000);
+  });
+
   it('keeps reserves of years before the 2025 cutover in R&D, as filed', async () => {
     const ledgerByYear = new Map([
       [2023, [reserve(300)]],

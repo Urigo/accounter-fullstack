@@ -50,7 +50,8 @@ const createMockProvider = (mockChargesProvider?: {
   }},
   mockDocumentsProvider?: {
     getDocumentsByChargeIdLoader: { load: (id: string) => Promise<any[]>; };
-}
+  },
+  transferMatches: Map<string, { chargeId: string; confidenceScore: number }[]> = new Map(),
 ) => {
   const mockAdminContextProvider = {
     getVerifiedAdminContext: vi.fn(() => Promise.resolve({ ownerId: ADMIN_BUSINESS_ID })),
@@ -78,6 +79,10 @@ const createMockProvider = (mockChargesProvider?: {
     }),
   } as Injector;
 
+  const mockOwnTransfers = {
+    getMatchesByChargeIds: vi.fn(() => Promise.resolve(transferMatches)),
+  };
+
   const mockContext = {
     injector: mockInjector,
   } as any;
@@ -87,6 +92,7 @@ const createMockProvider = (mockChargesProvider?: {
     mockCharges as any,
     mockTransactions as any,
     mockDocuments as any,
+    mockOwnTransfers as any,
     mockContext,
   );
 };
@@ -485,6 +491,7 @@ describe('ChargesMatcherProvider - Integration Tests', () => {
         null as any,
         null as any,
         null as any,
+        null as any,
         { injector: {} } as any,
       );
 
@@ -541,6 +548,71 @@ describe('ChargesMatcherProvider - Integration Tests', () => {
           result.matches[i + 1].confidenceScore,
         );
       }
+    });
+  });
+
+  describe('own transfers', () => {
+    const withdrawalId = 'withdrawal-charge';
+    const depositId = 'deposit-charge';
+    const invoiceId = 'invoice-charge';
+    const transferMatches = new Map([
+      [withdrawalId, [{ chargeId: depositId, confidenceScore: 0.95 }]],
+    ]);
+    const transactions: Record<string, unknown[]> = {
+      [withdrawalId]: [
+        createMockTransaction({
+          charge_id: withdrawalId,
+          amount: '-500',
+          currency: 'USD',
+          event_date: '2024-01-15',
+        }),
+      ],
+    };
+    const documents: Record<string, unknown[]> = {
+      [invoiceId]: [
+        createMockDocument({
+          charge_id: invoiceId,
+          total_amount: 500,
+          currency_code: 'USD',
+          date: '2024-01-15',
+        }),
+      ],
+    };
+    const createProvider = () =>
+      createMockProvider(
+        {
+          getChargeByIdLoader: {
+            load: (id: string) => Promise.resolve(createCharge(id, ADMIN_BUSINESS_ID)),
+          },
+          getChargesByFilters: () => Promise.resolve([createCharge(invoiceId, ADMIN_BUSINESS_ID)]),
+        },
+        {
+          transactionsByChargeIDLoader: {
+            load: (id: string) => Promise.resolve((transactions[id] ?? []) as any[]),
+          },
+        },
+        {
+          getDocumentsByChargeIdLoader: {
+            load: (id: string) => Promise.resolve((documents[id] ?? []) as any[]),
+          },
+        },
+        transferMatches,
+      );
+
+    it('lists the charge with the other side of the transfer before the documents', async () => {
+      const { matches } = await createProvider().findMatchesForCharge(withdrawalId);
+
+      expect(matches[0]).toEqual({ chargeId: depositId, confidenceScore: 0.95 });
+      expect(matches.map(match => match.chargeId)).toEqual([depositId, invoiceId]);
+    });
+
+    it('does the same for the awaiting-match queue', async () => {
+      const matches = await createProvider().findMatchesForCharges([withdrawalId]);
+
+      expect(matches.get(withdrawalId)?.map(match => match.chargeId)).toEqual([
+        depositId,
+        invoiceId,
+      ]);
     });
   });
 });

@@ -233,10 +233,11 @@ query chargeDetails($chargeIds: [ID!]!) {
   {
     document: `
 """
-Which charges an unmatched charge could be merged with: up to 5 candidates, best confidence
-first. Unmatched means bank or card transactions with no receipt, or invoices and receipts with
-no transactions; the candidates are charges of the other kind, such as the invoice for a payment.
-Fails when the charge is not found, is already matched or is empty. Accept one with mergeCharges.
+Which charges an unmatched charge could be merged with: up to 5 candidates, best first. Unmatched
+means transactions with no receipt, or invoices and receipts with no transactions; candidates are
+of the other kind, such as the invoice for a payment, or hold the other side of a transfer between
+own accounts. Fails when the charge is not found, already matched or empty. Accept one with
+mergeCharges.
 """
 query findChargeMatches($chargeId: UUID!) {
   findChargeMatches(chargeId: $chargeId) {

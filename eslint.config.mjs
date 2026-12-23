@@ -184,6 +184,7 @@ export default [
               'FinancialAmount',
               'FinancialIntAmount',
               'ForeignFeeTransactionFlagged',
+              'OwnTransferCounterpartySet',
               'GenerateApiKeyPayload',
               'GeneratedLedgerRecords',
               'GreenInvoiceClient',

@@ -22,7 +22,8 @@ import {
  * | ------------------------------------------- | ---------------------------------------------- |
  * | buy, sale, transfer (series exchange too)   | the trade date                                 |
  * | redemption                                  | the redemption date: the payment date, when the bank reports one, else the trade date |
- * | dividend, interest                          | the payment date, when the account is credited: else the value date, else the trade date |
+ * | dividend                                    | the trade date, the day the bank credits the account: its payment and value dates are when the bank posted it, which can be days later |
+ * | interest                                    | the payment date, when the account is credited: else the value date, else the trade date |
  * | dividend in kind                            | the distribution's value date, else the trade date (as `distributionValueDate`) |
  *
  * A corrected date entered by hand (`SecurityEventDateOverride`) replaces all of these.
@@ -79,7 +80,6 @@ export function securityExecutionEventDate(
       return execution.payment_date
         ? { date: execution.payment_date, source: 'REDEMPTION_DATE' }
         : { date: execution.trade_date, source: 'TRADE_DATE' };
-    case SecurityTradeType.DividendPayment:
     case SecurityTradeType.InterestPayment:
       if (execution.payment_date) {
         return { date: execution.payment_date, source: 'PAYMENT_DATE' };

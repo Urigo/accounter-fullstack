@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type SecurityExecution {
-    " The date the execution happened on, which the ledger and the capital gain price it at (the Bank of Israel representative rate of that day): the trade date of a buy, a sale or a series exchange, the redemption date of a redemption, the payment date of a dividend or interest payment, or a corrected date entered by hand "
+    " The date the execution happened on, which the ledger and the capital gain price it at (the Bank of Israel representative rate of that day): the trade date of a buy, a sale or a series exchange, the redemption date of a redemption, the trade date of a dividend, the payment date of an interest payment, or a corrected date entered by hand "
     eventDate: SecurityEventDate!
   }
 
@@ -45,13 +45,13 @@ export default gql`
 
   " Where a securities execution's event date comes from "
   enum SecurityEventDateSource {
-    " The trade date: a buy, a sale, a transfer or series exchange "
+    " The trade date: a buy, a sale, a dividend, a transfer or series exchange "
     TRADE_DATE
     " A redemption's payment date, the day the units were redeemed "
     REDEMPTION_DATE
-    " A dividend's or interest payment's payment date, when the account was credited "
+    " An interest payment's payment date, when the account was credited "
     PAYMENT_DATE
-    " A dividend's or interest payment's value date, when the bank reports no payment date "
+    " An interest payment's value date, when the bank reports no payment date "
     VALUE_DATE
     " A dividend in kind's distribution (value) date "
     DISTRIBUTION_DATE

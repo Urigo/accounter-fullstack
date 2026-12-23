@@ -1,9 +1,11 @@
 import type { Injector } from 'graphql-modules';
+import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 import { TENANT_TIMEZONE } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
 import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.js';
 import { compareTimelessDates } from '../../../shared/helpers/timeless-date.js';
-import type { TimelessDateString } from '../../../shared/types/index.js';
+import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
+import type { SecuritiesTaxCategoryIds } from '../../admin-context/helpers/securities-context.helper.js';
 import { EODHD_PROVIDER } from '../../app-providers/eodhd-client.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { buildSecurityBusinessName } from '../../foreign-securities/helpers/security-business-name.helper.js';
@@ -26,11 +28,16 @@ import { SecurityEodPricesProvider } from '../../foreign-securities/providers/se
 import { SecurityMarketPricesProvider } from '../../foreign-securities/providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../foreign-securities/providers/security-prices.provider.js';
 import {
+  buildFairValueLedgerEntries,
+  fairValueDates,
   holdingCurrencyOf,
+  measureSecuritiesFairValue,
+  missingFairValueTaxCategories,
   type SecurityEodPriceInput,
   type SecurityFairValueInput,
   type SecurityMarketPriceGap,
   type SecurityMarketPriceInput,
+  type SecurityMissingFairValuePrice,
 } from './securities-fair-value-ledger.helper.js';
 
 /**
@@ -217,4 +224,58 @@ export async function loadFairValueRates(
     }),
   );
   return rates;
+}
+
+/**
+ * The fair value entries a charge of the year would book now, from the current holdings, executions
+ * and 31/12 prices: what the charge's ledger generation stores, apart from its misc expenses. With
+ * a fair value tax category unset, nothing is measured and its key is listed.
+ */
+export async function buildSecuritiesFairValueLedger(
+  injector: Injector,
+  params: {
+    ownerId: string;
+    chargeId: string;
+    year: number;
+    defaultLocalCurrency: Currency;
+    taxCategories: SecuritiesTaxCategoryIds;
+  },
+): Promise<{
+  ledgerEntries: LedgerProto[];
+  errors: string[];
+  missingTaxCategories: SecuritiesTaxCategoryKey[];
+  missingPrices: SecurityMissingFairValuePrice[];
+}> {
+  const { taxCategories } = params;
+  const missingTaxCategories = missingFairValueTaxCategories(taxCategories);
+  if (missingTaxCategories.length > 0) {
+    return { ledgerEntries: [], errors: [], missingTaxCategories, missingPrices: [] };
+  }
+  const { measurementDate, reversalDate } = fairValueDates(params.year);
+  const inputs = await loadSecuritiesFairValueInputs(injector, params.ownerId, measurementDate);
+  const rates = await loadFairValueRates(
+    injector,
+    inputs,
+    measurementDate,
+    params.defaultLocalCurrency,
+  );
+  const { measurements, errors, missingPrices } = measureSecuritiesFairValue({
+    inputs,
+    measurementDate,
+    rates,
+  });
+  const ledgerEntries = buildFairValueLedgerEntries({
+    measurements,
+    measurementDate,
+    reversalDate,
+    taxCategories: {
+      adjustment: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT!,
+      gain: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN!,
+      loss: taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS!,
+    },
+    defaultLocalCurrency: params.defaultLocalCurrency,
+    ownerId: params.ownerId,
+    chargeId: params.chargeId,
+  });
+  return { ledgerEntries, errors, missingTaxCategories, missingPrices };
 }

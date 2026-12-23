@@ -75,6 +75,25 @@ import { t } from '../i18n/index.js';
             }
           }
         }
+        ... on OwnTransferCounterpartySet {
+          counterparty {
+            id
+            name
+          }
+          transaction {
+            id
+            chargeId
+            eventDate
+            sourceDescription
+            amount {
+              formatted
+            }
+            account {
+              id
+              name
+            }
+          }
+        }
         ... on TransferOrderCounterpartyAssigned {
           beneficiaryName
           reason
