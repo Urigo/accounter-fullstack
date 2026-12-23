@@ -391,5 +391,8 @@
   "Error deleting misc expense": "שגיאה במחיקת ההוצאה השונה",
   "Error fetching misc expense charge": "שגיאה בטעינת החיוב של ההוצאה השונה",
   "Error fetching misc expense creditor": "שגיאה בטעינת הזכאי של ההוצאה השונה",
-  "Error fetching misc expense debtor": "שגיאה בטעינת החייב של ההוצאה השונה"
+  "Error fetching misc expense debtor": "שגיאה בטעינת החייב של ההוצאה השונה",
+  "rate of {0}": "שער מ-{0}",
+  "(cost rates of {0})": "(שערי עלות מ-{0})",
+  "(cost rate of {0})": "(שער עלות מ-{0})"
 }

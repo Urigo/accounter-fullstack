@@ -160,7 +160,7 @@ function StepCard({
               <ul className="list-disc ps-4">
                 {step.notes.map(note => (
                   <li key={note} className="whitespace-pre-wrap">
-                    {note}
+                    {serverText(note)}
                   </li>
                 ))}
               </ul>

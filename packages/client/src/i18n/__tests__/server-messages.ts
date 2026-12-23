@@ -42,7 +42,7 @@ const MESSAGE_VARIABLE = /(^m|M)essage$/;
 /** A parameter that makes its function one that passes a message on: `badInput(message)`. */
 const MESSAGE_PARAMETER = /^(message|reason)$/;
 /** Functions that return a message, or words that go into one: `describeDisposal`. */
-const MESSAGE_FUNCTION = /^(describe|explain)[A-Z]|(Message|Reason|Warning|Problem|Issue)$/;
+const MESSAGE_FUNCTION = /^(describe|explain)[A-Z]|(Message|Reason|Warning|Problem|Issue|Note)$/;
 /** Callbacks a validator reports through. */
 const MESSAGE_CALLBACK = 'onError';
 /** More variants than this is a sentence assembled from parts, not one with an alternative or two. */

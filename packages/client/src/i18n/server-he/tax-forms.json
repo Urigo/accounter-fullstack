@@ -350,5 +350,8 @@
   "Failed to get the tax incentives of {0}": "טעינת הטבות המס לשנת {0} נכשלה",
   "Failed to add the tax incentive regime": "הוספת משטר ההטבות במס נכשלה",
   "Failed to update the tax incentive regime": "עדכון משטר ההטבות במס נכשל",
-  "Failed to delete the tax incentive regime": "מחיקת משטר ההטבות במס נכשלה"
+  "Failed to delete the tax incentive regime": "מחיקת משטר ההטבות במס נכשלה",
+  "This is read from the gross-salary lines of the year's salary charges; reclassification charges outside them (a year-end allocation, say) are not seen.": "הנתון נלקח משורות השכר ברוטו של חיובי המשכורת של השנה; חיובי מיון מחדש שמחוץ להם (למשל הקצאה בסוף השנה) אינם נכללים.",
+  "The year's salary charges have no ledger records, so this is read from the salary expense category of the settings, which may differ from how the year was booked.": "לחיובי המשכורת של השנה אין פקודות יומן, ולכן הנתון נלקח מקטגוריית הוצאות השכר שבהגדרות, שעשויה להיות שונה מאופן הרישום בפועל.",
+  "The gross-salary lines of the year's salary charges are split between R&D and other sort codes; reclassification charges outside them are not seen.": "שורות השכר ברוטו של חיובי המשכורת של השנה מתחלקות בין קודי מיון של מו\"פ לקודים אחרים; חיובי מיון מחדש שמחוץ להן אינם נכללים."
 }
