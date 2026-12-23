@@ -57,7 +57,7 @@ jobs:
         shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || '[1, 2, 3, 4]') }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
