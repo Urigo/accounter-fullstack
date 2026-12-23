@@ -38,6 +38,9 @@
   },
   "types": "dist/typings/index.d.ts",
   "typings": "dist/typings/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "keywords": [
     "shaam",
     "uniform-format",
