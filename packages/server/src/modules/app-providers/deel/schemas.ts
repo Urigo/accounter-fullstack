@@ -1,5 +1,18 @@
 import z from 'zod';
 
+/**
+ * Deel's placeholder contract ID for an independent contractor (there is no contract record).
+ * Normalized to null by {@link contractIdSchema} so every consumer of `contract_id` gets null;
+ * other IDs, including other negative values, are kept as Deel sends them until confirmed (#4747).
+ */
+export const INDEPENDENT_CONTRACTOR_CONTRACT_ID = '-261';
+
+export const contractIdSchema = z
+  .string()
+  .nullable()
+  .transform(id => (id === INDEPENDENT_CONTRACTOR_CONTRACT_ID ? null : id))
+  .describe('Unique identifier of the related contract.');
+
 /*
  * Response schemas of the Deel REST API. The invoice and payment schemas follow the endpoint
  * versions `DeelClientProvider` pins in `DEEL_API_VERSIONS`, and their objects drop fields they do
@@ -15,7 +28,7 @@ const invoiceSchema = z.object({
     .string() // NOTE: by docs, optional & nullable; the column is required
     .describe('Billed amount of the invoice.'),
   billing_type: z.enum(['FEE', 'WORK', 'RESERVE', 'PREPAID_BILLING']), // NOTE: by docs, not existing
-  contract_id: z.string().nullable().describe('Unique identifier of the related contract.'), // example: "string"
+  contract_id: contractIdSchema, // example: "string"
   created_at: z.iso
     .datetime()
     .describe('Date and time when the invoice was created (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
@@ -318,7 +331,7 @@ const paymentBreakdownRecordSchema = z.object({
   contract_country: z
     .union([z.literal(''), z.string().length(2)])
     .describe('Country where the contract is associated.'),
-  contract_id: z.string().nullable().describe('Unique identifier of the related contract.'),
+  contract_id: contractIdSchema,
   contract_start_date: z
     .union([z.iso.datetime(), z.literal('')])
     .describe('Start date of the contract.'),

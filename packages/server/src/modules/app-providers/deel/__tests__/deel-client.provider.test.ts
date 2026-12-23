@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
+import { contractIdSchema, INDEPENDENT_CONTRACTOR_CONTRACT_ID } from '../schemas.js';
 import {
   DEEL_API_VERSIONS,
   DeelClientProvider,
@@ -302,6 +303,13 @@ describe('DeelClientProvider.getSalaryInvoices', () => {
     const [invoice] = await buildClient().getSalaryInvoices();
 
     expect(invoice.contract_id).toBeNull();
+  });
+
+  it('schema normalizes only the independent-contractor placeholder, not other negative IDs', () => {
+    expect(contractIdSchema.parse(INDEPENDENT_CONTRACTOR_CONTRACT_ID)).toBeNull();
+    expect(contractIdSchema.parse('-262')).toBe('-262');
+    expect(contractIdSchema.parse('contract-1')).toBe('contract-1');
+    expect(contractIdSchema.parse(null)).toBeNull();
   });
 
   it('keeps the issue and due dates as the instants Deel sends', async () => {
