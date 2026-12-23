@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { ConversionChargeInfoFragmentDoc } from '../../../gql/graphql.js';
+import { ConversionChargeInfoFragmentDoc, type Currency } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { currencyCodeToSymbol } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
@@ -26,7 +26,7 @@ import { Card } from '../../ui/card.js';
   }
 `;
 
-type Rate = { from: string; to: string; rate: number };
+type Rate = { from: Currency; to: Currency; rate: number };
 
 /**
  * How far the bank's rate is from the official one, as a fraction (0.04 is 4%).
@@ -53,6 +53,16 @@ export function conversionRateGap(
   return event / official - 1;
 }
 
+/**
+ * A rate in the direction of the conversion: "1 ₪ = 0.25 €" for shekels sold for euros. The API
+ * gives every rate from the currency sold to the currency bought.
+ */
+export function formatConversionRate(rate: Rate): string {
+  // eight significant digits: all a bank reports, without the noise of an inverted quote
+  const value = Number(Number(rate.rate).toPrecision(8));
+  return `1 ${currencyCodeToSymbol(rate.from)} = ${value} ${currencyCodeToSymbol(rate.to)}`;
+}
+
 type Props = {
   chargeProps: FragmentType<typeof ConversionChargeInfoFragmentDoc>;
 };
@@ -76,9 +86,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
             <div className="font-medium">{t('Official Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
-              {`${Number(officialRate.rate)} ${currencyCodeToSymbol(
-                officialRate.from,
-              )} => ${currencyCodeToSymbol(officialRate.to)}`}
+              {formatConversionRate(officialRate)}
             </Badge>
           </div>
         </Card>
@@ -89,9 +97,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
             <div className="font-medium">{t('Bank Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
-              {`${Number(eventRate.rate)} ${currencyCodeToSymbol(
-                eventRate.from,
-              )} => ${currencyCodeToSymbol(eventRate.to)}`}
+              {formatConversionRate(eventRate)}
             </Badge>
           </div>
         </Card>
