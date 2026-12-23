@@ -85,7 +85,7 @@
     "graphql-yoga": "6.2.1",
     "husky": "9.1.7",
     "lint-staged": "17.7.1",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "pg": "8.23.1",
     "prettier": "3.10.3",
     "prettier-plugin-sql": "0.20.0",
