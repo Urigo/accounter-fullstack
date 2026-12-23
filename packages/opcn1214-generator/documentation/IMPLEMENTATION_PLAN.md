@@ -292,7 +292,7 @@ Working rules
 
 Verify bundle (run at the end of every step, in this order; all must pass)
   yarn workspace @accounter/opcn1214-generator typecheck
-  yarn workspace @accounter/opcn1214-generator build        # runs `lint --fix` first, then bob
+  yarn workspace @accounter/opcn1214-generator build        # runs `lint --fix` first, then tsc
   yarn eslint packages/opcn1214-generator/src                 # root config, no --fix: the repo-wide lint CI
   yarn prettier --check packages/opcn1214-generator
   yarn workspace @accounter/opcn1214-generator test --run   # last: catches anything lint --fix changed
@@ -542,7 +542,7 @@ Out of scope
 Validation, codecs.
 
 Verify
-Run the verify bundle; `build` must emit dist/typings/index.d.ts containing getLayout.
+Run the verify bundle; `build` must emit dist/index.d.ts containing getLayout.
 
 Commit: "feat(opcn1214-generator): public layout registry for 2024 and 2025"
 

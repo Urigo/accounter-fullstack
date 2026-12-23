@@ -13,7 +13,7 @@ Bituach Leumi report files. Formats, sources and the points not verified against
   `qlmanage -t -s 1400 -o <dir> examples-out/payslip.pdf`.
 - Form 126 position tables live in `src/files/form126-layout.ts` and are copied from the Tax
   Authority's spec for the year named there. A new tax year's spec means checking every table again.
-- No runtime file reads and no `import.meta` in `src/` (bob also builds CommonJS).
+- No runtime file reads and no `import.meta` in `src/`: the package also has to work bundled.
 
 ## Verify
 
