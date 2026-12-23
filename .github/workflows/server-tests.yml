@@ -32,6 +32,15 @@ on:
       - 'docker/pgconfig.json'
       - '.github/workflows/server-tests.yml'
 
+# A new push to a pull request cancels the runs of its older commits, so they don't hold runners
+# that the new run waits for. Every other run (a push to main or prod, a manual run) gets a group of
+# its own and is never cancelled.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     # On a pull request the suite is split across four runners with vitest's `--shard`, each
@@ -78,6 +87,17 @@ jobs:
           done
           echo "Postgres failed to start" >&2
           exit 1
+
+      # The test database never has to survive a crash: a runner that dies is thrown away with it.
+      # Without the flushes to disk on every commit, each write the tests make returns sooner. These
+      # three settings take effect on a reload, so no restart is needed.
+      - name: Tune Postgres for Tests
+        env:
+          PGPASSWORD: postgres
+        run: >
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET
+          fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET
+          full_page_writes = off" -c "SELECT pg_reload_conf()" -c "SHOW fsync"
 
       - name: Run Migrations (Up)
         env:
@@ -215,8 +235,12 @@ jobs:
           POSTGRES_SSL: '0'
           CREDENTIALS_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
           DEBUG: ''
+          # How long each file took, for refreshing scripts/vitest-durations.json; see
+          # scripts/vitest-durations-reporter.ts.
+          VITEST_DURATIONS_FILE: ${{ runner.temp }}/vitest-durations-${{ matrix.shard }}.json
         run: |
-          yarn test:integration --reporter=default --shard=${{ matrix.shard }}/4
+          yarn test:integration --reporter=default \
+            --reporter=./scripts/vitest-durations-reporter.ts --shard=${{ matrix.shard }}/4
       - name: Run Server Tests (All)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -231,6 +255,15 @@ jobs:
           DEBUG: ''
         run: |
           yarn vitest run --project unit --project client --project integration --project demo-seed --reporter=default --coverage
+
+      - name: Upload Test Durations
+        if: always() && matrix.shard > 0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vitest-durations-${{ matrix.shard }}
+          path: ${{ runner.temp }}/vitest-durations-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       # Coverage gates nothing (there is no threshold), so it is collected only on main, where
       # it costs no pull request any time.
