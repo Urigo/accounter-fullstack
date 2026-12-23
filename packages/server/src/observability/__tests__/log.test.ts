@@ -1,13 +1,20 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GraphQLError } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   createYogaLogger,
+  getLogger,
+  knownLogModules,
   log,
   markLogged,
+  originOf,
   serializeError,
+  setLogBaseFields,
   setLogContextProvider,
   setLogLevel,
   setLogWriter,
+  setModuleLogLevels,
 } from '../log.js';
 
 let stdout: MockInstance;
@@ -20,6 +27,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setLogLevel('info');
+  setLogBaseFields();
+  setModuleLogLevels();
   setLogContextProvider();
   setLogWriter();
   vi.restoreAllMocks();
@@ -176,10 +185,21 @@ describe('log', () => {
       },
     };
 
-    log('error', 'hostile-field', { hostile });
+    setLogBaseFields({ service: 'accounter-server', env: 'test', release: 'abc123' });
+    const scoped = getLogger('file:///app/packages/server/src/modules/deel/helpers/sync.helper.ts');
+
+    scoped.error('hostile-field', { hostile });
 
     const record = records()[0] as { logError: string };
-    expect(record).toMatchObject({ msg: 'hostile-field', level: 'error' });
+    expect(record).toMatchObject({
+      msg: 'hostile-field',
+      level: 'error',
+      service: 'accounter-server',
+      env: 'test',
+      release: 'abc123',
+      module: 'deel',
+      component: 'sync.helper',
+    });
     expect(record.logError).toContain('[email]');
     expect(record.logError).not.toContain('jane@example.com');
     expect(record.logError.length).toBeLessThan(550);
@@ -206,6 +226,23 @@ describe('log', () => {
     expect(records()).toEqual([expect.objectContaining({ msg: 'survives' })]);
   });
 
+  it('drops everything but fatal when silent, process-wide or for one module', () => {
+    setLogLevel('silent');
+    log('error', 'dropped');
+    log('fatal', 'still-written');
+    setLogLevel('info');
+    setModuleLogLevels({ deel: 'silent' });
+    log('error', 'deel-dropped', { module: 'deel' });
+    log('fatal', 'deel-fatal', { module: 'deel' });
+    log('info', 'other-module', { module: 'charges' });
+
+    expect(records().map(record => record['msg'])).toEqual([
+      'still-written',
+      'deel-fatal',
+      'other-module',
+    ]);
+  });
+
   it('sends finished lines to the configured writer', () => {
     const writer = vi.fn();
     setLogWriter(writer);
@@ -223,6 +260,108 @@ describe('log', () => {
 
     expect(() => log('info', 'into-a-closed-pipe')).not.toThrow();
     expect(process.stdout.listenerCount('error')).toBeGreaterThan(0);
+  });
+});
+
+describe('origin tags', () => {
+  it.each([
+    ['file:///app/packages/server/src/modules/charges/resolvers/charges.resolver.ts', 'charges', 'charges.resolver'],
+    ['/app/packages/server/dist/modules/deel/providers/deel-client.provider.js', 'deel', 'deel-client.provider'],
+    ['file:///app/packages/server/src/plugins/request-log-plugin.ts', 'plugins', 'request-log-plugin'],
+    ['file:///app/packages/server/dist/observability/pool-monitor.js', 'observability', 'pool-monitor'],
+    ['file:///app/packages/server/dist/index.js', 'startup', 'index'],
+    ['file:///app/packages/server/src/environment.ts', 'environment', 'environment'],
+    // The checkout itself under a `src`: the last one wins
+    ['file:///home/me/src/accounter/packages/server/src/modules/tags/index.ts', 'tags', 'index'],
+  ])('derives the origin of %s', (url, module, component) => {
+    expect(originOf(url)).toEqual({ module, component });
+  });
+
+  it('uses each module directory name as its log module', () => {
+    const modulesDir = fileURLToPath(new URL('../../modules/', import.meta.url));
+    const directories = readdirSync(modulesDir, { withFileTypes: true }).filter(entry =>
+      entry.isDirectory(),
+    );
+
+    expect(directories.length).toBeGreaterThan(0);
+    for (const { name } of directories) {
+      const url = pathToFileURL(`${modulesDir}${name}/helpers/some.helper.ts`).href;
+      expect(originOf(url).module).toBe(name);
+    }
+  });
+
+  it('binds module and component, and a call-site field overrides them', () => {
+    const scoped = getLogger('file:///app/packages/server/src/modules/deel/helpers/sync.helper.ts');
+
+    scoped.info('synced', { count: 1 });
+    scoped.log('warn', 'overridden', { component: 'custom' });
+
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'synced', module: 'deel', component: 'sync.helper', count: 1 }),
+      expect.objectContaining({ msg: 'overridden', level: 'warn', module: 'deel', component: 'custom' }),
+    ]);
+  });
+
+  it('lets an infra scope replace the derived module, keeping the component', () => {
+    const { log: dbLog } = getLogger(
+      'file:///app/packages/server/src/modules/app-providers/tenant-db-client.ts',
+      { module: 'db' },
+    );
+
+    dbLog('error', 'db-thing-failed');
+
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'db-thing-failed', module: 'db', component: 'tenant-db-client' }),
+    ]);
+  });
+
+  it('stamps base fields on every record, below the call site and never over msg/level/time', () => {
+    setLogBaseFields({ service: 'accounter-server', env: 'test', release: 'abc123', msg: 'shadow' });
+
+    log('info', 'with-base');
+    log('info', 'override', { env: 'call-site' });
+
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'with-base', service: 'accounter-server', env: 'test', release: 'abc123' }),
+      expect.objectContaining({ msg: 'override', service: 'accounter-server', env: 'call-site' }),
+    ]);
+  });
+});
+
+describe('per-module levels', () => {
+  const deel = getLogger('file:///app/packages/server/src/modules/deel/helpers/sync.helper.ts');
+  const charges = getLogger('file:///app/packages/server/src/modules/charges/helpers/x.helper.ts');
+
+  it("applies a module's own level, and the process-wide one to every other module", () => {
+    setModuleLogLevels({ deel: 'debug', charges: 'error' });
+
+    deel.debug('deel-detail');
+    charges.warn('charges-warning');
+    charges.error('charges-failed');
+    charges.fatal('charges-fatal');
+    log('debug', 'unscoped-detail');
+
+    expect(records().map(record => record['msg'])).toEqual([
+      'deel-detail',
+      'charges-failed',
+      'charges-fatal',
+    ]);
+  });
+
+  it('knows the module directories, the top-level directories and the infra scopes', () => {
+    const known = knownLogModules();
+
+    for (const module of ['charges', 'deel', 'plugins', 'observability', 'startup', 'db', 'shutdown']) {
+      expect(known).toContain(module);
+    }
+    // Top-level files log as their own name, and every shared scope is known
+    for (const module of ['environment', 'modules-app', 'jobs']) {
+      expect(known).toContain(module);
+    }
+    expect(known).not.toContain('index');
+    expect(known).not.toContain('environment.test');
+    expect(known).not.toContain('modules');
+    expect(known).not.toContain('__tests__');
   });
 });
 
@@ -263,8 +402,11 @@ describe('serializeError', () => {
 });
 
 describe('createYogaLogger', () => {
+  const masked = (message: string, path: string[] = ['boom']) =>
+    new GraphQLError(message, { path, originalError: new Error(message) });
+
   it('writes Yoga and Hive messages as JSON records', () => {
-    createYogaLogger().warn('[hive] usage report failed', { status: 500 });
+    createYogaLogger().warn({ status: 500 }, '[hive] usage report failed');
 
     expect(records()[0]).toEqual({
       msg: '[hive] usage report failed',
@@ -275,34 +417,104 @@ describe('createYogaLogger', () => {
     });
   });
 
-  it('leaves out an undefined attributes argument, as Hive passes one', () => {
-    createYogaLogger().info('[hive] usage report sent', undefined);
+  it('leaves out details when there are none', () => {
+    createYogaLogger().info('[hive] usage report sent');
 
     expect(records()[0]).not.toHaveProperty('details');
   });
 
-  it('redacts credentials in the extra arguments it passes through', () => {
-    createYogaLogger().info('[hive] request', { headers: { authorization: 'Bearer abcdefgh' } });
+  it('can be derived per request, as Yoga does, keeping the request id as a field', () => {
+    // Yoga's `useRequestId` calls `.child({ requestId })` on the logger for every request.
+    createYogaLogger().child({ requestId: 'req-12345678' }).info('Schema reloaded');
+
+    expect(records()[0]).toEqual({
+      msg: 'Schema reloaded',
+      level: 'info',
+      time: expect.any(String),
+      source: 'yoga',
+      requestId: 'req-12345678',
+    });
+  });
+
+  it("keeps Yoga's per-request summary out at info, where it repeats the operation line", () => {
+    const yogaLogger = createYogaLogger().child({ requestId: 'req-12345678' });
+    yogaLogger.info({ operationName: 'Report', status: 200 }, 'Request processed');
+    expect(lines(stdout)).toEqual([]);
+
+    setLogLevel('debug');
+    yogaLogger.info({ operationName: 'Report', status: 200 }, 'Request processed');
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'Request processed', level: 'debug', requestId: 'req-12345678' }),
+    ]);
+  });
+
+  it('redacts credentials in the extra attributes it passes through', () => {
+    createYogaLogger().info({ headers: { authorization: 'Bearer abcdefgh' } }, '[hive] request');
 
     expect(lines(stdout)[0]).not.toContain('abcdefgh');
   });
 
-  it('honours the level, so debug noise stays out at info', () => {
-    createYogaLogger().debug('Parsing request to extract GraphQL parameters');
-
+  it('honours the level, which can change after it was created', () => {
+    const yogaLogger = createYogaLogger();
+    yogaLogger.debug('Parsing request to extract GraphQL parameters');
     expect(lines(stdout)).toEqual([]);
+
+    setLogLevel('debug');
+    yogaLogger.debug('Parsing request to extract GraphQL parameters');
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'Parsing request to extract GraphQL parameters', level: 'debug' }),
+    ]);
   });
 
-  it('skips an error that a boundary already logged', () => {
-    const logged = new Error('already logged');
-    markLogged(logged);
-    const fresh = new Error('not yet logged');
+  it('writes nothing when the process is silent, and resumes when it is not', () => {
+    const yogaLogger = createYogaLogger();
+    setLogLevel('silent');
+    yogaLogger.error({ status: 500 }, '[hive] usage report failed');
+    expect(lines(stdout)).toEqual([]);
+    expect(lines(stderr)).toEqual([]);
 
-    createYogaLogger().error(logged);
-    createYogaLogger().error(fresh);
+    setLogLevel('info');
+    yogaLogger.error({ status: 500 }, '[hive] usage report failed');
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: '[hive] usage report failed', level: 'error' }),
+    ]);
+  });
+
+  it('writes a masked error under a fixed msg, with the error serialized', () => {
+    createYogaLogger().error({ err: new Error('not yet logged') });
 
     expect(records()).toEqual([
-      expect.objectContaining({ msg: 'yoga-error', error: expect.objectContaining({ message: 'not yet logged' }) }),
+      expect.objectContaining({
+        msg: 'yoga-error',
+        level: 'error',
+        error: expect.objectContaining({ message: 'not yet logged' }),
+      }),
     ]);
+  });
+
+  it('skips the serialized copy of a logged GraphQL error, once per mark', () => {
+    // Yoga's logger gets a masked GraphQLError serialized (message, locations, path), not the
+    // instance `requestLogPlugin` marked.
+    const first = masked('database exploded');
+    const second = masked('database exploded');
+    markLogged(first);
+    markLogged(second);
+
+    const yogaLogger = createYogaLogger();
+    yogaLogger.error({ err: first });
+    yogaLogger.error({ err: second });
+    expect(lines(stdout)).toEqual([]);
+
+    // Both marks are used up: the same error showing up again is a new one.
+    yogaLogger.error({ err: masked('database exploded') });
+    expect(records()).toHaveLength(1);
+  });
+
+  it('does not skip an error with the same message at another path', () => {
+    markLogged(masked('database exploded', ['boom']));
+
+    createYogaLogger().error({ err: masked('database exploded', ['other']) });
+
+    expect(records()).toEqual([expect.objectContaining({ msg: 'yoga-error' })]);
   });
 });

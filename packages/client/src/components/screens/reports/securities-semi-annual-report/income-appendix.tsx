@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   SecuritiesIncomeKind,
   SecuritiesSemiAnnualIncomeFragmentDoc,
@@ -14,7 +14,7 @@ import {
   INCOME_LOCALITY_LABELS,
 } from './helpers.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecuritiesSemiAnnualIncome on SecuritiesSemiAnnualReport {
     id

@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.j
 import { FiltersContext } from '@/providers/filters-context.js';
 import { resolveEntityTab } from './resolve-entity-tab.js';
 import { useEntityTab } from './use-entity-tab.js';
+import { TAB_ATTRIBUTE, usePrefetchTabs, type TabPrefetch } from './use-prefetch-tabs.js';
 
 export interface EntityTab<T extends string = string> {
   /** The `?tab=` value */
@@ -15,6 +16,12 @@ export interface EntityTab<T extends string = string> {
   enabled?: boolean;
   /** `false` keeps the content reachable by URL but gives it no trigger. */
   listed?: boolean;
+  /**
+   * Fetches what the tab's content will read, before it opens: the pointer heading for its
+   * trigger starts it. For a tab that loads data of its own; one that reads the page's query has
+   * nothing to fetch.
+   */
+  prefetch?: TabPrefetch;
 }
 
 export interface EntityPageLayoutProps<T extends string> {
@@ -64,6 +71,10 @@ export function EntityPageLayout<T extends string>({
     enabledValues,
     resolveEntityTab(null, enabledValues, defaultTab),
   );
+  const prefetchHandlers = usePrefetchTabs(
+    tab => enabledTabs.find(candidate => candidate.value === tab)?.prefetch,
+    activeTab,
+  );
 
   return (
     <div className="min-h-screen bg-background">
@@ -79,12 +90,14 @@ export function EntityPageLayout<T extends string>({
           className="w-full"
         >
           <TabsList
+            {...prefetchHandlers}
             className={`grid w-full ${gridClasses(listedTabs.length)} mb-6 h-auto gap-1 bg-muted/50 p-1`}
           >
             {listedTabs.map(({ value, label, icon: Icon }) => (
               <TabsTrigger
                 key={value}
                 value={value}
+                {...{ [TAB_ATTRIBUTE]: value }}
                 className="flex items-center gap-2 data-[state=active]:bg-background"
               >
                 <Icon className="h-4 w-4" />

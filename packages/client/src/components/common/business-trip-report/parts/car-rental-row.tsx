@@ -7,6 +7,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { useUpdateBusinessTripCarRentalExpense } from '../../../../hooks/use-update-business-trip-car-rental-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel } from '../../../ui/form.js';
 import { Switch } from '../../../ui/switch.js';
@@ -17,7 +18,7 @@ import { CategorizeIntoExistingExpense } from '../buttons/categorize-into-existi
 import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expense.js';
 import { CoreExpenseRow } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCarRentalRowFields on BusinessTripCarRentalExpense {
     id
@@ -83,13 +84,13 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
                         hideControls
                         decimalScale={2}
                         error={fieldState.error?.message}
-                        placeholder="Rent Days"
+                        placeholder={t('Rent Days')}
                       />
                     )}
                   />
                 ) : (
                   <div className={carRentalExpense.days ? undefined : 'text-red-500'}>
-                    {carRentalExpense.days ?? 'Missing'}
+                    {carRentalExpense.days ?? t('Missing')}
                   </div>
                 ))}
             </div>
@@ -106,7 +107,7 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
               render={({ field }) => (
                 <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Is Fuel Expense</FormLabel>
+                    <FormLabel>{t('Is Fuel Expense')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch
@@ -126,7 +127,7 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
         )}
       </TableCell>
       <TableCell>
-        <Tooltip content="Edit">
+        <Tooltip content={t('Edit')}>
           <Button
             disabled={updatingInProcess}
             variant={isEditMode ? 'default' : 'outline'}
@@ -141,7 +142,7 @@ export const CarRentalRow = ({ data, businessTripId, onChange }: Props): ReactEl
           </Button>
         </Tooltip>
         {isEditMode && (
-          <Tooltip content="Confirm Changes">
+          <Tooltip content={t('Confirm Changes')}>
             <Button
               type="submit"
               form={`form ${carRentalExpense.id}`}

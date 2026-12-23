@@ -100,6 +100,7 @@ const chargeFixture = {
       minDocumentsDate: '2026-01-04',
       maxDocumentsDate: '2026-01-04',
       tags: [{ id: 't1', name: 'office' }],
+      isInvoicePaymentDifferentCurrency: null,
       metadata: {
         createdAt: '2026-01-06',
         updatedAt: '2026-01-07',
@@ -194,6 +195,33 @@ describe('getChargesTool', () => {
     expect(structured.scope).toEqual({ memberBusinessIds: [B1] });
   });
 
+  it('reports the Invoice-Payment currency difference switch, unset as off', async () => {
+    const [fixtureCharge] = chargeFixture.chargesByIDs;
+    const client = clientReturning({
+      chargesByIDs: [
+        fixtureCharge,
+        { ...fixtureCharge, id: 'c2', isInvoicePaymentDifferentCurrency: true },
+      ],
+    });
+    const result = await run(getChargesTool, client, authContext([B1]), {
+      chargeIds: ['c1', 'c2'],
+    });
+
+    expect(result.isError).toBeUndefined();
+    const { charges } = result.structuredContent as {
+      charges: Array<{ id: string; isInvoicePaymentDifferentCurrency: boolean }>;
+    };
+    expect(
+      charges.map(({ id, isInvoicePaymentDifferentCurrency }) => ({
+        id,
+        isInvoicePaymentDifferentCurrency,
+      })),
+    ).toEqual([
+      { id: 'c1', isInvoicePaymentDifferentCurrency: false },
+      { id: 'c2', isInvoicePaymentDifferentCurrency: true },
+    ]);
+  });
+
   it('forwards include flags and charge ids to upstream', async () => {
     let sentBody: unknown;
     const client = clientReturning(chargeFixture, body => (sentBody = body));
@@ -244,7 +272,7 @@ describe('getChargesTool', () => {
           __typename: 'ForeignSecuritiesCharge',
           securities: [
             {
-              securityKey: '1177423',
+              securityKey: '1100001',
               securityBusiness: {
                 id: 'sb-big',
                 ownerId: B1,
@@ -256,7 +284,7 @@ describe('getChargesTool', () => {
                 itemType: 'COMMON_STOCK',
               },
               details: {
-                key: '1177423',
+                key: '1100001',
                 engName: 'NVIDIA CORP',
                 symbol: 'NVDA',
                 itemType: 'STOCK',
@@ -328,7 +356,7 @@ describe('getChargesTool', () => {
 
       expect(charge.securities).toHaveLength(1);
       expect(charge.securities[0]).toMatchObject({
-        securityKey: '1177423',
+        securityKey: '1100001',
         // The id the other two securities tools are addressed by, which is the
         // whole point of carrying the security business here.
         securityBusinessId: 'sb-big',
@@ -368,7 +396,7 @@ describe('getChargesTool', () => {
       // the key survives and the descriptors come from the security business.
       expect(security.referenceFound).toBe(false);
       expect(security.referenceAsOf).toBeNull();
-      expect(security.securityKey).toBe('1177423');
+      expect(security.securityKey).toBe('1100001');
       expect(security.symbol).toBe('NVDA');
       expect(security.exchange).toBe('XNAS');
       expect(security.itemType).toBe('COMMON_STOCK');
@@ -411,7 +439,7 @@ describe('getChargesTool', () => {
       ).charges[0]!.securities[0]!;
 
       expect(security.referenceFound).toBe(false);
-      expect(security.securityKey).toBe('1177423');
+      expect(security.securityKey).toBe('1100001');
       expect(security.exchange).toBeNull();
       expect(security.itemType).toBeNull();
     });
@@ -461,6 +489,7 @@ describe('getChargesTool', () => {
         toAnyDate: '2026-01-31',
         toDate: '2026-01-31',
         withMissingCounterparty: false,
+        withInvoicePaymentCurrencyDiff: true,
         withOpenDocuments: true,
         withoutDocuments: false,
         withoutInvoice: false,
@@ -501,6 +530,7 @@ describe('getChargesTool', () => {
       toAnyDate: '2026-01-31',
       toDate: '2026-01-31',
       withMissingCounterparty: false,
+      withInvoicePaymentCurrencyDiff: true,
       withOpenDocuments: true,
       withoutDocuments: false,
       withoutInvoice: false,

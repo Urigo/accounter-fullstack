@@ -1,8 +1,9 @@
 import { CreateContractDocument, type CreateContractMutationVariables } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation CreateContract($input: CreateContractInput!) {
     createContract(input: $input) {
@@ -26,12 +27,16 @@ export const useCreateContract = (): UseCreateContract => {
     document: CreateContractDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.input.clientId}`,
-    loadingMessage: 'Creating contract',
+    loadingMessage: t('Creating contract'),
     errorMessage: variables =>
-      `Error creating new contract for client[${variables.input.clientId}]`,
+      t('Error creating new contract for client[{clientId}]', {
+        clientId: variables.input.clientId,
+      }),
     select: () => void 0,
     successToast: (_result, variables) => ({
-      description: `Contract for client ${variables.input.clientId} was successfully created`,
+      description: t('Contract for client {clientId} was successfully created', {
+        clientId: variables.input.clientId,
+      }),
     }),
   });
 

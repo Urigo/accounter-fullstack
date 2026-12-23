@@ -1,0 +1,55 @@
+name: MASAV Generator Tests
+
+on:
+  push:
+    paths:
+      - 'packages/masav-generator/**'
+      - '.github/workflows/masav-generator-test.yml'
+  pull_request:
+    paths:
+      - 'packages/masav-generator/**'
+      - '.github/workflows/masav-generator-test.yml'
+
+# A new push to a pull request cancels the runs of its older commits, so they don't hold runners
+# that the new run waits for. Every other run (a push to main or prod, a manual run) gets a group of
+# its own and is never cancelled.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22.x, 24.x, 26.x]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: |
+          yarn install --immutable
+
+      - name: Typecheck
+        run: |
+          yarn workspace @accounter/masav-generator typecheck
+
+      - name: Build
+        run: |
+          yarn workspace @accounter/masav-generator build
+
+      - name: Run tests
+        run: |
+          yarn workspace @accounter/masav-generator test

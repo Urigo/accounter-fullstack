@@ -3,9 +3,10 @@ import {
   type DeleteDynamicReportCommentMutation,
   type DeleteDynamicReportCommentMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteDynamicReportComment($id: UUID!) {
     deleteDynamicReportComment(id: $id) {
@@ -30,11 +31,12 @@ export const useDeleteDynamicReportComment = (): UseDeleteDynamicReportComment =
   const { fetching, execute } = useApiMutation({
     document: DeleteDynamicReportCommentDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Deleting comment',
-    errorMessage: 'Error deleting comment',
-    errorDescription: error => (error instanceof Error ? error.message : 'Error deleting comment'),
+    loadingMessage: t('Deleting comment'),
+    errorMessage: t('Error deleting comment'),
+    errorDescription: error =>
+      error instanceof Error ? error.message : t('Error deleting comment'),
     select: data => data.deleteDynamicReportComment,
-    successToast: { description: 'Comment deleted' },
+    successToast: { description: t('Comment deleted') },
   });
 
   return {

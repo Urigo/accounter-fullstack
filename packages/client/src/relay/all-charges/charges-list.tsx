@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   commitLocalUpdate,
   fetchQuery,
@@ -17,7 +18,7 @@ import {
   usePaginationFragment,
   useRelayEnvironment,
 } from 'react-relay';
-import { ConnectionHandler, getRequest } from 'relay-runtime';
+import { ConnectionHandler } from 'relay-runtime';
 import {
   flexRender,
   useTable,
@@ -31,6 +32,7 @@ import {
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { ChargeRowsDiscussions_charge$data } from '../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import type { ChargeRowsRefetchQuery } from '../__generated__/ChargeRowsRefetchQuery.graphql.js';
 import type { ChargesList_query$key } from '../__generated__/ChargesList_query.graphql.js';
 import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPaginationQuery.graphql.js';
@@ -50,6 +52,8 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { useHeightVariable } from '../../hooks/use-height-variable.js';
+import { t } from '../../i18n/index.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -61,6 +65,7 @@ import { useStoreFragments } from '../use-store-fragment.js';
 import { chargeExpansionQuery } from './charge-expansion.js';
 import {
   chargeRowDeferredFragment,
+  chargeRowDiscussionsFragment,
   chargeRowRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
@@ -99,6 +104,7 @@ const chargesListFragment = graphql`
           id
           ...ChargeRows_charges
           ...ChargeRowsDeferred_charge @defer
+          ...ChargeRowsDiscussions_charge @defer
         }
       }
     }
@@ -119,6 +125,12 @@ type Props = {
   isAllOpened: boolean;
   /** Receives the list's handle while it is mounted, and null when it goes. */
   onHandle: (handle: ChargesListHandle | null) => void;
+  /**
+   * Where the charges count and the CSV download go: the screen's filters bar, outside the list,
+   * which stays on screen as the list scrolls. Without one the list shows its count above the rows
+   * and offers no download.
+   */
+  actionsContainer?: HTMLElement | null;
 };
 
 export function ChargesList({
@@ -127,6 +139,7 @@ export function ChargesList({
   onRowSelectionChange,
   isAllOpened,
   onHandle,
+  actionsContainer,
 }: Props): ReactElement {
   const environment = useRelayEnvironment();
   const { data, loadNext, hasNext, isLoadingNext, refetch } = usePaginationFragment<
@@ -150,24 +163,18 @@ export function ChargesList({
     [deferredParts],
   );
 
-  // Reads a charge again from the server after an edit: its row, and its details as well when
-  // they are open. The store takes the answer, and whatever shows the charge follows the store.
-  const refreshCharge = useCallback(
-    (chargeId: string, withDetails: boolean) => {
-      if (!withDetails) {
-        // Details the store has from before the edit (a prefetch as the pointer went to the row's
-        // controls) are out of date now: opening the row must ask again, not show them as fresh.
-        forgetSent(getRequest(chargeExpansionQuery).params.name, { id: chargeId });
-      }
-      fetchQuery<ChargeRowsRefetchQuery>(
-        environment,
-        chargeRowRefetchQuery,
-        { id: chargeId, withDetails },
-        { fetchPolicy: 'network-only' },
-      ).subscribe({});
-    },
-    [environment],
+  // Each row's discussion counter, once it has arrived. A part of its own, so it shows as soon as
+  // it is in, whether or not the slower fields above are.
+  const discussionParts = useStoreFragments<ChargeRowsDiscussions_charge$data>(
+    chargeRowDiscussionsFragment,
+    nodes,
   );
+  const discussionsById = useMemo(
+    () => new Map(discussionParts.flatMap(part => (part ? [[part.id, part] as const] : []))),
+    [discussionParts],
+  );
+
+  const refreshCharge = useRefreshCharge();
 
   const connectionId = connection.__id;
   const removeRow = useCallback(
@@ -211,19 +218,24 @@ export function ChargesList({
     () =>
       rowsData.map(charge => {
         const refresh = (): void => refreshCharge(charge.id, false);
-        return toChargeRow(charge, deferredById.get(charge.id), {
-          onChange: refresh,
-          // An edit whose mutation handed the row back: it goes into the store, and the row
-          // follows the store. The mutation itself ran through urql, like every other.
-          onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
-          onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
-          // An action on the row that changes what its details show (a document dropped on it).
-          // The open details are fetched again too.
-          onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
-          onDelete: () => removeRow(charge.id),
-        });
+        return toChargeRow(
+          charge,
+          deferredById.get(charge.id),
+          {
+            onChange: refresh,
+            // An edit whose mutation handed the row back: it goes into the store, and the row
+            // follows the store. The mutation itself ran through urql, like every other.
+            onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
+            onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
+            // An action on the row that changes what its details show (a document dropped on it).
+            // The open details are fetched again too.
+            onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
+            onDelete: () => removeRow(charge.id),
+          },
+          discussionsById.get(charge.id),
+        );
       }),
-    [rowsData, deferredById, environment, refreshCharge, removeRow],
+    [rowsData, deferredById, discussionsById, environment, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is
@@ -304,9 +316,19 @@ export function ChargesList({
 
   const chargeIds = useMemo(() => charges.map(charge => charge.id), [charges]);
   const selectedIds = Object.keys(rowSelection).filter(id => rowSelection[id]);
-  const exportIds = selectedIds.length > 0 ? selectedIds : chargeIds;
+  const hasSelection = selectedIds.length > 0;
+  const exportIds = hasSelection ? selectedIds : chargeIds;
   const clearSelection = useCallback(() => onRowSelectionChange({}), [onRowSelectionChange]);
+  // Only the column header reads the toolbar's height, so the variable is set on it alone: set on
+  // the list, a change would restyle every row.
+  const tableHeader = useRef<HTMLTableSectionElement | null>(null);
+  const toolbarHeight = useHeightVariable('--charges-toolbar-height', tableHeader);
   const { rows } = table.getRowModel();
+  const chargesCount = (
+    <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
+      {t('Showing {shown} of {total} charges', { shown: loaded, total: connection.totalCount })}
+    </span>
+  );
 
   return (
     <ChargeRefreshProvider>
@@ -317,20 +339,26 @@ export function ChargesList({
           onDetails={addBatchDetails}
           onClear={clearBatchDetails}
         />
-        <div className="flex flex-col gap-2 w-full">
+        <div className="flex flex-col w-full">
+          {actionsContainer &&
+            createPortal(
+              <>
+                {chargesCount}
+                <DownloadChargesCsv chargeIds={exportIds} />
+              </>,
+              actionsContainer,
+            )}
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
-          {/* With charges selected it sticks to the top while the list scrolls, so their actions
-              stay in reach. */}
+          {/* With charges selected it sticks below the screen's filters while the list scrolls, so
+              their actions stay in reach, and the column header sticks below it. */}
           <div
-            className={
-              selectedIds.length > 0
-                ? 'sticky top-0 z-20 flex min-h-10 items-center gap-3 bg-gray-100'
-                : 'flex min-h-10 items-center gap-3'
-            }
+            ref={toolbarHeight}
+            className={cn(
+              'flex min-h-12 items-center gap-3 pb-2',
+              hasSelection && 'sticky top-[var(--charges-filters-height,0px)] z-20 bg-gray-100',
+            )}
           >
-            <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-              Showing {loaded} of {connection.totalCount} charges
-            </span>
+            {!actionsContainer && chargesCount}
             <div className="min-w-0 grow">
               <SelectionBar
                 table={table}
@@ -339,16 +367,27 @@ export function ChargesList({
                 onClear={clearSelection}
               />
             </div>
-            <DownloadChargesCsv chargeIds={exportIds} />
           </div>
           {/* White, like a card on the page's grey: on grey, an unticked checkbox and the hover
               tint were barely visible. */}
+          {/* Nothing between the page and the column header may scroll, or the header would stick
+              inside it instead of to the page: the card clips its corners without scrolling, and the
+              table's own horizontal scroll is turned off (the cells wrap, and an expanded row
+              scrolls by itself). */}
           <div
-            className="overflow-hidden rounded-md border w-full bg-white dark:bg-gray-950"
+            className="overflow-clip rounded-md border w-full bg-white [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
-            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
-              <TableHeader>
+            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
+              <TableHeader
+                ref={tableHeader}
+                className={cn(
+                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] ',
+                  hasSelection
+                    ? 'top-[calc(var(--charges-filters-height,0px)+var(--charges-toolbar-height,0px))]'
+                    : 'top-[var(--charges-filters-height,0px)]',
+                )}
+              >
                 {table.getHeaderGroups().map(headerGroup => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map(header => (
@@ -378,7 +417,7 @@ export function ChargesList({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -386,12 +425,12 @@ export function ChargesList({
             </Table>
           </div>
           {hasNext && (
-            <div ref={endRef} className="flex h-12 items-center justify-center">
+            <div ref={endRef} className="mt-2 flex h-12 items-center justify-center">
               {isLoadingNext ? (
                 <AccounterBarSpinner />
               ) : (
                 <Button variant="outline" size="sm" onClick={loadMore}>
-                  Load more charges
+                  {t('Load more charges')}
                 </Button>
               )}
             </div>
@@ -407,7 +446,31 @@ export function ChargesList({
  * renders that row again and leaves the others alone. The row object stays the same while its
  * charge does, so what its cells read from the table's state comes in as props of its own.
  */
-const ChargesListRow = memo(function ChargesListRow({
+/**
+ * Reads a charge again from the server after an edit: its row, and its details as well when they
+ * are open. The store takes the answer, and whatever shows the charge follows the store.
+ */
+export function useRefreshCharge(): (chargeId: string, withDetails: boolean) => void {
+  const environment = useRelayEnvironment();
+  return useCallback(
+    (chargeId: string, withDetails: boolean) => {
+      if (!withDetails) {
+        // Details the store has from before the edit (a prefetch as the pointer went to the row's
+        // controls) are out of date now: opening the row must ask again, not show them as fresh.
+        forgetSent(chargeExpansionQuery, { id: chargeId });
+      }
+      fetchQuery<ChargeRowsRefetchQuery>(
+        environment,
+        chargeRowRefetchQuery,
+        { id: chargeId, withDetails },
+        { fetchPolicy: 'network-only' },
+      ).subscribe({});
+    },
+    [environment],
+  );
+}
+
+export const ChargesListRow = memo(function ChargesListRow({
   row,
   expanded,
   selected,
@@ -456,7 +519,7 @@ const ChargesListRow = memo(function ChargesListRow({
     <>
       <TableRow
         className={cn(
-          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
+          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 ',
           dropClassName,
         )}
         data-state={selected ? 'selected' : undefined}

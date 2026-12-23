@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { BusinessTripReportAttendeesFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -12,7 +13,7 @@ import {
 import { AddAttendee } from '../buttons/add-attendee.js';
 import { AttendeeRow } from './attendee-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAttendeesFields on BusinessTrip {
     id
@@ -41,9 +42,9 @@ export const Attendees = ({ data, onChange }: Props): ReactElement => {
       <Table className="border">
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Arrival Date</TableHead>
-            <TableHead>Departure Date</TableHead>
+            <TableHead>{t('Name')}</TableHead>
+            <TableHead>{t('Arrival Date')}</TableHead>
+            <TableHead>{t('Departure Date')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

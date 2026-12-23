@@ -41,10 +41,10 @@ not yet verified end to end._
   `sendPasswordResetEmail`
   (`packages/server/src/modules/auth/providers/auth0-management.provider.ts`) issues a
   password-change ticket but has no callers. Open gap, to be filed as a follow-up issue under #4611.
-- **The web UI cannot deliver the link.** The client's `createInvitation` mutation
-  (`packages/client/src/hooks/use-create-invitation.ts`) does not request `token`, yet it shows
-  "Invitation sent successfully". To get a usable link, call `createInvitation` through the GraphQL
-  API and select `token`.
+- **Nothing emails the link.** The web UI (Settings → Invitations, and a payroll worker's "Invite to
+  self-service") shows the link once after creating the invitation; copy it and send it yourself.
+  The server keeps only a hash of the token, so a lost link means revoking the invitation and
+  inviting again.
 
 ### Reset User Password
 

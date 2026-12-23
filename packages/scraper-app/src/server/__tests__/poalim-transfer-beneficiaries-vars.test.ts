@@ -79,4 +79,41 @@ describe('poalimTransferBeneficiariesVars', () => {
     );
     expect(row.bankId).toBe('EXMPDEFFXXX');
   });
+
+  it('maps a beneficiary with only its id and name set', () => {
+    const [row] = rows(
+      poalimTransferBeneficiariesVars(
+        {
+          beneficiariesData: [
+            {
+              foreignTradeBeneficiaryId: '000123',
+              beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH',
+              foreignTradeBeneficiaryExtensionId: null,
+              beneficiaryTypeCode: null,
+              beneficiaryTypeDescription: null,
+              beneficiaryCorporationRelationshipTypeCode: null,
+              beneficiaryCorporationRelationshipTypeDesc: null,
+              beneficiaryEnglishCountryDescription: null,
+              accountNumber: null,
+              englishBankName: null,
+              catenatedSwiftBankCode: null,
+              foreignTradeBankId: null,
+              bankEnglishCountryDescription: null,
+              lastTransferDate: null,
+            },
+          ],
+        },
+        bankAccount,
+      ),
+    );
+    expect(row).toMatchObject({
+      beneficiaryId: '000123',
+      name: 'EXAMPLE SUPPLIER GMBH',
+      beneficiaryExtensionId: null,
+      typeCode: null,
+      relationshipCode: null,
+      bankId: null,
+      lastTransferDate: null,
+    });
+  });
 });

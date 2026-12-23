@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useQuery } from 'urql';
 import { SimilarChargesByBusinessDocument } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Dialog, DialogContent } from '../../../ui/dialog.js';
 import { AccounterLoader } from '../../index.js';
 import { SimilarChargesTable } from './similar-charges-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SimilarChargesByBusiness(
     $businessId: UUID!
@@ -77,7 +78,7 @@ export function SimilarChargesByBusinessModal({
         className="grid-cols-[minmax(0,1fr)] overflow-y-auto max-h-[calc(100vh-2rem)] w-max min-w-[min(32rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-4rem)]"
         onClick={e => e.stopPropagation()}
       >
-        <ErrorBoundary fallback={<div>Error fetching similar charges</div>}>
+        <ErrorBoundary fallback={<div>{t('Error fetching similar charges')}</div>}>
           {fetching ? (
             <AccounterLoader />
           ) : tagIds || description ? (
@@ -86,7 +87,7 @@ export function SimilarChargesByBusinessModal({
               tagIds={tagIds}
               description={description}
               onOpenChange={onDialogChange}
-              title="Similar Charges by Business"
+              title={t('Similar Charges by Business')}
             />
           ) : null}
         </ErrorBoundary>

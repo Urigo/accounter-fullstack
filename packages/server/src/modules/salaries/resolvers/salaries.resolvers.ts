@@ -1,12 +1,17 @@
 import { GraphQLError } from 'graphql';
 import { type Injector } from 'graphql-modules';
-import type { Resolvers } from '../../../__generated__/types.js';
+import type { Resolvers, SalaryRecordSource } from '../../../__generated__/types.js';
 import type { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { isFinalizedMonthsError } from '../helpers/finalized-month-lock.helper.js';
+import {
+  manualSalaryRecordEdit,
+  manualSalaryRecordToInsert,
+} from '../helpers/salary-record-input.helper.js';
 import { SalariesProvider } from '../providers/salaries.provider.js';
 import type { SalariesModule } from '../types.js';
 import { insertSalaryRecordsFromFile } from './insert-salary-records-from-file.resolvers.js';
@@ -34,6 +39,9 @@ async function salaryLocalCurrency(
   return defaultLocalCurrency;
 }
 
+/** A days figure as stored (numeric, so a string); 0 stays 0. */
+const daysOrNull = (value: string | null | undefined) => (value == null ? null : Number(value));
+
 export const salariesResolvers: SalariesModule.Resolvers &
   Pick<Resolvers, 'UpdateSalaryRecordResult' | 'InsertSalaryRecordsResult'> = {
   Query: {
@@ -47,9 +55,10 @@ export const salariesResolvers: SalariesModule.Resolvers &
       const fromDateMonth = fromDate.slice(0, 7);
       const toDateMonth = toDate.slice(0, 7);
       try {
+        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         const salaryRecords = await injector
           .get(SalariesProvider)
-          .getSalaryRecordsByDates({ fromDate: fromDateMonth, toDate: toDateMonth });
+          .getSalaryRecordsByDates({ ownerId, fromDate: fromDateMonth, toDate: toDateMonth });
         return salaryRecords
           .filter(record => !employeeIDs || employeeIDs.includes(record.employee_id))
           .sort((a, b) => a.month.localeCompare(b.month));
@@ -65,63 +74,38 @@ export const salariesResolvers: SalariesModule.Resolvers &
       try {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         const recordsPromises = params.salaryRecords.map(async salaryRecord => {
+          // built (and so validated) before either attempt: a bad leave field reaches the caller
+          // with its hint, instead of failing both attempts into a generic error
+          const recordEdit = manualSalaryRecordEdit(salaryRecord, { normalizeMonth: false });
+          const recordToInsert = manualSalaryRecordToInsert(salaryRecord, ownerId, {
+            normalizeMonth: false,
+          });
           try {
-            const res = await injector.get(SalariesProvider).updateSalaryRecord(salaryRecord);
+            const res = await injector.get(SalariesProvider).updateSalaryRecord(recordEdit);
             if (res.length !== 1) {
               throw new Error('Failed to update salary record');
             }
             return res[0];
           } catch (e) {
+            if (isFinalizedMonthsError(e)) {
+              throw e;
+            }
             const message = `Failed to update salary record of employee ID=${salaryRecord.employeeId} on month ${salaryRecord.month}`;
             console.error(`${message}: ${e}`);
           }
 
           try {
-            const salaryRecordToUpdate = {
-              ...salaryRecord,
-              ownerId,
-              employee: salaryRecord.employee ?? null,
-              addedVacationDays: salaryRecord.addedVacationDays ?? null,
-              baseSalary: salaryRecord.baseSalary ?? null,
-              bonus: salaryRecord.bonus ?? null,
-              chargeId: salaryRecord.chargeId ?? null,
-              compensationsEmployerAmount: salaryRecord.compensationsEmployerAmount ?? null,
-              compensationsEmployerPercentage: salaryRecord.compensationsEmployerPercentage ?? null,
-              gift: salaryRecord.gift ?? null,
-              globalAdditionalHours: salaryRecord.globalAdditionalHours ?? null,
-              healthPaymentAmount: salaryRecord.healthPaymentAmount ?? null,
-              hourlyRate: salaryRecord.hourlyRate ?? null,
-              hours: salaryRecord.hours ?? null,
-              jobPercentage: salaryRecord.jobPercentage ?? null,
-              pensionEmployeeAmount: salaryRecord.pensionEmployeeAmount ?? null,
-              pensionEmployeePercentage: salaryRecord.pensionEmployeePercentage ?? null,
-              pensionEmployerAmount: salaryRecord.pensionEmployerAmount ?? null,
-              pensionEmployerPercentage: salaryRecord.pensionEmployerPercentage ?? null,
-              pensionFundId: salaryRecord.pensionFundId ?? null,
-              recovery: salaryRecord.recovery ?? null,
-              sicknessDaysBalance: salaryRecord.sicknessDaysBalance ?? null,
-              socialSecurityAmountEmployee: salaryRecord.socialSecurityAmountEmployee ?? null,
-              socialSecurityAmountEmployer: salaryRecord.socialSecurityAmountEmployer ?? null,
-              taxAmount: salaryRecord.taxAmount ?? null,
-              trainingFundEmployeeAmount: salaryRecord.trainingFundEmployeeAmount ?? null,
-              trainingFundEmployeePercentage: salaryRecord.trainingFundEmployeePercentage ?? null,
-              trainingFundEmployerAmount: salaryRecord.trainingFundEmployerAmount ?? null,
-              trainingFundEmployerPercentage: salaryRecord.trainingFundEmployerPercentage ?? null,
-              trainingFundId: salaryRecord.trainingFundId ?? null,
-              travelAndSubsistence: salaryRecord.travelAndSubsistence ?? null,
-              vacationDaysBalance: salaryRecord.vacationDaysBalance ?? null,
-              vacationTakeout: salaryRecord.vacationTakeout ?? null,
-              workDays: salaryRecord.workDays ?? null,
-              zkufot: salaryRecord.zkufot ?? null,
-            };
             const res = await injector
               .get(SalariesProvider)
-              .insertSalaryRecords({ salaryRecords: [salaryRecordToUpdate] });
+              .insertSalaryRecords({ salaryRecords: [recordToInsert] });
             if (res.length !== 1) {
               throw new Error('Failed to insert salary record');
             }
             return res[0];
           } catch (e) {
+            if (isFinalizedMonthsError(e)) {
+              throw e;
+            }
             const message = `Failed to insert salary record of employee ID=${salaryRecord.employeeId} on month ${salaryRecord.month}`;
             console.error(`${message}: ${e}`);
           }
@@ -283,18 +267,32 @@ export const salariesResolvers: SalariesModule.Resolvers &
       const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
       return formatFinancialAmount(DbSalary.vacation_takeout, defaultLocalCurrency);
     },
+    reserveDutyPay: async (DbSalary, _, { injector }) => {
+      const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
+      return formatFinancialAmount(DbSalary.reserve_duty_pay, defaultLocalCurrency);
+    },
+    voluntaryDeductions: async (DbSalary, _, { injector }) => {
+      const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
+      return formatFinancialAmount(DbSalary.voluntary_deductions, defaultLocalCurrency);
+    },
     notionalExpense: async (DbSalary, _, { injector }) => {
       const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
       return formatFinancialAmount(DbSalary.zkufot, defaultLocalCurrency);
     },
     vacationDays: DbSalary => ({
-      added: DbSalary.added_vacation_days ? Number(DbSalary.added_vacation_days) : null,
-      balance: DbSalary.vacation_days_balance ? Number(DbSalary.vacation_days_balance) : null,
+      accrued: daysOrNull(DbSalary.vacation_days_accrued),
+      added: daysOrNull(DbSalary.vacation_days_accrued),
+      taken: daysOrNull(DbSalary.vacation_days_taken),
+      redeemed: daysOrNull(DbSalary.vacation_days_redeemed),
+      balance: daysOrNull(DbSalary.vacation_days_balance),
     }),
     workDays: DbSalary => (DbSalary.work_days ? Number(DbSalary.work_days) : null),
     sicknessDays: DbSalary => ({
-      balance: DbSalary.sickness_days_balance ? Number(DbSalary.sickness_days_balance) : null,
+      accrued: daysOrNull(DbSalary.sickness_days_accrued),
+      taken: daysOrNull(DbSalary.sickness_days_taken),
+      balance: daysOrNull(DbSalary.sickness_days_balance),
     }),
+    source: DbSalary => (DbSalary.source as SalaryRecordSource | null) ?? null,
     charge: (DbSalary, _, { injector }) => {
       if (!DbSalary.charge_id) {
         return null;

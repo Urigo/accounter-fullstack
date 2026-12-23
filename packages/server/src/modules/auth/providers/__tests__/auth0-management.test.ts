@@ -182,7 +182,7 @@ describe('Auth0ManagementProvider', () => {
     expect(/[a-z]/.test(password)).toBe(true);
     expect(/[A-Z]/.test(password)).toBe(true);
     expect(/[0-9]/.test(password)).toBe(true);
-    // eslint-disable-next-line no-useless-escape
+    // oxlint-disable-next-line no-useless-escape
     expect(/[!@#$%^&*()_+~`|}{[\]:;?><,./\-=]/.test(password)).toBe(true);
   });
 
@@ -268,5 +268,18 @@ describe('Auth0ManagementProvider', () => {
 
     expect(retry).toEqual({ email: 'x@example.com', name: null });
     expect(mockClient.users.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists only the verified Auth0 users of an email', async () => {
+    mockClient.users.listUsersByEmail.mockResolvedValue([
+      { user_id: 'auth0|placeholder', email_verified: false },
+      { user_id: 'google-oauth2|1', email_verified: true },
+      { email_verified: true },
+    ]);
+
+    await expect(service.getVerifiedUserIdsByEmail('a@example.com')).resolves.toEqual([
+      'google-oauth2|1',
+    ]);
+    expect(mockClient.users.listUsersByEmail).toHaveBeenCalledWith({ email: 'a@example.com' });
   });
 });

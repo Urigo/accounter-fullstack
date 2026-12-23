@@ -218,10 +218,33 @@ export const CHARGE_FILTER_SHAPE = {
       'Include only charges missing a counterparty — a transaction without a business, or a document ' +
         'without a creditor/debtor.',
     ),
+  withInvoicePaymentCurrencyDiff: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with the "Invoice-Payment currency difference" switch on: main ' +
+        'documents in one currency, paid by main transactions in another. Each such charge reports ' +
+        'it as `isInvoicePaymentDifferentCurrency`.',
+    ),
+  withIncompleteTransfers: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with a Bank Hapoalim SWIFT transfer the bank has not completed: ' +
+        'pending, awaiting the foreign bank, or cancelled.',
+    ),
   withOpenDocuments: z
     .boolean()
     .optional()
     .describe('Include only charges with open (unpaid/unmatched) documents.'),
+  withOpenIssues: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with an open issue: a discussion (comment thread) asking a question ' +
+        'or naming work, not yet resolved, on the charge or on any of its documents or ' +
+        'transactions. Notes and resolved issues do not count.',
+    ),
   withoutDocuments: z
     .boolean()
     .optional()
@@ -238,6 +261,12 @@ export const CHARGE_FILTER_SHAPE = {
     .boolean()
     .optional()
     .describe('Include only charges with no linked receipt document.'),
+  withPaymentsAwaitingReceipt: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only income charges with a payment no receipt covers yet: those with no receipt, and those paid in parts that have a receipt for some payments but not all.',
+    ),
   withoutTags: z
     .boolean()
     .optional()
@@ -320,11 +349,21 @@ export function buildChargeFilters(
   if (input.withMissingCounterparty !== undefined) {
     filters.withMissingCounterparty = input.withMissingCounterparty;
   }
+  if (input.withInvoicePaymentCurrencyDiff !== undefined) {
+    filters.withInvoicePaymentCurrencyDiff = input.withInvoicePaymentCurrencyDiff;
+  }
+  if (input.withIncompleteTransfers !== undefined) {
+    filters.withIncompleteTransfers = input.withIncompleteTransfers;
+  }
   if (input.withOpenDocuments !== undefined) filters.withOpenDocuments = input.withOpenDocuments;
+  if (input.withOpenIssues !== undefined) filters.withOpenIssues = input.withOpenIssues;
   if (input.withoutDocuments !== undefined) filters.withoutDocuments = input.withoutDocuments;
   if (input.withoutInvoice !== undefined) filters.withoutInvoice = input.withoutInvoice;
   if (input.withoutLedger !== undefined) filters.withoutLedger = input.withoutLedger;
   if (input.withoutReceipt !== undefined) filters.withoutReceipt = input.withoutReceipt;
+  if (input.withPaymentsAwaitingReceipt !== undefined) {
+    filters.withPaymentsAwaitingReceipt = input.withPaymentsAwaitingReceipt;
+  }
   if (input.withoutTags !== undefined) filters.withoutTags = input.withoutTags;
   if (input.withoutTransactions !== undefined) {
     filters.withoutTransactions = input.withoutTransactions;

@@ -13,8 +13,10 @@ import { editAccountSearch } from '@/components/financial-accounts/account-link-
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
+import { TAX_CATEGORIES_USED_IN_YEAR_PARAM } from '@/components/tax-categories/table-state.js';
 import type { ChargeFilter, DepreciationReportFilter } from '@/gql/graphql.js';
 import { isObjectEmpty } from '@/helpers/form.js';
+import { t } from '../i18n/index.js';
 
 export function encodeFilters(filter?: Record<string, unknown> | null): string | null {
   return !filter || isObjectEmpty(filter) ? null : encodeURIComponent(JSON.stringify(filter));
@@ -106,6 +108,38 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
   return params.size > 0 ? `?${params}` : '';
 }
 
+/**
+ * The search params of the yearly reports that compare a report year with reference years (the
+ * tax report and the profit and loss report): `?year=2024&referenceYear=2022&referenceYear=2023`
+ */
+export const REPORT_YEAR_PARAM = 'year';
+export const REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+
+export function getReportYearsSearchParams(
+  year?: number,
+  referenceYears: readonly number[] = [],
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (year) {
+    params.set(REPORT_YEAR_PARAM, String(year));
+  }
+  for (const referenceYear of referenceYears) {
+    if (referenceYear !== year) {
+      params.append(REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+    }
+  }
+  return params;
+}
+
+function getReportYearsHref(
+  path: string,
+  year?: number,
+  referenceYears?: readonly number[],
+): string {
+  const params = getReportYearsSearchParams(year, referenceYears);
+  return params.size > 0 ? `${path}?${params}` : path;
+}
+
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
   const params = new URLSearchParams();
 
@@ -128,11 +162,11 @@ export const TAX_CATEGORY_DEFAULT_TAB: TaxCategoryTab = 'details';
 
 /** What the tax category page's tabs and its breadcrumb call each tab */
 export const TAX_CATEGORY_TAB_LABELS: Record<TaxCategoryTab, string> = {
-  details: 'Details',
-  charges: 'Charges',
-  ledger: 'Ledger',
-  balance: 'Balance',
-  businesses: 'Businesses',
+  details: t('Details'),
+  charges: t('Charges'),
+  ledger: t('Ledger'),
+  balance: t('Balance'),
+  businesses: t('Businesses'),
 };
 
 /** The `?tab=` values of the business page */
@@ -159,20 +193,44 @@ export const BUSINESS_DEFAULT_TAB: BusinessTab = 'contact';
 
 /** What the business page's tabs and its breadcrumb call each tab */
 export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
-  contact: 'Contact',
-  config: 'Config',
-  charges: 'Charges',
-  transactions: 'Transactions',
-  documents: 'Documents',
-  ledger: 'Ledger',
-  balance: 'Balance',
-  security: 'Security',
-  contracts: 'Contracts',
-  integrations: 'Integrations',
-  charts: 'Charts',
-  accounts: 'Accounts',
-  admin: 'Admin',
-  'admin-config': 'Admin Config',
+  contact: t('Contact'),
+  config: t('Config'),
+  charges: t('Charges'),
+  transactions: t('Transactions'),
+  documents: t('Documents'),
+  ledger: t('Ledger'),
+  balance: t('Balance'),
+  security: t('Security'),
+  contracts: t('Contracts'),
+  integrations: t('Integrations'),
+  charts: t('Charts'),
+  accounts: t('Accounts'),
+  admin: t('Admin'),
+  'admin-config': t('Admin Config'),
+};
+
+/** The `?tab=` values of a worker's page */
+export const WORKER_TABS = [
+  'profile',
+  'terms',
+  'funds',
+  'tax',
+  'inputs',
+  'leave',
+  'payslips',
+  'pension',
+] as const;
+export type WorkerTab = (typeof WORKER_TABS)[number];
+export const WORKER_DEFAULT_TAB: WorkerTab = 'profile';
+export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
+  profile: t('Profile'),
+  terms: t('Employment terms'),
+  funds: t('Funds'),
+  tax: t('Tax profile'),
+  inputs: t('Monthly inputs'),
+  leave: t('Leave balances'),
+  payslips: t('Payslips'),
+  pension: t('Pension'),
 };
 
 export type FinancialEntityTypename =
@@ -217,6 +275,9 @@ export const ROUTES = {
     MISSING_INFO: '/charges/missing-info',
     LEDGER_VALIDATION: '/charges/ledger-validation',
     MATCHING: '/charges/matching',
+    /** The Discussions page: the open issues, or with `tab` every discussion. */
+    DISCUSSIONS: (tab?: 'open' | 'all') =>
+      tab && tab !== 'open' ? `/charges/discussions?tab=${tab}` : '/charges/discussions',
     MANUAL_AUTOMATIONS: '/charges/manual-automations',
     DETAIL: (chargeId: string) => `/charges/${chargeId}`,
   },
@@ -265,6 +326,9 @@ export const ROUTES = {
     ALL: '/documents',
     ISSUE_DOCUMENT: '/documents/issue-document',
     ISSUE_DOCUMENTS: '/documents/issue-documents',
+    /** The income waiting for a receipt, oldest first; `openNext` opens the first one's preview */
+    RECEIPTS_TO_ISSUE: (openNext?: boolean) =>
+      openNext ? '/documents/receipts-to-issue?open=next' : '/documents/receipts-to-issue',
   },
 
   REPORTS: {
@@ -274,9 +338,12 @@ export const ROUTES = {
     DYNAMIC_REPORT: (filter?: DynamicReportFiltersType | null) =>
       `/reports/dynamic-report${getDynamicReportParams(filter)}`,
     VAT_MONTHLY: '/reports/vat-monthly',
-    PROFIT_AND_LOSS: (year?: number) =>
-      year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number) => (year ? `/reports/tax/${year}` : '/reports/tax'),
+    /** The VAT report of one month, `yyyy-MM` */
+    VAT_MONTHLY_MONTH: (month: string) => `/reports/vat-monthly/${month}`,
+    PROFIT_AND_LOSS: (year?: number, referenceYears?: readonly number[]) =>
+      getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
+    TAX: (year?: number, referenceYears?: readonly number[]) =>
+      getReportYearsHref('/reports/tax', year, referenceYears),
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
@@ -286,6 +353,11 @@ export const ROUTES = {
      * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
      */
     FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
+    /**
+     * Form 973 (`components/screens/reports/form-973-report/`).
+     * Like 901א, the year is a query parameter and the owner is the active business.
+     */
+    FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
@@ -312,11 +384,38 @@ export const ROUTES = {
 
   ACCOUNTANT_APPROVALS: '/accountant-approvals',
   SALARIES: '/salaries',
+
+  /** Everyone the business pays, and each one's terms, funds, tax profile and payslips */
+  WORKERS: {
+    ALL: '/workers',
+    DETAIL: (workerId: string, tab?: WorkerTab) =>
+      `/workers/${workerId}${tab && tab !== WORKER_DEFAULT_TAB ? `?tab=${tab}` : ''}`,
+  },
+  PAYROLL: {
+    ROOT: '/payroll',
+    /** The review screen of one month (`YYYY-MM`) */
+    MONTH: (month: string) => `/payroll/${month}`,
+    AUDIT: (fromMonth?: string, toMonth?: string) => {
+      const params = new URLSearchParams();
+      if (fromMonth) params.set('from', fromMonth);
+      if (toMonth) params.set('to', toMonth);
+      return params.size > 0 ? `/payroll/audit?${params}` : '/payroll/audit';
+    },
+  },
+  PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
+  /** An employee's own payroll (self-service) */
+  MY_PAYROLL: '/me/payroll',
   SECURITIES: '/securities',
+  /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
+  SECURITIES_YEAR_END_PRICES: (year?: number) =>
+    year ? `/securities/year-end-prices?year=${year}` : '/securities/year-end-prices',
   TAGS: '/tags',
   TAX_CATEGORIES: {
     ROOT: '/tax-categories',
     ALL: '/tax-categories',
+    /** The directory narrowed to the tax categories in a ledger record of `year` */
+    USED_IN_YEAR: (year: number) =>
+      `/tax-categories?${new URLSearchParams({ [TAX_CATEGORIES_USED_IN_YEAR_PARAM]: String(year) })}`,
     DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
       `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
     DETAIL_LEDGER: (taxCategoryId: string) => `/tax-categories/${taxCategoryId}/ledger`,
@@ -325,10 +424,15 @@ export const ROUTES = {
     DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
   },
   SORT_CODES: '/sort-codes',
+  CLASSIFICATION: '/classification',
 
   ADMIN: {
-    /** Super-admin only: create a client tenant and its owner's invitation. */
+    /** Super-admin only: every tenant on the platform, and creating new ones. */
+    DASHBOARD: '/admin',
+    /** Former home of the create-tenant form; redirects to the dashboard with the form open. */
     CREATE_TENANT: '/admin/create-tenant',
+    /** Super-admin only: the feedback agents sent through the API, and its triage. */
+    AGENT_FEEDBACK: '/admin/agent-feedback',
   },
 } as const;
 

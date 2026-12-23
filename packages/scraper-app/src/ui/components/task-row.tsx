@@ -1,5 +1,19 @@
-import { useEffect, useState, type ReactElement } from 'react';
-import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
+import { useEffect, useId, useState, type ReactElement } from 'react';
+import type { RestatementEntry, RestatementKind } from '../../shared/ws-protocol.js';
+import { buildChargeUrl } from '../lib/accounter-link.js';
+import {
+  changeKindCounts,
+  describeValueDateRestatement,
+  needsLedgerAttention,
+  swiftStatusChange,
+} from '../lib/change-kinds.js';
+import type {
+  AccountStep,
+  ChangedTransaction,
+  MonthStep,
+  StepWarning,
+  TaskState,
+} from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
 type Props = {
@@ -8,7 +22,10 @@ type Props = {
   state: TaskState;
   onNavigateAccounts?: () => void;
   onNavigateSettings?: () => void;
-  /** The Accounter web app's address, for links that create a missing account there. */
+  /**
+   * The Accounter web app's address, for links that create a missing account there and that open
+   * the charge of a new or changed transaction.
+   */
   accounterWebUrl?: string;
   /** Runs this one source again, e.g. after creating the accounts it was missing. */
   onRerun?: () => void;
@@ -87,14 +104,18 @@ function Badge({
   );
 }
 
-function MonthStepsTable({ steps }: { steps: MonthStep[] }) {
+/**
+ * A source's month steps, or (`sourceSteps`) the steps of a source with accounts, which are its
+ * Poalim security prices and price restatements, counted in prices.
+ */
+function MonthStepsTable({ steps, sourceSteps }: { steps: MonthStep[]; sourceSteps: boolean }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
       <thead>
         <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-          <th style={{ padding: '2px 8px 2px 0' }}>Month</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Step' : 'Month'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Status</th>
-          <th style={{ padding: '2px 8px 2px 0' }}>Transactions</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Prices' : 'Transactions'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Inserted</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Skipped</th>
           <th style={{ padding: '2px 0' }}>Error</th>
@@ -170,6 +191,58 @@ function TxnTypeCell({
   );
 }
 
+/** The column each step is shown in, to name it next to its warning. */
+const STEP_LABELS = {
+  ils: 'ILS',
+  foreign: 'Foreign',
+  swift: 'Swift',
+  transferOrders: 'Transfers',
+  securitiesInfo: 'Securities',
+  securitiesTransactions: 'Sec. txns',
+  depositTaxEvents: 'Deposit tax',
+  securityBalances: 'Holdings',
+} as const;
+
+/** Every warning of every account, spelled out: the ⚠ in a cell carries it only as a tooltip. */
+export function accountStepWarnings(
+  steps: readonly AccountStep[],
+): Array<{ accountId: string; step: string; message: string }> {
+  return steps.flatMap(step =>
+    (Object.keys(STEP_LABELS) as Array<keyof typeof STEP_LABELS>).flatMap(key => {
+      const message = step[key]?.warning;
+      return message ? [{ accountId: step.accountId, step: STEP_LABELS[key], message }] : [];
+    }),
+  );
+}
+
+/**
+ * The warnings of a run, kept visible when the steps tables are collapsed: each account's, then
+ * those of the source's own steps (such as Poalim's security prices).
+ */
+function StepWarnings({
+  accountSteps,
+  stepWarnings,
+}: {
+  accountSteps: AccountStep[];
+  stepWarnings: StepWarning[];
+}) {
+  const warnings = [
+    ...accountStepWarnings(accountSteps).map(
+      warning => `${warning.accountId} · ${warning.step}: ${warning.message}`,
+    ),
+    ...stepWarnings.map(warning => `${warning.step}: ${warning.message}`),
+  ];
+  if (warnings.length === 0) return null;
+  return (
+    <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: '0.82em', color: '#b45309' }}>
+      {warnings.map((warning, index) => (
+        // Two steps can send the same line, so the position keeps the keys apart.
+        <li key={`${index}-${warning}`}>{`⚠ ${warning}`}</li>
+      ))}
+    </ul>
+  );
+}
+
 function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
@@ -183,6 +256,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
           <th style={{ padding: '2px 8px 2px 0' }}>Transfers</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Securities</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Sec. txns</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>Holdings</th>
           <th style={{ padding: '2px 0' }}>Deposit tax</th>
         </tr>
       </thead>
@@ -203,6 +277,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
               <TxnTypeCell state={step.transferOrders} />
               <TxnTypeCell state={step.securitiesInfo} />
               <TxnTypeCell state={step.securitiesTransactions} />
+              <TxnTypeCell state={step.securityBalances} />
               <TxnTypeCell state={step.depositTaxEvents} />
             </tr>
           );
@@ -257,14 +332,27 @@ function CollapsibleSection({
   );
 }
 
-function ChangedFieldsTable({ fields }: { fields: ChangedTransaction['changedFields'] }) {
+/** The column headings of a change table: a transaction's fields, or a security's dates. */
+const CHANGE_HEADINGS: Record<RestatementKind, [string, string, string]> = {
+  transactions: ['Field', 'Old', 'New'],
+  'security-prices': ['Date', 'Stored', 'New'],
+};
+
+function ChangedFieldsTable({
+  fields,
+  kind = 'transactions',
+}: {
+  fields: ChangedTransaction['changedFields'];
+  kind?: RestatementKind;
+}) {
+  const [field, oldValue, newValue] = CHANGE_HEADINGS[kind];
   return (
     <table style={{ borderCollapse: 'collapse' }}>
       <thead>
         <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-          <th style={{ padding: '1px 12px 1px 0' }}>Field</th>
-          <th style={{ padding: '1px 12px 1px 0' }}>Old</th>
-          <th style={{ padding: '1px 0' }}>New</th>
+          <th style={{ padding: '1px 12px 1px 0' }}>{field}</th>
+          <th style={{ padding: '1px 12px 1px 0' }}>{oldValue}</th>
+          <th style={{ padding: '1px 0' }}>{newValue}</th>
         </tr>
       </thead>
       <tbody>
@@ -294,12 +382,16 @@ const CHANGED_CARD_STYLE = {
  */
 function RestatementsReview({
   restatements,
+  kind = 'transactions',
   onSubmit,
 }: {
-  restatements: ChangedTransaction[];
+  restatements: RestatementEntry[];
+  kind?: RestatementKind;
   onSubmit?: (updateIds: string[]) => void;
 }) {
   const [skippedIds, setSkippedIds] = useState<ReadonlySet<string>>(new Set());
+  // Radio groups are page-wide by name: two tasks' reviews must not share one.
+  const groupId = useId();
   // Between the answer and the server's next state, which unmounts this section.
   const [submitting, setSubmitting] = useState(false);
 
@@ -318,22 +410,34 @@ function RestatementsReview({
 
   return (
     <section
-      aria-label="Restated transactions"
+      aria-label={
+        kind === 'security-prices' ? 'Rewritten price histories' : 'Restated transactions'
+      }
       style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.9em' }}
     >
-      <p style={{ margin: 0 }}>
-        The bank restated {restatements.length === 1 ? 'a transaction' : 'transactions'} Accounter
-        already has. Choose which to update; a skipped one stays as it is and is offered again on
-        the next scrape.
-      </p>
+      {kind === 'security-prices' ? (
+        <p style={{ margin: 0 }}>
+          The bank rewrote the price history of{' '}
+          {restatements.length === 1 ? 'a security' : 'securities'} Accounter already has prices
+          for, as it does after a split. Choose which to update: an update replaces the stored
+          history with the bank&apos;s full history. A skipped one stays as it is and is offered
+          again on the next scrape.
+        </p>
+      ) : (
+        <p style={{ margin: 0 }}>
+          The bank restated {restatements.length === 1 ? 'a transaction' : 'transactions'} Accounter
+          already has. Choose which to update; a skipped one stays as it is and is offered again on
+          the next scrape.
+        </p>
+      )}
       {restatements.map(r => (
         <div key={r.id} style={CHANGED_CARD_STYLE}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-            <span style={{ color: '#6b7280', fontFamily: 'monospace' }}>{r.id}</span>
+            <span style={{ color: '#6b7280', fontFamily: 'monospace' }}>{r.title ?? r.id}</span>
             <label style={{ marginLeft: 'auto' }}>
               <input
                 type="radio"
-                name={`restatement-${r.id}`}
+                name={`${groupId}-restatement-${r.id}`}
                 checked={!skippedIds.has(r.id)}
                 disabled={submitting}
                 onChange={() => setSkipped(r.id, false)}
@@ -343,7 +447,7 @@ function RestatementsReview({
             <label>
               <input
                 type="radio"
-                name={`restatement-${r.id}`}
+                name={`${groupId}-restatement-${r.id}`}
                 checked={skippedIds.has(r.id)}
                 disabled={submitting}
                 onChange={() => setSkipped(r.id, true)}
@@ -351,7 +455,8 @@ function RestatementsReview({
               Skip
             </label>
           </div>
-          <ChangedFieldsTable fields={r.changedFields} />
+          {r.note && <div style={{ color: '#92400e', marginBottom: 4 }}>{r.note}</div>}
+          <ChangedFieldsTable fields={r.changedFields} kind={kind} />
         </div>
       ))}
       <div style={{ display: 'flex', gap: 8 }}>
@@ -374,6 +479,45 @@ function RestatementsReview({
       </div>
     </section>
   );
+}
+
+/**
+ * A link to the charge a scraped row is in, opened in a new tab. Plain text when there is no
+ * charge (a SWIFT message, a security's reference data) or no usable Accounter address.
+ */
+function ChargeLink({
+  chargeId,
+  accounterWebUrl,
+  children,
+}: {
+  chargeId: string | null | undefined;
+  accounterWebUrl: string | undefined;
+  children: ReactElement | string;
+}) {
+  const href = chargeId && accounterWebUrl ? buildChargeUrl(accounterWebUrl, chargeId) : null;
+  if (!href) return <>{children}</>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open the charge in Accounter"
+      style={{ color: '#1d4ed8' }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** How many changed rows are of each kind, so a long list reads at a glance. */
+function ChangeKindSummary({ rows }: { rows: ChangedTransaction[] }) {
+  const counts = changeKindCounts(rows);
+  const parts = [
+    counts.valueDate > 0 ? `${counts.valueDate} value date` : null,
+    counts.transferStatus > 0 ? `${counts.transferStatus} transfer status` : null,
+    counts.other > 0 ? `${counts.other} other` : null,
+  ].filter(Boolean);
+  return <div style={{ color: '#6b7280', marginBottom: 6 }}>{parts.join(' · ')}</div>;
 }
 
 function DetailsGroup({
@@ -415,6 +559,13 @@ function DetailsGroup({
       {open && children}
     </div>
   );
+}
+
+/** A task's run time, to the second: "42s", "3m 05s". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
 export function TaskRow({
@@ -472,6 +623,7 @@ export function TaskRow({
               {(state.changedTransactions?.length ?? 0) > 0 && (
                 <> / {state.changedTransactions!.length} changed</>
               )}
+              {state.durationMs != null && <> · {formatDuration(state.durationMs)}</>}
             </span>
             {((state.insertedTransactions?.length ?? 0) > 0 ||
               (state.changedTransactions?.length ?? 0) > 0) && (
@@ -491,23 +643,6 @@ export function TaskRow({
             )}
           </>
         )}
-
-        {state.status === 'error' && (
-          <button
-            type="button"
-            onClick={() => setExpanded(e => !e)}
-            style={{
-              marginLeft: 'auto',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: '#b91c1c',
-              fontSize: '0.85em',
-            }}
-          >
-            {expanded ? '▲ Hide' : '▼ Details'}
-          </button>
-        )}
       </div>
 
       {(state.accountSteps?.length ?? 0) > 0 && (
@@ -520,10 +655,22 @@ export function TaskRow({
         </CollapsibleSection>
       )}
       {(state.monthSteps?.length ?? 0) > 0 && (
-        <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
-          <MonthStepsTable steps={state.monthSteps!} />
+        // A source with accounts lists its own steps here (Poalim's security prices), not months.
+        <CollapsibleSection
+          label={(state.accountSteps?.length ?? 0) > 0 ? 'Steps' : 'Months'}
+          count={state.monthSteps!.length}
+          status={state.status}
+        >
+          <MonthStepsTable
+            steps={state.monthSteps!}
+            sourceSteps={(state.accountSteps?.length ?? 0) > 0}
+          />
         </CollapsibleSection>
       )}
+      <StepWarnings
+        accountSteps={state.accountSteps ?? []}
+        stepWarnings={state.stepWarnings ?? []}
+      />
 
       {state.status === 'accounts-pending' && (
         <section
@@ -582,6 +729,7 @@ export function TaskRow({
       {state.status === 'restatements-pending' && (
         <RestatementsReview
           restatements={state.pendingRestatements ?? []}
+          kind={state.restatementsKind}
           onSubmit={onSubmitRestatements}
         />
       )}
@@ -596,27 +744,27 @@ export function TaskRow({
         />
       )}
 
-      {state.status === 'error' && expanded && (
+      {state.status === 'error' && (
         <div
+          role="alert"
           style={{
             background: '#fef2f2',
             border: '1px solid #fecaca',
             borderRadius: 4,
             padding: 10,
             fontSize: '0.85em',
-            fontFamily: 'monospace',
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' }}>
-            {state.error}
-          </div>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.error}</div>
           {state.details && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
+            <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
               {state.details}
             </pre>
           )}
-          {state.stack && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>{state.stack}</pre>
+          {state.technical && (
+            <div style={{ marginTop: 4, color: '#7f1d1d' }}>
+              The full error is in the browser&apos;s developer console.
+            </div>
           )}
         </div>
       )}
@@ -635,7 +783,8 @@ export function TaskRow({
                     <th style={{ padding: '2px 8px 2px 0' }}>Date</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Description</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Amount</th>
-                    <th style={{ padding: '2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 8px 2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 0' }}>Charge</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -648,11 +797,42 @@ export function TaskRow({
                       <td style={{ padding: '2px 8px 2px 0', fontVariantNumeric: 'tabular-nums' }}>
                         {t.amount ?? '—'}
                       </td>
-                      <td style={{ padding: '2px 0', color: '#6b7280' }}>{t.account ?? '—'}</td>
+                      <td style={{ padding: '2px 8px 2px 0', color: '#6b7280' }}>
+                        {t.account ?? '—'}
+                      </td>
+                      <td style={{ padding: '2px 0', color: '#6b7280' }}>
+                        <ChargeLink chargeId={t.chargeId} accounterWebUrl={accounterWebUrl}>
+                          {t.chargeId && accounterWebUrl ? 'Open' : '—'}
+                        </ChargeLink>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </DetailsGroup>
+          )}
+
+          {(state.changedTransactions ?? []).some(needsLedgerAttention) && (
+            // A restated value date can leave a built or locked ledger wrong: these come first, open.
+            <DetailsGroup
+              title="Value dates restated after the ledger"
+              count={state.changedTransactions!.filter(needsLedgerAttention).length}
+              color="#b91c1c"
+              defaultOpen
+            >
+              {state.changedTransactions!.filter(needsLedgerAttention).map(ct => (
+                <div
+                  key={ct.id}
+                  style={{ ...CHANGED_CARD_STYLE, background: '#fef2f2', borderColor: '#fecaca' }}
+                >
+                  <div style={{ marginBottom: 2 }}>{describeValueDateRestatement(ct)}</div>
+                  <div style={{ color: '#6b7280', fontFamily: 'monospace' }}>
+                    <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                      {ct.id}
+                    </ChargeLink>
+                  </div>
+                </div>
+              ))}
             </DetailsGroup>
           )}
 
@@ -664,14 +844,31 @@ export function TaskRow({
               color="#b45309"
               defaultOpen={false}
             >
-              {state.changedTransactions!.map(ct => (
-                <div key={ct.id} style={CHANGED_CARD_STYLE}>
-                  <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
-                    {ct.id}
+              <ChangeKindSummary rows={state.changedTransactions!} />
+              {state.changedTransactions!.map(ct => {
+                const status = swiftStatusChange(ct);
+                return (
+                  <div key={ct.id} style={CHANGED_CARD_STYLE}>
+                    <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
+                      <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                        {ct.id}
+                      </ChargeLink>
+                    </div>
+                    {status && (
+                      <div
+                        style={{
+                          marginBottom: 4,
+                          color: status.cancelled ? '#b91c1c' : undefined,
+                          fontWeight: status.cancelled ? 600 : undefined,
+                        }}
+                      >
+                        Transfer: {status.from} → {status.to}
+                      </div>
+                    )}
+                    <ChangedFieldsTable fields={ct.changedFields} />
                   </div>
-                  <ChangedFieldsTable fields={ct.changedFields} />
-                </div>
-              ))}
+                );
+              })}
             </DetailsGroup>
           )}
         </div>

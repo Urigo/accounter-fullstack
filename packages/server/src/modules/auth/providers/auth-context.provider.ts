@@ -127,12 +127,9 @@ export class AuthContextProvider {
       }
 
       const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
+      const JWKS = jwksCache.getOrInsertComputed(domain, () =>
+        createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`)),
+      );
 
       const { payload } = await jwtVerify(token, JWKS, {
         issuer: `https://${domain}/`,
@@ -403,7 +400,7 @@ export class AuthContextProvider {
 
     const expectedToken = this.env.gatewayControlPlane?.token;
     if (!expectedToken) {
-      // eslint-disable-next-line no-console
+      // oxlint-disable-next-line no-console
       console.warn(
         'AuthContext: GATEWAY_CP_TOKEN is not configured; rejecting gateway control-plane auth attempt',
       );
@@ -458,12 +455,9 @@ export class AuthContextProvider {
 
       // 1. Verify JWT signature using Auth0 JWKS
       const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
+      const JWKS = jwksCache.getOrInsertComputed(domain, () =>
+        createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`)),
+      );
 
       const { payload } = await jwtVerify(token, JWKS, {
         issuer: `https://${domain}/`,

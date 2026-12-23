@@ -45,14 +45,14 @@ describe('buildAgentUploadTarget', () => {
     expect(result.uploadUrl).toBe(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`);
     expect(fields).toMatchObject({
       api_key: API_KEY,
-      public_id: `agent-uploads/${BUSINESS}/${UPLOAD_ID}`,
+      public_id: `${BUSINESS}/agent-uploads/${UPLOAD_ID}`,
       allowed_formats: 'pdf',
       overwrite: 'false',
       tags: AGENT_UPLOAD_TAG,
       timestamp: String(NOW.getTime() / 1000),
     });
     expect(result.fileUrl).toBe(
-      `https://res.cloudinary.com/${CLOUD}/image/upload/agent-uploads/${BUSINESS}/${UPLOAD_ID}.pdf`,
+      `https://res.cloudinary.com/${CLOUD}/image/upload/${BUSINESS}/agent-uploads/${UPLOAD_ID}.pdf`,
     );
   });
 
@@ -94,7 +94,7 @@ describe('buildAgentUploadTarget', () => {
     });
 
     expect(first.fileUrl).not.toBe(second.fileUrl);
-    expect(first.fileUrl).toMatch(new RegExp(`/agent-uploads/${BUSINESS}/[0-9a-f-]{36}\\.png$`));
+    expect(first.fileUrl).toMatch(new RegExp(`/${BUSINESS}/agent-uploads/[0-9a-f-]{36}\\.png$`));
   });
 
   it.each([
@@ -150,7 +150,7 @@ describe('buildAgentUploadTarget', () => {
 });
 
 describe('checkAgentUploadUrl', () => {
-  const own = `https://res.cloudinary.com/${CLOUD}/image/upload/agent-uploads/${BUSINESS}/${UPLOAD_ID}.pdf`;
+  const own = `https://res.cloudinary.com/${CLOUD}/image/upload/${BUSINESS}/agent-uploads/${UPLOAD_ID}.pdf`;
   const check = (url: string, cloudName: string | null = CLOUD) =>
     checkAgentUploadUrl(url, { cloudName, businessId: BUSINESS });
 
@@ -159,7 +159,7 @@ describe('checkAgentUploadUrl', () => {
   });
 
   it('reuses it from the address Cloudinary answers the upload with (versioned, http)', () => {
-    const answered = `http://res.cloudinary.com/${CLOUD}/image/upload/v1765188000/agent-uploads/${BUSINESS}/${UPLOAD_ID}.pdf?_a=x`;
+    const answered = `http://res.cloudinary.com/${CLOUD}/image/upload/v1765188000/${BUSINESS}/agent-uploads/${UPLOAD_ID}.pdf?_a=x`;
 
     expect(check(answered)).toEqual({ kind: 'own', fileUrl: own });
   });

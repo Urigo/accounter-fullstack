@@ -4,11 +4,12 @@ import { toast } from 'sonner';
 import { useClient } from 'urql';
 import { Form1214FileDocument } from '../../../../gql/graphql.js';
 import { base64ToBytes, downloadFile } from '../../../../helpers/files.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Form1214File($year: Int!) {
     report1214(year: $year) {
@@ -52,12 +53,12 @@ export function Form1214DownloadButton({ year, disabledReason }: Props): ReactEl
       // `file` is null (with a REPORT_1214_VALIDATION_FAILED error) while the report has errors
       const file = data?.report1214.file;
       if (error || !file) {
-        toast.error('Error', {
+        toast.error(t('Error'), {
           // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
           description:
             error?.graphQLErrors[0]?.message ??
             error?.networkError?.message ??
-            'Failed to generate the 1214 file',
+            t('Failed to generate the 1214 file'),
         });
         return;
       }
@@ -82,7 +83,7 @@ export function Form1214DownloadButton({ year, disabledReason }: Props): ReactEl
         aria-describedby={disabledReason ? reasonId : undefined}
       >
         {fetching ? <Spinner /> : <Download className="h-4 w-4" />}
-        Download file
+        {t('Download file')}
       </Button>
       {disabledReason && (
         <span id={reasonId} className="text-xs text-muted-foreground">

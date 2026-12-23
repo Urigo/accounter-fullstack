@@ -35,7 +35,7 @@ const CLOUD = 'demo-cloud';
 const BUSINESS = 'bb000000-0000-4000-8000-000000000001';
 const OTHER_BUSINESS = 'bb000000-0000-4000-8000-000000000002';
 const CHARGE_ID = 'cc000000-0000-4000-8000-000000000001';
-const UPLOAD = `https://res.cloudinary.com/${CLOUD}/image/upload/agent-uploads/${BUSINESS}/aa000000-0000-4000-8000-000000000001.pdf`;
+const UPLOAD = `https://res.cloudinary.com/${CLOUD}/image/upload/${BUSINESS}/agent-uploads/aa000000-0000-4000-8000-000000000001.pdf`;
 
 function injectorWith({ configured = true } = {}): Injector {
   const cloudinary = {
@@ -75,7 +75,7 @@ describe('Mutation.createDocumentUploadTarget', () => {
     )) as { fileUrl: string; curlCommand: string };
 
     expect(result.fileUrl).toMatch(
-      new RegExp(`^https://res\\.cloudinary\\.com/${CLOUD}/image/upload/agent-uploads/${BUSINESS}/[0-9a-f-]{36}\\.pdf$`),
+      new RegExp(`^https://res\\.cloudinary\\.com/${CLOUD}/image/upload/${BUSINESS}/agent-uploads/[0-9a-f-]{36}\\.pdf$`),
     );
     expect(result.curlCommand).toContain('/tmp/a.pdf');
   });

@@ -34,7 +34,7 @@ import { applyTreatment as realApplyTreatment, type TreatmentDeps } from '../tre
 import { CloudflareAuthenticityVerifier } from '../verifier.js';
 import { createWebhookHandler } from '../webhook.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -187,7 +187,19 @@ function makeTreatment(linkDocsByPattern: Record<string, ExtractedDocument[]> = 
   const fetchInternalLinkDocuments = vi.fn(async (_body: string, pattern: string) =>
     linkDocsByPattern[pattern] ?? [],
   );
-  const deps: TreatmentDeps = { renderHtmlToPdf, fetchInternalLinkDocuments };
+  const fetchStripeDocuments = vi.fn(async () => ({
+    documents: [],
+    invoicesFound: 0,
+    receiptLinksFound: 0,
+  }));
+  const deps: TreatmentDeps = {
+    renderHtmlToPdf,
+    fetchInternalLink: async (body, pattern) => {
+      const documents = await fetchInternalLinkDocuments(body, pattern);
+      return { documents, status: documents.length > 0 ? 'FETCHED' : 'NOT_FOUND' };
+    },
+    fetchStripeDocuments,
+  };
   // Wrap the REAL applyTreatment so the webhook drives genuine treatment logic
   // while the leaf I/O stays stubbed.
   const applyTreatment: typeof realApplyTreatment = input => realApplyTreatment(input, deps);

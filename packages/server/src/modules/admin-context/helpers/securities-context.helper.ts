@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 
 /**
- * `accounter_schema.user_context.securities_context`: the tenant's securities ledger
+ * `accounter_schema.businesses_admin.securities_context`: the tenant's securities ledger
  * configuration, kept as jsonb so new securities settings can be added without a column each.
  * Stored shape (camelCase keys, every field optional):
  *
@@ -12,16 +12,16 @@ import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
  *     "taxCategories": { "foreignSecuritiesFees": "<uuid>", "foreignDividendIncome": "<uuid>", ... }
  *   }
  *
- * It supersedes the deprecated `user_context.foreign_securities_business_id` and
- * `user_context.foreign_securities_fees_category_id` columns, whose values were copied in; those are
- * no longer read or written.
+ * It supersedes the `foreign_securities_business_id` and `foreign_securities_fees_category_id`
+ * columns of the old `user_context` table, whose values were copied in; those were not carried
+ * over to `businesses_admin`.
  *
  * jsonb carries no foreign keys, so ids are validated on write (see `updateSecuritiesContext`)
  * and a dangling one surfaces at ledger time as an unbalanced or unknown account.
  */
 
 const SECURITIES_TAX_CATEGORIES = {
-  // formerly `user_context.foreign_securities_fees_category_id`
+  // formerly the `foreign_securities_fees_category_id` column
   FOREIGN_SECURITIES_FEES: { field: 'foreignSecuritiesFees', label: 'Foreign securities fees' },
   FOREIGN_DIVIDEND_INCOME: { field: 'foreignDividendIncome', label: 'Foreign dividend income' },
   LOCAL_DIVIDEND_INCOME: { field: 'localDividendIncome', label: 'Local dividend income' },
@@ -68,6 +68,34 @@ const SECURITIES_TAX_CATEGORIES = {
     field: 'foreignSecuritiesSaleExchangeLoss',
     label: 'Exchange rate loss on sale of foreign securities',
   },
+  // the year-end fair value charge: Marketable holdings measured at their 31/12 market price, and
+  // reversed on 1/1. The adjustment is the balance sheet side (next to the holdings at cost); the
+  // charge is tagged with it
+  FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: {
+    field: 'foreignSecuritiesFairValueAdjustment',
+    label: 'Fair value adjustment of marketable securities',
+  },
+  FOREIGN_SECURITIES_FAIR_VALUE_GAIN: {
+    field: 'foreignSecuritiesFairValueGain',
+    label: 'Unrealized gain from fair value of marketable securities',
+  },
+  FOREIGN_SECURITIES_FAIR_VALUE_LOSS: {
+    field: 'foreignSecuritiesFairValueLoss',
+    label: 'Unrealized loss from fair value of marketable securities',
+  },
+  // the year-end exchange revaluation of the securities holding accounts (the foreign securities
+  // account's tax categories, Long-Term Investments included) and its reversal: in the books but
+  // left out of taxable income
+  FOREIGN_SECURITIES_EXCHANGE_REVALUATION: {
+    field: 'foreignSecuritiesExchangeRevaluation',
+    label: 'Exchange rate revaluation of investments (non-taxable)',
+  },
+  // a balance sheet clearing account: a trade or payment whose event date is not its bank date is
+  // booked against it on the event date, and cleared against the bank on the bank's date
+  FOREIGN_SECURITIES_CLEARING: {
+    field: 'foreignSecuritiesClearing',
+    label: 'Foreign securities clearing account',
+  },
   // not booked by the securities ledger: charges are tagged with it by hand. The semi-annual
   // securities report counts it, with the fees, as the securities expenses
   FINANCIAL_CONSULTANCY: { field: 'financialConsultancy', label: 'Financial consultancy' },
@@ -86,8 +114,8 @@ export type SecuritiesTaxCategoryIds = Partial<Record<SecuritiesTaxCategoryKey, 
 
 export type SecuritiesContext = {
   /**
-   * The general foreign-securities business (formerly
-   * `user_context.foreign_securities_business_id`)
+   * The general foreign-securities business (formerly the `foreign_securities_business_id`
+   * column)
    */
   foreignSecuritiesBusinessId: string | null;
   /** The sort code new securities tax categories are created under */

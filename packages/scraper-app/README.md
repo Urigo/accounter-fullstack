@@ -8,6 +8,17 @@ transactions to your Accounter server.
 - **Node.js** v26 (the version in the repo's `.node-version`)
 - A running [Accounter](../../README.md) server with a scraper API key configured
 - Yarn Berry (v4) — the repo uses Yarn workspaces
+- **Playwright's Chromium**, which every scraper runs on. Install it once per machine and after
+  every Playwright upgrade:
+
+  ```bash
+  yarn workspace @accounter/modern-poalim-scraper playwright install chromium
+  ```
+
+  On Linux and in Docker use `--with-deps chromium` instead, which also installs the system
+  libraries the browser needs. The command runs through the scraper package because `scraper-app`
+  does not depend on `playwright` directly. Do not use `--only-shell`: the scrapers launch the full
+  Chromium build (`channel: 'chromium'`), not the headless shell.
 
 ## How to start
 
@@ -129,7 +140,33 @@ does:
 4. Click **Run**. The scraper runs in the background; task rows show live status.
 5. If a Poalim account requires an OTP, a dialog will appear — enter the code and submit. A Payoneer
    source opens a browser window for its verification code instead (see [Payoneer](#payoneer)).
-6. When the run completes, a summary shows total new / skipped transactions.
+6. If the bank restated data Accounter already has, the task pauses with **Needs review**. This
+   covers Otsar HaHayal card deals with a new date, name or notes, and Poalim securities whose price
+   history the bank rewrote, as it does after a split. Choose **Update** or **Skip** for each entry,
+   then **Apply**. A skipped entry, or one left unanswered for 15 minutes, is offered again on the
+   next scrape.
+7. When the run completes, a summary shows total new / skipped transactions. Warnings stay listed
+   under each task; one about something left out says it was NOT uploaded.
+
+### Poalim securities
+
+Turn on **Fetch securities portfolio** for a Poalim source to also read its securities. Each account
+then gets these extra cells:
+
+- **Securities**: the bank's reference data;
+- **Sec. txns**: executions;
+- **Holdings**: the bank's own list of holdings.
+
+After the accounts, a **security prices** step asks Accounter which securities to price. It fetches
+their daily closes from the bank's trading app, or the last known price for securities with no
+market history (bonds, non-traded funds), and uploads them. The browser stays open until this step
+ends.
+
+A change in the bank's responses is reported as a warning, and whatever is still readable uploads. A
+step with nothing usable is skipped with a warning, and the rest of the scrape goes on. One
+exception: if a holding lacks a field Accounter stores, or has one of another type, that account's
+holdings are not uploaded at all until the app is updated, so that a stored value is never
+overwritten with nothing.
 
 ## Environment variables
 
@@ -141,10 +178,10 @@ app and kept in the encrypted vault, not in the environment.
 `VITE_`-prefixed variable to the browser bundle. The UI reads none, and `vite.config.ts` takes
 `PORT` from the shell, not from those files. Never put a secret in a `VITE_` variable.
 
-| Variable     | Default | Read by                      | Description                                                                                                                                                                                                |
-| ------------ | ------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`       | `4001`  | server, `vite.config.ts`     | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                                        |
-| `NODE_DEBUG` | unset   | puppeteer (via the scrapers) | Library debug output, e.g. `NODE_DEBUG=puppeteer:*` logs every browser protocol message (puppeteer reads `NODE_DEBUG`, not `DEBUG`). Local troubleshooting only: it can include page data and credentials. |
+| Variable | Default | Read by                       | Description                                                                                                                                                                                |
+| -------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`   | `4001`  | server, `vite.config.ts`      | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                        |
+| `DEBUG`  | unset   | playwright (via the scrapers) | Library debug output: `DEBUG=pw:api` logs every Playwright call, `DEBUG=pw:protocol` every browser protocol message. Local troubleshooting only: it can include page data and credentials. |
 
 Test-only: `src/server/__tests__/graphql-client.integration.test.ts` reads `ACCOUNTER_SERVER_URL`
 (default `http://localhost:4000/graphql`) and `SCRAPER_API_KEY` from the shell, or from a `.env` it

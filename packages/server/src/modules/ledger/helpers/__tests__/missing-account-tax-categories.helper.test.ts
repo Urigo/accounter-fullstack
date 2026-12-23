@@ -7,8 +7,10 @@ import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { getMissingFinancialAccountTaxCategories } from '../missing-account-tax-categories.helper.js';
 import {
+  getFinancialAccountNonTradableTaxCategoryId,
   getFinancialAccountTaxCategoryId,
   LedgerError,
+  missingFinancialAccountNonTradableTaxCategoryMessage,
   missingFinancialAccountTaxCategoryMessage,
 } from '../utils.helper.js';
 
@@ -93,6 +95,22 @@ describe('getFinancialAccountTaxCategoryId', () => {
   });
 });
 
+describe('getFinancialAccountNonTradableTaxCategoryId', () => {
+  it('reports the missing non-tradable tax category by the account name', async () => {
+    const injector = mockInjector({ ownerAccounts: [account()] });
+
+    const result = getFinancialAccountNonTradableTaxCategoryId(injector, {
+      account_id: 'account-broker',
+      currency: Currency.Usd,
+    });
+
+    await expect(result).rejects.toBeInstanceOf(LedgerError);
+    await expect(result).rejects.toThrow(
+      'Financial account "Broker" (U1234567) is missing a Long-Term Investments tax category for USD',
+    );
+  });
+});
+
 describe('getMissingFinancialAccountTaxCategories', () => {
   it('finds the account and currency behind a reported error', async () => {
     const broker = account();
@@ -103,7 +121,9 @@ describe('getMissingFinancialAccountTaxCategories', () => {
       missingFinancialAccountTaxCategoryMessage(broker, Currency.Usd),
     ]);
 
-    expect(missing).toEqual([{ account: broker, currency: Currency.Usd, ownerId: 'owner' }]);
+    expect(missing).toEqual([
+      { account: broker, currency: Currency.Usd, ownerId: 'owner', nonTradable: false },
+    ]);
   });
 
   it("matches a transaction's account owned by another business", async () => {
@@ -118,7 +138,22 @@ describe('getMissingFinancialAccountTaxCategories', () => {
       missingFinancialAccountTaxCategoryMessage(foreign, Currency.Gbp),
     ]);
 
-    expect(missing).toEqual([{ account: foreign, currency: Currency.Gbp, ownerId: 'other' }]);
+    expect(missing).toEqual([
+      { account: foreign, currency: Currency.Gbp, ownerId: 'other', nonTradable: false },
+    ]);
+  });
+
+  it('tells a missing non-tradable tax category from a missing tax category', async () => {
+    const broker = account();
+    const injector = mockInjector({ ownerAccounts: [broker] });
+
+    const missing = await getMissingFinancialAccountTaxCategories(injector, charge, [
+      missingFinancialAccountNonTradableTaxCategoryMessage(broker, Currency.Usd),
+    ]);
+
+    expect(missing).toEqual([
+      { account: broker, currency: Currency.Usd, ownerId: 'owner', nonTradable: true },
+    ]);
   });
 
   it('reports nothing the ledger did not report', async () => {

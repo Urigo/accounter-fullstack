@@ -61,7 +61,7 @@
   "scripts": {
     "build": "yarn lint && bob build",
     "dev": "node --experimental-json-modules --import ../../scripts/register-esm.js src/index.ts",
-    "lint": "eslint './src/**/*.{js,ts,tsx}' --quiet --fix",
+    "lint": "oxlint --quiet --fix src",
     "start": "node ./dist/esm/index.js",
     "test": "vitest",
     "test:watch": "vitest --watch"
@@ -72,8 +72,8 @@
   },
   "devDependencies": {
     "bob-the-bundler": "7.0.1",
-    "eslint": "10.16.0",
-    "vitest": "5.1.1"
+    "oxlint": "1.98.0",
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

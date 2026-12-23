@@ -20,8 +20,14 @@ const INPUT: BootstrapClientInput = {
   ownerRole: 'business_owner',
 };
 
-function setup() {
-  const client = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
+function setup({ existingTenant = false } = {}) {
+  const client = {
+    query: vi.fn(async (text: unknown) =>
+      existingTenant && String(text).includes('FROM accounter_schema.businesses_admin WHERE id')
+        ? { rows: [{ id: 'admin-id' }], rowCount: 1 }
+        : { rows: [], rowCount: 0 },
+    ),
+  };
   const db = { transaction: vi.fn(async (run: (c: typeof client) => unknown) => run(client)) };
   const entityEnsure = {
     ensureCountry: vi.fn(async () => undefined),
@@ -76,6 +82,45 @@ describe('AdminOnboardingProvider.bootstrapNewClient', () => {
 
     expect(error).toBeInstanceOf(GraphQLError);
     expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
+    expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
+    expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
+  });
+
+  it('refuses a dateEstablished that differs from the registration date, before writing anything', async () => {
+    const { provider, entityEnsure, adminBusinesses } = setup();
+
+    const error = await provider
+      .bootstrapNewClient({ ...INPUT, dateEstablished: '2023-01-01' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
+    expect((error as GraphQLError).message).toContain('registrationDate');
+    expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
+    expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
+  });
+
+  it('accepts a dateEstablished equal to the registration date, storing the one date', async () => {
+    const { provider, client, adminBusinesses } = setup();
+
+    await expect(
+      provider.bootstrapNewClient({ ...INPUT, dateEstablished: '2024-03-01' }),
+    ).rejects.toBe(STOP);
+
+    expect(adminBusinesses.updateAdminBusiness).toHaveBeenCalledWith(
+      { id: expect.any(String), registrationDate: '2024-03-01' },
+      client,
+    );
+  });
+
+  it('refuses a name that already belongs to a tenant, before writing to it', async () => {
+    const { provider, entityEnsure, adminBusinesses } = setup({ existingTenant: true });
+
+    const error = await provider.bootstrapNewClient(INPUT).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
+    expect((error as GraphQLError).message).toContain('Example Ltd.');
     expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
     expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
   });

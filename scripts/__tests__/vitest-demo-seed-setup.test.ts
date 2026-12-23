@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
  *
  * These tests pin both halves: where the file is registered, and what `setup()` does. That
  * includes what it must not do: connect when the suite is going to be skipped anyway.
- * Nothing here connects: `pg` and the migration lookup are replaced, and `dotenv` is a no-op
+ * Nothing here connects: `pg` and the migration lookup are replaced, and the env-file loaders are no-ops
  * so no `.env` on this machine is read.
  */
 
@@ -28,7 +28,8 @@ vi.mock('pg', () => {
   }
   return { Pool, default: { Pool } };
 });
-vi.mock('dotenv', () => ({ config: vi.fn(() => ({ parsed: {} })) }));
+vi.mock('../../packages/server/src/shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
+vi.mock('../../packages/migrations/src/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.mock('../../packages/server/src/__tests__/helpers/migration-verification.js', () => ({
   checkLatestMigration: lookup.checkLatestMigration,
 }));

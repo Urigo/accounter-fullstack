@@ -1,20 +1,17 @@
-import { useEffect, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { FileDigit } from 'lucide-react';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import { GeneratePcnDocument, type VatReportFilter } from '../../../gql/graphql.js';
-import { dedupeFragments, downloadFile } from '../../../helpers/index.js';
+import type { VatReportFilter } from '../../../gql/graphql.js';
+import { downloadFile } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
+import type { PcnGeneratorQuery } from '../../../relay/__generated__/PcnGeneratorQuery.graphql.js';
+import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const generatePcnQuery = dedupeFragments(GeneratePcnDocument);
-
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query GeneratePCN($monthDate: TimelessDate!, $financialEntityId: UUID!) {
+const pcnGeneratorQuery = graphql`
+  query PcnGeneratorQuery($monthDate: TimelessDate!, $financialEntityId: UUID!) {
     pcnFile(monthDate: $monthDate, financialEntityId: $financialEntityId) {
       reportContent
       fileName
@@ -25,48 +22,63 @@ const generatePcnQuery = dedupeFragments(GeneratePcnDocument);
 type Props = {
   filter: VatReportFilter;
   isLoading: boolean;
+  /** A button with its name, rather than an icon. */
+  labelled?: boolean;
 };
 
+/** Builds the month's PCN874 file on the server and downloads it. */
 export const PCNGenerator = ({
   filter: { monthDate, financialEntityId },
   isLoading,
+  labelled = false,
 }: Props): ReactElement => {
-  const [{ data, fetching, error }, executeQuery] = useQuery({
-    query: generatePcnQuery,
-    pause: true,
-    variables: {
-      monthDate,
-      financialEntityId,
-    },
-  });
+  const environment = useRelayEnvironment();
+  const [fetching, setFetching] = useState(false);
 
-  useEffect(() => {
-    if (error) {
+  const generate = useCallback(async (): Promise<void> => {
+    setFetching(true);
+    try {
+      // Built anew on every click. A failure with no file is reported here, by the button.
+      const data = await fetchQuery<PcnGeneratorQuery>(
+        environment,
+        pcnGeneratorQuery,
+        { monthDate, financialEntityId },
+        { fetchPolicy: 'network-only', networkCacheConfig: FAILURE_REPORTED_BY_CALLER },
+      ).toPromise();
+      if (!data) {
+        throw new Error('No data');
+      }
+      const blob = new File([data.pcnFile.reportContent], 'pcn874.txt', { type: 'text/plain' });
+      downloadFile(blob);
+    } catch (error) {
       const message = 'Error generating PCN874 file';
-      console.error(`${message}: ${error}`);
-      toast.error('Error', {
-        description: message,
+      console.error(`${message}:`, error);
+      toast.error(t('Error'), {
+        description: t('Error generating PCN874 file'),
         duration: 5000,
         closeButton: true,
       });
+    } finally {
+      setFetching(false);
     }
-  }, [error]);
+  }, [environment, monthDate, financialEntityId]);
 
-  useEffect(() => {
-    if (data) {
-      const blob = new File([data.pcnFile.reportContent], 'pcn874.txt', { type: 'text/plain' });
-      downloadFile(blob);
-    }
-  }, [data]);
-
+  if (labelled) {
+    return (
+      <Button disabled={fetching || isLoading} onClick={() => void generate()}>
+        <FileDigit className="size-4" />
+        {fetching ? t('Generating PCN874…') : t('Generate PCN874 file')}
+      </Button>
+    );
+  }
   return (
-    <Tooltip content="Generate and Download PCN874 File">
+    <Tooltip content={t('Generate and Download PCN874 File')}>
       <Button
         disabled={fetching || isLoading}
         variant="outline"
         size="icon"
         className="size-7.5"
-        onClick={executeQuery}
+        onClick={() => void generate()}
       >
         <FileDigit className="size-5" />
       </Button>

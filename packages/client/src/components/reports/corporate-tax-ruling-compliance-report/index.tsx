@@ -1,8 +1,9 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { CorporateTaxRulingComplianceReportDocument, Currency } from '../../../gql/graphql.js';
 import { dedupeFragments, getCurrencyFormatter } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { PrintToPdfButton, Tooltip } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -20,7 +21,7 @@ const corporateTaxRulingComplianceReportQuery = dedupeFragments(
   CorporateTaxRulingComplianceReportDocument,
 );
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query CorporateTaxRulingComplianceReport($years: [Int!]!) {
     corporateTaxRulingComplianceReport(years: $years) {
@@ -144,7 +145,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Corporate Tax Ruling Compliance Report"
+      title={t('Corporate Tax Ruling Compliance Report')}
       headerActions={
         <PrintToPdfButton filename={`corporate_tax_ruling_compliance_${years[0] ?? ''}`} />
       }
@@ -161,7 +162,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   {years.map(year => (
                     <TableHead key={year}>
                       <Tooltip
-                        content="Checking for ledger suggested changes"
+                        content={t('Checking for ledger suggested changes')}
                         asChild
                         disabled={!!yearlyReports.find(report => report.year === year)?.differences}
                       >
@@ -181,12 +182,12 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       </Tooltip>
                     </TableHead>
                   ))}
-                  <TableHead key="sum">Summary</TableHead>
+                  <TableHead key="sum">{t('Summary')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 <TableRow>
-                  <TableCell>Total Income</TableCell>
+                  <TableCell>{t('Total Income')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -213,7 +214,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Total R&D Expensess</TableCell>
+                  <TableCell>{t('Total R&D Expensess')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -249,7 +250,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.rndRelativeToIncome.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>R&D Expenses out of Income</p>
+                      <p>{t('R&D Expenses out of Income')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -262,7 +263,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Local Development Expenses</TableCell>
+                  <TableCell>{t('Local Development Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -298,7 +299,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.localDevelopmentRelativeToRnd.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>Local Development out of R&D</p>
+                      <p>{t('Local Development out of R&D')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -311,7 +312,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Foreign Development Expenses</TableCell>
+                  <TableCell>{t('Foreign Development Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}
@@ -347,7 +348,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                       content={yearlyReports[0]?.foreignDevelopmentRelativeToRnd.rule}
                       className="max-w-[220px] whitespace-normal"
                     >
-                      <p>Foreign Development out of R&D</p>
+                      <p>{t('Foreign Development out of R&D')}</p>
                     </Tooltip>
                   </TableHead>
                   {yearlyReports.map(report => (
@@ -362,7 +363,7 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>R&D Business Trips Expenses</TableCell>
+                  <TableCell>{t('R&D Business Trips Expenses')}</TableCell>
                   {yearlyReports.map(report => (
                     <AmountCell
                       key={report.year}

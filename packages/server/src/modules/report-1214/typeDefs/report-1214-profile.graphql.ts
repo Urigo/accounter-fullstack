@@ -181,12 +181,14 @@ export default gql`
     isTrustBeneficiary: Boolean
     " 1031 "
     nonDeductibleSalaryExpenses: Boolean
-    " 1032 "
+    " 1032: a mark in tax year 2024; from tax year 2025 a yes/no the report requires "
     fewMembersCompany62A: Boolean
     " 1033 "
     partOfMultinationalGroup: Boolean
     " 1064 "
     noBankAccount: Boolean
+    " 1103 (yes/no), from tax year 2025: section 6 of the temporary order on undistributed profits applies to the company; left out of the report of an earlier year "
+    undistributedProfitsSection6Applies: Boolean
     " 833: forces yes when capital-gains appendices exist but none is transmitted "
     hasCapitalGainsAppendix: Boolean
   }
@@ -376,6 +378,7 @@ export default gql`
     fewMembersCompany62A: Boolean
     partOfMultinationalGroup: Boolean
     noBankAccount: Boolean
+    undistributedProfitsSection6Applies: Boolean
     hasCapitalGainsAppendix: Boolean
   }
 

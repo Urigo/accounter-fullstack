@@ -3,9 +3,10 @@ import {
   type DeleteProviderCredentialsMutation,
   type DeleteProviderCredentialsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteProviderCredentials($provider: ProviderKey!) {
     deleteProviderCredentials(provider: $provider) {
@@ -37,11 +38,11 @@ export const useDeleteProviderCredentials = (): UseDeleteProviderCredentials => 
   const { fetching, execute } = useApiMutation({
     document: DeleteProviderCredentialsDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Disconnecting provider',
-    errorMessage: 'Failed to disconnect provider',
+    loadingMessage: t('Disconnecting provider'),
+    errorMessage: t('Failed to disconnect provider'),
     commonErrorPath: 'deleteProviderCredentials',
     select: data => data.deleteProviderCredentials,
-    successToast: { title: 'Provider disconnected' },
+    successToast: { title: t('Provider disconnected') },
   });
 
   return { fetching, deleteCredentials: execute };

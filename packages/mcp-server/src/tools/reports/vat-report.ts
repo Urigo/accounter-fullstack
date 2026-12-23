@@ -18,8 +18,8 @@ import { assertMemberBusiness, memberBusinessIdInput } from './shared.js';
  * `normalizeEntity`, `chargeTypeFromTypename`), tags them with the reported
  * business as `ownerId` like the balance report does, and bounds the size.
  *
- * - `chargesType` is never sent: the upstream filter is inverted (#4604). Add it
- *   as an input once that is fixed (`summary` ignores it by design).
+ * - `chargesType` is never sent: the tool returns the whole month and lets the
+ *   caller pick a `section`, which covers what the filter is for.
  * - The server has no paging, so every call fetches the whole month and the
  *   tool slices one `section` by `offset`/`limit`. No caching: each page
  *   re-queries.
@@ -296,8 +296,8 @@ function formatMoney(value: number, currency: string): string {
 async function handler(input: VatReportInput, context: ToolExecutionContext): Promise<ToolResult> {
   const ownerId = assertMemberBusiness(context, input.memberBusinessId);
 
-  // `chargesType` is deliberately absent: the upstream filter is inverted
-  // (#4604), so the tool always asks for the unfiltered report.
+  // `chargesType` is deliberately absent: the tool always asks for the whole
+  // month and `section` picks the list.
   const variables: McpVatReportQueryVariables = {
     filters: { monthDate: `${input.month}-01`, financialEntityId: ownerId },
   };

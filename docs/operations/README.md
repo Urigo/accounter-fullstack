@@ -1,5 +1,8 @@
 # Operations Docs
 
+- [Local copy of the production database](prod-db-local-copy.md): `yarn db:fetch-prod` copies
+  production into a new, timestamped local database for testing.
+
 ## Migration Conflict Guard
 
 A PR check named Migration conflicts prevents silent DB function overrides across migrations.
@@ -23,3 +26,9 @@ Intentional override flow:
 Rollout mode:
 
 - Set MIGRATION_CONFLICT_WARN_ONLY=1 to report conflicts without failing the check
+
+## Securities withholding corrections
+
+- [Corrections of the tax withheld on a dividend](securities-withholding-corrections.md): how a
+  cancelled and re-paid dividend is gathered into one charge, and how to split an older charge where
+  the correction was merged into the original dividend's.

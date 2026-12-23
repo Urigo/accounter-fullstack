@@ -111,7 +111,7 @@ describe('uploadIsracardTransactions', () => {
     isError: 'N',
     isCaptcha: 'N',
     isButton: 'N',
-    tablePageNum: 0 as unknown as boolean,
+    tablePageNum: false,
   };
 
   it('inserts new isracard transactions', async () => {
@@ -153,7 +153,7 @@ describe('uploadIsracardTransactions', () => {
       isError: 'N',
       isCaptcha: 'N',
       isButton: 'N',
-      tablePageNum: 0 as unknown as boolean,
+      tablePageNum: false,
     };
     const result = await provider.uploadIsracardTransactions([abroadTx]);
     expect(result.insertedTransactions).toEqual([
@@ -222,7 +222,7 @@ describe('uploadAmexTransactions', () => {
     isError: 'N',
     isCaptcha: 'N',
     isButton: 'N',
-    tablePageNum: 0 as unknown as boolean,
+    tablePageNum: false,
   };
 
   it('inserts new amex transactions', async () => {

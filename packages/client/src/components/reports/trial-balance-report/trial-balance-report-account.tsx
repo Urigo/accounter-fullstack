@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
 import type { TrialBalanceTableFieldsFragment } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
@@ -17,6 +18,7 @@ interface Props {
   sortCodeKey: number;
   filter: TrialBalanceReportFilters;
   isAllOpened: boolean;
+  withOpeningBalances: boolean;
 }
 
 export const TrialBalanceReportBusiness = ({
@@ -24,9 +26,12 @@ export const TrialBalanceReportBusiness = ({
   sortCodeKey,
   filter,
   isAllOpened,
+  withOpeningBalances,
 }: Props): ReactElement => {
   const [isExtended, setIsExtended] = useState(isAllOpened);
-  const rowTotal = record?.total?.raw ?? 0;
+  const balance = record.closingBalance ?? record.total;
+  const rowTotal = balance?.raw ?? 0;
+  const rowOpening = record.openingBalance?.raw ?? 0;
   const rowDebit = record?.debit?.raw ?? 0;
   const rowCredit = record?.credit?.raw ?? 0;
   return (
@@ -35,17 +40,22 @@ export const TrialBalanceReportBusiness = ({
         <TableCell>{sortCodeKey}</TableCell>
         <TableCell>{record.business.id}</TableCell>
         <TableCell>{record.business.name ?? undefined}</TableCell>
+        {withOpeningBalances && (
+          <TableCell>
+            {(rowOpening > 0.001 || rowOpening < -0.001) && record.openingBalance?.formatted}
+          </TableCell>
+        )}
         <TableCell>{rowDebit ? record?.debit?.formatted : undefined}</TableCell>
         <TableCell>{rowCredit ? record?.credit?.formatted : undefined}</TableCell>
         <TableCell>
           {(rowTotal > 0.001 || rowTotal < -0.001) && (
             <div className={rowTotal > 0 ? 'text-green-500' : 'text-red-500'}>
-              {record?.total?.formatted}
+              {balance?.formatted}
             </div>
           )}
         </TableCell>
         <TableCell>
-          <Tooltip content="Detailed records">
+          <Tooltip content={t('Detailed records')}>
             <Button
               variant="outline"
               size="icon"
@@ -63,7 +73,7 @@ export const TrialBalanceReportBusiness = ({
       </TableRow>
       {(isExtended || isAllOpened) && (
         <TableRow>
-          <TableCell colSpan={7}>
+          <TableCell colSpan={withOpeningBalances ? 8 : 7}>
             <BusinessExtendedInfo businessID={record.business?.id} filter={filter} />
           </TableCell>
         </TableRow>

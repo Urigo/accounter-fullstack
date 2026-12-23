@@ -141,11 +141,7 @@ export class Metrics {
    * top-N that matters stays accurate once the cap is reached.
    */
   recordLabeled(counter: string, label: string): void {
-    let labels = this.labeled.get(counter);
-    if (!labels) {
-      labels = new Map<string, number>();
-      this.labeled.set(counter, labels);
-    }
+    const labels = this.labeled.getOrInsertComputed(counter, () => new Map<string, number>());
     const key = labels.has(label) || labels.size < MAX_COUNTER_LABELS ? label : OVERFLOW_LABEL;
     inc(labels, key);
   }

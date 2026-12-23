@@ -81,7 +81,6 @@ describe('ChargeSecurity net amount and offsetting', () => {
       allBusinessIds: [FUND_ALPHA, GENERAL_SECURITIES],
       mainBusinessIds: [GENERAL_SECURITIES],
       offsettingBusinessIds: [FUND_ALPHA],
-      spansSeveralSecurities: false,
       mainBusinessId: GENERAL_SECURITIES,
     });
   });
@@ -100,7 +99,6 @@ describe('ChargeSecurity net amount and offsetting', () => {
       allBusinessIds: [FUND_ALPHA],
       mainBusinessIds: [FUND_ALPHA],
       offsettingBusinessIds: [],
-      spansSeveralSecurities: false,
       mainBusinessId: FUND_ALPHA,
     });
     expect(await isOffsetting(security(ALPHA_KEY), {}, { injector })).toBe(false);

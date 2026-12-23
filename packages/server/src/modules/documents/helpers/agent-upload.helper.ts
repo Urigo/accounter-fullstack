@@ -12,8 +12,9 @@ import { MAX_REMOTE_DOCUMENT_BYTES } from './fetch-remote-document.helper.js';
  * file instead of storing it a second time.
  *
  * The signature is what scopes the upload:
- * - `public_id` is fixed to `agent-uploads/<business id>/<random id>`, so the file can only land
- *   there, and only the server can sign a path under a business's folder.
+ * - `public_id` is fixed to `<business id>/agent-uploads/<random id>`, so the file can only land
+ *   there, and only the server can sign a path under a business's folder. It starts with the
+ *   business id like every other upload (`CloudinaryProvider.uploadInvoiceToCloudinary`).
  * - `overwrite=false` makes the signature good for one file: a second post to the same path does
  *   not replace the first.
  * - `allowed_formats` holds the one format the caller declared, so Cloudinary refuses anything
@@ -24,7 +25,7 @@ import { MAX_REMOTE_DOCUMENT_BYTES } from './fetch-remote-document.helper.js';
  * another business's folder is refused.
  */
 
-/** Top-level storage folder of these uploads. */
+/** The storage folder of these uploads, inside the folder of the business that owns the file. */
 export const AGENT_UPLOAD_FOLDER = 'agent-uploads';
 
 /** Tag set on every such upload, so files that were never attached can be found and removed. */
@@ -126,7 +127,7 @@ export function buildAgentUploadTarget({
   }
 
   const timestamp = Math.floor(now.getTime() / 1000);
-  const publicId = `${AGENT_UPLOAD_FOLDER}/${businessId}/${uploadId}`;
+  const publicId = `${businessId}/${AGENT_UPLOAD_FOLDER}/${uploadId}`;
   const signed: Record<string, string | number> = {
     allowed_formats: uploadFormat.allowed.join(','),
     overwrite: 'false',
@@ -172,8 +173,8 @@ export type AgentUploadUrlCheck =
 
 /**
  * Decide what an attach request may do with a URL. Any URL on this deployment's Cloudinary account
- * whose path reaches into the direct-upload folder must be exactly a stored upload of the caller's
- * own business (no transformation, no other folder); everything else in that folder is refused,
+ * whose path reaches into a direct-upload folder must be exactly a stored upload of the caller's
+ * own business (no transformation, no other folder); everything else in such a folder is refused,
  * so neither another business's upload nor a transformed copy of it is fetched.
  */
 export function checkAgentUploadUrl(
@@ -202,7 +203,7 @@ export function checkAgentUploadUrl(
   }
 
   const match = new RegExp(
-    `^/[^/]+/image/upload/(?:v\\d+/)?${AGENT_UPLOAD_FOLDER}/(${UUID})/(${UUID})\\.([a-z]+)$`,
+    `^/[^/]+/image/upload/(?:v\\d+/)?(${UUID})/${AGENT_UPLOAD_FOLDER}/(${UUID})\\.([a-z]+)$`,
   ).exec(url.pathname);
   if (!match || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
     return {
@@ -227,6 +228,6 @@ export function checkAgentUploadUrl(
   }
   return {
     kind: 'own',
-    fileUrl: deliveryUrl(cloudName, `${AGENT_UPLOAD_FOLDER}/${owner}/${uploadId}`, format!),
+    fileUrl: deliveryUrl(cloudName, `${owner}/${AGENT_UPLOAD_FOLDER}/${uploadId}`, format!),
   };
 }

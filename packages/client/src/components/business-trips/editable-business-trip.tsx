@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { EditableBusinessTripDocument, type EditableBusinessTripQuery } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { Accommodations } from '../common/business-trip-report/parts/accommodations.js';
 import { Attendees } from '../common/business-trip-report/parts/attendees.js';
 import { CarRental } from '../common/business-trip-report/parts/car-rental.js';
@@ -14,7 +15,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Card } from '../ui/card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditableBusinessTrip($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {
@@ -68,7 +69,7 @@ export function EditableBusinessTrip({ tripId, isExtended = false }: Props): Rea
           <ReportHeader data={trip} onChange={onChangeDo} />
           <Accordion className="w-full" type="multiple">
             <AccordionItem value="attendees">
-              <AccordionTrigger>Attendees</AccordionTrigger>
+              <AccordionTrigger>{t('Attendees')}</AccordionTrigger>
               <AccordionContent>
                 <Attendees data={trip} onChange={onChangeDo} />
               </AccordionContent>
@@ -77,7 +78,7 @@ export function EditableBusinessTrip({ tripId, isExtended = false }: Props): Rea
             {isExtended && (
               <AccordionItem value="uncategorized-transactions">
                 <AccordionTrigger disabled={!trip.uncategorizedTransactions?.length}>
-                  Uncategorized Transactions
+                  {t('Uncategorized Transactions')}
                 </AccordionTrigger>
                 <AccordionContent>
                   <UncategorizedTransactions data={trip} onChange={onChangeDo} />
@@ -86,42 +87,42 @@ export function EditableBusinessTrip({ tripId, isExtended = false }: Props): Rea
             )}
 
             <AccordionItem value="flights">
-              <AccordionTrigger>Flights</AccordionTrigger>
+              <AccordionTrigger>{t('Flights')}</AccordionTrigger>
               <AccordionContent>
                 <Flights data={trip} onChange={onChangeDo} />
               </AccordionContent>
             </AccordionItem>
 
             <AccordionItem value="accommodations">
-              <AccordionTrigger>Accommodations</AccordionTrigger>
+              <AccordionTrigger>{t('Accommodations')}</AccordionTrigger>
               <AccordionContent>
                 <Accommodations data={trip} onChange={onChangeDo} />
               </AccordionContent>
             </AccordionItem>
 
             <AccordionItem value="travelAndSubsistence">
-              <AccordionTrigger>Travel & Subsistence</AccordionTrigger>
+              <AccordionTrigger>{t('Travel & Subsistence')}</AccordionTrigger>
               <AccordionContent>
                 <TravelAndSubsistence data={trip} onChange={onChangeDo} />
               </AccordionContent>
             </AccordionItem>
 
             <AccordionItem value="other">
-              <AccordionTrigger>Other</AccordionTrigger>
+              <AccordionTrigger>{t('Other')}</AccordionTrigger>
               <AccordionContent>
                 <Other data={trip} onChange={onChangeDo} />
               </AccordionContent>
             </AccordionItem>
 
             <AccordionItem value="carRental">
-              <AccordionTrigger>Car Rental</AccordionTrigger>
+              <AccordionTrigger>{t('Car Rental')}</AccordionTrigger>
               <AccordionContent>
                 <CarRental data={trip} onChange={onChangeDo} />
               </AccordionContent>
             </AccordionItem>
 
             <AccordionItem value="summary">
-              <AccordionTrigger>Summary</AccordionTrigger>
+              <AccordionTrigger>{t('Summary')}</AccordionTrigger>
               <AccordionContent>
                 <Summary data={trip} />
               </AccordionContent>

@@ -1,4 +1,4 @@
-import type { HTTPRequest, Page } from 'puppeteer';
+import type { Page, Request } from 'playwright';
 import type { z } from 'zod';
 import type { $ZodIssue } from 'zod/v4/core';
 
@@ -22,6 +22,19 @@ export type LeumiResult<T> = {
   isValid: boolean | null;
   errors: $ZodIssue[] | null;
 };
+
+/** The first element matching `selector`, as Puppeteer's `$` / `$eval` took it (a locator is strict). */
+export const firstMatch = (page: Page, selector: string) => page.locator(selector).first();
+
+/**
+ * Waits, best effort, for the page's network to go quiet (capped at `timeoutMs`; never throws).
+ * Puppeteer's idle waits had configurable quiet windows (300 ms, or `networkidle2`: at most two
+ * connections); Playwright's `networkidle` is fixed at 500 ms with none. It also resolves at once
+ * when the page has already been idle since its navigation. Callers must not depend on the page
+ * being idle afterwards.
+ */
+export const waitForNetworkQuiet = (page: Page, timeoutMs: number) =>
+  page.waitForLoadState('networkidle', { timeout: timeoutMs }).catch(() => undefined);
 
 export class LeumiRequestError extends Error {
   constructor(
@@ -62,7 +75,7 @@ export async function captureSessionId(
   trigger: () => Promise<unknown>,
   timeoutMs = 60_000,
 ): Promise<string> {
-  let onRequest: ((request: HTTPRequest) => void) | undefined;
+  let onRequest: ((request: Request) => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const captured = new Promise<string>((resolve, reject) => {
@@ -76,6 +89,9 @@ export async function captureSessionId(
 
     onRequest = request => {
       if (!request.url().includes(BROKER_PATH)) return;
+      // The session ID is in the body, and Playwright's `postData()` is synchronous (unlike
+      // `allHeaders()`), so it is read right here: no await between the event and the
+      // check, hence nothing to race with the listener's removal.
       const sessionId = readSessionId(request.postData());
       if (sessionId) resolve(sessionId);
     };
@@ -91,7 +107,7 @@ export async function captureSessionId(
   }
 }
 
-function readSessionId(postData: string | undefined): string | null {
+function readSessionId(postData: string | null): string | null {
   if (!postData) return null;
   try {
     const outer = JSON.parse(postData) as { reqObj?: unknown };
@@ -141,7 +157,7 @@ export async function callBroker(
   });
 
   const response = await page.evaluate(
-    async (url, body): Promise<InPageResponse> => {
+    async ({ url, body }: { url: string; body: string }): Promise<InPageResponse> => {
       const result = await fetch(url, {
         method: 'POST',
         credentials: 'include',
@@ -154,8 +170,7 @@ export async function callBroker(
         text: await result.text(),
       };
     },
-    url,
-    body,
+    { url, body },
   );
 
   const envelope = parseJson(response, url) as {

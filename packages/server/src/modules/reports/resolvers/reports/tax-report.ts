@@ -22,7 +22,7 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
-import { calculateCumulativeRnDExpenses, calculateTaxAmounts } from '../../helpers/tax.helper.js';
+import { calculateYearTax } from '../../helpers/tax.helper.js';
 
 export const taxReport: ResolverFn<
   ResolversTypes['TaxReport'],
@@ -66,28 +66,10 @@ export const taxReport: ResolverFn<
 
   const yearlyReports: ResolversParentTypes['TaxReportYear'][] = [];
   for (const year of years) {
-    const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
-
-    let profitAndLoss = profitLossByYear.get(year);
-    if (!profitAndLoss) {
-      profitAndLoss = getProfitLossReportAmounts(decoratedLedgerRecords);
-      profitLossByYear.set(year, profitAndLoss);
-    }
-
-    const { profitBeforeTax, researchAndDevelopmentExpenses } = profitAndLoss;
-
-    const adjustedResearchAndDevelopmentExpensesAmount = researchAndDevelopmentExpenses.amount * -1;
-
-    const cumulativeResearchAndDevelopmentExpensesAmount = calculateCumulativeRnDExpenses(
-      year,
-      decoratedLedgerByYear,
-      profitLossByYear,
-    );
-
-    const taxableCumulativeResearchAndDevelopmentExpensesAmount =
-      cumulativeResearchAndDevelopmentExpensesAmount / 3;
-
     const {
+      profitAndLoss: { profitBeforeTax },
+      researchAndDevelopment,
+      researchAndDevelopmentAddBack,
       researchAndDevelopmentExpensesForTax,
       fines,
       untaxableGifts,
@@ -95,28 +77,27 @@ export const taxReport: ResolverFn<
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
       specialTaxRate,
       currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
-    } = await calculateTaxAmounts(
-      injector,
-      year,
-      decoratedLedgerRecords,
-      adjustedResearchAndDevelopmentExpensesAmount,
-      taxableCumulativeResearchAndDevelopmentExpensesAmount,
-      profitBeforeTax.amount,
-    );
+    } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
     yearlyReports.push({
       year,
       profitBeforeTax,
       researchAndDevelopmentExpensesByRecords: {
-        amount: adjustedResearchAndDevelopmentExpensesAmount,
-        records: researchAndDevelopmentExpenses.records.map(record => ({
+        amount: researchAndDevelopmentAddBack,
+        records: researchAndDevelopment.records.map(record => ({
           ...record,
           amount: record.amount * -1,
           records: record.records.map(subRecord => ({
@@ -132,6 +113,7 @@ export const taxReport: ResolverFn<
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
       taxRate,
@@ -139,6 +121,11 @@ export const taxReport: ResolverFn<
       specialTaxRate,
       annualTaxExpense: currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
     });
   }
@@ -228,6 +215,26 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       records: parent.nontaxableLinkage.records,
     };
   },
+  securitiesFairValue: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.securitiesFairValue.amount, defaultLocalCurrency),
+      records: parent.securitiesFairValue.records,
+    };
+  },
+  // the lines above taxable income add up to this: taxable income is what is left of it once the
+  // income taxed apart is taken out
+  adjustedProfit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(
+      parent.taxableIncome + parent.specialTaxableIncome.amount,
+      defaultLocalCurrency,
+    );
+  },
   taxableIncome: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
@@ -250,6 +257,36 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.taxableLoss, defaultLocalCurrency);
+  },
+  taxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.taxableIncomeLoss, defaultLocalCurrency);
+  },
+  specialTaxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.specialTaxableIncomeLoss, defaultLocalCurrency);
+  },
+  capitalLossOffset: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLossOffset, defaultLocalCurrency);
+  },
+  capitalLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLoss, defaultLocalCurrency);
+  },
+  foreignTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.foreignTaxCredit, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector

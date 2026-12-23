@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import {
   useTable,
   type ColumnDef,
@@ -17,6 +17,7 @@ import {
   type TableDocumentsRowFieldsFragment,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import type { ItemDiscussions } from '../charges/discussions/discussion-counter.js';
 import { getDocumentsTableColumns, type DocumentsTableRowType } from './columns.js';
 
 type UseDocumentsTableOptions = {
@@ -30,6 +31,8 @@ type UseDocumentsTableOptions = {
   withChargeLink?: boolean;
   /** Add the checkbox column and the batch-actions menu that operates on the selection. */
   withSelection?: boolean;
+  /** The counters and what they open, for the table in a charge's details; none elsewhere. */
+  discussions?: ItemDiscussions;
 };
 
 /**
@@ -48,6 +51,7 @@ function useDocumentsTableCore({
   columnIds,
   withChargeLink = false,
   withSelection = false,
+  discussions,
 }: UseDocumentsTableOptions) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -93,7 +97,7 @@ function useDocumentsTableCore({
         }
         return merged as TableDocumentsRowFieldsFragment;
       });
-      return equal(prev, next) ? prev : next;
+      return dequal(prev, next) ? prev : next;
     });
   }, [incomingDocuments]);
 
@@ -104,16 +108,24 @@ function useDocumentsTableCore({
         editDocument: (): void => setEditDocumentId(document.id),
         onUpdate: onChange ?? ((): void => {}),
         onChargeDeleted,
+        discussions: discussions && {
+          summary: discussions.summaries.get(document.id),
+          onOpen: (): void => discussions.onOpen(document.id),
+        },
       })),
-    [documents, onChange, onChargeDeleted],
+    [documents, onChange, onChargeDeleted, discussions],
   );
 
   const tableColumns = useMemo(() => {
-    const allColumns = getDocumentsTableColumns({ withChargeLink, withSelection });
+    const allColumns = getDocumentsTableColumns({
+      withChargeLink,
+      withSelection,
+      withDiscussions: !!discussions,
+    });
     return columnIds
       ? allColumns.filter(column => column.id && columnIds.includes(column.id))
       : allColumns;
-  }, [columnIds, withChargeLink, withSelection]);
+  }, [columnIds, withChargeLink, withSelection, discussions]);
 
   const closeEditDocument = useCallback((): void => setEditDocumentId(undefined), []);
 

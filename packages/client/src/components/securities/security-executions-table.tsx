@@ -5,11 +5,13 @@ import {
   type SecurityExecutionFieldsFragment,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.js';
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
+import { SecurityEventDateCell } from './security-event-date-cell.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecurityExecutionFields on SecurityExecution {
     id
@@ -49,6 +51,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
       raw
       formatted
     }
+    eventDate {
+      id
+      date
+      source
+      note
+      isLocked
+    }
   }
 `;
 
@@ -64,6 +73,32 @@ const securityDecimalFormat = new Intl.NumberFormat('en-US', {
  */
 export const formatSecurityDecimal = (value: number | null | undefined): string =>
   value == null ? '' : securityDecimalFormat.format(value);
+
+/**
+ * The FIFO cost of a holding, as a security's summary and the holdings table show it. Units with
+ * no known cost are said out loud: shown as a plain amount they would read as costing nothing.
+ */
+export function formatCostOfHolding(
+  costBasis:
+    | {
+        amount: { formatted: string };
+        coveredQuantity: number;
+        unknownCostQuantity: number;
+      }
+    | null
+    | undefined,
+): string {
+  if (!costBasis) {
+    return '—';
+  }
+  if (costBasis.unknownCostQuantity <= 0) {
+    return costBasis.amount.formatted;
+  }
+  const unknown = t('{quantity} units at unknown cost', {
+    quantity: formatSecurityDecimal(costBasis.unknownCostQuantity),
+  });
+  return costBasis.coveredQuantity > 0 ? `${costBasis.amount.formatted} + ${unknown}` : unknown;
+}
 
 /** `YYYY-MM-DD` and nothing else, as a `TimelessDate` field hands it over. */
 const timelessDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -131,9 +166,9 @@ export const securityTaxLines = (execution: {
       ? null
       : execution.capitalTaxValue;
   const withheld: SecurityTaxLine[] = [
-    { label: 'Foreign', amount: execution.foreignTaxValue },
-    { label: 'Israel', amount: execution.israelTaxValueByPayments },
-    { label: 'Capital', amount: capitalTax },
+    { label: t('Foreign'), amount: execution.foreignTaxValue },
+    { label: t('Israel'), amount: execution.israelTaxValueByPayments },
+    { label: t('Capital'), amount: capitalTax },
   ].flatMap(({ label, amount }) =>
     isSignificant(amount) ? [{ label, formatted: amount.formatted }] : [],
   );
@@ -168,16 +203,19 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Trade Date</TableHead>
-          <TableHead>Value Date</TableHead>
-          <TableHead>Type</TableHead>
-          <TableHead>Quantity</TableHead>
-          <TableHead>Price</TableHead>
-          <TableHead>Gross Value</TableHead>
-          <TableHead>Net Value</TableHead>
-          <TableHead>Commission</TableHead>
-          <TableHead>Tax</TableHead>
-          {withChargeLink && <TableHead>Charge</TableHead>}
+          <TableHead>{t('Trade Date')}</TableHead>
+          <TableHead>{t('Value Date')}</TableHead>
+          <TableHead title={t('The date the ledger and the capital gain price this execution at')}>
+            {t('Event Date')}
+          </TableHead>
+          <TableHead>{t('Type')}</TableHead>
+          <TableHead>{t('Quantity')}</TableHead>
+          <TableHead>{t('Price')}</TableHead>
+          <TableHead>{t('Gross Value')}</TableHead>
+          <TableHead>{t('Net Value')}</TableHead>
+          <TableHead>{t('Commission')}</TableHead>
+          <TableHead>{t('Tax')}</TableHead>
+          {withChargeLink && <TableHead>{t('Charge')}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -193,6 +231,9 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 {formatSecurityDate(execution.valueDate ?? execution.settlementDate)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <SecurityEventDateCell executionId={execution.id} eventDate={execution.eventDate} />
               </TableCell>
               <TableCell>
                 <div className="flex flex-row flex-wrap items-center gap-1">
@@ -223,7 +264,7 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
                   <div
                     key={line.label ?? 'israel-tax'}
                     className={line.secondary ? 'text-xs text-gray-500' : undefined}
-                    title={line.label ? undefined : 'Israeli tax as the bank reports it'}
+                    title={line.label ? undefined : t('Israeli tax as the bank reports it')}
                   >
                     {line.label && <span className="text-gray-500">{line.label} </span>}
                     {line.formatted}

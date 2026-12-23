@@ -21,10 +21,11 @@ docker/
 yarn.lock
 
 .bob/
-packages/old-accounter/
-packages/hashavshevet-mesh/
-packages/payper-mesh/
 
 .changeset/
 CHANGELOG.md
 **/.DS_Store
+
+# Copied from graphql-hive/console as-is; see the README beside them.
+packages/client/src/styles/honeycomb/tokens.css
+packages/client/src/styles/honeycomb/fonts/

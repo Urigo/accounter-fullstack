@@ -12,6 +12,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button';
 import {
   Dialog,
@@ -28,7 +29,7 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MonthlyDocumentDraftByClient($clientId: UUID!, $issueMonth: TimelessDate!) {
     clientMonthlyChargeDraft(clientId: $clientId, issueMonth: $issueMonth) {
@@ -91,11 +92,11 @@ export function AddDocumentToIssue({
       </DialogTrigger>
       <DialogContent className="w-[400px] max-w-screen-md">
         <DialogHeader>
-          <DialogTitle>Select document recipient</DialogTitle>
+          <DialogTitle>{t('Select document recipient')}</DialogTitle>
         </DialogHeader>
         <Select onValueChange={onSelect}>
           <SelectTrigger>
-            <SelectValue placeholder="Recipient" />
+            <SelectValue placeholder={t('Recipient')} />
           </SelectTrigger>
           <SelectContent>
             {clients.map(client => (

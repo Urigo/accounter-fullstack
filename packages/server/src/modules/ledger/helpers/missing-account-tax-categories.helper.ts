@@ -4,13 +4,18 @@ import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import type { IGetFinancialAccountsByOwnerIdsResult } from '../../financial-accounts/types.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
-import { missingFinancialAccountTaxCategoryMessage } from './utils.helper.js';
+import {
+  missingFinancialAccountNonTradableTaxCategoryMessage,
+  missingFinancialAccountTaxCategoryMessage,
+} from './utils.helper.js';
 
 export type MissingFinancialAccountTaxCategory = {
   account: IGetFinancialAccountsByOwnerIdsResult;
   currency: Currency;
   /** The business whose accounts list edits the account */
   ownerId: string;
+  /** Whether it is the non-tradable (לא סחיר) tax category of a securities account that is missing */
+  nonTradable: boolean;
 };
 
 /**
@@ -56,8 +61,12 @@ export async function getMissingFinancialAccountTaxCategories(
   const missing: MissingFinancialAccountTaxCategory[] = [];
   for (const account of accounts.values()) {
     for (const currency of Object.values(Currency)) {
+      const ownerId = account.owner ?? charge.owner_id;
       if (reported.has(missingFinancialAccountTaxCategoryMessage(account, currency))) {
-        missing.push({ account, currency, ownerId: account.owner ?? charge.owner_id });
+        missing.push({ account, currency, ownerId, nonTradable: false });
+      }
+      if (reported.has(missingFinancialAccountNonTradableTaxCategoryMessage(account, currency))) {
+        missing.push({ account, currency, ownerId, nonTradable: true });
       }
     }
   }

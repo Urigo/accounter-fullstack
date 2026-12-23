@@ -1,11 +1,13 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import type { ColumnDef, Row } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { SecurityHoldingsScreenQuery } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { DataTableColumnHeader } from '../../common/data-table-column-header.js';
 import { SecurityDescriptorBadges } from '../../securities/security-descriptor-badges.js';
 import {
+  formatCostOfHolding,
   formatSecurityDate,
   formatSecurityDecimal,
 } from '../../securities/security-executions-table.js';
@@ -44,6 +46,11 @@ const sortByAmount =
   (field: 'averageCost' | 'totalBought' | 'totalSold') => (a: HoldingRow, b: HoldingRow) =>
     (a.original.position[field]?.raw ?? -Infinity) - (b.original.position[field]?.raw ?? -Infinity);
 
+/** The cost of the units held sorts like the other money columns, missing last ascending. */
+const sortByCostBasis = (a: HoldingRow, b: HoldingRow) =>
+  (a.original.position.costBasis?.amount.raw ?? -Infinity) -
+  (b.original.position.costBasis?.amount.raw ?? -Infinity);
+
 /** TimelessDate is an ISO `YYYY-MM-DD` string, so lexical order is chronological. */
 const sortByDate =
   (field: 'historyStartDate' | 'lastExecutionDate') => (a: HoldingRow, b: HoldingRow) =>
@@ -53,7 +60,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'security',
     accessorFn: displayName,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Security" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Security')} />,
     cell: ({ row }) => {
       const { security } = row.original;
       return (
@@ -81,7 +88,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   },
   {
     id: 'descriptors',
-    header: 'Details',
+    header: t('Details'),
     enableSorting: false,
     cell: ({ row }) => (
       <SecurityDescriptorBadges security={row.original.security} withIsin={false} />
@@ -90,7 +97,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'quantity',
     accessorFn: row => row.position.quantity,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Current hold" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Current hold')} />,
     // Quantities can be fractional for ETFs and mutual funds.
     cell: ({ row }) => (
       <span className="tabular-nums">{formatSecurityDecimal(row.original.position.quantity)}</span>
@@ -99,7 +106,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'averageCost',
     accessorFn: row => row.position.averageCost?.raw ?? null,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Average cost" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Average cost')} />,
     sortFn: sortByAmount('averageCost'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
@@ -110,7 +117,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'totalBought',
     accessorFn: row => row.position.totalBought?.raw ?? null,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total bought" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Total bought')} />,
     sortFn: sortByAmount('totalBought'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
@@ -121,7 +128,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'totalSold',
     accessorFn: row => row.position.totalSold?.raw ?? null,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total sold" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Total sold')} />,
     sortFn: sortByAmount('totalSold'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
@@ -130,9 +137,22 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     ),
   },
   {
+    // What the units still held cost, first in, first out (a dividend in kind at its gross
+    // value): unlike the paid-for columns before it, the figure the books carry.
+    id: 'costBasis',
+    accessorFn: row => row.position.costBasis?.amount.raw ?? null,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Cost of holding')} />,
+    sortFn: sortByCostBasis,
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap tabular-nums">
+        {formatCostOfHolding(row.original.position.costBasis)}
+      </span>
+    ),
+  },
+  {
     id: 'lastExecutionDate',
     accessorFn: row => row.position.lastExecutionDate,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Last execution" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Last execution')} />,
     sortFn: sortByDate('lastExecutionDate'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap">
@@ -143,7 +163,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
   {
     id: 'historyStartDate',
     accessorFn: row => row.position.historyStartDate,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="History since" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('History since')} />,
     sortFn: sortByDate('historyStartDate'),
     cell: ({ row }) => (
       <span className="whitespace-nowrap">

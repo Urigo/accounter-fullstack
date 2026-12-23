@@ -4,9 +4,10 @@ import {
   type InsertDocumentMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation InsertDocument($record: InsertDocumentInput!) {
     insertDocument(record: $record) {
@@ -45,12 +46,14 @@ export const useInsertDocument = (): UseInsertDocument => {
     document: InsertDocumentDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding document',
+    loadingMessage: t('Adding document'),
     errorMessage: variables =>
-      `Error inserting document to charge ID [${variables.record.chargeId}]`,
+      t('Error inserting document to charge ID [{chargeId}]', {
+        chargeId: String(variables.record.chargeId),
+      }),
     commonErrorPath: 'insertDocument',
     select: data => data.insertDocument,
-    successToast: { description: 'Document added' },
+    successToast: { description: t('Document added') },
   });
 
   return {

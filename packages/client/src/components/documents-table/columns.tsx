@@ -2,6 +2,11 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import type { TableDocumentsRowFieldsFragment } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
+import {
+  DiscussionCounter,
+  type DiscussionCounts,
+} from '../charges/discussions/discussion-counter.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import {
@@ -20,7 +25,7 @@ import {
 import { DocumentActionsMenu } from './document-actions-menu.js';
 import { DocumentsBatchActionsMenu } from './documents-batch-actions-menu.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TableDocumentsRowFields on Document {
     id
@@ -104,6 +109,8 @@ export type DocumentsTableRowType = TableDocumentsRowFieldsFragment & {
   editDocument: () => void;
   /** Called when removing the document emptied its charge and the server deleted the charge too. */
   onChargeDeleted?: (chargeId: string) => void;
+  /** Set where the table sits in a charge's details: the counter and what it opens. */
+  discussions?: { summary: DiscussionCounts | undefined; onOpen: () => void };
 };
 
 export interface DocumentsTableColumnsOptions {
@@ -115,6 +122,11 @@ export interface DocumentsTableColumnsOptions {
    * to one thing — do not grow a bulk-action affordance they have no use for.
    */
   withSelection?: boolean;
+  /**
+   * Add the discussions counter column. For the table inside a charge's details, which opens the
+   * Discussions section there; elsewhere there is no section to open.
+   */
+  withDiscussions?: boolean;
 }
 
 /**
@@ -128,6 +140,7 @@ export interface DocumentsTableColumnsOptions {
 export function getDocumentsTableColumns({
   withChargeLink = false,
   withSelection = false,
+  withDiscussions = false,
 }: DocumentsTableColumnsOptions = {}): ColumnDef<TableFeaturesConfig, DocumentsTableRowType>[] {
   return [
     ...(withSelection
@@ -142,7 +155,7 @@ export function getDocumentsTableColumns({
                     (table.getIsSomePageRowsSelected() && 'indeterminate')
                   }
                   onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-                  aria-label="Select all"
+                  aria-label={t('Select all')}
                 />
                 <DocumentsBatchActionsMenu table={table} />
               </div>
@@ -151,7 +164,7 @@ export function getDocumentsTableColumns({
               <Checkbox
                 checked={row.getIsSelected()}
                 onCheckedChange={value => row.toggleSelected(!!value)}
-                aria-label="Select row"
+                aria-label={t('Select row')}
               />
             ),
             enableSorting: false,
@@ -163,7 +176,7 @@ export function getDocumentsTableColumns({
       id: 'preview',
       // No `accessorKey`: the thumbnail is rendered from `image`, but sorting documents by their
       // image URL would be meaningless.
-      header: 'preview',
+      header: t('preview'),
       enableSorting: false,
       cell: ({ row }) => {
         return <Preview document={row.original} />;
@@ -183,12 +196,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Date
+            {t('Date')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -206,12 +219,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Amount
+            {t('Amount')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -229,12 +242,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            VAT
+            {t('VAT')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -252,12 +265,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Type
+            {t('Type')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -283,12 +296,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Serial
+            {t('Serial')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -300,7 +313,7 @@ export function getDocumentsTableColumns({
     {
       id: 'description',
       accessorKey: 'description',
-      header: 'Description',
+      header: t('Description'),
       cell: ({ row }) => {
         return <Description document={row.original} />;
       },
@@ -308,7 +321,7 @@ export function getDocumentsTableColumns({
     {
       id: 'remarks',
       accessorKey: 'remarks',
-      header: 'Remarks',
+      header: t('Remarks'),
       cell: ({ row }) => {
         return <Remarks document={row.original} />;
       },
@@ -322,12 +335,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Creditor
+            {t('Creditor')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -345,12 +358,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Debtor
+            {t('Debtor')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -368,12 +381,12 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            files
+            {t('files')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -382,6 +395,22 @@ export function getDocumentsTableColumns({
         return <Files document={row.original} />;
       },
     },
+    ...(withDiscussions
+      ? ([
+          {
+            id: 'discussions',
+            header: () => <span className="sr-only">{t('Discussions')}</span>,
+            enableSorting: false,
+            enableHiding: false,
+            cell: ({ row }) => (
+              <DiscussionCounter
+                summary={row.original.discussions?.summary}
+                onOpen={row.original.discussions?.onOpen}
+              />
+            ),
+          },
+        ] satisfies ColumnDef<TableFeaturesConfig, DocumentsTableRowType>[])
+      : []),
     {
       id: 'actions',
       enableHiding: false,

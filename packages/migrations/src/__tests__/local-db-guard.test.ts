@@ -109,7 +109,7 @@ describe('describeDatabaseTarget', () => {
     // The ESC byte is removed, which is what disarms the sequence; the remaining "[31m" is
     // inert printable text and is deliberately left visible rather than silently rewritten.
     expect(withEscape).toBe('user@db.example.com[31m/prod');
-    // eslint-disable-next-line no-control-regex -- asserting control characters are gone
+    // oxlint-disable-next-line no-control-regex -- asserting control characters are gone
     expect(withEscape).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/);
   });
 

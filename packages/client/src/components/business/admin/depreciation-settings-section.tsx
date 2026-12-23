@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState, type ReactElement } from 'react';
 import { Save, TrendingDown } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -12,21 +12,19 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card.js';
-import {
-  DepreciationSettingsSectionDocument,
-  type AdminContextInput,
-  type DepreciationSettingsSectionQuery,
-} from '@/gql/graphql.js';
+import type { AdminContextInput } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
-import { ComboBox } from '../../common/inputs/combo-box.js';
+import { t } from '../../../i18n/index.js';
+import type { DepreciationSettingsSectionQuery } from '../../../relay/__generated__/DepreciationSettingsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationSettingsSection {
+const depreciationSettingsSectionQuery = graphql`
+  query DepreciationSettingsSectionQuery {
     adminContext {
       id
       accumulatedDepreciationTaxCategory {
@@ -61,48 +59,51 @@ import { ComboBox } from '../../common/inputs/combo-box.js';
   }
 `;
 
-type AdminContextData = DepreciationSettingsSectionQuery['adminContext'];
+type AdminContextData = DepreciationSettingsSectionQuery['response']['adminContext'];
 
 const SETTINGS = [
   {
     input: 'accumulatedDepreciationTaxCategoryId',
     field: 'accumulatedDepreciationTaxCategory',
-    label: 'Accumulated depreciation',
-    description: 'Also the tax category of the yearly depreciation charge',
+    label: t('Accumulated depreciation'),
+    description: t('Also the tax category of the yearly depreciation charge'),
   },
   {
     input: 'rndDepreciationExpensesTaxCategoryId',
     field: 'rndDepreciationExpensesTaxCategory',
-    label: 'R&D depreciation expenses',
+    label: t('R&D depreciation expenses'),
   },
   {
     input: 'gnmDepreciationExpensesTaxCategoryId',
     field: 'gnmDepreciationExpensesTaxCategory',
-    label: 'G&A depreciation expenses',
+    label: t('G&A depreciation expenses'),
   },
   {
     input: 'marketingDepreciationExpensesTaxCategoryId',
     field: 'marketingDepreciationExpensesTaxCategory',
-    label: 'Marketing depreciation expenses',
+    label: t('Marketing depreciation expenses'),
   },
   {
     input: 'depreciationDisposalGainTaxCategoryId',
     field: 'depreciationDisposalGainTaxCategory',
-    label: 'Gain on disposal of fixed assets',
-    description: 'Capital gain on a sale. Use sort code 991 (regular tax rate) and IRS code 5210',
+    label: t('Gain on disposal of fixed assets'),
+    description: t(
+      'Capital gain on a sale. Use sort code 991 (regular tax rate) and IRS code 5210',
+    ),
   },
   {
     input: 'depreciationDisposalLossTaxCategoryId',
     field: 'depreciationDisposalLossTaxCategory',
-    label: 'Loss on disposal of fixed assets',
-    description: 'Capital loss on a sale or write-off. IRS code 5310',
+    label: t('Loss on disposal of fixed assets'),
+    description: t('Capital loss on a sale or write-off. IRS code 5310'),
   },
   {
     input: 'depreciationCorrectionTaxCategoryId',
     field: 'depreciationCorrectionTaxCategory',
-    label: 'Depreciation correction (ordinary income)',
-    description:
+    label: t('Depreciation correction (ordinary income)'),
+    description: t(
       'Depreciation reversed by a supplier cost refund (a cost correction, not a sale). Confirm its sort code and IRS code with your CPA',
+    ),
   },
 ] as const satisfies ReadonlyArray<{
   input: keyof AdminContextInput;
@@ -140,26 +141,25 @@ export function DepreciationSettingsSection({ adminBusinessId }: Props): ReactEl
 }
 
 function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: DepreciationSettingsSectionDocument,
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<DepreciationSettingsSectionQuery>(
+    depreciationSettingsSectionQuery,
+    {},
+  );
   const context = data?.adminContext;
   const [edits, setEdits] = useState<Partial<Record<SettingInput, string>>>({});
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { updateDepreciationSettings, fetching: saving } = useUpdateDepreciationSettings();
 
-  const options = useMemo(() => {
-    const all = [...selectableTaxCategories];
-    for (const setting of SETTINGS) {
-      const current = context?.[setting.field];
-      if (current && !all.some(option => option.value === current.id)) {
-        all.push({ value: current.id, label: current.name });
-      }
-    }
-    return all;
-  }, [selectableTaxCategories, context]);
+  // keep the current tax categories selectable (and labelled) even when no longer offered
+  const knownTaxCategories = useMemo(
+    () => SETTINGS.map(setting => context?.[setting.field]),
+    [context],
+  );
 
   const changed = Object.keys(edits).length > 0;
+  useUnsavedChangesGuard(
+    changed,
+    t('You have unsaved changes in the depreciation settings. Discard them and leave?'),
+  );
 
   const onSave = async () => {
     const result = await updateDepreciationSettings({
@@ -167,7 +167,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
     });
     if (result) {
       setEdits({});
-      refetch({ requestPolicy: 'network-only' });
+      refetch();
     }
   };
 
@@ -176,18 +176,19 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <TrendingDown className="size-5" />
-          Depreciation
+          {t('Depreciation')}
         </CardTitle>
         <CardDescription>
-          Tax categories used by the yearly depreciation charge, by asset disposals (sales and
-          write-offs) and by supplier cost refunds.
+          {t(
+            'Tax categories used by the yearly depreciation charge, by asset disposals (sales and write-offs) and by supplier cost refunds.',
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {fetching && <AccounterSpinner className="size-12 self-center" />}
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Failed to load depreciation settings</AlertTitle>
+            <AlertTitle>{t('Failed to load depreciation settings')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
@@ -211,8 +212,8 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
                     edits[setting.input] !== undefined && 'border-1 border-green-500',
                   )}
                 >
-                  <ComboBox
-                    data={options}
+                  <TaxCategorySelect
+                    knownTaxCategories={knownTaxCategories}
                     value={value}
                     onChange={next => {
                       setEdits(current => {
@@ -225,8 +226,8 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
                         return updated;
                       });
                     }}
-                    placeholder="Not set"
-                    disabled={saving || fetchingTaxCategories}
+                    placeholder={t('Not set')}
+                    disabled={saving}
                   />
                 </div>
               </div>
@@ -241,11 +242,11 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
             disabled={saving || !changed}
             onClick={() => setEdits({})}
           >
-            Discard
+            {t('Discard')}
           </Button>
           <Button type="button" disabled={saving || !changed} onClick={onSave}>
             <Save className="h-4 w-4" />
-            Save Changes
+            {t('Save Changes')}
           </Button>
         </CardFooter>
       )}

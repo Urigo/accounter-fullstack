@@ -158,6 +158,18 @@ export function normalizeEmail(value: string | null | undefined): string | undef
   return EMAIL_RE.test(email) ? email : undefined;
 }
 
+/**
+ * The canonical form of a sender address for sender tag rules: the bare address,
+ * lower-cased, with any `+suffix` dropped from the local part. Rules are stored in
+ * this form and the control step looks up the live From header in the same form,
+ * so `Person.A+invoices@Example.com` and `person.a@example.com` match the same
+ * rule. Returns undefined for anything that is not an email address.
+ */
+export function normalizeSenderRuleEmail(value: string | null | undefined): string | undefined {
+  const email = normalizeEmail(value?.trim());
+  return email ? stripSubaddress(email) : undefined;
+}
+
 /** Display name from a `Name <addr>` form, with surrounding quotes stripped. */
 function extractDisplayName(raw: string | null | undefined): string | undefined {
   if (!raw) {
@@ -182,7 +194,7 @@ function domainOf(email: string): string {
  * the tenant's own `payables@tenant.example`. Used **only** when testing whether an
  * address belongs to the tenant — never to rewrite a candidate we hand to the lookup.
  */
-function stripSubaddress(email: string): string {
+export function stripSubaddress(email: string): string {
   const at = email.indexOf('@');
   const plus = email.indexOf('+');
   return plus > -1 && plus < at ? email.slice(0, plus) + email.slice(at) : email;

@@ -45,7 +45,7 @@ const getStepStatus = sql<IGetStepStatusQuery>`
 const upsertStepStatus = sql<IUpsertStepStatusQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, notes, completed_at)
-  VALUES ($ownerId, $year, $stepId, $status, $notes, CASE WHEN $status = 'COMPLETED' THEN now() ELSE NULL END)
+  VALUES ($ownerId!, $year!, $stepId!, $status!, $notes, CASE WHEN $status! = 'COMPLETED' THEN now() ELSE NULL END)
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET status       = EXCLUDED.status,
         notes        = EXCLUDED.notes,
@@ -63,8 +63,8 @@ const upsertStep09Status = sql<IUpsertStep09StatusQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, notes, evidence_json, completed_at)
   VALUES (
-    $ownerId, $year, '9', $status, NULL, $evidenceJson::jsonb,
-    CASE WHEN $status = 'COMPLETED' THEN now() ELSE NULL END
+    $ownerId!, $year!, '9', $status!, NULL, $evidenceJson::jsonb,
+    CASE WHEN $status! = 'COMPLETED' THEN now() ELSE NULL END
   )
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET status        = EXCLUDED.status,
@@ -113,7 +113,7 @@ const resetStep09ForTemplate = sql<IResetStep09ForTemplateQuery>`
 const upsertStep05Evidence = sql<IUpsertStep05EvidenceQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, evidence_json)
-  VALUES ($ownerId, $year, '5', 'PENDING', $patch::jsonb)
+  VALUES ($ownerId!, $year!, '5', 'PENDING', $patch::jsonb)
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET evidence_json =
       (COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb) - $removedKeys::text[])
@@ -224,7 +224,7 @@ export class AnnualAuditProvider {
         balanceChargeId: null,
         derivedStatus: 'BLOCKED',
         errorMessage:
-          'Business configuration is incomplete. Please set initialAccounterYear and dateEstablished in Settings > Admin Context.',
+          "Business configuration is incomplete. Set the admin context's initialAccounterYear, and the business's registration date on its Admin tab.",
       };
     }
 

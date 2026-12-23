@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { LinkIcon, Plus, Save, Shield, X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button.js';
@@ -26,11 +27,19 @@ import {
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
 import {
-  BusinessAdminSectionFragmentDoc,
-  type BusinessAdminSectionFragment,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
+  AccountingMethod,
+  AccountingSystem,
+  BusinessType,
+  ReportingMethod,
   type UpdateAdminBusinessInput,
 } from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import {
   dirtyFieldMarker,
   formatTimelessDateString,
@@ -38,13 +47,24 @@ import {
   type MakeBoolean,
   type TimelessDateString,
 } from '@/helpers/index.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
+import { t } from '../../../i18n/index.js';
+import type {
+  AdminBusinessSection_business$data,
+  AdminBusinessSection_business$key,
+} from '../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
+import {
+  getAccountingMethodText,
+  getAccountingSystemText,
+  getBusinessTypeText,
+  getReportingMethodText,
+} from '../../screens/reports/shaam-6111-report/header-labels.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessAdminSection on Business {
+const businessFragment = graphql`
+  fragment AdminBusinessSection_business on Business {
     __typename
     id
     ... on LtdFinancialEntity {
@@ -72,6 +92,11 @@ import { Separator } from '../../ui/separator';
         taxAssessingOffice
         taxRepresentativeName
         taxRepresentativeLicense
+        industryCode
+        businessType
+        reportingMethod
+        accountingMethod
+        accountingSystem
       }
     }
   }
@@ -79,33 +104,73 @@ import { Separator } from '../../ui/separator';
 
 const annualIdSchema = z.object({
   year: z.number().min(2000).max(2100),
-  id: z.string().min(1, { message: 'ID is required' }),
+  id: z.string().min(1, { message: t('ID is required') }),
 });
 
 const adminBusinessFormSchema = z.object({
   registrationDate: z.string().min(1, {
-    message: 'Business Registration Start Date is required',
+    message: t('Business Registration Start Date is required'),
   }),
   withholdingTaxAnnualIds: z.array(annualIdSchema),
-  withholdingTaxCompanyId: z.string().min(1, { message: 'Withholding Tax Company ID is required' }),
+  withholdingTaxCompanyId: z
+    .string()
+    .min(1, { message: t('Withholding Tax Company ID is required') }),
   socialSecurityEmployerIds: z.array(annualIdSchema),
   socialSecurityDeductionsId: z
     .string()
-    .min(1, { message: 'Social Security Deductions ID is required' }),
+    .min(1, { message: t('Social Security Deductions ID is required') }),
   taxAdvancesAnnualIds: z.array(annualIdSchema),
   taxAdvancesRates: z.array(
     z.object({
       date: z.iso.date(),
       rate: z
         .number()
-        .min(0, { message: 'Rate must be at least 0' })
-        .max(100, { message: 'Rate must be at most 100' }),
+        .min(0, { message: t('Rate must be at least 0') })
+        .max(100, { message: t('Rate must be at most 100') }),
     }),
   ),
   taxAssessingOffice: z.string().trim().optional(),
   taxRepresentativeName: z.string().trim().optional(),
   taxRepresentativeLicense: z.string().trim().optional(),
+  // SHAAM 6111 header facts of the business; '' is not set
+  industryCode: z
+    .string()
+    .trim()
+    .regex(/^(\d{4})?$/, { message: t('Industry code must be 4 digits') })
+    .optional(),
+  businessType: z.union([z.enum(BusinessType), z.literal('')]).optional(),
+  reportingMethod: z.union([z.enum(ReportingMethod), z.literal('')]).optional(),
+  accountingMethod: z.union([z.enum(AccountingMethod), z.literal('')]).optional(),
+  accountingSystem: z.union([z.enum(AccountingSystem), z.literal('')]).optional(),
 });
+
+/** The SHAAM 6111 header facts set on the business, each with its options and Hebrew labels */
+const SHAAM6111_ENUM_FIELDS = [
+  {
+    name: 'businessType',
+    label: 'סוג העסק / Business type',
+    options: Object.values(BusinessType),
+    getText: (value: string) => getBusinessTypeText(value as BusinessType),
+  },
+  {
+    name: 'reportingMethod',
+    label: 'שיטת דיווח / Reporting method (accrual if not set)',
+    options: Object.values(ReportingMethod),
+    getText: (value: string) => getReportingMethodText(value as ReportingMethod),
+  },
+  {
+    name: 'accountingMethod',
+    label: 'שיטת חשבונאות / Accounting method (double-entry if not set)',
+    options: Object.values(AccountingMethod),
+    getText: (value: string) => getAccountingMethodText(value as AccountingMethod),
+  },
+  {
+    name: 'accountingSystem',
+    label: 'הנהלת חשבונות / Accounting system (computerized if not set)',
+    options: Object.values(AccountingSystem),
+    getText: (value: string) => getAccountingSystemText(value as AccountingSystem),
+  },
+] as const;
 
 const INTEGRATION_LINKS = {
   WITHHOLDING_TAX: 'https://secapp.taxes.gov.il/NikPay/StartPage.aspx#/Home',
@@ -150,7 +215,7 @@ const LinkedSectionHeader = ({ href, children }: { href: string; children: React
 type AdminBusinessFormValues = z.infer<typeof adminBusinessFormSchema>;
 
 function BusinessAdminSectionFragmentToFormValues(
-  admin?: BusinessAdminSectionFragment,
+  admin?: AdminBusinessSection_business$data,
 ): Partial<AdminBusinessFormValues> {
   if (!admin || admin.__typename !== 'LtdFinancialEntity' || !admin.adminInfo) {
     return {};
@@ -158,15 +223,15 @@ function BusinessAdminSectionFragmentToFormValues(
 
   return {
     registrationDate: admin.adminInfo.registrationDate,
-    withholdingTaxAnnualIds: admin.adminInfo.withholdingTaxAnnualIds.sort(
+    withholdingTaxAnnualIds: [...admin.adminInfo.withholdingTaxAnnualIds].sort(
       (a, b) => b.year - a.year,
     ),
     withholdingTaxCompanyId: admin.adminInfo.withholdingTaxCompanyId ?? undefined,
-    socialSecurityEmployerIds: admin.adminInfo.socialSecurityEmployerIds.sort(
+    socialSecurityEmployerIds: [...admin.adminInfo.socialSecurityEmployerIds].sort(
       (a, b) => b.year - a.year,
     ),
     socialSecurityDeductionsId: admin.adminInfo.socialSecurityDeductionsId ?? undefined,
-    taxAdvancesAnnualIds: admin.adminInfo.taxAdvancesAnnualIds.sort((a, b) => b.year - a.year),
+    taxAdvancesAnnualIds: [...admin.adminInfo.taxAdvancesAnnualIds].sort((a, b) => b.year - a.year),
     taxAdvancesRates: admin.adminInfo.taxAdvancesRates?.map(rate => ({
       date: rate.date,
       rate: rate.rate * 100,
@@ -174,6 +239,11 @@ function BusinessAdminSectionFragmentToFormValues(
     taxAssessingOffice: admin.adminInfo.taxAssessingOffice ?? '',
     taxRepresentativeName: admin.adminInfo.taxRepresentativeName ?? '',
     taxRepresentativeLicense: admin.adminInfo.taxRepresentativeLicense ?? '',
+    industryCode: admin.adminInfo.industryCode ?? '',
+    businessType: admin.adminInfo.businessType ?? '',
+    reportingMethod: admin.adminInfo.reportingMethod ?? '',
+    accountingMethod: admin.adminInfo.accountingMethod ?? '',
+    accountingSystem: admin.adminInfo.accountingSystem ?? '',
   };
 }
 
@@ -196,16 +266,25 @@ function convertFormDataToUpdateAdminBusinessInput(
     taxAssessingOffice: formData.taxAssessingOffice,
     taxRepresentativeName: formData.taxRepresentativeName,
     taxRepresentativeLicense: formData.taxRepresentativeLicense,
+    industryCode: formData.industryCode,
+    // an enum can't be '': null clears it
+    businessType: formData.businessType === '' ? null : formData.businessType,
+    reportingMethod: formData.reportingMethod === '' ? null : formData.reportingMethod,
+    accountingMethod: formData.accountingMethod === '' ? null : formData.accountingMethod,
+    accountingSystem: formData.accountingSystem === '' ? null : formData.accountingSystem,
   };
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessAdminSectionFragmentDoc>;
+  business: AdminBusinessSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function AdminBusinessSection({ data, refetchBusiness }: Props): React.ReactElement {
-  const admin = getFragmentData(BusinessAdminSectionFragmentDoc, data);
+export function AdminBusinessSection({
+  business: businessKey,
+  refetchBusiness,
+}: Props): React.ReactElement {
+  const admin = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     BusinessAdminSectionFragmentToFormValues(admin),
   );
@@ -216,6 +295,10 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
     resolver: zodResolver(adminBusinessFormSchema),
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    t('You have unsaved changes in the admin settings. Discard them and leave?'),
+  );
 
   const onSubmit = async (data: AdminBusinessFormValues) => {
     if (!admin) {
@@ -303,29 +386,29 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-primary" />
-          <CardTitle>Admin Business Configuration</CardTitle>
+          <Shield className="h-5 w-5 text-hc-accent-fg" />
+          <CardTitle>{t('Admin Business Configuration')}</CardTitle>
         </div>
         <CardDescription>
-          Tax and registration information for the business operating this application
+          {t('Tax and registration information for the business operating this application')}
         </CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
           <CardContent>
             <div className="grid gap-6 md:grid-cols-2">
-              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>VAT</LinkedSectionHeader>
+              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>{t('VAT')}</LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.WITHHOLDING_TAX}>
-                Withholding Tax
+                {t('Withholding Tax')}
               </LinkedSectionHeader>
 
               <FormField
@@ -333,10 +416,10 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                 name="withholdingTaxCompanyId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Company Tax ID</FormLabel>
+                    <FormLabel>{t('Company Tax ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter company ID"
+                        placeholder={t('Enter company ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -348,7 +431,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -363,14 +446,14 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`withholdingTaxAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`withholdingTaxAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -390,12 +473,12 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -410,14 +493,14 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`taxAdvancesAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`taxAdvancesAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -436,7 +519,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Rates (%)</Label>
+                  <Label>{t('Rates (%)')}</Label>
                   <Button type="button" variant="outline" size="sm" onClick={addRate}>
                     <Plus className="size-4" />
                   </Button>
@@ -446,12 +529,12 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Date"
+                          placeholder={t('Date')}
                           type="date"
                           {...form.register(`taxAdvancesRates.${index}.date`)}
                         />
                         <Input
-                          placeholder="Rate"
+                          placeholder={t('Rate')}
                           {...form.register(`taxAdvancesRates.${index}.rate`, {
                             valueAsNumber: true,
                           })}
@@ -473,7 +556,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.SOCIAL_SECURITY}>
-                Social Security
+                {t('Social Security')}
               </LinkedSectionHeader>
 
               <FormField
@@ -481,10 +564,10 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                 name="socialSecurityDeductionsId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Deductions ID</FormLabel>
+                    <FormLabel>{t('Deductions ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter deductions ID"
+                        placeholder={t('Enter deductions ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -496,7 +579,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual Employer IDs</Label>
+                  <Label>{t('Annual Employer IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -511,14 +594,14 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`socialSecurityEmployerIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`socialSecurityEmployerIds.${index}.id`)}
                         />
                       </div>
@@ -566,13 +649,71 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
 
               <Separator className="md:col-span-2" />
 
+              <h3
+                id="shaam-6111-header"
+                className="text-sm font-semibold text-foreground md:col-span-2"
+              >
+                SHAAM 6111 header / כותרת טופס 6111
+              </h3>
+
+              <FormField
+                control={form.control}
+                name="industryCode"
+                render={({ field, fieldState }) => (
+                  <FormItem>
+                    <FormLabel>מספר ענף / Industry code (4 digits)</FormLabel>
+                    <FormControl>
+                      <Input
+                        dir="ltr"
+                        inputMode="numeric"
+                        placeholder="6201"
+                        {...field}
+                        value={field.value ?? ''}
+                        className={dirtyFieldMarker(fieldState)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {SHAAM6111_ENUM_FIELDS.map(({ name, label, options, getText }) => (
+                <FormField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  render={({ field, fieldState }) => (
+                    <FormItem>
+                      <FormLabel>{label}</FormLabel>
+                      <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger className={dirtyFieldMarker(fieldState)} dir="rtl">
+                            <SelectValue placeholder="לא הוגדר" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent dir="rtl">
+                          {options.map(option => (
+                            <SelectItem key={option} value={option}>
+                              {getText(option)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
+
+              <Separator className="md:col-span-2" />
+
               {/* Business Registration Start Date */}
               <FormField
                 control={form.control}
                 name="registrationDate"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Business Registration Start Date</FormLabel>
+                    <FormLabel>{t('Business Registration Start Date')}</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} className={dirtyFieldMarker(fieldState)} />
                     </FormControl>
@@ -592,7 +733,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
               }
             >
               <Save className="h-4 w-4" />
-              Save Changes
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>

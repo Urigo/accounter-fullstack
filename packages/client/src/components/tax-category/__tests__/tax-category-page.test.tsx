@@ -1,20 +1,30 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TaxCategoryPageFragmentDoc } from '../../../gql/graphql.js';
-import { makeFragmentData } from '../../../gql/index.js';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import type { TaxCategory_entity$key } from '../../../relay/__generated__/TaxCategory_entity.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
 import { TaxCategoryPage } from '../index.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({ updateTaxCategoryMock: vi.fn() }));
 
+// Every fragment of the page (its own, the header's, the details') reads the same plain data
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../../../hooks/use-update-tax-category.js', () => ({
   useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
+}));
+
+vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
+  useGetSortCodes: () => ({ fetching: false, refresh: vi.fn(), sortCodes: [], selectableSortCodes: [] }),
 }));
 
 vi.mock('../../common/inputs/sort-code-select.js', () => ({
@@ -74,24 +84,25 @@ const employeeContext = {
 
 type Overrides = Partial<{
   name: string;
-  sortCode: { id: string; key: number; name: string } | null;
+  sortCode: { id: string; key: number; name: string; defaultIrsCode?: number | null } | null;
   irsCode: number | null;
   taxExcluded: boolean;
+  revalueAtYearEnd: boolean;
   isActive: boolean;
   createdAt: Date;
   businesses: { id: string; name: string }[];
 }>;
 
-function taxCategory(overrides: Overrides = {}) {
-  return makeFragmentData(
-    {
-      __typename: 'TaxCategory' as const,
+function taxCategory(overrides: Overrides = {}): TaxCategory_entity$key {
+  return fragmentKey<TaxCategory_entity$key>({
+      __typename: 'TaxCategory',
       id: 'tax-category-1',
       ownerId: 'owner-1',
       name: 'Office supplies',
       sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
       irsCode: 2300,
       taxExcluded: false,
+      revalueAtYearEnd: false,
       isActive: true,
       createdAt: new Date(2022, 0, 10),
       businesses: [
@@ -99,10 +110,14 @@ function taxCategory(overrides: Overrides = {}) {
         { id: 'business-2', name: 'Globex' },
       ],
       ...overrides,
-    },
-    TaxCategoryPageFragmentDoc,
-  );
+  });
 }
+
+/** Lets the tabs that load their code on demand (Charges) finish loading it. */
+const loadLazyTabs = () =>
+  act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
 
 describe('TaxCategoryPage', () => {
   let container: HTMLDivElement;
@@ -130,7 +145,7 @@ describe('TaxCategoryPage', () => {
         <MemoryRouter initialEntries={[url]}>
           <UserContext.Provider value={{ userContext: user, setUserContext: vi.fn() }}>
             <FiltersContext.Provider value={{ filtersContext: null, setFiltersContext: vi.fn() }}>
-              <TaxCategoryPage data={taxCategory(overrides)} onSaved={onSaved} />
+              <TaxCategoryPage entity={taxCategory(overrides)} onSaved={onSaved} />
             </FiltersContext.Provider>
           </UserContext.Provider>
         </MemoryRouter>,
@@ -179,6 +194,14 @@ describe('TaxCategoryPage', () => {
       expect(badges()).not.toContain('Tax excluded');
     });
 
+    it('shows the Revalued at year-end badge only for a category revalued at year-end', () => {
+      render({ revalueAtYearEnd: true });
+      expect(badges()).toEqual(['Tax category', 'Active', 'Revalued at year-end']);
+
+      render({ revalueAtYearEnd: false });
+      expect(badges()).not.toContain('Revalued at year-end');
+    });
+
     it('shows the sort code as key — name, the IRS code and the creation month', () => {
       render();
 
@@ -189,6 +212,32 @@ describe('TaxCategoryPage', () => {
       render({ irsCode: null, sortCode: null });
 
       expect(facts()).toEqual(['Sort code—', 'IRS code—', 'SinceJan 2022']);
+    });
+
+    it("shows the sort code's default IRS code, marked as such, for a category without one", () => {
+      render({
+        irsCode: null,
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2400 (sort code default)');
+    });
+
+    it("marks an IRS code equal to the sort code's default as a redundant override", () => {
+      render({
+        irsCode: 2400,
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2400 (redundant override)');
+    });
+
+    it("marks an IRS code that differs from the sort code's default as an override", () => {
+      render({
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2300 (override)');
     });
   });
 
@@ -207,8 +256,9 @@ describe('TaxCategoryPage', () => {
       expect(triggers[0].getAttribute('data-state')).toBe('active');
     });
 
-    it('mounts the charges section with the category id on ?tab=charges', () => {
+    it('mounts the charges section with the category id on ?tab=charges', async () => {
       render({}, '/tax-categories/tax-category-1?tab=charges');
+      await loadLazyTabs();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
       expect(triggers[1].getAttribute('data-state')).toBe('active');

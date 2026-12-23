@@ -3,11 +3,14 @@ import { LedgerCsvFieldsFragmentDoc, type LedgerCsvFieldsFragment } from '../../
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { DownloadCSVButton } from '../../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment LedgerCsvFields on YearlyLedgerReport {
     id
     year
+    priorYearsResult {
+      raw
+    }
     financialEntitiesInfo {
       entity {
         id
@@ -106,7 +109,22 @@ const dataRow: DataStructure<
   },
 ];
 
-const convertToCSV = (ledgerRecords: LedgerCsvFieldsFragment): string => {
+/**
+ * The accounts with no sort code that open the year with a balance. The server tells profit and
+ * loss from balance sheet by sort code, so it carries such an account forward as a balance-sheet
+ * account; if it is a profit and loss account, its history should be in the prior-years result
+ * instead. The same flag as on the trial balance.
+ */
+export function unclassifiedAccountsWithOpening<
+  T extends {
+    entity: { sortCode?: unknown };
+    openingBalance: { raw: number };
+  },
+>(cards: readonly T[]): T[] {
+  return cards.filter(card => !card.entity.sortCode && Math.abs(card.openingBalance.raw) >= 0.001);
+}
+
+export const convertToCSV = (ledgerRecords: LedgerCsvFieldsFragment): string => {
   const rows = [dataRow.map(({ key }) => key).join(',')];
   ledgerRecords.financialEntitiesInfo.map(financialEntityInfo => {
     const openingRow1 = `${sanitizeString(financialEntityInfo.entity.name)},${financialEntityInfo.entity.sortCode?.key}`;
@@ -126,6 +144,14 @@ const convertToCSV = (ledgerRecords: LedgerCsvFieldsFragment): string => {
       closingRow3,
     );
   });
+  // The profit and loss cards open at zero: their result from the earlier years is this one line,
+  // named and placed after the accounts as on the trial balance. It opens and closes the same.
+  const priorYearsResult = ledgerRecords.priorYearsResult.raw.toFixed(2);
+  rows.push(
+    'Retained earnings (prior years),',
+    `,Opening Balance,,,,,,,,${priorYearsResult}`,
+    `Total,Retained earnings (prior years),,,,,,,,${priorYearsResult}`,
+  );
   return rows.join('\r\n');
 };
 

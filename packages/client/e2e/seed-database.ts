@@ -83,8 +83,12 @@ async function seedGroup(
     );
   }
 
+  const chargeIds = new Map<string, string>();
+  const documentIds = new Map<string, string>();
+
   for (const [index, description] of group.descriptions.entries()) {
     const chargeId = randomUUID();
+    chargeIds.set(description, chargeId);
     await client.query(
       `INSERT INTO accounter_schema.charges (id, owner_id, user_description)
        VALUES ($1, $2, $3)`,
@@ -122,12 +126,60 @@ async function seedGroup(
       ],
     );
 
+    if (group.withDocument?.includes(description)) {
+      const documentId = randomUUID();
+      documentIds.set(description, documentId);
+      await client.query(
+        `INSERT INTO accounter_schema.documents (
+           id, owner_id, charge_id, type, serial_number, date, total_amount, currency_code
+         )
+         VALUES ($1, $2, $3, 'INVOICE', $4, $5, $6, 'ILS')`,
+        [documentId, ownerId, chargeId, String(1000 + index), date, (index + 1) * 10],
+      );
+    }
+
     if (tagId && group.tag && (index + 1) % group.tag.every === 0) {
       await client.query(
         'INSERT INTO accounter_schema.charge_tags (charge_id, tag_id, owner_id) VALUES ($1, $2, $3)',
         [chargeId, tagId, ownerId],
       );
     }
+  }
+
+  for (const discussion of group.discussions ?? []) {
+    const chargeId = chargeIds.get(discussion.charge)!;
+    const documentId = documentIds.get(discussion.charge);
+    if (discussion.on === 'document' && !documentId) {
+      throw new Error(`"${discussion.charge}" has no document to hold a discussion`);
+    }
+    // The item columns: exactly one is set. A resolved issue records who resolved it, and when.
+    const {
+      rows: [row],
+    } = await client.query<{ id: string }>(
+      `INSERT INTO accounter_schema.discussions (
+         owner_id, charge_id, document_id, kind, started_by, resolved_at, resolved_by,
+         resolved_by_name
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id`,
+      [
+        ownerId,
+        discussion.on === 'charge' ? chargeId : null,
+        discussion.on === 'document' ? documentId : null,
+        discussion.kind,
+        E2E_USER_ID,
+        discussion.resolved ? new Date().toISOString() : null,
+        discussion.resolved ? E2E_USER_ID : null,
+        discussion.resolved ? 'E2E User' : null,
+      ],
+    );
+    await client.query(
+      `INSERT INTO accounter_schema.discussion_messages (
+         owner_id, discussion_id, author_id, author_name, content
+       )
+       VALUES ($1, $2, $3, 'E2E User', $4)`,
+      [ownerId, row!.id, E2E_USER_ID, discussion.text],
+    );
   }
 
   for (const description of group.empty ?? []) {
@@ -145,15 +197,12 @@ async function seed(): Promise<void> {
   try {
     await client.query('BEGIN');
     await seedCountries(client as unknown as pg.PoolClient);
-    const { adminEntityId: ownerId } = await seedAdminCore(client);
-    // As in `scripts/seed-demo-data.ts`: memberships reference admin businesses. The VAT number
-    // and registration date are what the app shell reads about the admin business; without them
-    // every page opens with error toasts.
-    await client.query(
-      `INSERT INTO accounter_schema.businesses_admin (id, owner_id, registration_date)
-       VALUES ($1, $1, '2020-01-01')`,
-      [ownerId],
-    );
+    // Also creates the admin business row (memberships reference it), with its registration
+    // date. That date and the VAT number are what the app shell reads about the admin business;
+    // without them every page opens with error toasts.
+    const { adminEntityId: ownerId } = await seedAdminCore(client, {
+      registrationDate: '2020-01-01',
+    });
     await client.query(
       `UPDATE accounter_schema.businesses SET vat_number = '515000000' WHERE id = $1`,
       [ownerId],
@@ -200,14 +249,14 @@ async function main(): Promise<void> {
     (sum, group) => sum + group.descriptions.length + (group.empty?.length ?? 0),
     0,
   );
-  // eslint-disable-next-line no-console
+  // oxlint-disable-next-line no-console
   console.log(
     `[e2e] Seeded ${e2eDatabase.database} with ${charges} charges in ${Date.now() - started} ms`,
   );
 }
 
 main().catch(error => {
-  // eslint-disable-next-line no-console
+  // oxlint-disable-next-line no-console
   console.error('[e2e] Seeding failed:', error);
   process.exit(1);
 });

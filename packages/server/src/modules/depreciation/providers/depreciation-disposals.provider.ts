@@ -1,7 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -49,7 +52,7 @@ const insertDepreciationDisposal = sql<IInsertDepreciationDisposalQuery>`
     original_amount, original_currency, proceeds, description
   )
   VALUES (
-    $ownerId, $depreciationId, $chargeId, $type, $refundMode, $disposalDate, $disposedCost,
+    $ownerId!, $depreciationId!, $chargeId, $type!, $refundMode, $disposalDate!, $disposedCost,
     $originalAmount, $originalCurrency, $proceeds, $description
   )
   RETURNING *;`;
@@ -95,7 +98,7 @@ export class DepreciationDisposalsProvider {
 
   private async batchDisposalsByIds(ids: readonly string[]) {
     const disposals = await getDepreciationDisposalsByIds.run({ ids }, this.db);
-    return ids.map(id => disposals.find(disposal => disposal.id === id));
+    return findByKeys(ids, disposals, disposal => disposal.id);
   }
 
   public getDisposalByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -110,7 +113,7 @@ export class DepreciationDisposalsProvider {
     for (const disposal of disposals) {
       this.getDisposalByIdLoader.prime(disposal.id, disposal);
     }
-    return depreciationIds.map(id => disposals.filter(disposal => disposal.depreciation_id === id));
+    return filterByKeys(depreciationIds, disposals, disposal => disposal.depreciation_id);
   }
 
   public getDisposalsByDepreciationIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -122,7 +125,7 @@ export class DepreciationDisposalsProvider {
     for (const disposal of disposals) {
       this.getDisposalByIdLoader.prime(disposal.id, disposal);
     }
-    return chargeIds.map(id => disposals.filter(disposal => disposal.charge_id === id));
+    return filterByKeys(chargeIds, disposals, disposal => disposal.charge_id);
   }
 
   public getDisposalsByChargeIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -137,7 +140,7 @@ export class DepreciationDisposalsProvider {
     return disposals;
   }
 
-  public async insertDisposal(params: IInsertDepreciationDisposalParams) {
+  public async insertDisposal(params: OptionalOwnerId<IInsertDepreciationDisposalParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertDepreciationDisposal.run(reassureOwnerIdExists(params, ownerId), this.db);
@@ -153,9 +156,12 @@ export class DepreciationDisposalsProvider {
     return deleteDepreciationDisposal.run(params, this.db);
   }
 
-  public replaceDisposalsChargeId(params: IReplaceDepreciationDisposalsChargeIdParams) {
+  public replaceDisposalsChargeId(
+    params: IReplaceDepreciationDisposalsChargeIdParams,
+    client?: PoolClient,
+  ) {
     this.clearCache();
-    return replaceDepreciationDisposalsChargeId.run(params, this.db);
+    return replaceDepreciationDisposalsChargeId.run(params, client ?? this.db);
   }
 
   public clearCache() {

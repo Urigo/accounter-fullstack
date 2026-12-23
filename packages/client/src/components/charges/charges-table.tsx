@@ -34,6 +34,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import type { ChargeType } from '../../helpers/index.js';
 import { useStableValue } from '../../hooks/use-stable-value.js';
+import { t } from '../../i18n/index.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import type { AmountProps } from './cells/amount.js';
@@ -52,7 +53,7 @@ import { columns } from './columns.js';
 import { DownloadChargesCsv } from './download-charges-csv.js';
 import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableSuggestionsFields on Charge {
     id
@@ -77,7 +78,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 
 // The fields the accountant-status control in the select column shows. The other columns' fields
 // are in a fragment next to each cell (`cells/`).
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableApprovalFields on Charge {
     id
@@ -87,7 +88,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 
 // What a row shows as soon as the charge loads: one fragment per cell. A charge mutation returns
 // exactly this (`ChargeMutationResultFields`, hooks/charge-mutation-result.graphql.ts).
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableRowFields on Charge {
     id
@@ -109,7 +110,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 // The row's fields, plus the two parts that are slow to compute and arrive later (`@defer`): the
 // ledger validation and the suggestions. Those are not in mutation results, so that a save does
 // not wait for them.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeForChargesTableFields on Charge {
     id
@@ -337,6 +338,9 @@ export function convertChargeFragmentToTableRow(
             invalidLedger: fragmentData.metadata?.invalidLedger,
           }
         : undefined,
+      discussions: moreInfo.discussionSummary
+        ? { total: moreInfo.discussionSummary.total, open: moreInfo.discussionSummary.open }
+        : undefined,
     },
     accountantApproval: approval.accountantApproval,
   };
@@ -388,12 +392,14 @@ export const ChargesTable = ({
 
   // Controlled whenever a parent supplies the state; otherwise self-managed. When controlled
   // without a change handler (e.g. a read-only selection), fall back to a no-op setter so the
-  // passed state is still respected instead of being silently ignored.
+  // passed state is still respected instead of being silently ignored. Memoized: `removeCharge`
+  // depends on it, and every row gets that, so a new no-op on each render would change it each time.
   const isSelectionControlled = controlledRowSelection !== undefined;
   const rowSelection = isSelectionControlled ? controlledRowSelection : internalRowSelection;
-  const setRowSelection = isSelectionControlled
-    ? (onRowSelectionChange ?? (() => {}))
-    : setInternalRowSelection;
+  const setRowSelection = useMemo<OnChangeFn<RowSelectionState>>(
+    () => (isSelectionControlled ? (onRowSelectionChange ?? (() => {})) : setInternalRowSelection),
+    [isSelectionControlled, onRowSelectionChange],
+  );
 
   const [charges, setCharges] = useState<ChargeRow[]>([]);
 
@@ -528,7 +534,7 @@ export const ChargesTable = ({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}

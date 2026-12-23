@@ -357,8 +357,6 @@ type GraphQLResponse<T> = { data?: T; errors?: Array<{ message: string }> };
 
 let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
-/** Whether this suite created the admin's `businesses_admin` row (and so must remove it). */
-let createdBusinessesAdminRow = false;
 /** The VAT rate the VAT report needs for the invoice's date, when the DB had none. */
 const VAT_RATE_DATE = '2025-01-01';
 let createdVatRateRow = false;
@@ -424,11 +422,6 @@ async function cleanup() {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
-    if (createdBusinessesAdminRow) {
-      await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
-        ADMIN_ID,
-      ]);
-    }
     if (createdVatRateRow) {
       await client.query(`DELETE FROM ${qualifyTable('vat_value')} WHERE date = $1`, [
         VAT_RATE_DATE,
@@ -466,12 +459,13 @@ beforeAll(async () => {
   try {
     await client.query('BEGIN');
     // The dev-bypass identity: a business owner of the seeded admin business.
-    const { rowCount } = await client.query(
+    // The seeded admin's `businesses_admin` row is shared with suites running in parallel: deleting
+    // it would cascade to their `business_users` and sign their users out mid-run. Never remove it.
+    await client.query(
       `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
        ON CONFLICT DO NOTHING`,
       [ADMIN_ID],
     );
-    createdBusinessesAdminRow = rowCount === 1;
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

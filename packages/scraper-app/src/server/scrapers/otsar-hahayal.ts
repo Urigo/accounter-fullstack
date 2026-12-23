@@ -1,3 +1,4 @@
+import { addMonths } from 'date-fns';
 import { z } from 'zod';
 import { init } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
@@ -191,7 +192,11 @@ export async function scrapeOtsarHahayal(
             },
           ])
         : new Set<string>();
-      const billingMonths = monthsBetween(dateFrom, dateTo);
+      // The bank's month is the billing (debit) month, not the month of the deal: a deal made
+      // after the last debit is in the next month's billing period (one made on 1 Dec and debited
+      // on 2 Jan is in January's). Reading one month past `dateTo` brings in the deals that are
+      // not debited yet.
+      const billingMonths = monthsBetween(dateFrom, addMonths(dateTo, 1));
       for (const card of creditCardsResponse.cards) {
         if (ignoredCards.has(card.maskedPan)) {
           emit({

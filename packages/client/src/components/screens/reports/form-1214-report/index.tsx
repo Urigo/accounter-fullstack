@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, type CombinedError } from 'urql';
 import {
   Form1214ReportScreenDocument,
   Form1214SupportedYearsDocument,
 } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
+import {
+  askToDiscardChanges,
+  useUnsavedChangesGuard,
+} from '../../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -22,16 +28,21 @@ import { Form1214DownloadButton } from './download-button.js';
 import { Form1214ReportProvider, useForm1214DirtySections } from './report-context.js';
 import { Form1214ReportSections } from './report-sections.js';
 import { Form1214ValidationPanel } from './validation-panel.js';
-import { resolveForm1214Year, sortForm1214Years } from './years.js';
+import {
+  form1214UnavailableReason,
+  getForm1214YearOptions,
+  resolveForm1214Year,
+  sortForm1214Years,
+} from './years.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Form1214SupportedYears {
     report1214SupportedYears
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Form1214ReportScreen($year: Int!) {
     report1214(year: $year) {
@@ -77,10 +88,21 @@ export function Form1214Report(): ReactElement {
     () => sortForm1214Years(yearsData?.report1214SupportedYears ?? []),
     [yearsData],
   );
+  // The select lists the business's years; those form 1214 does not support are disabled
+  const businessYears = useBusinessYearRange();
+  const { minYear, maxYear } = businessYears;
+  const yearOptions = useMemo(
+    () => getForm1214YearOptions({ minYear, maxYear }, supportedYears),
+    [minYear, maxYear, supportedYears],
+  );
+  const optionsFetching = yearsFetching || businessYears.fetching;
+  const hasEnabledYear = yearOptions.some(option => !option.disabled);
   const yearParam = searchParams.get('year');
-  const selectedYear = resolveForm1214Year(yearParam, supportedYears);
+  // Resolved only once both lists are known, so the URL is not rewritten to a year that the
+  // business's years then rule out
+  const selectedYear = optionsFetching ? undefined : resolveForm1214Year(yearParam, yearOptions);
 
-  // A year the URL asked for but form 1214 does not support (the annual audit links here with the
+  // A year the URL asked for but that cannot be picked (the annual audit links here with the
   // audited year), and the year shown instead. Kept apart from the URL, which the fallback rewrites.
   const [unsupportedYear, setUnsupportedYear] = useState<
     { requested: number; shown: number } | undefined
@@ -102,49 +124,34 @@ export function Form1214Report(): ReactElement {
 
   const { setDirty, hasDirtySections } = useForm1214DirtySections();
 
-  // Leaving the page loses unsaved edits too. In-app navigation away (a link, back, forward) asks
-  // first; a `?year=` change on this page is the year select's own question below
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname && hasDirtySections(),
+  // Leaving the page loses unsaved edits too: ask first. A `?year=` change on this page is the year
+  // select's own question below
+  useUnsavedChangesGuard(
+    hasDirtySections,
+    t('You have unsaved changes in the 1214 report. Discard them and leave?'),
   );
-  useEffect(() => {
-    if (blocker.state !== 'blocked') {
-      return;
-    }
-    if (window.confirm('You have unsaved changes in the 1214 report. Discard them and leave?')) {
-      blocker.proceed();
-    } else {
-      blocker.reset();
-    }
-  }, [blocker]);
-  // A reload or closing the tab gets the browser's own prompt
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (hasDirtySections()) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasDirtySections]);
 
   // A year picked by hand starts at the top of the page: the section anchor is dropped. Switching
   // unmounts the sections, so unsaved edits would be lost: ask first
   const selectYear = useCallback(
     (year: string) => {
-      if (
-        hasDirtySections() &&
-        !window.confirm(
-          'You have unsaved changes in the 1214 report. Discard them and switch year?',
-        )
-      ) {
+      const switchYear = () => {
+        setUnsupportedYear(undefined);
+        const next = new URLSearchParams(location.search);
+        next.set('year', year);
+        navigate({ search: `?${next.toString()}` }, { replace: true });
+      };
+      if (!hasDirtySections()) {
+        switchYear();
         return;
       }
-      setUnsupportedYear(undefined);
-      const next = new URLSearchParams(location.search);
-      next.set('year', year);
-      navigate({ search: `?${next.toString()}` }, { replace: true });
+      void askToDiscardChanges(
+        t('You have unsaved changes in the 1214 report. Discard them and switch year?'),
+      ).then(discard => {
+        if (discard) {
+          switchYear();
+        }
+      });
     },
     [location.search, navigate, hasDirtySections],
   );
@@ -178,9 +185,9 @@ export function Form1214Report(): ReactElement {
   const loadError = yearsError ?? error;
   let disabledReason: string | undefined;
   if (!report) {
-    disabledReason = loadError ? 'Could not load the report' : 'Loading';
+    disabledReason = loadError ? t('Could not load the report') : t('Loading');
   } else if (!report.validation.isValid) {
-    disabledReason = 'Resolve the blocking issues';
+    disabledReason = t('Resolve the blocking issues');
   }
 
   return (
@@ -188,29 +195,30 @@ export function Form1214Report(): ReactElement {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold">Form 1214: annual company report</h1>
+            <h1 className="text-2xl font-semibold">{t('Form 1214: annual company report')}</h1>
             {report && <p className="text-sm text-muted-foreground">{report.owner.name}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {report && fetching && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Spinner />
-                Refreshing…
+                {t('Refreshing…')}
               </span>
             )}
-            <Label htmlFor="form-1214-year">Tax year</Label>
+            <Label htmlFor="form-1214-year">{t('Tax year')}</Label>
             <Select
               value={selectedYear ? String(selectedYear) : ''}
               onValueChange={selectYear}
-              disabled={supportedYears.length === 0}
+              disabled={optionsFetching || !hasEnabledYear}
             >
               <SelectTrigger id="form-1214-year" className="w-28">
-                <SelectValue placeholder="Year" />
+                <SelectValue placeholder={t('Year')} />
               </SelectTrigger>
               <SelectContent>
-                {supportedYears.map(year => (
-                  <SelectItem key={year} value={String(year)}>
+                {yearOptions.map(({ year, disabled, reason }) => (
+                  <SelectItem key={year} value={String(year)} disabled={disabled}>
                     {year}
+                    {reason && <span className="ms-2 text-xs text-muted-foreground">{reason}</span>}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -224,20 +232,29 @@ export function Form1214Report(): ReactElement {
 
       {loadError && (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load the 1214 report</AlertTitle>
+          <AlertTitle>{t('Failed to load the 1214 report')}</AlertTitle>
           <AlertDescription>{errorMessage(loadError)}</AlertDescription>
         </Alert>
       )}
       {unsupportedYear && unsupportedYear.shown === selectedYear && (
         <Alert>
-          <AlertTitle>Form 1214 is not available for {unsupportedYear.requested}</AlertTitle>
-          <AlertDescription>Showing {unsupportedYear.shown} instead.</AlertDescription>
+          <AlertTitle>
+            {t('Form 1214 is not available for {year}', { year: unsupportedYear.requested })}
+          </AlertTitle>
+          <AlertDescription>
+            {t('{reason}. Showing {year} instead.', {
+              reason: form1214UnavailableReason(unsupportedYear.requested, yearOptions),
+              year: unsupportedYear.shown,
+            })}
+          </AlertDescription>
         </Alert>
       )}
-      {!loadError && !yearsFetching && supportedYears.length === 0 && (
+      {!loadError && !optionsFetching && !hasEnabledYear && (
         <Alert>
-          <AlertTitle>No supported tax years</AlertTitle>
-          <AlertDescription>Form 1214 cannot be generated for any tax year yet.</AlertDescription>
+          <AlertTitle>{t('No supported tax years')}</AlertTitle>
+          <AlertDescription>
+            {t("Form 1214 cannot be generated for any of the business's years yet.")}
+          </AlertDescription>
         </Alert>
       )}
       {report ? (
@@ -247,7 +264,7 @@ export function Form1214Report(): ReactElement {
         </Form1214ReportProvider>
       ) : (
         !loadError &&
-        (yearsFetching || selectedYear !== undefined) && (
+        (optionsFetching || selectedYear !== undefined) && (
           <div className="flex justify-center p-8">
             <AccounterSpinner className="size-24" />
           </div>

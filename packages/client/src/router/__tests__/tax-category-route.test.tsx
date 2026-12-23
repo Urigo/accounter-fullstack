@@ -1,8 +1,9 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
+import { createMemoryRouter, type RouteObject } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TaxCategoryScreenQuery } from '../../gql/graphql.js';
+import type { TaxCategoryScreenData } from '../../components/screens/tax-categories/tax-category.js';
 import { routes } from '../config.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from '../entity-tab-breadcrumbs.js';
 import type { RouteHandle } from '../types.js';
@@ -13,10 +14,19 @@ const { queryMock } = vi.hoisted(() => ({
   queryMock: vi.fn<(...args: unknown[]) => { toPromise: () => Promise<unknown> }>(),
 }));
 
+// The entity pages fetch through Relay: the same stand-in answers there, as urql's would.
+vi.mock('../../relay/section-query.js', () => ({
+  fetchSectionQuery: async (...args: unknown[]) =>
+    ((await queryMock(...args).toPromise()) as { data: unknown }).data,
+  useSectionQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
+}));
+
 vi.mock('../../providers/urql.js', () => ({
   getUrqlClient: () => ({ query: queryMock }),
   canSendAuthenticatedRequests: vi.fn(),
   getBusinessScopeIds: vi.fn(),
+  // The Relay environment drops its store with the urql client
+  onGraphqlClientReset: vi.fn(),
 }));
 
 // The screens read their data from the route loaders; their own query is paused then, and there is
@@ -30,7 +40,7 @@ vi.mock('urql', async importOriginal => ({
 // its error boundaries and `DocumentTitle` are the parts under test, so only these are stood in for.
 vi.mock('../layouts/root-layout.js', async () => {
   const { DocumentTitle: Title } = await import('../../components/layout/document-title.js');
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return {
     RootLayout: () => (
       <>
@@ -41,7 +51,7 @@ vi.mock('../layouts/root-layout.js', async () => {
   };
 });
 vi.mock('../layouts/dashboard-layout.js', async () => {
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return { DashboardLayoutRoute: () => <Out /> };
 });
 vi.mock('../guards/auth-guards.js', () => ({
@@ -87,7 +97,7 @@ function findRoute(tree: RouteObject[], path: string): RouteObject | undefined {
 
 const taxCategoryRoute = findRoute(routes, ':taxCategoryId')!;
 const titleOf = taxCategoryRoute.handle.title as NonNullable<RouteHandle['title']> &
-  ((data?: TaxCategoryScreenQuery) => string);
+  ((data?: TaxCategoryScreenData) => string);
 
 describe('the entity detail routes', () => {
   // The breadcrumbs themselves are tested in entity-tab-breadcrumbs.test.ts
@@ -112,7 +122,7 @@ describe('the tax category route', () => {
       expect(
         titleOf({
           financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'Travel' },
-        } as TaxCategoryScreenQuery),
+        } as TaxCategoryScreenData),
       ).toBe('Travel');
     });
 
@@ -194,9 +204,20 @@ describe('the tax category route', () => {
       __typename: string,
       initialIndex = initialEntries.length - 1,
     ) {
+      // The page fragment comes under the alias of the entity's own kind, null under the other
+      const isTaxCategory = __typename === 'TaxCategory';
+      const entity = { __typename, id: 'entity-1', name: 'X' };
       queryMock.mockReturnValue({
         toPromise: () =>
-          Promise.resolve({ data: { financialEntity: { __typename, id: 'entity-1', name: 'X' } } }),
+          Promise.resolve({
+            data: {
+              financialEntity: {
+                ...entity,
+                business: isTaxCategory ? null : entity,
+                taxCategory: isTaxCategory ? entity : null,
+              },
+            },
+          }),
       });
       const router = createMemoryRouter(routes, { initialEntries, initialIndex });
       shownRouter.current = router;

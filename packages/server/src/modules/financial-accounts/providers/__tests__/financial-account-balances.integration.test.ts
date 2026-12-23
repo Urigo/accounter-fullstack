@@ -509,3 +509,31 @@ describe('FinancialAccountsProvider.getLatestAccountBalances', () => {
     expect(Number(balances.ILS.balance)).toBe(100);
   });
 });
+
+describe('FinancialAccountsProvider.getLastImportedAtByAccountIdLoader', () => {
+  async function newestCreatedAt(accountId: string): Promise<Date> {
+    const { rows } = await pool.query<{ max: Date }>(
+      'SELECT MAX(created_at) AS max FROM accounter_schema.transactions WHERE account_id = $1',
+      [accountId],
+    );
+    return rows[0].max;
+  }
+
+  it('gives the newest insertion time of each account, in the order asked', async () => {
+    const [bank, card] = await provider.getLastImportedAtByAccountIdLoader.loadMany([
+      BANK_ACCOUNT_ID,
+      CARD_ACCOUNT_ID,
+    ]);
+    expect(bank).toEqual(await newestCreatedAt(BANK_ACCOUNT_ID));
+    expect(card).toEqual(await newestCreatedAt(CARD_ACCOUNT_ID));
+    // The bank account's rows include ones with an older, explicit created_at: the newest wins.
+    expect((bank as Date).getTime()).toBeGreaterThan(new Date('2026-10-23T10:00:00').getTime());
+  });
+
+  it('gives null for an account with no transactions', async () => {
+    const none = await provider.getLastImportedAtByAccountIdLoader.load(
+      '00000000-0000-0000-0000-00000000ba99',
+    );
+    expect(none).toBeNull();
+  });
+});

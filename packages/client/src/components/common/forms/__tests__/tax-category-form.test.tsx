@@ -2,13 +2,11 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  TaxCategoryFormFieldsFragmentDoc,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-  type UpdateTaxCategoryMutationVariables,
+import type {
+  InsertTaxCategoryInput,
+  UpdateTaxCategoryInput,
+  UpdateTaxCategoryMutationVariables,
 } from '../../../../gql/graphql.js';
-import { makeFragmentData } from '../../../../gql/index.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
 import { Form } from '../../../ui/form.js';
@@ -24,6 +22,21 @@ vi.mock('../../../../hooks/use-update-tax-category.js', () => ({
   useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
 }));
 
+const { sortCodesMock } = vi.hoisted(() => ({
+  sortCodesMock: {
+    current: [] as Array<{ id: string; key: number; name: string; defaultIrsCode: number | null }>,
+  },
+}));
+
+vi.mock('../../../../hooks/use-get-sort-codes.js', () => ({
+  useGetSortCodes: () => ({
+    fetching: false,
+    refresh: vi.fn(),
+    sortCodes: sortCodesMock.current,
+    selectableSortCodes: [],
+  }),
+}));
+
 vi.mock('../../inputs/sort-code-select.js', () => ({
   /** Shows the selected key and offers a button that picks a sort code the way the real select
    * does when it hands over the key as text */
@@ -37,6 +50,31 @@ vi.mock('../../inputs/sort-code-select.js', () => ({
     <>
       <span data-testid="sort-code-select">{value}</span>
       <button type="button" data-testid="pick-sort-code" onClick={() => onChange('900' as never)} />
+      {/* picks the way the real select does once the sort codes are loaded */}
+      <button
+        type="button"
+        data-testid="pick-sort-code-object"
+        onClick={() =>
+          (onChange as unknown as (value: number, sortCode: unknown) => void)(900, {
+            id: 'sort-code-2',
+            key: 900,
+            name: 'Travel',
+            defaultIrsCode: 2500,
+          })
+        }
+      />
+      <button
+        type="button"
+        data-testid="pick-sort-code-without-default"
+        onClick={() =>
+          (onChange as unknown as (value: number, sortCode: unknown) => void)(950, {
+            id: 'sort-code-3',
+            key: 950,
+            name: 'Other',
+            defaultIrsCode: null,
+          })
+        }
+      />
     </>
   ),
 }));
@@ -48,6 +86,11 @@ const userContext = {
   context: { adminBusinessId: 'admin-business' },
 } as unknown as UserInfo;
 
+const sortCodes = [
+  { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+  { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 },
+];
+
 const taxCategory = {
   id: 'tax-category-1',
   ownerId: 'owner-1',
@@ -55,6 +98,7 @@ const taxCategory = {
   sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
   irsCode: 2300,
   taxExcluded: false,
+  revalueAtYearEnd: false,
   isActive: true,
 };
 
@@ -67,6 +111,7 @@ describe('TaxCategoryForm', () => {
     document.body.append(container);
     root = createRoot(container);
     updateTaxCategoryMock.mockReset();
+    sortCodesMock.current = sortCodes;
   });
 
   afterEach(() => {
@@ -82,10 +127,7 @@ describe('TaxCategoryForm', () => {
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
           <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory, ...overrides },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
+            taxCategory={{ ...taxCategory, ...overrides }}
             onSaved={onSaved}
           />
         </UserContext.Provider>,
@@ -145,6 +187,7 @@ describe('TaxCategoryForm', () => {
         sortCode: 880,
         irsCode: 2300,
         taxExcluded: true,
+        revalueAtYearEnd: false,
         isActive: false,
       },
     });
@@ -189,6 +232,25 @@ describe('TaxCategoryForm', () => {
     });
   });
 
+  it('opens with the year-end revaluation switch on when the category is revalued', () => {
+    render({ revalueAtYearEnd: true });
+
+    expect(switchOf('Revalue at year-end')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('saves the year-end revaluation switch turned on', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ revalueAtYearEnd: false });
+
+    act(() => switchOf('Revalue at year-end')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ revalueAtYearEnd: true }),
+    });
+  });
+
   it('reports the saved id once the update succeeds', async () => {
     updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
     const onSaved = vi.fn();
@@ -214,6 +276,26 @@ describe('TaxCategoryForm', () => {
 
     const isMarkedDirty = (input: HTMLElement): boolean =>
       input.classList.contains('border-green-500');
+
+    /** Whether leaving the page would ask: the browser's prompt is the guard's observable side */
+    const leavingAsks = (): boolean => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it('asks before an edit is lost, and not once the page shows it as stored', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      expect(leavingAsks()).toBe(false);
+
+      typeName('Travel');
+      expect(leavingAsks()).toBe(true);
+
+      await submit();
+      render({ name: 'Travel' });
+      expect(leavingAsks()).toBe(false);
+    });
 
     it('shows the new stored values and marks no field as dirty', async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
@@ -280,6 +362,133 @@ describe('TaxCategoryForm', () => {
     expect(updateTaxCategoryMock).toHaveBeenCalledOnce();
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  describe('where the IRS code comes from', () => {
+    const note = (): HTMLElement | null =>
+      container.querySelector<HTMLElement>('[data-testid="irs-code-source"]');
+    const noteButton = (): HTMLButtonElement | null =>
+      note()?.querySelector<HTMLButtonElement>('button') ?? null;
+
+    it("says the IRS code is derived from the sort code's default when the category has none", () => {
+      render({ irsCode: null as unknown as number });
+
+      expect(note()?.dataset.source).toBe('derived');
+      expect(note()?.textContent).toBe(
+        `Derived from sort code Supplies (880): ${formatIrsCode(2400)}`,
+      );
+      // nothing is copied in: the category keeps following the sort code
+      expect(container.querySelector('.border-green-500')).toBeNull();
+    });
+
+    it('saves no IRS code of its own for a derived one', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render({ irsCode: null as unknown as number });
+
+      await submit();
+
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 880, irsCode: null }),
+      });
+    });
+
+    it("warns that an IRS code equal to the sort code's default is a redundant override", () => {
+      render({ irsCode: 2400 });
+
+      expect(note()?.dataset.source).toBe('redundant');
+      expect(note()?.textContent).toContain('Redundant override');
+      expect(noteButton()?.textContent).toBe('Clear override');
+    });
+
+    it('clears a redundant override, and saves the category without an IRS code', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render({ irsCode: 2400 });
+
+      act(() => noteButton()!.click());
+
+      expect(note()?.dataset.source).toBe('derived');
+      expect(switchOf('IRS Code')?.classList.contains('border-green-500')).toBe(true);
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ irsCode: null }),
+      });
+    });
+
+    it("names the sort code's default that a different IRS code overrides", () => {
+      render();
+
+      expect(note()?.dataset.source).toBe('override');
+      expect(note()?.textContent).toContain(
+        `Overrides the default of sort code Supplies (880): ${formatIrsCode(2400)}`,
+      );
+      expect(noteButton()?.textContent).toBe("Use the sort code's default");
+    });
+
+    it('says nothing when the sort code has no default IRS code', () => {
+      sortCodesMock.current = [{ ...sortCodes[0], defaultIrsCode: null }];
+      render();
+      expect(note()).toBeNull();
+
+      render({ irsCode: null as unknown as number });
+      expect(note()).toBeNull();
+    });
+
+    it('says nothing when the category has no sort code', () => {
+      render({ sortCode: null as never });
+
+      expect(note()).toBeNull();
+    });
+
+    it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render({ irsCode: 2400 });
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+          .click(),
+      );
+
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+      });
+    });
+
+    it('keeps a deliberate override when the new sort code has no default', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+          .click(),
+      );
+
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 950, irsCode: 2300 }),
+      });
+    });
+
+    it("drops the category's own IRS code when a sort code with a default is picked", async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!.click());
+
+      expect(note()?.dataset.source).toBe('derived');
+      expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
+      });
+    });
+  });
 });
 
 describe('TaxCategoryForm in readOnly mode', () => {
@@ -290,6 +499,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
+    sortCodesMock.current = sortCodes;
   });
 
   afterEach(() => {
@@ -302,10 +512,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
           <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
+            taxCategory={{ ...taxCategory }}
             readOnly={readOnly}
           />
         </UserContext.Provider>,
@@ -359,6 +566,23 @@ describe('TaxCategoryForm in readOnly mode', () => {
     expect(container.textContent).not.toContain('Update');
   });
 
+  it('notes a redundant override without offering to clear it', () => {
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <TaxCategoryForm
+            taxCategory={{ ...taxCategory, irsCode: 2400 }}
+            readOnly
+          />
+        </UserContext.Provider>,
+      ),
+    );
+
+    const note = container.querySelector<HTMLElement>('[data-testid="irs-code-source"]');
+    expect(note?.dataset.source).toBe('redundant');
+    expect(note?.querySelector('button')).toBeNull();
+  });
+
   it('leaves the fields enabled, with the Update button, when not read only', () => {
     render();
 
@@ -375,6 +599,7 @@ describe('ModifyTaxCategoryFields', () => {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
+    sortCodesMock.current = sortCodes;
   });
 
   afterEach(() => {
@@ -396,6 +621,17 @@ describe('ModifyTaxCategoryFields', () => {
       </Form>
     );
   }
+
+  it('says the IRS code of a new category is derived from the picked sort code', () => {
+    act(() => root.render(<InsertFields />));
+    expect(container.querySelector('[data-testid="irs-code-source"]')).toBeNull();
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+
+    expect(
+      container.querySelector<HTMLElement>('[data-testid="irs-code-source"]')?.textContent,
+    ).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+  });
 
   it('renders no active switch when inserting', () => {
     act(() => root.render(<InsertFields />));

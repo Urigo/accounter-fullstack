@@ -159,6 +159,7 @@ describe('submitAgentFeedback', () => {
     });
     expect(result).toEqual({
       id: FEEDBACK_ID,
+      businessId: BUSINESS_A,
       kind: 'BUG',
       summary: 'allCharges ignores the tag filter',
       details: 'Asked for tag X, got every charge.',
@@ -281,6 +282,8 @@ describe('submitAgentFeedback', () => {
       expect(record).toEqual({
         msg: 'agent-feedback-received',
         level: 'info',
+        module: 'agent',
+        component: 'agent-feedback.resolver',
         id: FEEDBACK_ID,
         kind: 'BUG',
         subject: 'Query.allCharges',

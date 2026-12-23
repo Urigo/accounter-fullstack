@@ -74,6 +74,7 @@ beforeAll(async () => {
   // Stub the DataLoader so it returns null for any date (no pre-existing rates in test DB)
   fiatExchangeProvider.getExchangeRatesByDatesLoader = {
     loadMany: async (dates: readonly TimelessDateString[]) => dates.map(() => null),
+    clearAll: () => {},
   } as unknown as typeof fiatExchangeProvider.getExchangeRatesByDatesLoader;
   provider = new ScraperIngestionProvider(
     dbClient,
@@ -153,6 +154,20 @@ describe('uploadCalTransactions', () => {
     expect(result.skipped).toBe(1);
   });
 
+  it('reports what the bank changed in a stored transaction', async () => {
+    const first = await provider.uploadCalTransactions([baseTx]);
+    const again = await provider.uploadCalTransactions([
+      { ...baseTx, merchantName: 'Cal Store Ltd', trnAmt: '150' },
+    ]);
+    expect(again).toMatchObject({ inserted: 0, skipped: 1 });
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [{ field: 'merchant_name', oldValue: 'Cal Store', newValue: 'Cal Store Ltd' }],
+      },
+    ]);
+  });
+
   it('inserts two transactions with different trnIntId', async () => {
     const tx2: CalTransactionInput = { ...baseTx, trnIntId: 'CAL-TXN-002' };
     const result = await provider.uploadCalTransactions([baseTx, tx2]);
@@ -205,6 +220,25 @@ describe('uploadDiscountTransactions', () => {
     const result = await provider.uploadDiscountTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('reports what the bank changed in a stored transaction', async () => {
+    const first = await provider.uploadDiscountTransactions([baseTx]);
+    const again = await provider.uploadDiscountTransactions([
+      { ...baseTx, operationDescription: 'Transfer to supplier' },
+    ]);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [
+          {
+            field: 'operation_description',
+            oldValue: 'Transfer',
+            newValue: 'Transfer to supplier',
+          },
+        ],
+      },
+    ]);
   });
 
   it('inserts same urn with different accountNumber', async () => {
@@ -305,28 +339,28 @@ describe('uploadMaxTransactions', () => {
     dealDataExchangeDirect: 'N',
     dealDataExchangeRate: 1,
     dealDataInterestAmount: 0,
-    dealDataIsAllowedSpreadWithBenefit: 0 as unknown as boolean,
+    dealDataIsAllowedSpreadWithBenefit: false,
     dealDataIssuerCurrency: 'ILS',
     dealDataPlan: 0,
     dealDataPosEntryEmv: 0,
     dealDataProcessingDate: '2024-01-15',
     dealDataRefNbr: 'REF001',
-    dealDataShowCancelDebit: 0 as unknown as boolean,
-    dealDataShowSpread: 0 as unknown as boolean,
-    dealDataShowSpreadBenefitButton: 0 as unknown as boolean,
-    dealDataShowSpreadButton: 0 as unknown as boolean,
-    dealDataShowSpreadForLeumi: 0 as unknown as boolean,
+    dealDataShowCancelDebit: false,
+    dealDataShowSpread: false,
+    dealDataShowSpreadBenefitButton: false,
+    dealDataShowSpreadButton: false,
+    dealDataShowSpreadForLeumi: false,
     dealDataTdmCardToken: '',
     dealDataTdmTransactionType: 0,
     dealDataTransactionType: 0,
     dealDataTxnCode: 0,
     dealDataUserName: '',
     dealDataWithdrawalCommissionAmount: '0',
-    ethocaInd: 0 as unknown as boolean,
-    isRegisterCh: 0 as unknown as boolean,
-    isSpreadingAutorizationAllowed: 0 as unknown as boolean,
+    ethocaInd: false,
+    isRegisterCh: false,
+    isSpreadingAutorizationAllowed: false,
     issuerId: 0,
-    merchantMaxPhone: 0 as unknown as boolean,
+    merchantMaxPhone: false,
     merchantNumber: '0',
     merchantPhone: '',
     merchantTaxId: '',
@@ -334,7 +368,7 @@ describe('uploadMaxTransactions', () => {
     refIndex: 0,
     runtimeReferenceInternalId: '',
     runtimeReferenceType: 0,
-    spreadTransactionByCampainInd: 0 as unknown as boolean,
+    spreadTransactionByCampainInd: false,
     tableType: 0,
     userIndex: 0,
   };
@@ -350,6 +384,29 @@ describe('uploadMaxTransactions', () => {
     const result = await provider.uploadMaxTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('reports a restated amount, which Max stores as a new row, against the stored one', async () => {
+    const first = await provider.uploadMaxTransactions([baseTx]);
+    const again = await provider.uploadMaxTransactions([
+      { ...baseTx, originalAmount: 420, actualPaymentAmount: '420.00' },
+    ]);
+    expect(again.inserted).toBe(1);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: expect.arrayContaining([
+          { field: 'actual_payment_amount', oldValue: '400', newValue: '420.00' },
+          { field: 'original_amount', oldValue: '400', newValue: '420' },
+        ]),
+      },
+    ]);
+  });
+
+  it('does not take a later installment of a deal for a change of the first', async () => {
+    await provider.uploadMaxTransactions([baseTx]);
+    const next = await provider.uploadMaxTransactions([{ ...baseTx, paymentDate: '2024-03-15' }]);
+    expect(next).toMatchObject({ inserted: 1, changedTransactions: [] });
   });
 
   it('refuses a card that is not set up, or missing, before storing anything', async () => {
@@ -372,7 +429,13 @@ describe('uploadMaxTransactions', () => {
 // ── Currency Rates ────────────────────────────────────────────────────────────
 
 describe('uploadCurrencyRates', () => {
-  beforeEach(() => truncate('exchange_rates'));
+  // `exchange_rates` is global and other suites run concurrently against it (the exchange-rates
+  // sync and provider tests): only clear the dates this suite writes.
+  beforeEach(() =>
+    pool.query(
+      `DELETE FROM accounter_schema.exchange_rates WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
+    ),
+  );
 
   const baseRate = {
     exchangeDate: '2024-01-15' as const,

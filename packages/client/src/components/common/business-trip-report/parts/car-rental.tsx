@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { BusinessTripReportCarRentalFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -13,7 +14,7 @@ import { AddCarRentalExpense } from '../buttons/add-car-rental-expense.js';
 import { CarRentalRow } from './car-rental-row.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCarRentalFields on BusinessTrip {
     id
@@ -46,8 +47,8 @@ export const CarRental = ({ data, onChange }: Props): ReactElement => {
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Days</TableHead>
-            <TableHead>Type</TableHead>
+            <TableHead>{t('Days')}</TableHead>
+            <TableHead>{t('Type')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

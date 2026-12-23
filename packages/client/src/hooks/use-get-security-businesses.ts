@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllSecurityBusinessesDocument, type AllSecurityBusinessesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllSecurityBusinesses {
     allSecurityBusinesses {
@@ -47,7 +48,7 @@ export const useGetSecurityBusinesses = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'security businesses');
+  useQueryErrorToast(error, t('security businesses'));
 
   const securityBusinesses = useMemo(() => {
     return data?.allSecurityBusinesses?.slice().sort((a, b) => a.name.localeCompare(b.name)) ?? [];
@@ -65,7 +66,8 @@ export const useGetSecurityBusinesses = ({
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     securityBusinesses,
     selectableSecurityBusinesses,
   };

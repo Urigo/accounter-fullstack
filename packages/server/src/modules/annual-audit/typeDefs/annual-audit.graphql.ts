@@ -21,6 +21,16 @@ export default gql`
     ): [AnnualAuditStepStatusInfo!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+
+    " The company and year setup step (step 0) of the annual audit: every company or year fact the annual forms (1214, 1342, 6111, 901a, 973) share that is missing, invalid or inconsistent for the audited year, each with the screen it is edited on. A shared fact has one home (the business, the admin business, the tax incentive regimes, the shareholders, a yearly form profile); an override in a form profile that differs from that home is reported as drift. Derived on each call, nothing is saved "
+    annualAuditSetupChecks(
+      " the business; an explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID!
+      " the audited tax year "
+      year: Int!
+    ): AnnualAuditSetupChecks!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
@@ -92,6 +102,97 @@ export default gql`
     derivedStatus: AnnualAuditStepStatus!
     " why the step is blocked, for userType ERROR; null otherwise "
     errorMessage: String
+  }
+
+  " The group of company and year facts a setup check is about "
+  enum AnnualAuditSetupArea {
+    " who the company is: name, file number, address (the business), assessing office and incorporation date (the admin business) "
+    IDENTITY
+    " the CPA representing the company before the Tax Authority (the admin business) "
+    REPRESENTATIVE
+    " the withholding tax file number and the year's tax advances and withholding tax IDs "
+    YEARLY_IDS
+    " the year's form 1214 profile "
+    PROFILE_1214
+    " the corporate tax rate of the year and the tax incentive regimes in force "
+    REGIMES
+    " the year's shareholders and their rights "
+    SHAREHOLDERS
+    " what form 973 needs for the year (only checked when the regimes require the form) "
+    FORM_973
+    " whether form 901a is required for the year "
+    FORM_901A
+  }
+
+  " How much a setup check holds the annual audit back "
+  enum AnnualAuditSetupSeverity {
+    " a required fact is missing or invalid: the step is not done until it is fixed "
+    ERROR
+    " should be fixed, but does not hold the step back "
+    WARNING
+    " for information only "
+    INFO
+  }
+
+  " The screen a setup check's fact is edited on "
+  enum AnnualAuditSetupTarget {
+    " the business page, contact tab: name, file number, address, phone "
+    BUSINESS_CONTACT
+    " the business page, admin tab: assessing office, incorporation date, tax representative, yearly tax IDs "
+    BUSINESS_ADMIN
+    " the business page, admin tab, tax incentives: the regimes and the benefited intangible assets "
+    TAX_INCENTIVES
+    " the form 1214 report as a whole, for an issue of a section the setup step does not know "
+    REPORT_1214
+    " the form 1214 report, company details section "
+    REPORT_1214_COMPANY
+    " the form 1214 report, declarations section "
+    REPORT_1214_DECLARATIONS
+    " the form 1214 report, other details section "
+    REPORT_1214_OTHER_DETAILS
+    " the form 1214 report, shareholders section "
+    REPORT_1214_SHAREHOLDERS
+    " the form 1214 report, related companies section "
+    REPORT_1214_RELATED_COMPANIES
+    " the form 1214 report, R&D investments section "
+    REPORT_1214_RD_INVESTMENTS
+    " the form 973 report and its profile "
+    REPORT_973
+    " the form 901a report "
+    REPORT_901A
+    " the workers list (each worker's R&D employee flag) "
+    WORKERS
+    " no screen edits this fact yet "
+    NONE
+  }
+
+  " One missing, invalid or inconsistent company or year fact of the annual audit setup step "
+  type AnnualAuditSetupCheck {
+    " the owner ID, the year and the check ID, joined with colons "
+    id: ID!
+    " stable identifier of the check, such as identity.address.drift or shareholders.dividendRights.total "
+    checkId: String!
+    area: AnnualAuditSetupArea!
+    severity: AnnualAuditSetupSeverity!
+    " English message for the user "
+    message: String!
+    " the screen the fact is edited on "
+    target: AnnualAuditSetupTarget!
+    " the individual findings the check sums up, such as the issues of a form 1214 section; often empty "
+    details: [String!]!
+  }
+
+  " The result of the company and year setup step (step 0) of the annual audit "
+  type AnnualAuditSetupChecks {
+    " the owner ID and the year "
+    id: ID!
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " COMPLETED when no check is an ERROR, PENDING otherwise; warnings never hold the step back "
+    status: AnnualAuditStepStatus!
+    " the checks, errors first, then warnings, then information "
+    items: [AnnualAuditSetupCheck!]!
   }
 
   " Persisted manual status for a single annual audit step "

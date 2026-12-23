@@ -3,9 +3,10 @@ import {
   type DeleteBusinessTripExpenseMutation,
   type DeleteBusinessTripExpenseMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteBusinessTripExpense($businessTripExpenseId: UUID!) {
     deleteBusinessTripExpense(businessTripExpenseId: $businessTripExpenseId)
@@ -28,10 +29,10 @@ export const useDeleteBusinessTripExpense = (): UseDeleteBusinessTripExpense => 
   const { fetching, execute } = useApiMutation({
     document: DeleteBusinessTripExpenseDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripExpenseId}`,
-    loadingMessage: 'Deleting trip expense',
-    errorMessage: 'Error deleting business trip expense',
+    loadingMessage: t('Deleting trip expense'),
+    errorMessage: t('Error deleting business trip expense'),
     select: data => data.deleteBusinessTripExpense,
-    successToast: { description: 'Business trip expense was deleted' },
+    successToast: { description: t('Business trip expense was deleted') },
   });
 
   return {

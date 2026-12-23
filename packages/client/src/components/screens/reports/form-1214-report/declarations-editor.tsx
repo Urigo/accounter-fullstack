@@ -4,6 +4,7 @@ import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { useUpdateReport1214Profile } from '../../../../hooks/use-update-report-1214-profile.js';
+import { language, t } from '../../../../i18n/index.js';
 import { DatePickerInput } from '../../../common/index.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -64,9 +65,12 @@ function DeclarationLabel({ item }: { item: DeclarationItem }): ReactElement {
       <span>
         {item.label} <span className="text-muted-foreground">({item.field})</span>
       </span>
-      <span dir="rtl" lang="he" className="text-xs text-muted-foreground">
-        {item.labelHe}
-      </span>
+      {/* In Hebrew the label above already is the official wording: the gloss would repeat it */}
+      {language !== 'he' && (
+        <span dir="rtl" lang="he" className="text-xs text-muted-foreground">
+          {item.labelHe}
+        </span>
+      )}
     </span>
   );
 }
@@ -173,7 +177,7 @@ function DateField({
       control={control}
       name={name}
       render={({ field }): ReactElement => (
-        <FormItem className="ml-7 max-w-xs">
+        <FormItem className="ms-7 max-w-xs">
           <FormLabel>{label}</FormLabel>
           <FormControl>
             <DatePickerInput
@@ -216,7 +220,7 @@ function EnumSelect({
               </SelectTrigger>
             </FormControl>
             <SelectContent>
-              <SelectItem value={UNSET_OPTION}>Not answered</SelectItem>
+              <SelectItem value={UNSET_OPTION}>{t('Not answered')}</SelectItem>
               {options.map(option => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
@@ -242,9 +246,9 @@ function ReportablePositions({
   return (
     <div className="space-y-2">
       <div>
-        <span className="text-sm font-medium">Reportable positions (1034-1046)</span>
+        <span className="text-sm font-medium">{t('Reportable positions (1034-1046)')}</span>
         <p className="text-sm text-muted-foreground">
-          Position numbers from form 1346, 1 to 999 each.
+          {t('Position numbers from form 1346, 1 to 999 each.')}
         </p>
       </div>
       {fields.map((item, index) => (
@@ -260,14 +264,14 @@ function ReportablePositions({
                     {...field}
                     className="w-28"
                     inputMode="numeric"
-                    aria-label={`Reportable position ${index + 1}`}
+                    aria-label={t('Reportable position {n}', { n: index + 1 })}
                   />
                 </FormControl>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`Remove reportable position ${index + 1}`}
+                  aria-label={t('Remove reportable position {n}', { n: index + 1 })}
                   onClick={(): void => remove(index)}
                 >
                   <Trash2 className="size-4" />
@@ -280,13 +284,15 @@ function ReportablePositions({
       ))}
       {count > FORM_1214_MAX_REPORTABLE_POSITIONS && (
         <p className="text-sm text-amber-600">
-          The form has room for {FORM_1214_MAX_REPORTABLE_POSITIONS} positions; the report
-          validation will flag the extra ones.
+          {t(
+            'The form has room for {limit} positions; the report validation will flag the extra ones.',
+            { limit: FORM_1214_MAX_REPORTABLE_POSITIONS },
+          )}
         </p>
       )}
       <Button type="button" variant="outline" size="sm" onClick={(): void => append({ value: '' })}>
         <Plus className="size-4" />
-        Add position
+        {t('Add position')}
       </Button>
     </div>
   );
@@ -295,20 +301,20 @@ function ReportablePositions({
 const FAMILY_COMPANY = {
   key: 'familyCompany',
   field: '836',
-  label: 'Family company',
-  labelHe: 'סימון החברה חברה משפחתית',
+  label: t('Family company'),
+  labelHe: 'החברה היא חברה משפחתית לפי סעיף 64א לפקודה',
 };
 const BENEFICIARY_ENTERPRISE = {
   key: 'beneficiaryEnterprise',
   field: '851',
-  label: 'Beneficiary enterprise',
-  labelHe: 'סימון במפעל מוטב',
+  label: t('Beneficiary enterprise'),
+  labelHe: 'במפעל מוטב יש לצרף טופסי 900 ו-901 בשנת הבחירה וטופס 901 בכל אחת משנות ההטבה',
 };
 const SPECIAL_YEAR = {
   key: 'specialYear',
   field: '863',
-  label: 'Special (non-calendar) tax year',
-  labelHe: 'סימון שנה מיוחדת',
+  label: t('Special (non-calendar) tax year'),
+  labelHe: 'אושרה לחברה שנת מס מיוחדת',
 };
 
 /**
@@ -346,7 +352,7 @@ export function Form1214DeclarationsEditor({
         year,
         input: { declarations: declarationsFormToInput(values) },
       },
-      'declarations',
+      t('declarations'),
     );
     if (saved) {
       markSaved(values);
@@ -360,9 +366,9 @@ export function Form1214DeclarationsEditor({
         {/* No edits while a save is in flight: they would be lost when the saved block lands */}
         <fieldset disabled={fetching} className="min-w-0 space-y-4">
           <div>
-            <h3 className="font-semibold">Required declarations</h3>
+            <h3 className="font-semibold">{t('Required declarations')}</h3>
             <p className="text-sm text-muted-foreground">
-              The report needs an answer to each of these.
+              {t('The report needs an answer to each of these.')}
             </p>
           </div>
           <div className="divide-y">
@@ -372,18 +378,18 @@ export function Form1214DeclarationsEditor({
           </div>
 
           <Separator />
-          <h3 className="font-semibold">Optional declarations</h3>
+          <h3 className="font-semibold">{t('Optional declarations')}</h3>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <EnumSelect
               control={control}
               name="form6111Obligation"
-              label="Form 6111 obligation (834)"
+              label={t('Form 6111 obligation (834)')}
               options={FORM_6111_OBLIGATION_OPTIONS}
             />
             <EnumSelect
               control={control}
               name="consolidatedReport"
-              label="Consolidated report (875)"
+              label={t('Consolidated report (875)')}
               options={CONSOLIDATED_REPORT_OPTIONS}
             />
           </div>
@@ -404,10 +410,10 @@ export function Form1214DeclarationsEditor({
               <TextField
                 control={control}
                 name="representativeFileNumber"
-                label="Representative's file number (837)"
-                placeholder="Up to 9 digits"
+                label={t("Representative's file number (837)")}
+                placeholder={t('Up to 9 digits')}
                 inputMode="numeric"
-                className="ml-7 max-w-xs"
+                className="ms-7 max-w-xs"
               />
             )}
             <ToggleField
@@ -416,14 +422,18 @@ export function Form1214DeclarationsEditor({
               item={BENEFICIARY_ENTERPRISE}
             />
             {isBeneficiaryEnterprise && (
-              <DateField control={control} name="beneficiaryNoticeDate" label="Notice date (852)" />
+              <DateField
+                control={control}
+                name="beneficiaryNoticeDate"
+                label={t('Notice date (852)')}
+              />
             )}
             <ToggleField control={control} name="isSpecialYear" item={SPECIAL_YEAR} />
             {isSpecialYear && (
               <DateField
                 control={control}
                 name="specialYearBalanceSheetDate"
-                label="Balance sheet date (864)"
+                label={t('Balance sheet date (864)')}
               />
             )}
           </div>

@@ -1,6 +1,6 @@
 import { act, forwardRef, useImperativeHandle } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency, FinancialAccountType } from '@/gql/graphql.js';
 import type { AccountPrefill } from '../../../financial-accounts/account-prefill-params.js';
@@ -14,7 +14,11 @@ const { useQueryMock, openMock } = vi.hoisted(() => ({
   openMock: vi.fn<(account?: FinancialAccount, prefill?: AccountPrefill) => void>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
+}));
 
 // The dialog's own behaviour is covered with it; here only how the section opens it matters.
 vi.mock('../../../financial-accounts/modify-financial-account-dialog.js', () => ({
@@ -37,7 +41,12 @@ const broker = {
   type: 'FOREIGN_SECURITIES',
   privateOrBusiness: 'BUSINESS',
   accountTaxCategories: [
-    { id: 'atc-1', currency: 'ILS', taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+    {
+      id: 'atc-1',
+      currency: 'ILS',
+      taxCategory: { id: 'tc-ils', name: 'Broker ILS' },
+      nonTradableTaxCategory: null,
+    },
   ],
 };
 
@@ -114,7 +123,11 @@ describe('FinancialAccountsSection', () => {
     const [account, prefill] = openMock.mock.calls[0];
     expect(account?.id).toBe('account-broker');
     expect(account?.currencies).toEqual([
-      { currency: Currency.Ils, taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+      {
+        currency: Currency.Ils,
+        taxCategory: { id: 'tc-ils', name: 'Broker ILS' },
+        nonTradableTaxCategory: null,
+      },
     ]);
     expect(prefill).toEqual({ currencies: [Currency.Usd] });
     expect(currentSearch).toBe('?tab=accounts');

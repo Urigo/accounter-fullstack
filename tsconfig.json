@@ -3,12 +3,22 @@
     "outDir": "dist",
     "types": ["vitest/globals", "node"],
 
-    "target": "ES2022",
+    "target": "ES2025",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["esnext", "dom"],
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
+    // What Node.js 26 provides: ES2025, plus the parts of ES2026 it ships. `esnext.*` names, not
+    // `es2026.*`: TypeScript 7 has no `es2026` name for `disposable`. Leaving out `esnext.math`
+    // keeps `Math.sumPrecise` out: Node 26 does not have it. Browser code (the client) and
+    // published libraries set their own `lib`.
+    "lib": [
+      "es2025",
+      "esnext.array",
+      "esnext.collection",
+      "esnext.disposable",
+      "esnext.error",
+      "esnext.iterator",
+      "esnext.typedarrays"
+    ],
     "importHelpers": true,
     "resolveJsonModule": true,
     "sourceMap": true,
@@ -22,9 +32,6 @@
     // (per-outDir) location is the only correct one there.
     "incremental": true,
 
-    "noImplicitAny": true,
-    "noImplicitThis": true,
-    "alwaysStrict": true,
     "noImplicitReturns": true,
     "noUnusedLocals": false,
     "isolatedModules": true,
@@ -37,12 +44,10 @@
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
 
-    "strict": true,
     "jsx": "preserve",
 
     "paths": {
       "@accounter/modern-poalim-scraper": ["./packages/modern-poalim-scraper/src/index"],
-      "@accounter/gmail-listener": ["./packages/gmail-listener/src/"],
       "@accounter/green-invoice-graphql": ["./packages/green-invoice-graphql/src/"],
       "@accounter/israeli-vat-scraper": ["./packages/israeli-vat-scraper/src/"],
       "@accounter/opcn1214-generator": ["./packages/opcn1214-generator/src/"],
@@ -65,14 +70,5 @@
     // source the root scripts pull in transitively.
     "packages/server/src/shared/types/graphql-modules.d.ts"
   ],
-  "exclude": [
-    "**/node_modules",
-    "**/dist",
-    "packages/old-accounter",
-    "packages/hashavshevet-mesh",
-    "packages/payper-mesh",
-    "**/__generated__",
-    "**/__generated__/**",
-    "packages/scraper-local-app/scripts"
-  ]
+  "exclude": ["**/node_modules", "**/dist", "**/__generated__", "**/__generated__/**"]
 }

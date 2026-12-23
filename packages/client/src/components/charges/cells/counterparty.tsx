@@ -2,14 +2,15 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
-import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
+import { t } from '../../../i18n/index.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
+import { useChargeHooks } from '../charge-hooks.js';
 import { shouldHaveCounterparty } from '../utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableCounterpartyFields on Charge {
     id
@@ -76,7 +77,7 @@ export const Counterparty = ({
     );
   }
 
-  const name = counterparty?.name ?? 'Missing';
+  const name = counterparty?.name ?? t('Missing');
 
   return (
     // `wrap-anywhere`: counterparty names (security identifiers above all) can be one long
@@ -111,7 +112,9 @@ const SetCounterpartyButton = ({
             // Like a suggested tag (`tags.tsx`). It opens the edit dialog, to pick another one.
             <button
               type="button"
-              title={`Suggested: ${suggestion.counterparty.name}. Click to choose another`}
+              title={t('Suggested: {name}. Click to choose another', {
+                name: suggestion.counterparty.name,
+              })}
               onClick={event => {
                 event.stopPropagation();
                 setEditing(true);
@@ -130,7 +133,7 @@ const SetCounterpartyButton = ({
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100"
             >
               <Plus className="size-3.5" aria-hidden />
-              Set counterparty
+              {t('Set counterparty')}
             </button>
           )}
         </Indicator>
@@ -152,6 +155,7 @@ const AcceptSuggestionButton = ({
   suggestion: CounterpartySuggestion;
   onChange?: () => void;
 }): ReactElement => {
+  const { useUpdateTransactions } = useChargeHooks();
   const { updateTransactions, fetching } = useUpdateTransactions();
   const accept = useCallback(async () => {
     const updated = await updateTransactions({
@@ -164,7 +168,7 @@ const AcceptSuggestionButton = ({
   }, [suggestion, updateTransactions, onChange]);
   return (
     <ConfirmMiniButton
-      aria-label={`Set ${suggestion.counterparty.name} as the counterparty`}
+      aria-label={t('Set {name} as the counterparty', { name: suggestion.counterparty.name })}
       onClick={event => {
         event.stopPropagation();
         void accept();
@@ -187,11 +191,11 @@ const MultipleSecurities = ({
         className="inline-flex items-center gap-1 font-semibold text-gray-700 hover:underline"
       >
         <Layers className="size-4" />
-        {counterparties.length} securities
+        {t('{count} securities', { count: counterparties.length })}
       </button>
     </PopoverTrigger>
     <PopoverContent className="flex w-72 flex-col gap-2" onClick={event => event.stopPropagation()}>
-      <div className="text-sm font-medium text-gray-500">Securities</div>
+      <div className="text-sm font-medium text-gray-500">{t('Securities')}</div>
       <ul className="flex flex-col gap-1">
         {counterparties.map(entity => (
           <li key={entity.id}>
@@ -200,7 +204,7 @@ const MultipleSecurities = ({
         ))}
       </ul>
       <div className="text-xs text-gray-500">
-        No single counterparty — each trade is booked against its own security.
+        {t('No single counterparty — each trade is booked against its own security.')}
       </div>
     </PopoverContent>
   </Popover>

@@ -9,6 +9,7 @@ import { SecurityExecutionChargesProvider } from '../../../foreign-securities/pr
 import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { ChargeDiscussionsProvider } from '../../providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
 import { deleteCharges } from '../delete-charges.helper.js';
 import {
@@ -34,6 +35,7 @@ type ChargeContent = {
   depreciation?: number;
   depreciationDisposals?: number;
   securityExecutions?: number;
+  discussions?: number;
 };
 
 function buildInjector(
@@ -55,6 +57,7 @@ function buildInjector(
     depreciation: loader('depreciation'),
     depreciationDisposals: loader('depreciationDisposals'),
     securityExecutions: loader('securityExecutions'),
+    discussions: loader('discussions'),
   };
   const invalidateCharge = vi.fn();
 
@@ -86,6 +89,9 @@ function buildInjector(
       }
       if (token === SecurityExecutionChargesProvider) {
         return { linkedExecutionIdsByChargeIdLoader: linkedRecordLoaders.securityExecutions };
+      }
+      if (token === ChargeDiscussionsProvider) {
+        return { discussionIdsByChargeIdLoader: linkedRecordLoaders.discussions };
       }
       if (token === ChargesProvider) {
         return {
@@ -142,6 +148,29 @@ describe('isChargeEmpty', () => {
     ).resolves.toBe(false);
   });
 
+  it('is not empty while it has discussions of its own', async () => {
+    const { injector } = buildInjector({ [CHARGE_A]: { discussions: 1 } });
+
+    await expect(isChargeEmpty(CHARGE_A, injector)).resolves.toBe(false);
+    await expect(
+      isChargeEmpty(CHARGE_A, injector, { dismissSecurityExecutions: true }),
+    ).resolves.toBe(false);
+  });
+
+  it('ignores discussions a user deletes with the charge', async () => {
+    const { injector } = buildInjector({
+      [CHARGE_A]: { discussions: 2 },
+      [CHARGE_B]: { discussions: 1, documents: 1 },
+    });
+
+    await expect(isChargeEmpty(CHARGE_A, injector, { deleteDiscussions: true })).resolves.toBe(
+      true,
+    );
+    await expect(isChargeEmpty(CHARGE_B, injector, { deleteDiscussions: true })).resolves.toBe(
+      false,
+    );
+  });
+
   it('clears the per-charge loaders before counting', async () => {
     const { injector, loaders } = buildInjector({});
 
@@ -174,6 +203,11 @@ describe('chargesEmptiedByMove', () => {
       'it books a securities execution directly',
       { miscExpenses: 1, securityExecutions: 1 },
       { miscExpenseIds: ['0'] },
+    ],
+    [
+      'it has discussions of its own',
+      { transactions: 1, discussions: 1 },
+      { transactionIds: ['0'] },
     ],
     [
       'the ids that leave are of another kind of record',
@@ -253,6 +287,19 @@ describe('refuseAgentMoveThatEmptiesCharge', () => {
     });
   });
 
+  it('lets an agent make a move that leaves the charge with only its discussions', async () => {
+    const { injector } = buildInjector({ [CHARGE_A]: { transactions: 1, discussions: 1 } });
+
+    await expect(
+      refuseAgentMoveThatEmptiesCharge(
+        { injector, request: requestOf('accounter-mcp/1.0') },
+        [CHARGE_A],
+        { transactionIds: ['0'] },
+        [CHARGE_B],
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it('holds a request whose agent header names nothing to the same rule', async () => {
     const { injector } = buildInjector({ [CHARGE_A]: { documents: 1 } });
 
@@ -308,6 +355,7 @@ describe('deleteChargesIfEmpty', () => {
     ['a business trip employee payment', { businessTripEmployeePayments: 1 }],
     ['a depreciation record', { depreciation: 1 }],
     ['an asset disposal', { depreciationDisposals: 1 }],
+    ['a discussion of its own', { discussions: 1 }],
   ])('keeps a charge that still holds %s', async (_, content) => {
     const { injector } = buildInjector({ [CHARGE_A]: content });
 

@@ -5,9 +5,10 @@ import {
   type InsertSalaryRecordMutation,
   type InsertSalaryRecordMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation InsertSalaryRecord($salaryRecords: [SalaryRecordInput!]!) {
     insertSalaryRecords(salaryRecords: $salaryRecords) {
@@ -52,14 +53,17 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
   const { fetching, execute } = useApiMutation({
     document: InsertSalaryRecordDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding salary record',
+    loadingMessage: t('Adding salary record'),
     errorMessage: variables => {
       const salaryRecord = firstSalaryRecord(variables);
-      return `Error adding salary record [${salaryRecord?.month}] employee [${salaryRecord?.employeeId}]`;
+      return t('Error adding salary record [{month}] employee [{employeeId}]', {
+        month: String(salaryRecord?.month),
+        employeeId: String(salaryRecord?.employeeId),
+      });
     },
     commonErrorPath: 'insertSalaryRecords',
     select: data => data.insertSalaryRecords.salaryRecords[0],
-    successToast: { description: 'Salary record was added' },
+    successToast: { description: t('Salary record was added') },
   });
 
   const insertSalaryRecord = useCallback(
@@ -67,7 +71,7 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
       // Guard before the mutation: the server would reject these anyway, and reporting them here
       // keeps the message specific about which field is missing.
       const rejectWith = (description: string) => {
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: NOTIFICATION_ID,
           description,
           duration: 100_000,
@@ -80,7 +84,7 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
         !variables.salaryRecords ||
         (Array.isArray(variables.salaryRecords) && variables.salaryRecords.length === 0)
       ) {
-        return rejectWith('No salary records to insert');
+        return rejectWith(t('No salary records to insert'));
       }
 
       const salaryRecord = firstSalaryRecord(variables);
@@ -90,7 +94,7 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
         !salaryRecord?.employer ||
         !salaryRecord?.month
       ) {
-        return rejectWith('Missing required salary record fields');
+        return rejectWith(t('Missing required salary record fields'));
       }
 
       return execute(variables);

@@ -8,6 +8,7 @@ import {
 import { getFragmentData } from '@/gql/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 import { useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
 import { dropRowClassName, useChargeFileDrop } from '../common/index.js';
 import { Card } from '../ui/card.js';
@@ -20,7 +21,7 @@ import {
 } from './charges-table.js';
 import { isRowToggleClick } from './row-toggle-click.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query RefetchChargeForChargesTable($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
@@ -104,15 +105,15 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // which the cells read to reload the charge after an edit. `updateCharge` swaps
   // `row.original` for a freshly converted row whose handlers are inert stubs, so
   // the re-threading below has to happen on every render — not just on mount.
-  // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
+  // oxlint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onChange = refetchCharge;
   // No store to write the saved charge into, so the row is loaded again.
-  // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
+  // oxlint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onSaved = refetchCharge;
-  // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
+  // oxlint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onChangeWithExpansion = refetchChargeAndExpansion;
   // Same threading for the delete path — the row is dropped from the table instead of refetched.
-  // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
+  // oxlint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onDelete = dropCharge;
 
   // Files dropped anywhere on the charge, its expansion included, upload to it.
@@ -136,7 +137,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
         {...drop.dropProps}
       >
         {fetching && !row.original ? (
-          <TableCell colSpan={row.getVisibleCells().length + 1}>Loading...</TableCell>
+          <TableCell colSpan={row.getVisibleCells().length + 1}>{t('Loading...')}</TableCell>
         ) : (
           <>
             {row.getVisibleCells().map(cell => (

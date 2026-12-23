@@ -1,13 +1,15 @@
 import type { ReactElement } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { SecuritiesSemiAnnualIssuesFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { SecuritiesTaxCategoryDialog } from '../../../charges/securities-tax-category-dialog.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecuritiesSemiAnnualIssues on SecuritiesSemiAnnualReport {
     id
@@ -47,14 +49,15 @@ export function ReportIssues({
     <Alert className="border-amber-300 bg-amber-50 text-amber-900 print:hidden">
       <TriangleAlert className="size-4" />
       <AlertTitle>
-        {issues.length === 1 ? '1 item needs a look' : `${issues.length} items need a look`} before
-        filing
+        {issues.length === 1
+          ? t('1 item needs a look before filing')
+          : t('{count} items need a look before filing', { count: issues.length })}
       </AlertTitle>
       <AlertDescription>
         <ul className="mt-2 list-disc space-y-1 ps-5">
           {issues.map(issue => (
             <li key={issue.id}>
-              {issue.message}
+              {serverText(issue.message)}
               {issue.chargeId && (
                 <>
                   {' '}
@@ -62,7 +65,7 @@ export function ReportIssues({
                     to={ROUTES.CHARGES.DETAIL(issue.chargeId)}
                     className="font-medium underline underline-offset-2"
                   >
-                    Open charge
+                    {t('Open charge')}
                   </Link>
                 </>
               )}

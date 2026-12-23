@@ -3,9 +3,10 @@ import {
   type DeleteMiscExpenseMutation,
   type DeleteMiscExpenseMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteMiscExpense($id: UUID!) {
     deleteMiscExpense(id: $id)
@@ -28,10 +29,10 @@ export const useDeleteMiscExpense = (): UseDeleteMiscExpense => {
   const { fetching, execute } = useApiMutation({
     document: DeleteMiscExpenseDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Deleting misc expense',
-    errorMessage: 'Error deleting misc expense',
+    loadingMessage: t('Deleting misc expense'),
+    errorMessage: t('Error deleting misc expense'),
     select: data => data.deleteMiscExpense,
-    successToast: { description: 'Misc expense was deleted successfully' },
+    successToast: { description: t('Misc expense was deleted successfully') },
   });
 
   return {

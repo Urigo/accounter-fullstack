@@ -292,13 +292,13 @@ extend type Mutation {
    `poalim_securities_transactions.real_profit_loss_nis`.
 5. **Client UI** for CPI values and a linkage calculator.
 
-**B. Move the Bank of Israel exchange-rates fetch to a server job**
+**B. Move the Bank of Israel exchange-rates fetch to a server job** — done (#4787)
 
-Today `scraper-app` pulls BOI rates and pushes them through `uploadCurrencyRates`
-(`scraper-app/src/server/scrapers/currency-rates.ts`). Replace that with a scheduled server job
-built the same way as this sync (client + sync provider + `scheduleDailyAtUtc`), and remove the task
-from `scraper-app`. While doing it, fix the `FiatExchangeProvider` 24h cache going stale after an
-upload.
+The server now syncs BOI rates itself: `BoiExchangeRatesClient` (`app-providers`, CSV) and
+`ExchangeRatesSyncProvider` (`exchange-rates`), run at startup and daily at 22:30 UTC
+(`EXCHANGE_RATES_SYNC_ENABLED`), plus the super-admin `syncExchangeRates` mutation. `scraper-app` no
+longer fetches rates, `uploadCurrencyRates` is deprecated, and `FiatExchangeProvider` is now
+Operation-scoped, so synced rates are visible to the next request.
 
 ## Risks
 
@@ -306,8 +306,8 @@ upload.
   WAF. The probes here worked through the proxy, but **reachability from the production host must be
   checked before merge.**
   - Fallback: keep the same parse/sync code, but run the fetch in `scraper-app` (local, Israeli IP)
-    and push through a `@requiresRole(role:"scraper")` mutation. That is how BOI fiat rates arrive
-    today (`scraper-app/src/server/scrapers/currency-rates.ts` → `uploadCurrencyRates`).
+    and push through a `@requiresRole(role:"scraper")` mutation. That is how BOI fiat rates used to
+    arrive (`uploadCurrencyRates`, now deprecated).
 - **Integration tests must not wipe global rows.** The scraper-ingestion test does
   `DELETE FROM exchange_rates`; ours must not. Use a fake `index_code` (e.g. 999001) in tests.
 

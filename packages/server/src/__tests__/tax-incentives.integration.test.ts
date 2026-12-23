@@ -13,6 +13,10 @@ import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js'
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
+ * Benefited intangible assets (form 973 Parts C and D) are tested at the end of the file, in the same
+ * way: insert / update / delete, `AdminBusiness.benefitedIntangibleAssets`, the table's CHECKs,
+ * tenant isolation and RLS.
+ *
  * Tax incentive regimes API end to end: insert / update / delete, `AdminBusiness.taxIncentiveRegimes`
  * and `taxIncentivesForYear` through the real application (`createGraphQLApp`) with dev-bypass
  * identities, the same-regime overlap constraint, tenant isolation and the table's RLS policy under
@@ -54,12 +58,16 @@ const REGIME_FIELDS = /* GraphQL */ `
   regime
   isIndustrial
   developmentArea
+  areaAShare
   fromYear
   toYear
   electionYear
   form908FiledOn
   noticeDate
   taxRulingReference
+  approvalStatus
+  approvalAuthority
+  approvalDate
 `;
 
 const INSERT = /* GraphQL */ `
@@ -85,6 +93,44 @@ const ADMIN_BUSINESS = /* GraphQL */ `
     }
   }
 `;
+const ASSET_FIELDS = /* GraphQL */ `
+  id
+  ownerId
+  kind
+  description
+  developmentStartDate
+  fromYear
+  toYear
+  productGroup
+  openingQualifyingRd
+  openingTotalRd
+  openingAsOfYear
+`;
+
+const INSERT_ASSET = /* GraphQL */ `
+  mutation InsertAsset($ownerId: UUID, $input: BenefitedIntangibleAssetInput!) {
+    insertBenefitedIntangibleAsset(ownerId: $ownerId, input: $input) { ${ASSET_FIELDS} }
+  }
+`;
+const UPDATE_ASSET = /* GraphQL */ `
+  mutation UpdateAsset($ownerId: UUID, $id: UUID!, $input: BenefitedIntangibleAssetInput!) {
+    updateBenefitedIntangibleAsset(ownerId: $ownerId, id: $id, input: $input) { ${ASSET_FIELDS} }
+  }
+`;
+const DELETE_ASSET = /* GraphQL */ `
+  mutation DeleteAsset($ownerId: UUID, $id: UUID!) {
+    deleteBenefitedIntangibleAsset(ownerId: $ownerId, id: $id)
+  }
+`;
+const ADMIN_BUSINESS_ASSETS = /* GraphQL */ `
+  query AdminBusinessAssets($id: UUID!) {
+    adminBusiness(id: $id) {
+      id
+      benefitedIntangibleAssets { ${ASSET_FIELDS} }
+    }
+  }
+`;
+
 const FOR_YEAR = /* GraphQL */ `
   query TaxIncentivesForYear($ownerId: UUID, $year: Int!) {
     taxIncentivesForYear(ownerId: $ownerId, year: $year) {
@@ -92,7 +138,12 @@ const FOR_YEAR = /* GraphQL */ `
       year
       activeRegimes { id regime }
       requiresForm901a
+      requiresForm973
+      technologyEnterprise
+      firstBenefitYear
       developmentArea
+      areaAShare
+      approval { status authority date }
       claimsCapitalInvestmentLawBenefits
       preferredEnterprise
       beneficiaryEnterpriseNoticeDate
@@ -110,12 +161,30 @@ type Regime = {
   regime: string;
   isIndustrial: boolean;
   developmentArea: string | null;
+  areaAShare: number | null;
   fromYear: number;
   toYear: number | null;
   electionYear: number | null;
   form908FiledOn: string | null;
   noticeDate: string | null;
   taxRulingReference: string | null;
+  approvalStatus: string | null;
+  approvalAuthority: string | null;
+  approvalDate: string | null;
+};
+
+type Asset = {
+  id: string;
+  ownerId: string;
+  kind: string;
+  description: string;
+  developmentStartDate: string;
+  fromYear: number;
+  toYear: number | null;
+  productGroup: string | null;
+  openingQualifyingRd: number;
+  openingTotalRd: number;
+  openingAsOfYear: number | null;
 };
 
 type GraphQLResponse<T> = {
@@ -216,11 +285,13 @@ async function ensureBusiness(client: PoolClient, id: string, name: string) {
 }
 
 async function removeRegimes() {
-  await withSuperuserClient(client =>
-    client.query(`DELETE FROM ${qualifyTable('tax_incentive_regimes')} WHERE owner_id = ANY($1)`, [
-      [OWNER_ID, OTHER_OWNER_ID],
-    ]),
-  );
+  await withSuperuserClient(async client => {
+    for (const table of ['tax_incentive_regimes', 'benefited_intangible_assets']) {
+      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = ANY($1)`, [
+        [OWNER_ID, OTHER_OWNER_ID],
+      ]);
+    }
+  });
 }
 
 const preferred = {
@@ -235,7 +306,10 @@ beforeAll(async () => {
   await db.connect();
   await db.ensureLatestSchema();
   await ensureRlsRole(db.getPool(), {
-    grants: [{ table: 'tax_incentive_regimes', privileges: 'SELECT, INSERT, UPDATE, DELETE' }],
+    grants: [
+      { table: 'tax_incentive_regimes', privileges: 'SELECT, INSERT, UPDATE, DELETE' },
+      { table: 'benefited_intangible_assets', privileges: 'SELECT, INSERT, UPDATE, DELETE' },
+    ],
   });
 
   await withSuperuserClient(async client => {
@@ -410,6 +484,213 @@ describe('tax incentive regimes', () => {
     ).toBe('NOT_FOUND');
   });
 
+  describe('form 973 fields', () => {
+    const technology = {
+      regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+      isIndustrial: false,
+      fromYear: 2021,
+    };
+
+    it('round-trips a distributed area with its share', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 33.333,
+      });
+      expect(inserted).toMatchObject({
+        developmentArea: 'DISTRIBUTED',
+        // numeric(5,2): rounded by the input helper
+        areaAShare: 33.33,
+        approvalStatus: null,
+        approvalAuthority: null,
+        approvalDate: null,
+      });
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it('round-trips a received approval with its authority and date', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'OTHER',
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      expect(inserted).toMatchObject({
+        areaAShare: null,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it('clears the share and the approval details when an update drops them', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 40,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'TAX_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      const { updateTaxIncentiveRegime: updated } = await execute<{
+        updateTaxIncentiveRegime: Regime;
+      }>(UPDATE, {
+        ownerId: OWNER_ID,
+        id: inserted.id,
+        input: { ...technology, developmentArea: 'AREA_A', approvalStatus: 'REQUESTED' },
+      });
+      expect(updated).toMatchObject({
+        developmentArea: 'AREA_A',
+        areaAShare: null,
+        approvalStatus: 'REQUESTED',
+        approvalAuthority: null,
+        approvalDate: null,
+      });
+    });
+
+    it.each([
+      [{ developmentArea: 'DISTRIBUTED' }, /areaAShare is required/],
+      [{ developmentArea: 'DISTRIBUTED', areaAShare: 101 }, /between 0 and 100/],
+      [{ developmentArea: 'OTHER', areaAShare: 40 }, /only accepted when developmentArea is DISTRIBUTED/],
+      [{ approvalStatus: 'NONE', approvalAuthority: 'TAX_AUTHORITY' }, /only accepted when approvalStatus is RECEIVED/],
+      [{ approvalDate: '2022-05-17' }, /only accepted when approvalStatus is RECEIVED/],
+    ])('rejects the invalid input %j', async (extra, message) => {
+      const error = await expectError(INSERT, {
+        ownerId: OWNER_ID,
+        input: { ...technology, ...extra },
+      });
+      expect(error.code).toBe('BAD_USER_INPUT');
+      expect(error.message).toMatch(message);
+      expect(await regimesOf(OWNER_ID)).toEqual([]);
+    });
+
+    describe('database constraints (writes that bypass the resolver)', () => {
+      const insertRaw = (columns: Record<string, unknown>) =>
+        withSuperuserClient(client => {
+          const row = {
+            owner_id: OWNER_ID,
+            regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+            from_year: 2021,
+            ...columns,
+          };
+          const names = Object.keys(row);
+          return client.query(
+            `INSERT INTO ${qualifyTable('tax_incentive_regimes')} (${names.join(', ')})
+             VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
+            Object.values(row),
+          );
+        }).then(
+          () => null,
+          (error: { code?: string; constraint?: string }) => error.constraint ?? error.code,
+        );
+
+      it('accepts a distributed enterprise with a share, and an enterprise without either', async () => {
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: 100 })).toBeNull();
+        expect(
+          await insertRaw({
+            regime: 'PREFERRED_ENTERPRISE',
+            development_area: 'DISTRIBUTED',
+            area_a_share: 0,
+          }),
+        ).toBeNull();
+        expect(await insertRaw({ regime: 'SPECIAL_PREFERRED_ENTERPRISE' })).toBeNull();
+      });
+
+      it('requires the share exactly when the area is DISTRIBUTED', async () => {
+        const constraint = 'tax_incentive_regimes_area_a_share_distributed_check';
+        expect(await insertRaw({ development_area: 'DISTRIBUTED' })).toBe(constraint);
+        expect(await insertRaw({ development_area: 'OTHER', area_a_share: 40 })).toBe(constraint);
+        expect(await insertRaw({ development_area: 'AREA_A', area_a_share: 40 })).toBe(constraint);
+        // no area at all, but a share
+        expect(await insertRaw({ area_a_share: 40 })).toBe(constraint);
+      });
+
+      it('keeps the share between 0 and 100', async () => {
+        const constraint = 'tax_incentive_regimes_area_a_share_range_check';
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: -1 })).toBe(
+          constraint,
+        );
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: 100.01 })).toBe(
+          constraint,
+        );
+      });
+
+      it('keeps the approval authority and date to a received approval', async () => {
+        const constraint = 'tax_incentive_regimes_approval_details_check';
+        expect(await insertRaw({ approval_authority: 'TAX_AUTHORITY' })).toBe(constraint);
+        expect(await insertRaw({ approval_date: '2022-01-01' })).toBe(constraint);
+        expect(
+          await insertRaw({ approval_status: 'REQUESTED', approval_authority: 'TAX_AUTHORITY' }),
+        ).toBe(constraint);
+        expect(await insertRaw({ approval_status: 'NONE', approval_date: '2022-01-01' })).toBe(
+          constraint,
+        );
+        expect(
+          await insertRaw({
+            regime: 'PREFERRED_ENTERPRISE',
+            approval_status: 'RECEIVED',
+            approval_authority: 'MANAGERS_APPROVAL',
+            approval_date: '2022-01-01',
+          }),
+        ).toBeNull();
+        expect(
+          await insertRaw({ regime: 'SPECIAL_PREFERRED_ENTERPRISE', approval_status: 'RECEIVED' }),
+        ).toBeNull();
+      });
+
+      it('rejects values outside the new enums', async () => {
+        expect(await insertRaw({ development_area: 'EVERYWHERE' })).toBe('22P02');
+        expect(await insertRaw({ approval_status: 'MAYBE' })).toBe('22P02');
+        expect(await insertRaw({ approval_authority: 'MAYOR' })).toBe('22P02');
+      });
+    });
+
+    it('derives the form 973 facts for a year', async () => {
+      await insertRegime({
+        regime: 'PREFERRED_ENTERPRISE',
+        isIndustrial: false,
+        fromYear: 2015,
+        toYear: 2019,
+        developmentArea: 'AREA_A',
+      });
+      await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 25,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+
+      expect(await forYear(2024)).toMatchObject({
+        requiresForm973: true,
+        // a non-industrial regime does not make 901א due
+        requiresForm901a: false,
+        technologyEnterprise: true,
+        firstBenefitYear: 2015,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 25,
+        approval: { status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY', date: '2022-05-17' },
+        statutoryTaxRates: [7.5, 12],
+        statutoryTaxRate: 7.5,
+      });
+      expect(await forYear(2017)).toMatchObject({
+        requiresForm973: true,
+        technologyEnterprise: false,
+        firstBenefitYear: 2015,
+        areaAShare: null,
+        approval: null,
+      });
+      expect(await forYear(2014)).toMatchObject({
+        requiresForm973: false,
+        technologyEnterprise: false,
+        firstBenefitYear: null,
+      });
+    });
+  });
+
   describe('taxIncentivesForYear', () => {
     it('derives the year facts from the stored regimes', async () => {
       await insertRegime({ ...preferred, developmentArea: 'AREA_A' });
@@ -580,6 +861,362 @@ describe('tax incentive regimes', () => {
       }
 
       expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+  });
+});
+
+const softwareAsset = {
+  kind: 'SOFTWARE',
+  description: '  Example platform ',
+  developmentStartDate: '2019-06-01',
+  fromYear: 2022,
+};
+
+const insertAsset = (input: Record<string, unknown>, ownerId: string | null = OWNER_ID) =>
+  execute<{ insertBenefitedIntangibleAsset: Asset }>(INSERT_ASSET, { ownerId, input }).then(
+    data => data.insertBenefitedIntangibleAsset,
+  );
+
+const assetsOf = (id: string, app: typeof yoga = yoga) =>
+  execute<{ adminBusiness: { benefitedIntangibleAssets: Asset[] } }>(
+    ADMIN_BUSINESS_ASSETS,
+    { id },
+    app,
+  ).then(data => data.adminBusiness.benefitedIntangibleAssets);
+
+describe('benefited intangible assets', () => {
+  it('round-trips an asset through insert and AdminBusiness.benefitedIntangibleAssets', async () => {
+    const inserted = await insertAsset({
+      ...softwareAsset,
+      toYear: 2025,
+      productGroup: ' Platform ',
+      openingQualifyingRd: 800_000.5,
+      openingTotalRd: 1_000_000,
+      openingAsOfYear: 2021,
+    });
+    expect(inserted).toMatchObject({
+      ownerId: OWNER_ID,
+      kind: 'SOFTWARE',
+      description: 'Example platform',
+      developmentStartDate: '2019-06-01',
+      fromYear: 2022,
+      toYear: 2025,
+      productGroup: 'Platform',
+      openingQualifyingRd: 800_000.5,
+      openingTotalRd: 1_000_000,
+      openingAsOfYear: 2021,
+    });
+    expect(await assetsOf(OWNER_ID)).toEqual([inserted]);
+  });
+
+  it('defaults an asset with no end year, group or opening balance', async () => {
+    const inserted = await insertAsset(softwareAsset);
+    expect(inserted).toMatchObject({
+      toYear: null,
+      productGroup: null,
+      openingQualifyingRd: 0,
+      openingTotalRd: 0,
+      openingAsOfYear: null,
+    });
+  });
+
+  it('lists the assets by first year', async () => {
+    const later = await insertAsset({ ...softwareAsset, fromYear: 2024 });
+    const earlier = await insertAsset({ ...softwareAsset, kind: 'PATENT', fromYear: 2020 });
+    expect((await assetsOf(OWNER_ID)).map(asset => asset.id)).toEqual([earlier.id, later.id]);
+  });
+
+  it('allows assets to overlap in time', async () => {
+    await insertAsset(softwareAsset);
+    await insertAsset({ ...softwareAsset, kind: 'OTHER_KNOWHOW' });
+    expect(await assetsOf(OWNER_ID)).toHaveLength(2);
+  });
+
+  it('updates every editable field and deletes', async () => {
+    const inserted = await insertAsset({
+      ...softwareAsset,
+      productGroup: 'Platform',
+      openingTotalRd: 5,
+      openingAsOfYear: 2021,
+    });
+    const { updateBenefitedIntangibleAsset: updated } = await execute<{
+      updateBenefitedIntangibleAsset: Asset;
+    }>(UPDATE_ASSET, {
+      ownerId: OWNER_ID,
+      id: inserted.id,
+      input: {
+        kind: 'PLANT_BREEDERS_RIGHT',
+        description: 'Other asset',
+        developmentStartDate: '2020-01-31',
+        fromYear: 2023,
+      },
+    });
+    // a full replace: what the input leaves out is cleared
+    expect(updated).toEqual({
+      id: inserted.id,
+      ownerId: OWNER_ID,
+      kind: 'PLANT_BREEDERS_RIGHT',
+      description: 'Other asset',
+      developmentStartDate: '2020-01-31',
+      fromYear: 2023,
+      toYear: null,
+      productGroup: null,
+      openingQualifyingRd: 0,
+      openingTotalRd: 0,
+      openingAsOfYear: null,
+    });
+    expect(await assetsOf(OWNER_ID)).toEqual([updated]);
+
+    const { deleteBenefitedIntangibleAsset } = await execute<{
+      deleteBenefitedIntangibleAsset: boolean;
+    }>(DELETE_ASSET, { ownerId: OWNER_ID, id: inserted.id });
+    expect(deleteBenefitedIntangibleAsset).toBe(true);
+    expect(await assetsOf(OWNER_ID)).toEqual([]);
+  });
+
+  it('reports NOT_FOUND for an unknown asset', async () => {
+    const id = makeUUID('benefited-intangible-asset', 'missing');
+    expect((await expectError(DELETE_ASSET, { ownerId: OWNER_ID, id })).code).toBe('NOT_FOUND');
+    expect(
+      (await expectError(UPDATE_ASSET, { ownerId: OWNER_ID, id, input: softwareAsset })).code,
+    ).toBe('NOT_FOUND');
+  });
+
+  it.each([
+    [{ description: '   ' }, /description cannot be empty/],
+    [{ fromYear: 1900 }, /fromYear/],
+    [{ toYear: 2021 }, /cannot be before fromYear/],
+    [{ openingTotalRd: -1 }, /openingTotalRd/],
+    [
+      { openingQualifyingRd: 6, openingTotalRd: 5, openingAsOfYear: 2021 },
+      /cannot exceed openingTotalRd/,
+    ],
+    [{ openingTotalRd: 5 }, /openingAsOfYear is required/],
+    [
+      { openingTotalRd: 5, openingAsOfYear: 2018 },
+      /cannot be before the year development started/,
+    ],
+    [{ openingTotalRd: 1e13 }, /openingTotalRd cannot exceed/],
+  ])('rejects the invalid input %j', async (extra, message) => {
+    const error = await expectError(INSERT_ASSET, {
+      ownerId: OWNER_ID,
+      input: { ...softwareAsset, ...extra },
+    });
+    expect(error.code).toBe('BAD_USER_INPUT');
+    expect(error.message).toMatch(message);
+    expect(await assetsOf(OWNER_ID)).toEqual([]);
+  });
+
+  it('rejects an impossible calendar date', async () => {
+    // the TimelessDate scalar refuses it while the variables are coerced, before the resolver
+    // runs, so the error is a GraphQL validation error with no BAD_USER_INPUT code
+    const error = await expectError(INSERT_ASSET, {
+      ownerId: OWNER_ID,
+      input: { ...softwareAsset, developmentStartDate: '2019-02-30' },
+    });
+    expect(error.message).toMatch(/developmentStartDate/);
+    expect(await assetsOf(OWNER_ID)).toEqual([]);
+  });
+
+  describe('database constraints (writes that bypass the resolver)', () => {
+    const insertRaw = (columns: Record<string, unknown>) =>
+      withSuperuserClient(client => {
+        const row = {
+          owner_id: OWNER_ID,
+          kind: 'SOFTWARE',
+          description: 'Example platform',
+          development_start_date: '2019-06-01',
+          from_year: 2022,
+          ...columns,
+        };
+        const names = Object.keys(row);
+        return client.query(
+          `INSERT INTO ${qualifyTable('benefited_intangible_assets')} (${names.join(', ')})
+           VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
+          Object.values(row),
+        );
+      }).then(
+        () => null,
+        (error: { code?: string; constraint?: string }) => error.constraint ?? error.code,
+      );
+
+    it('accepts an asset with only the required columns, and a full one', async () => {
+      expect(await insertRaw({})).toBeNull();
+      expect(
+        await insertRaw({
+          to_year: 2022,
+          product_group: 'Platform',
+          opening_qualifying_rd: 5,
+          opening_total_rd: 5,
+          opening_as_of_year: 2021,
+        }),
+      ).toBeNull();
+    });
+
+    it('keeps the years in order and in range', async () => {
+      expect(await insertRaw({ to_year: 2021 })).toBe(
+        'benefited_intangible_assets_year_order_check',
+      );
+      expect(await insertRaw({ from_year: 1958 })).toBe(
+        'benefited_intangible_assets_from_year_check',
+      );
+      expect(await insertRaw({ to_year: 2101 })).toBe('benefited_intangible_assets_to_year_check');
+    });
+
+    it('requires a description and a non-empty group', async () => {
+      expect(await insertRaw({ description: '  ' })).toBe(
+        'benefited_intangible_assets_description_check',
+      );
+      expect(await insertRaw({ product_group: ' ' })).toBe(
+        'benefited_intangible_assets_product_group_check',
+      );
+    });
+
+    it('keeps the opening amounts consistent', async () => {
+      expect(await insertRaw({ opening_total_rd: -1, opening_as_of_year: 2021 })).toBe(
+        'benefited_intangible_assets_opening_amounts_check',
+      );
+      expect(
+        await insertRaw({
+          opening_qualifying_rd: 6,
+          opening_total_rd: 5,
+          opening_as_of_year: 2021,
+        }),
+      ).toBe('benefited_intangible_assets_opening_qualifying_check');
+      // an amount needs the year it is as of
+      expect(await insertRaw({ opening_total_rd: 5 })).toBe(
+        'benefited_intangible_assets_opening_needs_year_check',
+      );
+      expect(await insertRaw({ opening_as_of_year: 1900 })).toBe(
+        'benefited_intangible_assets_opening_as_of_year_check',
+      );
+    });
+
+    it('rejects a kind outside the enum', async () => {
+      expect(await insertRaw({ kind: 'DOODLE' })).toBe('22P02');
+    });
+  });
+
+  describe('tenant isolation and roles', () => {
+    it("does not show one tenant's assets to another", async () => {
+      await insertAsset(softwareAsset);
+      expect(await assetsOf(OWNER_ID, otherYoga)).toEqual([]);
+    });
+
+    it("rejects another tenant's owner id for writes", async () => {
+      const write = await expectError(
+        INSERT_ASSET,
+        { ownerId: OWNER_ID, input: softwareAsset },
+        otherYoga,
+      );
+      expect(write.code).toBe('FORBIDDEN');
+    });
+
+    it('rejects a member whose role in the business is not allowed', async () => {
+      const error = await expectError(
+        INSERT_ASSET,
+        { ownerId: null, input: softwareAsset },
+        weakScopeYoga,
+      );
+      expect(error.code).toBe('FORBIDDEN');
+    });
+
+    it('cannot update or delete an asset of another tenant', async () => {
+      const inserted = await insertAsset(softwareAsset);
+      const deleteError = await expectError(
+        DELETE_ASSET,
+        { ownerId: null, id: inserted.id },
+        otherYoga,
+      );
+      expect(deleteError.code).toBe('NOT_FOUND');
+      const updateError = await expectError(
+        UPDATE_ASSET,
+        { ownerId: null, id: inserted.id, input: { ...softwareAsset, fromYear: 2010 } },
+        otherYoga,
+      );
+      expect(updateError.code).toBe('NOT_FOUND');
+      expect(await assetsOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it('shows no assets in AdminBusiness to a caller without a role in that business', async () => {
+      await insertAsset(softwareAsset);
+      expect(await assetsOf(OWNER_ID, otherYoga)).toEqual([]);
+      expect(await assetsOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
+    });
+  });
+
+  describe('row level security', () => {
+    it('shows only the active business scope and rejects foreign writes', async () => {
+      await insertAsset(softwareAsset);
+
+      const client = await db.getPool().connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `SELECT set_config('app.current_business_id', $1, true),
+                  set_config('app.current_business_scope', $2, true)`,
+          [OTHER_OWNER_ID, `{${OTHER_OWNER_ID}}`],
+        );
+        const visible = await runAsRlsRole(client, () =>
+          client.query(`SELECT owner_id FROM accounter_schema.benefited_intangible_assets`),
+        );
+        expect(visible.rows.filter(row => row.owner_id === OWNER_ID)).toEqual([]);
+
+        const insert = await runAsRlsRole(client, () =>
+          client.query(
+            `INSERT INTO accounter_schema.benefited_intangible_assets
+               (owner_id, kind, description, development_start_date, from_year)
+             VALUES ($1, 'SOFTWARE', 'Foreign asset', '2019-06-01', 2022)`,
+            [OWNER_ID],
+          ),
+        ).catch(error => error);
+        expect((insert as { code?: string }).code).toBe('42501');
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    it('lets a multi-business scope read but not update or delete another business rows', async () => {
+      const inserted = await insertAsset(softwareAsset);
+
+      const client = await db.getPool().connect();
+      try {
+        await client.query('BEGIN');
+        // both businesses are readable, but the current (write) business is the other one
+        await client.query(
+          `SELECT set_config('app.current_business_id', $1, true),
+                  set_config('app.current_business_scope', $2, true)`,
+          [OTHER_OWNER_ID, `{${OWNER_ID},${OTHER_OWNER_ID}}`],
+        );
+        const visible = await runAsRlsRole(client, () =>
+          client.query(
+            `SELECT id FROM accounter_schema.benefited_intangible_assets WHERE id = $1`,
+            [inserted.id],
+          ),
+        );
+        expect(visible.rowCount).toBe(1);
+
+        const updated = await runAsRlsRole(client, () =>
+          client.query(
+            `UPDATE accounter_schema.benefited_intangible_assets SET description = 'x' WHERE id = $1`,
+            [inserted.id],
+          ),
+        );
+        expect(updated.rowCount).toBe(0);
+
+        const deleted = await runAsRlsRole(client, () =>
+          client.query(`DELETE FROM accounter_schema.benefited_intangible_assets WHERE id = $1`, [
+            inserted.id,
+          ]),
+        );
+        expect(deleted.rowCount).toBe(0);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+
+      expect(await assetsOf(OWNER_ID)).toEqual([inserted]);
     });
   });
 });

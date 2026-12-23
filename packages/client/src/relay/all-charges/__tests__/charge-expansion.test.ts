@@ -36,6 +36,21 @@ describe('charge-expansion.ts', () => {
     );
   });
 
+  // The Discussions section decides from the summary whether to fetch the discussions at all, so
+  // it comes with the charge's own fields rather than with a deferred part.
+  it('reads the discussion summary with the charge itself', () => {
+    expect(print(mirrored.main)).toMatch(/discussionSummary \{\s+total\s+open\s+\}/);
+  });
+
+  // The counters on the rows of the documents and the transactions come with those rows, so that
+  // they show as the tables do, and so that the other screens' row fragments do not carry them.
+  it('reads the counters of the document and transaction rows with those rows, and nowhere else', () => {
+    const readingSummary = mirrored.parts
+      .filter(part => print(part.fragment).includes('discussionSummary'))
+      .map(part => part.name);
+    expect(readingSummary.sort()).toEqual(['ChargeTableTransactionsFields', 'TableDocumentsFields']);
+  });
+
   it('defers every part, and nothing else', () => {
     // A deferred fragment that is not a part would be read with the fragment around it, which
     // would then wait for it.

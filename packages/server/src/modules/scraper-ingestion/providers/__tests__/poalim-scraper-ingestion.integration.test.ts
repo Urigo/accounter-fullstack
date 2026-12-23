@@ -66,7 +66,7 @@ beforeAll(async () => {
   const authContextProvider = createMockAuthContextProvider();
   const dbClient = new TenantAwareDBClient(dbProvider, authContextProvider);
   // The securities upload creates a business per ingested ISIN. The tenant here has no
-  // user_context row, so the admin context is stubbed with the little of it that path reads.
+  // admin context, so it is stubbed with the little of it that path reads.
   const adminContextProvider = {
     getVerifiedAdminContext: () =>
       Promise.resolve({
@@ -96,8 +96,11 @@ beforeAll(async () => {
       businessesProvider,
       taxCategoriesProvider,
     ),
-    // Charges for stock distributions are covered by security-execution-charges.integration.test.ts
-    { ensureDistributionCharges: () => Promise.resolve([]) } as unknown as SecurityExecutionChargesProvider,
+    // Charges for stock distributions and cash-less removals are covered by security-execution-charges.integration.test.ts
+    {
+      ensureDistributionCharges: () => Promise.resolve([]),
+      ensureCashlessRemovalCharges: () => Promise.resolve([]),
+    } as unknown as SecurityExecutionChargesProvider,
     new ScraperAccountSetupProvider(dbClient, authContextProvider),
     new TransferOrdersProvider(dbClient),
   );
@@ -208,9 +211,9 @@ describe('uploadPoalimIlsTransactions', () => {
     contraBranchNumber: 0,
     contraAccountNumber: 0,
     contraAccountTypeCode: 0,
-    marketingOfferContext: 0 as unknown as boolean,
-    commentExistenceSwitch: 0 as unknown as boolean,
-    fieldDescDisplaySwitch: 0 as unknown as boolean,
+    marketingOfferContext: false,
+    commentExistenceSwitch: false,
+    fieldDescDisplaySwitch: false,
     bankNumber: 12,
     branchNumber: 600,
     accountNumber: 100000,
@@ -333,12 +336,12 @@ describe('uploadPoalimForeignTransactions', () => {
     activityTypeCode: 1,
     eventNumber: 1,
     validityDate: '2024-01-15',
-    commentExistenceSwitch: 0 as unknown as boolean,
+    commentExistenceSwitch: false,
     contraBankNumber: 0,
     contraBranchNumber: 0,
     contraAccountNumber: 0,
-    originalEventKey: 0 as unknown as boolean,
-    dataGroupCode: 0 as unknown as boolean,
+    originalEventKey: false,
+    dataGroupCode: false,
     rateFixingDescription: '',
     currencySwiftCode: 'USD',
     bankNumber: 12,
@@ -403,6 +406,78 @@ describe('uploadPoalimSwiftTransactions', () => {
     const result = await provider.uploadPoalimSwiftTransactions([baseSwift]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('follows the bank status and codes, and keeps the new beneficiary address next to the old', async () => {
+    // Synthetic values only
+    const sent = {
+      ...baseSwift,
+      transferCatenatedId: 'SWIFT-REFRESH',
+      swiftStatusCode: '0W',
+      swiftStatusDesc: 'Pending',
+      dataOriginCode: '1',
+      beneficiaryEnglishStreetName: '1 OLD STREET',
+      beneficiaryEnglishCityName: 'OLDTOWN 12345',
+      beneficiaryEnglishCountryName: 'EXAMPLELAND',
+    };
+    await provider.uploadPoalimSwiftTransactions([sent]);
+
+    const restated = {
+      ...sent,
+      swiftStatusCode: '0Y',
+      swiftStatusDesc: 'Executed',
+      dataOriginCode: '2',
+      documentTypeCode: 2,
+      beneficiaryEnglishStreetName: '2 NEW AVENUE',
+      beneficiaryEnglishCityName: 'NEWTOWN 67890',
+    };
+    const first = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(first.changedTransactions).toHaveLength(1);
+
+    const { rows } = await pool.query(
+      `SELECT swift_status_code, swift_status_desc, data_origin_code, document_type_code,
+              beneficiary_english_street_name, beneficiary_english_city_name,
+              beneficiary_english_country_name, latest_beneficiary_english_street_name,
+              latest_beneficiary_english_city_name, latest_beneficiary_english_country_name,
+              latest_beneficiary_address_seen_at
+       FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      ['SWIFT-REFRESH'],
+    );
+    expect(rows[0]).toMatchObject({
+      swift_status_code: '0Y',
+      swift_status_desc: 'Executed',
+      data_origin_code: '2',
+      document_type_code: 2,
+      beneficiary_english_street_name: '1 OLD STREET',
+      beneficiary_english_city_name: 'OLDTOWN 12345',
+      beneficiary_english_country_name: 'EXAMPLELAND',
+      latest_beneficiary_english_street_name: '2 NEW AVENUE',
+      latest_beneficiary_english_city_name: 'NEWTOWN 67890',
+      latest_beneficiary_english_country_name: 'EXAMPLELAND',
+    });
+    expect(rows[0].latest_beneficiary_address_seen_at).toBeInstanceOf(Date);
+
+    // Once stored, the same restatement is no longer a change
+    const second = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(second.changedTransactions).toEqual([]);
+  });
+
+  it('stores and reports a new data origin code', async () => {
+    const sent = { ...baseSwift, transferCatenatedId: 'SWIFT-ORIGIN', dataOriginCode: '1' };
+    await provider.uploadPoalimSwiftTransactions([sent]);
+
+    const moved = await provider.uploadPoalimSwiftTransactions([{ ...sent, dataOriginCode: '2' }]);
+    expect(moved.changedTransactions.flatMap(c => c.changedFields)).toEqual([
+      { field: 'data_origin_code', oldValue: '1', newValue: '2' },
+    ]);
+
+    const { rows } = await pool.query(
+      `SELECT data_origin_code FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      ['SWIFT-ORIGIN'],
+    );
+    expect(rows[0].data_origin_code).toBe('2');
   });
 
   it('refuses a transfer whose fee is zero or more, for an account that is not set up', async () => {
@@ -472,7 +547,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(await storedDocumentTypeCode()).toBe(3);
   });
 
-  it('reports a different documentTypeCode as a change and keeps the stored one', async () => {
+  it('reports a different documentTypeCode as a change and follows the bank', async () => {
     await provider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
     const result = await provider.uploadPoalimSwiftTransactions([
       { ...baseSwift, documentTypeCode: 4 },
@@ -481,7 +556,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(result.changedTransactions[0].changedFields).toEqual([
       { field: 'document_type_code', oldValue: '3', newValue: '4' },
     ]);
-    expect(await storedDocumentTypeCode()).toBe(3);
+    expect(await storedDocumentTypeCode()).toBe(4);
   });
 });
 
@@ -559,6 +634,38 @@ describe('uploadPoalimSecurities', () => {
         { field: 'is_etf', oldValue: 'false', newValue: 'true' },
       ]),
     );
+  });
+
+  it('updates the stored attributes to the ones the bank reports', async () => {
+    await provider.uploadPoalimSecurities([baseSecurity]);
+    await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    const { rows } = await pool.query(
+      'SELECT eng_name, symbol, heb_name FROM accounter_schema.poalim_securities WHERE security_key = $1',
+      [baseSecurity.securityKey],
+    );
+    expect(rows[0]).toEqual({ eng_name: 'Example Corporation', symbol: 'EXMC', heb_name: 'אקזמפל' });
+
+    const again = await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    expect(again.changedTransactions).toEqual([]);
+  });
+
+  it('reports every change of sub-type, including a flip back to an earlier one', async () => {
+    const changedSubTypes = async (equitySubType: number) => {
+      const result = await provider.uploadPoalimSecurities([{ ...baseSecurity, equitySubType }]);
+      return result.changedTransactions.flatMap(c =>
+        c.changedFields.filter(f => f.field === 'equity_sub_type').map(f => f.newValue),
+      );
+    };
+
+    await provider.uploadPoalimSecurities([baseSecurity]); // sub-type 1
+    expect(await changedSubTypes(12)).toEqual(['12']);
+    expect(await changedSubTypes(1)).toEqual(['1']);
+    expect(await changedSubTypes(12)).toEqual(['12']);
+    expect(await changedSubTypes(12)).toEqual([]);
   });
 
   it('does not report a change when only asOfDate moves', async () => {
@@ -767,7 +874,7 @@ describe('uploadPoalimSecuritiesTransactions', () => {
       // A dollar-denominated Israeli fund: the trade currency must not make it foreign.
       const israeliFund: PoalimSecurityTransactionInput = {
         ...baseTransaction,
-        security: '5129523',
+        security: '4900001',
         isin: 'IL0000000001',
         issuerCountryCode: 'IL',
       };
@@ -1176,5 +1283,46 @@ describe('uploadPoalimDepositTaxEvents', () => {
       insertedTransactions: [],
       changedTransactions: [],
     });
+  });
+});
+
+describe('uploadPoalimForeignTransferBeneficiaries', () => {
+  beforeEach(() => truncateOwned('poalim_foreign_transfer_beneficiaries'));
+
+  const beneficiary = {
+    bankNumber: 12,
+    branchNumber: 600,
+    accountNumber: 100000,
+    beneficiaryId: 'BEN-1',
+    beneficiaryExtensionId: '0',
+    name: 'Example Supplier',
+    country: 'US',
+    bankName: 'Example Bank',
+    lastTransferDate: '2026-01-10',
+    raw: '{}',
+  };
+
+  it('reports what the bank changed in a saved beneficiary, and stores it', async () => {
+    const first = await provider.uploadPoalimForeignTransferBeneficiaries([beneficiary]);
+    expect(first).toMatchObject({ inserted: 1, changedTransactions: [] });
+
+    const again = await provider.uploadPoalimForeignTransferBeneficiaries([
+      { ...beneficiary, bankName: 'Renamed Bank', lastTransferDate: '2026-02-10', raw: '{"a":1}' },
+    ]);
+    expect(again.inserted).toBe(0);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [
+          { field: 'bank_name', oldValue: 'Example Bank', newValue: 'Renamed Bank' },
+          { field: 'last_transfer_date', oldValue: '2026-01-10', newValue: '2026-02-10' },
+        ],
+      },
+    ]);
+
+    const unchanged = await provider.uploadPoalimForeignTransferBeneficiaries([
+      { ...beneficiary, bankName: 'Renamed Bank', lastTransferDate: '2026-02-10' },
+    ]);
+    expect(unchanged.changedTransactions).toEqual([]);
   });
 });

@@ -1,22 +1,26 @@
-import { GraphQLClient } from 'graphql-request';
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
 import type {
   ApplyOtsarHahayalCreditCardRestatementsMutation,
+  ApplyPoalimSecurityPriceRestatementsMutation,
   OtsarHahayalCreditCardRestatementInput,
+  PoalimSecurityBalancesAccountInput,
+  PoalimSecurityPriceInput,
+  PoalimSecurityPriceRestatementInput,
+  PoalimSecurityPriceTargetsQuery,
   ScraperAccountInput,
   ScraperAccountSource,
   ScraperAccountsSetUpQuery,
   UploadOtsarHahayalCreditCardTransactionsMutation,
   UploadPoalimIlsTransactionsMutation,
+  UploadPoalimSecurityBalancesMutation,
+  UploadPoalimSecurityPricesMutation,
 } from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
-import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
@@ -30,11 +34,12 @@ import type {
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerData } from '../scrapers/payoneer.js';
 import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
+import { requestGraphQL } from './http.js';
 import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
+  APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS,
   calVars,
-  currencyRatesVars,
   discountVars,
   isracardVars,
   leumiCreditCardVars,
@@ -45,6 +50,7 @@ import {
   otsarForeignVars,
   otsarIlsVars,
   payoneerVars,
+  POALIM_SECURITY_PRICE_TARGETS,
   poalimDepositTaxEventsVars,
   poalimForeignVars,
   poalimIlsVars,
@@ -56,7 +62,6 @@ import {
   SCRAPER_ACCOUNTS_SET_UP,
   UPLOAD_AMEX,
   UPLOAD_CAL,
-  UPLOAD_CURRENCY_RATES,
   UPLOAD_DISCOUNT,
   UPLOAD_ISRACARD,
   UPLOAD_LEUMI_CREDITCARD,
@@ -72,6 +77,8 @@ import {
   UPLOAD_POALIM_ILS,
   UPLOAD_POALIM_SECURITIES,
   UPLOAD_POALIM_SECURITIES_TRANSACTIONS,
+  UPLOAD_POALIM_SECURITY_BALANCES,
+  UPLOAD_POALIM_SECURITY_PRICES,
   UPLOAD_POALIM_SWIFT,
   UPLOAD_POALIM_TRANSFER_BENEFICIARIES,
   UPLOAD_POALIM_TRANSFER_ORDERS,
@@ -105,10 +112,22 @@ export type PendingRestatement = {
 
 export type { ScraperUploadResult, InsertedTransactionSummary, ChangedTransaction };
 
+export type PoalimSecurityPriceTarget =
+  PoalimSecurityPriceTargetsQuery['poalimSecurityPriceTargets'][number];
+export type PoalimSecurityPriceUploadResult =
+  UploadPoalimSecurityPricesMutation['uploadPoalimSecurityPrices'];
+export type PoalimSecurityPriceRestatement =
+  PoalimSecurityPriceUploadResult['pendingRestatements'][number];
+export type PoalimSecurityPricesApplyResult =
+  ApplyPoalimSecurityPriceRestatementsMutation['applyPoalimSecurityPriceRestatements'];
+export type PoalimSecurityBalancesUploadResult =
+  UploadPoalimSecurityBalancesMutation['uploadPoalimSecurityBalances'];
+
 export function createUploadClient(serverUrl: string, apiKey: string) {
-  const gql = new GraphQLClient(serverUrl, {
-    headers: { 'X-API-Key': apiKey },
-  });
+  const gql = {
+    request: <T>(query: string, variables: object) =>
+      requestGraphQL<T>({ url: serverUrl, query, variables, headers: { 'X-API-Key': apiKey } }),
+  };
 
   async function request<K extends string>(
     doc: string,
@@ -122,6 +141,23 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       throw toUploadError(error, key, serverUrl);
     }
     return extractResult(data, key);
+  }
+
+  /** One request whose answer is not a `ScraperUploadResult`; errors become `UploadError`s. */
+  async function call<T, K extends keyof T & string>(
+    doc: string,
+    vars: Record<string, unknown>,
+    key: K,
+  ): Promise<T[K]> {
+    let data: T;
+    try {
+      data = await gql.request<T>(doc, vars);
+    } catch (error) {
+      throw toUploadError(error, key, serverUrl);
+    }
+    const result = data?.[key];
+    if (result == null) throw new Error(`GraphQL response missing field: ${key}`);
+    return result;
   }
 
   return {
@@ -149,7 +185,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
     },
 
     async uploadPoalimForeign(
-      payload: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness,
+      payload: HapoalimForeignTransactions,
       bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number },
     ): Promise<ScraperUploadResult> {
       return request(
@@ -225,6 +261,54 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       );
     },
 
+    /** The securities to fetch market prices for, each with the first day to fetch. */
+    async poalimSecurityPriceTargets(): Promise<PoalimSecurityPriceTarget[]> {
+      return call<PoalimSecurityPriceTargetsQuery, 'poalimSecurityPriceTargets'>(
+        POALIM_SECURITY_PRICE_TARGETS,
+        {},
+        'poalimSecurityPriceTargets',
+      );
+    },
+
+    /**
+     * Differing history closes are not written: the answer lists every open restatement of the
+     * business, for the user to decide on.
+     */
+    async uploadPoalimSecurityPrices(
+      prices: PoalimSecurityPriceInput[],
+    ): Promise<PoalimSecurityPriceUploadResult> {
+      return call<UploadPoalimSecurityPricesMutation, 'uploadPoalimSecurityPrices'>(
+        UPLOAD_POALIM_SECURITY_PRICES,
+        { prices },
+        'uploadPoalimSecurityPrices',
+      );
+    },
+
+    /** All or nothing: a refusal for one security refuses the whole call. */
+    async applyPoalimSecurityPriceRestatements(
+      restatements: PoalimSecurityPriceRestatementInput[],
+    ): Promise<PoalimSecurityPricesApplyResult> {
+      return call<
+        ApplyPoalimSecurityPriceRestatementsMutation,
+        'applyPoalimSecurityPriceRestatements'
+      >(
+        APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS,
+        { restatements },
+        'applyPoalimSecurityPriceRestatements',
+      );
+    },
+
+    /** Each account item is that account's full list of holdings at its scrape time. */
+    async uploadPoalimSecurityBalances(
+      accounts: PoalimSecurityBalancesAccountInput[],
+    ): Promise<PoalimSecurityBalancesUploadResult> {
+      return call<UploadPoalimSecurityBalancesMutation, 'uploadPoalimSecurityBalances'>(
+        UPLOAD_POALIM_SECURITY_BALANCES,
+        { accounts },
+        'uploadPoalimSecurityBalances',
+      );
+    },
+
     async uploadIsracard(payloads: IsracardCardsTransactionsList[]): Promise<ScraperUploadResult> {
       return request(UPLOAD_ISRACARD, isracardVars(payloads), 'uploadIsracardTransactions');
     },
@@ -243,10 +327,6 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
 
     async uploadMax(payload: MaxPayload): Promise<ScraperUploadResult> {
       return request(UPLOAD_MAX, maxVars(payload), 'uploadMaxTransactions');
-    },
-
-    async uploadCurrencyRates(payload: CurrencyRatesPayload): Promise<ScraperUploadResult> {
-      return request(UPLOAD_CURRENCY_RATES, currencyRatesVars(payload), 'uploadCurrencyRates');
     },
 
     async uploadOtsarIls(ilsData: OtsarHahayalIlsData[]): Promise<ScraperUploadResult> {

@@ -1,6 +1,7 @@
 import React, { useMemo, type ComponentProps, type Ref } from 'react';
-import { Check, ChevronDownIcon, XIcon } from 'lucide-react';
+import { Check, ChevronDownIcon, PlusIcon, XIcon } from 'lucide-react';
 import { useMediaQuery } from '../../../hooks/use-media-query.js';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -24,7 +25,7 @@ type Option = {
   description?: string;
 };
 
-type ComboBoxProps = {
+export type ComboBoxProps = {
   data: Array<Option>;
   placeholder?: string;
   triggerProps?: Omit<React.ComponentProps<typeof Button>, 'disabled'>;
@@ -54,6 +55,15 @@ type ComboBoxProps = {
   clearable?: boolean;
   /** Text of the clear item. */
   clearLabel?: string;
+  /**
+   * Offers a "create" item at the bottom of the list while the search text matches no option's
+   * label exactly. Selecting it closes the list and calls `onCreate` with the trimmed search text,
+   * so the caller can open a creation dialog pre-filled with it (the list is gone by then, so the
+   * dialog must not live inside it).
+   */
+  onCreate?: (search: string) => void;
+  /** Text of the create item. Defaults to `Create "<search>"`. */
+  createLabel?: (search: string) => string;
 };
 
 export function ComboBox({
@@ -73,6 +83,8 @@ export function ComboBox({
   ref,
   clearable,
   clearLabel,
+  onCreate,
+  createLabel,
 }: ComboBoxProps) {
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
@@ -124,7 +136,9 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
-              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              clearLabel={clearable ? (clearLabel ?? t('Clear selection')) : undefined}
+              onCreate={onCreate}
+              createLabel={createLabel}
             />
           </PopoverContent>
         </Popover>
@@ -164,7 +178,9 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
-              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              clearLabel={clearable ? (clearLabel ?? t('Clear selection')) : undefined}
+              onCreate={onCreate}
+              createLabel={createLabel}
             />
           </div>
         </DrawerContent>
@@ -196,15 +212,19 @@ function Trigger({
   // the trigger's own layout classes — which is why `justify-start` never took effect and the
   // Button fell back to its base `justify-center`.
   const button = (
-    <Button variant="outline" className={cn('w-full justify-between', className)} {...triggerProps}>
+    <Button
+      variant="outline"
+      className={cn('w-full justify-between border-input font-normal', className)}
+      {...triggerProps}
+    >
       {/* The label takes the free space and truncates, so a long option cannot push the
           chevron off the right edge. */}
-      <span className="truncate text-left">
+      <span className={cn('truncate text-start', !selectedOption && 'text-muted-foreground')}>
         {selectedOption ? selectedOption.label : placeholder}
       </span>
       <ChevronDownIcon
         strokeWidth={2}
-        className="shrink-0 text-gray-500/80 dark:text-gray-400/80 size-4"
+        className="shrink-0 text-gray-500/80 size-4"
         aria-hidden="true"
       />
     </Button>
@@ -220,6 +240,8 @@ function OptionsList({
   data,
   value,
   clearLabel,
+  onCreate,
+  createLabel,
 }: {
   setOpen: (open: boolean) => void;
   onChange?: (option: string | null) => void;
@@ -228,6 +250,8 @@ function OptionsList({
   value?: string | null;
   /** Set only when the combo box is clearable. */
   clearLabel?: string;
+  onCreate?: (search: string) => void;
+  createLabel?: (search: string) => string;
 }) {
   // The popover/drawer content unmounts on close, so the search starts empty on every open.
   const [search, setSearch] = React.useState('');
@@ -236,17 +260,22 @@ function OptionsList({
     () => rankOptions(data, search, option => [option.label, option.description]),
     [data, search],
   );
+  const createSearch = search.trim();
+  const showCreate =
+    !!onCreate &&
+    !!createSearch &&
+    !data.some(option => option.label.trim().toLowerCase() === createSearch.toLowerCase());
 
   return (
     // Filtering and ordering happen in `rankOptions`; see there for why cmdk's own filter isn't used.
     <Command shouldFilter={false}>
       <CommandInput
-        placeholder={placeholder ?? 'Filter options...'}
+        placeholder={placeholder ?? t('Filter options...')}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList ref={listRef}>
-        <CommandEmpty>No results found.</CommandEmpty>
+        <CommandEmpty>{t('No results found.')}</CommandEmpty>
         {/* Only offered before searching, so it never sits among (or stands in for) results. */}
         {clearLabel && value && !search ? (
           <CommandGroup>
@@ -281,11 +310,32 @@ function OptionsList({
                 )}
               </div>
               <Check
-                className={cn('ml-auto', option.value === value ? 'opacity-100' : 'opacity-0')}
+                className={cn('ms-auto', option.value === value ? 'opacity-100' : 'opacity-0')}
               />
             </CommandItem>
           ))}
         </CommandGroup>
+        {/* Rendered last, after the matches, so a partial match stays the first (and default) item. */}
+        {showCreate ? (
+          <CommandGroup>
+            <CommandItem
+              // Kept apart from option values, which cmdk also uses as item ids.
+              value="__combo-box-create__"
+              data-combo-box-create=""
+              onSelect={() => {
+                setOpen(false);
+                onCreate?.(createSearch);
+              }}
+            >
+              <PlusIcon className="opacity-65" aria-hidden="true" />
+              <span>
+                {createLabel
+                  ? createLabel(createSearch)
+                  : t('Create "{search}"', { search: createSearch })}
+              </span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
       </CommandList>
     </Command>
   );

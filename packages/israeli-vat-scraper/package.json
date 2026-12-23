@@ -47,16 +47,17 @@
   "scripts": {
     "build": "bob build",
     "dev": "nodemon --exec \"yarn start | pino-pretty\" --ignore dist --watch 'src/**/*' -e ts,tsx,mts",
-    "lint": "eslint .",
-    "lint-fix": "eslint . --fix",
+    "lint": "oxlint .",
+    "lint-fix": "oxlint --fix .",
     "start": "yarn build && node --experimental-json-modules dist/index.js",
     "test": "node dist/dev-tests/e2e.js"
   },
   "dependencies": {
     "ajv": "8.20.0",
-    "playwright": "1.65.1"
+    "playwright": "1.66.1"
   },
   "devDependencies": {
+    "oxlint": "1.98.0",
     "pino-pretty": "13.2.0"
   },
   "publishConfig": {

@@ -10,7 +10,7 @@ import {
 function status(
   step: ManualAutomationStep,
   state: ManualAutomationStepState,
-  extra: { affectedCount?: number; errors?: string[] } = {},
+  extra: { affectedCount?: number; errors?: string[]; notes?: string[] } = {},
 ): ManualAutomationsRunEvent {
   return {
     __typename: 'ManualAutomationStepStatus',
@@ -18,6 +18,7 @@ function status(
     state,
     affectedCount: extra.affectedCount ?? null,
     errors: extra.errors ?? null,
+    notes: extra.notes ?? null,
   };
 }
 
@@ -84,6 +85,7 @@ describe('groupAutomationEvents', () => {
       state: ManualAutomationStepState.Succeeded,
       affectedCount: 1,
       errors: [],
+      notes: [],
     });
     expect(view.steps[ManualAutomationStep.MergeChargesByReference].state).toBe(ManualAutomationStepState.Running);
     expect(view.steps[ManualAutomationStep.FillCreditcardDebitDates].state).toBe('PENDING');
@@ -110,6 +112,66 @@ describe('groupAutomationEvents', () => {
       status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
       swiftMerge,
     ]).description).toMatch(/^2 charges merged/);
+  });
+
+  it('keeps the bank transfer fee merges apart from the other merges', () => {
+    const feeMerge: ManualAutomationsRunEvent = { ...merge, reference: '34901667' };
+    const view = groupAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ]);
+
+    expect(view.transferFeeMerges).toEqual([feeMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(view.swiftMerges).toEqual([]);
+    expect(summarizeAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+    ]).description).toMatch(/^2 charges merged/);
+  });
+
+  it('keeps the own-transfer and invoice-payment merges apart, and counts what they changed', () => {
+    const transferMerge: ManualAutomationsRunEvent = { ...merge, reference: 'withdrawal-1' };
+    const paymentMerge: ManualAutomationsRunEvent = { ...merge, reference: '10234' };
+    const counterpartySet: ManualAutomationsRunEvent = {
+      __typename: 'OwnTransferCounterpartySet',
+      transaction: transaction('deposit-1'),
+      counterparty: { id: 'business-wallet', name: 'Wallet' },
+    };
+    const events = [
+      status(ManualAutomationStep.MergeOwnAccountTransfers, ManualAutomationStepState.Running),
+      counterpartySet,
+      transferMerge,
+      status(ManualAutomationStep.MergeOwnAccountTransfers, ManualAutomationStepState.Succeeded, { affectedCount: 2 }),
+      status(ManualAutomationStep.MergeInvoicePayments, ManualAutomationStepState.Running),
+      paymentMerge,
+    ];
+    const view = groupAutomationEvents(events);
+
+    expect(view.ownTransferMerges).toEqual([transferMerge]);
+    expect(view.ownTransferCounterparties).toEqual([counterpartySet]);
+    expect(view.invoicePaymentMerges).toEqual([paymentMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(summarizeAutomationEvents(events).description).toMatch(
+      /^4 charges merged .* 1 counterparty set on transfers between your accounts/,
+    );
+  });
+
+  it('keeps the securities withholding corrections apart from the other merges, and counts them', () => {
+    const correctionMerge: ManualAutomationsRunEvent = { ...merge, reference: '7654321 2025-03-19' };
+    const events = [
+      status(ManualAutomationStep.MergeDividendCorrectionCharges, ManualAutomationStepState.Running),
+      correctionMerge,
+      status(ManualAutomationStep.MergeDividendCorrectionCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ];
+    const view = groupAutomationEvents(events);
+
+    expect(view.dividendCorrectionMerges).toEqual([correctionMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(summarizeAutomationEvents(events).description).toMatch(
+      new RegExp(`^${correctionMerge.mergedCharges.length} charges? merged`),
+    );
   });
 
   it('collects the charges the Deel step pulled', () => {

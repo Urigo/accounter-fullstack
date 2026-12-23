@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { TableCell, TableRow } from '../../ui/table.js';
 import {
   TrialBalanceReportBusiness,
@@ -12,6 +13,7 @@ export type ExtendedSortCode = {
   key: number;
   name?: string | null;
   records: Array<ExtendedBusiness>;
+  opening: number;
   totalCredit: number;
   totalDebit: number;
   credit: number;
@@ -23,17 +25,19 @@ interface Props {
   sortCode: ExtendedSortCode;
   filter: TrialBalanceReportFilters;
   isAllOpened: boolean;
+  withOpeningBalances: boolean;
 }
 
 export const TrialBalanceReportSortCode = ({
   sortCode,
   filter,
   isAllOpened,
+  withOpeningBalances,
 }: Props): ReactElement | null => {
   return sortCode.records.length > 0 ? (
     <>
       <TableRow>
-        <TableCell colSpan={7}>
+        <TableCell colSpan={withOpeningBalances ? 8 : 7}>
           <span className="font-bold">{sortCode.name}</span>
         </TableCell>
       </TableRow>
@@ -46,14 +50,20 @@ export const TrialBalanceReportSortCode = ({
             sortCodeKey={sortCode.key}
             filter={filter}
             isAllOpened={isAllOpened}
+            withOpeningBalances={withOpeningBalances}
           />
         ))}
 
       <TableRow className="bg-gray-100">
         {sortCode.records.length > 1 ? (
           <>
-            <TableCell colSpan={2}>Group total:</TableCell>
+            <TableCell colSpan={2}>{t('Group total:')}</TableCell>
             <TableCell colSpan={1}>{sortCode.key}</TableCell>
+            {withOpeningBalances && (
+              <TableCell colSpan={1}>
+                {!!sortCode.opening && formatAmountWithCurrency(sortCode.opening, Currency.Ils)}
+              </TableCell>
+            )}
             <TableCell colSpan={1}>
               {!!sortCode.totalDebit && formatAmountWithCurrency(sortCode.totalDebit, Currency.Ils)}
             </TableCell>
@@ -76,13 +86,17 @@ export const TrialBalanceReportSortCode = ({
               {!!sortCode.debit && (
                 <>
                   <br />
-                  Total Debit Balances: {formatAmountWithCurrency(sortCode.debit, Currency.Ils)}
+                  {t('Total Debit Balances: {amount}', {
+                    amount: formatAmountWithCurrency(sortCode.debit, Currency.Ils),
+                  })}
                 </>
               )}
               {!!sortCode.credit && (
                 <>
                   <br />
-                  Total Credit Balances: {formatAmountWithCurrency(sortCode.credit, Currency.Ils)}
+                  {t('Total Credit Balances: {amount}', {
+                    amount: formatAmountWithCurrency(sortCode.credit, Currency.Ils),
+                  })}
                 </>
               )}
             </TableCell>

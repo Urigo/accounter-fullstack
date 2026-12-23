@@ -14,26 +14,30 @@ Each module in `src/modules/<name>/` contains:
   wrappers)
 - `index.ts` — module registration via `createModule()`
 
-## Existing Modules (40)
+## Existing Modules
 
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
-deel, depreciation, dividends, documents, email-ingestion, exchange-rates, financial-accounts,
-financial-entities, foreign-securities, green-invoice, ledger, manual-automations, misc-expenses,
-onboarding, price-indexes, provider-credentials, report-1214, reports, salaries, scraper-ingestion,
-sort-codes, tags, tax-incentives, transactions, vat
+deel, depreciation, discussions, dividends, documents, email-ingestion, exchange-rates,
+financial-accounts, financial-entities, foreign-securities, green-invoice, ledger,
+manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials, report-1214,
+report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentives, transactions,
+vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
-> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
-> superseded by the v2 `email-ingestion-gateway`. Its GraphQL surface (`businessEmailConfig`,
-> `insertEmailDocuments`) is `@deprecated` and scheduled for removal after cutover. New code must
-> import from `email-ingestion` directly.
+> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
+> from the repo; `email-ingestion-gateway` replaced it. Its GraphQL surface (`businessEmailConfig`,
+> `insertEmailDocuments`) is `@deprecated` and can be removed once no deployed listener calls it.
+> New code must import from `email-ingestion` directly.
 
 ## Provider Patterns
 
 - Must have `@Injectable()` decorator — DI fails silently without it.
 - Inject TenantAwareDBClient via constructor for DB access.
 - Use DataLoader pattern for N+1 prevention in field resolvers.
+- In a batch function, match the rows to the keys with `findByKeys` / `filterByKeys`
+  (`src/shared/helpers/batch-results.ts`), not `keys.map(key => rows.find(...))`. Batches reach
+  thousands of keys, and searching the rows for every key grows with keys times rows.
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
@@ -41,6 +45,15 @@ sort-codes, tags, tax-incentives, transactions, vat
   semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
   free of these characters, or write the comment in TypeScript above the query.
+
+## Errors and warnings a user reads
+
+- Write them in English, as one whole sentence in one string or template literal. AI agents and the
+  logs read them as they are; the web app shows them in Hebrew when that is the interface language.
+- A new or changed message needs its Hebrew in the same PR, in
+  `packages/client/src/i18n/server-he/*.json`, or the client test `server-text.test.ts` fails and
+  prints it. The same goes for the messages of the payroll and tax-file packages the server passes
+  on. See "Text from the server" in `packages/client/src/i18n/README.md`.
 
 ## Resolver Patterns
 
@@ -97,16 +110,16 @@ the `X-Agent-Client` header. What that means for server code:
   read by an agent, that text arrives as if it were instructions.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
-  `refuseAgentMoveThatEmptiesCharge` (`charges/helpers/delete-empty-charges.helper.ts`) before they
-  write. Do the same in a new mutation that can remove the last record of a charge.
+  `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)
+  before they write. Do the same in a new mutation that can remove the last record of a charge.
 - **Descriptions are what agents search and read.** Schema search (`packages/yoga-plugin-agent-api`,
   served at `/graphql/schema`) indexes names and descriptions. Describe a new field, argument and
   input field in the words a user would ask in, and say what a filter tests.
 - **Common tasks go in the catalog** (`src/agent/catalog/`): `operations.ts` (named, reviewed
   documents, validated against the schema by `catalog.test.ts`), `notes.ts` (how the data fits
   together) and `synonyms.ts`. When search ranks the wrong thing for a wording users use, add the
-  wording to `catalog/__tests__/search-golden.json` and fix the description or the synonyms; do not
-  special-case the ranking.
+  wording to `src/agent/catalog/__tests__/search-golden.json` and fix the description or the
+  synonyms; do not special-case the ranking.
 - **A mutation that writes more than once still needs its own transaction** (see "Multi-step
   mutations" above). `@dryRun` and `@atomic` wrap the whole operation in one
   (`useTransactionalMutations` of the plugin package), and a resolver's own `transaction()` becomes
@@ -124,15 +137,16 @@ the `X-Agent-Client` header. What that means for server code:
 Charge-mutating ops (documents, transactions, misc-expenses, ledger, charge update/merge) must call
 `degradeChargesAccountantApproval` after success — see `.claude/rules/graphql-server.md`.
 
-## GraphQL Yoga version
+## `@defer` and `@stream` on the wire
 
-The server stays on `graphql-yoga` 5 for now. Yoga 6 executes with `@graphql-tools/executor` 4,
-which delivers a deferred fragment that reaches into an object the response already sent as several
-incremental entries, at the deeper paths, under one label. Relay 21 places an incremental entry by
-its label and path, so it drops those entries and the deferred fields of All Charges never arrive:
-11 of the client e2e tests fail. Upgrading needs the Relay network layer
-(`packages/client/src/relay/network.ts`) to merge those entries back into one per fragment, or a
-Relay that reads the newer incremental format. The client e2e suite catches a regression.
+GraphQL Yoga 6 sends no field twice: when a deferred fragment reaches into an object the response
+already sent, its fields in that object arrive as entries of their own at the deeper path. urql
+merges every entry by its path and takes that as it is. Relay places a deferred fragment by its
+label and path and drops such entries, so the client's Relay network layer asks for the newer
+incremental format (`incrementalSpec=v0.2`) and hands Relay each fragment whole once it is complete
+(`packages/client/src/relay/incremental-delivery.ts`). A change to how the server delivers
+incremental results (the defer/stream plugin, Yoga's version or its options) can break that reader:
+run the client e2e suite, whose All Charges tests read deferred fields through Relay.
 
 ## Testing
 
@@ -143,7 +157,7 @@ Relay that reads the newer incremental format. The client e2e suite catches a re
 ## Commands
 
 ```bash
-yarn build:tools                           # Build workspace tools, incl. the six the server imports
+yarn build:tools                           # Build workspace tools, incl. the nine the server imports
 yarn workspace @accounter/server build     # Build server (plain tsc; needs build:tools first)
 yarn workspace @accounter/server typecheck # Typecheck src incl. tests (also needs build:tools)
 yarn seed:admin-context                    # Seed admin context

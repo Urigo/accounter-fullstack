@@ -39,7 +39,6 @@ const vault = {
   ],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',

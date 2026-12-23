@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FinancialChargeEnum,
+  getFinancialChargeAlreadyExists,
+  getSecuritiesSettingsMissing,
   useGenerateFinancialCharge,
 } from '../use-generate-financial-charge.js';
 
@@ -103,5 +105,165 @@ describe('useGenerateFinancialCharge dedupe', () => {
     });
 
     expect(mutate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useGenerateFinancialCharge missing securities settings', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const settingsMissingResult = (ownerId: string) => ({
+    error: {
+      graphQLErrors: [
+        {
+          message: 'Choose the fair value tax categories in the Securities settings.',
+          extensions: {
+            code: 'SECURITIES_SETTINGS_MISSING',
+            ownerId,
+            missingTaxCategories: ['FOREIGN_SECURITIES_FAIR_VALUE_GAIN'],
+          },
+        },
+      ],
+    },
+  });
+
+  it('explains the rejection with a link to the settings, and lets it be retried at once', async () => {
+    const ownerId = 'owner-4';
+    const mutate = vi
+      .fn()
+      .mockResolvedValueOnce(settingsMissingResult(ownerId))
+      .mockResolvedValueOnce(anyChargeResult);
+    const hook = await renderHook(mutate);
+    const variables = { ownerId, date: '2026-12-31' as const };
+
+    let first: boolean | undefined;
+    let second: boolean | undefined;
+    await act(async () => {
+      first = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.SecuritiesFairValue,
+        ...variables,
+      });
+      second = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.SecuritiesFairValue,
+        ...variables,
+      });
+    });
+
+    expect(first).toBe(false);
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    const [title, options] = toastMock.error.mock.calls[0] as [
+      string,
+      { description: string; action: { label: string; onClick: () => void } },
+    ];
+    expect(title).toBe('Securities settings needed');
+    expect(options.description).toBe(
+      'Choose the fair value tax categories in the Securities settings.',
+    );
+    expect(options.action.label).toBe('Open settings');
+    const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
+    options.action.onClick();
+    expect(openMock).toHaveBeenCalledWith(`/businesses/${ownerId}?tab=admin`, '_blank', 'noopener');
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(second).toBe(true);
+  });
+});
+
+describe('getSecuritiesSettingsMissing', () => {
+  it('ignores other errors, and one without an owner', () => {
+    expect(getSecuritiesSettingsMissing({ error: undefined })).toBeNull();
+    expect(
+      getSecuritiesSettingsMissing({
+        error: { graphQLErrors: [{ message: 'locked', extensions: {} }] } as never,
+      }),
+    ).toBeNull();
+    expect(
+      getSecuritiesSettingsMissing({
+        error: {
+          graphQLErrors: [{ message: 'x', extensions: { code: 'SECURITIES_SETTINGS_MISSING' } }],
+        } as never,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('useGenerateFinancialCharge charge that already exists', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const alreadyExistsResult = (chargeId: string) => ({
+    error: {
+      graphQLErrors: [
+        {
+          message: `Recovery reserve charge for 2026 already exists (charge ID="${chargeId}")`,
+          extensions: {
+            code: 'FINANCIAL_CHARGE_ALREADY_EXISTS',
+            kind: 'recoveryReserve',
+            chargeId,
+          },
+        },
+      ],
+    },
+  });
+
+  it('explains the rejection with a link to the existing charge, and asks for a refresh', async () => {
+    const chargeId = 'existing-charge';
+    const mutate = vi
+      .fn()
+      .mockResolvedValueOnce(alreadyExistsResult(chargeId))
+      .mockResolvedValueOnce(alreadyExistsResult(chargeId));
+    const hook = await renderHook(mutate);
+    const variables = { ownerId: 'owner-5', date: '2026-12-31' as const };
+
+    let first: boolean | undefined;
+    let second: boolean | undefined;
+    await act(async () => {
+      first = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.RecoveryReserve,
+        ...variables,
+      });
+      second = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.RecoveryReserve,
+        ...variables,
+      });
+    });
+
+    // true: the charge exists, so the caller refreshes and shows it
+    expect(first).toBe(true);
+    expect(toastMock.error).not.toHaveBeenCalled();
+    const [title, options] = toastMock.info.mock.calls[0] as [
+      string,
+      { description: string; action: { label: string; onClick: () => void } },
+    ];
+    expect(title).toBe('Charge already exists');
+    expect(options.description).toContain('already exists');
+    expect(options.action.label).toBe('Open charge');
+    const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
+    options.action.onClick();
+    expect(openMock).toHaveBeenCalledWith(`/charges/${chargeId}`, '_blank', 'noopener');
+    // nothing was created, so the dedupe guard does not block asking again
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(second).toBe(true);
+  });
+});
+
+describe('getFinancialChargeAlreadyExists', () => {
+  it('ignores other errors, and one without the existing charge', () => {
+    expect(getFinancialChargeAlreadyExists({ error: undefined })).toBeNull();
+    expect(
+      getFinancialChargeAlreadyExists({
+        error: { graphQLErrors: [{ message: 'locked', extensions: {} }] } as never,
+      }),
+    ).toBeNull();
+    expect(
+      getFinancialChargeAlreadyExists({
+        error: {
+          graphQLErrors: [
+            { message: 'x', extensions: { code: 'FINANCIAL_CHARGE_ALREADY_EXISTS' } },
+          ],
+        } as never,
+      }),
+    ).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
 import { GraphQLError } from 'graphql';
-import { Inject, Injectable, Scope } from 'graphql-modules';
+import { Injectable, Scope } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { addYearsToTimelessDate, todayTimelessDate } from '../../../shared/helpers/index.js';
-import { ENVIRONMENT } from '../../../shared/tokens.js';
-import type { Environment, TimelessDateString } from '../../../shared/types/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   ContractSchema,
@@ -52,10 +51,7 @@ export class DeelClientProvider {
   private host = 'https://api.letsdeel.com/rest/v2';
   private tokenPromise: Promise<string> | null = null;
 
-  constructor(
-    @Inject(ENVIRONMENT) private env: Environment,
-    private credentialsProvider: ProviderCredentialsProvider,
-  ) {}
+  constructor(private credentialsProvider: ProviderCredentialsProvider) {}
 
   private getApiToken(): Promise<string> {
     this.tokenPromise ??= this._fetchToken();
@@ -183,10 +179,10 @@ export class DeelClientProvider {
   }
 
   /**
-   * All invoices issued in the last year. Pages by offset until Deel's `total_rows` is reached or a
-   * page comes back empty.
+   * All invoices issued since `issuedFrom`, by default in the last year. Pages by offset until
+   * Deel's `total_rows` is reached or a page comes back empty.
    */
-  public async getSalaryInvoices() {
+  public async getSalaryInvoices(issuedFrom?: TimelessDateString) {
     const invoices: Invoice[] = [];
     try {
       const headers = await this.requestHeaders(DEEL_API_VERSIONS.invoices);
@@ -197,7 +193,7 @@ export class DeelClientProvider {
         limit?: number;
       } = {
         limit: INVOICES_PAGE_SIZE,
-        issued_from_date: addYearsToTimelessDate(todayTimelessDate(), -1),
+        issued_from_date: issuedFrom ?? addYearsToTimelessDate(todayTimelessDate(), -1),
       };
       let offset = 0;
 

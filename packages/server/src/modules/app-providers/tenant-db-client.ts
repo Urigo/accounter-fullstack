@@ -2,13 +2,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
-import { log, serializeError } from '../../observability/log.js';
+import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
 import { DBProvider } from './db.provider.js';
 import { SessionLock } from './session-lock.js';
+
+// The DB client's lines (leaks, disposal, connection errors) share the `db` module with the pool's.
+const { log } = getLogger(import.meta.url, { module: LOG_SCOPES.db });
 
 /**
  * Statements that may modify data (or session/schema state). Used to decide
@@ -32,6 +35,20 @@ export function isDataModifyingQuery(text: string): boolean {
 const MAX_ABORTED_SESSION_RETRIES = 5;
 
 /** Postgres 25P02: a statement ran in a transaction that an earlier statement had already failed. */
+/**
+ * The statement's first non-blank line, cut to 120 characters, for the leak watchdog. Unlike
+ * `text.trim().split('\n')[0]` it copies only that line, not the whole statement.
+ */
+function firstLine(text: string): string {
+  let start = 0;
+  while (start < text.length && text.charCodeAt(start) <= 32) {
+    start++;
+  }
+  const newline = text.indexOf('\n', start);
+  const end = Math.min(newline === -1 ? text.length : newline, start + 120);
+  return text.slice(start, end).trimEnd();
+}
+
 function isAbortedTransactionError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === '25P02';
 }
@@ -414,7 +431,7 @@ export class TenantAwareDBClient {
   /** Records query activity so the watchdog can tell a busy client from a leaked one. */
   private markActivity(text: string): void {
     this.lastActivityAt = Date.now();
-    this.lastQuery = text.trim().split('\n')[0]?.slice(0, 120) ?? null;
+    this.lastQuery = firstLine(text);
   }
 
   /**
@@ -731,8 +748,11 @@ export class TenantAwareDBClient {
         // this class exists to prevent.
         this.releaseClient(true);
       };
-      client.on('error', onClientError);
-      this.clientErrorListener = onClientError;
+      // Bound to this request's log context: the socket's own events run in the context of
+      // whichever request opened the pooled connection.
+      const boundOnClientError = AsyncLocalStorage.bind(onClientError);
+      client.on('error', boundOnClientError);
+      this.clientErrorListener = boundOnClientError;
       // A request's reads overlap on its connection. Per-query sessions (autoRelease) await each
       // query in turn, so they keep the ordinary mode.
       setPipelineMode(client, !this.autoRelease);

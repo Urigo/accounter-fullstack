@@ -112,6 +112,72 @@ const BALANCE_SHEET_CREDIT_CONTRA_ASSET_CODES: ReadonlySet<number> = new Set([
 /** Liability-side contra accounts (debit balance): severance pay funds (9720). */
 const BALANCE_SHEET_DEBIT_CONTRA_LIABILITY_CODES: ReadonlySet<number> = new Set([9720]);
 
+/**
+ * Balance sheet lines whose accounts can end the year on either side, and the line a balance moves
+ * to when it is on the other side: an overdrawn bank account is a bank liability, a supplier the
+ * company paid ahead is an advance to suppliers, a tax account the company is owed is a receivable.
+ *
+ * The lines an entry connects are one position (see `BALANCE_SHEET_NETTED_GROUPS`): their accounts
+ * are netted together, and only the side of the net balance carries an amount.
+ */
+const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
+  // cash ↔ banks and overdrafts
+  [7110, 9110],
+  [7120, 9110],
+  [9110, 7110],
+  // customers → advances from customers
+  [7310, 9370],
+  [7320, 9370],
+  // suppliers → advances to suppliers
+  [9210, 7410],
+  [9220, 7410],
+  [9290, 7410],
+  // income tax: advances net of provisions ↔ provisions net of advances
+  [7430, 9340],
+  [9340, 7430],
+  // other government institutions (VAT and the like)
+  [7440, 9350],
+  [9350, 7440],
+  // shareholders
+  [7450, 9435],
+  [9435, 7450],
+  // related parties
+  [7461, 9431],
+  [9431, 7461],
+  [7462, 9432],
+  [9432, 7462],
+  // employees
+  [7470, 9310],
+  [9310, 7470],
+  // other debtors ↔ other creditors
+  [7490, 9490],
+  [9490, 7490],
+]);
+
+/** The line an account on balance sheet line `code` moves to when its balance is on the other side. */
+export function balanceSheetOppositeSideCode(code: number): number | undefined {
+  return BALANCE_SHEET_OPPOSITE_SIDE_CODES.get(code);
+}
+
+/**
+ * The groups of lines `BALANCE_SHEET_OPPOSITE_SIDE_CODES` connects, each sorted by code: cash and
+ * banks (7110, 7120, 9110), suppliers and advances to them (7410, 9210, 9220, 9290), income tax
+ * (7430, 9340) and so on. A group is one position, reported on one side only.
+ */
+const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = (() => {
+  const groupByCode = new Map<number, Set<number>>();
+  for (const [code, opposite] of BALANCE_SHEET_OPPOSITE_SIDE_CODES) {
+    const group = groupByCode.get(code) ?? new Set([code]);
+    for (const member of groupByCode.get(opposite) ?? [opposite]) {
+      group.add(member);
+    }
+    for (const member of group) {
+      groupByCode.set(member, group);
+    }
+  }
+  return [...new Set(groupByCode.values())].map(group => [...group].sort((a, b) => a - b));
+})();
+
 /** Whether a balance sheet code is presented on its debit side (assets) rather than credit side. */
 export function isDebitNaturedBalanceSheetCode(code: number): boolean {
   if (BALANCE_SHEET_CREDIT_CONTRA_ASSET_CODES.has(code)) {
@@ -292,8 +358,57 @@ export function netAmountsByFinancialEntity(
 }
 
 /**
+ * Nets the lines of one group in place: the side with the smaller total is zeroed, and its total
+ * is taken off the lines of the other side. It comes first off the line a zeroed line names as its
+ * opposite, then off the rest in code order, and no line is taken below zero.
+ */
+function netGroup(
+  raw: Map<number, number>,
+  group: readonly number[],
+  isDebitNatured: (code: number) => boolean,
+  oppositeSideCode?: (code: number) => number | undefined,
+) {
+  const present = group.filter(code => raw.has(code));
+  const debitLines = present.filter(code => isDebitNatured(code));
+  const creditLines = present.filter(code => !isDebitNatured(code));
+  if (debitLines.length === 0 || creditLines.length === 0) {
+    return;
+  }
+  const total = (codes: readonly number[]) =>
+    codes.map(code => raw.get(code) ?? 0).reduce((a, b) => a + b, 0);
+  const [kept, zeroed] =
+    total(debitLines) >= total(creditLines) ? [debitLines, creditLines] : [creditLines, debitLines];
+
+  let remaining = total(zeroed);
+  const named = zeroed
+    .filter(code => raw.get(code) !== 0)
+    .map(code => oppositeSideCode?.(code))
+    .filter(code => code != null && kept.includes(code)) as number[];
+  const order = [...new Set([...named, ...kept])];
+  for (const code of zeroed) {
+    raw.set(code, 0);
+  }
+  for (const code of order) {
+    const amount = raw.get(code) ?? 0;
+    const taken = Math.min(Math.max(amount, 0), Math.max(remaining, 0));
+    raw.set(code, amount - taken);
+    remaining -= taken;
+  }
+  if (remaining !== 0) {
+    // only when a line was already negative: keep the group's net balance intact
+    raw.set(order[0], (raw.get(order[0]) ?? 0) - remaining);
+  }
+}
+
+/**
  * Sums entity balances into the leaf codes of a section, each code oriented to its natural side.
  * Entities mapped to a summary code are left out: summary codes are always computed.
+ *
+ * With `oppositeSideCode`, an entity whose balance falls on the other side of its line moves to
+ * the line it names (see `BALANCE_SHEET_OPPOSITE_SIDE_CODES`).
+ *
+ * With `nettedGroups`, the lines of each group are netted before rounding, so only the side of
+ * the group's net balance carries an amount (see `BALANCE_SHEET_NETTED_GROUPS`).
  */
 function leafAmounts(
   netByEntity: ReadonlyMap<string, number>,
@@ -301,14 +416,22 @@ function leafAmounts(
   sectionCodes: ReadonlySet<number>,
   summaryCodes: ReadonlySet<number>,
   isDebitNatured: (code: number) => boolean,
+  oppositeSideCode?: (code: number) => number | undefined,
+  nettedGroups: ReadonlyArray<readonly number[]> = [],
 ): CodeAmounts {
   const raw = new Map<number, number>();
   for (const [entityId, amount] of netByEntity) {
-    const code = irsCodeByEntity.get(entityId);
+    let code = irsCodeByEntity.get(entityId);
     if (code == null || !sectionCodes.has(code) || summaryCodes.has(code)) {
       continue;
     }
+    if ((isDebitNatured(code) ? -amount : amount) < 0) {
+      code = oppositeSideCode?.(code) ?? code;
+    }
     raw.set(code, (raw.get(code) ?? 0) + (isDebitNatured(code) ? -amount : amount));
+  }
+  for (const group of nettedGroups) {
+    netGroup(raw, group, isDebitNatured, oppositeSideCode);
   }
   const rounded: CodeAmounts = new Map();
   for (const [code, amount] of raw) {
@@ -320,6 +443,8 @@ function leafAmounts(
 
 /** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
 export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
+export const SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE =
+  'Business has no admin settings, so its tax categories are unknown. Set them up in the admin business settings before generating the 6111 report.';
 
 /**
  * The most a total can differ from the rounded total of its unrounded parts when it is summed from
@@ -428,6 +553,8 @@ export function buildBalanceSheetEntries(
     BALANCE_SHEET_CODES,
     BALANCE_SHEET_SUMMARY_CODES,
     isDebitNaturedBalanceSheetCode,
+    balanceSheetOppositeSideCode,
+    BALANCE_SHEET_NETTED_GROUPS,
   );
   map.set(9980, (map.get(9980) ?? 0) + Math.round(cumulativeRetainedProfit));
   applyRules(map, BALANCE_SHEET_SUMMARY_RULES);
@@ -455,7 +582,10 @@ export type Shaam6111TaxAdjustmentInputs = {
    * still match the books. Without it, 100 is the books' profit.
    */
   profitAndLossTotal?: number;
-  /** Current-year R&D expense booked in the P&L, as a positive add-back. */
+  /**
+   * Current-year R&D expense booked in the P&L, excluding reserves (931), which line 150 adjusts,
+   * as a positive add-back.
+   */
   researchAndDevelopmentAddBack: number;
   /**
    * Section 20A R&D deduction for the year (negative): a third of the last three years' R&D,
@@ -468,56 +598,113 @@ export type Shaam6111TaxAdjustmentInputs = {
   salaryExcessExpenses: number;
   /** Increase (decrease) in the vacation and recovery-pay provisions. */
   reserves: number;
-  /** Non-deductible linkage and financing expenses. */
+  /** Non-deductible linkage and financing expenses (financing expenses on tax debts). */
   nontaxableLinkage: number;
+  /**
+   * The unrealized securities fair value result, and the currency revaluation of the securities
+   * holding accounts, taken out of taxable income: a gain as a negative amount (a deduction), a
+   * loss as a positive one. Optional: 0 when absent.
+   */
+  securitiesFairValue?: number;
+  /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */
+  depreciation?: number;
+  /** Donations booked as expenses (positive add-back). */
+  donations?: number;
+  /** Manual amounts per line, which replace the computed ones; totals are recomputed. */
+  overrides?: ReadonlyMap<number, number>;
   /** Taxable income at the company's own (possibly preferred) rate. */
   taxableIncome: number;
   /** Whether the company's rate differs from the regular corporate tax rate. */
   hasPreferredTaxRate: boolean;
+  /**
+   * Dividends the company declared in the tax year, gross (before withholding), as a positive
+   * amount. Optional: 0 when absent.
+   */
+  dividendsDistributed?: number;
 };
+
+/** Tax-adjustment lines that are always computed, and so can't take a manual amount. */
+const NON_OVERRIDABLE_TAX_ADJUSTMENT_CODES: ReadonlySet<number> = new Set([
+  100,
+  104,
+  ...TAX_ADJUSTMENT_SUMMARY_RULES.map(({ code }) => code),
+]);
+
+/** Whether a tax-adjustment line accepts a manual amount. */
+export function isOverridableTaxAdjustmentCode(code: number): boolean {
+  return code in TAX_ADJUSTMENT_CODE_NAMES && !NON_OVERRIDABLE_TAX_ADJUSTMENT_CODES.has(code);
+}
 
 /**
  * Tax adjustment section (חלק ב), in the same amounts the tax report (annual workflow step 13)
- * uses, spread over the form's lines:
- * - 110 הוצאות עודפות: fines, non-deductible gifts, excess travel and salary expenses
+ * uses, spread over the form's lines the way the annual tax adjustment report (דוח התאמה למס)
+ * presents them, each item gross:
+ * - 120 / 130 פחת בספרים / פחת לצרכי מס: the year's depreciation; equal while the book rates
+ *   follow the tax regulations
  * - 150 עלייה/ירידה בהפרשה לחופשה והבראה: the year's change in those provisions
- * - 190 / 200 הוצאות / הכנסות אחרות לתיאום: the net section 20A R&D timing difference and
- *   non-deductible linkage expenses (an addition goes to 190, a deduction to 200)
+ * - 182 הוצאות מימון בגין חוב מס: non-deductible linkage and financing expenses, when they add to
+ *   taxable income (a net credit is a deduction in 200)
+ * - 183 הוצאות בגין תרומות: donations (a net refund is a deduction in 200)
+ * - 190 הוצאות אחרות לתיאום: every other addition: the R&D expenses of the books, fines,
+ *   non-deductible gifts, excess travel and salary expenses, an unrealized securities loss
+ * - 200 הכנסות אחרות לתיאום: every deduction: the section 20A R&D deduction, non-taxable linkage
+ *   income, an unrealized securities gain, a refund of excess expenses
+ * - 110 הוצאות עודפות stays empty: excess expenses are part of 190, as in the tax adjustment report
  * - 100 = 6666 when that only differs from the books by rounding; the difference joins 190 / 200
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
+ * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
+ * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
-  let excessExpenses =
-    inputs.fines +
-    inputs.untaxableGifts +
-    inputs.businessTripsExcessExpenses +
-    inputs.salaryExcessExpenses;
-  let otherAdjustments =
-    inputs.researchAndDevelopmentAddBack +
-    inputs.researchAndDevelopmentForTax +
-    inputs.nontaxableLinkage;
-  // 110 can't be negative: a net refund of excess expenses is a deduction like any other
-  if (excessExpenses < 0) {
-    otherAdjustments += excessExpenses;
-    excessExpenses = 0;
-  }
+  // 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
+  // rounding leaves, stay with the other adjustments
+  const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
+  const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
+  const depreciation = Math.round(inputs.depreciation ?? 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
-  // the books' profit is what the tax is computed on: carry the rounding difference along
-  otherAdjustments += inputs.profitBeforeTax - accountingProfit;
-  const otherAdjustmentsRounded = Math.round(otherAdjustments);
+  /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
+  const adjustments = [
+    inputs.researchAndDevelopmentAddBack,
+    inputs.researchAndDevelopmentForTax,
+    inputs.fines,
+    inputs.untaxableGifts,
+    inputs.businessTripsExcessExpenses,
+    inputs.salaryExcessExpenses,
+    inputs.nontaxableLinkage - taxDebtFinancing,
+    (inputs.donations ?? 0) - donations,
+    inputs.securitiesFairValue ?? 0,
+    // the books' profit is what the tax is computed on: carry the rounding difference along
+    inputs.profitBeforeTax - accountingProfit,
+  ];
+  const additions = adjustments.filter(amount => amount > 0).reduce((a, b) => a + b, 0);
+  const net = adjustments.reduce((a, b) => a + b, 0);
+  // Rounded so that 190 − 200 is the rounded net: 400 and 500 stay on the books' taxable income.
+  // Rounding never decreases with its argument, so 200 can't go negative.
+  const additionsRounded = Math.round(additions);
+  const deductionsRounded = additionsRounded - Math.round(net);
 
   const map: CodeAmounts = new Map([
     [100, accountingProfit],
-    [110, Math.round(excessExpenses)],
+    [110, 0],
+    [120, depreciation],
+    [130, depreciation],
     [150, Math.round(inputs.reserves)],
-    [190, Math.max(otherAdjustmentsRounded, 0)],
-    [200, Math.max(-otherAdjustmentsRounded, 0)],
+    [182, taxDebtFinancing],
+    [183, donations],
+    [190, additionsRounded],
+    [200, deductionsRounded],
   ]);
   // 2.6: with no IFRS adjustments, 104 equals 100
   map.set(104, map.get(100)!);
-  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
   map.set(510, inputs.hasPreferredTaxRate ? Math.max(Math.round(inputs.taxableIncome), 0) : 0);
+  map.set(585, Math.max(Math.round(inputs.dividendsDistributed ?? 0), 0));
+  for (const [code, amount] of inputs.overrides ?? []) {
+    if (isOverridableTaxAdjustmentCode(code)) {
+      map.set(code, Math.round(amount));
+    }
+  }
+  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
 
   for (const [code, amount] of map) {
     map.set(code, amount + 0);

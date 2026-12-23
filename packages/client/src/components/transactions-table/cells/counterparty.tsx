@@ -3,8 +3,10 @@ import { CheckIcon } from 'lucide-react';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useGetSecurityBusinesses } from '../../../hooks/use-get-security-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
+import { AddBusinessPhraseDialog } from '../../common/modals/add-business-phrase-dialog.js';
 import { InsertBusiness } from '../../common/modals/insert-business.js';
 import { SimilarTransactionsModal } from '../../common/modals/similar-transactions-modal.js';
 import { Button } from '../../ui/button.js';
@@ -38,10 +40,12 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
   const suggestedId = hasSuggestion ? missingInfoSuggestions?.business?.id : null;
 
   const [similarTransactionsOpen, setSimilarTransactionsOpen] = useState(false);
+  /** The counterparty just set by hand, offered its description as a new auto-match phrase. */
+  const [phraseBusinessId, setPhraseBusinessId] = useState<string | null>(null);
 
   const { updateTransaction, fetching } = useUpdateTransaction();
   const updateBusiness = useCallback(
-    async (counterpartyId: string) => {
+    async (counterpartyId: string, { offerPhrase = false }: { offerPhrase?: boolean } = {}) => {
       const updated = await updateTransaction({
         transactionId,
         fields: {
@@ -53,12 +57,40 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
         // waiting for the similar-transactions modal to close (it may never open).
         onChange?.();
       }
+      if (updated && offerPhrase) {
+        // The similar-transactions modal follows once the phrase dialog closes.
+        setPhraseBusinessId(counterpartyId);
+        return;
+      }
       setSimilarTransactionsOpen(true);
     },
     [transactionId, updateTransaction, onChange],
   );
 
-  const { selectableBusinesses, fetching: businessesLoading } = useGetBusinesses();
+  /**
+   * Approving a counterparty that was not the suggested one means the business's phrases did not
+   * match this description, so offer to add it. A business created here already had the chance to
+   * take the description as a phrase (`InsertBusiness`).
+   */
+  const approve = useCallback(
+    (counterpartyId: string) =>
+      updateBusiness(counterpartyId, {
+        offerPhrase: counterpartyId !== suggestedId && !!sourceDescription?.trim(),
+      }),
+    [updateBusiness, suggestedId, sourceDescription],
+  );
+
+  const onPhraseDialogOpenChange = useCallback((open: boolean) => {
+    if (!open) {
+      setPhraseBusinessId(null);
+      setSimilarTransactionsOpen(true);
+    }
+  }, []);
+
+  // The list feeds the picker, which shows only while the transaction has no counterparty.
+  const { selectableBusinesses, fetching: businessesLoading } = useGetBusinesses({
+    pause: !!counterparty?.id,
+  });
   const { selectableSecurityBusinesses, fetching: securitiesLoading } = useGetSecurityBusinesses({
     pause: !isSecurityTrade,
   });
@@ -100,14 +132,14 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
               onChange={setSelectedBusinessId}
               search={search}
               onSearchChange={setSearch}
-              placeholder="Choose or create a business"
+              placeholder={t('Choose or create a business')}
               empty={search ? <InsertBusiness description={search} onAdd={updateBusiness} /> : null}
             />
-            <Tooltip content="Approve">
+            <Tooltip content={t('Approve')}>
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => selectedBusinessId && updateBusiness(selectedBusinessId)}
+                onClick={() => selectedBusinessId && approve(selectedBusinessId)}
                 disabled={
                   fetching ||
                   businessesLoading ||
@@ -121,6 +153,15 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
           </>
         )}
       </div>
+
+      {phraseBusinessId && (
+        <AddBusinessPhraseDialog
+          businessId={phraseBusinessId}
+          description={sourceDescription ?? ''}
+          open
+          onOpenChange={onPhraseDialogOpenChange}
+        />
+      )}
 
       <SimilarTransactionsModal
         transactionId={id}

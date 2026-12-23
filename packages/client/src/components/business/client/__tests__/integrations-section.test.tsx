@@ -1,6 +1,8 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IntegrationsSection_business$key } from '../../../../relay/__generated__/IntegrationsSection_business.graphql.js';
+import { fragmentKey } from '../../../../relay/testing.js';
 import { IntegrationsSection } from '../integrations-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -9,11 +11,16 @@ const { updateClientMock } = vi.hoisted(() => ({
   updateClientMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: () => [{ data: undefined, fetching: false, error: undefined }, vi.fn()],
+}));
+
+vi.mock('react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
 
@@ -21,7 +28,7 @@ vi.mock('@/hooks/use-update-client.js', () => ({
   useUpdateClient: () => ({ fetching: false, updateClient: updateClientMock }),
 }));
 
-// The page reads this fragment through `getFragmentData`, which returns it unchanged at runtime
+// The fragment data, handed back as it is by the mocked `useFragment`
 const business = {
   id: 'business-1',
   clientInfo: {
@@ -57,7 +64,7 @@ describe('IntegrationsSection', () => {
     await act(async () =>
       root.render(
         <IntegrationsSection
-          data={business as unknown as Parameters<typeof IntegrationsSection>[0]['data']}
+          business={fragmentKey<IntegrationsSection_business$key>(business)}
           refetchBusiness={refetchBusiness}
         />,
       ),

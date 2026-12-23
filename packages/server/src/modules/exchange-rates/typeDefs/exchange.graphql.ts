@@ -9,6 +9,37 @@ export default gql`
     ): ExchangeRates @requiresAuth
   }
 
+  extend type Mutation {
+    " super-admin only: pull Bank of Israel exchange rates; full re-fetches from 2010 to fill gaps "
+    syncExchangeRates(full: Boolean): ExchangeRatesSyncResult! @requiresAuth
+  }
+
+  " result of syncing fiat exchange rates from the Bank of Israel "
+  type ExchangeRatesSyncResult {
+    " first date fetched "
+    fromDate: TimelessDate!
+    " new dates stored "
+    inserted: Int!
+    " stored dates that had missing currencies filled "
+    updated: Int!
+    " stored rates that differ from the Bank of Israel's; they are kept, not overwritten "
+    conflicts: [ExchangeRateSyncConflict!]!
+    " true when another server instance was syncing "
+    skipped: Boolean!
+  }
+
+  " a stored rate that differs from the Bank of Israel's "
+  type ExchangeRateSyncConflict {
+    " the day of the rate "
+    date: TimelessDate!
+    " the currency of the rate "
+    currency: Currency!
+    " the rate stored in Accounter, which is kept "
+    stored: Float!
+    " the rate the Bank of Israel published "
+    fetched: Float!
+  }
+
   " Exchange rates on one day: each field is the value of one unit of that currency. A fiat field is null when no official rates are stored on or before the day "
   type ExchangeRates {
     " value of one Australian dollar in ILS "

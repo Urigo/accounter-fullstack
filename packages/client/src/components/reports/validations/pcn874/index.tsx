@@ -7,7 +7,7 @@ import {
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Pcn874ReportPatch } from './rerport-patch.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ValidatePcn874Reports(
     $businessId: UUID

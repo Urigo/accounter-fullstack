@@ -4,7 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react';
 import { AccounterLoader } from '../components/common/loaders/loader.js';
 import { UserContextDocument, type UserContextQuery } from '../gql/graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query UserContext {
     # Read in the same request as the user context, for the onboarding guard: one boot request
@@ -103,7 +103,7 @@ export interface UserInfo extends User {
 
 // Map the (now multi-business) server payload to the client context shape,
 // deriving the legacy single-business fields used across the app today.
-function toUserInfoContext(
+export function toUserInfoContext(
   userContext: NonNullable<UserContextQuery['userContext']>,
 ): UserInfo['context'] {
   const memberships = userContext.memberships ?? [];
@@ -171,7 +171,11 @@ function useUserContextState(
   setUserContext: (userContext: UserInfo | null) => void;
   setDefaults: (defaults: Defaults) => void;
 } {
-  const [defaults, setDefaults] = useState<Defaults>(null);
+  // An answer the first render already has (the root loader's read, answered from the lookup cache)
+  // is taken here: the check below only sees reads that change after it.
+  const [defaults, setDefaults] = useState<Defaults>(() =>
+    !fetching && data ? data.userContext : null,
+  );
   const [read, setRead] = useState({ data, fetching });
   if (read.data !== data || read.fetching !== fetching) {
     setRead({ data, fetching });

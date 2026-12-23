@@ -5,9 +5,11 @@ import {
   Shaam6111ValidationSeverity,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { direction, t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111ValidationIssues on Shaam6111Validation {
     isValid
@@ -35,30 +37,33 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
 
   if (issues.length === 0) {
     return (
-      <Alert className="mb-4 border-green-300 bg-green-50 text-green-800" dir="ltr">
+      <Alert className="mb-4 border-green-300 bg-green-50 text-green-800" dir={direction}>
         <CheckCircle2 className="h-4 w-4 text-green-700!" />
-        <AlertTitle>The report passes the SHAAM 6111 checks</AlertTitle>
-        <AlertDescription>The file is ready to download.</AlertDescription>
+        <AlertTitle>{t('The report passes the SHAAM 6111 checks')}</AlertTitle>
+        <AlertDescription>{t('The file is ready to download.')}</AlertDescription>
       </Alert>
     );
   }
 
   return (
-    <div className="mb-4 space-y-3" dir="ltr">
+    <div className="mb-4 space-y-3" dir={direction}>
       {errors.length > 0 && (
         <Alert variant="destructive">
           <XCircle className="h-4 w-4" />
           <AlertTitle>
-            {errors.length} blocking {errors.length === 1 ? 'issue' : 'issues'}: SHAAM would reject
-            this file
+            {errors.length === 1
+              ? t('1 blocking issue: SHAAM would reject this file')
+              : t('{count} blocking issues: SHAAM would reject this file', {
+                  count: errors.length,
+                })}
           </AlertTitle>
           <AlertDescription>
-            <ul className="mt-2 list-disc space-y-1 pl-4">
+            <ul className="mt-2 list-disc space-y-1 ps-4">
               {errors.map((issue, index) => (
                 <li key={`error-${index}`}>
-                  {issue.message}
+                  {serverText(issue.message)}
                   {issue.path && issue.path !== 'custom' && (
-                    <span className="ml-1 text-xs opacity-70">({issue.path})</span>
+                    <span className="ms-1 text-xs opacity-70">({issue.path})</span>
                   )}
                 </li>
               ))}
@@ -70,12 +75,14 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
         <Alert className="border-amber-300 bg-amber-50 text-amber-900">
           <AlertTriangle className="h-4 w-4 text-amber-700!" />
           <AlertTitle>
-            {warnings.length} {warnings.length === 1 ? 'item' : 'items'} to review before filing
+            {warnings.length === 1
+              ? t('1 item to review before filing')
+              : t('{count} items to review before filing', { count: warnings.length })}
           </AlertTitle>
           <AlertDescription>
-            <ul className="mt-2 list-disc space-y-1 pl-4">
+            <ul className="mt-2 list-disc space-y-1 ps-4">
               {warnings.map((issue, index) => (
-                <li key={`warning-${index}`}>{issue.message}</li>
+                <li key={`warning-${index}`}>{serverText(issue.message)}</li>
               ))}
             </ul>
           </AlertDescription>
@@ -85,12 +92,12 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
         <Alert className="border-sky-300 bg-sky-50 text-sky-900">
           <Info className="h-4 w-4 text-sky-700!" />
           <AlertTitle>
-            {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+            {notes.length === 1 ? t('1 note') : t('{count} notes', { count: notes.length })}
           </AlertTitle>
           <AlertDescription>
-            <ul className="mt-2 list-disc space-y-1 pl-4">
+            <ul className="mt-2 list-disc space-y-1 ps-4">
               {notes.map((issue, index) => (
-                <li key={`note-${index}`}>{issue.message}</li>
+                <li key={`note-${index}`}>{serverText(issue.message)}</li>
               ))}
             </ul>
           </AlertDescription>
@@ -98,7 +105,7 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
       )}
       {isValid && (
         <p className="text-sm text-muted-foreground">
-          No blocking issues: the file can be downloaded.
+          {t('No blocking issues: the file can be downloaded.')}
         </p>
       )}
     </div>

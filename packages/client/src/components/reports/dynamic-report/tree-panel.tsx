@@ -10,13 +10,16 @@ import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
 import type { AccountantStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import type { RowApproval } from './approval-status.js';
+import type { CodeDisplay, RowCode } from './code-slot.js';
 import type { RowComments } from './comment-indicator.js';
 import type { RowDiff } from './diff-markers.js';
 import type { RowAnnotations } from './row-trailing.js';
 import { TreeNodeRow, type LedgerFilter } from './tree-node.js';
 import type { ApprovalStats, EffectiveApproval } from './utils/approvals.js';
 import type { ReportDiff } from './utils/diff.js';
+import { buildBranchCodes, type EntityCodesById } from './utils/entity-codes.js';
 import { buildNodeStats, type CustomData, type FlatNode, type NodeStats } from './utils/types.js';
 import { isNarrowing, type RowVisibility } from './utils/visibility.js';
 
@@ -66,6 +69,65 @@ interface TreePanelProps {
   lockedOpenIds?: ReadonlySet<string>;
   /** The report's period and owner, which an expanded leaf's ledger records are filtered by. */
   ledgerFilter?: LedgerFilter;
+  /** The sort codes layer: set while it is on, absent while it is off. */
+  sortCodes?: EntityCodeLayer | null;
+  /** The IRS codes layer: set while it is on, absent while it is off. */
+  irsCodes?: EntityCodeLayer | null;
+}
+
+/** A layer showing one code of each entity (its sort code, its IRS code) in a column. */
+export type EntityCodeLayer = {
+  /** Each entity's code, by entity id. */
+  codes: EntityCodesById;
+  /** How the codes are named, shown and picked. */
+  display: CodeDisplay;
+  /**
+   * Saves a new code for a leaf's entity. Returns undefined for a leaf whose code can't be changed
+   * here, which then shows it read-only.
+   */
+  onChangeFor: (node: FlatNode<CustomData>) => ((code: number) => void) | undefined;
+  /** Entity ids whose code is being saved. */
+  savingIds: ReadonlySet<string>;
+};
+
+/**
+ * Builds each row's slot for one code layer, or nothing while the layer is off. Branch summaries
+ * count live leaves only: a ghost no longer contributes to its branch.
+ */
+function useRowCode(
+  layer: EntityCodeLayer | null,
+  nodes: FlatNode<CustomData>[],
+  ghostIds: Set<string>,
+): (node: FlatNode<CustomData>) => RowCode | undefined {
+  const branchCodes = useMemo(
+    () => (layer ? buildBranchCodes(nodes, layer.codes) : null),
+    [nodes, layer],
+  );
+
+  return useMemo(() => {
+    return (node: FlatNode<CustomData>): RowCode | undefined => {
+      if (!layer || !branchCodes) return undefined;
+      const { display } = layer;
+      // A ghost is a record of what left the report: it keeps its slot, empty, so the column lines up.
+      if (ghostIds.has(node.id)) return { display, kind: 'leaf', code: undefined };
+      if (node.droppable) {
+        const summary = branchCodes.get(node.id);
+        return {
+          display,
+          kind: 'branch',
+          codes: summary?.codes ?? [],
+          missing: summary?.missing ?? 0,
+        };
+      }
+      return {
+        display,
+        kind: 'leaf',
+        code: layer.codes.get(node.id),
+        onChange: layer.onChangeFor(node),
+        isSaving: layer.savingIds.has(node.id),
+      };
+    };
+  }, [layer, branchCodes, ghostIds]);
 }
 
 type RenderProps = Pick<
@@ -154,6 +216,8 @@ export function TreePanel({
   reviewVisibility = null,
   lockedOpenIds,
   ledgerFilter,
+  sortCodes = null,
+  irsCodes = null,
 }: TreePanelProps): ReactElement {
   const panelRef = useRef<HTMLDivElement>(null);
   const [isOver, setIsOver] = useState(false);
@@ -242,14 +306,19 @@ export function TreePanel({
     approvalsDisabledReason,
   ]);
 
+  const rowSortCode = useRowCode(sortCodes, nodes, ghostIds);
+  const rowIrsCode = useRowCode(irsCodes, nodes, ghostIds);
+
   const rowAnnotations = useMemo(
     () =>
       (node: FlatNode<CustomData>): RowAnnotations => ({
         diff: rowDiff(node.id),
         comments: treeId === 'report' ? rowComments?.(node, ghostIds.has(node.id)) : undefined,
         approval: rowApproval(node),
+        sortCode: rowSortCode(node),
+        irsCode: rowIrsCode(node),
       }),
-    [rowDiff, rowApproval, rowComments, treeId, ghostIds],
+    [rowDiff, rowApproval, rowComments, rowSortCode, rowIrsCode, treeId, ghostIds],
   );
 
   const renderProps: RenderProps = {
@@ -270,7 +339,7 @@ export function TreePanel({
   const hasUnfilteredRootNodes = renderedNodes.some(n => n.parent === treeId && !n.data.isHidden);
   const emptyText =
     isNarrowing(renderProps.reviewVisibility) && hasUnfilteredRootNodes
-      ? 'Nothing needs review'
+      ? t('Nothing needs review')
       : emptyMessage;
 
   const CollapseIcon =
@@ -288,9 +357,9 @@ export function TreePanel({
         <button
           className="flex-1 flex flex-col items-center justify-center gap-3 hover:bg-muted/50 transition-colors w-full"
           onClick={onToggleCollapse}
-          title={`Expand ${title}`}
+          title={t('Expand {title}', { title })}
         >
-          <CollapseIcon className="size-4 text-muted-foreground" />
+          <CollapseIcon className="size-4 text-muted-foreground rtl:-scale-x-100" />
           <span className="[writing-mode:vertical-rl] rotate-180 text-sm font-semibold text-muted-foreground select-none">
             {title}
           </span>
@@ -309,17 +378,17 @@ export function TreePanel({
               size="sm"
               className="size-7 p-0 text-muted-foreground"
               onClick={onToggleCollapse}
-              title={`Collapse ${title}`}
+              title={t('Collapse {title}', { title })}
             >
-              <CollapseIcon className="size-4" />
+              <CollapseIcon className="size-4 rtl:-scale-x-100" />
             </Button>
           )}
           <h2 className="font-semibold text-lg">{title}</h2>
         </div>
         {editMode && (
           <Button variant="outline" size="sm" onClick={onAddBranch}>
-            <FolderPlus className="size-4 mr-2" />
-            Add Branch
+            <FolderPlus className="size-4 me-2" />
+            {t('Add Branch')}
           </Button>
         )}
       </div>

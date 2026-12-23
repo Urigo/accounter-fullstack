@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
+import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
+import { adminContextRow } from './admin-context-row.js';
 import { QueryResult, QueryResultRow } from 'pg';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
@@ -36,12 +39,16 @@ describe('AdminContextProvider', () => {
     } as unknown as Mocked<AuthContextProvider>;
 
     // Inject mocks: authContextProvider (for auth context) and dbProvider
-    provider = new AdminContextProvider(authContextProvider, dbProvider);
+    provider = new AdminContextProvider(
+      authContextProvider,
+      dbProvider,
+      new AuditLogsProvider(dbProvider), new LedgerRecordsLockProvider(dbProvider),
+    );
   });
 
   it('should fetch admin context for the current user', async () => {
     dbProvider.query.mockResolvedValue({
-      rows: [{ owner_id: 'test-owner-id', default_local_currency: 'USD' }],
+      rows: [adminContextRow({ id: 'test-owner-id', default_local_currency: 'USD' })],
       rowCount: 1,
     } as unknown as QueryResultWithRows);
 
@@ -69,7 +76,7 @@ describe('AdminContextProvider', () => {
       const serializedValues = JSON.stringify(values ?? []);
       if (serializedValues.includes(scopedOwnerId)) {
         return Promise.resolve(
-          asQueryResult([{ owner_id: scopedOwnerId, default_local_currency: 'USD' }]),
+          asQueryResult([adminContextRow({ id: scopedOwnerId, default_local_currency: 'USD' })]),
         );
       }
       return Promise.resolve(asQueryResult([]));
@@ -96,7 +103,7 @@ describe('AdminContextProvider', () => {
       const serializedValues = JSON.stringify(values ?? []);
       if (serializedValues.includes(primaryOwnerId)) {
         return Promise.resolve(
-          asQueryResult([{ owner_id: primaryOwnerId, default_local_currency: 'USD' }]),
+          asQueryResult([adminContextRow({ id: primaryOwnerId, default_local_currency: 'USD' })]),
         );
       }
       return Promise.resolve(asQueryResult([]));
@@ -124,7 +131,7 @@ describe('AdminContextProvider', () => {
       const serializedValues = JSON.stringify(values ?? []);
       if (serializedValues.includes(firstScopedOwnerId)) {
         return Promise.resolve(
-          asQueryResult([{ owner_id: firstScopedOwnerId, default_local_currency: 'USD' }]),
+          asQueryResult([adminContextRow({ id: firstScopedOwnerId, default_local_currency: 'USD' })]),
         );
       }
       return Promise.resolve(asQueryResult([]));
@@ -152,7 +159,7 @@ describe('AdminContextProvider', () => {
       const serializedValues = JSON.stringify(values ?? []);
       if (serializedValues.includes(scopedOwnerId)) {
         return Promise.resolve(
-          asQueryResult([{ owner_id: scopedOwnerId, default_local_currency: 'EUR' }]),
+          asQueryResult([adminContextRow({ id: scopedOwnerId, default_local_currency: 'EUR' })]),
         );
       }
       return Promise.resolve(asQueryResult([]));
@@ -164,16 +171,28 @@ describe('AdminContextProvider', () => {
     expect(result?.defaultLocalCurrency).toBe('EUR');
   });
 
-  // Loading a context takes two queries: the user_context row, then the tenant's security
-  // businesses, which join internalWalletsIds.
-  const QUERIES_PER_CONTEXT_LOAD = 2;
+  // Loading a context takes one query: the admin context row, with the ids of the tenant's
+  // security businesses (which join internalWalletsIds) as a column of it.
+  const QUERIES_PER_CONTEXT_LOAD = 1;
+  // Saving one takes two: the update, then the tenant's security businesses.
+  const QUERIES_PER_CONTEXT_UPDATE = 2;
+
+  function mockContextLoad(
+    context: Record<string, unknown>,
+    securityBusinesses: Array<{ id: string; owner_id: string }> = [],
+  ) {
+    dbProvider.query.mockResolvedValueOnce({
+      rows: [{ ...context, own_security_business_ids: securityBusinesses.map(({ id }) => id) }],
+      rowCount: 1,
+    } as unknown as QueryResultWithRows);
+  }
 
   /**
-   * The two queries return different shapes, so they are stubbed separately: answering the
-   * security-businesses query with a user_context row would put an `undefined` id into
-   * internalWalletsIds and hide the very thing the enrichment is supposed to do.
+   * The update and the security-businesses query return different shapes, so they are stubbed
+   * separately: answering the security-businesses query with an admin context row would put an
+   * `undefined` id into internalWalletsIds and hide the very thing the enrichment is supposed to do.
    */
-  function mockContextLoad(
+  function mockContextUpdate(
     context: Record<string, unknown>,
     securityBusinesses: Array<{ id: string; owner_id: string }> = [],
   ) {
@@ -188,7 +207,7 @@ describe('AdminContextProvider', () => {
   }
 
   it('should cache the result', async () => {
-    mockContextLoad({ owner_id: 'test-owner-id' });
+    mockContextLoad(adminContextRow({ id: 'test-owner-id' }));
 
     await provider.getAdminContext();
     await provider.getAdminContext();
@@ -198,10 +217,10 @@ describe('AdminContextProvider', () => {
   it('adds the security businesses to the internal wallets, once each', async () => {
     const generalSecuritiesId = '0190a1b2-0000-7000-8000-0000000000e1';
     mockContextLoad(
-      {
-        owner_id: 'test-owner-id',
+      adminContextRow({
+        id: 'test-owner-id',
         securities_context: { foreignSecuritiesBusinessId: generalSecuritiesId },
-      },
+      }),
       [
         { id: 'security-a', owner_id: 'test-owner-id' },
         { id: 'security-b', owner_id: 'test-owner-id' },
@@ -218,37 +237,25 @@ describe('AdminContextProvider', () => {
     expect(walletIds).not.toContain(undefined);
   });
 
-  it('no longer reads the deprecated foreign securities columns', async () => {
-    mockContextLoad({
-      owner_id: 'test-owner-id',
-      foreign_securities_business_id: '0190a1b2-0000-7000-8000-0000000000e2',
-      foreign_securities_fees_category_id: '0190a1b2-0000-7000-8000-0000000000e3',
-    });
-
-    const context = await provider.getAdminContext();
-
-    expect(context!.foreignSecurities.foreignSecuritiesBusinessId).toBeNull();
-    expect(context!.foreignSecurities.foreignSecuritiesFeesCategoryId).toBeNull();
-    expect(context!.financialAccounts.internalWalletsIds).not.toContain(
-      '0190a1b2-0000-7000-8000-0000000000e2',
-    );
-  });
-
   it('should invalidate cache on update', async () => {
-    mockContextLoad({ owner_id: 'test-owner-id', default_local_currency: 'USD' });
+    mockContextLoad(adminContextRow({ id: 'test-owner-id', default_local_currency: 'USD' }));
 
     await provider.getAdminContext();
     expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD);
 
-    mockContextLoad({ owner_id: 'test-owner-id', default_local_currency: 'EUR' });
+    mockContextUpdate(adminContextRow({ id: 'test-owner-id', default_local_currency: 'EUR' }));
 
     await provider.updateAdminContext({ defaultLocalCurrency: 'EUR' });
-    expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD * 2);
+    expect(dbProvider.query).toHaveBeenCalledTimes(
+      QUERIES_PER_CONTEXT_LOAD + QUERIES_PER_CONTEXT_UPDATE,
+    );
 
     // The cache should now have the updated value from updateAdminContext
     const result = await provider.getAdminContext();
     expect(result?.defaultLocalCurrency).toBe('EUR');
     // No additional call, using cache
-    expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD * 2);
+    expect(dbProvider.query).toHaveBeenCalledTimes(
+      QUERIES_PER_CONTEXT_LOAD + QUERIES_PER_CONTEXT_UPDATE,
+    );
   });
 });

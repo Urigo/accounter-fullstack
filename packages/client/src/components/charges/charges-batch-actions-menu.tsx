@@ -3,8 +3,7 @@ import { ChevronDown, MoreVertical, RefreshCcwDot, Stamp, Tags } from 'lucide-re
 import type { Table } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { AccountantStatus } from '../../gql/graphql.js';
-import { useBatchUpdateChargesAccountantApproval } from '../../hooks/use-batch-update-charges-accountant-approval.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
+import { t } from '../../i18n/index.js';
 import { ConfirmationModal } from '../common/index.js';
 import { accountantApprovalOptions } from '../common/inputs/accountant-status-menu.js';
 import { Button } from '../ui/button.js';
@@ -17,6 +16,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
+import { useChargeHooks } from './charge-hooks.js';
 import { ChargesBatchTagsDialog } from './charges-batch-tags-dialog.js';
 import type { ChargeRow } from './charges-table.js';
 
@@ -40,6 +40,7 @@ const STATUS_ORDER = [
  * charges, after a confirmation), each in a single request.
  */
 export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): ReactElement {
+  const { useRegenerateLedgerRecords, useBatchUpdateChargesAccountantApproval } = useChargeHooks();
   const { regenerateLedgerRecords } = useRegenerateLedgerRecords();
   const { batchUpdateChargesAccountantApproval } = useBatchUpdateChargesAccountantApproval();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -116,17 +117,17 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
         <>
           <Button variant="secondary" size="sm" onClick={() => setConfirmOpen(true)}>
             <RefreshCcwDot className="size-4" />
-            Regenerate ledger
+            {t('Regenerate ledger')}
           </Button>
           <Button variant="secondary" size="sm" onClick={() => setTagsOpen(true)}>
             <Tags className="size-4" />
-            Change tags
+            {t('Change tags')}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="secondary" size="sm">
                 <Stamp className="size-4" />
-                Accountant status
+                {t('Accountant status')}
                 <ChevronDown className="size-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -140,7 +141,7 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
               variant="ghost"
               size="icon"
               className="size-6"
-              aria-label="Batch charge actions"
+              aria-label={t('Batch charge actions')}
               onClick={event => event.stopPropagation()}
             >
               <MoreVertical className="size-4" />
@@ -149,16 +150,16 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
           <DropdownMenuContent align="start">
             <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setConfirmOpen(true)}>
               <RefreshCcwDot className="size-4" />
-              Regenerate ledger
+              {t('Regenerate ledger')}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setTagsOpen(true)}>
               <Tags className="size-4" />
-              Change tags
+              {t('Change tags')}
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger disabled={selectedCount === 0}>
                 <Stamp className="size-4" />
-                Accountant status
+                {t('Accountant status')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>{statusItems}</DropdownMenuSubContent>
             </DropdownMenuSub>
@@ -169,9 +170,16 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
         open={confirmOpen}
         setOpen={setConfirmOpen}
         onConfirm={onRegenerate}
-        title={`Are you sure you want to regenerate ledger records for ${selectedCount} selected charge${
-          selectedCount === 1 ? '' : 's'
-        }?`}
+        title={
+          selectedCount === 1
+            ? t('Are you sure you want to regenerate ledger records for 1 selected charge?')
+            : t(
+                'Are you sure you want to regenerate ledger records for {count} selected charges?',
+                {
+                  count: selectedCount,
+                },
+              )
+        }
       />
       <ConfirmationModal
         open={statusConfirmOpen}
@@ -181,9 +189,16 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
             void onSetAccountantStatus(pendingStatus);
           }
         }}
-        title={`Set accountant status to "${
-          pendingStatus ? accountantApprovalOptions[pendingStatus].label : ''
-        }" for ${selectedCount} selected charge${selectedCount === 1 ? '' : 's'}?`}
+        title={
+          selectedCount === 1
+            ? t('Set accountant status to "{status}" for 1 selected charge?', {
+                status: pendingStatus ? accountantApprovalOptions[pendingStatus].label : '',
+              })
+            : t('Set accountant status to "{status}" for {count} selected charges?', {
+                status: pendingStatus ? accountantApprovalOptions[pendingStatus].label : '',
+                count: selectedCount,
+              })
+        }
       />
       <ChargesBatchTagsDialog
         chargeIds={selectedIds}

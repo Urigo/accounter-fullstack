@@ -1,10 +1,14 @@
 import { useMemo, type ReactElement } from 'react';
 import { Fullscreen } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { encodeFilters } from '@/router/routes.js';
-import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
+import { t } from '../../../i18n/index.js';
+import {
+  BusinessExtendedInfo,
+  prefetchBusinessExtendedInfo,
+} from '../../business-ledger/business-extended-info.js';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { useEntityYear, type EntityYear, type EntityYearRange } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
@@ -21,6 +25,20 @@ function getFullscreenHref(path: string, range: EntityYearRange | null): string 
   return `${path}?${new URLSearchParams({ [LEDGER_FILTERS_PARAM]: filters })}`;
 }
 
+/** The table's filter for the year range (null for all years). Its prefetch builds the same one. */
+function balanceFilter(ownerIds: string[] | undefined, range: EntityYearRange | null) {
+  return { ownerIds, fromDate: range?.fromDate, toDate: range?.toDate };
+}
+
+/** Fetches the section for a year range (null for all years) before it opens. */
+export function prefetchBalanceSection(
+  entityId: string,
+  ownerIds: string[] | undefined,
+  range: EntityYearRange | null,
+): Promise<void> | null {
+  return prefetchBusinessExtendedInfo(entityId, balanceFilter(ownerIds, range));
+}
+
 interface Props {
   /** Any financial entity: a business or a tax category */
   entityId: string;
@@ -31,6 +49,10 @@ interface Props {
   fullscreenHref: string;
   /** The year shown when the URL has no `?year=`: a calendar year, or `'all'` for the full history */
   defaultYear: EntityYear;
+  /** The first year the filter offers, instead of the year the business started using Accounter */
+  minYear?: number;
+  /** The last year the filter offers, instead of the current year */
+  maxYear?: number;
 }
 
 /**
@@ -42,34 +64,42 @@ interface Props {
  * balance. The Ledger tab matches a record by its invoice date OR its value date, while the balance
  * uses the invoice date only, so the two can differ for records at a year boundary.
  */
-export function BalanceSection({ entityId, fullscreenHref, defaultYear }: Props): ReactElement {
+export function BalanceSection({
+  entityId,
+  fullscreenHref,
+  defaultYear,
+  minYear,
+  maxYear,
+}: Props): ReactElement {
   const ownerIds = useOwnerScopeIds();
 
-  const { year, setYear, range } = useEntityYear(defaultYear);
+  const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
-  const filter = useMemo(
-    () => ({ ownerIds, fromDate: range?.fromDate, toDate: range?.toDate }),
-    [ownerIds, range],
-  );
+  const filter = useMemo(() => balanceFilter(ownerIds, range), [ownerIds, range]);
 
   return (
     <Card>
       <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
         <div>
-          <CardTitle>Balance</CardTitle>
+          <CardTitle>{t('Balance')}</CardTitle>
           <CardDescription>
             {year === 'all'
-              ? 'Balance overview of all years'
-              : `Movements in ${year} (opening balance not included)`}
+              ? t('Balance overview of all years')
+              : t('Movements in {year} (opening balance not included)', { year })}
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">
-          <EntityYearFilter year={year} onChange={setYear} />
+          <EntityYearFilter
+            year={year}
+            onChange={setYear}
+            minYear={bounds.minYear}
+            maxYear={bounds.maxYear}
+          />
           {/* One focusable link styled as a button: a <button> inside an <a> is invalid HTML */}
           <Button asChild variant="outline" size="icon">
             <Link
               to={getFullscreenHref(fullscreenHref, range)}
-              aria-label="Open full-screen ledger"
+              aria-label={t('Open full-screen ledger')}
             >
               <Fullscreen />
             </Link>

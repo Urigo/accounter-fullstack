@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -10,12 +10,10 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  BusinessLedgerInfoDocument,
-  Currency,
-  type BusinessLedgerInfoQuery,
-  type BusinessTransactionsFilter,
-} from '../../gql/graphql.js';
+import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
+import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -32,9 +30,8 @@ import { getAllColumns, getInitialColumnVisibility } from './business-extended-i
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessLedgerInfo($filters: BusinessTransactionsFilter) {
+const businessExtendedInfoQuery = graphql`
+  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
@@ -73,16 +70,38 @@ import { DownloadCSV } from './download-csv.js';
 `;
 
 export type ExtendedLedger = Extract<
-  BusinessLedgerInfoQuery['businessTransactionsFromLedgerRecords'],
+  BusinessExtendedInfoQuery['response']['businessTransactionsFromLedgerRecords'],
   { __typename?: 'BusinessTransactionsFromLedgerRecordsSuccessfulResult' }
 >['businessTransactions'][number] & {
   ilsBalance: number;
   [currencyBalance: string]: number;
 };
 
+type ExtendedInfoFilter = Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+
 interface Props {
   businessID: string;
-  filter?: Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+  filter?: ExtendedInfoFilter;
+}
+
+/** The table's query variables. Its prefetch builds the same ones. */
+function businessExtendedInfoVariables(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): BusinessExtendedInfoQuery['variables'] {
+  const { fromDate, ownerIds, toDate } = filter ?? {};
+  return { filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] } };
+}
+
+/** Fetches the table's ledger records before it is shown (see `prefetchSectionQuery`). */
+export function prefetchBusinessExtendedInfo(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): Promise<void> | null {
+  return prefetchSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
+    businessExtendedInfoVariables(businessID, filter),
+  );
 }
 
 const STORAGE_KEY_PREFIX = 'businessLedger';
@@ -117,28 +136,23 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     }
   }, [sorting]);
 
-  const { fromDate, ownerIds, toDate } = filter ?? {};
-  const [{ data, fetching }] = useQuery({
-    query: BusinessLedgerInfoDocument,
-    variables: {
-      filters: {
-        fromDate,
-        ownerIds,
-        toDate,
-        businessIDs: [businessID],
-      },
-    },
-  });
+  // Another period keeps the table in place until its rows are in.
+  const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
+    businessExtendedInfoVariables(businessID, filter),
+    { keepPreviousData: true },
+  );
 
   const ledgerRecords = useMemo(
     () =>
-      data?.businessTransactionsFromLedgerRecords.__typename === 'CommonError'
-        ? []
-        : // Copy before sorting: the array belongs to urql's cache. Records sharing a date keep the
-          // server's order, so the running balances below are deterministic.
-          [...(data?.businessTransactionsFromLedgerRecords.businessTransactions ?? [])].sort(
-            (a, b) => a.invoiceDate.localeCompare(b.invoiceDate),
-          ),
+      data?.businessTransactionsFromLedgerRecords.__typename ===
+      'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
+        ? // Copy before sorting: the array belongs to Relay's store. Records sharing a date keep
+          // the server's order, so the running balances below are deterministic.
+          [...data.businessTransactionsFromLedgerRecords.businessTransactions].sort((a, b) =>
+            a.invoiceDate.localeCompare(b.invoiceDate),
+          )
+        : [],
     [data],
   );
 
@@ -283,19 +297,19 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+            <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-500" />
             <Input
-              placeholder="Search reference, details, business..."
+              placeholder={t('Search reference, details, business...')}
               value={globalFilter ?? ''}
               onChange={e => setGlobalFilter(e.target.value)}
-              className="pl-8"
+              className="ps-8"
             />
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">
-                <ChevronDown className="mr-2 h-4 w-4" />
-                Columns
+                <ChevronDown className="me-2 h-4 w-4" />
+                {t('Columns')}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">
@@ -347,7 +361,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No transactions found.
+                  {t('No transactions found.')}
                 </TableCell>
               </TableRow>
             )}
@@ -357,17 +371,19 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <p className="text-sm text-gray-700">
-            Showing {table.state.pagination.pageIndex * table.state.pagination.pageSize + 1} to{' '}
-            {Math.min(
-              (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
-              table.getFilteredRowModel().rows.length,
-            )}{' '}
-            of {table.getFilteredRowModel().rows.length} transactions
+            {t('Showing {from} to {to} of {total} transactions', {
+              from: table.state.pagination.pageIndex * table.state.pagination.pageSize + 1,
+              to: Math.min(
+                (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
+                table.getFilteredRowModel().rows.length,
+              ),
+              total: table.getFilteredRowModel().rows.length,
+            })}
           </p>
         </div>
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium">Rows per page:</p>
+            <p className="text-sm font-medium">{t('Rows per page:')}</p>
             <Select
               value={String(table.state.pagination.pageSize)}
               onValueChange={value => {

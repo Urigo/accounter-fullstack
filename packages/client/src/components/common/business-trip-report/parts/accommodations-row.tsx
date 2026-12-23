@@ -8,6 +8,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { useUpdateBusinessTripAccommodationsExpense } from '../../../../hooks/use-update-business-trip-accommodations-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../ui/form.js';
 import { Input } from '../../../ui/input.js';
@@ -18,7 +19,7 @@ import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expen
 import { AttendeesStayInput } from './attendee-stay-input.js';
 import { CoreExpenseRow } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAccommodationsRowFields on BusinessTripAccommodationExpense {
     id
@@ -108,7 +109,7 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
               />
             ) : (
               <div className={accommodationExpense.country ? undefined : 'text-red-500'}>
-                {accommodationExpense.country?.name ?? 'Missing'}
+                {accommodationExpense.country?.name ?? t('Missing')}
               </div>
             )}
           </form>
@@ -141,7 +142,7 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
             </Form>
           ) : (
             <div className={accommodationExpense.nightsCount ? undefined : 'text-red-500'}>
-              {accommodationExpense.nightsCount ?? 'Missing'}
+              {accommodationExpense.nightsCount ?? t('Missing')}
             </div>
           )}
         </div>
@@ -164,7 +165,7 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
                 </li>
               ))
             ) : (
-              <li className="list-none text-red-500 text-sm">Missing</li>
+              <li className="list-none text-red-500 text-sm">{t('Missing')}</li>
             )}
           </ul>
         )}
@@ -172,7 +173,7 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
       <TableCell>
         {onChange && (
           <>
-            <Tooltip content="Edit">
+            <Tooltip content={t('Edit')}>
               <Button
                 disabled={updatingInProcess}
                 variant={isEditMode ? 'default' : 'outline'}
@@ -187,7 +188,7 @@ export const AccommodationsRow = ({ data, businessTripId, onChange }: Props): Re
               </Button>
             </Tooltip>
             {isEditMode && (
-              <Tooltip content="Confirm Changes">
+              <Tooltip content={t('Confirm Changes')}>
                 <Button
                   type="submit"
                   form={`form ${accommodationExpense.id}`}

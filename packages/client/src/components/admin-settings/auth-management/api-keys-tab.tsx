@@ -44,10 +44,11 @@ import { ListApiKeysDocument, type ListApiKeysQuery } from '@/gql/graphql.js';
 import { writeToClipboard } from '@/helpers/clipboard.js';
 import { useGenerateApiKey } from '@/hooks/use-generate-api-key.js';
 import { useRevokeApiKey } from '@/hooks/use-revoke-api-key.js';
+import { numericDateLocale, t, tc } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ListApiKeys {
     listApiKeys {
@@ -62,12 +63,12 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
 // API keys may only be issued for automated roles (mirrors the server allow-list).
 const API_KEY_ROLES = [
-  { value: 'scraper', label: 'Scraper' },
-  { value: 'gmail_listener', label: 'Gmail Listener' },
+  { value: 'scraper', label: t('Scraper') },
+  { value: 'gmail_listener', label: t('Gmail Listener') },
 ] as const;
 
 const formSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required'),
+  name: z.string().trim().min(1, t('Name is required')),
   roleId: z.enum(['scraper', 'gmail_listener']),
 });
 
@@ -104,9 +105,9 @@ export function ApiKeysTab(): ReactElement {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-medium">API Keys</h2>
+          <h2 className="text-lg font-medium">{t('API Keys')}</h2>
           <p className="text-sm text-muted-foreground">
-            Programmatic access keys for automated roles.
+            {t('Programmatic access keys for automated roles.')}
           </p>
         </div>
         <GenerateApiKeyDialog onCreated={refetch} />
@@ -114,7 +115,7 @@ export function ApiKeysTab(): ReactElement {
 
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load API keys</AlertTitle>
+          <AlertTitle>{t('Failed to load API keys')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching ? (
@@ -122,16 +123,16 @@ export function ApiKeysTab(): ReactElement {
           <AccounterBarSpinner />
         </div>
       ) : apiKeys.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">No API keys yet.</p>
+        <p className="p-6 text-center text-sm text-muted-foreground">{t('No API keys yet.')}</p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Last Used</TableHead>
-              <TableHead>Created</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t('Name')}</TableHead>
+              <TableHead>{t('Role')}</TableHead>
+              <TableHead>{t('Last Used')}</TableHead>
+              <TableHead>{t('Created')}</TableHead>
+              <TableHead className="text-end">{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -142,17 +143,24 @@ export function ApiKeysTab(): ReactElement {
                   {API_KEY_ROLES.find(role => role.value === key.roleId)?.label ?? key.roleId}
                 </TableCell>
                 <TableCell>
-                  {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
+                  {key.lastUsedAt
+                    ? new Date(key.lastUsedAt).toLocaleString(numericDateLocale)
+                    : t('Never')}
                 </TableCell>
-                <TableCell>{new Date(key.createdAt).toLocaleDateString()}</TableCell>
-                <TableCell className="text-right">
+                <TableCell>
+                  {new Date(key.createdAt).toLocaleDateString(numericDateLocale)}
+                </TableCell>
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(key.id)}
-                    title={`Revoke "${key.name}"? This cannot be undone and any client using it will lose access.`}
+                    title={t(
+                      'Revoke "{name}"? This cannot be undone and any client using it will lose access.',
+                      { name: key.name },
+                    )}
                   >
                     <Button variant="destructive" size="sm" disabled={revoking}>
                       <Trash2 className="size-4" />
-                      Revoke
+                      {tc('access', 'Revoke')}
                     </Button>
                   </ConfirmationModal>
                 </TableCell>
@@ -201,7 +209,7 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
   const handleCopy = useCallback(() => {
     if (generatedKey) {
       writeToClipboard(generatedKey);
-      toast.success('Copied', { description: 'API key copied to clipboard' });
+      toast.success(t('Copied'), { description: t('API key copied to clipboard') });
     }
   }, [generatedKey]);
 
@@ -210,7 +218,7 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
       <DialogTrigger asChild>
         <Button>
           <KeyRound className="size-4" />
-          Generate New Key
+          {t('Generate New Key')}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -230,35 +238,39 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
         {generatedKey ? (
           <>
             <DialogHeader>
-              <DialogTitle>API Key Created</DialogTitle>
-              <DialogDescription>Copy your key now — it will not be shown again.</DialogDescription>
+              <DialogTitle>{t('API Key Created')}</DialogTitle>
+              <DialogDescription>
+                {t('Copy your key now — it will not be shown again.')}
+              </DialogDescription>
             </DialogHeader>
             <Alert variant="destructive">
               <ShieldAlert className="size-4" />
-              <AlertTitle>Save this key immediately</AlertTitle>
+              <AlertTitle>{t('Save this key immediately')}</AlertTitle>
               <AlertDescription>
-                For security, the plaintext key is shown only once and cannot be retrieved later.
+                {t(
+                  'For security, the plaintext key is shown only once and cannot be retrieved later.',
+                )}
               </AlertDescription>
             </Alert>
             <div className="flex items-center gap-2">
               <Input readOnly value={generatedKey} className="font-mono text-xs" />
               <Button type="button" variant="outline" size="icon" onClick={handleCopy}>
                 <Copy className="size-4" />
-                <span className="sr-only">Copy API key</span>
+                <span className="sr-only">{t('Copy API key')}</span>
               </Button>
             </div>
             <DialogFooter>
               <Button type="button" onClick={() => handleOpenChange(false)}>
-                Done
+                {tc('button', 'Done')}
               </Button>
             </DialogFooter>
           </>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Generate New API Key</DialogTitle>
+              <DialogTitle>{t('Generate New API Key')}</DialogTitle>
               <DialogDescription>
-                Create a key for programmatic access. Choose a descriptive name and a role.
+                {t('Create a key for programmatic access. Choose a descriptive name and a role.')}
               </DialogDescription>
             </DialogHeader>
             <Form {...form}>
@@ -268,9 +280,9 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Name</FormLabel>
+                      <FormLabel>{t('Name')}</FormLabel>
                       <FormControl>
-                        <Input placeholder="e.g. Production Scraper" {...field} />
+                        <Input placeholder={t('e.g. Production Scraper')} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -281,11 +293,11 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
                   name="roleId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Role</FormLabel>
+                      <FormLabel>{t('Role')}</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select a role" />
+                            <SelectValue placeholder={t('Select a role')} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -303,7 +315,7 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
                 <DialogFooter>
                   <Button type="submit" disabled={fetching}>
                     {fetching && <Loader2 className="size-4 animate-spin" />}
-                    Generate
+                    {t('Generate')}
                   </Button>
                 </DialogFooter>
               </form>

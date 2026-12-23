@@ -3,9 +3,10 @@ import {
   type UpdateFinancialAccountMutation,
   type UpdateFinancialAccountMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateFinancialAccount(
     $financialAccountId: UUID!
@@ -35,12 +36,14 @@ export const useUpdateFinancialAccount = (): UseUpdateFinancialAccount => {
   const { fetching, execute } = useApiMutation({
     document: UpdateFinancialAccountDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.financialAccountId}`,
-    loadingMessage: 'Updating financial account',
+    loadingMessage: t('Updating financial account'),
     errorMessage: variables =>
-      `Error updating financial account ID [${variables.financialAccountId}]`,
+      t('Error updating financial account ID [{financialAccountId}]', {
+        financialAccountId: variables.financialAccountId,
+      }),
     commonErrorPath: 'updateFinancialAccount',
     select: data => data.updateFinancialAccount,
-    successToast: { description: 'Financial account updated' },
+    successToast: { description: t('Financial account updated') },
   });
 
   return {

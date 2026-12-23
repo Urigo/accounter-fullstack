@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helper
 import { useGetFinancialEntities } from '../../../../hooks/use-get-financial-entities.js';
 import { useGetTags } from '../../../../hooks/use-get-tags.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
+import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-provider.js';
 import {
   ComboBox,
@@ -48,10 +49,18 @@ export const Periods = {
 
 export type Period = (typeof Periods)[keyof typeof Periods];
 
+const PERIOD_LABELS: Record<Period, string> = {
+  [Periods.MONTHLY]: t('Monthly'),
+  [Periods.BI_MONTHLY]: t('Bi-monthly'),
+  [Periods.QUARTERLY]: t('Quarterly'),
+  [Periods.SEMI_ANNUALLY]: t('Semi-Annually'),
+  [Periods.ANNUALLY]: t('Annually'),
+};
+
 const balanceReportFilterSchema = z.object({
   ownerId: z.string().optional(),
-  fromDate: z.string().regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd'),
-  toDate: z.string().regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd'),
+  fromDate: z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd')),
+  toDate: z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd')),
   period: z.enum([
     Periods.MONTHLY,
     Periods.BI_MONTHLY,
@@ -171,14 +180,14 @@ function BalanceReportFiltersForm({
             name="ownerId"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Admin Business</FormLabel>
+                <FormLabel>{t('Admin Business')}</FormLabel>
                 <FormControl>
                   <ComboBox
                     onChange={field.onChange}
                     data={adminBusinesses}
                     value={soleAdminBusinessId ?? field.value}
                     disabled={fetchingAdminBusinesses || !!soleAdminBusinessId}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     formPart
                   />
                 </FormControl>
@@ -191,7 +200,7 @@ function BalanceReportFiltersForm({
             name="fromDate"
             render={({ field, fieldState }) => (
               <FormItem>
-                <FormLabel htmlFor="balance-report-from-date">From Date</FormLabel>
+                <FormLabel htmlFor="balance-report-from-date">{t('From Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="balance-report-from-date"
@@ -211,7 +220,7 @@ function BalanceReportFiltersForm({
             name="toDate"
             render={({ field, fieldState }) => (
               <FormItem>
-                <FormLabel htmlFor="balance-report-to-date">To Date</FormLabel>
+                <FormLabel htmlFor="balance-report-to-date">{t('To Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="balance-report-to-date"
@@ -231,13 +240,16 @@ function BalanceReportFiltersForm({
             name="period"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Period</FormLabel>
+                <FormLabel>{t('Period')}</FormLabel>
                 <FormControl>
                   <ComboBox
                     onChange={field.onChange}
-                    data={Object.values(Periods).map(period => ({ value: period, label: period }))}
+                    data={Object.values(Periods).map(period => ({
+                      value: period,
+                      label: PERIOD_LABELS[period],
+                    }))}
                     value={field.value}
-                    placeholder="Select period"
+                    placeholder={t('Select period')}
                     formPart
                   />
                 </FormControl>
@@ -250,7 +262,7 @@ function BalanceReportFiltersForm({
             name="filterFinancialAccounts"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Filter Out Financial Accounts</FormLabel>
+                <FormLabel>{t('Filter Out Financial Accounts')}</FormLabel>
                 <FormControl>
                   <div className="flex h-9 items-center">
                     <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -265,7 +277,7 @@ function BalanceReportFiltersForm({
             name="financialAccountsBusinesses"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Financial Accounts Businesses</FormLabel>
+                <FormLabel>{t('Financial Accounts Businesses')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -273,7 +285,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={financialEntitiesFetching || !filterFinancialAccounts}
                   />
@@ -287,7 +299,7 @@ function BalanceReportFiltersForm({
             name="includedCounterparties"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Included Counterparties</FormLabel>
+                <FormLabel>{t('Included Counterparties')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -295,7 +307,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={financialEntitiesFetching}
                   />
@@ -309,7 +321,7 @@ function BalanceReportFiltersForm({
             name="excludedCounterparties"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Excluded Counterparties</FormLabel>
+                <FormLabel>{t('Excluded Counterparties')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -317,7 +329,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={financialEntitiesFetching || shouldBlockExcludedCounterparties}
                   />
@@ -331,7 +343,7 @@ function BalanceReportFiltersForm({
             name="includedAccounts"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Included Accounts</FormLabel>
+                <FormLabel>{t('Included Accounts')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -339,7 +351,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={financialAccountsFetching}
                   />
@@ -353,7 +365,7 @@ function BalanceReportFiltersForm({
             name="excludedAccounts"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Excluded Accounts</FormLabel>
+                <FormLabel>{t('Excluded Accounts')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -361,7 +373,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={financialAccountsFetching || shouldBlockExcludedAccounts}
                   />
@@ -375,7 +387,7 @@ function BalanceReportFiltersForm({
             name="includedTags"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Included Tags</FormLabel>
+                <FormLabel>{t('Included Tags')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -383,7 +395,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={tagsFetching}
                   />
@@ -397,7 +409,7 @@ function BalanceReportFiltersForm({
             name="excludedTags"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Excluded Tags</FormLabel>
+                <FormLabel>{t('Excluded Tags')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -405,7 +417,7 @@ function BalanceReportFiltersForm({
                     onValueChange={field.onChange}
                     defaultValue={field.value ?? []}
                     value={field.value ?? []}
-                    placeholder="Scroll to see all options"
+                    placeholder={t('Scroll to see all options')}
                     variant="default"
                     disabled={tagsFetching || shouldBlockExcludedTags}
                   />
@@ -417,10 +429,10 @@ function BalanceReportFiltersForm({
         </SimpleGrid>
         <div className="flex justify-center mt-5 gap-3">
           <Button type="submit" disabled={fetchingAdminBusinesses}>
-            Filter
+            {t('Filter')}
           </Button>
           <Button type="button" variant="destructive" onClick={closeModal}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>
@@ -455,7 +467,7 @@ export function BalanceReportFilters({
   const onSetFilter = useCallback(
     (newFilter: BalanceReportFilter) => {
       // looks for actual changes before triggering update
-      if (!equal(newFilter, filter)) {
+      if (!dequal(newFilter, filter)) {
         setFilter(newFilter);
         setIsFiltered(!!newFilter);
       }

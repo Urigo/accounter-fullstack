@@ -16,6 +16,9 @@ nvm use $(cat .node-version)
 yarn install
 ```
 
+This also installs a pre-commit hook that formats your staged files with Prettier when you commit;
+set `HUSKY=0` to skip it. See [Git hooks](#git-hooks).
+
 3. Create the `.env` files:
 
 ```sh
@@ -80,18 +83,12 @@ different terminals.
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
    then run `yarn seed:production`.
 
-8. Load your data into the database (first set correct env vars):
+8. Load your data into the database with the
+   [`@accounter/scraper-app`](packages/scraper-app/README.md) web app:
 
 ```sh
-yarn scrape
+yarn workspace @accounter/scraper-app scraper:dev
 ```
-
-> **Note:** `yarn scrape` runs the deprecated `scraper-local-app` CLI, kept only for rollback.
-> Prefer the [`@accounter/scraper-app`](packages/scraper-app/README.md) web app going forward:
->
-> ```sh
-> yarn scraper:dev
-> ```
 
 9. Generate businesses by visiting http://localhost:4000/graphql
 
@@ -140,6 +137,50 @@ yarn local:tenant --name "Acme Ltd"
   `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
 - It creates no bank accounts or credit cards; add those as in step 7 of
   [Getting started](#getting-started) or through the app.
+- `yarn stack up` (below) runs it for you, on a database of the checkout's own.
+
+## Local stacks: one per worktree
+
+`yarn stack up` runs a database, a server and a client for the checkout it is run in, next to the
+stacks of other checkouts, so several branches can run at once. In a new worktree:
+
+```sh
+yarn install
+yarn stack up
+```
+
+It installs, starts the dev Postgres if nothing answers on `localhost:5432`, creates the database
+`accounter_stack_<name>`, applies the checkout's migrations, seeds a tenant with
+`yarn local:tenant`, runs `yarn generate` and `yarn build:tools`, then starts `yarn server:dev` and
+the client in the background. When both answer it prints the database, the server and client URLs,
+the dev-auth owner and, the first time, the tenant's scraper API key. Running it again reports the
+running stack, or restarts one that stopped, with the same business unless `--business` names
+another.
+
+```text
+yarn stack ls                                # every stack: slot, status, database, URLs, branch, checkout
+yarn stack logs [<name>] [server|client]
+yarn stack down [<name>] [--keep-db]         # stop it, drop its database, forget it
+yarn stack down [<name>] --remove-worktree [--force]
+                                             # ... and git worktree remove the checkout (keeps the branch)
+```
+
+- **Name**: the checkout's folder name, or `--name <name>`. `down` and `logs` default to this
+  checkout's stack.
+- **Ports**: each stack takes a slot from 1 to 9. Its server listens on `4000 + 10 × slot`
+  (`SERVER_PORT`) and its client on `3001 + 10 × slot`; a slot whose ports another program holds is
+  skipped. The plain `yarn server:dev` and `yarn client:dev` keep 4000 and 3001.
+- **Isolation**: nothing reads the repo `.env`. The server and the client get every setting on their
+  command line: the stack's database and port, dev auth as the tenant's owner, Auth0, Hive and
+  tracing off, and the exchange-rate and price-index syncs off. The data is a fresh local tenant,
+  never a production copy.
+- **Database safety**: only the local docker Postgres is used, with no override, and `down` drops
+  only `accounter_stack_*` databases that a stack's state lists. `--keep-db` keeps it; `--fresh` on
+  `up` starts from an empty one.
+- **The dev container** is always started from the main checkout's `docker/docker-compose.dev.yml`.
+  Its data directory is relative to that file, so starting it from a worktree would recreate the
+  shared container on the worktree's empty data directory.
+- State and logs live in `~/.accounter-stacks` (`ACCOUNTER_STACKS_DIR` overrides).
 
 ## Authentication
 
@@ -174,6 +215,8 @@ AI agents work through the same GraphQL API as the web app, behind a small MCP s
   use it in another GraphQL server
 - [`@accounter/yoga-plugin-agent-api`](packages/yoga-plugin-agent-api/README.md) — the generic
   GraphQL Yoga plugins it is built from
+- [Monthly payroll in Israel](plugins/israeli-payroll/README.md) — an installable agent skill for
+  paying salaries, pension funds and Bituach Leumi after the payroll accountant's monthly report
 
 ## Testing
 
@@ -185,7 +228,46 @@ The test suite is organized into three projects for efficiency:
 - **Demo seed E2E** (`yarn test:demo-seed`): Full seed-and-validate pipeline (slow, ~10-30s)
 - **Client browser E2E** (`yarn test:e2e`): Playwright against a production client build, the real
   server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
-  and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
+  and 4183 free (`E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move them); see
+  [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
+
+### Checking a change before you commit
+
+`yarn check:client` runs the local checks a client change needs, in order, and stops at the first
+failure (`--keep-going` runs them all): the GraphQL and Relay codegen, `tsc --noEmit` on the client,
+the Playwright suite's typecheck, the client vitest project, then ESLint and `prettier --check` on
+the files that differ from `origin/main`. Each step prints one line (name, PASS/FAIL, duration, and
+the file and test counts for vitest). The full output goes to
+`node_modules/.cache/check/<target>/<step>.log`; a failing step prints that path and the last ~30
+lines that say what went wrong, such as the failing test names and assertion diffs.
+
+```sh
+yarn check:client                    # the whole client suite
+yarn check:client --related          # only tests related to the files changed against origin/main
+yarn check:client --changed <base>   # the same, against another base (also used for ESLint/Prettier)
+yarn check:client --build            # also run the production build
+yarn check:client --keep-going       # do not stop at the first failure
+```
+
+`yarn check:server` is the same for the server: codegen,
+`yarn workspace @accounter/server typecheck`, the unit tests related to the change (`--full` runs
+them all, integration tests never run here), then ESLint and Prettier. The e2e typecheck and the
+server typecheck need `yarn build:tools` and the SQL types from `yarn generate`; a missing one is
+reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
+needs no database; the server's `unit` project does connect to the local `accounter_test` database
+(see [Testing](#testing)).
+
+Neither command regenerates the SQL types (`generate:sql` needs a database): after changing a query,
+run `yarn generate` as well. Run `check:client` and `check:server` one after the other, not in
+parallel; both rewrite the same generated files.
+
+### Replaying a change over a whole database
+
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every
+charge's ledger under two versions of the code, on throwaway clones of a local database, and reports
+what the head would change: ledgers that generate or fail, records and account totals that move,
+missing-info reasons, and where the charge page and the All Charges filter disagree. See
+[docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
 
 ### Running Tests
 
@@ -232,6 +314,19 @@ stops being true.
 
 See [`packages/server/README.md`](packages/server/README.md) for detailed test harness
 documentation.
+
+## PostgreSQL version
+
+Production runs **PostgreSQL 18** (Azure Database for PostgreSQL, Flexible Server). Code and
+migrations may rely on what Postgres 18 offers, such as SQL-standard function bodies
+(`BEGIN ATOMIC`).
+
+Every Postgres the repo starts runs the same major version: the dev database
+(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/` and the client
+image of `scripts/fetch-prod-db.sh`. `scripts/__tests__/postgres-version.test.ts` holds the major
+version and fails if any of them names another. When production moves to a new major version, update
+that constant and every image in the same PR, and see the note in
+[Getting started](#getting-started) about the local data directory.
 
 ## Database safety
 
@@ -290,8 +385,8 @@ error until the line is removed.
 
 ### Claude Code sessions
 
-`.claude/settings.json` adds three things for agent sessions in this repo, so that an agent is never
-what points a command at a deployed database:
+`.claude/settings.json` adds four things for agent sessions in this repo, so that an agent is never
+what points a command at a deployed database, or reads production's data:
 
 - `ENFORCE_LOCAL_DB=1` is set in the session's environment.
 - Env files cannot be read or edited. The templates can. Inside the session's own folder that is
@@ -304,10 +399,32 @@ what points a command at a deployed database:
 - A command that sets `ALLOW_REMOTE_DB`, `ALLOW_DEMO_SEED` or `ALLOW_DEMO_SEED_DATABASE` waits for a
   person to confirm it (`.claude/hooks/ask-before-db-opt-in.mjs`). Where nobody can be asked, as in
   `claude -p` or `dontAsk` mode, it is refused instead.
+- A command that names a local copy of production (`accounter_prod_*`, made by `yarn db:fetch-prod`;
+  see [the guide](docs/operations/prod-db-local-copy.md)) is denied
+  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
+  real customer and bank data, and what a session reads goes into its conversation.
 
 They load when a session starts, so a session that was already open keeps its earlier settings.
 
 ## Miscellaneous
+
+### Git hooks
+
+The root `postinstall` script runs [husky](https://typicode.github.io/husky/), which sets git's
+`core.hooksPath` to `.husky/_` (generated, and ignored by git). On each commit `.husky/pre-commit`
+runs `yarn pre-commit`: lint-staged runs Prettier over the staged files and stages the result.
+`HUSKY=0` skips the hook for one command or, in your shell profile, always.
+
+- Yarn runs `postinstall` when it first builds `node_modules`, not on every `yarn install`. In a
+  clone that already had `node_modules` before the hook existed, run `yarn husky` once.
+- Outside a git repository (a Docker build context without `.git`) husky does nothing, and the
+  install carries on.
+- Git worktrees: husky writes `core.hooksPath` to the config the worktrees share, and git resolves
+  the relative `.husky/_` inside each worktree. The hook runs in a worktree once `yarn install` (or
+  `yarn husky`) has run there; a worktree with no install has no `.husky/_` and commits without it.
+  A `core.hooksPath` in a worktree's own config (`git config --worktree`) overrides the shared one
+  and bypasses husky, so `HUSKY=0` does not skip the hook there. Remove it with
+  `git config --worktree --unset core.hooksPath`.
 
 ### Multiple Bank Branches
 

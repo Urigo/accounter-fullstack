@@ -2,7 +2,10 @@ import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { calculateTotalAmount } from '../../charges/helpers/common.helper.js';
+import {
+  calculateTotalAmount,
+  isEnrichedFilteredCharge,
+} from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { resolveAssetLocalCost } from '../helpers/asset-cost.helper.js';
@@ -212,6 +215,10 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
   },
   ChargeMetadata: {
     depreciationRecordsCount: async (dbCharge, _, { injector }) => {
+      // A charge from the charges list carries the count.
+      if (isEnrichedFilteredCharge(dbCharge)) {
+        return Number(dbCharge.depreciation_records_count ?? 0);
+      }
       return injector
         .get(DepreciationProvider)
         .getDepreciationRecordsByChargeIdLoader.load(dbCharge.id)

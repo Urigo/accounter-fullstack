@@ -5,6 +5,7 @@ import { SecuritiesSemiAnnualReportScreenDocument } from '../../../../gql/graphq
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
+import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-provider.js';
 import { normalizeFilter } from '../../../../router/routes.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -24,7 +25,7 @@ import { ReportControls } from './report-controls.js';
 import { ReportIssues } from './report-issues.js';
 import { SalesAppendix } from './sales-appendix.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SecuritiesSemiAnnualReportScreen(
     $year: Int!
@@ -99,8 +100,10 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
 
   return (
     <PageLayout
-      title="Securities Semi-Annual Report"
-      description="Half-yearly report on securities sales, dividends and interest, and the tax advance due (Income Tax Ordinance s.91(d))"
+      title={t('Securities Semi-Annual Report')}
+      description={t(
+        'Half-yearly report on securities sales, dividends and interest, and the tax advance due (Income Tax Ordinance s.91(d))',
+      )}
       hideHeaderInPrint
       headerActions={
         <Button
@@ -109,7 +112,7 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
           className="print:hidden"
         >
           <Printer className="size-4" />
-          Print / Save PDF
+          {t('Print / Save PDF')}
         </Button>
       }
     >
@@ -125,7 +128,7 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
 
         {error && (
           <Alert variant="destructive" className="print:hidden">
-            <AlertTitle>Could not load the report</AlertTitle>
+            <AlertTitle>{t('Could not load the report')}</AlertTitle>
             <AlertDescription>{error.graphQLErrors[0]?.message ?? error.message}</AlertDescription>
           </Alert>
         )}

@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllSortCodesDocument, type AllSortCodesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import { getUrqlClient } from '../providers/urql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllSortCodes($ownerId: String!) {
     allSortCodesByBusiness(ownerId: $ownerId) {
@@ -31,7 +33,7 @@ export const useGetSortCodes = ({ ownerId }: { ownerId?: string | null }): UseGe
     pause: !ownerId,
   });
 
-  useQueryErrorToast(error, 'sort codes');
+  useQueryErrorToast(error, t('sort codes'));
 
   const sortCodes = useMemo(() => {
     return (
@@ -48,8 +50,17 @@ export const useGetSortCodes = ({ ownerId }: { ownerId?: string | null }): UseGe
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     sortCodes,
     selectableSortCodes,
   };
 };
+
+/**
+ * Reads the sort codes of a business's owner before a tab that shows them renders, for a route loader. The answer stays in
+ * the lookup cache (`lookupCacheExchange`), where the hook above finds it without a request.
+ */
+export function prefetchSortCodes(ownerId: string): Promise<unknown> {
+  return getUrqlClient().query(AllSortCodesDocument, { ownerId }).toPromise();
+}

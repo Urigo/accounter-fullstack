@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { TaxIncentiveRegimeRowInput } from '../helpers/tax-incentive-regime-input.helper.js';
 import { translateTaxIncentiveWriteError } from '../helpers/tax-incentive-regime-input.helper.js';
@@ -24,24 +25,32 @@ const insertTaxIncentiveRegime = sql<IInsertTaxIncentiveRegimeQuery>`
     regime,
     is_industrial,
     development_area,
+    area_a_share,
     from_year,
     to_year,
     election_year,
     form_908_filed_on,
     notice_date,
-    tax_ruling_reference
+    tax_ruling_reference,
+    approval_status,
+    approval_authority,
+    approval_date
   )
   VALUES (
-    $ownerId,
-    $regime,
+    $ownerId!,
+    $regime!,
     $isIndustrial,
     $developmentArea,
-    $fromYear,
+    $areaAShare,
+    $fromYear!,
     $toYear,
     $electionYear,
     $form908FiledOn,
     $noticeDate,
-    $taxRulingReference
+    $taxRulingReference,
+    $approvalStatus,
+    $approvalAuthority,
+    $approvalDate
   )
   RETURNING *;`;
 
@@ -52,12 +61,16 @@ const updateTaxIncentiveRegime = sql<IUpdateTaxIncentiveRegimeQuery>`
     regime = $regime,
     is_industrial = $isIndustrial,
     development_area = $developmentArea,
+    area_a_share = $areaAShare,
     from_year = $fromYear,
     to_year = $toYear,
     election_year = $electionYear,
     form_908_filed_on = $form908FiledOn,
     notice_date = $noticeDate,
-    tax_ruling_reference = $taxRulingReference
+    tax_ruling_reference = $taxRulingReference,
+    approval_status = $approvalStatus,
+    approval_authority = $approvalAuthority,
+    approval_date = $approvalDate
   WHERE id = $id AND owner_id = $ownerId
   RETURNING *;`;
 
@@ -76,7 +89,7 @@ export class TaxIncentivesProvider {
   private async batchRegimesByOwnerIds(ownerIds: readonly string[]) {
     const rows = await getTaxIncentiveRegimesByOwnerIds.run({ ownerIds }, this.db);
     // rows come ordered by from_year, regime, id: filtering keeps that order per owner
-    return ownerIds.map(ownerId => rows.filter(row => row.owner_id === ownerId));
+    return filterByKeys(ownerIds, rows, row => row.owner_id);
   }
 
   /** The owner's regimes, ordered by `from_year`, `regime`. The owner ID must be lowercase. */
@@ -142,11 +155,15 @@ function regimeParams(row: TaxIncentiveRegimeRowInput) {
     regime: row.regime,
     isIndustrial: row.isIndustrial,
     developmentArea: row.developmentArea,
+    areaAShare: row.areaAShare,
     fromYear: row.fromYear,
     toYear: row.toYear,
     electionYear: row.electionYear,
     form908FiledOn: row.form908FiledOn,
     noticeDate: row.noticeDate,
     taxRulingReference: row.taxRulingReference,
+    approvalStatus: row.approvalStatus,
+    approvalAuthority: row.approvalAuthority,
+    approvalDate: row.approvalDate,
   };
 }

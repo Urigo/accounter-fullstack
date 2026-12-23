@@ -1,6 +1,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type {
+  ChangedTransaction,
   InsertedTransactionSummary,
   LeumiCreditCardTransactionInput,
   LeumiForeignTransactionInput,
@@ -10,6 +11,12 @@ import type {
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { leumiAccountSetup, type ScraperAccountKind } from '../helpers/account-setup.helper.js';
+import {
+  fetchStoredRows,
+  storedRowChanges,
+  toSnakeRow,
+  type StoredRowSpec,
+} from '../helpers/stored-row-changes.helper.js';
 import { toCalendarDate } from '../helpers/utils.helper.js';
 import type {
   IUploadLeumiCreditCardTransactionsQuery,
@@ -41,25 +48,25 @@ const uploadLeumiIlsTransactions = sql<IUploadLeumiIlsTransactionsQuery>`
     owner_id
   )
   VALUES $$transactions(
-    accountNumber,
-    date,
-    effectiveDate,
-    amount,
-    credit,
-    debit,
-    description,
+    accountNumber!,
+    date!,
+    effectiveDate!,
+    amount!,
+    credit!,
+    debit!,
+    description!,
     additionalData,
-    runningBalance,
-    referenceNumber,
-    checkNumber,
-    fitid,
-    typeCode,
-    additionalActivityType,
-    extensionTypeCode,
-    segmentationFlag,
-    creditCardIndex,
-    ifLink,
-    ownerId
+    runningBalance!,
+    referenceNumber!,
+    checkNumber!,
+    fitid!,
+    typeCode!,
+    additionalActivityType!,
+    extensionTypeCode!,
+    segmentationFlag!,
+    creditCardIndex!,
+    ifLink!,
+    ownerId!
   )
   ON CONFLICT (owner_id, account_number, fitid, amount, running_balance) DO NOTHING
   RETURNING id, account_number, date, description, amount;
@@ -78,15 +85,15 @@ const uploadLeumiForeignTransactions = sql<IUploadLeumiForeignTransactionsQuery>
     owner_id
   )
   VALUES $$transactions(
-    accountNumber,
-    currency,
-    date,
-    description,
-    reference,
-    debit,
-    credit,
-    balance,
-    ownerId
+    accountNumber!,
+    currency!,
+    date!,
+    description!,
+    reference!,
+    debit!,
+    credit!,
+    balance!,
+    ownerId!
   )
   ON CONFLICT (owner_id, account_number, date, reference, description, debit, credit, balance) DO NOTHING
   RETURNING id, account_number, date, description, debit, credit;
@@ -110,24 +117,39 @@ const uploadLeumiCreditCardTransactions = sql<IUploadLeumiCreditCardTransactions
     owner_id
   )
   VALUES $$transactions(
-    cardLast4,
-    relatedAccountNumber,
-    cardTransactionId,
-    dealDate,
-    debitDate,
-    merchantName,
+    cardLast4!,
+    relatedAccountNumber!,
+    cardTransactionId!,
+    dealDate!,
+    debitDate!,
+    merchantName!,
     dealDescription,
-    dealAmount,
-    dealCurrencyCode,
-    chargeAmount,
-    chargeCurrency,
-    transactionType,
-    tableId,
-    ownerId
+    dealAmount!,
+    dealCurrencyCode!,
+    chargeAmount!,
+    chargeCurrency!,
+    transactionType!,
+    tableId!,
+    ownerId!
   )
   ON CONFLICT (owner_id, card_last4, card_transaction_id, debit_date) DO NOTHING
   RETURNING id, card_last4, deal_date, merchant_name, charge_amount;
 `;
+
+// The bank sends rows that share a fitid (or a date and reference) and differ in amount, so a
+// row is matched by its whole insert key and the other columns are compared.
+const ILS_ROWS: StoredRowSpec = {
+  table: 'leumi_ils_account_transactions',
+  identity: ['account_number', 'fitid', 'amount', 'running_balance'],
+};
+const FOREIGN_ROWS: StoredRowSpec = {
+  table: 'leumi_foreign_account_transactions',
+  identity: ['account_number', 'date', 'reference', 'description', 'debit', 'credit', 'balance'],
+};
+const CREDIT_CARD_ROWS: StoredRowSpec = {
+  table: 'leumi_creditcard_transactions',
+  identity: ['card_last4', 'card_transaction_id', 'debit_date'],
+};
 
 const EMPTY_RESULT: ScraperUploadResult = {
   inserted: 0,
@@ -140,8 +162,9 @@ const EMPTY_RESULT: ScraperUploadResult = {
 /**
  * Bank Leumi uploads. A row that is already stored is skipped (`ON CONFLICT DO NOTHING`).
  *
- * Unlike the Poalim and Otsar Hahayal providers this one does not report rows whose other
- * fields changed since they were stored: `changedTransactions` is always empty.
+ * `changedTransactions` compares each row the bank sends again with the stored one, on the columns
+ * outside the insert key. The ILS and foreign keys hold the amounts and balances, so a change of
+ * amount there is stored as a new row, not reported.
  */
 @Injectable({
   scope: Scope.Operation,
@@ -165,9 +188,22 @@ export class LeumiScraperIngestionProvider {
     return this.businessIdCache;
   }
 
+  /**
+   * The business the upload is stored for. Its rows' owner_id is NOT NULL, and row-level security
+   * refuses them without one, so refuse the upload here with a clear message.
+   */
+  private async requireBusinessId(): Promise<string> {
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new Error('No business to store the upload for');
+    }
+    return ownerId;
+  }
+
   private toResult(
     received: number,
     insertedTransactions: InsertedTransactionSummary[],
+    changedTransactions: ChangedTransaction[],
   ): ScraperUploadResult {
     const insertedIds = insertedTransactions.map(t => t.id);
     return {
@@ -175,7 +211,7 @@ export class LeumiScraperIngestionProvider {
       skipped: received - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions,
     };
   }
 
@@ -195,39 +231,37 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiIlsTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.accountNumber),
       'BANK_ACCOUNT',
     );
 
-    const result = await uploadLeumiIlsTransactions.run(
-      {
-        transactions: transactions.map(t => ({
-          accountNumber: t.accountNumber,
-          date: toCalendarDate(t.date),
-          effectiveDate: toCalendarDate(t.effectiveDate),
-          amount: t.amount,
-          credit: t.credit,
-          debit: t.debit,
-          description: t.description,
-          additionalData: t.additionalData ?? null,
-          runningBalance: t.runningBalance,
-          referenceNumber: t.referenceNumber,
-          checkNumber: t.checkNumber,
-          fitid: t.fitid,
-          typeCode: t.typeCode,
-          additionalActivityType: t.additionalActivityType,
-          extensionTypeCode: t.extensionTypeCode,
-          segmentationFlag: t.segmentationFlag,
-          creditCardIndex: t.creditCardIndex,
-          ifLink: t.ifLink,
-          ownerId,
-        })),
-      },
-      this.db,
-    );
+    const rows = transactions.map(t => ({
+      accountNumber: t.accountNumber,
+      date: toCalendarDate(t.date),
+      effectiveDate: toCalendarDate(t.effectiveDate),
+      amount: t.amount,
+      credit: t.credit,
+      debit: t.debit,
+      description: t.description,
+      additionalData: t.additionalData ?? null,
+      runningBalance: t.runningBalance,
+      referenceNumber: t.referenceNumber,
+      checkNumber: t.checkNumber,
+      fitid: t.fitid,
+      typeCode: t.typeCode,
+      additionalActivityType: t.additionalActivityType,
+      extensionTypeCode: t.extensionTypeCode,
+      segmentationFlag: t.segmentationFlag,
+      creditCardIndex: t.creditCardIndex,
+      ifLink: t.ifLink,
+      ownerId,
+    }));
+    const incoming = rows.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, ILS_ROWS, incoming);
+    const result = await uploadLeumiIlsTransactions.run({ transactions: rows }, this.db);
 
     return this.toResult(
       transactions.length,
@@ -238,6 +272,7 @@ export class LeumiScraperIngestionProvider {
         amount: String(r.amount),
         account: r.account_number,
       })),
+      storedRowChanges(ILS_ROWS, stored, incoming),
     );
   }
 
@@ -245,29 +280,27 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiForeignTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.accountNumber),
       'BANK_ACCOUNT',
     );
 
-    const result = await uploadLeumiForeignTransactions.run(
-      {
-        transactions: transactions.map(t => ({
-          accountNumber: t.accountNumber,
-          currency: t.currency,
-          date: toCalendarDate(t.date),
-          description: t.description,
-          reference: t.reference,
-          debit: t.debit,
-          credit: t.credit,
-          balance: t.balance,
-          ownerId,
-        })),
-      },
-      this.db,
-    );
+    const rows = transactions.map(t => ({
+      accountNumber: t.accountNumber,
+      currency: t.currency,
+      date: toCalendarDate(t.date),
+      description: t.description,
+      reference: t.reference,
+      debit: t.debit,
+      credit: t.credit,
+      balance: t.balance,
+      ownerId,
+    }));
+    const incoming = rows.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, FOREIGN_ROWS, incoming);
+    const result = await uploadLeumiForeignTransactions.run({ transactions: rows }, this.db);
 
     return this.toResult(
       transactions.length,
@@ -278,6 +311,7 @@ export class LeumiScraperIngestionProvider {
         amount: Number(r.debit) === 0 ? String(r.credit) : String(-Number(r.debit)),
         account: r.account_number,
       })),
+      storedRowChanges(FOREIGN_ROWS, stored, incoming),
     );
   }
 
@@ -285,34 +319,32 @@ export class LeumiScraperIngestionProvider {
     transactions: readonly LeumiCreditCardTransactionInput[],
   ): Promise<ScraperUploadResult> {
     if (transactions.length === 0) return EMPTY_RESULT;
-    const ownerId = await this.getBusinessId();
+    const ownerId = await this.requireBusinessId();
     await this.assertAccountsSetUp(
       ownerId,
       transactions.map(t => t.cardLast4),
       'CREDIT_CARD',
     );
 
-    const result = await uploadLeumiCreditCardTransactions.run(
-      {
-        transactions: transactions.map(t => ({
-          cardLast4: t.cardLast4,
-          relatedAccountNumber: t.relatedAccountNumber,
-          cardTransactionId: t.cardTransactionId,
-          dealDate: toCalendarDate(t.dealDate),
-          debitDate: toCalendarDate(t.debitDate),
-          merchantName: t.merchantName,
-          dealDescription: t.dealDescription ?? '',
-          dealAmount: t.dealAmount,
-          dealCurrencyCode: t.dealCurrencyCode,
-          chargeAmount: t.chargeAmount,
-          chargeCurrency: t.chargeCurrency,
-          transactionType: t.transactionType,
-          tableId: t.tableId,
-          ownerId,
-        })),
-      },
-      this.db,
-    );
+    const rows = transactions.map(t => ({
+      cardLast4: t.cardLast4,
+      relatedAccountNumber: t.relatedAccountNumber,
+      cardTransactionId: t.cardTransactionId,
+      dealDate: toCalendarDate(t.dealDate),
+      debitDate: toCalendarDate(t.debitDate),
+      merchantName: t.merchantName,
+      dealDescription: t.dealDescription ?? '',
+      dealAmount: t.dealAmount,
+      dealCurrencyCode: t.dealCurrencyCode,
+      chargeAmount: t.chargeAmount,
+      chargeCurrency: t.chargeCurrency,
+      transactionType: t.transactionType,
+      tableId: t.tableId,
+      ownerId,
+    }));
+    const incoming = rows.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, CREDIT_CARD_ROWS, incoming);
+    const result = await uploadLeumiCreditCardTransactions.run({ transactions: rows }, this.db);
 
     return this.toResult(
       transactions.length,
@@ -323,6 +355,7 @@ export class LeumiScraperIngestionProvider {
         amount: String(-Number(r.charge_amount)),
         account: r.card_last4,
       })),
+      storedRowChanges(CREDIT_CARD_ROWS, stored, incoming),
     );
   }
 }

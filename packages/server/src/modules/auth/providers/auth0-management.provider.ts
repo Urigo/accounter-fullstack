@@ -86,6 +86,25 @@ export class Auth0ManagementProvider {
     }
   }
 
+  /**
+   * Every Auth0 user with this email whose email Auth0 reports as verified: the logins that can
+   * prove they own the address. One person may have several (database, Google, ...).
+   */
+  async getVerifiedUserIdsByEmail(email: string): Promise<string[]> {
+    const client = this.getClient();
+    try {
+      const users = await client.users.listUsersByEmail({ email });
+      return (users ?? [])
+        .filter(user => user.email_verified === true && typeof user.user_id === 'string')
+        .map(user => user.user_id as string);
+    } catch (error) {
+      console.error(`Failed to list Auth0 users by email ${email}:`, error);
+      throw new Error(`Failed to list Auth0 users by email: ${(error as Error).message}`, {
+        cause: error,
+      });
+    }
+  }
+
   async getUserEmailById(
     auth0UserId: string,
   ): Promise<{ email: string | null; emailVerified: boolean } | null> {

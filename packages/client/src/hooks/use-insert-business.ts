@@ -4,9 +4,10 @@ import {
   type InsertBusinessMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation InsertBusiness($fields: InsertNewBusinessInput!) {
     insertNewBusiness(fields: $fields) {
@@ -43,12 +44,13 @@ export const useInsertBusiness = (): UseInsertBusiness => {
     document: InsertBusinessDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.fields.name}`,
-    loadingMessage: 'Creating Business...',
-    errorMessage: variables => `Error creating business [${variables.fields.name}]`,
+    loadingMessage: t('Creating Business...'),
+    errorMessage: variables =>
+      t('Error creating business [{name}]', { name: variables.fields.name }),
     commonErrorPath: 'insertNewBusiness',
     select: data => data.insertNewBusiness,
     successToast: (_result, variables) => ({
-      description: `Business [${variables.fields.name}] was created`,
+      description: t('Business [{name}] was created', { name: variables.fields.name }),
     }),
   });
 

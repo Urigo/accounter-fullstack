@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  CombinedError,
   createClient,
   fetchExchange,
   mapExchange,
@@ -8,14 +9,19 @@ import {
   type Client,
   type Operation,
   type OperationContext,
+  type OperationResult,
 } from 'urql';
 import { devtoolsExchange } from '@urql/devtools';
 import { authExchange } from '@urql/exchange-auth';
 import { retryExchange } from '@urql/exchange-retry';
+import { graphqlUrlFor } from '../helpers/graphql-url.js';
+import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
+import { translateErrors, withServerText } from '../i18n/server-text.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
 import { handleUrqlError } from './urql-error-handler.js';
+import { deferAbortFetch } from './urql-fetch.js';
 
 export type TokenCacheMode = 'on' | 'off';
 
@@ -58,6 +64,33 @@ export const SKIP_BUSINESS_SCOPE = 'skipBusinessScope';
 export const UNSCOPED_OPERATION_CONTEXT: Partial<OperationContext> = Object.freeze({
   [SKIP_BUSINESS_SCOPE]: true,
 });
+
+/**
+ * The `accept` header of every urql request. urql's own asks for `application/graphql-response+json`
+ * first and the server answers with the first type it is asked for, but the proxy in front of the
+ * deployed API compresses `application/json` and `multipart/mixed`, not that one: large lists
+ * reached the browser uncompressed, several times their compressed size. `multipart/mixed` is for
+ * `@defer`.
+ *
+ * With `application/json` the server answers 200 when an operation fails with GraphQL errors, where
+ * the other type may give a 4xx or 5xx. Read a failure from the result's `error`, which is the same
+ * for both, not from the response status.
+ */
+const GRAPHQL_ACCEPT = 'application/json, text/event-stream, multipart/mixed';
+
+/**
+ * Operation context that sends one operation to a single business, whatever the app-wide scope:
+ * `x-business-scope` names that business alone. For a write that must land in the business a
+ * record belongs to, when the screen lists records of several. Pass it per call (a mutation's
+ * `execute(variables, context)`), not to `useQuery`: it is a new object each time.
+ */
+export function operationContextForBusiness(businessId: string): Partial<OperationContext> {
+  return {
+    [SKIP_BUSINESS_SCOPE]: true,
+    // An operation's `fetchOptions` replace the client's, so `accept` is repeated here.
+    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT, 'x-business-scope': businessId } },
+  };
+}
 
 let accessTokenProvider: AccessTokenProvider | null = null;
 let bearerToken: string | null = null;
@@ -334,22 +367,26 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
  * through `define`, which substitutes an empty string when the underlying
  * `GRAPHQL_URL` is unset rather than leaving the key absent.
  *
- * Without it, the per-`MODE` defaults below apply, unchanged.
+ * Without it, the per-`MODE` defaults of `graphqlUrlFor` apply.
  */
 export function resolveGraphQLUrl(): string {
-  const configured = import.meta.env.VITE_GRAPHQL_URL?.trim();
-  if (configured) {
-    return configured;
-  }
+  return graphqlUrlFor(import.meta.env.VITE_GRAPHQL_URL, import.meta.env.MODE);
+}
 
-  switch (import.meta.env.MODE) {
-    case 'production':
-      return 'https://accounter.onrender.com/graphql';
-    case 'staging':
-      return 'https://accounter-staging.onrender.com/graphql';
-    default:
-      return 'http://localhost:4000/graphql';
+const fetchFromServer = deferAbortFetch();
+const withServerTextFetch: typeof fetch = (input, init) =>
+  withServerText(fetchFromServer(input, init));
+
+/** The result with its GraphQL errors in the interface language. */
+function inInterfaceLanguage(result: OperationResult): OperationResult {
+  const { error } = result;
+  if (!error || error.graphQLErrors.length === 0) {
+    return result;
   }
+  const graphQLErrors = translateErrors(error.graphQLErrors);
+  return graphQLErrors === error.graphQLErrors
+    ? result
+    : { ...result, error: new CombinedError({ ...error, graphQLErrors }) };
 }
 
 /**
@@ -372,17 +409,26 @@ export function getUrqlClient(): Client {
     // urql's default sends queries as GET with the query and variables in the URL, so every new
     // page or filter was a new URL and paid a preflight round trip of its own.
     preferGetMethod: false,
+    fetchOptions: { headers: { accept: GRAPHQL_ACCEPT } },
+    // Aborts a request a task after urql does, so ending a deferred query mid-stream logs no
+    // uncaught AbortError. See `urql-fetch.ts`.
+    // Its answer waits for the Hebrew of server messages, when that is the language.
+    fetch: withServerTextFetch,
     exchanges: [
       // Dev only, and first so it observes every operation and result. Tree-shaken
       // from production builds by the constant condition.
       ...(import.meta.env.DEV ? [devtoolsExchange] : []),
       mapExchange({
-        onResult(result) {
+        onResult(received) {
+          const result = inInterfaceLanguage(received);
           handleUrqlError(result);
+          return result;
         },
       }),
-      // No cache exchange: an explicit `exchanges` array means urql installs none of its own, so
-      // every query goes to the network and a screen refetches after its own mutations.
+      // No document cache: an explicit `exchanges` array means urql installs none of its own, so
+      // a query goes to the network and a screen refetches after its own mutations. The exception
+      // is the user context and the lookup lists, which change only when someone edits them.
+      lookupCacheExchange(),
       authExchange(async utils => {
         if (!isDevAuthEnabled) {
           const initialToken = await getAccessToken();

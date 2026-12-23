@@ -3,9 +3,10 @@ import {
   type UpdateDynamicReportTemplateNameMutation,
   type UpdateDynamicReportTemplateNameMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateDynamicReportTemplateName($name: String!, $newName: String!) {
     updateDynamicReportTemplateName(name: $name, newName: $newName) {
@@ -34,11 +35,16 @@ export const useUpdateDynamicReportTemplateName = (): UseUpdateDynamicReportTemp
   const { fetching, execute } = useApiMutation({
     document: UpdateDynamicReportTemplateNameDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Updating report template name',
+    loadingMessage: t('Updating report template name'),
     errorMessage: variables =>
-      `Error updating report template "${variables.name}" to "${variables.newName}"`,
+      t('Error updating report template "{name}" to "{newName}"', {
+        name: variables.name,
+        newName: variables.newName,
+      }),
     select: data => data.updateDynamicReportTemplateName,
-    successToast: template => ({ description: `Report template "${template.name}" updated` }),
+    successToast: template => ({
+      description: t('Report template "{name}" updated', { name: template.name }),
+    }),
   });
 
   return {

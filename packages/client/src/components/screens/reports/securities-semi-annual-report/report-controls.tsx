@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { YearHalf } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import type { AdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
@@ -11,9 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { HALF_LABELS, selectableYears, type SemiAnnualFilter } from './helpers.js';
+import { selectableYears, type SemiAnnualFilter } from './helpers.js';
 
 const HALVES = [YearHalf.H1, YearHalf.H2];
+
+const HALF_TOGGLE_LABELS: Record<YearHalf, { label: string; months: string }> = {
+  [YearHalf.H1]: { label: t('First half'), months: t('Jan – Jun') },
+  [YearHalf.H2]: { label: t('Second half'), months: t('Jul – Dec') },
+};
 
 function HalfToggle({
   value,
@@ -25,8 +32,8 @@ function HalfToggle({
   return (
     <div
       role="radiogroup"
-      aria-label="Half of the year"
-      className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+      aria-label={t('Half of the year')}
+      className="inline-flex rounded-lg bg-gray-100 p-1 "
     >
       {HALVES.map(half => (
         <button
@@ -38,13 +45,13 @@ function HalfToggle({
           className={cn(
             'rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
             value === half
-              ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
-              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
+              ? 'bg-white text-gray-950 shadow-sm '
+              : 'text-gray-500 hover:text-gray-900 ',
           )}
         >
-          {HALF_LABELS[half].en}
+          {HALF_TOGGLE_LABELS[half].label}
           <span className="ms-1.5 text-xs font-normal text-gray-500">
-            {HALF_LABELS[half].months}
+            {HALF_TOGGLE_LABELS[half].months}
           </span>
         </button>
       ))}
@@ -108,10 +115,11 @@ export function ReportControls({
   businesses,
   defaultBusinessId,
 }: Props): ReactElement {
+  const { minYear: firstYear } = useBusinessYearRange();
   return (
     <div className="flex flex-wrap items-end gap-6 rounded-xl border bg-white p-4 shadow-sm print:hidden">
       <div className="space-y-1.5">
-        <Label>Tax year</Label>
+        <Label>{t('Tax year')}</Label>
         <Select
           value={String(filter.year)}
           // the carried-forward losses are as of 1 January of a year, so they don't carry to another
@@ -123,7 +131,7 @@ export function ReportControls({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {selectableYears().map(year => (
+            {selectableYears(new Date(), { firstYear, selectedYear: filter.year }).map(year => (
               <SelectItem key={year} value={String(year)}>
                 {year}
               </SelectItem>
@@ -133,19 +141,19 @@ export function ReportControls({
       </div>
 
       <div className="space-y-1.5">
-        <Label>Period</Label>
+        <Label>{t('Period')}</Label>
         <HalfToggle value={filter.half} onChange={half => onChange({ ...filter, half })} />
       </div>
 
       {businesses.length > 1 && (
         <div className="space-y-1.5">
-          <Label>Company</Label>
+          <Label>{t('Company')}</Label>
           <Select
             value={filter.businessId ?? defaultBusinessId}
             onValueChange={businessId => onChange({ ...filter, businessId })}
           >
             <SelectTrigger className="w-56">
-              <SelectValue placeholder="Select a company" />
+              <SelectValue placeholder={t('Select a company')} />
             </SelectTrigger>
             <SelectContent>
               {businesses.map(business => (
@@ -159,7 +167,9 @@ export function ReportControls({
       )}
 
       <div className="space-y-1.5">
-        <Label htmlFor="prior-years-losses">Losses carried forward from prior years (₪)</Label>
+        <Label htmlFor="prior-years-losses">
+          {t('Losses carried forward from prior years (₪)')}
+        </Label>
         <LossesInput
           value={filter.priorYearsLosses}
           onCommit={priorYearsLosses => onChange({ ...filter, priorYearsLosses })}

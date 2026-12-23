@@ -1,19 +1,20 @@
 'use client';
 
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   Shaam6111ReportScreenDocument,
   type Shaam6111ReportScreenQuery,
 } from '../../../../gql/graphql.js';
+import { parseUuidParam } from '../../../../helpers/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { Card, CardContent, CardHeader } from '../../../ui/card.js';
 import { Shaam6111Filters } from './shaam-6111-filters.js';
 import { Shaam6111ReportContent } from './shaam-6111-report-content.js';
 import { getShaam6111AvailableYears } from './years.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Shaam6111ReportScreen($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
@@ -30,6 +31,10 @@ import { getShaam6111AvailableYears } from './years.js';
       validation {
         ...Shaam6111ValidationIssues
       }
+      taxAdjustmentOverrides {
+        code
+        amount
+      }
     }
   }
 `;
@@ -42,15 +47,16 @@ function parseYearParam(value: string | null): string | undefined {
 export function Shaam6111Report() {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedBusiness, setSelectedBusiness] = useState<string | undefined>(undefined);
 
-  // The year lives in the URL, so the annual workflow can link straight to the year it closes.
-  // Without one, default to the latest closed year.
+  // The year and the business live in the URL, so the annual workflow can link straight to the
+  // year it closes and a report can be shared or reloaded as is. Without a year, default to the
+  // latest closed year.
   const selectedYear = parseYearParam(searchParams.get('year')) ?? getShaam6111AvailableYears()[0];
   const referenceYear = parseYearParam(searchParams.get('referenceYear'));
+  const selectedBusiness = parseUuidParam(searchParams.get('businessId'));
 
   const updateSearchParam = useCallback(
-    (key: 'year' | 'referenceYear', value?: string) => {
+    (key: 'referenceYear' | 'businessId', value?: string) => {
       setSearchParams(
         previous => {
           const next = new URLSearchParams(previous);
@@ -87,8 +93,12 @@ export function Shaam6111Report() {
     (year?: string) => updateSearchParam('referenceYear', year),
     [updateSearchParam],
   );
+  const setSelectedBusiness = useCallback(
+    (businessId?: string) => updateSearchParam('businessId', businessId),
+    [updateSearchParam],
+  );
 
-  const [{ data, fetching, error }] = useQuery({
+  const [{ data, fetching, error }, refetch] = useQuery({
     query: Shaam6111ReportScreenDocument,
     variables: {
       year: selectedYear ? Number.parseInt(selectedYear, 10) : 0,
@@ -130,6 +140,7 @@ export function Shaam6111Report() {
     selectedBusiness,
     selectedYear,
     referenceYear,
+    setSelectedBusiness,
     setSelectedYear,
     setReferenceYear,
   ]);
@@ -158,6 +169,7 @@ export function Shaam6111Report() {
             selectedBusiness={selectedBusiness}
             selectedYear={selectedYear}
             referenceYear={loadedReference ? referenceYear : undefined}
+            onSettingsSaved={() => refetch({ requestPolicy: 'network-only' })}
           />
         </CardContent>
       </Card>
@@ -174,6 +186,7 @@ function Content({
   selectedBusiness,
   selectedYear,
   referenceYear,
+  onSettingsSaved,
 }: {
   fetching: boolean;
   errorMessage?: string;
@@ -183,6 +196,7 @@ function Content({
   selectedBusiness?: string;
   selectedYear?: string;
   referenceYear?: string;
+  onSettingsSaved?: () => void;
 }) {
   if (fetching) {
     return (
@@ -224,6 +238,8 @@ function Content({
         selectedBusiness={selectedBusiness}
         selectedYear={selectedYear}
         referenceYear={referenceYear}
+        taxAdjustmentOverrides={data.shaam6111.taxAdjustmentOverrides}
+        onSettingsSaved={onSettingsSaved}
       />
     </>
   );

@@ -33,13 +33,14 @@ import { DocumentType } from '@/gql/graphql.js';
 import { getDocumentNameFromType } from '@/helpers/index.js';
 import { duplicateEmailError, hasNoDuplicateEmails } from '@/helpers/list-input-validation.js';
 import { useInsertClient } from '@/hooks/use-insert-client.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge';
 
 const clientFormSchema = z.object({
   businessId: z.uuid().optional(),
   emails: z
     .array(z.email())
-    .refine(hasNoDuplicateEmails, { message: 'Emails must be unique' })
+    .refine(hasNoDuplicateEmails, { message: t('Emails must be unique') })
     .optional(),
   generatedDocumentType: z.enum(Object.values(DocumentType)),
 });
@@ -131,15 +132,15 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
       {showTrigger && (
         <DialogTrigger asChild>
           <Button size="sm" onClick={handleNew}>
-            <Plus className="h-4 w-4 mr-2" />
-            New Client
+            <Plus className="h-4 w-4 me-2" />
+            {t('New Client')}
           </Button>
         </DialogTrigger>
       )}
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Create New Client</DialogTitle>
-          <DialogDescription>Add a new client with all required details</DialogDescription>
+          <DialogTitle>{t('Create New Client')}</DialogTitle>
+          <DialogDescription>{t('Add a new client with all required details')}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -150,10 +151,10 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
                   name="emails"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Emails</FormLabel>
+                      <FormLabel>{t('Emails')}</FormLabel>
                       <div className="flex gap-2">
                         <Input
-                          placeholder="Add email..."
+                          placeholder={t('Add email...')}
                           value={newEmail}
                           onChange={e => setNewEmail(e.target.value)}
                           onKeyDown={e => {
@@ -192,7 +193,7 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
                   name="generatedDocumentType"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Default Document Type</FormLabel>
+                      <FormLabel>{t('Default Document Type')}</FormLabel>
                       <Select onValueChange={field.onChange} defaultValue={field.value}>
                         <FormControl>
                           <SelectTrigger>
@@ -222,9 +223,9 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
                   onDone?.();
                 }}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
-              <Button type="submit">Create Client</Button>
+              <Button type="submit">{t('Create Client')}</Button>
             </DialogFooter>
           </form>
         </Form>

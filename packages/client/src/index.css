@@ -5,68 +5,69 @@
 @plugin 'tailwindcss-animate';
 
 /*
-  shadcn/ui colour tokens.
-
-  These were never ported when this project moved from Tailwind v3 (which configured them in a
-  `tailwind.config.cjs` that no longer exists) to v4's CSS-first `@theme`. Until now the token
-  namespace was simply undefined, so every `text-muted-foreground` / `bg-card` / `border-border` /
-  `text-destructive` in the codebase — roughly 380 usages across ~100 files — compiled to no rule at
-  all and rendered as inherited black on transparent.
-
-  Values follow shadcn's `gray` base (see `components.json`) and are written as literal `oklch()`
-  rather than `var(--color-gray-500)` on purpose: Tailwind v4 only emits the default palette
-  variables it sees used, so referencing one that happens to be unused elsewhere would resolve to
-  nothing.
-
-  Plain `@theme`, NOT `@theme inline` — inline substitutes the literal value into each utility, which
-  would make the `.dark` overrides below dead code.
+  Honeycomb: the `--hc-*` tokens and fonts, their Tailwind names (`bg-hc-*`, `hc-voice-*`), and
+  Tailwind's own colour scales in Honeycomb's hues. See styles/honeycomb/README.md.
 */
+@import './styles/honeycomb/index.css';
+@import './styles/honeycomb/theme.css';
+@import './styles/honeycomb/scales.css';
+
+/*
+  shadcn/ui colour tokens, read from Honeycomb.
+
+  Every `bg-card` / `text-muted-foreground` / `border-border` in the app resolves to a `--hc-*`
+  token, so the shadcn components and the screens built on them take the Honeycomb look without
+  being touched.
+
+  `@theme inline` on purpose: each utility then reads the `--hc-*` property where it is used, so it
+  follows `.dark` and `data-theme` (which `tokens.css` defines) with no overrides here. A plain
+  `@theme` would resolve the value once on `:root` and stay light everywhere.
+*/
+@theme inline {
+  --color-background: var(--hc-bg-canvas);
+  --color-foreground: var(--hc-text-primary);
+
+  --color-card: var(--hc-bg-surface);
+  --color-card-foreground: var(--hc-text-primary);
+
+  --color-popover: var(--hc-bg-raised);
+  --color-popover-foreground: var(--hc-text-primary);
+
+  /* Honeycomb's primary is the pollen fill with dark text on it: never use it as a text colour. */
+  --color-primary: var(--hc-fill-primary);
+  --color-primary-foreground: var(--hc-on-primary);
+
+  --color-secondary: var(--hc-fill-neutral);
+  --color-secondary-foreground: var(--hc-text-primary);
+
+  --color-muted: var(--hc-fill-neutral);
+  --color-muted-foreground: var(--hc-text-secondary);
+
+  --color-accent: var(--hc-bg-pressed);
+  --color-accent-foreground: var(--hc-text-primary);
+
+  --color-destructive: var(--hc-status-danger);
+  --color-destructive-foreground: var(--hc-palette-wax-0);
+
+  --color-border: var(--hc-border-default);
+  /* The edge of a control, which has to be visible on its own: 3:1 against the surface. */
+  --color-input: var(--hc-border-control);
+  --color-ring: var(--hc-focus-ring);
+
+  --font-sans: var(--font-hc-sans);
+  --font-mono: var(--font-hc-mono);
+}
+
 @theme {
-  /*
-    Mantine's `withGlobalStyles` set these on `body` from its theme, and removing the provider
-    took them with it. `Roboto` was never actually loaded — no @fontsource package, no <link> in
-    index.html — so it always fell through to the generic `sans-serif`; the stack below is the
-    system one that renders, spelled out rather than left to the browser default. The 1.55
-    line-height is Mantine's, kept so the teardown is not also a global typography shift.
-  */
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
-
-  --color-background: #fff;
-  --color-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-card: #fff;
-  --color-card-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-popover: #fff;
-  --color-popover-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-primary: oklch(21% 0.034 264.665); /* gray-900 */
-  --color-primary-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-  --color-secondary: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-secondary-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-  --color-muted: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-muted-foreground: oklch(55.1% 0.027 264.364); /* gray-500 */
-
-  --color-accent: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-accent-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-  --color-destructive: oklch(57.7% 0.245 27.325); /* red-600 */
-  --color-destructive-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-  /*
-    Kept at gray-200 to match the `border-color` compatibility rule in the base layer below, so
-    `border-border` renders identically to a border with no colour utility at all.
-  */
-  --color-border: oklch(92.8% 0.006 264.531); /* gray-200 */
-  --color-input: oklch(92.8% 0.006 264.531); /* gray-200 */
-  --color-ring: oklch(70.7% 0.022 261.325); /* gray-400 */
-
-  --animate-accordion-up: accordion-up 0.2s ease-out;
-  --animate-accordion-down: accordion-down 0.2s ease-out;
+  /* Honeycomb's one curve, at its duration for a surface that changes size. */
+  --animate-accordion-up: accordion-up var(--hc-motion-duration-steady)
+    var(--hc-motion-ease-authentic);
+  --animate-accordion-down: accordion-down var(--hc-motion-duration-steady)
+    var(--hc-motion-ease-authentic);
+  --animate-collapsible-up: collapsible-up var(--hc-motion-duration-steady)
+    var(--hc-motion-ease-authentic);
+  --animate-collapsible-down: collapsible-down var(--hc-motion-duration-steady)
+    var(--hc-motion-ease-authentic);
 
   @keyframes accordion-down {
     from {
@@ -84,10 +85,6 @@
       height: 0;
     }
   }
-
-  /* 500ms linear, matching the Mantine `Collapse` these replaced. */
-  --animate-collapsible-down: collapsible-down 0.5s linear;
-  --animate-collapsible-up: collapsible-up 0.5s linear;
 
   @keyframes collapsible-down {
     from {
@@ -118,19 +115,10 @@
   }
 }
 
-/*
-  The default border color has changed to `currentColor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
 @layer base {
   /*
-    The app used to mount MUI's `CssBaseline` for these. It was the only MUI on the first bundle
-    (about 90 kB with emotion), so it is gone; the smoothing and letter spacing it added are kept
-    here so the text renders as before.
+    The app used to mount MUI's `CssBaseline` for this. It was the only MUI on the first bundle
+    (about 90 kB with emotion), so it is gone; the smoothing it added is kept here.
   */
   html {
     -webkit-font-smoothing: antialiased;
@@ -138,13 +126,20 @@
   }
 
   body {
-    font-family: var(--font-sans);
+    font-family: var(--font-hc-sans);
     line-height: 1.55;
-    letter-spacing: 0.00938em;
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: var(--hc-bg-canvas);
+    color: var(--hc-text-primary);
   }
 
+  /*
+    The default border color has changed to `currentColor` in Tailwind CSS v4,
+    so we've added these compatibility styles to make sure everything still
+    looks the same as it did with Tailwind CSS v3.
+
+    If we ever want to remove these styles, we need to add an explicit border
+    color utility to any element that depends on these defaults.
+  */
   *,
   ::after,
   ::before,
@@ -155,62 +150,32 @@
 }
 
 /*
-  Dark-mode overrides for the tokens defined in `@theme` above.
-
-  Note this is currently inert: nothing in the app ever puts `.dark` on an ancestor. `next-themes` is
-  installed but no `ThemeProvider` is mounted (`root-layout.tsx` mounts MUI's), so `useTheme()` sits
-  at its `system` default and never writes a class. These values are still correct to define — the
-  ~425 `dark:` utilities already in the codebase are waiting on the same switch — but activating dark
-  mode is a separate change.
+  For people who ask their system for less motion: things appear and move at once. A spinner keeps
+  turning, since a still one reads as stuck.
 */
-@layer base {
-  .dark {
-    --color-background: oklch(13% 0.028 261.692); /* gray-950 */
-    --color-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-card: oklch(21% 0.034 264.665); /* gray-900 */
-    --color-card-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-popover: oklch(21% 0.034 264.665); /* gray-900 */
-    --color-popover-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-primary: oklch(98.5% 0.002 247.839); /* gray-50 */
-    --color-primary-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-    --color-secondary: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-secondary-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-muted: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-muted-foreground: oklch(70.7% 0.022 261.325); /* gray-400 */
-
-    --color-accent: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-accent-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-destructive: oklch(70.4% 0.191 22.216); /* red-400 */
-    --color-destructive-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-border: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-input: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-ring: oklch(44.6% 0.03 256.802); /* gray-600 */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
-/* shadcn charts styles */
+/*
+  Chart series colours, from Honeycomb. They follow the theme on their own, so there is one set.
+  Use as `var(--chart-1)`.
+*/
 @layer base {
-  :root {
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-  }
-
-  .dark {
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+  :root,
+  .dark,
+  [data-theme] {
+    --chart-1: var(--hc-chart-1);
+    --chart-2: var(--hc-chart-2);
+    --chart-3: var(--hc-chart-3);
+    --chart-4: var(--hc-chart-4);
+    --chart-5: var(--hc-chart-5);
   }
 }
 

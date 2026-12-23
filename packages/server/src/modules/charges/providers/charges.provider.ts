@@ -1,7 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../../admin-context/helpers/dividend-payment-businesses.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -21,8 +24,14 @@ import type {
   IGetChargesByIdsQuery,
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
+  IGetChargesMissingInfoQuery,
+  IGetFinancialChargesByTaxCategoriesQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  IGetYearEndFinancialChargesByChargeIdsQuery,
+  IGetYearEndFinancialChargesQuery,
+  IInsertYearEndFinancialChargeQuery,
+  ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
@@ -74,6 +83,17 @@ const getChargesByTransactionIds = sql<IGetChargesByTransactionIdsQuery>`
     LEFT JOIN accounter_schema.charges c
       ON t.charge_id = c.id
     WHERE t.id IN $$transactionIds;`;
+
+/**
+ * What each charge is missing, from `accounter_schema.charges_missing_info`: the one definition of
+ * the rule, which the missing-info filter of the charges list reads too.
+ */
+const getChargesMissingInfo = sql<IGetChargesMissingInfoQuery>`
+    SELECT charge_id, missing_info
+    FROM accounter_schema.charges_missing_info(
+      $chargeIds!::UUID[],
+      $dividendPaymentBusinessIds!::UUID[]
+    );`;
 
 const getChargesByMissingRequiredInfo = sql<IGetChargesByMissingRequiredInfoQuery>`
     SELECT c.*
@@ -201,9 +221,55 @@ const batchUpdateAccountantApproval = sql<IBatchUpdateAccountantApprovalQuery>`
 
 const generateCharge = sql<IGenerateChargeQuery>`
   INSERT INTO accounter_schema.charges (owner_id, type, accountant_status, user_description, tax_category_id, optional_vat, documents_optional_flag, is_property)
-  VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
+  VALUES ($ownerId!, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
+
+/**
+ * Serializes the generation of one kind of year-end financial charge, for one owner and one period,
+ * until the transaction ends. Two requests that both found no such charge would otherwise both
+ * create one. The lock is an advisory one, so it blocks nothing else.
+ */
+const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
+
+/**
+ * The FINANCIAL charges of a business created with one of the given tax categories, as stored on
+ * the charge itself (not the default category of a counterparty). The year-end financial charges
+ * are recognized by it, and by the period in their description.
+ */
+const getFinancialChargesByTaxCategories = sql<IGetFinancialChargesByTaxCategoriesQuery>`
+  SELECT id, tax_category_id, user_description
+  FROM accounter_schema.charges
+  WHERE owner_id = $ownerId
+    AND type = 'FINANCIAL'
+    AND tax_category_id = ANY ($taxCategoryIds::UUID[]);`;
+
+/**
+ * The year-end financial charges a business registered for the given periods: which charge fills
+ * which slot (kind) of which period.
+ */
+const getYearEndFinancialCharges = sql<IGetYearEndFinancialChargesQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE owner_id = $ownerId
+    AND period = ANY ($periods::DATE[]);`;
+
+/** Which of the given charges fill a year-end slot, of any kind or period */
+const getYearEndFinancialChargesByChargeIds = sql<IGetYearEndFinancialChargesByChargeIdsQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE charge_id = ANY ($chargeIds::UUID[]);`;
+
+/**
+ * Registers a charge as the year-end financial charge of a slot. Returns no row when the slot is
+ * taken or the charge already fills one.
+ */
+const insertYearEndFinancialCharge = sql<IInsertYearEndFinancialChargeQuery>`
+  INSERT INTO accounter_schema.year_end_financial_charges (charge_id, owner_id, kind, period)
+  VALUES ($chargeId, $ownerId, $kind, $period)
+  ON CONFLICT DO NOTHING
+  RETURNING charge_id;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -254,9 +320,9 @@ export function escapeLikePattern(text: string | null): string | null {
  * 3. `listed_charges`: one row per charge (`enriched_charges`), filtered by what needs the
  *    aggregates: counterparties, dates, income or expense, and whether its counterparty requires
  *    documents.
- * 4. `missing_info`: what `validateCharge` (helpers/validate.helper.ts) reports a charge as
- *    missing, worked out in SQL so the list can filter by it. Computed only when the `missingInfo`
- *    filter is set, and only for the listed charges.
+ * 4. `missing_info`: what each listed charge is missing, from `accounter_schema.charges_missing_info`
+ *    (the same function `validateCharge` reads). Computed only when the `missingInfo` filter is
+ *    set, and only for the listed charges.
  *
  * The `excluded*` filters drop a charge when any of its businesses, tags, accounts or texts match.
  * `excludedBusinessIds` is wrapped in COALESCE because `NULL && array` is NULL, which would also
@@ -353,7 +419,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   -- (A correlated EXISTS is costed as one probe per charge, and on a table without a charge_id
   -- index that estimate alone is high enough to trigger JIT compilation, which costs more than the
   -- query.) A document can have no charge, so the NOT IN lists over documents leave out NULL
-  -- charge ids, as one NULL would make NOT IN drop every charge.
+  -- charge ids, as one NULL would make NOT IN exclude every charge.
   candidate_charges AS MATERIALIZED (
     SELECT c.*
     FROM accounter_schema.charges c
@@ -379,16 +445,94 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.documents WHERE charge_id IS NOT NULL
       ))
+      -- Income payments no receipt covers yet, per currency: the payments of the charge (its lines
+      -- other than fees, money in) add up to more than the receipts its owner issued. A receipt
+      -- with no amount, or in a currency none of the payments is in, cannot be compared, and the
+      -- charge counts as covered.
+      AND ($withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT paid.charge_id
+        FROM (
+          SELECT t.charge_id, t.currency::TEXT AS currency, sum(t.amount) AS total
+          FROM accounter_schema.transactions t
+          WHERE t.is_fee IS NOT TRUE AND t.amount > 0
+          GROUP BY t.charge_id, t.currency
+        ) paid
+        LEFT JOIN (
+          SELECT d.charge_id, d.currency_code::TEXT AS currency,
+            sum(abs(d.total_amount::NUMERIC)) AS total
+          FROM accounter_schema.documents d
+          JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+          WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+          GROUP BY d.charge_id, d.currency_code
+        ) receipted ON receipted.charge_id = paid.charge_id AND receipted.currency = paid.currency
+        WHERE paid.total - COALESCE(receipted.total, 0) > 0.005
+          AND paid.charge_id NOT IN (
+            SELECT d.charge_id
+            FROM accounter_schema.documents d
+            JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+            WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+              AND (
+                d.total_amount IS NULL OR d.currency_code IS NULL
+                OR NOT EXISTS (
+                  SELECT 1 FROM accounter_schema.transactions t
+                  WHERE t.charge_id = d.charge_id AND t.is_fee IS NOT TRUE AND t.amount > 0
+                    AND t.currency::TEXT = d.currency_code::TEXT
+                )
+              )
+          )
+      ))
       AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT d.charge_id FROM accounter_schema.documents d
         JOIN accounter_schema.documents_issued di ON di.id = d.id
         WHERE di.status = 'OPEN'
+      ))
+      -- Charges with an open issue on themselves, a document or a transaction, from the three
+      -- open-issue partial indexes of the discussions table. A document in no charge adds a NULL,
+      -- which IN ignores.
+      AND ($withOpenIssues::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT charge_id FROM accounter_schema.discussions
+        WHERE charge_id IS NOT NULL AND kind = 'issue' AND resolved_at IS NULL
+        UNION ALL
+        SELECT doc.charge_id FROM accounter_schema.discussions d
+        JOIN accounter_schema.documents doc ON doc.id = d.document_id
+        WHERE d.document_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
+        UNION ALL
+        SELECT t.charge_id FROM accounter_schema.discussions d
+        JOIN accounter_schema.transactions t ON t.id = d.transaction_id
+        WHERE d.transaction_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
+      ))
+      -- Charges that touch one of the businesses asked for, by a transaction, a document, a ledger
+      -- record or a misc expense. A superset of the business filter of step 3, which still decides
+      -- (it leaves out the owner). Without it, a business page aggregates every charge of the owner
+      -- and keeps a few of them at the end.
+      AND ($businessIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE business_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE credit_entity1 = ANY ($businessIds::UUID[])
+          OR credit_entity2 = ANY ($businessIds::UUID[])
+          OR debit_entity1 = ANY ($businessIds::UUID[])
+          OR debit_entity2 = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.misc_expenses
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
       ))
       AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.transactions
       ))
       AND ($withoutLedger::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.ledger_records
+      ))
+      AND ($withInvoicePaymentCurrencyDiff::BOOLEAN IS NOT TRUE OR c.invoice_payment_currency_diff IS TRUE)
+      AND ($withIncompleteTransfers::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT t.charge_id FROM accounter_schema.transactions t
+        JOIN accounter_schema.transactions_raw_list rl ON rl.id = t.source_id
+        JOIN accounter_schema.poalim_swift_account_transactions s ON s.id = rl.poalim_swift_id
+        WHERE t.charge_id IS NOT NULL AND s.swift_status_code IS DISTINCT FROM '0Y'
       ))
       AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT charge_id FROM accounter_schema.transactions WHERE business_id IS NULL
@@ -445,6 +589,36 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHERE COALESCE(pst.value_date, pst.trade_date)
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
+      -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
+      -- least one date of its own on or before the earlier of the two upper bounds. A monthly
+      -- report then aggregates the charges of that month, not every charge since it. Near today the
+      -- bound leaves out almost nothing and building its set costs more than it saves, so it
+      -- applies only to a bound more than six months back. Either way the exact filters decide.
+      AND (
+        LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) IS NULL
+        OR LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) > CURRENT_DATE - INTERVAL '6 months'
+        OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+      ))
   ),
 
   -- Step 2: aggregates per candidate ------------------------------------------------------------
@@ -456,6 +630,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       max(t.event_date) AS max_event_date,
       min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
       max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
+      -- The debit date the date sort goes by: that of the main lines, as fee lines (a SWIFT
+      -- transfer fee, booked on the day the transfer started) can carry another date. Only a
+      -- charge of fee lines alone goes by them.
+      CASE
+        WHEN bool_or(t.is_fee IS NOT TRUE)
+          THEN min(COALESCE(t.debit_date_override, t.debit_date)) FILTER (WHERE t.is_fee IS NOT TRUE)
+        ELSE min(COALESCE(t.debit_date_override, t.debit_date))
+      END AS min_main_debit_date,
       min(COALESCE(t.debit_timestamp, t.debit_date)) AS min_debit_timestamp,
       max(COALESCE(t.debit_timestamp, t.debit_date)) AS max_debit_timestamp,
       sum(t.amount) AS event_amount,
@@ -663,6 +845,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       tbc.max_event_date AS transactions_max_event_date,
       tbc.min_debit_date AS transactions_min_debit_date,
       tbc.max_debit_date AS transactions_max_debit_date,
+      tbc.min_main_debit_date AS transactions_min_main_debit_date,
       tbc.min_debit_timestamp AS transactions_min_debit_timestamp,
       tbc.max_debit_timestamp AS transactions_max_debit_timestamp,
       tbc.fee_excluded_event_amount AS transactions_fee_excluded_amount,
@@ -697,7 +880,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.open_docs_flag,
       bbc.business_array,
       bbc.filtered_business_array AS main_business_array,
-      b.id AS business_id,
+      b.id AS "business_id?",
       COALESCE(b.can_settle_with_receipt, FALSE) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
       btc.business_trip_id,
@@ -760,335 +943,46 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHEN 'EXPENSE' THEN ec.transactions_event_amount <= 0
         ELSE FALSE
       END
-      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR ec.no_invoices_required IS FALSE)
+      AND (
+        ($withoutReceipt::BOOLEAN IS NOT TRUE AND $withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE)
+        OR ec.no_invoices_required IS FALSE
+      )
   ),
 
   -- Step 4: missing info, only when the filter is set -------------------------------------------
-  -- Same reasons in the same order as validateCharge, and each CTE names the TypeScript it mirrors.
-  -- Two deliberate differences: it uses the admin context of the owner of each charge (the TypeScript
-  -- uses that of the request), and an invoice whose exchange rate is missing counts as missing its
-  -- allocation number (the TypeScript throws). The OFFSET 0 subqueries make Postgres compute each
-  -- step once, as without them the planner copies a step into every expression that reads it.
-
-  -- getAllSecurityBusinessIds
-  mi_security_businesses AS (
-    SELECT bs.id FROM accounter_schema.businesses_securities bs
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-  ),
-
-  -- linkedExecutionBusinessIds: whether a charge books securities executions directly, and the
-  -- securities of those it does when it is a securities charge (by Poalim key, else by ISIN)
-  mi_executions AS (
-    SELECT
-      cse.charge_id,
-      array_remove(
-        array_agg(DISTINCT COALESCE(by_key.business_id, by_isin.business_id)),
-        NULL
-      ) AS linked_business_ids
-    FROM accounter_schema.charges_securities_executions cse
-    JOIN listed_charges lc ON lc.id = cse.charge_id
-    LEFT JOIN accounter_schema.poalim_securities_transactions pst
-      ON pst.id = cse.execution_id
-      AND pst.owner_id = lc.owner_id
-      AND lc.type = 'FOREIGN_SECURITIES'
-    LEFT JOIN accounter_schema.security_identifiers by_key
-      ON by_key.owner_id = lc.owner_id
-      AND by_key.identifier_type = 'POALIM_SECURITY_KEY'
-      AND by_key.identifier_value = pst.security
-    LEFT JOIN accounter_schema.security_identifiers by_isin
-      ON by_key.business_id IS NULL
-      AND by_isin.owner_id = lc.owner_id
-      AND by_isin.identifier_type = 'ISIN'
-      AND by_isin.identifier_value = NULLIF(pst.isin, '')
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-    GROUP BY cse.charge_id
-  ),
-
-  -- pruneOffsettingSecurityCandidates: the securities whose trades in a charge net to zero in
-  -- every currency
-  mi_offsetting AS (
-    SELECT offsetting.charge_id, array_agg(offsetting.business_id) AS business_ids
-    FROM (
-      SELECT nets.charge_id, nets.business_id
-      FROM (
-        SELECT t.charge_id, t.business_id, round(sum(t.amount)::NUMERIC, 2) AS net
-        FROM accounter_schema.transactions t
-        JOIN listed_charges lc ON lc.id = t.charge_id
-        JOIN mi_security_businesses sb ON sb.id = t.business_id
-        WHERE t.is_fee IS NOT TRUE
-        GROUP BY t.charge_id, t.business_id, t.currency
-      ) nets
-      GROUP BY nets.charge_id, nets.business_id
-      HAVING bool_and(nets.net = 0)
-    ) offsetting
-    GROUP BY offsetting.charge_id
-  ),
-
-  -- basicDocumentValidation, and validateDocumentAllocation for the invoices it asks an
-  -- allocation number of
-  mi_documents AS (
-    SELECT
-      d.charge_id,
-      bool_or(NOT CASE
-        WHEN d.type = 'UNPROCESSED' THEN FALSE
-        WHEN d.type = 'OTHER' THEN TRUE
-        ELSE d.debtor_id IS NOT NULL
-          AND d.creditor_id IS NOT NULL
-          AND d.date IS NOT NULL
-          AND d.total_amount IS NOT NULL
-          AND d.currency_code IS NOT NULL
-          AND COALESCE(d.serial_number, '') <> ''
-          AND d.charge_id IS NOT NULL
-          AND (d.type NOT IN ('INVOICE', 'CREDIT_INVOICE', 'INVOICE_RECEIPT') OR d.vat_amount IS NOT NULL)
-      END) AS has_invalid,
-      bool_or(
-        d.type IN ('INVOICE', 'INVOICE_RECEIPT')
-        AND COALESCE(d.vat_amount, 0) <> 0
-        AND (
-          d.date IS NULL
-          OR COALESCE(d.total_amount, 0) = 0
-          OR d.currency_code IS NULL
-          OR (
-            COALESCE(d.allocation_number, '') = ''
-            AND d.date >= '2025-01-01'
-            -- the amount before VAT in the local currency of the owner, at the latest rate on or
-            -- before the date of the document, against the bar for its year
-            AND NOT COALESCE((
-              SELECT (abs(d.total_amount) - abs(d.vat_amount)) * CASE
-                  WHEN d.currency_code = uc.default_local_currency THEN 1
-                  ELSE CASE d.currency_code
-                    WHEN 'USD' THEN er.usd
-                    WHEN 'EUR' THEN er.eur
-                    WHEN 'GBP' THEN er.gbp
-                    WHEN 'CAD' THEN er.cad
-                    WHEN 'JPY' THEN er.jpy
-                    WHEN 'AUD' THEN er.aud
-                    WHEN 'SEK' THEN er.sek
-                  END::DOUBLE PRECISION
-                END < CASE
-                  WHEN EXTRACT(YEAR FROM d.date) = 2025 THEN 20000
-                  WHEN EXTRACT(YEAR FROM d.date) = 2026 AND EXTRACT(MONTH FROM d.date) < 6 THEN 10000
-                  ELSE 5000
-                END
-              FROM (SELECT 1) one
-              LEFT JOIN LATERAL (
-                SELECT * FROM accounter_schema.exchange_rates er
-                WHERE er.exchange_date <= d.date
-                ORDER BY er.exchange_date DESC
-                LIMIT 1
-              ) er ON d.currency_code <> uc.default_local_currency
-            ), FALSE)
-          )
-        )
-      ) AS missing_allocation_number
-    FROM accounter_schema.documents d
-    JOIN listed_charges lc ON lc.id = d.charge_id
-    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-    GROUP BY d.charge_id
-  ),
-
-  -- One row per charge: the admin context of its owner and the facts above
-  mi_facts AS (
-    SELECT
-      lc.id AS charge_id,
-      uc.bank_deposit_business_id,
-      uc.securities_context,
-      uc.dividend_withholding_tax_business_id,
-      uc.vat_business_id,
-      uc.isracard_business_id,
-      uc.amex_business_id,
-      uc.cal_business_id,
-      uc.otsar_hahayal_credit_card_business_id,
-      uc.general_fee_tax_category_id,
-      uc.locality,
-      mx.charge_id IS NOT NULL AS has_executions,
-      COALESCE(mx.linked_business_ids, '{}'::UUID[]) AS linked_business_ids,
-      COALESCE(mo.business_ids, '{}'::UUID[]) AS offsetting_business_ids,
-      md.has_invalid AS has_invalid_documents,
-      md.missing_allocation_number
-    FROM listed_charges lc
-    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
-    LEFT JOIN mi_executions mx ON mx.charge_id = lc.id
-    LEFT JOIN mi_offsetting mo ON mo.charge_id = lc.id
-    LEFT JOIN mi_documents md ON md.charge_id = lc.id
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-  ),
-
+  -- accounter_schema.charges_missing_info is the one definition of what a charge is missing, which
+  -- the charge page reads too. It gets no charges when the filter is not set.
   missing_info AS (
-    SELECT
-      lc.id AS charge_id,
-      array_remove(ARRAY[
-        CASE WHEN NOT r.business_is_fine THEN 'COUNTERPARTY' END,
-        CASE WHEN NOT r.documents_are_fine THEN 'DOCUMENTS' END,
-        CASE WHEN NOT r.transactions_are_fine THEN 'TRANSACTIONS' END,
-        CASE WHEN NOT r.description_is_fine THEN 'DESCRIPTION' END,
-        CASE WHEN COALESCE(array_length(lc.tags, 1), 0) = 0 THEN 'TAGS' END,
-        CASE WHEN NOT r.vat_is_fine THEN 'VAT' END,
-        CASE WHEN NOT r.tax_category_is_fine THEN 'TAX_CATEGORY' END
-      ]::TEXT[], NULL) AS missing_info
-    FROM listed_charges lc
-    JOIN mi_facts f ON f.charge_id = lc.id
-    -- getChargeBusinesses: the candidates for main counterparty
-    CROSS JOIN LATERAL (
-      SELECT
-        COALESCE(lc.main_business_array, '{}'::UUID[]) AS sql_main,
-        COALESCE(lc.main_business_array, '{}'::UUID[]) || ARRAY(
-          SELECT unnest(f.linked_business_ids)
-          EXCEPT
-          SELECT unnest(COALESCE(lc.main_business_array, '{}'::UUID[]))
-        ) AS candidates,
-        COALESCE(lc.business_array, '{}'::UUID[]) || f.linked_business_ids AS all_business_ids,
-        (SELECT COALESCE(array_agg(sb.id), '{}'::UUID[]) FROM mi_security_businesses sb)
-          AS security_ids
-      OFFSET 0
-    ) cand
-    -- pruneOffsettingSecurityCandidates: when a security carries exposure, the securities that
-    -- net to zero give way
-    CROSS JOIN LATERAL (
-      SELECT
-        CASE WHEN cardinality(cand.candidates) > 1 AND kept && cand.security_ids
-          THEN kept ELSE cand.candidates
-        END AS main_ids
-      FROM (
-        SELECT ARRAY(
-          SELECT u FROM unnest(cand.candidates) u
-          WHERE NOT u = ANY (f.offsetting_business_ids)
-        ) AS kept
-        OFFSET 0
-      ) k
-      OFFSET 0
-    ) narrowed
-    CROSS JOIN LATERAL (
-      SELECT
-        CASE
-          WHEN cardinality(cand.candidates) > cardinality(cand.sql_main)
-            THEN CASE WHEN cardinality(narrowed.main_ids) = 1 THEN narrowed.main_ids[1] END
-          ELSE COALESCE(
-            lc.business_id,
-            CASE WHEN cardinality(cand.sql_main) > 1 AND cardinality(narrowed.main_ids) = 1
-              THEN narrowed.main_ids[1]
-            END
-          )
-        END AS main_business_id,
-        cardinality(narrowed.main_ids) > 1
-          AND narrowed.main_ids <@ cand.security_ids AS spans_several_securities
-      OFFSET 0
-    ) biz
-    -- getChargeType / deriveChargeType
-    CROSS JOIN LATERAL (
-      SELECT COALESCE(lc.type, CASE
-        WHEN lc.business_trip_id IS NOT NULL THEN 'BUSINESS_TRIP'
-        WHEN f.bank_deposit_business_id IS NOT NULL
-          AND (biz.main_business_id = f.bank_deposit_business_id
-               OR f.bank_deposit_business_id = ANY (cand.all_business_ids)) THEN 'BANK_DEPOSIT'
-        WHEN biz.main_business_id = ANY (cand.security_ids)
-          OR cand.all_business_ids && cand.security_ids
-          OR lower(f.securities_context ->> 'foreignSecuritiesBusinessId')
-            = ANY ((cand.all_business_ids || biz.main_business_id)::TEXT[])
-          THEN 'FOREIGN_SECURITIES'
-        -- account_array is already distinct
-        WHEN cardinality(array_remove(lc.account_array, NULL)) > 1 THEN 'INTERNAL'
-        WHEN cand.all_business_ids && (
-          ARRAY[f.dividend_withholding_tax_business_id] || $dividendPaymentBusinessIds::UUID[]
-        ) THEN 'DIVIDEND'
-        WHEN biz.main_business_id = f.vat_business_id THEN 'VAT'
-        WHEN biz.main_business_id = ANY (ARRAY[
-          f.isracard_business_id,
-          f.amex_business_id,
-          f.cal_business_id,
-          f.otsar_hahayal_credit_card_business_id
-        ]) THEN 'CREDITCARD_BANK'
-        ELSE 'COMMON'
-      END::accounter_schema.charge_type) AS charge_type,
-      COALESCE(lc.tax_category_id = f.general_fee_tax_category_id, FALSE) AS is_general_fees
-      OFFSET 0
-    ) ct
-    CROSS JOIN LATERAL (
-      SELECT
-        ct.charge_type = 'FOREIGN_SECURITIES' AND f.has_executions AS books_security_executions,
-        ct.charge_type = 'FOREIGN_SECURITIES' AND biz.spans_several_securities AS is_multi_security,
-        ct.charge_type IN ('INTERNAL', 'PAYROLL', 'FINANCIAL') OR ct.is_general_fees
-          AS business_not_required
-      OFFSET 0
-    ) req
-    LEFT JOIN accounter_schema.businesses b
-      ON NOT req.business_not_required AND b.id = biz.main_business_id
-    CROSS JOIN LATERAL (
-      SELECT ct.charge_type NOT IN (
-          'PAYROLL', 'INTERNAL', 'DIVIDEND', 'CONVERSION', 'VAT', 'CREDITCARD_BANK', 'FINANCIAL',
-          'BUSINESS_TRIP', 'BANK_DEPOSIT', 'FOREIGN_SECURITIES'
-        )
-        AND NOT ct.is_general_fees
-        AND b.no_invoices_required IS NOT TRUE
-        AND lc.documents_optional_flag IS NOT TRUE AS should_have_documents
-      OFFSET 0
-    ) sd
-    CROSS JOIN LATERAL (
-      SELECT
-        req.business_not_required
-          OR b.id IS NOT NULL
-          OR (req.books_security_executions AND biz.main_business_id IS NULL)
-          OR req.is_multi_security AS business_is_fine,
-        NOT sd.should_have_documents
-          OR (
-            f.has_invalid_documents IS NOT TRUE
-            AND (
-              COALESCE(lc.invoices_count, 0) > 0
-              OR (b.can_settle_with_receipt IS TRUE AND COALESCE(lc.receipts_count, 0) > 0)
-            )
-            AND f.missing_allocation_number IS NOT TRUE
-          ) AS documents_are_fine,
-        ct.charge_type = 'FINANCIAL'
-          OR (
-            (COALESCE(lc.transactions_count, 0) >= 1 OR req.books_security_executions)
-            AND lc.invalid_transactions IS NOT TRUE
-          ) AS transactions_are_fine,
-        -- String.prototype.trim: whitespace and line terminators
-        length(btrim(
-          COALESCE(lc.user_description, ''),
-          (SELECT string_agg(chr(code), '') FROM unnest(
-            ARRAY[9, 10, 11, 12, 13, 32, 160, 5760, 8232, 8233, 8239, 8287, 12288, 65279]
-            || ARRAY(SELECT generate_series(8192, 8202))
-          ) code)
-        )) > 0 AS description_is_fine,
-        NOT sd.should_have_documents
-          OR ct.is_general_fees
-          OR (
-            COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) IS NOT NULL
-            AND (
-              lc.optional_vat IS TRUE
-              OR (b.id IS NOT NULL AND (
-                b.country IS DISTINCT FROM f.locality
-                OR b.exempt_dealer IS TRUE
-                OR b.optional_vat IS TRUE
-              ))
-              OR COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) <> 0
-            )
-          ) AS vat_is_fine,
-        ct.charge_type IN ('PAYROLL', 'INTERNAL', 'FOREIGN_SECURITIES')
-          OR lc.tax_category_id IS NOT NULL AS tax_category_is_fine
-      OFFSET 0
-    ) r
+    SELECT mi.charge_id, mi.missing_info
+    FROM accounter_schema.charges_missing_info(
+      ARRAY(SELECT lc.id FROM listed_charges lc WHERE $missingInfo::TEXT[] IS NOT NULL),
+      $dividendPaymentBusinessIds::UUID[]
+    ) mi
     WHERE $missingInfo::TEXT[] IS NOT NULL
   )
 
   SELECT
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
-    COUNT(*) OVER () AS total_count,
-    mi.missing_info
+    COUNT(*) OVER ()::int AS "total_count!",
+    mi.missing_info,
+    (
+      SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
+    ) AS "misc_expenses_count!",
+    (
+      SELECT count(*) FROM accounter_schema.depreciation dr WHERE dr.charge_id = lc.id
+    ) AS "depreciation_records_count!"
   FROM listed_charges lc
   LEFT JOIN missing_info mi ON mi.charge_id = lc.id
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
   ORDER BY
     CASE WHEN $sortColumn = 'event_date' AND $asc = TRUE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END ASC,
     CASE WHEN $sortColumn = 'event_date' AND $asc = FALSE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END DESC,
@@ -1273,12 +1167,20 @@ export interface ChargesListFilters {
   excludedFreeText?: string | null;
   withoutInvoice?: boolean | null;
   withoutReceipt?: boolean | null;
+  /** Income charges with a payment no receipt covers yet (one paid in parts can have a receipt) */
+  withPaymentsAwaitingReceipt?: boolean | null;
   withoutDocuments?: boolean | null;
   withOpenDocuments?: boolean | null;
+  /** Charges with an open issue (a discussion) on themselves or on any item they hold */
+  withOpenIssues?: boolean | null;
   withoutTransactions?: boolean | null;
   withoutLedger?: boolean | null;
   withoutTags?: boolean | null;
   withMissingCounterparty?: boolean | null;
+  /** Charges with the "Invoice-Payment currency difference" switch on */
+  withInvoicePaymentCurrencyDiff?: boolean | null;
+  /** Charges with a SWIFT transfer whose status at the bank is not done (0Y) */
+  withIncompleteTransfers?: boolean | null;
   sortColumn?: 'event_date' | 'event_amount' | 'abs_event_amount' | null;
   asc?: boolean | null;
   limit?: number | null;
@@ -1315,7 +1217,7 @@ export class ChargesProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.find(charge => charge.id === id));
+    return findByKeys(ids, charges, charge => charge.id);
   }
 
   public getChargeByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -1330,8 +1232,34 @@ export class ChargesProvider {
       this.db,
     );
     charges.map(c => this.getChargeByIdLoader.prime(c.id, c));
-    return transactionIds.map(id => charges.find(charge => charge.transaction_id === id));
+    return findByKeys(transactionIds, charges, charge => charge.transaction_id);
   }
+
+  private async batchMissingInfoByChargeIds(chargeIds: readonly string[]) {
+    const rows = await getChargesMissingInfo.run(
+      {
+        chargeIds: [...chargeIds],
+        dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
+      },
+      this.db,
+    );
+    const missingInfoByChargeId = new Map(
+      rows.map(row => [row.charge_id, (row.missing_info ?? []) as MissingChargeInfo[]]),
+    );
+    return chargeIds.map(
+      chargeId =>
+        missingInfoByChargeId.get(chargeId) ?? new Error(`Charge ID="${chargeId}" not found`),
+    );
+  }
+
+  /**
+   * What a charge is missing, in a fixed order (counterparty, documents, transactions,
+   * description, tags, VAT, tax category); empty when nothing is. Rejects for a charge the request
+   * cannot see.
+   */
+  public getMissingInfoByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
+    this.batchMissingInfoByChargeIds(chargeIds),
+  );
 
   public getChargeByTransactionIdLoader = new DataLoader(
     (transactionIds: readonly string[]) => this.batchChargesByTransactionIds(transactionIds),
@@ -1347,13 +1275,13 @@ export class ChargesProvider {
     );
   }
 
-  public async updateCharge(params: IUpdateChargeParams) {
+  public async updateCharge(params: IUpdateChargeParams, client?: PoolClient) {
     await this.auth.canWriteCharge();
 
     if (params.chargeId) {
       this.invalidateCharge(params.chargeId);
     }
-    return updateCharge.run(params, this.db).then(([newCharge]) => {
+    return updateCharge.run(params, client ?? this.db).then(([newCharge]) => {
       if (newCharge) {
         this.invalidateCharge(newCharge.id);
         this.getChargeByIdLoader.prime(newCharge.id, newCharge);
@@ -1447,6 +1375,63 @@ export class ChargesProvider {
     return newCharge;
   }
 
+  /**
+   * Holds the generation lock of one kind of financial charge, for one owner and period, until the
+   * transaction of `client` ends. Call it inside a `transaction()` scope, before looking for an
+   * existing charge of that kind.
+   */
+  public async lockFinancialChargeGeneration(
+    params: { ownerId: string; kind: string; period: string },
+    client: PoolClient,
+  ) {
+    await lockFinancialChargeGeneration.run(params, client);
+  }
+
+  /**
+   * The FINANCIAL charges of a business created with one of `taxCategoryIds`: id, stored tax
+   * category and description only. Load the charges themselves with `getChargesByFilters({ IDs })`.
+   */
+  public getFinancialChargesByTaxCategories(params: {
+    ownerId: string;
+    taxCategoryIds: readonly string[];
+  }) {
+    return getFinancialChargesByTaxCategories.run(
+      { ownerId: params.ownerId, taxCategoryIds: [...params.taxCategoryIds] },
+      this.db,
+    );
+  }
+
+  /** The year-end financial charges a business registered for any of `periods` */
+  public getYearEndFinancialCharges(params: {
+    ownerId: string;
+    periods: readonly TimelessDateString[];
+  }) {
+    return getYearEndFinancialCharges.run(
+      { ownerId: params.ownerId, periods: [...params.periods] },
+      this.db,
+    );
+  }
+
+  /** The year-end slots the given charges fill */
+  public getYearEndFinancialChargesByChargeIds(chargeIds: readonly string[]) {
+    if (chargeIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return getYearEndFinancialChargesByChargeIds.run({ chargeIds: [...chargeIds] }, this.db);
+  }
+
+  /**
+   * Registers `chargeId` as the year-end financial charge of a slot, on `client` when given.
+   * Returns false, and writes nothing, when the slot is taken or the charge already fills one.
+   */
+  public async insertYearEndFinancialCharge(
+    params: { chargeId: string; ownerId: string; kind: string; period: TimelessDateString },
+    client?: PoolClient,
+  ): Promise<boolean> {
+    const rows = await insertYearEndFinancialCharge.run(params, client ?? this.db);
+    return rows.length > 0;
+  }
+
   public getChargesByFilters(filters: ChargesListFilters) {
     // Normalized here rather than at the callers: several resolvers build these filters, and this
     // is the one place in front of the SQL.
@@ -1478,12 +1463,16 @@ export class ChargesProvider {
       excludedFreeTextNumeric: escapeLikePattern(toNumericSearchText(excludedFreeText)),
       withoutInvoice: filters.withoutInvoice ?? false,
       withoutReceipt: filters.withoutReceipt ?? false,
+      withPaymentsAwaitingReceipt: filters.withPaymentsAwaitingReceipt ?? false,
       withoutDocuments: filters.withoutDocuments ?? false,
       withOpenDocuments: filters.withOpenDocuments ?? false,
+      withOpenIssues: filters.withOpenIssues ?? false,
       withoutTransactions: filters.withoutTransactions ?? false,
       withoutLedger: filters.withoutLedger ?? false,
       withoutTags: filters.withoutTags ?? false,
       withMissingCounterparty: filters.withMissingCounterparty ?? false,
+      withInvoicePaymentCurrencyDiff: filters.withInvoicePaymentCurrencyDiff ?? false,
+      withIncompleteTransfers: filters.withIncompleteTransfers ?? false,
       dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
       sortColumn: filters.sortColumn ?? 'event_date',
       asc: filters.asc ?? false,
@@ -1494,7 +1483,16 @@ export class ChargesProvider {
     return getChargesByFilters.run(params, this.db).then(charges => {
       // The enriched rows are supersets of the plain charge rows: prime the by-id loader so
       // field-resolver helpers don't fetch the same charges again.
-      charges.map(charge => this.getChargeByIdLoader.prime(charge.id, charge));
+      charges.map(charge => {
+        this.getChargeByIdLoader.prime(charge.id, charge);
+        // With the missing-info filter set, each row carries what the charge is missing.
+        if (charge.missing_info) {
+          this.getMissingInfoByChargeIdLoader.prime(
+            charge.id,
+            charge.missing_info as MissingChargeInfo[],
+          );
+        }
+      });
       return charges;
     }) as Promise<IGetChargesByFiltersResult[]>;
   }
@@ -1509,12 +1507,20 @@ export class ChargesProvider {
     }
   }
 
-  public async deleteChargesByIds(params: IDeleteChargesByIdsParams) {
+  /**
+   * Refuses (with a GraphQL error) unless the caller may delete these charges and can see all of
+   * them. `deleteChargesByIds` checks it too; call it first to refuse before any related writes.
+   */
+  public async assertCanDeleteCharges(chargeIds: readonly string[]) {
+    await this.auth.canDeleteChargesByIds(chargeIds);
+  }
+
+  public async deleteChargesByIds(params: IDeleteChargesByIdsParams, client?: PoolClient) {
     const chargeIds = params.chargeIds.filter((chargeId): chargeId is string => !!chargeId);
 
     await this.auth.canDeleteChargesByIds(chargeIds);
 
-    return deleteChargesByIds.run({ chargeIds }, this.db);
+    return deleteChargesByIds.run({ chargeIds }, client ?? this.db);
   }
 
   public async deleteCharge(chargeId: string) {
@@ -1523,9 +1529,11 @@ export class ChargesProvider {
 
   public async invalidateCharge(chargeId: string) {
     this.getChargeByIdLoader.clear(chargeId);
+    this.getMissingInfoByChargeIdLoader.clear(chargeId);
   }
 
   public clearCache() {
     this.getChargeByIdLoader.clearAll();
+    this.getMissingInfoByChargeIdLoader.clearAll();
   }
 }

@@ -5,6 +5,7 @@ import {
   type ForeignSecuritiesChargeInfoFragment,
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { SecurityDescriptorBadges } from '../../securities/security-descriptor-badges.js';
 import {
@@ -15,7 +16,7 @@ import { SecurityHeading } from '../../securities/security-heading.js';
 import { Badge } from '../../ui/badge.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ForeignSecuritiesChargeInfo on Charge {
     id
@@ -125,8 +126,10 @@ export const ForeignSecuritiesInfo = ({ chargeProps }: Props): ReactNode => {
     <div className="flex flex-col gap-6">
       {spansSeveral > 0 && (
         <div className="text-sm text-gray-500">
-          This charge spans {spansSeveral} securities, so it has no single counterparty. Each trade
-          is booked against its own security.
+          {t(
+            'This charge spans {count} securities, so it has no single counterparty. Each trade is booked against its own security.',
+            { count: spansSeveral },
+          )}
         </div>
       )}
       {sections.map(({ security, role }) => (
@@ -139,11 +142,11 @@ export const ForeignSecuritiesInfo = ({ chargeProps }: Props): ReactNode => {
 const RoleBadge = ({ role }: { role: SecurityRole }): ReactNode => {
   switch (role.kind) {
     case 'main':
-      return <Badge>Main counterparty</Badge>;
+      return <Badge>{t('Main counterparty')}</Badge>;
     case 'co-main':
       return (
         <Badge variant="secondary">
-          Counterparty {role.index} of {role.total}
+          {t('Counterparty {index} of {total}', { index: role.index, total: role.total })}
         </Badge>
       );
     case 'offsetting':
@@ -151,12 +154,13 @@ const RoleBadge = ({ role }: { role: SecurityRole }): ReactNode => {
         <Tooltip>
           <TooltipTrigger asChild>
             <Badge variant="outline" className="text-gray-500">
-              Nets to zero
+              {t('Nets to zero')}
             </Badge>
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
-            Buys and sells of this security cancel out within the charge, so it is not used as the
-            charge&apos;s counterparty.
+            {t(
+              "Buys and sells of this security cancel out within the charge, so it is not used as the charge's counterparty.",
+            )}
           </TooltipContent>
         </Tooltip>
       );
@@ -175,7 +179,7 @@ const SecurityHeaderStrip = ({
   <div className="flex shrink-0 flex-row items-center gap-3">
     {security.netAmount && (
       <span className="text-sm text-gray-500">
-        Net{' '}
+        {t('Net')}{' '}
         <span
           className={cn(
             'font-medium',
@@ -226,13 +230,15 @@ const SecuritySection = ({
                     <Badge variant="secondary">{details.currencyCode}</Badge>
                     <Badge variant="outline">{details.itemType}</Badge>
                     {details.stockType && <Badge variant="outline">{details.stockType}</Badge>}
-                    {details.isEtf && <Badge variant="outline">ETF</Badge>}
+                    {details.isEtf && <Badge variant="outline">{t('ETF')}</Badge>}
                   </div>
                 )}
               </SecurityHeading>
               <div className="text-xs text-gray-400">
-                Key {security.securityKey} · reference data as of{' '}
-                {formatSecurityDate(details.asOfDate)}
+                {t('Key {key} · reference data as of {date}', {
+                  key: security.securityKey,
+                  date: formatSecurityDate(details.asOfDate),
+                })}
               </div>
             </div>
           ) : securityBusiness ? (
@@ -249,16 +255,21 @@ const SecuritySection = ({
                 <SecurityDescriptorBadges security={securityBusiness} />
               </SecurityHeading>
               <div className="text-xs text-gray-400">
-                Key {security.securityKey} · from the security&apos;s business (not in the ingested
-                securities list)
+                {t(
+                  "Key {key} · from the security's business (not in the ingested securities list)",
+                  { key: security.securityKey },
+                )}
               </div>
             </div>
           ) : (
             <div className="flex flex-col gap-1">
-              <div className="text-lg font-semibold">Security {security.securityKey}</div>
+              <div className="text-lg font-semibold">
+                {t('Security {key}', { key: security.securityKey })}
+              </div>
               <div className="text-sm text-gray-500">
-                No reference data or security business for this key yet — the securities list or the
-                executions may not have been ingested.
+                {t(
+                  'No reference data or security business for this key yet — the securities list or the executions may not have been ingested.',
+                )}
               </div>
             </div>
           )}
@@ -266,7 +277,7 @@ const SecuritySection = ({
         <SecurityHeaderStrip security={security} role={role} />
       </div>
       {security.executions.length > 0 && (
-        <TableSection title="Portfolio activity">
+        <TableSection title={t('Portfolio activity')}>
           <SecurityExecutionsTable rows={security.executions.map(execution => ({ execution }))} />
         </TableSection>
       )}

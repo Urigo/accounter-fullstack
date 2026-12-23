@@ -8,6 +8,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { MergeChargesSelectionForm } from './merge-charges-selection-form.js';
 
@@ -30,9 +31,9 @@ export function MergeChargesButton(props: {
 
   const tooltip = useMemo(() => {
     if (!isMergeable) {
-      return 'Select at least two different charges to merge';
+      return t('Select at least two different charges to merge');
     }
-    return `Merge ${distinctIDs.size} selected charges`;
+    return t('Merge {count} selected charges', { count: distinctIDs.size });
   }, [isMergeable, distinctIDs.size]);
 
   return (
@@ -53,7 +54,7 @@ export function MergeChargesButton(props: {
                   disabled={!isMergeable}
                   variant={variant}
                   className="size-7.5"
-                  aria-label="Merge charges"
+                  aria-label={t('Merge charges')}
                 >
                   <Merge className="size-5" />
                 </Button>
@@ -67,7 +68,7 @@ export function MergeChargesButton(props: {
       </Tooltip>
       <DialogContent className="w-[90vw] sm:max-w-[95%] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Merge Charges</DialogTitle>
+          <DialogTitle>{t('Merge Charges')}</DialogTitle>
         </DialogHeader>
         <MergeChargesSelectionForm
           chargeIds={Array.from(distinctIDs)}

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import type { CombinedError } from 'urql';
+import { t } from '../i18n/index.js';
 
 /**
  * Reports a failed lookup query as a toast, once per error.
@@ -15,7 +16,10 @@ import type { CombinedError } from 'urql';
  * categories"). Both strings and the toast id derive from it, so callers cannot
  * drift into describing the same query two different ways.
  */
-export function useQueryErrorToast(error: CombinedError | undefined, subject: string): void {
+export function useQueryErrorToast(
+  error: CombinedError | Error | undefined,
+  subject: string,
+): void {
   useEffect(() => {
     if (!error) {
       return;
@@ -25,9 +29,9 @@ export function useQueryErrorToast(error: CombinedError | undefined, subject: st
     // render a `CombinedError` with its `graphQLErrors` and stack intact, all of
     // which template interpolation would flatten into `[object Object]`-ish text.
     console.error(`Error fetching ${subject}:`, error);
-    toast.error('Error', {
+    toast.error(t('Error'), {
       id: `fetch-${subject}`,
-      description: `Unable to fetch ${subject}`,
+      description: t('Unable to fetch {subject}', { subject }),
     });
   }, [error, subject]);
 }

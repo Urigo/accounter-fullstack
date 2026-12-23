@@ -16,9 +16,11 @@ import { currency } from '../../../charges/types.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { SalaryReimbursementsProvider } from '../../../payroll/providers/salary-reimbursements.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import {
   getExchangeDates,
+  isZeroAmountDocument,
   ledgerEntryFromDocument,
 } from '../../helpers/common-charge-ledger.helper.js';
 import { handleCrossYearLedgerEntries } from '../../helpers/cross-year-ledger.helper.js';
@@ -308,7 +310,7 @@ export const generateLedgerRecordsForBusinessTrip: LedgerGenerator = async (
 
       // for each invoice - generate accounting ledger entry
       const documentsEntriesPromises = relevantDocuments.map(async document => {
-        if (!documentsTaxCategoryId) {
+        if (!documentsTaxCategoryId || isZeroAmountDocument(document)) {
           return;
         }
 
@@ -464,6 +466,12 @@ export const generateLedgerRecordsForBusinessTrip: LedgerGenerator = async (
       ...businessTripAttendees.map(attendee => attendee.id),
       ...chargeUnbalancedBusinesses.map(({ business_id }) => business_id),
     ]);
+    // an employee's expense refunded with a salary stays owed here: the salary charge pays it
+    for (const { employee_id } of await injector
+      .get(SalaryReimbursementsProvider)
+      .getByReimbursedChargeId(charge.id)) {
+      allowedUnbalancedBusinesses.add(employee_id);
+    }
 
     const ledgerBalanceInfo = await getLedgerBalanceInfo(
       injector,

@@ -79,13 +79,6 @@ const server = setupServer(
     lastVariables = variables as Record<string, unknown>;
     return HttpResponse.json({ data: { uploadMaxTransactions: MOCK_RESULT } });
   }),
-
-  graphql.link(MOCK_URL).mutation('UploadCurrencyRates', ({ request, variables }) => {
-    lastAuthHeader = request.headers.get('X-API-Key');
-    lastMutationName = 'UploadCurrencyRates';
-    lastVariables = variables as Record<string, unknown>;
-    return HttpResponse.json({ data: { uploadCurrencyRates: MOCK_RESULT } });
-  }),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -99,7 +92,7 @@ afterAll(() => server.close());
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const ILS_PAYLOAD: any = {
   transactions: [
     {
@@ -117,7 +110,7 @@ const ILS_PAYLOAD: any = {
   retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const FOREIGN_PAYLOAD: any = {
   balancesAndLimitsDataList: [
     {
@@ -144,7 +137,7 @@ const FOREIGN_PAYLOAD: any = {
 
 const BANK_ACCOUNT = { bankNumber: 12, branchNumber: 600, accountNumber: 100000 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const SWIFT_PAYLOAD: any = {
   swiftsList: [
     {
@@ -270,12 +263,6 @@ const MAX_PAYLOAD = [
       uid: 'UID-1',
     },
   ]),
-];
-
-const CURRENCY_RATES_PAYLOAD = [
-  { date: '2024-01-01', currency: 'USD' as const, rate: 3.712 },
-  { date: '2024-01-01', currency: 'EUR' as const, rate: 4.01 },
-  { date: '2024-01-02', currency: 'USD' as const, rate: 3.72 },
 ];
 
 // ── Helper ────────────────────────────────────────────────────────────────────
@@ -470,32 +457,6 @@ describe('uploadMax', () => {
   });
 });
 
-describe('uploadCurrencyRates', () => {
-  it('sends correct mutation name', async () => {
-    await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
-    expect(lastMutationName).toBe('UploadCurrencyRates');
-  });
-
-  it('pivots { date, currency, rate }[] into { exchangeDate, usd, eur, ... }[] rows', async () => {
-    await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
-    const rates = lastVariables['rates'] as Array<Record<string, unknown>>;
-    expect(Array.isArray(rates)).toBe(true);
-    // Two distinct dates in fixture
-    expect(rates).toHaveLength(2);
-    const jan1 = rates.find(r => r['exchangeDate'] === '2024-01-01')!;
-    expect(jan1['usd']).toBe(3.712);
-    expect(jan1['eur']).toBe(4.01);
-    const jan2 = rates.find(r => r['exchangeDate'] === '2024-01-02')!;
-    expect(jan2['usd']).toBe(3.72);
-    expect(jan2['eur']).toBeUndefined();
-  });
-
-  it('returns UploadResult', async () => {
-    const result = await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
-    expect(result).toEqual(MOCK_RESULT);
-  });
-});
-
 // ── Error handling ────────────────────────────────────────────────────────────
 
 describe('error responses', () => {
@@ -568,10 +529,13 @@ describe('upload error messages', () => {
     expect(error.details).toBe(
       'Code: DB_PERMISSION_DENIED\nHint: The database refused the write for the current business.\nTable: charges',
     );
+    expect(error.code).toBe('DB_PERMISSION_DENIED');
+    expect(error.serverMessage).toBe(
+      'uploadPoalimIlsTransactions failed: new row violates row-level security policy for table "charges"',
+    );
     expect(error.message).not.toContain('variables');
     expect(error.stack ?? '').not.toContain('"transactions"');
-    // The request travels with graphql-request's own error; a log that prints the
-    // cause chain would write every uploaded row.
+    // A log that prints the cause chain would write whatever the cause holds.
     expect(error.cause).toBeUndefined();
     expect(JSON.stringify(error)).not.toContain('"transactions"');
   });
@@ -884,5 +848,46 @@ describe('Otsar HaHayal credit-card restatements', () => {
 
     expect(variables).toEqual({ restatements });
     expect(result).toEqual(MOCK_RESULT);
+  });
+});
+
+describe('Poalim security price restatements', () => {
+  it("keeps a refused apply's code and the server's own reason", async () => {
+    // An invented key and dates.
+    const reason =
+      'The history applied to security 99000001 ends on 2026-11-27, before its close on 2026-11-30 stored before the rewrite: applying it would keep that close on the old basis';
+    server.use(
+      graphql.link(MOCK_URL).mutation('ApplyPoalimSecurityPriceRestatements', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [{ message: reason, extensions: { code: 'BAD_USER_INPUT' } }],
+        }),
+      ),
+    );
+
+    const error = await client()
+      .applyPoalimSecurityPriceRestatements([
+        {
+          securityKey: '99000001',
+          basedOnRestatementId: '00000000-0000-4000-8000-000000000001',
+          prices: [
+            {
+              securityKey: '99000001',
+              date: '2026-11-27',
+              closePrice: 12,
+              currencyCode: 'USD',
+              currencyDivider: 1,
+              source: 'HISTORY',
+            },
+          ],
+        },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UploadError);
+    expect(error).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      serverMessage: reason,
+      message: `applyPoalimSecurityPriceRestatements failed: ${reason}`,
+    });
   });
 });

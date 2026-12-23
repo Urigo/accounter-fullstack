@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { FileDown, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.js';
 
@@ -82,7 +83,7 @@ export const DownloadCSVButton = ({
         </span>
       </TooltipTrigger>
       <TooltipContent>
-        <p>{loading ? 'Preparing download…' : label || 'Download CSV'}</p>
+        <p>{loading ? t('Preparing download…') : label || t('Download CSV')}</p>
       </TooltipContent>
     </Tooltip>
   );

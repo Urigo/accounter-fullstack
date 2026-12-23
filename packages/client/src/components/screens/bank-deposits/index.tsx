@@ -4,6 +4,10 @@ import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { DepositDialog } from '@/components/bank-deposits/deposit-dialog.js';
 import { DepositsTransactionsTable } from '@/components/bank-deposits/index.js';
+import {
+  ItemDiscussionsDialog,
+  type DiscussionTarget,
+} from '@/components/charges/discussions/item-discussions-dialog.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -18,8 +22,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AllDepositsDocument } from '@/gql/graphql.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllDeposits {
     allDeposits {
@@ -79,6 +84,17 @@ export function DepositsScreen(): ReactElement {
     refetch({ requestPolicy: 'network-only' });
   }, [refetch]);
 
+  // The counter on a transaction row opens that transaction's discussions. A change moves no
+  // balance: bumping the token reads every mounted table again, and no more.
+  const [discussionTarget, setDiscussionTarget] = useState<DiscussionTarget | null>(null);
+  const openTransactionDiscussions = useCallback(
+    (transactionId: string): void =>
+      setDiscussionTarget({ kind: 'transaction', id: transactionId }),
+    [],
+  );
+  const closeDiscussions = useCallback((): void => setDiscussionTarget(null), []);
+  const handleDiscussionChange = useCallback((): void => setReassignToken(token => token + 1), []);
+
   const computedRows: DepositRow[] = useMemo(() => {
     const deposits = data?.allDeposits ?? [];
     return deposits.map(d => ({
@@ -111,43 +127,43 @@ export function DepositsScreen(): ReactElement {
             variant="ghost"
             size="icon"
             onClick={() => row.toggleExpanded()}
-            aria-label={row.getIsExpanded() ? 'Collapse' : 'Expand'}
+            aria-label={row.getIsExpanded() ? t('Collapse') : t('Expand')}
           >
-            {row.getIsExpanded() ? <ChevronDown /> : <ChevronRight />}
+            {row.getIsExpanded() ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
           </Button>
         ),
         enableSorting: false,
       },
       {
         accessorKey: 'name',
-        header: 'Deposit Name',
+        header: t('Deposit Name'),
         cell: info => <span className="font-mono text-xs">{info.getValue<string>()}</span>,
       },
       {
         accessorKey: 'currency',
-        header: 'Currency',
+        header: t('Currency'),
       },
       {
         accessorKey: 'isOpen',
-        header: 'Status',
+        header: t('Status'),
         cell: info =>
           info.getValue<boolean>() ? (
             <Badge className="bg-green-600 text-white" variant="secondary">
-              Open
+              {t('Open')}
             </Badge>
           ) : (
-            <Badge variant="secondary">Closed</Badge>
+            <Badge variant="secondary">{t('Closed')}</Badge>
           ),
         sortFn: (a, b) => Number(a.original.isOpen) - Number(b.original.isOpen),
       },
       {
         accessorKey: 'openDate',
-        header: 'Open Date',
+        header: t('Open Date'),
         cell: info => <span>{info.getValue<string>()}</span>,
       },
       {
         accessorKey: 'closeDate',
-        header: 'Close Date',
+        header: t('Close Date'),
         cell: info => <span>{info.getValue<string | null>() ?? '-'}</span>,
         sortFn: (a, b) => {
           const av = a.original.closeDate ?? '';
@@ -157,7 +173,7 @@ export function DepositsScreen(): ReactElement {
       },
       {
         id: 'totalDeposit',
-        header: 'Total Deposit',
+        header: t('Total Deposit'),
         accessorFn: row => row.totalDepositRaw,
         cell: info => (
           <span className="tabular-nums">{info.row.original.totalDepositFormatted}</span>
@@ -166,7 +182,7 @@ export function DepositsScreen(): ReactElement {
       },
       {
         id: 'currentBalance',
-        header: 'Current Balance',
+        header: t('Current Balance'),
         accessorFn: row => row.currentBalanceRaw,
         cell: info => (
           <span className="tabular-nums">{info.row.original.currentBalanceFormatted}</span>
@@ -175,7 +191,7 @@ export function DepositsScreen(): ReactElement {
       },
       {
         id: 'totalInterest',
-        header: 'Total Interest',
+        header: t('Total Interest'),
         accessorFn: row => row.totalInterestRaw,
         cell: info => (
           <span className="tabular-nums">{info.row.original.totalInterestFormatted}</span>
@@ -195,12 +211,12 @@ export function DepositsScreen(): ReactElement {
                   e.stopPropagation();
                   setEditingDeposit(row.original);
                 }}
-                aria-label="Edit deposit"
+                aria-label={t('Edit deposit')}
               >
                 <Pencil className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Edit deposit</TooltipContent>
+            <TooltipContent>{t('Edit deposit')}</TooltipContent>
           </Tooltip>
         ),
         enableSorting: false,
@@ -221,10 +237,10 @@ export function DepositsScreen(): ReactElement {
   return (
     <div className="max-w-[95vw]">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Bank Deposits</h1>
+        <h1 className="text-2xl font-semibold">{t('Bank Deposits')}</h1>
         <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          New Deposit
+          <Plus className="me-2 h-4 w-4" />
+          {t('New Deposit')}
         </Button>
       </div>
 
@@ -247,7 +263,7 @@ export function DepositsScreen(): ReactElement {
             {fetching && !data ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  Loading...
+                  {t('Loading…')}
                 </TableCell>
               </TableRow>
             ) : table.getRowModel().rows?.length ? (
@@ -269,6 +285,7 @@ export function DepositsScreen(): ReactElement {
                           enableChargeLink
                           refetch={handleTransactionReassigned}
                           reassignToken={reassignToken}
+                          onOpenDiscussions={openTransactionDiscussions}
                         />
                       </TableCell>
                     </TableRow>
@@ -278,7 +295,7 @@ export function DepositsScreen(): ReactElement {
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No results.
+                  {t('No results.')}
                 </TableCell>
               </TableRow>
             )}
@@ -299,6 +316,12 @@ export function DepositsScreen(): ReactElement {
         }}
         deposit={editingDeposit ?? undefined}
         onSuccess={() => refetch({ requestPolicy: 'network-only' })}
+      />
+
+      <ItemDiscussionsDialog
+        target={discussionTarget}
+        onClose={closeDiscussions}
+        onChange={handleDiscussionChange}
       />
     </div>
   );

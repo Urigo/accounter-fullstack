@@ -12,7 +12,7 @@ import { IngestReasonCode } from '../contracts.js';
 import { createWebhookHandler } from '../webhook.js';
 import type { ControlResult, IngestResult } from '../server-client.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -117,7 +117,10 @@ const CONTROL_SUCCESS: ControlResult = {
 // Treatment passthrough: forward raw attachments unchanged so these
 // orchestration-focused tests never launch Chromium / hit the network.
 const passthroughTreatment = () =>
-  vi.fn(async (input: { attachments: ExtractedDocument[] }) => input.attachments);
+  vi.fn(async (input: { attachments: ExtractedDocument[] }) => ({
+    documents: input.attachments,
+    summary: {},
+  }));
 
 function makeServerClient(
   controlResult: ControlResult,

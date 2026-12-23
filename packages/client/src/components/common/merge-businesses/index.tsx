@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { Merge } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Button } from '../../ui/button.js';
 import { PopUpModal } from '../modals/modal.js';
@@ -38,7 +39,7 @@ export function MergeBusinessesButton(props: {
         opened={opened}
         onClose={close}
         modalSize="auto"
-        title="Merge Businesses"
+        title={t('Merge Businesses')}
         withCloseButton
       >
         <MergeBusinessesSelectionForm

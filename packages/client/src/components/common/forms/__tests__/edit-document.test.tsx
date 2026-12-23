@@ -1,0 +1,130 @@
+import { useEffect, useState } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditDocument } from '../edit-document.js';
+
+const state = vi.hoisted(() => ({
+  documentType: 'INVOICE',
+  /** How long the debtor/creditor list takes to load; 0 is a list the lookup cache holds. */
+  entitiesDelayMs: 0,
+  updateDocument: vi.fn<(variables: unknown) => Promise<unknown>>(),
+}));
+
+function useLoadedAfter(ms: number): boolean {
+  const [loaded, setLoaded] = useState(ms === 0);
+  useEffect(() => {
+    const timer = setTimeout(() => setLoaded(true), ms);
+    return () => clearTimeout(timer);
+  }, [ms]);
+  return loaded;
+}
+
+vi.mock('../../../../relay/form-query.js', () => ({
+  useFormQuery: () => {
+    const loaded = useLoadedAfter(10);
+    const documentById = {
+      __typename: 'Invoice',
+      id: 'doc-1',
+      documentType: state.documentType,
+      image: 'https://example.com/image',
+      file: 'https://example.com/file',
+      description: 'Taxi ride',
+      remarks: null,
+      serialNumber: '1001',
+      date: '2026-11-06',
+      vat: { raw: 29.41, currency: 'ILS' },
+      amount: { raw: 192, currency: 'ILS' },
+      debtor: null,
+      creditor: null,
+      vatReportDateOverride: null,
+      noVatAmount: null,
+      allocationNumber: null,
+      exchangeRateOverride: null,
+    };
+    return { data: loaded ? { documentById } : undefined, fetching: !loaded };
+  },
+}));
+
+vi.mock('../../../../hooks/use-get-financial-entities.js', () => ({
+  useGetFinancialEntities: () => ({
+    fetching: !useLoadedAfter(state.entitiesDelayMs),
+    refresh: vi.fn(),
+    financialEntities: [],
+    selectableFinancialEntities: [],
+  }),
+}));
+
+vi.mock('../../../../hooks/use-update-document.js', () => ({
+  useUpdateDocument: () => ({ fetching: false, updateDocument: state.updateDocument }),
+}));
+
+const onDone = vi.fn();
+const onChange = vi.fn();
+
+function openDialog(): void {
+  render(
+    <MemoryRouter>
+      <EditDocument documentId="doc-1" onDone={onDone} onChange={onChange} />
+    </MemoryRouter>,
+  );
+}
+
+describe('EditDocument', () => {
+  beforeEach(() => {
+    state.documentType = 'INVOICE';
+    state.entitiesDelayMs = 0;
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['loads after the document', 50],
+    ['is already cached', 0],
+  ])('shows the stored financial fields when the debtor list %s', async (_case, delayMs) => {
+    state.entitiesDelayMs = delayMs;
+    openDialog();
+
+    const serialNumber = await screen.findByLabelText<HTMLInputElement>('Serial Number');
+    expect(serialNumber.value).toBe('1001');
+    expect(screen.getByText('Debtor')).toBeTruthy();
+    expect(screen.getByText('Creditor')).toBeTruthy();
+    expect(screen.getByText('VAT report date')).toBeTruthy();
+  });
+
+  it('leaves the financial fields out for a document of another type', async () => {
+    state.documentType = 'OTHER';
+    openDialog();
+
+    await screen.findByText('Image URL');
+    expect(screen.queryByText('Serial Number')).toBeNull();
+  });
+
+  it('sends only what changed, and closes once it is saved', async () => {
+    state.updateDocument.mockResolvedValue({ document: { id: 'doc-1' } });
+    openDialog();
+
+    fireEvent.change(await screen.findByLabelText('Remarks'), { target: { value: 'Paid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    expect(state.updateDocument).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      fields: { remarks: 'Paid' },
+    });
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('stays open with what was entered when the save fails', async () => {
+    state.updateDocument.mockResolvedValue(undefined);
+    openDialog();
+
+    const remarks = await screen.findByLabelText<HTMLInputElement>('Remarks');
+    fireEvent.change(remarks, { target: { value: 'Paid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(state.updateDocument).toHaveBeenCalledOnce());
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(remarks.value).toBe('Paid');
+  });
+});

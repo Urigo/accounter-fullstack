@@ -23,8 +23,9 @@ Remote MCP server that gives Claude clients Accounter's GraphQL API. There are t
 - **No rule here.** Which mutations an agent may call, dry runs, atomic batches, confirmations and
   limits are enforced by the GraphQL server: the generic rules are the plugins of
   `packages/yoga-plugin-agent-api`, and `packages/server` wires them to Accounter
-  (`src/plugins/agent-plugins.ts`, `src/agent/`, `src/modules/agent/`). If a change needs a safety
-  rule, it goes there, where every agent client is held to it.
+  (`packages/server/src/plugins/agent-plugins.ts`, `packages/server/src/agent/`,
+  `packages/server/src/modules/agent/`). If a change needs a safety rule, it goes there, where every
+  agent client is held to it.
 - **Connecting an assistant** is documented twice, and the two must agree:
   `docs/agent-api/connect-your-ai-assistant.md` for users and `docs/connecting-clients.md` for
   operators.
@@ -80,8 +81,8 @@ calling. Things that have bitten before:
 - `UpdateChargeInput.counterpartyId` exists in the schema and is ignored by `updateCharge`; a
   charge's counterparty is derived from its transactions and documents.
 - `updateTransactions` / `updateDocument` / `updateMiscExpense` delete an emptied former charge on
-  **any** `chargeId` move. These tools send `X-Agent-Client` (`upstream/default-client.ts`), and the
-  server refuses an agent a move that would empty a charge (`AGENT_WOULD_DELETE_CHARGE`): never
+  **any** `chargeId` move. These tools send `X-Agent-Client` (`src/upstream/default-client.ts`), and
+  the server refuses an agent a move that would empty a charge (`AGENT_WOULD_DELETE_CHARGE`): never
   clean up client-side, send the model to `accounter_merge_charges`.
 - The server answers a destructive mutation from an agent with a preview and a token, not the
   change. A tool over one (`accounter_merge_charges`, `accounter_delete_document`,
@@ -92,7 +93,8 @@ calling. Things that have bitten before:
 - `mergeCharges` returns the base charge as loaded **before** `fields` are applied.
 - `updateDocument` takes the document currency from `amount` only; `vat.currency` is ignored.
 - `insertNewBusiness` is not transactional (entity first, business row second).
-- `CountryCode` is a scalar in the schema but an enum on the server (`shared/enums.ts`).
+- `CountryCode` is a scalar in the schema but an enum on the server
+  (`packages/server/src/shared/enums.ts`).
 
 When a schema input has more fields than the tool exposes, either expose them all (the default: the
 Accounter UI does) or say in the tool's doc comment why a field is left out.
@@ -121,7 +123,8 @@ return value is stale — but exactly one mutation per `mutate()` call.
 
 ## Before opening a PR
 
-1. `yarn generate`, `tsc --noEmit`, `eslint`, `prettier --check`, `vitest run` in this package.
+1. `yarn generate`, `tsc --noEmit`, `yarn lint` (Oxlint), `prettier --check`, `vitest run` in this
+   package.
 2. Add a changeset under `.changeset/` (`'@accounter/mcp-server': minor|patch`).
 3. Re-read every description you wrote against the resolver it describes (the list above is the kind
    of thing a reviewer running an adversarial pass over the diff will find).

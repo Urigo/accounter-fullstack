@@ -4,9 +4,10 @@ import {
   type SetAnnualAuditStepStatusMutation,
   type SetAnnualAuditStepStatusMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SetAnnualAuditStepStatus($input: SetAnnualAuditStepStatusInput!) {
     setAnnualAuditStepStatus(input: $input) {
@@ -41,11 +42,11 @@ export const useSetAnnualAuditStepStatus = (): UseSetAnnualAuditStepStatus => {
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.stepId}`,
     loadingMessage: variables =>
-      isCompleting(variables) ? 'Marking as done...' : 'Updating step status...',
-    errorMessage: ({ input }) => `Error updating step ${input.stepId} status`,
+      isCompleting(variables) ? t('Marking as done...') : t('Updating step status...'),
+    errorMessage: ({ input }) => t('Error updating step {stepId} status', { stepId: input.stepId }),
     select: data => data.setAnnualAuditStepStatus,
     successToast: (_result, variables) => ({
-      title: isCompleting(variables) ? 'Step marked as done' : 'Step status updated',
+      title: isCompleting(variables) ? t('Step marked as done') : t('Step status updated'),
     }),
     // This flow keeps sonner's default toast lifetime rather than the app-wide long-lived one.
     errorToast: { duration: undefined, closeButton: undefined },

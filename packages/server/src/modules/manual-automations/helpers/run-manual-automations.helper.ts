@@ -7,32 +7,62 @@ import type {
   MergedChargeSnapshot,
   TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
+import { SecurityTradeType } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
-import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
+import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
+import {
+  addDaysToTimelessDate,
+  minTimelessDate,
+  utcDateToTimelessDate,
+} from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { CASH_SETTLEMENT_WINDOW_DAYS } from '../../foreign-securities/helpers/match-security-executions.helper.js';
+import {
+  pairIncomeCorrections,
+  postingDate,
+} from '../../foreign-securities/helpers/security-cancellations.helper.js';
+import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
+import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   matchBusinessByBeneficiary,
   withBusiness,
 } from '../../transactions/helpers/beneficiary-matching.helper.js';
+import type { OwnTransfer } from '../../transactions/helpers/own-transfer.helper.js';
+import { OwnTransfersProvider } from '../../transactions/providers/own-transfers.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
+import {
+  addressFingerprint,
+  planBusinessDetailsFromTransferOrder,
+  type BusinessAddressDetails,
+} from './business-details-from-transfer-order.helper.js';
 import { loadDeelPaymentMergeCandidates } from './load-deel-payment-candidates.helper.js';
 import {
   buildMergeChargesByTransactionReferencePlan,
   type MergeChargePlan,
+  type TransactionCounterparty,
 } from './merge-charges-by-reference.helper.js';
 import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
+import {
+  buildDividendCorrectionPlans,
+  type DividendCorrectionPlan,
+} from './merge-dividend-correction-charges.helper.js';
+import { buildInvoicePaymentMergePlans } from './merge-invoice-payments.helper.js';
+import { buildOwnTransferPlans } from './merge-own-transfers.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
+import { buildTransferFeeMergePlans } from './merge-transfer-fee-charges.helper.js';
 import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
 
 export type ManualAutomationEventProto =
@@ -44,6 +74,7 @@ export type ManualAutomationEventProto =
       baseCharge: IGetChargesByIdsResult;
       mergedCharges: MergedChargeSnapshot[];
     }
+  | { __typename: 'OwnTransferCounterpartySet'; transaction: string; counterparty: string }
   | { __typename: 'CreditcardDebitDateFilled'; transaction: string; debitDate: TimelessDateString }
   | {
       __typename: 'DeelChargeSynced';
@@ -65,6 +96,13 @@ export type ManualAutomationEventProto =
       city: string | null;
       zipCode: string | null;
       country: string | null;
+    }
+  | {
+      __typename: 'BusinessDetailsOverrideProposed';
+      business: string;
+      ownerId: string;
+      current: BusinessAddressDetails;
+      proposed: BusinessAddressDetails;
     };
 
 /** The fields of a merged charge's transactions that its snapshot is built from. */
@@ -76,6 +114,8 @@ type SnapshotTransaction = Pick<
 type StepOutcome = {
   affectedCount: number;
   errors: string[];
+  /** What a person should know about the step's items, which needs no action and is no failure */
+  notes?: string[];
   /** Overrides the end state, which otherwise follows from `errors` */
   state?: Extract<ManualAutomationStepState, 'NOT_CONFIGURED'>;
 };
@@ -96,6 +136,7 @@ function stepStatus(
     state,
     affectedCount: outcome?.affectedCount ?? null,
     errors: outcome?.errors?.length ? outcome.errors : null,
+    notes: outcome?.notes?.length ? outcome.notes : null,
   };
 }
 
@@ -142,12 +183,20 @@ export async function* runManualAutomations(
     ['FLAG_FOREIGN_FEES', flagForeignFees],
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
+    // after the merge by reference, which takes the fees that share their transfer's reference
+    ['MERGE_TRANSFER_FEE_CHARGES', mergeTransferFeeCharges],
+    // after the fee merges: a deposit fits its withdrawal once its fee is in its charge
+    ['MERGE_OWN_ACCOUNT_TRANSFERS', mergeOwnAccountTransfers],
+    ['MERGE_INVOICE_PAYMENTS', mergeInvoicePayments],
     ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
     // after the assignment, so the invoices are checked against the counterparty it set
     ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
     // after the assignment, so the businesses it just matched get their details too
     ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
+    // after the merge by reference, which may already have put parts of a correction together.
+    // Placed after the general fix-ups, so a failure in this securities-only step never skips them
+    ['MERGE_DIVIDEND_CORRECTION_CHARGES', mergeDividendCorrectionCharges],
     // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
     // contract) never blocks them
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],
@@ -220,6 +269,377 @@ async function* mergeSwiftCharges(
   // One row per fee and candidate transfer: keep each fee once for the snapshots
   const fees = [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
   return yield* executeMergePlans(injector, plans, fees, chargeById, []);
+}
+
+/**
+ * Merges each charge that holds only a bank transfer fee into the charge of the same-day transfer
+ * it was charged for. See `buildTransferFeeMergePlans` for how the transfer is picked and when a
+ * fee is left alone.
+ */
+async function* mergeTransferFeeCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const rows = await injector.get(ManualAutomationsProvider).getTransferFeeMergeCandidates({
+    ownerId,
+  });
+  const plans = buildTransferFeeMergePlans(rows);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  return yield* executeMergePlans(injector, plans, rows, chargeById, []);
+}
+
+/**
+ * Merges the two sides of each transfer between the owner's own accounts into the withdrawal's
+ * charge (the deposit's, if only that one has a description), and gives both their counterparty. See `buildOwnTransferPlans` for what is certain enough.
+ * Transfers that would change a locked charge are left as they are.
+ */
+async function* mergeOwnAccountTransfers(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const transfers = (await injector.get(OwnTransfersProvider).getTransfers(ownerId)).filter(
+    ({ withdrawalChargeId, depositChargeId, candidate }) =>
+      withdrawalChargeId !== depositChargeId ||
+      !candidate.withdrawal_business_id ||
+      !candidate.deposit_business_id,
+  );
+  const chargeIdsOf = (transfer: OwnTransfer) => [
+    transfer.withdrawalChargeId,
+    transfer.depositChargeId,
+  ];
+  const chargeById = await loadCharges(injector, transfers.flatMap(chargeIdsOf));
+  const lockedIds = await findLockedCharges(injector, chargeById);
+  const { plans, counterparties, skipped } = buildOwnTransferPlans(
+    transfers.filter(transfer => !chargeIdsOf(transfer).some(id => lockedIds.has(id))),
+  );
+
+  const chargeIdByTransaction = new Map(
+    transfers.flatMap(transfer => [
+      [transfer.withdrawalId, transfer.withdrawalChargeId],
+      [transfer.depositId, transfer.depositChargeId],
+    ]),
+  );
+  const errors = [...skipped];
+  let assignedCount = 0;
+  for (const counterparty of counterparties) {
+    const { transactionId, businessId } = counterparty;
+    try {
+      await injector.get(TenantAwareDBClient).transaction(async () => {
+        await setCounterparties(injector, [counterparty]);
+        await degradeChargesAccountantApproval(injector, [
+          chargeIdByTransaction.get(transactionId),
+        ]);
+      });
+    } catch (error) {
+      errors.push(
+        `Failed to set the counterparty of transaction ID=${transactionId}: ${errorMessage(error)}`,
+      );
+      continue;
+    }
+    assignedCount++;
+    yield {
+      __typename: 'OwnTransferCounterpartySet',
+      transaction: transactionId,
+      counterparty: businessId,
+    };
+  }
+
+  // One row per pair: keep each transaction once for the snapshots
+  const transactions = new Map<string, SnapshotTransaction>(
+    transfers.flatMap(({ withdrawalId, depositId, candidate }) => [
+      [
+        withdrawalId,
+        {
+          charge_id: candidate.withdrawal_charge_id,
+          event_date: candidate.withdrawal_date,
+          currency: candidate.currency,
+          amount: candidate.withdrawal_amount,
+          source_description: candidate.withdrawal_description,
+        },
+      ],
+      [
+        depositId,
+        {
+          charge_id: candidate.deposit_charge_id,
+          event_date: candidate.deposit_date,
+          currency: candidate.currency,
+          amount: candidate.deposit_amount,
+          source_description: candidate.deposit_description,
+        },
+      ],
+    ]),
+  );
+  const outcome = yield* executeMergePlans(
+    injector,
+    plans.map(plan => keepDescribedCharge(plan, chargeById)),
+    [...transactions.values()],
+    chargeById,
+    errors,
+    executeMergePlanInTransaction,
+  );
+  return { ...outcome, affectedCount: outcome.affectedCount + assignedCount };
+}
+
+/** Merges the other way around when only the charge to be merged has a description to keep. */
+function keepDescribedCharge(
+  plan: MergeChargePlan,
+  chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
+): MergeChargePlan {
+  const [mergedChargeId, ...others] = plan.chargeIdsToMerge;
+  const isDescribed = (id: string) => !!chargeById.get(id)?.user_description?.trim();
+  if (others.length > 0 || isDescribed(plan.baseChargeId) || !isDescribed(mergedChargeId)) {
+    return plan;
+  }
+  return { ...plan, baseChargeId: mergedChargeId, chargeIdsToMerge: [plan.baseChargeId] };
+}
+
+/**
+ * Merges each incoming payment that names an invoice the owner issued into the invoice's charge, and
+ * gives it the invoice's customer as its counterparty. See `buildInvoicePaymentMergePlans` for when
+ * a payment is left alone. Payments that would change a locked charge are left as they are.
+ */
+async function* mergeInvoicePayments(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const candidates = await injector.get(ManualAutomationsProvider).getInvoicePaymentCandidates({
+    ownerId,
+  });
+  const chargeById = await loadCharges(
+    injector,
+    candidates.flatMap(candidate => [candidate.charge_id, candidate.invoice_charge_id]),
+  );
+  const lockedIds = await findLockedCharges(injector, chargeById);
+  const { plans, skipped } = buildInvoicePaymentMergePlans(
+    candidates.filter(
+      candidate =>
+        !lockedIds.has(candidate.charge_id) && !lockedIds.has(candidate.invoice_charge_id),
+    ),
+  );
+  // One row per payment and invoice: keep each payment once for the snapshots
+  const payments = new Map(candidates.map(candidate => [candidate.id, candidate]));
+  return yield* executeMergePlans(
+    injector,
+    plans,
+    [...payments.values()],
+    chargeById,
+    skipped,
+    executeMergePlanInTransaction,
+  );
+}
+
+/** The ids of the charges with a date on or before the ledger lock. */
+async function findLockedCharges(
+  injector: Injector,
+  chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
+): Promise<Set<string>> {
+  const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const locked = await Promise.all(
+    [...chargeById.values()].map(async charge =>
+      (await isChargeLocked(charge, injector, ledgerLock ?? undefined)) ? [charge.id] : [],
+    ),
+  );
+  return new Set(locked.flat());
+}
+
+async function setCounterparties(
+  injector: Injector,
+  counterparties: readonly TransactionCounterparty[],
+) {
+  for (const { transactionId, businessId } of counterparties) {
+    await injector.get(TransactionsProvider).updateTransactions({
+      transactionIds: [transactionId],
+      businessId,
+    });
+  }
+}
+
+/** The earliest day looked at when no ledger lock bounds the search */
+const EARLIEST_CORRECTION_DATE = '2000-01-01';
+
+/**
+ * Puts each correction of the tax withheld on a dividend or interest payment (the payment cancelled
+ * and paid again, both posted on one day) into one charge, with the commission movements of both,
+ * and flags the refunded commission as a fee. A correction once merged into the original payment's
+ * charge is moved out of it. See `buildDividendCorrectionPlans` for what goes in and when a
+ * correction is left alone. Corrections posted on or before the ledger lock, and corrections that
+ * would change a locked charge, are left as they are.
+ */
+async function* mergeDividendCorrectionCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const securities = injector.get(ForeignSecuritiesProvider);
+  const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  // by posting date: a correction keeps the trade date of the payment it corrects
+  const executions = await securities.getOwnerExecutionsByPostingDates({
+    ownerId,
+    fromDate: ledgerLock ? addDaysToTimelessDate(ledgerLock, 1) : EARLIEST_CORRECTION_DATE,
+    toDate: utcDateToTimelessDate(new Date()),
+    tradeTypes: [SecurityTradeType.DividendPayment, SecurityTradeType.InterestPayment],
+  });
+  const postingDates = new Set(
+    pairIncomeCorrections(executions).map(({ cancellation }) => postingDate(cancellation)),
+  );
+  if (postingDates.size === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+
+  // the days the cash and the commissions of a correction can have moved on, as the matcher allows
+  const window = new Set<TimelessDateString>();
+  for (const date of postingDates) {
+    for (let day = -CASH_SETTLEMENT_WINDOW_DAYS; day <= CASH_SETTLEMENT_WINDOW_DAYS; day++) {
+      window.add(addDaysToTimelessDate(date, day));
+    }
+  }
+  const transactions = await injector
+    .get(ManualAutomationsProvider)
+    .getDividendCorrectionTransactions({ ownerId, dates: [...window] });
+  const accountTuples = await securities.getAccountTuples([
+    ...new Set(transactions.map(transaction => transaction.account_id)),
+  ]);
+  const { plans, skipped } = buildDividendCorrectionPlans(
+    // the original payment a correction cancels was posted long before it, and stays out
+    executions.filter(execution => window.has(postingDate(execution))),
+    transactions,
+    accountTuples,
+  );
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [
+      ...(plan.baseChargeId ? [plan.baseChargeId] : []),
+      ...plan.chargeIdsToMerge,
+      ...plan.splitChargeIds,
+    ]),
+  );
+
+  const errors = [...skipped];
+  let affectedCount = 0;
+  for (const plan of plans) {
+    const involvedIds = [
+      ...(plan.baseChargeId ? [plan.baseChargeId] : []),
+      ...plan.chargeIdsToMerge,
+      ...plan.splitChargeIds,
+    ];
+    const locked = await Promise.all(
+      involvedIds.map(async id => {
+        const charge = chargeById.get(id);
+        return !charge || (await isChargeLocked(charge, injector, ledgerLock ?? undefined));
+      }),
+    );
+    if (locked.some(Boolean)) {
+      errors.push(
+        `Left the correction "${plan.reference}" as it is: charge ID=${involvedIds[locked.indexOf(true)]} is locked or was not found`,
+      );
+      continue;
+    }
+
+    // Snapshot before merging: the merged charges are deleted by the merge
+    const mergedCharges = buildMergedChargeSnapshots(
+      plan.chargeIdsToMerge,
+      transactions,
+      chargeById,
+    );
+    let baseCharge: IGetChargesByIdsResult | undefined;
+    try {
+      baseCharge = await executeDividendCorrectionPlan(injector, ownerId, plan, chargeById);
+    } catch (error) {
+      errors.push(`Failed to gather the correction "${plan.reference}": ${errorMessage(error)}`);
+      continue;
+    }
+
+    if (plan.chargeIdsToMerge.length === 0 && plan.transactionIdsToMove.length === 0) {
+      // only the refunded commission was flagged as a fee
+      continue;
+    }
+    affectedCount++;
+    if (!baseCharge) {
+      errors.push(
+        `Gathered the correction "${plan.reference}", but its charge could not be loaded`,
+      );
+      continue;
+    }
+    yield {
+      __typename: 'ChargesMergedByReference',
+      reference:
+        plan.splitChargeIds.length > 0
+          ? `${plan.reference} (moved out of charge ${plan.splitChargeIds.map(id => `ID=${id}`).join(', ')}: regenerate its ledger)`
+          : plan.reference,
+      baseCharge,
+      mergedCharges,
+    };
+  }
+
+  return { affectedCount, errors };
+}
+
+/**
+ * Carries out one correction plan in one transaction: opens the charge it goes into when there is
+ * none to keep, moves the correction's movements out of the charges that keep other movements,
+ * flags the refunded commission as a fee, merges the charges that hold nothing else, and re-flags
+ * every charge it touched for accountant review. If any step fails, nothing is kept. A charge the
+ * moves leave empty is deleted afterwards.
+ */
+async function executeDividendCorrectionPlan(
+  injector: Injector,
+  ownerId: string,
+  plan: DividendCorrectionPlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+): Promise<IGetChargesByIdsResult | undefined> {
+  const transactionsProvider = injector.get(TransactionsProvider);
+  const chargesProvider = injector.get(ChargesProvider);
+  const { baseChargeId, degraded } = await injector
+    .get(TenantAwareDBClient)
+    .transaction(async () => {
+      let baseChargeId = plan.baseChargeId;
+      if (!baseChargeId) {
+        const charge = await chargesProvider.generateCharge({
+          ownerId,
+          type: 'FOREIGN_SECURITIES',
+        });
+        if (!charge) {
+          throw new Error('Failed to open a charge for it');
+        }
+        baseChargeId = charge.id;
+      }
+      if (plan.transactionIdsToMove.length > 0) {
+        await transactionsProvider.updateTransactions({
+          transactionIds: plan.transactionIdsToMove,
+          chargeId: baseChargeId,
+        });
+      }
+      if (plan.transactionIdsToFlagAsFee.length > 0) {
+        await transactionsProvider.updateTransactions({
+          transactionIds: plan.transactionIdsToFlagAsFee,
+          isFee: true,
+        });
+      }
+      if (plan.chargeIdsToMerge.length > 0) {
+        await mergeChargesExecutor(plan.chargeIdsToMerge, baseChargeId, injector);
+      }
+      // the merged charges are deleted by now, so only the others can be degraded; they are
+      // passed too, as records moved out of them
+      const degraded = await degradeChargesAccountantApproval(injector, [
+        baseChargeId,
+        ...plan.chargeIdsToMerge,
+        ...plan.splitChargeIds,
+      ]);
+      return { baseChargeId, degraded };
+    });
+
+  if (plan.splitChargeIds.length > 0) {
+    // a charge that held movements of this correction and of others only is empty once all moved
+    await deleteChargesIfEmpty(plan.splitChargeIds, injector, { keepChargeIds: [baseChargeId] });
+  }
+  const baseCharge =
+    degraded.get(baseChargeId) ?? (await chargesProvider.getChargeByIdLoader.load(baseChargeId));
+  if (baseCharge) {
+    chargeById.set(baseChargeId, baseCharge);
+  }
+  return baseCharge;
 }
 
 /**
@@ -449,47 +869,78 @@ async function* assignTransferOrderCounterparties(
 }
 
 /**
- * Fills the address (and the country, when it has none) of each counterparty business that has no
- * address yet, from the latest transfer order that paid it. A business with any address part
- * already set is left as it is: the person who typed it knows better than the bank.
+ * Fills the details of each counterparty business from the latest transfer order that paid it: an
+ * empty address is filled, and the placeholder country replaced, on the spot. A typed address or a
+ * real country that differs from the bank's is never replaced here: the step proposes the bank's
+ * details instead, for a person to confirm, since the person who typed them may know better.
  */
 async function* fillBusinessDetailsFromTransferOrders(
   injector: Injector,
   ownerId: string,
 ): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const transferOrders = injector.get(TransferOrdersProvider);
-  const candidates = await transferOrders.getBusinessEnrichmentCandidates(ownerId);
+  const [candidates, ignored] = await Promise.all([
+    transferOrders.getBusinessEnrichmentCandidates(ownerId),
+    injector.get(ManualAutomationsProvider).getAddressSuggestionDismissals(ownerId),
+  ]);
   const businessesProvider = injector.get(BusinessesProvider);
   const errors: string[] = [];
   let filledCount = 0;
 
   for (const candidate of candidates) {
-    const address =
-      [candidate.beneficiary_street, candidate.beneficiary_building_number]
-        .map(part => part?.trim())
-        .filter(Boolean)
-        .join(' ') || null;
+    const { fill, override, paddedAddress } = planBusinessDetailsFromTransferOrder(
+      {
+        address: candidate.business_address,
+        city: candidate.business_city,
+        zipCode: candidate.business_zip_code,
+        country: candidate.business_country,
+      },
+      {
+        street: candidate.beneficiary_street,
+        buildingNumber: candidate.beneficiary_building_number,
+        city: candidate.beneficiary_city,
+        zipCode: candidate.beneficiary_zip_code,
+        // the countries table holds ISO names; banks write "UNITED STATES" or "U.S.A."
+        countryCode:
+          candidate.beneficiary_country_code ?? countryCodeFromName(candidate.beneficiary_country),
+      },
+    );
     try {
-      const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
-        businessId: candidate.business_id,
-        address,
-        city: candidate.beneficiary_city?.trim() || null,
-        zipCode: candidate.beneficiary_zip_code?.trim() || null,
-        country: candidate.business_country ? null : candidate.beneficiary_country_code,
-      });
-      if (!updated) {
-        continue;
+      if (fill) {
+        const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
+          businessId: candidate.business_id,
+          paddedAddress,
+          address: fill.address ?? null,
+          city: fill.city ?? null,
+          zipCode: fill.zipCode ?? null,
+          country: fill.country ?? null,
+        });
+        if (updated) {
+          await businessesProvider.invalidateBusinessById(candidate.business_id);
+          filledCount++;
+          yield {
+            __typename: 'BusinessDetailsFilledFromTransferOrder',
+            business: candidate.business_id,
+            address: updated.address,
+            city: updated.city,
+            zipCode: updated.zip_code,
+            country: updated.country,
+          };
+        }
       }
-      await businessesProvider.invalidateBusinessById(candidate.business_id);
-      filledCount++;
-      yield {
-        __typename: 'BusinessDetailsFilledFromTransferOrder',
-        business: candidate.business_id,
-        address: updated.address,
-        city: updated.city,
-        zipCode: updated.zip_code,
-        country: updated.country,
-      };
+      // a bank address a person chose to ignore for this business is not offered again
+      if (
+        override &&
+        !ignored.get(candidate.business_id)?.has(addressFingerprint(override.proposed))
+      ) {
+        yield {
+          __typename: 'BusinessDetailsOverrideProposed',
+          business: candidate.business_id,
+          ownerId: candidate.owner_id,
+          current: override.current,
+          proposed: override.proposed,
+        };
+      }
     } catch (error) {
       errors.push(
         `Failed to fill the details of business ID=${candidate.business_id} from transfer order ${candidate.order_id}: ${errorMessage(error)}`,
@@ -535,12 +986,13 @@ async function* fetchDeelDocuments(
 
   // The sync only knows which charges are left once it cleans up empty ones at the end, so its
   // changes are reported together, after it is done
-  const { charges, bookingIssues } = await syncDeelDocuments(injector);
+  const { charges, bookingIssues, notes } = await syncDeelDocuments(injector);
   for (const { charge, isNew, invoiceCount } of charges) {
     yield { __typename: 'DeelChargeSynced', charge, isNew, invoiceCount };
   }
-  // credits the tenant's settings ask to book but the sync could not are left for a person to book
-  return { affectedCount: charges.length, errors: bookingIssues };
+  // credits the tenant's settings ask to book but the sync could not are left for a person to book;
+  // the fee invoices waiting for their receipt need nothing
+  return { affectedCount: charges.length, errors: bookingIssues, notes };
 }
 
 async function loadReferenceMergePlans(injector: Injector, ownerId: string) {
@@ -601,15 +1053,17 @@ async function executeReferenceMergePlan(
 }
 
 /**
- * Merges the plan's charges into its base charge and re-flags the charges for accountant review in
- * one transaction: if either fails, neither is kept, and the plan is reported as not merged.
+ * Sets the plan's counterparties, merges its charges into its base charge and re-flags the charges
+ * for accountant review in one transaction: if any fails, none is kept, and the plan is reported as
+ * not merged.
  */
 async function executeMergePlanInTransaction(
   injector: Injector,
-  { baseChargeId, chargeIdsToMerge }: MergeChargePlan,
+  { baseChargeId, chargeIdsToMerge, counterparties = [] }: MergeChargePlan,
   chargeById: Map<string, IGetChargesByIdsResult>,
 ): Promise<{ baseCharge: IGetChargesByIdsResult | undefined }> {
   const degradedCharges = await injector.get(TenantAwareDBClient).transaction(async () => {
+    await setCounterparties(injector, counterparties);
     await mergeChargesExecutor(chargeIdsToMerge, baseChargeId, injector);
     // the merged charges are deleted by now, so only the base charge can be degraded; they are
     // passed too, as records moved out of them

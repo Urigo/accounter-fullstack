@@ -22,6 +22,14 @@ export default gql`
       @agent
   }
 
+  " an admin context tax category a ledger can find unset or misconfigured; each names the AdminContextInfo field (and the AdminContextInput field with an Id suffix) that holds it "
+  enum AdminContextTaxCategoryRole {
+    " deferredTaxAssetTaxCategory: deferred taxes receivable, a balance sheet tax category under the debtors sort code "
+    DEFERRED_TAX_ASSET
+    " deferredTaxExpensesTaxCategory: deferred tax expenses, on the same sort code as the tax expenses "
+    DEFERRED_TAX_EXPENSES
+  }
+
   " the tax categories securities income, withheld tax and sale and redemption gains are booked to "
   enum SecuritiesTaxCategoryKey {
     FOREIGN_SECURITIES_FEES
@@ -37,6 +45,16 @@ export default gql`
     FOREIGN_SECURITIES_SALE_LOSS
     FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN
     FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS
+    " the balance sheet side of the year-end fair value charge of Marketable securities; the charge is tagged with it "
+    FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT
+    " unrealized gain of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_GAIN
+    " unrealized loss of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_LOSS
+    " the year-end currency revaluation of the securities holding accounts (the foreign securities account's tax categories, Long-Term Investments included), booked by the revaluation charge instead of the general exchange revaluation tax category; the currency revaluation of investments is left out of taxable income "
+    FOREIGN_SECURITIES_EXCHANGE_REVALUATION
+    " the securities clearing account: a trade or payment whose event date is not the day the bank moved its cash is booked against it on the event date, and cleared against the bank on the bank's date "
+    FOREIGN_SECURITIES_CLEARING
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }
@@ -94,6 +112,10 @@ export default gql`
     propertyOutputVatTaxCategoryId: UUID
     taxBusinessId: UUID
     taxExpensesTaxCategoryId: UUID
+    " deferred taxes receivable (deferred tax asset): the balance sheet tax category, under the debtors sort code, that a tax-loss year's deferred tax is debited to "
+    deferredTaxAssetTaxCategoryId: UUID
+    " deferred tax expenses: the tax category, on the same sort code as the tax expenses, that a tax-loss year's deferred tax is credited to "
+    deferredTaxExpensesTaxCategoryId: UUID
     socialSecurityBusinessId: UUID
     exchangeRateTaxCategoryId: UUID
     incomeExchangeRateTaxCategoryId: UUID
@@ -135,6 +157,14 @@ export default gql`
     recoveryReserveTaxCategoryId: UUID
     vacationReserveExpensesTaxCategoryId: UUID
     vacationReserveTaxCategoryId: UUID
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 5-day week, 1 to 31 (21.67 when never set) "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 6-day week, 1 to 31 (25 when never set) "
+    vacationReserveDivisorSixDayWeek: Float
+    " a flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee, 0 to 100. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee's rate is derived from their December salary record "
+    vacationReserveEmployerCostRate: Float
+    " add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve; off: the reserve is the vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean
     poalimBusinessId: UUID
     discountBusinessId: UUID
     otsarHahayalBusinessId: UUID
@@ -151,15 +181,17 @@ export default gql`
     dividendWithholdingTaxBusinessId: UUID
     dividendTaxCategoryId: UUID
     salaryExcessExpensesTaxCategoryId: UUID
-    " the ledger lock date (YYYY-MM-DD): charges dated on or before it are locked and their ledger is not regenerated. Any date is accepted, earlier or later than the current one; null does not remove the lock "
-    ledgerLock: TimelessDate
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategoryId: UUID
+    " the ledger lock date (YYYY-MM-DD). Not settable here: a value is refused. Move the lock with lockLedgerRecords (forward) or unlockLedger (back, with a reason) "
+    ledgerLock: TimelessDate @deprecated(reason: "Use lockLedgerRecords or unlockLedger")
     foreignSecuritiesBusinessId: UUID
       @deprecated(reason: "Use updateSecuritiesContext(input: { foreignSecuritiesBusinessId })")
     foreignSecuritiesFeesCategoryId: UUID
       @deprecated(
         reason: "Use updateSecuritiesContext with the FOREIGN_SECURITIES_FEES tax category"
       )
-    " day the business was established "
+    " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter "
     initialAccounterYear: Int
@@ -191,6 +223,10 @@ export default gql`
     taxBusiness: Business!
     " tax expenses are booked to this tax category "
     taxExpensesTaxCategory: TaxCategory!
+    " deferred taxes receivable (deferred tax asset), a balance sheet tax category under the debtors sort code. The year-end tax expenses charge debits it with the negative tax of a tax-loss year, and credits it in a later profitable year as the carried loss is used. Null when not configured; a loss year then fails with an error naming it "
+    deferredTaxAssetTaxCategory: TaxCategory
+    " deferred tax expenses, on the same sort code as the tax expenses: the profit and loss side of the deferred tax asset booked by the year-end tax expenses charge. Null when not configured "
+    deferredTaxExpensesTaxCategory: TaxCategory
     " the social security authority, as a business; used by salary ledger generation "
     socialSecurityBusiness: Business!
     " exchange-rate differences between a document and its payment are booked to this tax category, where ledger generation does not book them to the tax category of the document itself "
@@ -254,6 +290,14 @@ export default gql`
     recoveryReserveTaxCategory: TaxCategory
     vacationReserveExpensesTaxCategory: TaxCategory
     vacationReserveTaxCategory: TaxCategory
+    " working days in a month that the vacation reserve divides a monthly wage by, 5-day week; null: 21.67 "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by, 6-day week; null: 25 "
+    vacationReserveDivisorSixDayWeek: Float
+    " flat employer cost rate for the vacation reserve, in percent, used when vacationReserveIncludeEmployerCosts is on; null or 0: derived per employee from the December salary record "
+    vacationReserveEmployerCostRate: Float
+    " whether the vacation reserve adds the employer costs on vacation pay; false (the default): vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean!
     " the business that stands for Bank Hapoalim; one of the financial-accounts businesses (see UserContext.financialAccountsBusinessesIds) "
     poalimBusiness: Business
     " the business that stands for Discount Bank; one of the financial-accounts businesses "
@@ -286,6 +330,8 @@ export default gql`
     dividendTaxCategory: TaxCategory
     " excess salary expenses; the tax report totals the amounts booked to it separately "
     salaryExcessExpensesTaxCategory: TaxCategory!
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategory: TaxCategory
     " the ledger lock date: a charge whose earliest date (over its transactions, documents and ledger records) is on or before it is locked and its ledger is not regenerated. Null when no lock is set "
     ledgerLock: TimelessDate
     foreignSecuritiesBusiness: Business
@@ -296,7 +342,7 @@ export default gql`
       )
     " the securities ledger configuration: the general foreign-securities business, the sort code and the tax category per securities key "
     securitiesContext: SecuritiesContext!
-    " day the business was established; null when not recorded "
+    " The date the business started. The same date as AdminBusiness.registrationDate; null when not recorded "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter; null when not recorded "
     initialAccounterYear: Int

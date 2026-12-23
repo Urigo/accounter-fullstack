@@ -1,6 +1,7 @@
 ---
 '@accounter/server': minor
 '@accounter/mcp-server': minor
+'@accounter/client': patch
 ---
 
 AI assistants with a shell can now attach a PDF or image from their own disk without sending the

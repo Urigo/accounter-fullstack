@@ -5,6 +5,7 @@ import {
   useControlledFieldArray,
   type FieldArrayItem,
 } from '../../../hooks/use-controlled-field-array.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { FormControl, FormField, FormItem, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -41,7 +42,7 @@ export function StringArrayInput<T extends FieldValues>({
                 control={control}
                 rules={{
                   required: 'Required',
-                  minLength: { value: 2, message: 'Minimum 2 characters' },
+                  minLength: { value: 2, message: t('Minimum 2 characters') },
                 }}
                 render={({ field }) => (
                   <FormItem>

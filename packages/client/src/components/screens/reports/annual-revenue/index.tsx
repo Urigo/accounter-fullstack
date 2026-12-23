@@ -6,6 +6,8 @@ import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
 import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
@@ -14,7 +16,7 @@ import { AnnualRevenueCountry } from './country.js';
 import { AnnualRevenueUnattributed } from './unattributed.js';
 import { formatCurrency } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualRevenueReportScreen($filters: AnnualRevenueReportFilter!) {
     annualRevenueReport(filters: $filters) {
@@ -86,6 +88,7 @@ const csvField = (value: string | null | undefined): string =>
 
 export const AnnualRevenueReport = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
   const [{ data, fetching }] = useQuery({
     query: AnnualRevenueReportScreenDocument,
@@ -99,7 +102,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
 
   const description = useMemo(() => {
-    return `Annual Revenue Report for ${year}`;
+    return t('Annual Revenue Report for {year}', { year });
   }, [year]);
 
   const { totalClients, totalRevenueIls, totalRevenueUsd } = useMemo(() => {
@@ -188,8 +191,8 @@ export const AnnualRevenueReport = (): ReactElement => {
         <YearPickerInput
           value={new Date(year, 0, 1)}
           onChange={date => date && setYear(date?.getFullYear())}
-          minDate={new Date(2010, 0, 1)}
-          maxDate={new Date()}
+          minDate={minDate}
+          maxDate={maxDate}
         />
         <Button
           onClick={downloadCSV}
@@ -198,11 +201,11 @@ export const AnnualRevenueReport = (): ReactElement => {
           className="flex items-center gap-2 bg-transparent"
         >
           <Download className="h-4 w-4" />
-          <span className="hidden sm:inline">Export CSV</span>
+          <span className="hidden sm:inline">{t('Export CSV')}</span>
         </Button>
       </div>,
     );
-  }, [year, fetching, setFiltersContext, downloadCSV]);
+  }, [year, fetching, setFiltersContext, downloadCSV, minDate, maxDate]);
 
   const sortedCountries = useMemo(() => {
     return data?.annualRevenueReport.countries.slice().sort((a, b) => {
@@ -211,7 +214,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   }, [data]);
 
   return (
-    <PageLayout title="Annual Revenue Report" description={description}>
+    <PageLayout title={t('Annual Revenue Report')} description={description}>
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -222,15 +225,19 @@ export const AnnualRevenueReport = (): ReactElement => {
               <Card className="border border-border bg-accent/10">
                 {/* Country Header */}
 
-                <div className="w-full px-4 py-2 pl-12 transition-colors flex items-center justify-between">
+                <div className="w-full px-4 py-2 ps-12 transition-colors flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1">
-                    <div className="text-left">
-                      <p className="font-semibold text-foreground text-lg">Total Revenue</p>
-                      <p className="text-sm text-muted-foreground">{totalClients} clients</p>
+                    <div className="text-start">
+                      <p className="font-semibold text-foreground text-lg">{t('Total Revenue')}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {totalClients === 1
+                          ? t('1 client')
+                          : t('{count} clients', { count: totalClients })}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+                  <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">ILS</p>
                       <p className="font-semibold text-foreground">

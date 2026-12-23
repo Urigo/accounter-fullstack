@@ -3,9 +3,10 @@ import {
   type UpdateDepreciationRecordMutation,
   type UpdateDepreciationRecordMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateDepreciationRecord($fields: UpdateDepreciationRecordInput!) {
     updateDepreciationRecord(input: $fields) {
@@ -36,11 +37,11 @@ export const useUpdateDepreciationRecord = (): UseUpdateDepreciationRecord => {
   const { fetching, execute } = useApiMutation({
     document: UpdateDepreciationRecordDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Updating depreciation record',
-    errorMessage: 'Error updating depreciation record',
+    loadingMessage: t('Updating depreciation record'),
+    errorMessage: t('Error updating depreciation record'),
     commonErrorPath: 'updateDepreciationRecord',
     select: data => data.updateDepreciationRecord,
-    successToast: { description: 'Depreciation record was updated' },
+    successToast: { description: t('Depreciation record was updated') },
   });
 
   return {

@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllTaxCategoriesDocument, type AllTaxCategoriesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import { getUrqlClient } from '../providers/urql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllTaxCategories {
     taxCategories {
@@ -27,7 +29,7 @@ export const useGetTaxCategories = (): UseGetTaxCategories => {
     query: AllTaxCategoriesDocument,
   });
 
-  useQueryErrorToast(error, 'tax categories');
+  useQueryErrorToast(error, t('tax categories'));
 
   const taxCategories = useMemo(() => {
     return data?.taxCategories?.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
@@ -42,8 +44,17 @@ export const useGetTaxCategories = (): UseGetTaxCategories => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     taxCategories,
     selectableTaxCategories,
   };
 };
+
+/**
+ * Reads the tax categories before a tab that shows them renders, for a route loader. The answer stays in
+ * the lookup cache (`lookupCacheExchange`), where the hook above finds it without a request.
+ */
+export function prefetchTaxCategories(): Promise<unknown> {
+  return getUrqlClient().query(AllTaxCategoriesDocument, {}).toPromise();
+}

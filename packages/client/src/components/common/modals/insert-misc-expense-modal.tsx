@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { ListPlus } from 'lucide-react';
 import { useQuery } from 'urql';
 import { MiscExpenseTransactionFieldsDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -12,7 +13,7 @@ import {
 } from '../../ui/dialog.js';
 import { InsertMiscExpense, Tooltip } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MiscExpenseTransactionFields($transactionId: UUID!) {
     transactionsByIDs(transactionIDs: [$transactionId]) {
@@ -61,7 +62,7 @@ export const InsertMiscExpenseModal = ({
   }
   return (
     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-      <Tooltip content="Insert Related Misc Expense">
+      <Tooltip content={t('Insert Related Misc Expense')}>
         <DialogTrigger asChild>
           <Button variant="ghost" size="icon" className="size-7.5" disabled={fetchingTransaction}>
             <ListPlus className="size-5" />
@@ -70,7 +71,7 @@ export const InsertMiscExpenseModal = ({
       </Tooltip>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle>Insert Misc Expense</DialogTitle>
+          <DialogTitle>{t('Insert Misc Expense')}</DialogTitle>
         </DialogHeader>
         {transaction && (
           <InsertMiscExpense

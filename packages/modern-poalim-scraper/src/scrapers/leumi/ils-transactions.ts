@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { callBroker, validate } from './broker.js';
 import { ilsTransactionsResponseSchema } from './schemas.js';
 

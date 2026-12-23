@@ -77,10 +77,14 @@ export const businessTripsResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     updateBusinessTrip: async (_, { fields }, { injector }) => {
+      const { name } = fields;
+      if (!name) {
+        throw new GraphQLError('name is required', { extensions: { code: 'BAD_USER_INPUT' } });
+      }
       try {
         return injector
           .get(BusinessTripsProvider)
-          .insertBusinessTrip(fields)
+          .insertBusinessTrip({ ...fields, name })
           .then(result => result[0]?.id);
       } catch (e) {
         console.error(`Error updating business trip`, e);

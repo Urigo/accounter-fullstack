@@ -1,6 +1,5 @@
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
@@ -29,7 +28,6 @@ import {
   UploadPoalimSwiftTransactionsMutationVariables,
 } from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
-import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
@@ -63,9 +61,17 @@ export const UPLOAD_POALIM_ILS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -88,9 +94,17 @@ export const UPLOAD_POALIM_FOREIGN = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -115,9 +129,17 @@ export const UPLOAD_POALIM_TRANSFER_BENEFICIARIES = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -140,9 +162,17 @@ export const UPLOAD_POALIM_TRANSFER_ORDERS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -165,9 +195,17 @@ export const UPLOAD_POALIM_SWIFT = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -190,9 +228,17 @@ export const UPLOAD_ISRACARD = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -215,9 +261,17 @@ export const UPLOAD_AMEX = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -240,9 +294,17 @@ export const UPLOAD_CAL = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -265,9 +327,17 @@ export const UPLOAD_DISCOUNT = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -290,34 +360,17 @@ export const UPLOAD_MAX = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
-        changedFields {
-          field
-          oldValue
-          newValue
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
         }
-      }
-    }
-  }
-`;
-
-export const UPLOAD_CURRENCY_RATES = /* GraphQL */ `
-  mutation UploadCurrencyRates($rates: [CurrencyRateInput!]!) {
-    uploadCurrencyRates(rates: $rates) {
-      inserted
-      skipped
-      insertedIds
-      insertedTransactions {
-        id
-        date
-        description
-        amount
-        account
-      }
-      changedTransactions {
-        id
         changedFields {
           field
           oldValue
@@ -340,9 +393,17 @@ export const UPLOAD_POALIM_SECURITIES = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -365,9 +426,17 @@ export const UPLOAD_POALIM_SECURITIES_TRANSACTIONS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -390,9 +459,17 @@ export const UPLOAD_POALIM_DEPOSIT_TAX_EVENTS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -415,9 +492,17 @@ export const UPLOAD_OTSAR_ILS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -442,9 +527,17 @@ export const UPLOAD_OTSAR_FOREIGN = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -469,9 +562,17 @@ export const UPLOAD_OTSAR_CREDITCARD = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -506,15 +607,88 @@ export const APPLY_OTSAR_CREDITCARD_RESTATEMENTS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
           newValue
         }
       }
+    }
+  }
+`;
+
+/** The securities to fetch market prices for, each with the first day to fetch. */
+export const POALIM_SECURITY_PRICE_TARGETS = /* GraphQL */ `
+  query PoalimSecurityPriceTargets {
+    poalimSecurityPriceTargets {
+      securityKey
+      fetchFrom
+    }
+  }
+`;
+
+/**
+ * Stores market prices by date. A history close that differs from the stored one is held back:
+ * the answer lists every open restatement of the business for the user to decide on.
+ */
+export const UPLOAD_POALIM_SECURITY_PRICES = /* GraphQL */ `
+  mutation UploadPoalimSecurityPrices($prices: [PoalimSecurityPriceInput!]!) {
+    uploadPoalimSecurityPrices(prices: $prices) {
+      inserted
+      updated
+      unchanged
+      pendingRestatements {
+        id
+        securityKey
+        firstDetectedAt
+        lastDetectedAt
+        lastChangedDate
+        fetchFrom
+        impliedRatio
+        changedCount
+        changes {
+          date
+          storedPrice
+          newPrice
+        }
+      }
+    }
+  }
+`;
+
+/** Replaces a security's stored history with a full one fetched again, once the user approved. */
+export const APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS = /* GraphQL */ `
+  mutation ApplyPoalimSecurityPriceRestatements(
+    $restatements: [PoalimSecurityPriceRestatementInput!]!
+  ) {
+    applyPoalimSecurityPriceRestatements(restatements: $restatements) {
+      inserted
+      updated
+      unchanged
+      removed
+    }
+  }
+`;
+
+/** Stores the bank's own holdings of securities accounts, each account's full list. */
+export const UPLOAD_POALIM_SECURITY_BALANCES = /* GraphQL */ `
+  mutation UploadPoalimSecurityBalances($accounts: [PoalimSecurityBalancesAccountInput!]!) {
+    uploadPoalimSecurityBalances(accounts: $accounts) {
+      inserted
+      updated
+      unchanged
+      zeroed
     }
   }
 `;
@@ -602,7 +776,7 @@ export function poalimIlsVars(
 }
 
 export function poalimForeignVars(
-  payload: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness,
+  payload: HapoalimForeignTransactions,
   account: {
     bankNumber: number;
     branchNumber: number;
@@ -614,9 +788,10 @@ export function poalimForeignVars(
   const transactions: UploadPoalimForeignTransactionsMutationVariables['transactions'] =
     payload.balancesAndLimitsDataList.flatMap(entry => {
       const currency = convertPoalimCurrencyCodeToSymbol(entry.currencyCode);
-      const bankNumber = 'bankNumber' in entry ? entry.bankNumber : account.bankNumber;
-      const branchNumber = 'branchNumber' in entry ? entry.branchNumber : account.branchNumber;
-      const accountNumber = 'accountNumber' in entry ? entry.accountNumber : account.accountNumber;
+      // Only the business view names the account on the entry
+      const bankNumber = entry.bankNumber ?? account.bankNumber;
+      const branchNumber = entry.branchNumber ?? account.branchNumber;
+      const accountNumber = entry.accountNumber ?? account.accountNumber;
       return entry.transactions.map(t => {
         const metadataAttributes: Pick<
           Exclude<UploadPoalimForeignTransactionsMutationVariables['transactions'], Array<unknown>>,
@@ -673,26 +848,26 @@ export function poalimForeignVars(
         }
 
         return {
-          accountName: 'accountName' in t ? t.accountName : null,
+          accountName: t.accountName ?? null,
           accountNumber,
           activityDescription: t.activityDescription,
           activityTypeCode: t.activityTypeCode,
           bankNumber,
           branchNumber,
-          commentExistenceSwitch: 'commentExistenceSwitch' in t && t.commentExistenceSwitch !== 0,
-          comments: 'comments' in t ? t.comments : null,
-          contraAccountFieldNameLable:
-            'contraAccountFieldNameLable' in t ? t.contraAccountFieldNameLable : null,
-          contraAccountNumber: 'contraAccountNumber' in t ? t.contraAccountNumber : 0,
-          contraBankNumber: 'contraBankNumber' in t ? t.contraBankNumber : 0,
-          contraBranchNumber: 'contraBranchNumber' in t ? t.contraBranchNumber : 0,
+          commentExistenceSwitch:
+            t.commentExistenceSwitch != null && t.commentExistenceSwitch !== 0,
+          comments: t.comments ?? null,
+          contraAccountFieldNameLable: t.contraAccountFieldNameLable ?? null,
+          contraAccountNumber: t.contraAccountNumber ?? 0,
+          contraBankNumber: t.contraBankNumber ?? 0,
+          contraBranchNumber: t.contraBranchNumber ?? 0,
           contraCurrencyCode: t.contraCurrencyCode,
           currency,
           currencyLongDescription: t.currencyLongDescription,
           currencyRate: t.currencyRate,
           currencySwiftCode: t.currencySwiftCode,
           currentBalance: t.currentBalance,
-          dataGroupCode: 'dataGroupCode' in t && t.dataGroupCode !== 0,
+          dataGroupCode: t.dataGroupCode != null && t.dataGroupCode !== 0,
           eventActivityTypeCode: t.eventActivityTypeCode,
           eventAmount: t.eventAmount,
           eventDetails: t.eventDetails,
@@ -701,7 +876,7 @@ export function poalimForeignVars(
           formattedExecutingDate: t.formattedExecutingDate,
           formattedValueDate: t.formattedValueDate,
           ...metadataAttributes,
-          originalEventKey: 'originalEventKey' in t && t.originalEventKey !== 0,
+          originalEventKey: t.originalEventKey != null && t.originalEventKey !== 0,
           originalSystemId: t.originalSystemId,
           rateFixingCode: t.rateFixingCode,
           rateFixingDescription: t.rateFixingDescription,
@@ -750,17 +925,18 @@ export function poalimTransferOrdersVars(
       accountNumber: bankAccount.accountNumber,
       orderNumber: summary.orderNumber,
       statusCode: order?.foreignTradeEventStatusCode ?? summary.foreignTradeEventStatusCode,
-      statusDescription: order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc,
+      statusDescription:
+        order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc ?? null,
       beneficiaryName:
         joinText([beneficiary?.beneficiaryName], '') ?? summary.beneficiaryEnglishName,
       reference: summary.referenceNumber,
       amount: summary.eventAmount,
       currency: summary.currencySwiftCode,
-      transferPurpose: summary.foreignTradeTransferEssenceDescription,
-      beneficiaryBankId: summary.foreignTradeBankId,
-      lastUpdatedAt: summary.formattedLastUpdatingDateTime,
+      transferPurpose: summary.foreignTradeTransferEssenceDescription ?? null,
+      beneficiaryBankId: summary.foreignTradeBankId ?? null,
+      lastUpdatedAt: summary.formattedLastUpdatingDateTime ?? null,
       eventSerialId: order?.foreignTradeEventSerialId ?? null,
-      eventId: order ? String(order.eventId) : null,
+      eventId: order?.eventId == null ? null : String(order.eventId),
       debitDate: poalimDateToIso(order?.debitDate),
       debitCurrency: order?.debitCurrencySwiftDescription ?? null,
       debitAccountType: order?.debitDetailedAccountTypeDescription ?? null,
@@ -779,7 +955,7 @@ export function poalimTransferOrdersVars(
         ],
         '\n',
       ),
-      beneficiaryId: details?.beneficiaryIdentifierData.foreignTradeBeneficiaryId ?? null,
+      beneficiaryId: details?.beneficiaryIdentifierData?.foreignTradeBeneficiaryId ?? null,
       beneficiaryType: order?.beneficiaryTypeDescription ?? null,
       beneficiaryStreet: joinText(
         [beneficiary?.streetName ?? beneficiary?.beneficiaryEnglishStreetName1],
@@ -801,7 +977,7 @@ export function poalimTransferOrdersVars(
       beneficiaryAccount: joinText([bank?.accountNumber], ''),
       beneficiaryBankName: joinText([bank?.englishBankName], ''),
       beneficiaryBankSwift:
-        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId,
+        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId ?? null,
       beneficiaryBankAddress: joinText(
         [bank?.bankEnglishStreetName, bank?.bankEnglishCityName],
         ', ',
@@ -1330,9 +1506,17 @@ export const UPLOAD_LEUMI_ILS = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1355,9 +1539,17 @@ export const UPLOAD_LEUMI_FOREIGN = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1380,9 +1572,17 @@ export const UPLOAD_LEUMI_CREDITCARD = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1577,29 +1777,6 @@ export function otsarCreditCardVars(creditCardData: OtsarHahayalCreditCardData[]
   return { transactions };
 }
 
-export function currencyRatesVars(payload: CurrencyRatesPayload) {
-  // CurrencyRatesPayload is { date, currency, rate }[] — one entry per currency per day.
-  // The DB table has one row per date with one column per currency.
-  // Pivot: group by date, set the matching currency column.
-  const byDate = new Map<string, Record<string, number | undefined>>();
-  for (const entry of payload) {
-    const row = byDate.get(entry.date) ?? {};
-    row[entry.currency.toLowerCase()] = entry.rate;
-    byDate.set(entry.date, row);
-  }
-  const rates = Array.from(byDate.entries()).map(([exchangeDate, cols]) => ({
-    exchangeDate,
-    usd: cols['usd'],
-    eur: cols['eur'],
-    gbp: cols['gbp'],
-    cad: cols['cad'],
-    jpy: cols['jpy'],
-    aud: cols['aud'],
-    sek: cols['sek'],
-  }));
-  return { rates };
-}
-
 /**
  * Maps `savingsAndCurrentProductsTaxEvents[]` 1:1 onto upload rows. The rows carry
  * no account, so the requested account is stamped on; `executingDate` (yyyymmdd)
@@ -1647,9 +1824,17 @@ export const UPLOAD_PAYONEER = /* GraphQL */ `
         description
         amount
         account
+        chargeId
       }
       changedTransactions {
         id
+        chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1729,9 +1914,9 @@ export function poalimTransferBeneficiariesVars(
     beneficiaryId: beneficiary.foreignTradeBeneficiaryId,
     beneficiaryExtensionId: joinText([beneficiary.foreignTradeBeneficiaryExtensionId], ''),
     name: beneficiary.beneficiaryEnglishName,
-    typeCode: beneficiary.beneficiaryTypeCode,
+    typeCode: beneficiary.beneficiaryTypeCode ?? null,
     typeDescription: joinText([beneficiary.beneficiaryTypeDescription], ''),
-    relationshipCode: beneficiary.beneficiaryCorporationRelationshipTypeCode,
+    relationshipCode: beneficiary.beneficiaryCorporationRelationshipTypeCode ?? null,
     relationshipDescription: joinText([beneficiary.beneficiaryCorporationRelationshipTypeDesc], ''),
     country: joinText([beneficiary.beneficiaryEnglishCountryDescription], ''),
     beneficiaryAccount: joinText([beneficiary.accountNumber], ''),

@@ -200,8 +200,9 @@ scope, because it _is_ the scope.
   document/transaction/ledger date in the window), `fromMainDate`/`toMainDate` (containment on the
   charge's main date), each bounded to `MAX_DATE_RANGE_DAYS`; `tags`, `freeText`, `flow`
   (`ALL`/`INCOME`/`EXPENSE`), `byChargeTypes`, `byBusinesses` (counterparty), `byBusinessTrips`,
-  `accountantStatus`, `sortBy`, and the `without*`/`with*` document/transaction/ledger flags — with
-  bounded pagination (`pageSize` ≤ `MAX_PAGE_SIZE`). Returns normalized charges — each carrying
+  `accountantStatus`, `sortBy`, `withInvoicePaymentCurrencyDiff` (charges with the "Invoice-Payment
+  currency difference" switch on), and the `without*`/`with*` document/transaction/ledger flags —
+  with bounded pagination (`pageSize` ≤ `MAX_PAGE_SIZE`). Returns normalized charges — each carrying
   `ownerId`/`ownerName` — plus pagination metadata and the echoed `scope`. Scoping uses the
   `byOwners` predicate upstream (the owner), never `byBusinesses` (the counterparty).
   `flow`/`tags`/`fromDate`/`toDate` are the tool's historical names for
@@ -209,10 +210,11 @@ scope, because it _is_ the scope.
 - **`accounter_get_charges`** — read-only charge **detail**, by id (`chargeIds`) or by `filters`
   (the same shared `ChargeFilter` shape as `accounter_search_charges`, nested), with `page` /
   `pageSize` over filtered results. Returns each charge with owner, counterparty, amounts (total,
-  VAT, withholding), the full set of dates, tags, and `metadata` counts; linked `transactions` and
-  `documents` are opt-in via `includeTransactions` / `includeDocuments`. This is the drill-down for
-  `accounter_search_charges`. A charge whose `owner` falls outside the resolved scope is dropped as
-  defense-in-depth on top of RLS.
+  VAT, withholding), the full set of dates, tags, `isInvoicePaymentDifferentCurrency` (the
+  "Invoice-Payment currency difference" switch, false when unset), and `metadata` counts; linked
+  `transactions` and `documents` are opt-in via `includeTransactions` / `includeDocuments`. This is
+  the drill-down for `accounter_search_charges`. A charge whose `owner` falls outside the resolved
+  scope is dropped as defense-in-depth on top of RLS.
 
   Each charge is read in its owner's context. Upstream resolves one admin context per request — for
   the only business in `x-business-scope`, or the caller's primary business when the scope holds
@@ -364,15 +366,16 @@ scope, because it _is_ the scope.
   none mapped) — every business visible to the caller, not just their memberships — optionally
   filtered by name, active / client / admin status, tax category (`taxCategoryIds`,
   `withoutTaxCategory`), sort code (`sortCodes`, `withoutSortCode`), country (ISO alpha-3
-  `countries`), or `memberBusinessIds`, and paginated with `limit` + 1-based `page` (forwarded as
-  the upstream `limit`/`page` args; the response echoes `pagination`). Same deterministic sort +
-  cap. Every filter is forwarded in the upstream `allBusinesses(filters:)` input, applied before
-  paging, so counts and paging describe the filtered directory; the schema-contract suite fails if
-  `BusinessFilter` gains a field the tool doesn't expose. The upstream name match also covers Hebrew
-  names, so the stricter English-name `nameContains` check is re-applied within the fetched page,
-  and a page can come back short when it drops rows. Use `accounter_list_business_memberships`
-  instead for just the caller's own memberships and roles, and `accounter_list_clients` to enumerate
-  clients with their emails and integrations rather than paging this directory for them.
+  `countries`), use in a year's ledger (`usedInYear`), or `memberBusinessIds`, and paginated with
+  `limit` + 1-based `page` (forwarded as the upstream `limit`/`page` args; the response echoes
+  `pagination`). Same deterministic sort + cap. Every filter is forwarded in the upstream
+  `allBusinesses(filters:)` input, applied before paging, so counts and paging describe the filtered
+  directory; the schema-contract suite fails if `BusinessFilter` gains a field the tool doesn't
+  expose. The upstream name match also covers Hebrew names, so the stricter English-name
+  `nameContains` check is re-applied within the fetched page, and a page can come back short when it
+  drops rows. Use `accounter_list_business_memberships` instead for just the caller's own
+  memberships and roles, and `accounter_list_clients` to enumerate clients with their emails and
+  integrations rather than paging this directory for them.
 - **`accounter_get_business_details`** — the **details stored on businesses**, by id: name and
   Hebrew name, `governmentId` (tax / company number), country, address (`street`, `city`,
   `zipCode`), contact `emails`, `phoneNumber` and `website` — the Contact tab in the app. Works for
@@ -516,12 +519,12 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   `accounter_get_contracts` before retrying.
 - **`accounter_create_tax_category`** — create a **tax category**, the ledger account charges,
   businesses and financial accounts are booked to. Mirrors `InsertTaxCategoryInput` (`name`,
-  `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `isActive`): the Tax Categories page's
-  fields plus `hashavshevetName`. The owner is the write target. With a `sortCode` and no `irsCode`,
-  upstream fills the IRS code from the sort code's default. Upstream `insertTaxCategory` is not
-  atomic (financial entity first, tax-category row second) and does not refuse a duplicate name, so
-  the tool reads the owner's tax categories first and refuses an exact (case-insensitive) match with
-  the existing id.
+  `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `revalueAtYearEnd`, `isActive`): the Tax
+  Categories page's fields plus `hashavshevetName`. The owner is the write target. With a `sortCode`
+  and no `irsCode`, the category stores no IRS code and follows the sort code's default. Upstream
+  `insertTaxCategory` is not atomic (financial entity first, tax-category row second) and does not
+  refuse a duplicate name, so the tool reads the owner's tax categories first and refuses an exact
+  (case-insensitive) match with the existing id.
 - **`accounter_create_financial_account`** — create a **financial account** (bank account, credit
   card, crypto wallet, deposit or securities account), the account a scraper's rows attach to by its
   number. Mirrors `CreateFinancialAccountInput` as the UI's "Add financial account" dialog fills it:
@@ -537,10 +540,11 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   businesses, tax categories and tag the ledger uses for each role (the VAT authority, the bank,
   card and wallet businesses it treats as internal wallets, `payoneerBusinessId` for Payoneer fee
   rows, the fee, exchange-rate, depreciation, salary and reserve tax categories, …), the default
-  currencies, `locality`, `ledgerLock`, `dateEstablished` and `initialAccounterYear`. Mirrors
-  `AdminContextInput` except `ownerId` (upstream updates the scoped business, the write target) and
-  the two deprecated foreign-securities fields (`updateSecuritiesContext` owns them). Upstream
-  writes every column as `COALESCE($new, column)`, so only the fields passed change and none can be
+  currencies, `locality`, `dateEstablished` and `initialAccounterYear`. Mirrors `AdminContextInput`
+  except `ownerId` (upstream updates the scoped business, the write target), the two deprecated
+  foreign-securities fields (`updateSecuritiesContext` owns them) and `ledgerLock` (upstream refuses
+  it here: the lock date moves only through `lockLedgerRecords` and `unlockLedger`). Upstream writes
+  every column as `COALESCE($new, column)`, so only the fields passed change and none can be
   cleared; a call that sets nothing is refused before any round trip. The result reads each field it
   set back off the mutation's return value, `{ id, name }` for an id field. Unlike the other write
   tools it requires the **`business_owner`** role, because upstream `updateAdminContext` does
@@ -590,9 +594,10 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   for field (the same fields as create, all optional, plus the required `businessId`), sending only
   what was passed, with the write target as `ownerId`. Upstream writes every column as
   `COALESCE($new, column)`, so a field cannot be cleared and the tool exposes no `null`; each
-  `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
-  does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
-  country and phone there too. A call that changes nothing is refused before any round trip.
+  `suggestions` list given replaces the stored list; a new `sortCode` leaves a stored `irsCode` in
+  place (without one, the business follows the sort code's default); and for a client linked to
+  Green Invoice the helper pushes address, city, zip, country and phone there too. A call that
+  changes nothing is refused before any round trip.
 
 - **`accounter_set_transfer_beneficiary_business`** — set (or, with `businessId: null`, clear) the
   business a saved transfer beneficiary is, through `setBankTransferBeneficiaryBusiness`. Later
@@ -954,7 +959,7 @@ startup. The template documents every variable; the table below is the summary.
 ```bash
 yarn workspace @accounter/mcp-server build       # tsc → dist/
 yarn workspace @accounter/mcp-server dev         # run entrypoint with tsx (watch)
-yarn workspace @accounter/mcp-server lint        # eslint
+yarn workspace @accounter/mcp-server lint        # oxlint
 yarn workspace @accounter/mcp-server test        # vitest (package-scoped)
 yarn workspace @accounter/mcp-server typecheck   # tsc --noEmit
 yarn workspace @accounter/mcp-server benchmark   # perf/timeout suite → bench/summary.md

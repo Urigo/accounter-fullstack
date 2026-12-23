@@ -1,11 +1,14 @@
+import { existsSync } from 'node:fs';
 // Script to test out MAX scraping. Run with:
 // tsx packages/modern-poalim-scraper/src/test/scrape-max.ts
 import { addMonths, format } from 'date-fns';
-import dotenv from 'dotenv';
 import { init } from '../index.js';
 import type { TimelessDateString } from '../scrapers/otsar-hahayal/types.js';
 
-dotenv.config({ path: [`.env`, `../../.env`] });
+// Either file may be missing; neither overrides a variable that is already set, so the first wins.
+for (const file of ['.env', '../../.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 async function main() {
   if (!process.env['OTSAR_HAHAYAL_USERNAME'] || !process.env['OTSAR_HAHAYAL_PASSWORD'])

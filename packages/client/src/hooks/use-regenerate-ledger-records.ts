@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
 import { RegenerateLedgerDocument, type RegenerateLedgerMutation } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RegenerateLedger($chargeIds: [UUID!]!) {
     regenerateLedgerRecords(chargeIds: $chargeIds) {
@@ -33,7 +35,7 @@ type UseRegenerateLedgerRecords = {
 
 const NOTIFICATION_ID = 'regenerateLedgerRecords';
 
-const MESSAGE = 'Error regenerating ledger';
+const MESSAGE = t('Error regenerating ledger');
 
 /** The mutation's list variable also accepts a bare id, so normalise before counting. */
 const toChargeIds = (chargeIds: string | string[]): string[] =>
@@ -59,8 +61,8 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
     loadingMessage: variables => {
       const chargeIds = toChargeIds(variables.chargeIds);
       return chargeIds.length > 1
-        ? `Regenerating Ledger for ${chargeIds.length} charges`
-        : 'Regenerating Ledger';
+        ? t('Regenerating Ledger for {count} charges', { count: chargeIds.length })
+        : t('Regenerating Ledger');
     },
     errorMessage: MESSAGE,
     select: data => {
@@ -69,7 +71,7 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
 
       // Every charge failed — surface the combined message via the error branch.
       if (failures.length > 0 && failures.length === results.length) {
-        throw new Error(failures.map(failure => failure.message).join('\n'));
+        throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
       }
 
       return results;
@@ -79,8 +81,12 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
       if (failures.length > 0) {
         return {
           variant: 'warning',
-          title: 'Partial success',
-          description: `${results.length - failures.length}/${results.length} charges regenerated. ${failures.length} failed.`,
+          title: t('Partial success'),
+          description: t('{done}/{total} charges regenerated. {failed} failed.', {
+            done: results.length - failures.length,
+            total: results.length,
+            failed: failures.length,
+          }),
           duration: 100_000,
           closeButton: true,
         };
@@ -88,8 +94,8 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
       return {
         description:
           toChargeIds(variables.chargeIds).length > 1
-            ? `Ledger records were regenerated for ${results.length} charges`
-            : 'Ledger records were regenerated',
+            ? t('Ledger records were regenerated for {count} charges', { count: results.length })
+            : t('Ledger records were regenerated'),
       };
     },
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { type Control } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
@@ -13,11 +13,12 @@ import {
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/consts.js';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
+import { t } from '../../../../i18n/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../../ui/form.js';
 import { TableCell, TableHead } from '../../../ui/table.js';
 import { ComboBox, CurrencyInput, DatePickerInput } from '../../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCoreExpenseRowFields on BusinessTripExpense {
     id
@@ -85,8 +86,8 @@ export const CoreExpenseRow = ({
 
   useEffect(() => {
     if (error) {
-      toast.error('Error', {
-        description: 'Oops, we have an error fetching attendees',
+      toast.error(t('Error'), {
+        description: t('Oops, we have an error fetching attendees'),
       });
     }
   }, [error]);
@@ -106,13 +107,13 @@ export const CoreExpenseRow = ({
                 rules={{
                   pattern: {
                     value: TIMELESS_DATE_REGEX,
-                    message: 'Date must be in format yyyy-mm-dd',
+                    message: t('Date must be in format yyyy-mm-dd'),
                   },
                 }}
                 render={({ field, fieldState }): ReactElement => (
                   <FormItem className="h-min">
                     <FormLabel htmlFor={`business-trip-expense-date-${businessTripExpense.id}`}>
-                      Date
+                      {t('Date')}
                     </FormLabel>
                     <FormControl>
                       <DatePickerInput
@@ -137,12 +138,12 @@ export const CoreExpenseRow = ({
                 rules={{
                   pattern: {
                     value: TIMELESS_DATE_REGEX,
-                    message: 'Date must be in format yyyy-mm-dd',
+                    message: t('Date must be in format yyyy-mm-dd'),
                   },
                 }}
                 render={({ field, fieldState }): ReactElement => (
                   <FormItem className="h-min">
-                    <FormLabel>Value Date</FormLabel>
+                    <FormLabel>{t('Value Date')}</FormLabel>
                     <FormControl>
                       <DatePickerInput
                         form={`form ${businessTripExpense.id}`}
@@ -188,10 +189,10 @@ export const CoreExpenseRow = ({
                     {...amountField}
                     value={amountField.value ?? undefined}
                     error={amountFieldState.error?.message || currencyCodeFieldState.error?.message}
-                    label="Amount"
+                    label={t('Amount')}
                     currencyCodeProps={{
                       ...currencyCodeField,
-                      label: 'Currency',
+                      label: t('Currency'),
                       form: `form ${businessTripExpense.id}`,
                     }}
                   />
@@ -217,8 +218,8 @@ export const CoreExpenseRow = ({
                   data={attendees}
                   value={field.value}
                   disabled={fetchingAttendees}
-                  label="Attendee"
-                  placeholder="Scroll to see all options"
+                  label={t('Attendee')}
+                  placeholder={t('Scroll to see all options')}
                   error={fieldState.error?.message}
                 />
               )}
@@ -227,7 +228,7 @@ export const CoreExpenseRow = ({
             <div className="flex flex-row gap-2 items-center">
               {businessTripExpense.payedByEmployee && (
                 <div className={businessTripExpense.employee?.name ? undefined : 'text-red-500'}>
-                  {businessTripExpense.employee?.name ?? 'Missing'}
+                  {businessTripExpense.employee?.name ?? t('Missing')}
                 </div>
               )}
             </div>
@@ -245,7 +246,7 @@ export const CoreExpenseRow = ({
               onClick={event => event.stopPropagation()}
               className="inline-flex items-center font-semibold"
             >
-              To Charge
+              {t('To Charge')}
             </Link>
           ))}
         </div>
@@ -257,10 +258,10 @@ export const CoreExpenseRow = ({
 export const CoreExpenseHeader = (): ReactElement => {
   return (
     <>
-      <TableHead>Date</TableHead>
-      <TableHead>Amount</TableHead>
-      <TableHead>Payed By Attendee</TableHead>
-      <TableHead>Charges</TableHead>
+      <TableHead>{t('Date')}</TableHead>
+      <TableHead>{t('Amount')}</TableHead>
+      <TableHead>{t('Payed By Attendee')}</TableHead>
+      <TableHead>{t('Charges')}</TableHead>
     </>
   );
 };

@@ -3,10 +3,16 @@ import type { BatchUpdateBusinessInput } from '../../gql/graphql.js';
 import { useBatchUpdateBusinesses } from '../../hooks/use-batch-update-businesses.js';
 import { useAllCountries } from '../../hooks/use-get-countries.js';
 import { useGetTags } from '../../hooks/use-get-tags.js';
-import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { UserContext } from '../../providers/index.js';
-import { ComboBox, IrsCodeSelect, MultiSelect, SortCodeSelect } from '../common/index.js';
+import {
+  ComboBox,
+  IrsCodeSelect,
+  MultiSelect,
+  SortCodeSelect,
+  TaxCategorySelect,
+} from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -69,18 +75,18 @@ const FIELDS: {
   placeholder?: string;
   fullWidth?: boolean;
 }[] = [
-  { key: 'city', label: 'City' },
-  { key: 'zipCode', label: 'Zip code' },
-  { key: 'description', label: 'Suggestion description', fullWidth: true },
+  { key: 'city', label: t('City') },
+  { key: 'zipCode', label: t('Zip code') },
+  { key: 'description', label: t('Suggestion description'), fullWidth: true },
 ];
 
 // boolean flags rendered as tri-state selects.
 const FLAG_FIELDS: { key: FlagKey; label: string }[] = [
-  { key: 'isActive', label: 'Is active' },
-  { key: 'isReceiptEnough', label: 'Is receipt enough' },
-  { key: 'isDocumentsOptional', label: 'No docs required' },
-  { key: 'optionalVAT', label: 'Is VAT optional' },
-  { key: 'exemptDealer', label: 'Exempt dealer' },
+  { key: 'isActive', label: t('Is active') },
+  { key: 'isReceiptEnough', label: t('Is receipt enough') },
+  { key: 'isDocumentsOptional', label: t('No docs required') },
+  { key: 'optionalVAT', label: t('Is VAT optional') },
+  { key: 'exemptDealer', label: t('Exempt dealer') },
 ];
 
 /** Build the mutation input from only the fields the user filled in. */
@@ -134,7 +140,6 @@ export function BatchUpdateBusinessesDialog({
   const { fetching, batchUpdateBusinesses } = useBatchUpdateBusinesses();
   const { countries, fetching: fetchingCountries } = useAllCountries();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { userContext } = useContext(UserContext);
 
   const fields = buildFields(form);
@@ -156,51 +161,52 @@ export function BatchUpdateBusinessesDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" disabled={businessIds.length === 0}>
-          Batch update{businessIds.length ? ` (${businessIds.length})` : ''}
+          {t('Batch update')}
+          {businessIds.length ? ` (${businessIds.length})` : ''}
         </Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Batch update {businessIds.length} businesses</DialogTitle>
+          <DialogTitle>
+            {t('Batch update {count} businesses', { count: businessIds.length })}
+          </DialogTitle>
           <DialogDescription>
-            Only the fields you fill in are applied to every selected business.
+            {t('Only the fields you fill in are applied to every selected business.')}
           </DialogDescription>
         </DialogHeader>
         <div className="-mx-1 grid flex-1 grid-cols-1 gap-3 overflow-y-auto px-1 sm:grid-cols-2">
           <div className="grid gap-1 sm:col-span-2">
-            <Label>Country</Label>
+            <Label>{t('Country')}</Label>
             <ComboBox
               data={countries.map(country => ({ value: country.code, label: country.name }))}
               value={form.country || null}
               onChange={value => setForm(prev => ({ ...prev, country: value ?? '' }))}
               disabled={fetchingCountries}
-              placeholder="Select country"
+              placeholder={t('Select country')}
             />
           </div>
           <div className="grid gap-1 sm:col-span-2">
-            <Label>Tax category</Label>
-            <ComboBox
-              data={selectableTaxCategories}
+            <Label>{t('Tax category')}</Label>
+            <TaxCategorySelect
               value={form.taxCategory || null}
               onChange={value => setForm(prev => ({ ...prev, taxCategory: value ?? '' }))}
-              disabled={fetchingTaxCategories}
-              placeholder="Select tax category"
+              placeholder={t('Select or create a tax category')}
             />
           </div>
           <div className="grid gap-1">
-            <Label>Sort code</Label>
+            <Label>{t('Sort code')}</Label>
             <SortCodeSelect
               ownerId={userContext?.context.adminBusinessId}
               value={form.sortCode || null}
               onChange={value =>
                 setForm(prev => ({ ...prev, sortCode: value === null ? '' : value.toString() }))
               }
-              placeholder="Select sort code"
+              placeholder={t('Select sort code')}
               triggerClassName="w-full justify-start"
             />
           </div>
           <div className="grid gap-1">
-            <Label htmlFor="batch-irsCode">IRS code</Label>
+            <Label htmlFor="batch-irsCode">{t('IRS code')}</Label>
             {/* Clearing goes back to "no change": an empty value is left out of the update. */}
             <IrsCodeSelect
               id="batch-irsCode"
@@ -223,12 +229,12 @@ export function BatchUpdateBusinessesDialog({
             </div>
           ))}
           <div className="grid gap-1 sm:col-span-2">
-            <Label>Tags</Label>
+            <Label>{t('Tags')}</Label>
             <MultiSelect
               options={selectableTags}
               onValueChange={value => setForm(prev => ({ ...prev, tags: value }))}
               defaultValue={form.tags}
-              placeholder="Select tags"
+              placeholder={t('Select tags')}
               variant="default"
               disabled={fetchingTags}
             />
@@ -246,9 +252,9 @@ export function BatchUpdateBusinessesDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="unset">No change</SelectItem>
-                  <SelectItem value="true">Yes</SelectItem>
-                  <SelectItem value="false">No</SelectItem>
+                  <SelectItem value="unset">{t('No change')}</SelectItem>
+                  <SelectItem value="true">{t('Yes')}</SelectItem>
+                  <SelectItem value="false">{t('No')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -256,10 +262,10 @@ export function BatchUpdateBusinessesDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button onClick={() => void onSubmit()} disabled={fetching || isFormEmpty}>
-            Save
+            {t('Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

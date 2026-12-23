@@ -1,60 +1,39 @@
-import { useState, type ReactElement } from 'react';
-import { PanelTopClose, PanelTopOpen } from 'lucide-react';
-import type { OnChangeFn, RowSelectionState } from '@tanstack/react-table';
-import { Card } from '@/components/ui/card.js';
-import { VatReportMissingInfoFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
-import { ChargesTable } from '../../charges/charges-table.js';
-import { Button } from '../../ui/button.js';
+import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
+import { t } from '../../../i18n/index.js';
+import type { MissingInfoTable_report$key } from '../../../relay/__generated__/MissingInfoTable_report.graphql.js';
+import { ChargesList, ReportSection, type ChargesSectionProps } from './charges-section.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportMissingInfoFields on VatReportResult {
+const missingInfoTableFragment = graphql`
+  fragment MissingInfoTable_report on VatReportResult {
     missingInfo {
       id
-      ...ChargeForChargesTableFields
+      ...ChargeRowsTable_charges
     }
   }
 `;
 
-interface Props {
-  data?: FragmentType<typeof VatReportMissingInfoFieldsFragmentDoc>;
-  rowSelection: RowSelectionState;
-  onRowSelectionChange: OnChangeFn<RowSelectionState>;
-}
-
+/**
+ * The charges to fix before the month can be filed: they fail validation, or hold a VAT document
+ * the report could not compute. First on the page, and open, since filing waits for them.
+ */
 export const MissingInfoTable = ({
   data,
-  rowSelection,
-  onRowSelectionChange,
-}: Props): ReactElement => {
-  const chargesData = getFragmentData(VatReportMissingInfoFieldsFragmentDoc, data);
-  const [isOpened, setIsOpened] = useState(true);
-
+  ...props
+}: ChargesSectionProps & { data: MissingInfoTable_report$key }): ReactElement => {
+  const { missingInfo } = useFragment(missingInfoTableFragment, data);
   return (
-    <Card className="p-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7.5"
-            onClick={(): void => setIsOpened(i => !i)}
-            disabled={!chargesData || chargesData.missingInfo.length === 0}
-          >
-            {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
-          </Button>
-          Missing Info
-        </h2>
-      </div>
-      {isOpened && chargesData && (
-        <ChargesTable
-          data={chargesData.missingInfo}
-          rowSelection={rowSelection}
-          onRowSelectionChange={onRowSelectionChange}
-          showExport
-        />
+    <ReportSection
+      id="to-fix-before-filing"
+      title={t('To fix before filing')}
+      description={t(
+        'Charges of the month with missing information, or with a VAT document the report could not compute. The cells to fill are marked in each row.',
       )}
-    </Card>
+      count={missingInfo.length}
+      tone="warning"
+      defaultOpen={missingInfo.length > 0}
+    >
+      {() => <ChargesList charges={missingInfo} showExport {...props} />}
+    </ReportSection>
   );
 };

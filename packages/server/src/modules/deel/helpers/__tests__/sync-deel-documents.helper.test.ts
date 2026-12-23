@@ -18,6 +18,7 @@ import {
   updateDeelInvoiceRecord,
   validateContracts,
   type ChangedDeelInvoice,
+  type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
 import { syncDeelDocuments } from '../sync-deel-documents.helper.js';
@@ -127,7 +128,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(fetchReceipts).not.toHaveBeenCalled();
   });
 
@@ -422,7 +423,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector, generateCharge } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(generateCharge).not.toHaveBeenCalled();
     expect(insertDeelInvoiceRecord).not.toHaveBeenCalled();
   });
@@ -469,7 +470,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(deleteChargesIfEmpty).not.toHaveBeenCalled();
     expect(degradeChargesAccountantApproval).not.toHaveBeenCalled();
   });
@@ -559,7 +560,7 @@ describe('syncDeelDocuments', () => {
 
     const PURCHASE_ENTRY = {
       debtorId: 'category-credits',
-      creditorId: 'business-deel',
+      creditorId: 'category-fees',
       amount: 5000,
       currency: 'USD',
       description: 'INV-p: prepaid Deel credits purchase',
@@ -577,7 +578,7 @@ describe('syncDeelDocuments', () => {
     };
     const GRANTED_CREDITS_ENTRY = {
       debtorId: 'business-deel',
-      creditorId: 'category-fees',
+      creditorId: 'category-credits',
       amount: 200,
       currency: 'USD',
       description: 'REC-r-credits: 200.00 USD paid from Deel granted credits',
@@ -605,8 +606,18 @@ describe('syncDeelDocuments', () => {
       });
     }
 
+    /** r-credits's payment rows, totalling `total`: its invoices before credits by default */
+    function mockCreditsReceiptRows(total = '1200.00') {
+      vi.mocked(fetchPaymentBreakdowns).mockResolvedValue([
+        { receipt_id: 'r-credits', total_payment_currency: '700.00' },
+        { receipt_id: 'r-credits', total_payment_currency: (Number(total) - 700).toFixed(2) },
+        { receipt_id: 'r-bank', total_payment_currency: '5000.00' },
+      ] as DecoratedPaymentBreakdown[]);
+    }
+
     beforeEach(() => {
       vi.mocked(getDeelBookkeepingSettings).mockResolvedValue(SETTINGS);
+      mockCreditsReceiptRows();
     });
 
     it('books a new credits purchase with its invoice, and the credits a new receipt used with its charge', async () => {
@@ -661,7 +672,32 @@ describe('syncDeelDocuments', () => {
       expect(bookingIssues).toEqual([]);
     });
 
-    it('books only the credits the settings set an account for', async () => {
+    it('moves the credits a receipt used to the fees account when its invoices are net of them', async () => {
+      mockCreditsReceiptRows('0.00');
+      mockNewPurchaseAndReceipt();
+      const { injector } = buildInjector();
+
+      const { bookingIssues } = await syncDeelDocuments(injector);
+
+      expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+        injector,
+        match('a', 'r-credits'),
+        {
+          newCharge: {
+            userDescription: expect.any(String),
+            expenses: [
+              { ...PREPAID_CREDITS_ENTRY, debtorId: 'category-fees' },
+              { ...GRANTED_CREDITS_ENTRY, debtorId: 'category-fees' },
+            ],
+          },
+        },
+        'business-deel',
+        [],
+      );
+      expect(bookingIssues).toEqual([]);
+    });
+
+    it('books no credits purchase without the fees account, and the receipt credits that need none', async () => {
       vi.mocked(getDeelBookkeepingSettings).mockResolvedValue({ ...SETTINGS, feesTaxCategoryId: null });
       mockNewPurchaseAndReceipt();
       const { injector } = buildInjector();
@@ -670,13 +706,118 @@ describe('syncDeelDocuments', () => {
 
       expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
         injector,
+        creditsPurchase('p', 'r-bank'),
+        { newCharge: { userDescription: expect.any(String), expenses: [] } },
+        'business-deel',
+        [],
+      );
+      expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+        injector,
         match('a', 'r-credits'),
         {
-          newCharge: { userDescription: expect.any(String), expenses: [PREPAID_CREDITS_ENTRY] },
+          newCharge: {
+            userDescription: expect.any(String),
+            expenses: [PREPAID_CREDITS_ENTRY, GRANTED_CREDITS_ENTRY],
+          },
         },
         'business-deel',
         [],
       );
+    });
+
+    it('notes the new fee invoices of 0 that no receipt pays yet, and asks for no booking by hand', async () => {
+      const zeroFee = { ...invoice('f'), billing_type: 'FEE', total: '0.00' } as Invoice;
+      const paidFee = { ...invoice('g'), billing_type: 'FEE', total: '450.00' } as Invoice;
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [zeroFee, paidFee],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+        matches: [],
+        unmatched: [zeroFee, paidFee],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues, notes } = await syncDeelDocuments(injector);
+
+      expect(bookingIssues).toEqual([]);
+      expect(notes).toEqual([
+        'INV-f: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
+      ]);
+    });
+
+    it('reports a new fee invoice of 0 on a receipt an earlier sync recorded, for booking by hand', async () => {
+      const zeroFee = { ...invoice('f'), billing_type: 'FEE', total: '0.00' } as Invoice;
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [zeroFee],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      vi.mocked(matchInvoicesWithPayments).mockResolvedValue({ matches: [], unmatched: [zeroFee] });
+      vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+        receiptChargeMap: new Map([['r-earlier', 'charge-earlier']]),
+        invoiceChargeMap: new Map([['f', 'charge-earlier']]),
+        newReceipts: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues, notes } = await syncDeelDocuments(injector);
+
+      expect(bookingIssues).toEqual([
+        'INV-f: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand',
+      ]);
+      expect(notes).toEqual([]);
+    });
+
+    it('books the credits of a receipt paid from credits alone, and does not report its fee invoices of 0', async () => {
+      // Deel reports a total due equal to the total, and payment rows of 0 for its invoices
+      const creditsOnly = { ...receiptPaidFromCredits('r-credits'), total_due: '1200.00' };
+      mockCreditsReceiptRows('0.00');
+      mockNewPurchaseAndReceipt(creditsOnly);
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [invoice('p'), { ...invoice('a'), billing_type: 'FEE', total: '0.00' }],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues } = await syncDeelDocuments(injector);
+
+      expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+        injector,
+        match('a', 'r-credits'),
+        {
+          newCharge: {
+            userDescription: expect.any(String),
+            expenses: [
+              { ...PREPAID_CREDITS_ENTRY, debtorId: 'category-fees' },
+              { ...GRANTED_CREDITS_ENTRY, debtorId: 'category-fees' },
+            ],
+          },
+        },
+        'business-deel',
+        [],
+      );
+      expect(bookingIssues).toEqual([]);
+    });
+
+    it("reports a fee invoice of 0 when its receipt's credits are not booked", async () => {
+      vi.mocked(getDeelBookkeepingSettings).mockResolvedValue(SETTINGS_WITHOUT_CATEGORIES);
+      mockCreditsReceiptRows('0.00');
+      mockNewPurchaseAndReceipt();
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [invoice('p'), { ...invoice('a'), billing_type: 'FEE', total: '0.00' }],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues } = await syncDeelDocuments(injector);
+
+      expect(bookingIssues).toEqual([
+        'INV-a: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand',
+      ]);
     });
 
     it('reports the prepaid credits held in another currency, and books the rest', async () => {
@@ -792,7 +933,7 @@ describe('syncDeelDocuments', () => {
         },
       );
 
-      it('keeps its invoice document, and is reported, while the prepaid credits tax category is not set', async () => {
+      it('is reported while the prepaid credits tax category is not set', async () => {
         vi.mocked(getDeelBookkeepingSettings).mockResolvedValue({
           ...SETTINGS,
           prepaidCreditsTaxCategoryId: null,
@@ -809,11 +950,11 @@ describe('syncDeelDocuments', () => {
           [],
         );
         expect(bookingIssues).toEqual([
-          'INV-p: prepaid Deel credits purchase not booked: no prepaid credits tax category is set; its document stays an invoice',
+          'INV-p: prepaid Deel credits purchase not booked: the prepaid credits and fees tax categories are not both set; the invoice books it as a fee',
         ]);
       });
 
-      it('keeps its invoice document, and is reported, when Deel reports what cannot be booked', async () => {
+      it('is reported when Deel reports what cannot be booked', async () => {
         mockPaidRecordedPurchase({
           ...creditsPurchase('p', 'r-old'),
           breakdown_payment_currency: 'EUR',
@@ -824,7 +965,7 @@ describe('syncDeelDocuments', () => {
 
         expect(vi.mocked(updateDeelInvoiceRecord).mock.calls[0][3]).toEqual([]);
         expect(bookingIssues).toEqual([
-          'INV-p: prepaid Deel credits purchase not booked: it is invoiced in USD but paid in EUR; its document stays an invoice',
+          'INV-p: prepaid Deel credits purchase not booked: it is invoiced in USD but paid in EUR',
         ]);
       });
     });

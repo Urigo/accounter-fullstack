@@ -1,4 +1,4 @@
-import type { ShouldRevalidateFunction } from 'react-router-dom';
+import type { ShouldRevalidateFunction } from 'react-router';
 
 /**
  * Reload rule for an entity detail screen (business, tax category) whose loader fetches the entity

@@ -1,0 +1,29 @@
+/*
+  Styles the landing page cannot say in Tailwind utilities. The Honeycomb tokens and fonts they use
+  are loaded for the whole app by `src/index.css`.
+*/
+
+/* The highlighter: a pollen stroke behind the words that matter, as on a marked-up ledger page. */
+.hc-mark {
+  padding-inline: 0.12em;
+  margin-inline: -0.12em;
+  background-color: transparent;
+  background-image: linear-gradient(
+    to bottom,
+    transparent 52%,
+    var(--hc-fill-primary) 52%,
+    var(--hc-fill-primary) 90%,
+    transparent 90%
+  );
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Ledger paper: faint horizontal rules that fade out before the content below. */
+.hc-ruled {
+  background-image: linear-gradient(to bottom, var(--hc-border-subtle) 1px, transparent 1px);
+  background-size: 100% 2.5rem;
+  -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent);
+  mask-image: linear-gradient(to bottom, black 40%, transparent);
+}

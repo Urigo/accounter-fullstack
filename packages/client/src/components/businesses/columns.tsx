@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   type ColumnDef,
   type ColumnVisibilityState,
@@ -8,9 +8,10 @@ import {
   type Table,
 } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { DataTableColumnHeader } from '../common/data-table-column-header.js';
-import { IrsCodeLabel } from '../common/irs-code-label.js';
+import { IrsCodeWithSource } from '../common/irs-code-with-source.js';
 import { Badge } from '../ui/badge.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { BusinessRowActions } from './business-row-actions.js';
@@ -51,14 +52,14 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
           table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')
         }
         onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
+        aria-label={t('Select all')}
       />
     ),
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={value => row.toggleSelected(!!value)}
-        aria-label="Select row"
+        aria-label={t('Select row')}
       />
     ),
     enableSorting: false,
@@ -66,7 +67,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
   },
   {
     accessorKey: 'name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Name')} />,
     cell: ({ row }) => {
       const { id, name, hebrewName } = row.original;
       return (
@@ -86,23 +87,23 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
   {
     id: 'locality',
     accessorFn: row => formatLocality(row),
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Locality" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Locality')} />,
     cell: ({ row }) => formatLocality(row.original) || '—',
   },
   {
     accessorKey: 'governmentId',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="VAT number" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('VAT number')} />,
     cell: ({ row }) => row.original.governmentId ?? '—',
   },
   {
     accessorKey: 'createdAt',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Created" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Created')} />,
     sortFn: sortByDate('createdAt'),
     cell: ({ row }) => formatDate(row.original.createdAt),
   },
   {
     accessorKey: 'updatedAt',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Updated" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Updated')} />,
     sortFn: sortByDate('updatedAt'),
     cell: ({ row }) => formatDate(row.original.updatedAt),
   },
@@ -110,7 +111,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
   {
     id: 'sortCode',
     accessorFn: row => row.sortCodeKey,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Sort code" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Sort code')} />,
     cell: ({ row }) => {
       const { sortCodeKey, sortCodeName } = row.original;
       if (sortCodeKey == null && !sortCodeName) {
@@ -126,51 +127,57 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
   },
   {
     id: 'taxCategory',
-    header: 'Tax category',
+    header: t('Tax category'),
     cell: ({ row }) => row.original.taxCategoryName ?? '—',
   },
   {
     id: 'irsCode',
-    accessorFn: row => row.irsCode,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="IRS code" />,
-    cell: ({ row }) =>
-      row.original.irsCode == null ? '—' : <IrsCodeLabel code={row.original.irsCode} />,
+    // The IRS code the business reports under: its own, or else its sort code's default
+    accessorFn: row => row.irsCode ?? row.sortCodeDefaultIrsCode,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('IRS code')} />,
+    cell: ({ row }) => (
+      <IrsCodeWithSource
+        irsCode={row.original.irsCode}
+        defaultIrsCode={row.original.sortCodeDefaultIrsCode}
+      />
+    ),
   },
   {
     id: 'pcn874RecordType',
-    header: 'PCN874 type',
+    header: t('PCN874 type'),
     cell: ({ row }) => row.original.pcn874RecordType ?? '—',
   },
   // Extension tags
   {
     id: 'isClient',
-    header: 'Client',
-    cell: ({ row }) => (row.original.isClient ? <Badge variant="outline">Client</Badge> : '—'),
+    header: t('Client'),
+    cell: ({ row }) =>
+      row.original.isClient ? <Badge variant="outline">{t('Client')}</Badge> : '—',
   },
   {
     id: 'isAdmin',
-    header: 'Admin',
-    cell: ({ row }) => (row.original.isAdmin ? <Badge variant="outline">Admin</Badge> : '—'),
+    header: t('Admin'),
+    cell: ({ row }) => (row.original.isAdmin ? <Badge variant="outline">{t('Admin')}</Badge> : '—'),
   },
   {
     id: 'status',
-    header: 'Status',
+    header: t('Status'),
     cell: ({ row }) =>
       row.original.isActive ? (
-        <Badge variant="secondary">Active</Badge>
+        <Badge variant="secondary">{t('Active')}</Badge>
       ) : (
-        <Badge variant="destructive">Inactive</Badge>
+        <Badge variant="destructive">{t('Inactive')}</Badge>
       ),
   },
   // Suggestion defaults
   {
     id: 'description',
-    header: 'Description',
+    header: t('Description'),
     cell: ({ row }) => row.original.suggestionDescription ?? '—',
   },
   {
     id: 'tags',
-    header: 'Tags',
+    header: t('Tags'),
     cell: ({ row }) =>
       row.original.suggestionTags.length ? (
         <div className="flex flex-wrap gap-1">
@@ -187,22 +194,22 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
   // Usage (lazy)
   {
     accessorKey: 'totalTransactions',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Transactions" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Transactions')} />,
     cell: ({ row, table }) => usageCell(row.original.totalTransactions, table),
   },
   {
     accessorKey: 'totalDocuments',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Documents" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Documents')} />,
     cell: ({ row, table }) => usageCell(row.original.totalDocuments, table),
   },
   {
     accessorKey: 'totalMiscExpenses',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Misc expenses" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Misc expenses')} />,
     cell: ({ row, table }) => usageCell(row.original.totalMiscExpenses, table),
   },
   {
     accessorKey: 'totalLedgerRecords',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Ledger records" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Ledger records')} />,
     cell: ({ row, table }) => usageCell(row.original.totalLedgerRecords, table),
   },
   {
@@ -223,47 +230,47 @@ export const USAGE_COLUMN_IDS = [
 
 /** Column groups, used by the column-visibility toggle. */
 export const COLUMN_GROUPS: { label: string; columns: { id: string; label: string }[] }[] = [
-  { label: 'Core', columns: [{ id: 'name', label: 'Name' }] },
+  { label: t('Core'), columns: [{ id: 'name', label: t('Name') }] },
   {
-    label: 'Main',
+    label: t('Main'),
     columns: [
-      { id: 'locality', label: 'Locality' },
-      { id: 'governmentId', label: 'VAT number' },
-      { id: 'createdAt', label: 'Created' },
-      { id: 'updatedAt', label: 'Updated' },
+      { id: 'locality', label: t('Locality') },
+      { id: 'governmentId', label: t('VAT number') },
+      { id: 'createdAt', label: t('Created') },
+      { id: 'updatedAt', label: t('Updated') },
     ],
   },
   {
-    label: 'Categorization',
+    label: t('Categorization'),
     columns: [
-      { id: 'sortCode', label: 'Sort code' },
-      { id: 'taxCategory', label: 'Tax category' },
-      { id: 'irsCode', label: 'IRS code' },
-      { id: 'pcn874RecordType', label: 'PCN874 type' },
+      { id: 'sortCode', label: t('Sort code') },
+      { id: 'taxCategory', label: t('Tax category') },
+      { id: 'irsCode', label: t('IRS code') },
+      { id: 'pcn874RecordType', label: t('PCN874 type') },
     ],
   },
   {
-    label: 'Extension tags',
+    label: t('Extension tags'),
     columns: [
-      { id: 'isClient', label: 'Client' },
-      { id: 'isAdmin', label: 'Admin' },
-      { id: 'status', label: 'Status' },
+      { id: 'isClient', label: t('Client') },
+      { id: 'isAdmin', label: t('Admin') },
+      { id: 'status', label: t('Status') },
     ],
   },
   {
-    label: 'Suggestion defaults',
+    label: t('Suggestion defaults'),
     columns: [
-      { id: 'description', label: 'Description' },
-      { id: 'tags', label: 'Tags' },
+      { id: 'description', label: t('Description') },
+      { id: 'tags', label: t('Tags') },
     ],
   },
   {
-    label: 'Usage',
+    label: t('Usage'),
     columns: [
-      { id: 'totalTransactions', label: 'Transactions' },
-      { id: 'totalDocuments', label: 'Documents' },
-      { id: 'totalMiscExpenses', label: 'Misc expenses' },
-      { id: 'totalLedgerRecords', label: 'Ledger records' },
+      { id: 'totalTransactions', label: t('Transactions') },
+      { id: 'totalDocuments', label: t('Documents') },
+      { id: 'totalMiscExpenses', label: t('Misc expenses') },
+      { id: 'totalLedgerRecords', label: t('Ledger records') },
     ],
   },
 ];

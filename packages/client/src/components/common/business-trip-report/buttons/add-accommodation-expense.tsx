@@ -4,6 +4,7 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { type AddBusinessTripAccommodationsExpenseInput } from '../../../../gql/graphql.js';
 import { CountryCode } from '../../../../helpers/countries.js';
 import { useAddBusinessTripAccommodationsExpense } from '../../../../hooks/use-add-business-trip-accommodations-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -29,7 +30,7 @@ export function AddAccommodationExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add Accommodations Expense">
+      <Tooltip content={t('Add Accommodations Expense')}>
         <Button
           variant="outline"
           size="icon"
@@ -79,7 +80,12 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Accommodation Expense">
+    <PopUpModal
+      opened={opened}
+      onClose={close}
+      withCloseButton
+      title={t('Add Accommodation Expense')}
+    >
       <Form {...formManager}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <AddExpenseFields
@@ -93,12 +99,12 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             name="country"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Country</FormLabel>
+                <FormLabel>{t('Country')}</FormLabel>
                 <ComboBox
                   onChange={field.onChange}
                   data={countries}
                   value={field.value ?? null}
-                  placeholder="Select country"
+                  placeholder={t('Select country')}
                   formPart
                 />
                 <FormMessage />
@@ -111,7 +117,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             control={control}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Nights Count</FormLabel>
+                <FormLabel>{t('Nights Count')}</FormLabel>
                 <FormControl>
                   <NumberInput
                     {...field}
@@ -132,12 +138,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             businessTripId={businessTripId}
           />
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Add
-            </button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

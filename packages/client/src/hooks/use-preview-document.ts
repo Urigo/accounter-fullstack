@@ -3,9 +3,10 @@ import {
   type PreviewDocumentMutation,
   type PreviewDocumentMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation PreviewDocument($input: DocumentIssueInput!) {
     previewDocument(input: $input)
@@ -28,11 +29,11 @@ export const usePreviewDocument = (): UsePreviewDocument => {
   const { fetching, execute } = useApiMutation({
     document: PreviewDocumentDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Generating document preview...',
-    errorMessage: 'Error generating document preview',
+    loadingMessage: t('Generating document preview...'),
+    errorMessage: t('Error generating document preview'),
     commonErrorPath: 'previewDocument',
     select: data => data.previewDocument,
-    successToast: { description: 'Document preview generated', duration: 3000 },
+    successToast: { description: t('Document preview generated'), duration: 3000 },
   });
 
   return {

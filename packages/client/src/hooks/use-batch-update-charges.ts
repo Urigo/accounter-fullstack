@@ -3,10 +3,11 @@ import {
   type BatchUpdateChargesMutation,
   type BatchUpdateChargesMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useRefreshCharges } from '../providers/charge-refresh.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation BatchUpdateCharges($chargeIds: [UUID!]!, $fields: UpdateChargeInput!) {
     batchUpdateCharges(chargeIds: $chargeIds, fields: $fields) {
@@ -52,14 +53,19 @@ export const useBatchUpdateCharges = (): UseBatchUpdateCharges => {
   const { fetching, execute } = useApiMutation({
     document: BatchUpdateChargesDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${toChargeIds(variables.chargeIds)[0]}`,
-    loadingMessage: 'Updating charge',
+    loadingMessage: t('Updating charge'),
     errorMessage: variables =>
-      `Error updating charge IDs [${toChargeIds(variables.chargeIds).join(', ')}]`,
+      t('Error updating charge IDs [{ids}]', { ids: toChargeIds(variables.chargeIds).join(', ') }),
     commonErrorPath: 'batchUpdateCharges',
     select: data => data.batchUpdateCharges.charges,
     successToast: (_result, variables) => {
       const count = toChargeIds(variables.chargeIds).length;
-      return { description: `${count} charge${count > 1 ? 's' : ''} updated` };
+      return {
+        description:
+          count > 1
+            ? t('{count} charges updated', { count })
+            : t('{count} charge updated', { count }),
+      };
     },
     // The server's own list, not the requested ids — only these actually changed.
     onSuccess: charges => refreshCharges(charges.map(charge => charge.id)),

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { t } from '../../../../i18n/index.js';
 import { type CustomData, type FlatNode } from '../utils/types.js';
 
 export interface NewBranchDialogRef {
@@ -72,29 +73,39 @@ export const NewBranchDialog = forwardRef<NewBranchDialogRef, Props>(function Ne
     <Dialog open={newBranchDialogOpen} onOpenChange={setNewBranchDialogOpen}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add New Branch</DialogTitle>
+          <DialogTitle>{t('Add New Branch')}</DialogTitle>
           <DialogDescription>
-            Create a new branch in the {newBranchTarget === 'bank' ? 'Bank' : 'Report'} panel.
+            {newBranchTarget === 'bank'
+              ? t('Create a new branch in the Bank panel.')
+              : t('Create a new branch in the Report panel.')}
           </DialogDescription>
         </DialogHeader>
-        <div className="py-4">
-          <Label htmlFor="new-branch-name">Branch Name</Label>
-          <Input
-            id="new-branch-name"
-            value={newBranchName}
-            onChange={e => setNewBranchName(e.target.value)}
-            className="mt-2"
-            placeholder="Enter branch name..."
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setNewBranchDialogOpen(false)}>
-            Cancel
-          </Button>
-          <Button onClick={handleAddBranchSubmit} disabled={!newBranchName.trim()}>
-            Create
-          </Button>
-        </DialogFooter>
+        <form
+          className="grid gap-4"
+          onSubmit={e => {
+            e.preventDefault();
+            handleAddBranchSubmit();
+          }}
+        >
+          <div className="py-4">
+            <Label htmlFor="new-branch-name">{t('Branch Name')}</Label>
+            <Input
+              id="new-branch-name"
+              value={newBranchName}
+              onChange={e => setNewBranchName(e.target.value)}
+              className="mt-2"
+              placeholder={t('Enter branch name...')}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setNewBranchDialogOpen(false)}>
+              {t('Cancel')}
+            </Button>
+            <Button type="submit" disabled={!newBranchName.trim()}>
+              {t('Create')}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
