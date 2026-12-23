@@ -26,7 +26,9 @@ const {
     createClientMock: vi.fn((_options: { url: string; exchanges: unknown[] }) => ({
       mockClient: true,
     })),
-    mapExchangeMock: vi.fn(() => ({ mockMapExchange: true })),
+    mapExchangeMock: vi.fn((_options: { onResult: (result: unknown) => void }) => ({
+      mockMapExchange: true,
+    })),
     authExchangeMock: vi.fn(),
     appendHeadersMock: appendHeaders,
     retryExchangeMock: vi.fn(
@@ -63,6 +65,15 @@ vi.mock('urql', () => ({
   fetchExchange: { mockFetchExchange: true },
   mapExchange: mapExchangeMock,
   Provider: ({ children }: { children?: unknown }) => children,
+}));
+
+const { toastErrorMock, toastInfoMock } = vi.hoisted(() => ({
+  toastErrorMock: vi.fn(),
+  toastInfoMock: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({
+  toast: { error: toastErrorMock, info: toastInfoMock },
 }));
 
 const { resetMutationDedupeMock } = vi.hoisted(() => ({ resetMutationDedupeMock: vi.fn() }));
@@ -487,5 +498,85 @@ describe('URQL auth exchange hardening', () => {
     urql.resetUrqlClientAndNotify();
 
     expect(resetMutationDedupeMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a business scope the server refuses', () => {
+    const SCOPE_KEY = 'urql:businessScope';
+
+    function lastOnResult(): (result: unknown) => void {
+      const call = mapExchangeMock.mock.calls.at(-1);
+      if (!call) {
+        throw new Error('mapExchange was not called');
+      }
+      return call[0].onResult;
+    }
+
+    function rejection(context: Record<string, unknown> = {}, reason = 'BUSINESS_SCOPE_REJECTED') {
+      return {
+        operation: { kind: 'query', context },
+        error: {
+          graphQLErrors: [
+            {
+              message: 'X-Business-Scope contains businesses outside your membership',
+              extensions: { code: 'FORBIDDEN', reason },
+            },
+          ],
+        },
+      };
+    }
+
+    it('drops the saved scope, so the user context is read again across every business', async () => {
+      // A membership removed elsewhere leaves the scope in localStorage naming a business the
+      // caller can no longer read; every request, the boot one included, is then refused.
+      const { urql } = await initializeAuth(async () => 'token-123', ['business-a', 'business-b']);
+      expect(localStorage.getItem(SCOPE_KEY)).toBe('business-a,business-b');
+      resetMutationDedupeMock.mockClear();
+
+      lastOnResult()(rejection());
+      await Promise.resolve();
+
+      expect(urql.getBusinessScopeIds()).toEqual([]);
+      expect(localStorage.getItem(SCOPE_KEY)).toBeNull();
+      // The client was swapped, which is what makes mounted queries read again.
+      expect(resetMutationDedupeMock).toHaveBeenCalledTimes(1);
+      expect(toastInfoMock).toHaveBeenCalledTimes(1);
+      expect(toastErrorMock).not.toHaveBeenCalled();
+    });
+
+    it('drops it once when several operations are refused together', async () => {
+      const { urql } = await initializeAuth(async () => 'token-123', ['business-a']);
+      resetMutationDedupeMock.mockClear();
+
+      const onResult = lastOnResult();
+      onResult(rejection());
+      onResult(rejection());
+      onResult(rejection());
+      await Promise.resolve();
+
+      expect(urql.getBusinessScopeIds()).toEqual([]);
+      expect(resetMutationDedupeMock).toHaveBeenCalledTimes(1);
+      expect(toastInfoMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the scope when the refused operation sent its own business instead', async () => {
+      // `operationContextForBusiness` opts out of the app-wide scope and sends one header of its
+      // own; clearing the global scope would not change that answer.
+      const { urql } = await initializeAuth(async () => 'token-123', ['business-a']);
+
+      lastOnResult()(rejection({ skipBusinessScope: true }));
+      await Promise.resolve();
+
+      expect(urql.getBusinessScopeIds()).toEqual(['business-a']);
+      expect(toastInfoMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the scope for any other FORBIDDEN error', async () => {
+      const { urql } = await initializeAuth(async () => 'token-123', ['business-a']);
+
+      lastOnResult()(rejection({}, 'SOMETHING_ELSE'));
+      await Promise.resolve();
+
+      expect(urql.getBusinessScopeIds()).toEqual(['business-a']);
+    });
   });
 });
