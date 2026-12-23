@@ -2,6 +2,7 @@ import {
   UpdateTransactionsDocument,
   type UpdateTransactionsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -40,12 +41,12 @@ export const useUpdateTransactions = (): UseUpdateTransactions => {
   const { fetching, execute } = useApiMutation({
     document: UpdateTransactionsDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${joinIds(variables.transactionIds)}`,
-    loadingMessage: 'Updating Transactions',
+    loadingMessage: t('Updating Transactions'),
     errorMessage: variables =>
-      `Error updating transactions ID [${joinIds(variables.transactionIds)}]`,
+      t('Error updating transactions ID [{ids}]', { ids: joinIds(variables.transactionIds) }),
     commonErrorPath: 'updateTransactions',
     select: data => data.updateTransactions.transactions.map(t => t.id /* map to only id */),
-    successToast: { description: 'Transactions updated' },
+    successToast: { description: t('Transactions updated') },
   });
 
   return {

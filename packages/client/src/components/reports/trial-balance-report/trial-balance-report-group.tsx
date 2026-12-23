@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { TableCell, TableRow } from '../../ui/table.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
@@ -42,7 +43,7 @@ export const TrialBalanceReportGroup = ({
           />
         ))}
       <TableRow key={'group' + group} className="bg-gray-100">
-        <TableCell colSpan={2}>Group total:</TableCell>
+        <TableCell colSpan={2}>{t('Group total:')}</TableCell>
         <TableCell colSpan={1}>{group.replaceAll('0', '*')}</TableCell>
         <TableCell colSpan={1}>
           {!!data.totalDebit && formatAmountWithCurrency(data.totalDebit, Currency.Ils)}

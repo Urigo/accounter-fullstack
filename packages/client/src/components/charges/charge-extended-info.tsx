@@ -27,6 +27,7 @@ import {
 } from '../../gql/graphql.js';
 import { getFragmentData, isFragmentReady, type FragmentType } from '../../gql/index.js';
 import { useStableValue } from '../../hooks/use-stable-value.js';
+import { t } from '../../i18n/index.js';
 import { ChargeDepreciationDisposals } from '../common/depreciation/charge-depreciation-disposals.js';
 import { Depreciation } from '../common/depreciation/index.js';
 import {
@@ -552,14 +553,14 @@ export function ChargeExtendedInfoView({
               <AccordionItem value="discussions" ref={discussionsItem}>
                 <AccordionTrigger>
                   <div className="flex flex-row items-center gap-2 justify-start w-full">
-                    Discussions
+                    {t('Discussions')}
                     {discussionSummary.open > 0 && (
                       <Badge
                         variant="outline"
                         className="border-amber-300 text-amber-800"
                         data-discussions-open-count
                       >
-                        {discussionSummary.open} open
+                        {t('{count} open', { count: discussionSummary.open })}
                       </Badge>
                     )}
                   </div>
@@ -579,7 +580,9 @@ export function ChargeExtendedInfoView({
             )}
             {chargeType === 'ConversionCharge' && (
               <AccordionItem value="conversion">
-                <AccordionTrigger disabled={!hasTransactions}>Conversion Info</AccordionTrigger>
+                <AccordionTrigger disabled={!hasTransactions}>
+                  {t('Conversion Info')}
+                </AccordionTrigger>
                 <AccordionContent>
                   {conversionIsReady && (
                     <ConversionInfo
@@ -593,7 +596,7 @@ export function ChargeExtendedInfoView({
             {chargeType === 'FinancialCharge' && (
               <AccordionItem value="exchangeRates">
                 <AccordionTrigger disabled={!exchangeRatesAreReady}>
-                  Exchange Rates
+                  {t('Exchange Rates')}
                 </AccordionTrigger>
                 <AccordionContent>
                   {exchangeRatesAreReady && (
@@ -608,7 +611,7 @@ export function ChargeExtendedInfoView({
               <AccordionItem value="transactions">
                 <AccordionTrigger disabled={!hasTransactions}>
                   <div className="flex flex-row items-center gap-2 justify-between w-full">
-                    Transactions
+                    {t('Transactions')}
                     {awaitsReceipt && (
                       <PreviewDocumentModal chargeId={charge!.id} onIssued={onExtendedChange} />
                     )}
@@ -628,7 +631,9 @@ export function ChargeExtendedInfoView({
             )}
             {hasMiscExpenses && (
               <AccordionItem value="miscExpenses">
-                <AccordionTrigger disabled={!hasMiscExpenses}>Misc Expenses</AccordionTrigger>
+                <AccordionTrigger disabled={!hasMiscExpenses}>
+                  {t('Misc Expenses')}
+                </AccordionTrigger>
                 <AccordionContent>
                   {miscExpensesAreReady && (
                     <ChargeMiscExpensesTable
@@ -641,7 +646,7 @@ export function ChargeExtendedInfoView({
             )}
             {hasDepreciation && (
               <AccordionItem value="depreciation">
-                <AccordionTrigger disabled={!hasDepreciation}>Depreciation</AccordionTrigger>
+                <AccordionTrigger disabled={!hasDepreciation}>{t('Depreciation')}</AccordionTrigger>
                 <AccordionContent>
                   <Depreciation chargeId={charge.id} onChange={onExtendedChange} />
                 </AccordionContent>
@@ -649,7 +654,7 @@ export function ChargeExtendedInfoView({
             )}
             {hasDepreciationDisposals && (
               <AccordionItem value="depreciationDisposals">
-                <AccordionTrigger>Asset Disposals & Cost Refunds</AccordionTrigger>
+                <AccordionTrigger>{t('Asset Disposals & Cost Refunds')}</AccordionTrigger>
                 <AccordionContent>
                   <ChargeDepreciationDisposals chargeId={charge.id} onChange={onExtendedChange} />
                 </AccordionContent>
@@ -661,7 +666,7 @@ export function ChargeExtendedInfoView({
                   <div className="flex flex-row items-center gap-2 justify-between w-full">
                     <div className="flex flex-row items-center gap-2 justify-start">
                       {hasDocs && (
-                        <Tooltip content="Documents Gallery">
+                        <Tooltip content={t('Documents Gallery')}>
                           <Button
                             onClick={event => {
                               event.stopPropagation();
@@ -676,7 +681,7 @@ export function ChargeExtendedInfoView({
                           </Button>
                         </Tooltip>
                       )}
-                      Documents
+                      {t('Documents')}
                     </div>
                     {hasOpenDocuments && (
                       <PreviewDocumentModal chargeId={charge.id} onIssued={onExtendedChange} />
@@ -700,7 +705,7 @@ export function ChargeExtendedInfoView({
             )}
             {chargeType === 'SalaryCharge' && (
               <AccordionItem value="salaries">
-                <AccordionTrigger disabled={!isSalaryCharge}>Salaries</AccordionTrigger>
+                <AccordionTrigger disabled={!isSalaryCharge}>{t('Salaries')}</AccordionTrigger>
                 <AccordionContent>
                   {salariesAreReady && <SalariesTable salaryRecordsProps={charge} />}
                 </AccordionContent>
@@ -708,7 +713,7 @@ export function ChargeExtendedInfoView({
             )}
             {charge.__typename === 'BusinessTripCharge' && (
               <AccordionItem value="businessTrip">
-                <AccordionTrigger>Business Trip</AccordionTrigger>
+                <AccordionTrigger>{t('Business Trip')}</AccordionTrigger>
                 <AccordionContent>
                   <BusinessTripSummarizedReport data={charge.businessTrip!} />
                 </AccordionContent>
@@ -716,7 +721,7 @@ export function ChargeExtendedInfoView({
             )}
             {chargeType === 'CreditcardBankCharge' && (
               <AccordionItem value="creditcard">
-                <AccordionTrigger>CreditCard Transactions</AccordionTrigger>
+                <AccordionTrigger>{t('CreditCard Transactions')}</AccordionTrigger>
                 <AccordionContent>
                   {creditcardTransactionsAreReady && (
                     <CreditcardTransactionsInfo
@@ -731,7 +736,7 @@ export function ChargeExtendedInfoView({
 
             {chargeType === 'ForeignSecuritiesCharge' && (
               <AccordionItem value="foreignSecurities">
-                <AccordionTrigger>Foreign Securities</AccordionTrigger>
+                <AccordionTrigger>{t('Foreign Securities')}</AccordionTrigger>
                 <AccordionContent>
                   {foreignSecuritiesAreReady && (
                     <ForeignSecuritiesInfo
@@ -760,7 +765,7 @@ export function ChargeExtendedInfoView({
                         variant="outline"
                       />
                     )}
-                    Ledger Records
+                    {t('Ledger Records')}
                   </div>
                 </AccordionTrigger>
                 <AccordionContent>
@@ -771,7 +776,7 @@ export function ChargeExtendedInfoView({
 
             {chargeType === 'BankDepositCharge' && (
               <AccordionItem value="bankDeposit">
-                <AccordionTrigger>Bank Deposit</AccordionTrigger>
+                <AccordionTrigger>{t('Bank Deposit')}</AccordionTrigger>
                 <AccordionContent>
                   <ChargeBankDeposit chargeId={charge.id} onChange={onExtendedChange} />
                 </AccordionContent>
@@ -812,7 +817,7 @@ export function ChargeExtendedInfoView({
           {/* The urql container commits `charge` in an effect, one render after its fetch ends.
           `failed` is derived from the fetched data in that same render, which suppresses a spurious
           error during the one-render gap; a real "no data" result still shows it. */}
-          {failed && <p>Error fetching extended information for this charge</p>}
+          {failed && <p>{t('Error fetching extended information for this charge')}</p>}
         </>
       )}
     </div>

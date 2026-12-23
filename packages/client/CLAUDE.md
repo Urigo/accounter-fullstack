@@ -115,6 +115,17 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - Column arrays built with a column helper should be wrapped in `columnHelper.columns([...])` so
   each column keeps its own value type.
 
+## Interface language (English and Hebrew)
+
+- Every piece of text a person reads goes through `t('…')` from `src/i18n/index.js`. The English is
+  its own key; the Hebrew is in `src/i18n/he/*.json`. `src/i18n/README.md` has the rules, what not
+  to wrap, and the glossary of accounting terms: read it before adding or changing text.
+- A new or changed sentence needs its Hebrew in the same PR, or
+  `src/i18n/__tests__/dictionary.test.ts` fails.
+- Hebrew is right-to-left: use direction-aware classes (`ms-*`, `pe-*`, `start-*`, `text-end`,
+  `border-s`), not `ml-*`, `pr-*`, `left-*`, `text-right`.
+- The Israeli tax forms and payslips are Hebrew in both languages and are not translated.
+
 ## Component Conventions
 
 - Functional components with named exports.

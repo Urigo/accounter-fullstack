@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllAdminBusinessesDocument, type AllAdminBusinessesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -38,7 +39,7 @@ export const useGetAdminBusinesses = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'admin businesses');
+  useQueryErrorToast(error, t('admin businesses'));
 
   const adminBusinesses = useMemo(() => {
     return data?.allAdminBusinesses?.slice().sort((a, b) => a.name.localeCompare(b.name)) ?? [];

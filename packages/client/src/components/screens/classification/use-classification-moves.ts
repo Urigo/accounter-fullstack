@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import type { OperationContext } from 'urql';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { useClassifyEntities } from '../../../hooks/use-classify-entities.js';
+import { t } from '../../../i18n/index.js';
 import { applyOverrides, entitiesToMove } from './utils/placement.js';
 import { sortCodeItemKey } from './utils/sort-code-items.js';
 import type {
@@ -47,8 +48,13 @@ const keyOf = (field: Field, id: string): string => `${field}:${id}`;
 /** "3 entities", or "3 items" when sort codes are among them. */
 const plural = (count: number, withSortCodes = false): string =>
   withSortCodes
-    ? `${count} ${count === 1 ? 'item' : 'items'}`
-    : `${count} ${count === 1 ? 'entity' : 'entities'}`;
+    ? count === 1
+      ? t('1 item')
+      : t('{count} items', { count })
+    : count === 1
+      ? t('1 entity')
+      : t('{count} entities', { count });
+const nouns = (withSortCodes: boolean): string => (withSortCodes ? t('items') : t('entities'));
 const hasSortCodes = (items: readonly ClassificationEntity[]): boolean =>
   items.some(item => item.kind === 'sort-code');
 
@@ -197,10 +203,12 @@ export function useClassificationMoves({
       const toMove = entitiesToMove(idle, byId, current.tab, targetCode);
       const skippedNote =
         skippedSaving > 0
-          ? `${plural(
-              skippedSaving,
-              entityIds.some(id => sortCodeItemKey(id) !== null),
-            )} still saving, not moved.`
+          ? t('{what} still saving, not moved.', {
+              what: plural(
+                skippedSaving,
+                entityIds.some(id => sortCodeItemKey(id) !== null),
+              ),
+            })
           : undefined;
       if (toMove.length === 0) {
         if (skippedNote) toast.error(skippedNote);
@@ -216,7 +224,11 @@ export function useClassificationMoves({
       const itemsMoved = hasSortCodes(toMove);
       if (failed.size > 0) {
         toast.error(
-          `Could not move ${failed.size} of ${toMove.length} ${itemsMoved ? 'items' : 'entities'}`,
+          t('Could not move {failed} of {total} {what}', {
+            failed: failed.size,
+            total: toMove.length,
+            what: nouns(itemsMoved),
+          }),
           {
             description: error,
             duration: 10_000,
@@ -231,10 +243,10 @@ export function useClassificationMoves({
           : sortCodeLabel(targetCode, latest.current.sortCodes);
       const inheritedNote =
         field === 'sortCode' && moved.some(entity => entity.irsCode == null)
-          ? 'Their inherited IRS code changes with the sort code.'
+          ? t('Their inherited IRS code changes with the sort code.')
           : undefined;
       const sortCodeNote = moved.some(item => item.kind === 'sort-code')
-        ? 'Entities without an IRS code of their own under these sort codes follow them.'
+        ? t('Entities without an IRS code of their own under these sort codes follow them.')
         : undefined;
       const description =
         [inheritedNote, sortCodeNote, skippedNote].filter(Boolean).join(' ') || undefined;
@@ -262,22 +274,32 @@ export function useClassificationMoves({
         refetchFresh();
         if (failedCount > 0) {
           toast.error(
-            `Could not undo ${failedCount} of ${moved.length} ${itemsMoved ? 'items' : 'entities'}`,
+            t('Could not undo {failed} of {total} {what}', {
+              failed: failedCount,
+              total: moved.length,
+              what: nouns(itemsMoved),
+            }),
             {
               description: firstError,
               duration: 10_000,
             },
           );
         } else {
-          toast.success(`Moved ${plural(moved.length, itemsMoved)} back`);
+          toast.success(t('Moved {what} back', { what: plural(moved.length, itemsMoved) }));
         }
       };
 
-      toast.success(`Moved ${plural(moved.length, itemsMoved)} to ${targetLabel}`, {
-        description,
-        duration: 8000,
-        ...(canUndo ? { action: { label: 'Undo', onClick: () => void undo() } } : {}),
-      });
+      toast.success(
+        t('Moved {what} to {target}', {
+          what: plural(moved.length, itemsMoved),
+          target: targetLabel,
+        }),
+        {
+          description,
+          duration: 8000,
+          ...(canUndo ? { action: { label: t('Undo'), onClick: () => void undo() } } : {}),
+        },
+      );
       return { movedIds: moved.map(entity => entity.id) };
     },
     [write, refetchFresh],

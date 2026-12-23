@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useQuery } from 'urql';
 import { DownloadCSV } from '@/components/transactions-table/download-csv.js';
 import { BalanceReportExtendedTransactionsDocument } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { itemDiscussionsOf } from '../../../charges/discussions/discussion-counter.js';
 import {
   ItemDiscussionsDialog,
@@ -104,7 +105,7 @@ export const ExtendedTransactionsCard = ({
         <>
           <CardHeader>
             <CardTitle className="flex justify-between">
-              <span>{periodInfo?.period} Transactions</span>
+              <span>{t('{period} Transactions', { period: periodInfo?.period ?? '' })}</span>
               <div className="flex flex-row gap-2 items-center">
                 <DownloadCSV rawTransactions={transactions} />
                 <Button variant="link" onClick={onCloseExtendedTransactions}>

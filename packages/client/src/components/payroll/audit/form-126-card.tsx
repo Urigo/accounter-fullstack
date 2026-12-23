@@ -5,6 +5,7 @@ import {
   useDownloadForm126File,
   useDownloadPayrollForm,
 } from '../../../hooks/use-download-payroll-form.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
 import { YearStepper } from '../period-pickers.js';
@@ -18,7 +19,7 @@ export function Form126Card({ initialYear }: { initialYear: number }): ReactElem
   return (
     <Card data-testid="form-126">
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Annual report (Form 126)</CardTitle>
+        <CardTitle className="text-base">{t('Annual report (Form 126)')}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3 text-sm">
         <YearStepper year={year} onChange={setYear} />
@@ -28,7 +29,7 @@ export function Form126Card({ initialYear }: { initialYear: number }): ReactElem
           onClick={() => downloadForm126File(year)}
         >
           <FileDown className="size-4" />
-          Form 126 file
+          {t('Form 126 file')}
         </Button>
         <Button
           variant="outline"
@@ -36,9 +37,9 @@ export function Form126Card({ initialYear }: { initialYear: number }): ReactElem
           onClick={() => downloadForm({ form: PayrollFormKind.Form_126, year })}
         >
           <FileDown className="size-4" />
-          Summary (PDF)
+          {t('Summary (PDF)')}
         </Button>
-        <span className="text-gray-500">From the year’s finalized payslips.</span>
+        <span className="text-gray-500">{t('From the year’s finalized payslips.')}</span>
       </CardContent>
     </Card>
   );

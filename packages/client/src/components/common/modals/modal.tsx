@@ -1,4 +1,5 @@
 import type { MouseEventHandler, ReactElement, ReactNode } from 'react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import {
   Dialog,
@@ -70,7 +71,7 @@ export const PopUpModal = ({
         )}
       >
         <DialogHeader className={title || description ? undefined : 'sr-only'}>
-          <DialogTitle>{title ?? 'Filters'}</DialogTitle>
+          <DialogTitle>{title ?? t('Filters')}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
         {children}

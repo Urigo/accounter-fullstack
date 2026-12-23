@@ -19,6 +19,7 @@ import {
   AllTaxCategoriesForScreenDocument,
   type AllTaxCategoriesForScreenQuery,
 } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { DataTablePagination, InsertTaxCategory } from '../common/index.js';
 import { UsedInYearSelect } from '../common/inputs/used-in-year-select.js';
@@ -81,11 +82,11 @@ const createColumns = (
           onClick={() => row.toggleExpanded()}
           aria-label={
             row.getIsExpanded()
-              ? `Hide businesses of ${row.original.name}`
-              : `Show businesses of ${row.original.name}`
+              ? t('Hide businesses of {name}', { name: row.original.name })
+              : t('Show businesses of {name}', { name: row.original.name })
           }
         >
-          {row.getIsExpanded() ? <ChevronDown /> : <ChevronRight />}
+          {row.getIsExpanded() ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
         </Button>
       ) : null,
     enableSorting: false,
@@ -100,7 +101,7 @@ const createColumns = (
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Name
+          {t('Name')}
           <ArrowUpDown />
         </Button>
       );
@@ -116,7 +117,7 @@ const createColumns = (
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Sort Code
+          {t('Sort Code')}
           <ArrowUpDown />
         </Button>
       );
@@ -133,7 +134,7 @@ const createColumns = (
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          IRS Code
+          {t('IRS Code')}
           <ArrowUpDown />
         </Button>
       );
@@ -149,7 +150,7 @@ const createColumns = (
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Tax Excluded
+          {t('Tax Excluded')}
           <ArrowUpDown />
         </Button>
       );
@@ -163,10 +164,10 @@ const createColumns = (
       return (
         <Button
           variant="ghost"
-          title="Revalued to the year-end exchange rate by the exchange revaluation charge"
+          title={t('Revalued to the year-end exchange rate by the exchange revaluation charge')}
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Year-end Revaluation
+          {t('Year-end Revaluation')}
           <ArrowUpDown />
         </Button>
       );
@@ -302,7 +303,7 @@ export const TaxCategories = (): ReactElement => {
     setFiltersContext(
       <div className="flex items-center justify-end gap-10 space-x-2 py-4">
         <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Used in</span>
+          <span className="text-sm text-muted-foreground">{t('Used in')}</span>
           <UsedInYearSelect value={usedInYear} onChange={handleUsedInYearChange} className="w-32" />
         </div>
         <div className="flex items-center justify-between px-2">
@@ -314,19 +315,19 @@ export const TaxCategories = (): ReactElement => {
 
   useEffect(() => {
     if (error) {
-      toast.error('Error', {
-        description: 'Error fetching tax categories',
+      toast.error(t('Error'), {
+        description: t('Error fetching tax categories'),
       });
     }
   }, [error]);
 
   return (
     <PageLayout
-      title={`Tax Categories (${taxCategories.length})`}
+      title={t('Tax Categories ({count})', { count: taxCategories.length })}
       description={
         usedInYear == null
-          ? 'All tax categories'
-          : `Tax categories in the ledger of ${usedInYear}, by invoice date`
+          ? t('All tax categories')
+          : t('Tax categories in the ledger of {year}, by invoice date', { year: usedInYear })
       }
       headerActions={<InsertTaxCategory onAdd={() => refetchTaxCategories()} />}
     >
@@ -355,8 +356,8 @@ export const TaxCategories = (): ReactElement => {
                 <TableRow>
                   <TableCell colSpan={columns.length} className="text-center py-8">
                     {usedInYear == null
-                      ? 'No tax categories found'
-                      : `No tax categories used in ${usedInYear}`}
+                      ? t('No tax categories found')
+                      : t('No tax categories used in {year}', { year: usedInYear })}
                   </TableCell>
                 </TableRow>
               ) : (

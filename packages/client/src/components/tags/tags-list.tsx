@@ -12,6 +12,7 @@ import { type AllTagsScreenQuery } from '@/gql/graphql.js';
 import { useAddTag } from '@/hooks/use-add-tag.js';
 import { useDeleteTag } from '@/hooks/use-delete-tag.js';
 import { useUpdateTag } from '@/hooks/use-update-tag.js';
+import { t } from '../../i18n/index.js';
 import { AddTag } from './add-tag.js';
 import { DeleteTagDialog } from './delete-tag-dialog.js';
 import { TagDialog } from './tag-dialog.js';
@@ -198,18 +199,18 @@ export function TagsList({ search, allTags, onChange }: Props) {
               <EmptyMedia>
                 <TagIcon className="size-8 sm:size-10 text-muted-foreground" />
               </EmptyMedia>
-              <EmptyTitle>{search ? 'No tags found' : 'No tags yet'}</EmptyTitle>
+              <EmptyTitle>{search ? t('No tags found') : t('No tags yet')}</EmptyTitle>
               <EmptyDescription>
                 {search
-                  ? 'Try adjusting your search query.'
-                  : 'Create your first tag to start organizing your finances.'}
+                  ? t('Try adjusting your search query.')
+                  : t('Create your first tag to start organizing your finances.')}
               </EmptyDescription>
               {!search && (
                 <EmptyContent>
                   <AddTag onDone={onChange}>
                     <Button>
                       <Plus className="size-4 me-2" />
-                      Create Tag
+                      {t('Create Tag')}
                     </Button>
                   </AddTag>
                 </EmptyContent>
@@ -221,8 +222,9 @@ export function TagsList({ search, allTags, onChange }: Props) {
         {/* Tag count */}
         {allTags.length > 0 && (
           <p className="text-muted-foreground text-sm mt-4 text-center">
-            {filteredTags.length} of {allTags.length} tag
-            {allTags.length === 1 ? '' : 's'}
+            {allTags.length === 1
+              ? t('{shown} of 1 tag', { shown: filteredTags.length })
+              : t('{shown} of {total} tags', { shown: filteredTags.length, total: allTags.length })}
           </p>
         )}
       </div>

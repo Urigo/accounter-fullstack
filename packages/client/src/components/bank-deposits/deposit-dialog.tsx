@@ -6,6 +6,7 @@ import { useCreateDeposit } from '@/hooks/use-create-deposit.js';
 import { useUpdateDeposit } from '@/hooks/use-update-deposit.js';
 import { Currency } from '../../gql/graphql.js';
 import { formatTimelessDateString, type TimelessDateString } from '../../helpers/dates.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog.js';
 import { Form, FormField, FormItem, FormLabel, FormMessage } from '../ui/form.js';
@@ -13,16 +14,16 @@ import { Input } from '../ui/input.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
 const createSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name: z.string().min(1, t('Name is required')),
   currency: z.enum(Object.values(Currency) as [string, ...string[]], {
-    error: 'Currency is required',
+    error: t('Currency is required'),
   }),
-  openDate: z.string().min(1, 'Open date is required'),
+  openDate: z.string().min(1, t('Open date is required')),
 });
 
 const editSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  openDate: z.string().min(1, 'Open date is required'),
+  name: z.string().min(1, t('Name is required')),
+  openDate: z.string().min(1, t('Open date is required')),
   closeDate: z.string().optional(),
 });
 
@@ -78,8 +79,12 @@ function CreateForm({
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Name</FormLabel>
-              <Input {...field} placeholder="e.g. High-Yield Savings 2025" disabled={creating} />
+              <FormLabel>{t('Name')}</FormLabel>
+              <Input
+                {...field}
+                placeholder={t('e.g. High-Yield Savings 2025')}
+                disabled={creating}
+              />
               <FormMessage />
             </FormItem>
           )}
@@ -89,10 +94,10 @@ function CreateForm({
           name="currency"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Currency</FormLabel>
+              <FormLabel>{t('Currency')}</FormLabel>
               <Select onValueChange={field.onChange} value={field.value} disabled={creating}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select currency" />
+                  <SelectValue placeholder={t('Select currency')} />
                 </SelectTrigger>
                 <SelectContent>
                   {Object.values(Currency).map(c => (
@@ -111,7 +116,7 @@ function CreateForm({
           name="openDate"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Open Date</FormLabel>
+              <FormLabel>{t('Open Date')}</FormLabel>
               <Input {...field} type="date" disabled={creating} />
               <FormMessage />
             </FormItem>
@@ -119,10 +124,10 @@ function CreateForm({
         />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={creating}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button type="submit" disabled={creating}>
-            {creating ? 'Creating…' : 'Create Deposit'}
+            {creating ? t('Creating…') : t('Create Deposit')}
           </Button>
         </DialogFooter>
       </form>
@@ -207,7 +212,7 @@ function EditForm({
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Name</FormLabel>
+              <FormLabel>{t('Name')}</FormLabel>
               <Input {...field} disabled={updating} />
               <FormMessage />
             </FormItem>
@@ -219,7 +224,7 @@ function EditForm({
             name="openDate"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Open Date</FormLabel>
+                <FormLabel>{t('Open Date')}</FormLabel>
                 <Input {...field} type="date" disabled={updating} />
                 <FormMessage />
               </FormItem>
@@ -230,7 +235,7 @@ function EditForm({
             name="closeDate"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Close Date</FormLabel>
+                <FormLabel>{t('Close Date')}</FormLabel>
                 <Input {...field} type="date" disabled={updating} />
                 <FormMessage />
               </FormItem>
@@ -247,7 +252,7 @@ function EditForm({
               onClick={handleCloseDeposit}
               disabled={updating}
             >
-              Close Deposit
+              {t('Close Deposit')}
             </Button>
           ) : (
             <Button
@@ -257,15 +262,15 @@ function EditForm({
               onClick={handleReopenDeposit}
               disabled={updating}
             >
-              Re-open Deposit
+              {t('Re-open Deposit')}
             </Button>
           )}
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={updating}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={updating}>
-              {updating ? 'Saving…' : 'Save Changes'}
+              {updating ? t('Saving…') : t('Save Changes')}
             </Button>
           </div>
         </div>
@@ -281,7 +286,7 @@ export function DepositDialog({ open, onOpenChange, deposit, onSuccess }: Props)
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit Deposit' : 'New Deposit'}</DialogTitle>
+          <DialogTitle>{isEdit ? t('Edit Deposit') : t('New Deposit')}</DialogTitle>
         </DialogHeader>
         {isEdit ? (
           <EditForm deposit={deposit} onSuccess={onSuccess} onClose={() => onOpenChange(false)} />

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { ConversionChargeInfoFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { currencyCodeToSymbol } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Card } from '../../ui/card.js';
 
@@ -72,7 +73,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
       {officialRate && (
         <Card className="p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="font-medium">Official Conversion Rate</div>
+            <div className="font-medium">{t('Official Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
               {`${Number(officialRate.rate)} ${currencyCodeToSymbol(
@@ -85,7 +86,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
       {eventRate && (
         <Card className="p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="font-medium">Bank Conversion Rate</div>
+            <div className="font-medium">{t('Bank Conversion Rate')}</div>
             {/* Mantine's `variant="light"` badge was a tinted fill with matching text. */}
             <Badge variant="secondary" className="bg-green-100 text-green-800">
               {`${Number(eventRate.rate)} ${currencyCodeToSymbol(
@@ -98,7 +99,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
       {gap !== null && (
         <Card className="p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="font-medium">Difference from Official</div>
+            <div className="font-medium">{t('Difference from Official')}</div>
             <Badge
               variant="secondary"
               className={

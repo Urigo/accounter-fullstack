@@ -49,6 +49,7 @@ import {
 } from '@/helpers/index.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
+import { t } from '../../../i18n/index.js';
 import type {
   AdminBusinessSection_business$data,
   AdminBusinessSection_business$key,
@@ -103,27 +104,29 @@ const businessFragment = graphql`
 
 const annualIdSchema = z.object({
   year: z.number().min(2000).max(2100),
-  id: z.string().min(1, { message: 'ID is required' }),
+  id: z.string().min(1, { message: t('ID is required') }),
 });
 
 const adminBusinessFormSchema = z.object({
   registrationDate: z.string().min(1, {
-    message: 'Business Registration Start Date is required',
+    message: t('Business Registration Start Date is required'),
   }),
   withholdingTaxAnnualIds: z.array(annualIdSchema),
-  withholdingTaxCompanyId: z.string().min(1, { message: 'Withholding Tax Company ID is required' }),
+  withholdingTaxCompanyId: z
+    .string()
+    .min(1, { message: t('Withholding Tax Company ID is required') }),
   socialSecurityEmployerIds: z.array(annualIdSchema),
   socialSecurityDeductionsId: z
     .string()
-    .min(1, { message: 'Social Security Deductions ID is required' }),
+    .min(1, { message: t('Social Security Deductions ID is required') }),
   taxAdvancesAnnualIds: z.array(annualIdSchema),
   taxAdvancesRates: z.array(
     z.object({
       date: z.iso.date(),
       rate: z
         .number()
-        .min(0, { message: 'Rate must be at least 0' })
-        .max(100, { message: 'Rate must be at most 100' }),
+        .min(0, { message: t('Rate must be at least 0') })
+        .max(100, { message: t('Rate must be at most 100') }),
     }),
   ),
   taxAssessingOffice: z.string().trim().optional(),
@@ -133,7 +136,7 @@ const adminBusinessFormSchema = z.object({
   industryCode: z
     .string()
     .trim()
-    .regex(/^(\d{4})?$/, { message: 'Industry code must be 4 digits' })
+    .regex(/^(\d{4})?$/, { message: t('Industry code must be 4 digits') })
     .optional(),
   businessType: z.union([z.enum(BusinessType), z.literal('')]).optional(),
   reportingMethod: z.union([z.enum(ReportingMethod), z.literal('')]).optional(),
@@ -294,7 +297,7 @@ export function AdminBusinessSection({
   });
   useUnsavedChangesGuard(
     Object.keys(form.formState.dirtyFields).length > 0,
-    'You have unsaved changes in the admin settings. Discard them and leave?',
+    t('You have unsaved changes in the admin settings. Discard them and leave?'),
   );
 
   const onSubmit = async (data: AdminBusinessFormValues) => {
@@ -384,28 +387,28 @@ export function AdminBusinessSection({
       <CardHeader>
         <div className="flex items-center gap-2">
           <Shield className="h-5 w-5 text-hc-accent-fg" />
-          <CardTitle>Admin Business Configuration</CardTitle>
+          <CardTitle>{t('Admin Business Configuration')}</CardTitle>
         </div>
         <CardDescription>
-          Tax and registration information for the business operating this application
+          {t('Tax and registration information for the business operating this application')}
         </CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
           <CardContent>
             <div className="grid gap-6 md:grid-cols-2">
-              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>VAT</LinkedSectionHeader>
+              <LinkedSectionHeader href={INTEGRATION_LINKS.VAT}>{t('VAT')}</LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.WITHHOLDING_TAX}>
-                Withholding Tax
+                {t('Withholding Tax')}
               </LinkedSectionHeader>
 
               <FormField
@@ -413,10 +416,10 @@ export function AdminBusinessSection({
                 name="withholdingTaxCompanyId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Company Tax ID</FormLabel>
+                    <FormLabel>{t('Company Tax ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter company ID"
+                        placeholder={t('Enter company ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -428,7 +431,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -443,14 +446,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`withholdingTaxAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`withholdingTaxAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -470,12 +473,12 @@ export function AdminBusinessSection({
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.TAX_ADVANCES}>
-                Tax Advances
+                {t('Tax Advances')}
               </LinkedSectionHeader>
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual IDs</Label>
+                  <Label>{t('Annual IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -490,14 +493,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`taxAdvancesAnnualIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`taxAdvancesAnnualIds.${index}.id`)}
                         />
                       </div>
@@ -516,7 +519,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Rates (%)</Label>
+                  <Label>{t('Rates (%)')}</Label>
                   <Button type="button" variant="outline" size="sm" onClick={addRate}>
                     <Plus className="size-4" />
                   </Button>
@@ -526,12 +529,12 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Date"
+                          placeholder={t('Date')}
                           type="date"
                           {...form.register(`taxAdvancesRates.${index}.date`)}
                         />
                         <Input
-                          placeholder="Rate"
+                          placeholder={t('Rate')}
                           {...form.register(`taxAdvancesRates.${index}.rate`, {
                             valueAsNumber: true,
                           })}
@@ -553,7 +556,7 @@ export function AdminBusinessSection({
               <Separator className="md:col-span-2" />
 
               <LinkedSectionHeader href={INTEGRATION_LINKS.SOCIAL_SECURITY}>
-                Social Security
+                {t('Social Security')}
               </LinkedSectionHeader>
 
               <FormField
@@ -561,10 +564,10 @@ export function AdminBusinessSection({
                 name="socialSecurityDeductionsId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Deductions ID</FormLabel>
+                    <FormLabel>{t('Deductions ID')}</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Enter deductions ID"
+                        placeholder={t('Enter deductions ID')}
                         {...field}
                         className={dirtyFieldMarker(fieldState)}
                       />
@@ -576,7 +579,7 @@ export function AdminBusinessSection({
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <Label>Annual Employer IDs</Label>
+                  <Label>{t('Annual Employer IDs')}</Label>
                   <Button
                     type="button"
                     variant="outline"
@@ -591,14 +594,14 @@ export function AdminBusinessSection({
                     <div key={field.id} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
                         <Input
-                          placeholder="Year"
+                          placeholder={t('Year')}
                           type="number"
                           {...form.register(`socialSecurityEmployerIds.${index}.year`, {
                             valueAsNumber: true,
                           })}
                         />
                         <Input
-                          placeholder="ID"
+                          placeholder={t('ID')}
                           {...form.register(`socialSecurityEmployerIds.${index}.id`)}
                         />
                       </div>
@@ -710,7 +713,7 @@ export function AdminBusinessSection({
                 name="registrationDate"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Business Registration Start Date</FormLabel>
+                    <FormLabel>{t('Business Registration Start Date')}</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} className={dirtyFieldMarker(fieldState)} />
                     </FormControl>
@@ -730,7 +733,7 @@ export function AdminBusinessSection({
               }
             >
               <Save className="h-4 w-4" />
-              Save Changes
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>

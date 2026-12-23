@@ -3,6 +3,7 @@ import { useForm, type SubmitHandler, type UseFormReturn } from 'react-hook-form
 import { UserContext } from '@/providers/index.js';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
 import { useInsertTaxCategory } from '../../../hooks/use-insert-tax-category.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -45,13 +46,13 @@ export function InsertTaxCategory({
     <Dialog open={open} onOpenChange={setOpen}>
       {showTrigger && (
         <DialogTrigger asChild>
-          <Button>Add Tax Category</Button>
+          <Button>{t('Add Tax Category')}</Button>
         </DialogTrigger>
       )}
       {/* The dialog may be opened from inside other clickable rows or forms: keep its events in. */}
       <DialogContent className="w-[90vw] max-w-screen-md" onClick={e => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>Add New Tax Category</DialogTitle>
+          <DialogTitle>{t('Add New Tax Category')}</DialogTitle>
         </DialogHeader>
         <CreateTaxCategoryForm
           close={() => setOpen(false)}
@@ -118,7 +119,7 @@ function CreateTaxCategoryForm({
 
         <div className="flex justify-end mt-4">
           <Button type="submit" disabled={addingInProcess || fetching}>
-            Add Tax Category
+            {t('Add Tax Category')}
           </Button>
         </div>
       </form>

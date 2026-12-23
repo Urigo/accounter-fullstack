@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import type { AddBusinessTripTravelAndSubsistenceExpenseInput } from '../../../../gql/graphql.js';
 import { useAddBusinessTripTravelAndSubsistenceExpense } from '../../../../hooks/use-add-business-trip-travel-and-subsistence-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -26,7 +27,7 @@ export function AddTravelAndSubsistenceExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add T&S Expense">
+      <Tooltip content={t('Add T&S Expense')}>
         <Button
           variant="outline"
           size="icon"
@@ -80,7 +81,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
       opened={opened}
       onClose={close}
       withCloseButton
-      title="Add Travel & Subsistence Expense"
+      title={t('Add Travel & Subsistence Expense')}
     >
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
@@ -95,7 +96,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             control={control}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Expense Type</FormLabel>
+                <FormLabel>{t('Expense Type')}</FormLabel>
                 <FormControl>
                   <Input {...field} value={field.value ?? undefined} />
                 </FormControl>
@@ -105,7 +106,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <Button type="submit">Add</Button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

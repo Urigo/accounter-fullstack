@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type * as PDFJS from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderParameters } from 'pdfjs-dist/types/src/display/api';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button';
 import { DialogHeader, DialogTitle } from '../../../ui/dialog';
 import { Drawer, DrawerContent } from '../../../ui/drawer.js';
@@ -117,10 +118,10 @@ export function PdfViewer(props: PdfProps) {
   return (
     <div>
       <Button onClick={prevPage} disabled={currentPage <= 1}>
-        Previous
+        {t('Previous')}
       </Button>
       <Button onClick={nextPage} disabled={currentPage >= (pdfDoc?.numPages ?? -1)}>
-        Next
+        {t('Next')}
       </Button>
       <canvas ref={canvasRef} onClick={() => setDrawerOpen(true)} />
 

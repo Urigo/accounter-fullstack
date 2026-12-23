@@ -6,6 +6,7 @@ import { HeaderReceiptsToIssueCountDocument } from '../../gql/graphql.js';
 import { formatTimelessDateString } from '../../helpers/dates.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOnDocumentIssued } from '../../hooks/use-on-document-issued.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../providers/urql-error-handler.js';
 import { ROUTES } from '../../router/routes.js';
@@ -26,9 +27,16 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
   if (count === 0) {
     return null;
   }
-  const payments = `${count} payment${count === 1 ? '' : 's'} waiting for a receipt`;
+  const payments =
+    count === 1
+      ? t('1 payment waiting for a receipt')
+      : t('{count} payments waiting for a receipt', { count });
+  const openOldest =
+    count === 1
+      ? t('1 payment waiting for a receipt: open the oldest')
+      : t('{count} payments waiting for a receipt: open the oldest', { count });
   return (
-    <Tooltip asChild content={`${payments}: open the oldest`}>
+    <Tooltip asChild content={openOldest}>
       <Link
         to={ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(true)}
         aria-label={payments}
@@ -37,7 +45,7 @@ export function ReceiptsToIssueBadgeView({ count }: { count: number }): ReactEle
       >
         <ReceiptText className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">to issue</span>
+        <span className="hidden xl:inline">{t('to issue')}</span>
       </Link>
     </Tooltip>
   );

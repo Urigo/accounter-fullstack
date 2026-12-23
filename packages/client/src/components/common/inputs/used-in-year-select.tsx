@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { listYearsLatestFirst } from '../../../hooks/use-business-year-range.js';
 import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../i18n/index.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 
 /** Select value of the "Any year" option, which clears the filter */
@@ -22,7 +23,7 @@ export function UsedInYearSelect({
   value,
   onChange,
   className,
-  ariaLabel = 'Used in year',
+  ariaLabel = t('Used in year'),
 }: UsedInYearSelectProps): ReactElement {
   const bounds = useReportYearBounds({ keepYears: [value] });
   const years = listYearsLatestFirst(bounds);
@@ -36,7 +37,7 @@ export function UsedInYearSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={ANY_YEAR}>Any year</SelectItem>
+        <SelectItem value={ANY_YEAR}>{t('Any year')}</SelectItem>
         {years.map(year => (
           <SelectItem key={year} value={String(year)}>
             {year}

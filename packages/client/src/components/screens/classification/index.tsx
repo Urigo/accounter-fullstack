@@ -4,6 +4,7 @@ import { useQuery } from 'urql';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { ClassificationDataDocument } from '../../../gql/graphql.js';
 import { parseUsedInYear, withUsedInYear } from '../../../helpers/used-in-year.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext, UserContext } from '../../../providers/index.js';
 import { UsedInYearSelect } from '../../common/inputs/used-in-year-select.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -163,7 +164,7 @@ export function Classification(): ReactElement {
   if (error && !data) {
     content = (
       <Alert variant="destructive">
-        <AlertTitle>Could not load the classification</AlertTitle>
+        <AlertTitle>{t('Could not load the classification')}</AlertTitle>
         <AlertDescription>{error.message}</AlertDescription>
       </Alert>
     );
@@ -207,14 +208,16 @@ export function Classification(): ReactElement {
 
   return (
     <PageLayout
-      title="Classification"
-      description="Sort businesses and tax categories into IRS codes and sort codes, and give sort codes a default IRS code, by dragging them onto the tree"
+      title={t('Classification')}
+      description={t(
+        'Sort businesses and tax categories into IRS codes and sort codes, and give sort codes a default IRS code, by dragging them onto the tree',
+      )}
     >
       <div className="flex flex-row flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={onTabChange}>
           <TabsList>
-            <TabsTrigger value="irs">IRS codes</TabsTrigger>
-            <TabsTrigger value="sort">Sort codes</TabsTrigger>
+            <TabsTrigger value="irs">{t('IRS codes')}</TabsTrigger>
+            <TabsTrigger value="sort">{t('Sort codes')}</TabsTrigger>
           </TabsList>
         </Tabs>
         <UsedInYearSelect value={usedInYear} onChange={onUsedInYearChange} className="w-32" />

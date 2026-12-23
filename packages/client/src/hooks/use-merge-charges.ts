@@ -3,6 +3,7 @@ import {
   type MergeChargesMutation,
   type MergeChargesMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -50,11 +51,12 @@ export const useMergeCharges = (): UseMergeCharges => {
   const { fetching, execute } = useApiMutation({
     document: MergeChargesDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.baseChargeID}`,
-    loadingMessage: 'Merging Charges',
-    errorMessage: variables => `Error merging into charge ID [${variables.baseChargeID}]`,
+    loadingMessage: t('Merging Charges'),
+    errorMessage: variables =>
+      t('Error merging into charge ID [{baseChargeID}]', { baseChargeID: variables.baseChargeID }),
     commonErrorPath: 'mergeCharges',
     select: data => data.mergeCharges.charge,
-    successToast: { description: 'Charges were merged' },
+    successToast: { description: t('Charges were merged') },
   });
 
   return {

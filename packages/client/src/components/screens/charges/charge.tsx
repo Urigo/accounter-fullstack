@@ -3,6 +3,7 @@ import { useLoaderData, useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { ChargesTable } from '@/components/charges/charges-table.js';
 import { ChargeScreenDocument, type ChargeScreenQuery } from '@/gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterLoader } from '../../common/index.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -39,7 +40,7 @@ export const Charge = ({ chargeId }: Props): ReactElement => {
   const isLoading = !loaderData && fetching;
 
   if (!id) {
-    return <div>Charge not found</div>;
+    return <div>{t('Charge not found')}</div>;
   }
 
   return isLoading ? (

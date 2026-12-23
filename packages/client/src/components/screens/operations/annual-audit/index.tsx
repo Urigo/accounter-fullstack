@@ -14,6 +14,7 @@ import { useNavigate, useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-provider.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -170,26 +171,26 @@ export const AnnualAuditFlow = (): ReactNode => {
 
   return (
     <PageLayout
-      title={`Annual Audit Flow - ${year}`}
-      description="Complete audit process for annual financial reporting and compliance"
+      title={t('Annual Audit Flow - {year}', { year })}
+      description={t('Complete audit process for annual financial reporting and compliance')}
     >
       <div className="container mx-auto p-6 max-w-6xl">
         <div className="mb-8">
           <Card className="mb-6">
             <CardHeader>
-              <CardTitle className="text-lg">Progress Overview</CardTitle>
+              <CardTitle className="text-lg">{t('Progress Overview')}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span>Completed Steps</span>
+                  <span>{t('Completed Steps')}</span>
                   <span>
-                    {completedSteps} of {totalSteps}
+                    {t('{completed} of {total}', { completed: completedSteps, total: totalSteps })}
                   </span>
                 </div>
                 <Progress value={progressPercentage} className="h-2" />
                 <div className="text-xs text-muted-foreground">
-                  {progressPercentage.toFixed(1)}% Complete
+                  {t('{percent}% Complete', { percent: progressPercentage.toFixed(1) })}
                 </div>
               </div>
             </CardContent>
@@ -200,7 +201,9 @@ export const AnnualAuditFlow = (): ReactNode => {
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-10">
               <AccounterBarSpinner className="text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Loading annual audit step statuses...</p>
+              <p className="text-sm text-muted-foreground">
+                {t('Loading annual audit step statuses…')}
+              </p>
             </CardContent>
           </Card>
         ) : (
@@ -210,8 +213,10 @@ export const AnnualAuditFlow = (): ReactNode => {
               id="0"
               year={year}
               adminBusinessId={adminBusinessId}
-              title="Company and Year Setup"
-              description="Company identity, tax IDs, regimes and shareholders the annual forms share"
+              title={t('Company and Year Setup')}
+              description={t(
+                'Company identity, tax IDs, regimes and shareholders the annual forms share',
+              )}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
             />
@@ -222,8 +227,10 @@ export const AnnualAuditFlow = (): ReactNode => {
               ref={step1Ref}
               year={year}
               adminBusinessId={adminBusinessId}
-              title="Validate All Charges"
-              description="Ensure all charges of the year were reviewed, handle pending charges"
+              title={t('Validate All Charges')}
+              description={t(
+                'Ensure all charges of the year were reviewed, handle pending charges',
+              )}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
             />
@@ -234,8 +241,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               ref={step2Ref}
               year={year}
               adminBusinessId={adminBusinessId}
-              title="Check Pending Ledger Changes"
-              description="Ensure no pending ledger changes exist"
+              title={t('Check Pending Ledger Changes')}
+              description={t('Ensure no pending ledger changes exist')}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
             />
@@ -245,8 +252,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               id="3"
               year={year}
               adminBusinessId={adminBusinessId}
-              title="Verify Opening Balance"
-              description="Handle opening balance verification based on user type"
+              title={t('Verify Opening Balance')}
+              description={t('Handle opening balance verification based on user type')}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
             />
@@ -254,8 +261,8 @@ export const AnnualAuditFlow = (): ReactNode => {
             {/* Step 4 - Financial Charges */}
             <Step04FinancialCharges
               id="4"
-              title="Generate Financial Charges"
-              description="Create various financial charges and reserves"
+              title={t('Generate Financial Charges')}
+              description={t('Create various financial charges and reserves')}
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
@@ -266,8 +273,8 @@ export const AnnualAuditFlow = (): ReactNode => {
             {/* Step 5 - Audit Main Process */}
             <Step05MainProcess
               id="5"
-              title="Audit Main Process"
-              description="Task management system for comprehensive audit checks"
+              title={t('Audit Main Process')}
+              description={t('Task management system for comprehensive audit checks')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
@@ -280,8 +287,10 @@ export const AnnualAuditFlow = (): ReactNode => {
                 steps after it keep their ids */}
             <Step05aValidateCodes
               id="5a"
-              title="Validate Tax Categories & Business Codes"
-              description="Ensure every tax category and business has the correct sort code and IRS code"
+              title={t('Validate Tax Categories & Business Codes')}
+              description={t(
+                'Ensure every tax category and business has the correct sort code and IRS code',
+              )}
               icon={<ListChecks className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -292,13 +301,13 @@ export const AnnualAuditFlow = (): ReactNode => {
             {/* Steps 6 - Shareholders Data */}
             <SimpleStep
               id="6"
-              title="Add Shareholders Data (1214)"
-              description="For 1214 report preparation"
+              title={t('Add Shareholders Data (1214)')}
+              description={t('For 1214 report preparation')}
               icon={<Users className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                auditLinkAction('MANAGE_SHAREHOLDERS', 'Manage Shareholders', year, {
+                auditLinkAction('MANAGE_SHAREHOLDERS', t('Manage Shareholders'), year, {
                   openInNewTab: true,
                 }),
               ]}
@@ -307,15 +316,15 @@ export const AnnualAuditFlow = (): ReactNode => {
             {/* Steps 7 - Revalidate Charges And Ledger */}
             <SimpleStep
               id="7"
-              title="Revalidate Pending Items"
-              description="Ensure no charges approval or ledger regeneration pending"
+              title={t('Revalidate Pending Items')}
+              description={t('Ensure no charges approval or ledger regeneration pending')}
               icon={<Eye className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               defaultStatus={step7Status}
               actions={[
                 {
-                  label: 'Check Pending Approvals',
+                  label: t('Check Pending Approvals'),
                   onClick: () => {
                     step1Ref.current?.scrollIntoView({
                       behavior: 'smooth',
@@ -324,7 +333,7 @@ export const AnnualAuditFlow = (): ReactNode => {
                   },
                 },
                 {
-                  label: 'Ledger Status',
+                  label: t('Ledger Status'),
                   onClick: () => {
                     step2Ref.current?.scrollIntoView({
                       behavior: 'smooth',
@@ -338,8 +347,10 @@ export const AnnualAuditFlow = (): ReactNode => {
             {/* Steps 8 - Ledger Lock */}
             <Step08LedgerLock
               id="8"
-              title="Lock Ledger"
-              description="Lock the ledger up to year-end. To post audit adjustments later, reopen it with a reason (logged)."
+              title={t('Lock Ledger')}
+              description={t(
+                'Lock the ledger up to year-end. To post audit adjustments later, reopen it with a reason (logged).',
+              )}
               year={year}
               icon={<Lock className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
@@ -348,7 +359,7 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <Step09SaveTemplate
               id="9"
-              title="Save Final Dynamic Report Templates"
+              title={t('Save Final Dynamic Report Templates')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -359,7 +370,7 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <Step10ExportTrialBalance
               id="10"
-              title="Export Year-end Trial Balance"
+              title={t('Export Year-end Trial Balance')}
               icon={<Download className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -369,7 +380,7 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <Step11DepreciationReport
               id="11"
-              title="Generate Final Depreciation Report"
+              title={t('Generate Final Depreciation Report')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -379,17 +390,17 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <SimpleStep
               id="12"
-              title="Generate Financial Reports"
-              description="With comparison numbers from last year"
+              title={t('Generate Financial Reports')}
+              description={t('With comparison numbers from last year')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[auditLinkAction('FINANCIAL_REPORTS', 'Generate Reports', year)]}
+              actions={[auditLinkAction('FINANCIAL_REPORTS', t('Generate Reports'), year)]}
             />
 
             <Step13TaxReport
               id="13"
-              title="Generate Tax Report"
+              title={t('Generate Tax Report')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -399,7 +410,7 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <Step14TaxComplianceReport
               id="14"
-              title="Generate Tax Compliance Reports"
+              title={t('Generate Tax Compliance Reports')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -409,19 +420,19 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <SimpleStep
               id="15"
-              title="Generate Tax Compliance Report"
+              title={t('Generate Tax Compliance Report')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                auditLinkAction('FORM_973', 'Generate 973', year),
-                auditLinkAction('FORM_901A', 'Generate 901א', year),
+                auditLinkAction('FORM_973', t('Generate 973'), year),
+                auditLinkAction('FORM_901A', t('Generate 901א'), year),
               ]}
             />
 
             <Step16Shaam6111
               id="16"
-              title="Generate 6111 Report"
+              title={t('Generate 6111 Report')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -431,16 +442,16 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <SimpleStep
               id="17"
-              title="Generate Dividend Report 1214ב"
+              title={t('Generate Dividend Report 1214ב')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[auditLinkAction('DIVIDEND_1214B', 'Generate Dividend Report', year)]}
+              actions={[auditLinkAction('DIVIDEND_1214B', t('Generate Dividend Report'), year)]}
             />
 
             <Step18Form1214
               id="18"
-              title="Generate 1214 Report"
+              title={t('Generate 1214 Report')}
               icon={<FileText className="h-4 w-4" />}
               year={year}
               adminBusinessId={adminBusinessId}
@@ -450,56 +461,56 @@ export const AnnualAuditFlow = (): ReactNode => {
 
             <SimpleStep
               id="19"
-              title="Compare Tax Expenses"
-              description="Compare 1214 tax expenses with ledger tax expenses"
+              title={t('Compare Tax Expenses')}
+              description={t('Compare 1214 tax expenses with ledger tax expenses')}
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[auditLinkAction('COMPARE_TAX_EXPENSES', 'Compare Expenses', year)]}
+              actions={[auditLinkAction('COMPARE_TAX_EXPENSES', t('Compare Expenses'), year)]}
             />
 
             <SimpleStep
               id="20"
-              title="Signing Process"
-              description="Handle signing process and accompanying documents"
+              title={t('Signing Process')}
+              description={t('Handle signing process and accompanying documents')}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                auditLinkAction('SIGNING_PREPARE', 'Prepare Documents', year),
-                auditLinkAction('SIGNING_DIGITAL', 'Digital Signing', year),
+                auditLinkAction('SIGNING_PREPARE', t('Prepare Documents'), year),
+                auditLinkAction('SIGNING_DIGITAL', t('Digital Signing'), year),
               ]}
             />
 
             <SimpleStep
               id="21"
-              title="File Annual Report"
-              description="Submit annual report to companies government office"
+              title={t('File Annual Report')}
+              description={t('Submit annual report to companies government office')}
               icon={<Upload className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                auditLinkAction('FILING_PREPARE', 'Prepare Filing', year),
-                auditLinkAction('FILING_SUBMIT', 'Submit Report', year),
+                auditLinkAction('FILING_PREPARE', t('Prepare Filing'), year),
+                auditLinkAction('FILING_SUBMIT', t('Submit Report'), year),
               ]}
             />
           </div>
         )}
 
         <div className="mt-8 p-4 bg-muted rounded-lg">
-          <h3 className="font-semibold mb-2">Quick Actions</h3>
+          <h3 className="font-semibold mb-2">{t('Quick Actions')}</h3>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm">
-              <Download className="h-4 w-4 mr-2" />
-              Export Progress Report
+              <Download className="h-4 w-4 me-2" />
+              {t('Export Progress Report')}
             </Button>
             <Button variant="outline" size="sm">
-              <Settings className="h-4 w-4 mr-2" />
-              Configure Workflow
+              <Settings className="h-4 w-4 me-2" />
+              {t('Configure Workflow')}
             </Button>
             <Button variant="outline" size="sm">
-              <Eye className="h-4 w-4 mr-2" />
-              View All Reports
+              <Eye className="h-4 w-4 me-2" />
+              {t('View All Reports')}
             </Button>
           </div>
         </div>

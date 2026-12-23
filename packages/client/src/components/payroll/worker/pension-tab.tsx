@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { DepositsTable } from '../pensions/deposits-table.js';
@@ -18,24 +19,25 @@ export function PensionTab({ workerId }: { workerId: string }): ReactElement {
   return (
     <div className="flex flex-col gap-4">
       <YearStepper year={year} onChange={setYear} />
-      <PayrollErrorAlert error={error} subject="the deposits" />
+      <PayrollErrorAlert error={error} subject={t('the deposits')} />
       {fetching && !data ? (
         <AccounterBarSpinner />
       ) : entry ? (
         <>
           <div className="flex flex-wrap gap-6 text-sm">
             <span>
-              Pension: <strong>{entry.pensionAccount?.fundName ?? 'not set'}</strong>
+              {t('Pension:')} <strong>{entry.pensionAccount?.fundName ?? t('not set')}</strong>
               {entry.pensionAccount?.policyNumber ? ` (${entry.pensionAccount.policyNumber})` : ''}
             </span>
             <span>
-              Training fund: <strong>{entry.trainingFundAccount?.fundName ?? 'not set'}</strong>
+              {t('Training fund:')}{' '}
+              <strong>{entry.trainingFundAccount?.fundName ?? t('not set')}</strong>
             </span>
           </div>
           <DepositsTable year={year} worker={entry} />
         </>
       ) : (
-        <p className="text-gray-500">No deposits in {year}.</p>
+        <p className="text-gray-500">{t('No deposits in {year}.', { year })}</p>
       )}
     </div>
   );

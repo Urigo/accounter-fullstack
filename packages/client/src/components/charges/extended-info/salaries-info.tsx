@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { TableSalariesFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { SalaryChargePayroll } from './payroll-reconciliation.js';
@@ -98,20 +99,20 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Employee</TableHead>
-              <TableHead className="text-right">Base salary</TableHead>
-              <TableHead className="text-right">Net (direct)</TableHead>
-              <TableHead>Pension</TableHead>
-              <TableHead>Training fund</TableHead>
-              <TableHead>Bituach Leumi</TableHead>
-              <TableHead className="text-right">Income tax</TableHead>
+              <TableHead>{t('Employee')}</TableHead>
+              <TableHead className="text-end">{t('Base salary')}</TableHead>
+              <TableHead className="text-end">{t('Net (direct)')}</TableHead>
+              <TableHead>{t('Pension')}</TableHead>
+              <TableHead>{t('Training fund')}</TableHead>
+              <TableHead>{t('Bituach Leumi')}</TableHead>
+              <TableHead className="text-end">{t('Income tax')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {(salaryRecords ?? []).length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center text-gray-500">
-                  No salary records on this charge
+                  {t('No salary records on this charge')}
                 </TableCell>
               </TableRow>
             ) : (
@@ -126,22 +127,22 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
                         {record.employee.name}
                       </Link>
                     ) : (
-                      'Missing'
+                      t('Missing')
                     )}
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-end align-top tabular-nums">
                     {record.baseAmount?.formatted}
                   </TableCell>
-                  <TableCell className="text-right align-top font-medium tabular-nums">
+                  <TableCell className="text-end align-top font-medium tabular-nums">
                     {record.directAmount.formatted}
                   </TableCell>
                   <TableCell className="align-top">
                     <div className="text-xs font-medium">{record.pensionFund?.name}</div>
                     <Amounts
                       rows={[
-                        ['Employee', record.pensionEmployeeAmount],
-                        ['Employer', record.pensionEmployerAmount],
-                        ['Severance', record.compensationsAmount],
+                        [t('Employee'), record.pensionEmployeeAmount],
+                        [t('Employer'), record.pensionEmployerAmount],
+                        [t('Severance'), record.compensationsAmount],
                       ]}
                     />
                   </TableCell>
@@ -149,21 +150,21 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
                     <div className="text-xs font-medium">{record.trainingFund?.name}</div>
                     <Amounts
                       rows={[
-                        ['Employee', record.trainingFundEmployeeAmount],
-                        ['Employer', record.trainingFundEmployerAmount],
+                        [t('Employee'), record.trainingFundEmployeeAmount],
+                        [t('Employer'), record.trainingFundEmployerAmount],
                       ]}
                     />
                   </TableCell>
                   <TableCell className="align-top">
                     <Amounts
                       rows={[
-                        ['Employee', record.socialSecurityEmployeeAmount],
-                        ['Employer', record.socialSecurityEmployerAmount],
-                        ['Health', record.healthInsuranceAmount],
+                        [t('Employee'), record.socialSecurityEmployeeAmount],
+                        [t('Employer'), record.socialSecurityEmployerAmount],
+                        [t('Health'), record.healthInsuranceAmount],
                       ]}
                     />
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-end align-top tabular-nums">
                     {record.incomeTaxAmount?.formatted}
                   </TableCell>
                 </TableRow>

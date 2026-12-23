@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { ImageOff } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { DocumentImageDrawer } from '../../common/index.js';
 import type { DocumentsTableRowType } from '../columns.js';
@@ -51,7 +52,7 @@ export const Preview = ({ document, className = 'h-16 w-16' }: Props): ReactElem
           className,
         )}
         onClick={() => setOpenImage(true)}
-        aria-label="Open document image"
+        aria-label={t('Open document image')}
       >
         <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
       </button>

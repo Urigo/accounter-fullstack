@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { FormControl, FormField, FormItem, FormLabel } from '../../ui/form.js';
 import type { BusinessesFilterFormValues } from './schema.js';
@@ -7,9 +8,9 @@ import type { BusinessesFilterFormValues } from './schema.js';
 type TriStateName = 'isClient' | 'isActive' | 'isAdmin';
 
 const OPTIONS: { label: string; value: boolean | undefined }[] = [
-  { label: 'Any', value: undefined },
-  { label: 'Yes', value: true },
-  { label: 'No', value: false },
+  { label: t('Any'), value: undefined },
+  { label: t('Yes'), value: true },
+  { label: t('No'), value: false },
 ];
 
 /**

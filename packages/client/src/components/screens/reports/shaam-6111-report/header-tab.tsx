@@ -9,6 +9,7 @@ import {
   Shaam6111DataContentHeaderFragmentDoc,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
@@ -114,9 +115,9 @@ export function HeaderTab({
       {warnings.length > 0 && (
         <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900" dir="ltr">
           <AlertTriangle className="h-4 w-4 text-amber-700!" />
-          <AlertTitle>Header fields to set</AlertTitle>
+          <AlertTitle>{t('Header fields to set')}</AlertTitle>
           <AlertDescription>
-            <ul className="list-disc pl-4">
+            <ul className="list-disc ps-4">
               {warnings.map(warning => (
                 <li key={warning}>{warning}</li>
               ))}

@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactElement } from 'react';
 import { AccountantStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { accountantApprovalOptions } from './accountant-status-menu.js';
 
@@ -67,7 +68,7 @@ export function AccountantStatusToggle({
     // oxlint-disable-next-line jsx-a11y/interactive-supports-focus
     <div
       role="radiogroup"
-      aria-label="Accountant status"
+      aria-label={t('Accountant status')}
       onKeyDown={onKeyDown}
       className={cn(
         'inline-flex shrink-0 overflow-hidden rounded-md border border-gray-300 ',
@@ -99,7 +100,7 @@ export function AccountantStatusToggle({
             }}
             className={cn(
               'flex h-6 w-6 items-center justify-center text-gray-400 transition-colors focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed',
-              index > 0 && 'border-l border-gray-200 ',
+              index > 0 && 'border-s border-gray-200 ',
               selected ? SELECTED_CLASSES[status] : !disabled && HOVER_CLASSES[status],
             )}
           >

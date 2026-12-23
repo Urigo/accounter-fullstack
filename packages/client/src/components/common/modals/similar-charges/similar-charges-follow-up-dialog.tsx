@@ -2,6 +2,7 @@ import { useCallback, useEffect, type ReactElement } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useQuery, type Client } from 'urql';
 import { SimilarChargesDocument } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { ChargeRefreshScope } from '../../../../providers/charge-refresh.js';
 import type { SimilarChargesFollowUp } from '../../../../providers/follow-ups.js';
 import { Dialog, DialogContent, DialogDescription } from '../../../ui/dialog.js';
@@ -120,12 +121,12 @@ export function SimilarChargesFollowUpDialog({
         onClick={e => e.stopPropagation()}
       >
         <DialogDescription className="sr-only">
-          Apply {followUp.summary} to similar charges
+          {t('Apply {summary} to similar charges', { summary: followUp.summary })}
         </DialogDescription>
-        <ErrorBoundary fallback={<div>Error fetching similar charges</div>}>
+        <ErrorBoundary fallback={<div>{t('Error fetching similar charges')}</div>}>
           {fetching || !data ? (
             error ? (
-              <div>Error fetching similar charges</div>
+              <div>{t('Error fetching similar charges')}</div>
             ) : (
               <AccounterLoader />
             )
@@ -138,8 +139,10 @@ export function SimilarChargesFollowUpDialog({
                 onOpenChange={onTableOpenChange}
               />
               <p className="text-sm text-gray-600">
-                Apply {followUp.summary} to the selected charges too. Closing this keeps it in
-                Follow-ups (the bell).
+                {t(
+                  'Apply {summary} to the selected charges too. Closing this keeps it in Follow-ups (the bell).',
+                  { summary: followUp.summary },
+                )}
               </p>
             </ChargeRefreshScope>
           )}

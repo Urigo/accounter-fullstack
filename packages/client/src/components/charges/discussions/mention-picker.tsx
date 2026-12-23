@@ -10,6 +10,7 @@ import {
 import { Command, CommandItem, CommandList } from '@/components/ui/command.js';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.js';
 import { useDiscussionMembers } from '../../../hooks/use-discussion-members.js';
+import { t } from '../../../i18n/index.js';
 import { filterMembers, type DiscussionMember } from './discussion-mentions.js';
 
 /** What the text box shows of the picker, for assistive technology. */
@@ -149,13 +150,17 @@ export function MentionPicker({
         role={error ? 'alert' : 'status'}
         data-mention-status
       >
-        {error ? 'Could not load the people to mention.' : fetching ? 'Loading people…' : null}
+        {error
+          ? t('Could not load the people to mention.')
+          : fetching
+            ? t('Loading people…')
+            : null}
       </p>
     );
   } else if (matches.length === 0) {
     body = (
       <p className="px-3 py-2 text-sm text-muted-foreground" data-mention-status>
-        No one to mention here.
+        {t('No one to mention here.')}
       </p>
     );
   } else {
@@ -164,7 +169,7 @@ export function MentionPicker({
         shouldFilter={false}
         value={active?.userId ?? ''}
         onValueChange={value => setHighlighted(value)}
-        label="People to mention"
+        label={t('People to mention')}
       >
         <CommandList ref={listRef}>
           {matches.map(member => (

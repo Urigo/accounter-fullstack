@@ -9,6 +9,7 @@ import {
   toPayrollMonth,
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
+import { t, tc } from '../../../i18n/index.js';
 import {
   WORKER_DEFAULT_TAB,
   WORKER_TAB_LABELS,
@@ -215,15 +216,15 @@ export function WorkerScreen(): ReactElement {
   const worker = data?.worker;
   if (!worker) {
     return (
-      <PageLayout title="Worker">
+      <PageLayout title={t('Worker')}>
         {fetching ? (
           <div className="flex justify-center">
             <AccounterBarSpinner />
           </div>
         ) : error ? (
-          <PayrollErrorAlert error={error} subject="the worker" />
+          <PayrollErrorAlert error={error} subject={t('the worker')} />
         ) : (
-          <p className="text-gray-500">No such worker.</p>
+          <p className="text-gray-500">{t('No such worker.')}</p>
         )}
       </PageLayout>
     );
@@ -240,43 +241,49 @@ export function WorkerScreen(): ReactElement {
       headerActions={<WorkerActions worker={worker} isOwner={isOwner} onChange={onChange} />}
     >
       <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm" data-testid="worker-facts">
-        <Fact label="Status">
+        <Fact label={t('Status')}>
           {worker.active ? (
             <Badge variant="outline" className="border-transparent bg-green-100 text-green-900">
-              Active
+              {t('Active')}
             </Badge>
           ) : (
-            <Badge variant="outline">Ended {worker.endDate}</Badge>
+            <Badge variant="outline">{t('Ended {date}', { date: worker.endDate ?? '' })}</Badge>
           )}
         </Fact>
-        <Fact label="Started">{worker.startDate}</Fact>
+        <Fact label={t('Started')}>{worker.startDate}</Fact>
         {isIsraeli && (
           <>
-            <Fact label="ID">{worker.nationalId ?? '—'}</Fact>
-            <Fact label="Base salary">
+            <Fact label={tc('national', 'ID')}>{worker.nationalId ?? '—'}</Fact>
+            <Fact label={t('Base salary')}>
               {formatIls(worker.terms?.baseSalary)}
               {worker.terms && worker.terms.jobPercentage !== 100
                 ? ` (${formatPercent(worker.terms.jobPercentage)})`
                 : ''}
             </Fact>
-            <Fact label="Payslips">
-              {worker.payslipConsent ? 'Digital (consented)' : 'No digital consent'}
+            <Fact label={t('Payslips')}>
+              {worker.payslipConsent ? t('Digital (consented)') : t('No digital consent')}
             </Fact>
-            {worker.controllingShareholder && <Fact label="Shareholder">Controlling</Fact>}
+            {worker.controllingShareholder && (
+              <Fact label={t('Shareholder')}>{t('Controlling')}</Fact>
+            )}
           </>
         )}
         {!isIsraeli && (
           <>
-            <Fact label="Contract">{worker.deelContractId ?? '—'}</Fact>
-            <Fact label="Currency">{worker.currency ?? '—'}</Fact>
+            <Fact label={t('Contract')}>{worker.deelContractId ?? '—'}</Fact>
+            <Fact label={t('Currency')}>{worker.currency ?? '—'}</Fact>
           </>
         )}
-        <Fact label="Self-service">
-          {worker.hasLogin ? 'Signed in' : worker.invitationPending ? 'Invited' : 'Not invited'}
+        <Fact label={t('Self-service')}>
+          {worker.hasLogin
+            ? t('Signed in')
+            : worker.invitationPending
+              ? t('Invited')
+              : t('Not invited')}
         </Fact>
       </div>
 
-      {error && <PayrollErrorAlert error={error} subject="the worker" />}
+      {error && <PayrollErrorAlert error={error} subject={t('the worker')} />}
 
       <Tabs
         value={tab}

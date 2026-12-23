@@ -47,7 +47,7 @@ describe('calculatorInputSchema', () => {
 describe('formatPeriod', () => {
   it('formats a YYYY-MM period', () => {
     expect(formatPeriod('2025-01')).toBe('Jan 2025');
-    expect(formatPeriod('2024-12', "MMM ''yy")).toBe("Dec '24");
+    expect(formatPeriod('2024-12', 'compact')).toBe("Dec '24");
   });
 
   it('returns a malformed period as is', () => {

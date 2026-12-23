@@ -13,6 +13,7 @@ import {
   MUTATION_DEDUPE_WINDOW_MS,
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -76,7 +77,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
   const reprocessDocumentOcr = useCallback(
     async (documentId: string) => {
-      const message = `Error re-running OCR for document ID [${documentId}]`;
+      const message = t('Error re-running OCR for document ID [{documentId}]', { documentId });
       const notificationId = `${NOTIFICATION_ID}-${documentId}`;
 
       // Every run is a paid OCR call, so a repeat is blocked for the window — after a failure too:
@@ -91,9 +92,9 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         return void 0;
       }
 
-      toast.loading('Re-running OCR', {
+      toast.loading(t('Re-running OCR'), {
         id: notificationId,
-        description: 'Reading the stored file again — this can take a while',
+        description: t('Reading the stored file again — this can take a while'),
       });
       try {
         const res = await mutateSingle({ documentId });
@@ -104,23 +105,23 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
             throw new Error(result.message);
           }
           if (result.updatedFields.length === 0) {
-            toast.warning('Nothing extracted', {
+            toast.warning(t('Nothing extracted'), {
               id: notificationId,
-              description: 'OCR ran, but found nothing this document was missing',
+              description: t('OCR ran, but found nothing this document was missing'),
               duration: 100_000,
               closeButton: true,
             });
           } else {
-            toast.success('Success', {
+            toast.success(t('Success'), {
               id: notificationId,
-              description: `Filled in ${result.updatedFields.join(', ')}`,
+              description: t('Filled in {fields}', { fields: result.updatedFields.join(', ') }),
             });
           }
           return result;
         }
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: e instanceof Error ? e.message : message,
           duration: 100_000,
@@ -136,7 +137,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
   const batchReprocessDocumentsOcr = useCallback(
     async (documentIds: string[]) => {
-      const message = 'Error re-running OCR';
+      const message = t('Error re-running OCR');
       // A fixed id for the batch: joining every UUID could grow unbounded.
       const notificationId = `${NOTIFICATION_ID}-batch`;
 
@@ -151,10 +152,15 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         return void 0;
       }
 
-      toast.loading(`Re-running OCR for ${documentIds.length} documents`, {
-        id: notificationId,
-        description: 'Reading the stored files again — this can take a while',
-      });
+      toast.loading(
+        t('Re-running OCR for {documentIdsCount} documents', {
+          documentIdsCount: documentIds.length,
+        }),
+        {
+          id: notificationId,
+          description: t('Reading the stored files again — this can take a while'),
+        },
+      );
       try {
         const res = await mutateBatch({ documentIds });
         const data = handleCommonErrors(res, message, notificationId);
@@ -174,23 +180,30 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
           );
 
           if (failures.length > 0) {
-            toast.warning('Partial success', {
+            toast.warning(t('Partial success'), {
               id: notificationId,
-              description: `${enriched.length}/${results.length} documents were updated. ${failures.length} failed.`,
+              description: t('{done}/{total} documents were updated. {failed} failed.', {
+                done: enriched.length,
+                total: results.length,
+                failed: failures.length,
+              }),
               duration: 100_000,
               closeButton: true,
             });
           } else {
-            toast.success('Success', {
+            toast.success(t('Success'), {
               id: notificationId,
-              description: `${enriched.length}/${results.length} documents were updated`,
+              description: t('{done}/{total} documents were updated', {
+                done: enriched.length,
+                total: results.length,
+              }),
             });
           }
           return results;
         }
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: e instanceof Error ? e.message : message,
           duration: 100_000,

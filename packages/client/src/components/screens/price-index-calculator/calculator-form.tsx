@@ -3,6 +3,7 @@ import { ArrowDownUp, Calculator } from 'lucide-react';
 import { useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PriceIndexMode } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { DatePickerInput } from '../../common/inputs/date-picker-input.js';
 import { NumberInput } from '../../common/inputs/number-input.js';
@@ -64,7 +65,7 @@ function PointFields({
   control: Control<CalculatorInput>;
   side: 'from' | 'to';
 }): ReactElement {
-  const title = side === 'from' ? 'From' : 'To';
+  const title = side === 'from' ? t('From') : t('To');
   return (
     <fieldset className="flex flex-col gap-3 rounded-lg border p-4">
       <legend className="px-1 text-sm font-semibold">{title}</legend>
@@ -73,7 +74,7 @@ function PointFields({
         name={side === 'from' ? 'fromDate' : 'toDate'}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Date</FormLabel>
+            <FormLabel>{t('Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 value={field.value}
@@ -90,7 +91,11 @@ function PointFields({
         name={side === 'from' ? 'fromMode' : 'toMode'}
         render={({ field }): ReactElement => (
           <FormItem>
-            <ModeToggle value={field.value} onChange={field.onChange} label={`${title} index`} />
+            <ModeToggle
+              value={field.value}
+              onChange={field.onChange}
+              label={side === 'from' ? t('From index') : t('To index')}
+            />
             <FormDescription>{PRICE_INDEX_MODE_LABELS[field.value].hint}</FormDescription>
           </FormItem>
         )}
@@ -124,8 +129,10 @@ export function CalculatorForm({ value, onSubmit, fetching, className }: Props):
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Calculation</CardTitle>
-        <CardDescription>Israeli consumer price index, as published by the CBS</CardDescription>
+        <CardTitle>{t('Calculation')}</CardTitle>
+        <CardDescription>
+          {t('Israeli consumer price index, as published by the CBS')}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>
@@ -135,7 +142,7 @@ export function CalculatorForm({ value, onSubmit, fetching, className }: Props):
               name="amount"
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Amount</FormLabel>
+                  <FormLabel>{t('Amount')}</FormLabel>
                   <FormControl>
                     <NumberInput
                       ref={field.ref}
@@ -165,8 +172,8 @@ export function CalculatorForm({ value, onSubmit, fetching, className }: Props):
                 size="icon"
                 className="rounded-full"
                 onClick={swapPoints}
-                aria-label="Swap from and to"
-                title="Swap from and to"
+                aria-label={t('Swap from and to')}
+                title={t('Swap from and to')}
               >
                 <ArrowDownUp className="size-4" />
               </Button>
@@ -175,7 +182,7 @@ export function CalculatorForm({ value, onSubmit, fetching, className }: Props):
 
             <Button type="submit" disabled={fetching} className="w-full">
               <Calculator className="size-4" />
-              Calculate
+              {t('Calculate')}
             </Button>
           </form>
         </Form>

@@ -9,6 +9,7 @@ import { ChargeSortByField, type ChargeFilter } from '@/gql/graphql.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { RelayProvider } from '@/relay/environment.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import {
   ExpandAllButton,
   FilteredCharges,
@@ -66,14 +67,14 @@ export function EntityChargesSection({ entityId, description }: Props): ReactEle
       <Card>
         <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
           <div>
-            <CardTitle>Charges</CardTitle>
+            <CardTitle>{t('Charges')}</CardTitle>
             <CardDescription>{description}</CardDescription>
           </div>
           <div className="flex items-center gap-2">
             {/* The list puts its charges count and CSV download here. */}
             <div ref={setListActions} className="contents" />
             <Button asChild variant="outline" size="sm">
-              <Link to={ROUTES.CHARGES.ALL(filter)}>Open in All Charges</Link>
+              <Link to={ROUTES.CHARGES.ALL(filter)}>{t('Open in All Charges')}</Link>
             </Button>
             <ExpandAllButton
               isAllOpened={isAllOpened}

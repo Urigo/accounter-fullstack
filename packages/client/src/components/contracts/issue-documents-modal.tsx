@@ -21,6 +21,7 @@ import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import { ConfirmationModal } from '../common/index.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { EditIssueDocumentModal } from '../screens/documents/issue-documents/edit-issue-document-modal.js';
@@ -123,14 +124,14 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
     <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" disabled={contractIds.length === 0}>
-          Issue Documents
+          {t('Issue Documents')}
         </Button>
       </DialogTrigger>
       <DialogContent className="min-w-[90vw] w-full max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Issue Documents for Contracts</DialogTitle>
+          <DialogTitle>{t('Issue Documents for Contracts')}</DialogTitle>
           <DialogDescription>
-            Review and issue monthly documents for the selected contracts
+            {t('Review and issue monthly documents for the selected contracts')}
           </DialogDescription>
         </DialogHeader>
         {fetching ? (
@@ -142,7 +143,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
             <form onSubmit={event => event.preventDefault()} className="min-w-5xl w-full">
               {/* date input for issueMonth */}
               <div className="flex gap-2 items-center mb-4">
-                <Label>Issue Month:</Label>
+                <Label>{t('Issue Month:')}</Label>
                 <MonthPickerInput
                   value={new Date(issueMonth)}
                   onChange={date => {
@@ -157,11 +158,11 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Document</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Remark</TableHead>
-                    <TableHead>Recipients</TableHead>
+                    <TableHead>{t('Name')}</TableHead>
+                    <TableHead>{t('Document')}</TableHead>
+                    <TableHead>{t('Amount')}</TableHead>
+                    <TableHead>{t('Remark')}</TableHead>
+                    <TableHead>{t('Recipients')}</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>
@@ -215,7 +216,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>
-                                <p>Remove document</p>
+                                <p>{t('Remove document')}</p>
                               </TooltipContent>
                             </Tooltip>
                             <EditIssueDocumentModal
@@ -241,11 +242,13 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
               <div className="flex justify-between items-center mt-4">
                 <ConfirmationModal
                   onConfirm={form.handleSubmit(onSubmit)}
-                  title={`Are you sure you want to issue ${controlledFields.length} documents?`}
+                  title={t('Are you sure you want to issue {count} documents?', {
+                    count: controlledFields.length,
+                  })}
                 >
                   <Button disabled={issuing}>
                     {issuing && <Spinner />}
-                    Issue
+                    {t('Issue')}
                   </Button>
                 </ConfirmationModal>
               </div>

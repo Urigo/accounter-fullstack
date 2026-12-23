@@ -18,6 +18,7 @@ import {
   useSubmitMyMonthInputs,
 } from '../../../hooks/use-payroll-self-service.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { dateLocale, numericDateLocale, t } from '../../../i18n/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -82,9 +83,9 @@ type MyPayrollData = NonNullable<MyPayrollQuery['myPayroll']>;
 type LeaveDay = MyPayrollData['leaveDays'][number];
 
 const LEAVE_KINDS: Array<{ kind: PayrollLeaveKind; label: string }> = [
-  { kind: PayrollLeaveKind.Vacation, label: 'Vacation' },
-  { kind: PayrollLeaveKind.Sick, label: 'Sick' },
-  { kind: PayrollLeaveKind.Reserve, label: 'Reserve duty' },
+  { kind: PayrollLeaveKind.Vacation, label: t('Vacation') },
+  { kind: PayrollLeaveKind.Sick, label: t('Sick') },
+  { kind: PayrollLeaveKind.Reserve, label: t('Reserve duty') },
 ];
 
 function leaveKindLabel(kind: PayrollLeaveKind): string {
@@ -98,7 +99,7 @@ function today(): string {
 }
 
 function formatDay(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+  return new Date(`${date}T00:00:00`).toLocaleDateString(dateLocale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -115,8 +116,8 @@ export function MyPayroll(): ReactElement {
   const mine = data?.myPayroll;
 
   return (
-    <PageLayout title="My payroll" description="Your payslips, forms and monthly days.">
-      <PayrollErrorAlert error={error} subject="your payroll" />
+    <PageLayout title={t('My payroll')} description={t('Your payslips, forms and monthly days.')}>
+      <PayrollErrorAlert error={error} subject={t('your payroll')} />
       {fetching && !data ? (
         <div className="flex justify-center">
           <AccounterBarSpinner />
@@ -126,10 +127,11 @@ export function MyPayroll(): ReactElement {
       ) : error ? null : (
         <Card data-testid="no-linked-worker">
           <CardHeader>
-            <CardTitle>No payroll here</CardTitle>
+            <CardTitle>{t('No payroll here')}</CardTitle>
             <CardDescription>
-              Your login is not linked to an employee of this business. Ask your employer to invite
-              you from your worker page.
+              {t(
+                'Your login is not linked to an employee of this business. Ask your employer to invite you from your worker page.',
+              )}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -158,7 +160,7 @@ function MyPayrollContent({
           <CardHeader>
             <CardTitle className="text-base">{worker.name}</CardTitle>
             <CardDescription>
-              Employed since {worker.startDate}
+              {t('Employed since {date}', { date: worker.startDate })}
               {worker.email ? ` · ${worker.email}` : ''}
             </CardDescription>
           </CardHeader>
@@ -166,13 +168,16 @@ function MyPayrollContent({
             {worker.payslipConsent ? (
               <p className="flex items-center gap-2 text-green-800" data-testid="consent-given">
                 <ShieldCheck className="size-4" />
-                You receive payslips digitally (since{' '}
-                {new Date(worker.payslipConsent.consentedAt).toLocaleDateString()})
+                {t('You receive payslips digitally (since {date})', {
+                  date: new Date(worker.payslipConsent.consentedAt).toLocaleDateString(
+                    numericDateLocale,
+                  ),
+                })}
               </p>
             ) : (
               <>
                 <p className="text-gray-600">
-                  By law your employer may send payslips digitally only with your consent.
+                  {t('By law your employer may send payslips digitally only with your consent.')}
                 </p>
                 <Button
                   className="w-fit"
@@ -183,7 +188,8 @@ function MyPayrollContent({
                     }
                   }}
                 >
-                  <ShieldCheck className="size-4" />I agree to receive payslips digitally
+                  <ShieldCheck className="size-4" />
+                  {t('I agree to receive payslips digitally')}
                 </Button>
               </>
             )}
@@ -194,9 +200,9 @@ function MyPayrollContent({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Tax forms</CardTitle>
+            <CardTitle className="text-base">{t('Tax forms')}</CardTitle>
             <CardDescription>
-              Form 101 to sign each year, Form 106 after the year ends.
+              {t('Form 101 to sign each year, Form 106 after the year ends.')}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -214,7 +220,7 @@ function MyPayrollContent({
               }
             >
               <FileDown className="size-4" />
-              Form 101 for {formYear}
+              {t('Form 101 for {year}', { year: formYear })}
             </Button>
             <Button
               variant="outline"
@@ -229,7 +235,7 @@ function MyPayrollContent({
               }
             >
               <FileDown className="size-4" />
-              Form 106 for {formYear}
+              {t('Form 106 for {year}', { year: formYear })}
             </Button>
           </CardContent>
         </Card>
@@ -244,29 +250,29 @@ function MyPayrollContent({
       />
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Payslips</h3>
+        <h3 className="text-lg font-semibold">{t('Payslips')}</h3>
         <PayslipList workerId={worker.id} payslips={mine.payslips} showEmployerCost={false} />
       </section>
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Days you reported</h3>
+        <h3 className="text-lg font-semibold">{t('Days you reported')}</h3>
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Vacation</TableHead>
-                <TableHead className="text-right">Sick</TableHead>
-                <TableHead className="text-right">Reserve duty</TableHead>
-                <TableHead>Note</TableHead>
+                <TableHead>{t('Month')}</TableHead>
+                <TableHead>{t('Status')}</TableHead>
+                <TableHead className="text-end">{t('Vacation')}</TableHead>
+                <TableHead className="text-end">{t('Sick')}</TableHead>
+                <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+                <TableHead>{t('Note')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {mine.monthInputs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center text-gray-500">
-                    Nothing reported yet
+                    {t('Nothing reported yet')}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -276,13 +282,13 @@ function MyPayrollContent({
                     <TableCell>
                       <InputsStatusBadge status={input.status} />
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.sickDays)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.reserveDays)}
                     </TableCell>
                     <TableCell className="text-sm text-gray-600">{input.employeeNote}</TableCell>
@@ -333,15 +339,16 @@ function LogDaysCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Log a day off</CardTitle>
+        <CardTitle className="text-base">{t('Log a day off')}</CardTitle>
         <CardDescription>
-          Sick today, or planning a vacation? Log it here. Your month adds up by itself and goes to
-          your employer for approval.
+          {t(
+            'Sick today, or planning a vacation? Log it here. Your month adds up by itself and goes to your employer for approval.',
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-3" data-testid="log-days">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Kind of day">
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Kind of day')}>
             {LEAVE_KINDS.map(option => (
               <Button
                 key={option.kind}
@@ -358,7 +365,7 @@ function LogDaysCard({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <Label htmlFor="leave-from">Date</Label>
+              <Label htmlFor="leave-from">{t('Date')}</Label>
               <Input
                 id="leave-from"
                 type="date"
@@ -369,7 +376,7 @@ function LogDaysCard({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="leave-to">Until (optional)</Label>
+              <Label htmlFor="leave-to">{t('Until (optional)')}</Label>
               <Input
                 id="leave-to"
                 type="date"
@@ -381,7 +388,9 @@ function LogDaysCard({
           </div>
           {isRange ? (
             <p className="text-xs text-gray-500">
-              Fridays and Saturdays in the range are skipped. Remove holidays from the list below.
+              {t(
+                'Fridays and Saturdays in the range are skipped. Remove holidays from the list below.',
+              )}
             </p>
           ) : (
             <label className="flex items-center gap-2 text-sm">
@@ -390,18 +399,18 @@ function LogDaysCard({
                 checked={halfDay}
                 onChange={event => setHalfDay(event.target.checked)}
               />
-              Half a day
+              {t('Half a day')}
             </label>
           )}
           <Input
-            aria-label="Note"
-            placeholder="A note for your employer (optional)"
+            aria-label={t('Note')}
+            placeholder={t('A note for your employer (optional)')}
             value={note}
             maxLength={500}
             onChange={event => setNote(event.target.value)}
           />
           <Button type="submit" className="w-fit" disabled={fetching || !from}>
-            Log {isRange ? 'days' : 'day'}
+            {isRange ? t('Log days') : t('Log day')}
           </Button>
         </form>
       </CardContent>
@@ -430,7 +439,7 @@ function LeaveDaysSection({
 
   return (
     <section className="flex flex-col gap-2" data-testid="leave-days">
-      <h3 className="text-lg font-semibold">Your days off</h3>
+      <h3 className="text-lg font-semibold">{t('Your days off')}</h3>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {months.map(month => {
           const inMonth = days.filter(day => day.date.startsWith(month));
@@ -444,7 +453,7 @@ function LeaveDaysSection({
                 </CardTitle>
                 <CardDescription>
                   {inMonth.length === 0
-                    ? 'Nothing logged yet.'
+                    ? t('Nothing logged yet.')
                     : LEAVE_KINDS.map(option => {
                         const total = inMonth
                           .filter(day => day.kind === option.kind)
@@ -463,13 +472,13 @@ function LeaveDaysSection({
                         <span className="w-28 tabular-nums">{formatDay(day.date)}</span>
                         <span className="w-24">{leaveKindLabel(day.kind)}</span>
                         <span className="w-16 text-gray-500">
-                          {day.portion === 0.5 ? 'Half day' : ''}
+                          {day.portion === 0.5 ? t('Half day') : ''}
                         </span>
                         <span className="flex-1 truncate text-gray-500">{day.note}</span>
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Remove ${day.date}`}
+                          aria-label={t('Remove {date}', { date: day.date })}
                           disabled={fetching}
                           onClick={async () => {
                             if (await removeMyLeaveDay(day.id)) {
@@ -493,7 +502,7 @@ function LeaveDaysSection({
           <SubmitDaysCard month={openMonth} current={openInputs} onSubmitted={onChange} />
         ) : (
           <Button variant="link" className="w-fit px-0" onClick={() => setTypingTotals(true)}>
-            Rather type {formatMonth(openMonth)}&apos;s totals?
+            {t("Rather type {month}'s totals?", { month: formatMonth(openMonth) })}
           </Button>
         ))}
     </section>
@@ -525,7 +534,7 @@ function SubmitDaysCard({
         (parseOptionalNumber(sickDays) ?? 0) !== (current?.sickDays ?? 0) ||
         (parseOptionalNumber(reserveDays) ?? 0) !== (current?.reserveDays ?? 0) ||
         note.trim() !== (current?.employeeNote ?? '')),
-    'You have days you have not submitted. Discard them and leave?',
+    t('You have days you have not submitted. Discard them and leave?'),
   );
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
@@ -546,20 +555,20 @@ function SubmitDaysCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          Days in {formatMonth(month)}
+          {t('Days in {month}', { month: formatMonth(month) })}
           {current && <InputsStatusBadge status={current.status} />}
         </CardTitle>
         <CardDescription>
           {current?.status === PayrollMonthInputsStatus.Approved
-            ? 'Approved. Submitting again replaces them and needs approval again.'
-            : 'Vacation, sick and reserve-duty days, for your employer to approve.'}
+            ? t('Approved. Submitting again replaces them and needs approval again.')
+            : t('Vacation, sick and reserve-duty days, for your employer to approve.')}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-3" data-testid="submit-days">
           <fieldset disabled={closed || fetching} className="grid grid-cols-3 gap-2">
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-vacation">Vacation</Label>
+              <Label htmlFor="my-vacation">{t('Vacation')}</Label>
               <Input
                 id="my-vacation"
                 type="number"
@@ -570,7 +579,7 @@ function SubmitDaysCard({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-sick">Sick</Label>
+              <Label htmlFor="my-sick">{t('Sick')}</Label>
               <Input
                 id="my-sick"
                 type="number"
@@ -581,7 +590,7 @@ function SubmitDaysCard({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-reserve">Reserve duty</Label>
+              <Label htmlFor="my-reserve">{t('Reserve duty')}</Label>
               <Input
                 id="my-reserve"
                 type="number"
@@ -593,14 +602,14 @@ function SubmitDaysCard({
             </div>
           </fieldset>
           <Textarea
-            aria-label="Note"
-            placeholder="A note for your employer (optional)"
+            aria-label={t('Note')}
+            placeholder={t('A note for your employer (optional)')}
             value={note}
             disabled={closed || fetching}
             onChange={event => setNote(event.target.value)}
           />
           <Button type="submit" className="w-fit" disabled={closed || fetching}>
-            Submit for approval
+            {t('Submit for approval')}
           </Button>
         </form>
       </CardContent>

@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
   return (
@@ -26,8 +27,8 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 }
 
 function CommandDialog({
-  title = 'Command Palette',
-  description = 'Search for a command to run...',
+  title = t('Command Palette'),
+  description = t('Search for a command to run...'),
   children,
   className,
   showCloseButton = true,
@@ -141,7 +142,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<'span'>) 
   return (
     <span
       data-slot="command-shortcut"
-      className={cn('text-gray-500 ml-auto text-xs tracking-widest ', className)}
+      className={cn('text-gray-500 ms-auto text-xs tracking-widest ', className)}
       {...props}
     />
   );

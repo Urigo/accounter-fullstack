@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllTaxCategoriesDocument, type AllTaxCategoriesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { getUrqlClient } from '../providers/urql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
@@ -28,7 +29,7 @@ export const useGetTaxCategories = (): UseGetTaxCategories => {
     query: AllTaxCategoriesDocument,
   });
 
-  useQueryErrorToast(error, 'tax categories');
+  useQueryErrorToast(error, t('tax categories'));
 
   const taxCategories = useMemo(() => {
     return data?.taxCategories?.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];

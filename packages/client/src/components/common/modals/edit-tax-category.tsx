@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { useQuery } from 'urql';
 import { TaxCategoryToUpdateDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
@@ -42,7 +43,7 @@ export function EditTaxCategory({
       </DialogTrigger>
       <DialogContent className="w-[400px] max-w-screen-md">
         <DialogHeader>
-          <DialogTitle>Edit Tax Category</DialogTitle>
+          <DialogTitle>{t('Edit Tax Category')}</DialogTitle>
         </DialogHeader>
         <ModalContent taxCategoryId={taxCategoryId} close={() => setOpen(false)} onAdd={onAdd} />
       </DialogContent>
@@ -73,8 +74,8 @@ function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): React
   if (error || !taxCategory) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Error</AlertTitle>
-        <AlertDescription>Couldn't load the tax category.</AlertDescription>
+        <AlertTitle>{t('Error')}</AlertTitle>
+        <AlertDescription>{t("Couldn't load the tax category.")}</AlertDescription>
       </Alert>
     );
   }

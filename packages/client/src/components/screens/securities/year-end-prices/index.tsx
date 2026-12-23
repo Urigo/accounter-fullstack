@@ -11,6 +11,7 @@ import {
   confirmDiscardUnsavedChanges,
   useUnsavedChangesGuard,
 } from '../../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -228,7 +229,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
   const { changes, invalid } = useMemo(() => changedPrices(rows, drafts), [rows, drafts]);
   useUnsavedChangesGuard(
     changes.length > 0 || invalid.length > 0,
-    'You have unsaved year-end prices. Discard them and leave?',
+    t('You have unsaved year-end prices. Discard them and leave?'),
   );
   const missingCount = holdings.filter(
     holding =>
@@ -275,12 +276,15 @@ export function SecuritiesYearEndPrices(): ReactElement {
 
   return (
     <PageLayout
-      title={`Securities Year-End Prices ${year}`}
-      description={`The price per unit of each Marketable security held on 31/12/${year}, which the ${year} securities fair value charge measures the holding at. With no price entered, it uses the bank's market price on or before 31/12, when there is a recent one, else the EODHD close of the last trading day on or before 31/12. Long-Term Investments stay at cost and are not listed.`}
+      title={t('Securities Year-End Prices {year}', { year })}
+      description={t(
+        "The price per unit of each Marketable security held on 31/12/{year}, which the {year} securities fair value charge measures the holding at. With no price entered, it uses the bank's market price on or before 31/12, when there is a recent one, else the EODHD close of the last trading day on or before 31/12. Long-Term Investments stay at cost and are not listed.",
+        { year },
+      )}
       headerActions={
         <div className="flex flex-row flex-wrap items-end gap-4">
           <div className="space-y-1.5">
-            <Label>Year</Label>
+            <Label>{t('Year')}</Label>
             <Select
               value={String(year)}
               onValueChange={value => {
@@ -292,7 +296,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
                 });
               }}
             >
-              <SelectTrigger className="w-28" aria-label="Year">
+              <SelectTrigger className="w-28" aria-label={t('Year')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -310,7 +314,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
             disabled={saving || Object.keys(drafts).length === 0}
             onClick={() => setDrafts({})}
           >
-            Discard
+            {t('Discard')}
           </Button>
           <Button
             type="button"
@@ -318,8 +322,11 @@ export function SecuritiesYearEndPrices(): ReactElement {
             onClick={save}
           >
             <Save className="size-4" />
-            Save {changes.length > 0 ? `${changes.length} ` : ''}
-            {changes.length === 1 ? 'price' : 'prices'}
+            {changes.length === 0
+              ? t('Save prices')
+              : changes.length === 1
+                ? t('Save 1 price')
+                : t('Save {count} prices', { count: changes.length })}
           </Button>
         </div>
       }
@@ -327,7 +334,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
       {error && (
         <Alert variant="destructive">
           <TriangleAlert className="size-4" />
-          <AlertTitle>Could not load the year-end holdings</AlertTitle>
+          <AlertTitle>{t('Could not load the year-end holdings')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
@@ -338,14 +345,39 @@ export function SecuritiesYearEndPrices(): ReactElement {
             <Info className="size-4" />
             <AlertDescription>
               {holdings.length === 0
-                ? `No Marketable securities were held on 31/12/${year}.`
-                : `${holdings.length} Marketable ${holdings.length === 1 ? 'security' : 'securities'} held on 31/12/${year}; ${missingCount === 0 ? 'every one has a price' : `${missingCount} without a price, entered, the bank's or EODHD's`}. Prices are in the currency each holding was bought in. After saving, regenerate the ${year} securities fair value charge to book them.`}
+                ? t('No Marketable securities were held on 31/12/{year}.', { year })
+                : `${
+                    holdings.length === 1
+                      ? t('1 Marketable security held on 31/12/{year}', { year })
+                      : t('{count} Marketable securities held on 31/12/{year}', {
+                          count: holdings.length,
+                          year,
+                        })
+                  }; ${
+                    missingCount === 0
+                      ? t('every one has a price')
+                      : t("{count} without a price, entered, the bank's or EODHD's", {
+                          count: missingCount,
+                        })
+                  }. ${t('Prices are in the currency each holding was bought in.')} ${t('After saving, regenerate the {year} securities fair value charge to book them.', { year })}`}
               {localCurrency && holdings.length > 0 && (
                 <>
                   {' '}
-                  {`Values in ${localCurrency} are at the rates of 31/12/${year} the charge converts at${rates ? `: ${rates}` : ''}.`}
+                  {t(
+                    'Values in {currency} are at the rates of 31/12/{year} the charge converts at{rates}.',
+                    { currency: localCurrency, year, rates: rates ? `: ${rates}` : '' },
+                  )}
                   {missingRates > 0 &&
-                    ` ${missingRates} ${missingRates === 1 ? 'holding has' : 'holdings have'} no rate, so no ${localCurrency} value.`}
+                    ` ${
+                      missingRates === 1
+                        ? t('1 holding has no rate, so no {currency} value.', {
+                            currency: localCurrency,
+                          })
+                        : t('{count} holdings have no rate, so no {currency} value.', {
+                            count: missingRates,
+                            currency: localCurrency,
+                          })
+                    }`}
                 </>
               )}
             </AlertDescription>
@@ -355,12 +387,14 @@ export function SecuritiesYearEndPrices(): ReactElement {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Security</TableHead>
-                    <TableHead className="text-right">Units held</TableHead>
-                    <TableHead className="text-right">Cost (FIFO)</TableHead>
-                    <TableHead className="w-64">Price per unit on 31/12, and its source</TableHead>
-                    <TableHead className="text-right">Fair value</TableHead>
-                    <TableHead className="text-right">Unrealized gain / loss</TableHead>
+                    <TableHead>{t('Security')}</TableHead>
+                    <TableHead className="text-end">{t('Units held')}</TableHead>
+                    <TableHead className="text-end">{t('Cost (FIFO)')}</TableHead>
+                    <TableHead className="w-64">
+                      {t('Price per unit on 31/12, and its source')}
+                    </TableHead>
+                    <TableHead className="text-end">{t('Fair value')}</TableHead>
+                    <TableHead className="text-end">{t('Unrealized gain / loss')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -383,19 +417,25 @@ export function SecuritiesYearEndPrices(): ReactElement {
                   <TableFooter>
                     <TableRow>
                       <TableCell colSpan={4}>
-                        Total in {localCurrency}
+                        {t('Total in {currency}', { currency: localCurrency })}
                         {totals.unvalued > 0 && (
                           <span className="block text-xs font-normal text-muted-foreground">
-                            {totals.unvalued} {totals.unvalued === 1 ? 'holding' : 'holdings'} with
-                            no {localCurrency} value left out
+                            {totals.unvalued === 1
+                              ? t('1 holding with no {currency} value left out', {
+                                  currency: localCurrency,
+                                })
+                              : t('{count} holdings with no {currency} value left out', {
+                                  count: totals.unvalued,
+                                  currency: localCurrency,
+                                })}
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatMoney(totals.fairValueLocal, localCurrency)}
                       </TableCell>
                       <TableCell
-                        className={`text-right tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
+                        className={`text-end tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
                       >
                         {formatMoney(totals.unrealizedLocal, localCurrency)}
                       </TableCell>
@@ -460,43 +500,45 @@ function HoldingRow({
             {[holding.security.symbol, holding.security.isin].filter(Boolean).join(' · ')}
           </span>
           {holding.issue && (
-            <span className="text-xs text-red-600">Cannot be measured: {holding.issue}</span>
+            <span className="text-xs text-red-600">
+              {t('Cannot be measured: {issue}', { issue: holding.issue })}
+            </span>
           )}
         </div>
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {units == null ? '—' : units.toLocaleString()}
       </TableCell>
-      <TableCell className="text-right tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
+      <TableCell className="text-end tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
       <TableCell>
         {currency ? (
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
               <Input
                 inputMode="decimal"
-                aria-label={`Price of ${name} on 31/12`}
+                aria-label={t('Price of {name} on 31/12', { name })}
                 aria-invalid={parsed === 'invalid'}
                 value={text}
-                placeholder={fallbackPrice == null ? 'No price' : String(fallbackPrice)}
+                placeholder={fallbackPrice == null ? t('No price') : String(fallbackPrice)}
                 onChange={event => onDraftChange(event.target.value)}
                 disabled={disabled}
-                className="w-32 text-right tabular-nums"
+                className="w-32 text-end tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{currency}</span>
-              {edited && <Badge variant="secondary">Edited</Badge>}
+              {edited && <Badge variant="secondary">{t('Edited')}</Badge>}
             </div>
             {typeof parsed === 'number' && !edited && holding.price && (
-              <PriceSourceLine source="Entered" detail={`by hand, for ${date}`} />
+              <PriceSourceLine source={t('Entered')} detail={t('by hand, for {date}', { date })} />
             )}
             {parsed === null && (
               <FallbackPriceNote holding={holding} bankPrice={bankPrice} eodPrice={eodPrice} />
             )}
           </div>
         ) : (
-          <span className="text-sm text-muted-foreground">Currency unknown</span>
+          <span className="text-sm text-muted-foreground">{t('Currency unknown')}</span>
         )}
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {fairValue != null && currency ? formatMoney(fairValue, currency) : '—'}
         {showLocal && fairValueLocal != null && (
           <span className="block text-xs text-muted-foreground">
@@ -505,7 +547,7 @@ function HoldingRow({
         )}
       </TableCell>
       <TableCell
-        className={`text-right tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
+        className={`text-end tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
       >
         {unrealized != null && currency ? formatMoney(unrealized, currency) : '—'}
         {showLocal && unrealizedLocal != null && (
@@ -543,7 +585,7 @@ function FallbackPriceNote({
   eodPrice: number | null;
 }): ReactElement | null {
   const whyNotBank = holding.bankPrice
-    ? `the bank's price is in ${holding.bankPrice.currency}`
+    ? t("the bank's price is in {currency}", { currency: holding.bankPrice.currency })
     : holding.bankPriceIssue;
   if (bankPrice != null) {
     const check = assessPriceSourcesDeviation(
@@ -552,14 +594,31 @@ function FallbackPriceNote({
     );
     return (
       <>
-        <PriceSourceLine source="Bank" detail={`price of ${holding.bankPriceDate}`} />
+        <PriceSourceLine
+          source={t('Bank')}
+          detail={t('price of {date}', { date: String(holding.bankPriceDate) })}
+        />
         {check !== 'ok' && holding.eodPrice && holding.priceSourcesDeviation != null && (
           <span className="text-xs text-amber-700">
-            EODHD {holding.eodPriceSymbol} closed at {holding.eodPrice.formatted} on{' '}
-            {holding.eodPriceDate}, {formatShare(holding.priceSourcesDeviation)} away
             {check === 'mismatch'
-              ? ': one of the two is wrong. Check the bank’s year-end statement and enter the price'
-              : ': check it against the bank’s year-end statement'}
+              ? t(
+                  'EODHD {symbol} closed at {price} on {date}, {share} away: one of the two is wrong. Check the bank’s year-end statement and enter the price',
+                  {
+                    symbol: String(holding.eodPriceSymbol),
+                    price: holding.eodPrice.formatted,
+                    date: String(holding.eodPriceDate),
+                    share: formatShare(holding.priceSourcesDeviation),
+                  },
+                )
+              : t(
+                  'EODHD {symbol} closed at {price} on {date}, {share} away: check it against the bank’s year-end statement',
+                  {
+                    symbol: String(holding.eodPriceSymbol),
+                    price: holding.eodPrice.formatted,
+                    date: String(holding.eodPriceDate),
+                    share: formatShare(holding.priceSourcesDeviation),
+                  },
+                )}
           </span>
         )}
       </>
@@ -570,10 +629,15 @@ function FallbackPriceNote({
       <>
         <PriceSourceLine
           source="EODHD"
-          detail={`${holding.eodPriceSymbol} close of ${holding.eodPriceDate}`}
+          detail={t('{symbol} close of {date}', {
+            symbol: String(holding.eodPriceSymbol),
+            date: String(holding.eodPriceDate),
+          })}
         />
         {whyNotBank && (
-          <span className="text-xs text-muted-foreground">No bank price to use: {whyNotBank}</span>
+          <span className="text-xs text-muted-foreground">
+            {t('No bank price to use: {issue}', { issue: whyNotBank })}
+          </span>
         )}
       </>
     );
@@ -585,18 +649,21 @@ function FallbackPriceNote({
     <>
       {holding.bankPrice ? (
         <span className="text-xs text-amber-700">
-          The bank&apos;s price is in {holding.bankPrice.currency}; enter a {holding.currency} price
+          {t("The bank's price is in {bankCurrency}; enter a {currency} price", {
+            bankCurrency: holding.bankPrice.currency,
+            currency: String(holding.currency),
+          })}
         </span>
       ) : (
         holding.bankPriceIssue && (
           <span className="text-xs text-amber-700">
-            No bank price to use: {holding.bankPriceIssue}
+            {t('No bank price to use: {issue}', { issue: holding.bankPriceIssue })}
           </span>
         )
       )}
       {holding.eodPriceIssue && (
         <span className="text-xs text-amber-700">
-          No EODHD close to use: {holding.eodPriceIssue}
+          {t('No EODHD close to use: {issue}', { issue: holding.eodPriceIssue })}
         </span>
       )}
     </>

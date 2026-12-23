@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from 'react';
 import { Controller, type FieldValues, type Path, type UseFormReturn } from 'react-hook-form';
 import { EMPTY_UUID } from '../../../helpers/index.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from './combo-box.js';
 
 type Props<T extends FieldValues> = {
@@ -20,7 +21,7 @@ export function TagInput<T extends FieldValues>({
 }: Props<T>): ReactElement {
   const { selectableTags: allTags, fetching } = useGetTags();
   allTags.push({
-    label: 'None',
+    label: t('None'),
     value: EMPTY_UUID,
     description: undefined,
   });
@@ -36,15 +37,15 @@ export function TagInput<T extends FieldValues>({
       control={control}
       name={tagsPath as Path<T>}
       rules={{
-        required: required ? 'Required' : undefined,
-        minLength: { value: 2, message: 'Minimum 2 characters' },
+        required: required ? t('Required') : undefined,
+        minLength: { value: 2, message: t('Minimum 2 characters') },
       }}
       render={({ field, fieldState }): ReactElement => (
         <ComboBox
           {...field}
           data={allTags}
           disabled={fetching}
-          placeholder="Scroll to see all options"
+          placeholder={t('Scroll to see all options')}
           error={fieldState.error?.message}
         />
       )}

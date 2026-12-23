@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import type { AddBusinessTripOtherExpenseInput } from '../../../../gql/graphql.js';
 import { useAddBusinessTripOtherExpense } from '../../../../hooks/use-add-business-trip-other-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -27,7 +28,7 @@ export function AddOtherExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add Other Expense">
+      <Tooltip content={t('Add Other Expense')}>
         <Button
           variant="outline"
           size="icon"
@@ -77,7 +78,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Other Expense">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Other Expense')}>
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <AddExpenseFields
@@ -91,7 +92,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             control={control}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Description</FormLabel>
+                <FormLabel>{t('Description')}</FormLabel>
                 <FormControl>
                   <Input {...field} value={field.value ?? undefined} />
                 </FormControl>
@@ -106,7 +107,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             render={({ field }) => (
               <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                 <div className="space-y-0.5">
-                  <FormLabel>Deductible Expense</FormLabel>
+                  <FormLabel>{t('Deductible Expense')}</FormLabel>
                 </div>
                 <FormControl>
                   <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -116,7 +117,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <Button type="submit">Add</Button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

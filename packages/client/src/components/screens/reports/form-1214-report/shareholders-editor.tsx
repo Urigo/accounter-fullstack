@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Copy, Plus, Trash2, X } from 'lucide-react';
 import { useCopyShareholdersFromYear } from '../../../../hooks/use-copy-shareholders-from-year.js';
 import { useGetBusinesses } from '../../../../hooks/use-get-businesses.js';
 import { useSetShareholders } from '../../../../hooks/use-set-shareholders.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { ComboBox } from '../../../common/index.js';
 import { Badge } from '../../../ui/badge.js';
@@ -46,12 +47,12 @@ type Props = {
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
 const NUMERIC_COLUMNS: Array<{ field: NumericField; label: string; widthClass: string }> = [
-  { field: 'dividendRightsPercent', label: 'Dividend %', widthClass: 'w-24' },
-  { field: 'votingRightsPercent', label: 'Voting %', widthClass: 'w-24' },
-  { field: 'otherRightsPercent', label: 'Other rights %', widthClass: 'w-24' },
-  { field: 'salaryMonths1To9', label: 'Salary 1-9', widthClass: 'w-28' },
-  { field: 'salaryMonths10To12', label: 'Salary 10-12', widthClass: 'w-28' },
-  { field: 'otherPayments', label: 'Other payments', widthClass: 'w-28' },
+  { field: 'dividendRightsPercent', label: t('Dividend %'), widthClass: 'w-24' },
+  { field: 'votingRightsPercent', label: t('Voting %'), widthClass: 'w-24' },
+  { field: 'otherRightsPercent', label: t('Other rights %'), widthClass: 'w-24' },
+  { field: 'salaryMonths1To9', label: t('Salary 1-9'), widthClass: 'w-28' },
+  { field: 'salaryMonths10To12', label: t('Salary 10-12'), widthClass: 'w-28' },
+  { field: 'otherPayments', label: t('Other payments'), widthClass: 'w-28' },
 ];
 
 /**
@@ -202,7 +203,7 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
           disabled={busy || rows.length >= MAX_SHAREHOLDERS}
         >
           <Plus className="size-4" />
-          Add shareholder
+          {t('Add shareholder')}
         </Button>
         {canCopy && (
           <Button
@@ -213,11 +214,11 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
             disabled={busy}
           >
             <Copy className="size-4" />
-            Copy from {year - 1}
+            {t('Copy from {year}', { year: year - 1 })}
           </Button>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          {dirty && <Badge variant="outline">Unsaved changes</Badge>}
+        <div className="ms-auto flex items-center gap-2">
+          {dirty && <Badge variant="outline">{t('Unsaved changes')}</Badge>}
           <Button
             type="button"
             variant="ghost"
@@ -225,10 +226,10 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
             onClick={cancel}
             disabled={!dirty || busy}
           >
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button type="button" size="sm" onClick={() => void save()} disabled={!dirty || busy}>
-            {saving ? 'Saving...' : 'Save'}
+            {saving ? t('Saving...') : t('Save')}
           </Button>
         </div>
       </div>
@@ -236,8 +237,8 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {dirty
-            ? 'Every shareholder is removed: save to clear the year.'
-            : 'No shareholders are saved for this year.'}
+            ? t('Every shareholder is removed: save to clear the year.')
+            : t('No shareholders are saved for this year.')}
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -245,23 +246,23 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
             <TableHeader>
               <TableRow>
                 <TableHead className="w-8">#</TableHead>
-                <TableHead>ID number</TableHead>
-                <TableHead>Full name</TableHead>
-                <TableHead>Controlling</TableHead>
+                <TableHead>{t('ID number')}</TableHead>
+                <TableHead>{t('Full name')}</TableHead>
+                <TableHead>{t('Controlling')}</TableHead>
                 {NUMERIC_COLUMNS.slice(0, 3).map(column => (
-                  <TableHead key={column.field} className="text-right">
+                  <TableHead key={column.field} className="text-end">
                     {column.label}
                   </TableHead>
                 ))}
-                <TableHead>Material</TableHead>
+                <TableHead>{t('Material')}</TableHead>
                 {NUMERIC_COLUMNS.slice(3).map(column => (
-                  <TableHead key={column.field} className="text-right">
+                  <TableHead key={column.field} className="text-end">
                     {column.label}
                   </TableHead>
                 ))}
-                <TableHead>Business</TableHead>
+                <TableHead>{t('Business')}</TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t('Actions')}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -284,11 +285,11 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
               ))}
               <TableRow>
                 <TableCell colSpan={4} className="font-semibold">
-                  Total dividend rights
+                  {t('Total dividend rights')}
                 </TableCell>
                 <TableCell
                   className={cn(
-                    'text-right font-semibold',
+                    'text-end font-semibold',
                     !isDividendTotalComplete(dividendTotal) && 'text-amber-600',
                   )}
                 >
@@ -303,17 +304,22 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
 
       {rows.length > 0 && !isDividendTotalComplete(dividendTotal) && (
         <p className="text-sm text-amber-600">
-          The dividend rights add up to {numberFormat.format(dividendTotal)}%, not 100%. You can
-          still save; the validation panel reports it.
+          {t(
+            'The dividend rights add up to {total}%, not 100%. You can still save; the validation panel reports it.',
+            { total: numberFormat.format(dividendTotal) },
+          )}
         </p>
       )}
       {tooManyRows && (
         <p data-row-limit-error tabIndex={-1} className="text-sm text-red-600">
-          At most {MAX_SHAREHOLDERS} shareholders; remove {rows.length - MAX_SHAREHOLDERS}.
+          {t('At most {max} shareholders; remove {extra}.', {
+            max: MAX_SHAREHOLDERS,
+            extra: rows.length - MAX_SHAREHOLDERS,
+          })}
         </p>
       )}
       {hasVisibleErrors && (
-        <p className="text-sm text-red-600">Fix the highlighted fields before saving.</p>
+        <p className="text-sm text-red-600">{t('Fix the highlighted fields before saving.')}</p>
       )}
     </div>
   );
@@ -371,7 +377,9 @@ function ShareholderEditorRow({
   const position = index + 1;
   // Screen readers hear which shareholder a cell belongs to once it has a name or an ID
   const who = row.fullName.trim() || row.idNumber.trim();
-  const rowLabel = who ? `row ${position} (${who})` : `row ${position}`;
+  const rowLabel = who
+    ? t('row {position} ({who})', { position, who })
+    : t('row {position}', { position });
   const businessLinkedOutsideList =
     !!row.businessId && !businesses.some(business => business.value === row.businessId);
 
@@ -380,8 +388,8 @@ function ShareholderEditorRow({
       <CellInput
         value={row[field]}
         error={errors[field]}
-        label={`${label}, ${rowLabel}`}
-        className={cn(widthClass, 'text-right')}
+        label={t('{label}, {row}', { label, row: rowLabel })}
+        className={cn(widthClass, 'text-end')}
         inputMode="decimal"
         disabled={disabled}
         onChange={value => onChange({ [field]: value })}
@@ -397,7 +405,7 @@ function ShareholderEditorRow({
         <CellInput
           value={row.idNumber}
           error={errors.idNumber}
-          label={`ID number, ${rowLabel}`}
+          label={t('ID number, {row}', { row: rowLabel })}
           className="w-32 font-mono"
           inputMode="numeric"
           maxLength={9}
@@ -410,7 +418,7 @@ function ShareholderEditorRow({
         <CellInput
           value={row.fullName}
           error={errors.fullName}
-          label={`Full name, ${rowLabel}`}
+          label={t('Full name, {row}', { row: rowLabel })}
           className="min-w-48"
           dir="auto"
           disabled={disabled}
@@ -420,7 +428,7 @@ function ShareholderEditorRow({
       </TableCell>
       <TableCell>
         <Checkbox
-          aria-label={`Controlling shareholder, ${rowLabel}`}
+          aria-label={t('Controlling shareholder, {row}', { row: rowLabel })}
           checked={row.isControllingShareholder}
           disabled={disabled}
           onCheckedChange={checked => onChange({ isControllingShareholder: checked === true })}
@@ -429,7 +437,7 @@ function ShareholderEditorRow({
       {NUMERIC_COLUMNS.slice(0, 3).map(numericCell)}
       <TableCell>
         <Checkbox
-          aria-label={`Material shareholder, ${rowLabel}`}
+          aria-label={t('Material shareholder, {row}', { row: rowLabel })}
           checked={row.isMaterialShareholder === true}
           disabled={disabled}
           onCheckedChange={checked => onChange({ isMaterialShareholder: checked === true })}
@@ -443,11 +451,14 @@ function ShareholderEditorRow({
             value={row.businessId}
             placeholder={
               businessLinkedOutsideList && !fetchingBusinesses
-                ? 'Linked business (not in list)'
-                : 'Not linked'
+                ? t('Linked business (not in list)')
+                : t('Not linked')
             }
             disabled={disabled || fetchingBusinesses}
-            triggerProps={{ 'aria-label': `Business, ${rowLabel}`, className: 'min-w-40' }}
+            triggerProps={{
+              'aria-label': t('Business, {row}', { row: rowLabel }),
+              className: 'min-w-40',
+            }}
             onChange={businessId => onChange({ businessId })}
           />
           {row.businessId && (
@@ -455,7 +466,7 @@ function ShareholderEditorRow({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label={`Unlink business, ${rowLabel}`}
+              aria-label={t('Unlink business, {row}', { row: rowLabel })}
               disabled={disabled}
               onClick={() => onChange({ businessId: null })}
             >
@@ -470,7 +481,7 @@ function ShareholderEditorRow({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={`Move ${rowLabel} up`}
+            aria-label={t('Move {row} up', { row: rowLabel })}
             disabled={disabled || index === 0}
             onClick={() => onMove(-1)}
           >
@@ -480,7 +491,7 @@ function ShareholderEditorRow({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={`Move ${rowLabel} down`}
+            aria-label={t('Move {row} down', { row: rowLabel })}
             disabled={disabled || index === rowCount - 1}
             onClick={() => onMove(1)}
           >
@@ -490,7 +501,7 @@ function ShareholderEditorRow({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={`Remove ${rowLabel}`}
+            aria-label={t('Remove {row}', { row: rowLabel })}
             disabled={disabled}
             onClick={onRemove}
           >

@@ -56,13 +56,13 @@ export function TableScrollContainer({
       {children}
       <div
         className={cn(
-          'pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-black/15 to-transparent transition-opacity ',
+          'pointer-events-none absolute inset-y-0 start-0 w-6 bg-gradient-to-r from-black/15 to-transparent transition-opacity ',
           shadows.left ? 'opacity-100' : 'opacity-0',
         )}
       />
       <div
         className={cn(
-          'pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-black/15 to-transparent transition-opacity ',
+          'pointer-events-none absolute inset-y-0 end-0 w-6 bg-gradient-to-l from-black/15 to-transparent transition-opacity ',
           shadows.right ? 'opacity-100' : 'opacity-0',
         )}
       />

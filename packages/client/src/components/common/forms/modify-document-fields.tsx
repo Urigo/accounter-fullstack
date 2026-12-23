@@ -10,6 +10,7 @@ import {
 } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
+import { t } from '../../../i18n/index.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -71,11 +72,11 @@ export const ModifyDocumentFields = ({
         defaultValue={document?.documentType ?? DocumentType.Unprocessed}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Type</FormLabel>
+            <FormLabel>{t('Type')}</FormLabel>
             <Select onValueChange={field.onChange} value={field.value ?? undefined}>
               <FormControl>
                 <SelectTrigger className="w-full truncate">
-                  <SelectValue placeholder="Select type" />
+                  <SelectValue placeholder={t('Select type')} />
                 </SelectTrigger>
               </FormControl>
               <SelectContent onClick={event => event.stopPropagation()} container={portalContainer}>
@@ -99,12 +100,12 @@ export const ModifyDocumentFields = ({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel>Date</FormLabel>
+                <FormLabel>{t('Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     value={field.value ?? undefined}
@@ -125,7 +126,7 @@ export const ModifyDocumentFields = ({
             defaultValue={processedDoc?.serialNumber}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Serial Number</FormLabel>
+                <FormLabel>{t('Serial Number')}</FormLabel>
                 <FormControl>
                   <Input
                     {...field}
@@ -144,12 +145,12 @@ export const ModifyDocumentFields = ({
             rules={{
               pattern: {
                 value: /^\d{9}$/,
-                message: 'Allocation number must be 9 characters long',
+                message: t('Allocation number must be 9 characters long'),
               },
             }}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Allocation Number</FormLabel>
+                <FormLabel>{t('Allocation Number')}</FormLabel>
                 <FormControl>
                   <Input {...field} value={field.value ?? undefined} />
                 </FormControl>
@@ -163,13 +164,13 @@ export const ModifyDocumentFields = ({
             defaultValue={processedDoc?.debtor?.id}
             render={({ field }) => (
               <FormItem className="flex flex-col">
-                <FormLabel>Debtor</FormLabel>
+                <FormLabel>{t('Debtor')}</FormLabel>
                 <ComboBox
                   {...field}
                   data={financialEntities}
                   value={field.value ?? undefined}
                   disabled={fetchingFinancialEntities}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   formPart
                 />
                 <FormMessage />
@@ -182,13 +183,13 @@ export const ModifyDocumentFields = ({
             defaultValue={processedDoc?.creditor?.id}
             render={({ field }) => (
               <FormItem className="flex flex-col">
-                <FormLabel>Creditor</FormLabel>
+                <FormLabel>{t('Creditor')}</FormLabel>
                 <ComboBox
                   {...field}
                   data={financialEntities}
                   value={field.value ?? undefined}
                   disabled={fetchingFinancialEntities}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   formPart
                 />
                 <FormMessage />
@@ -211,8 +212,12 @@ export const ModifyDocumentFields = ({
                   <CurrencyInput
                     {...vatField}
                     error={vatFieldState.error?.message || currencyCodeFieldState.error?.message}
-                    label="VAT"
-                    currencyCodeProps={{ ...currencyCodeField, label: 'Currency', disabled: true }}
+                    label={t('VAT')}
+                    currencyCodeProps={{
+                      ...currencyCodeField,
+                      label: t('Currency'),
+                      disabled: true,
+                    }}
                   />
                 )}
               />
@@ -234,8 +239,8 @@ export const ModifyDocumentFields = ({
                   <CurrencyInput
                     {...amountField}
                     error={amountFieldState.error?.message || currencyCodeFieldState.error?.message}
-                    label="Amount"
-                    currencyCodeProps={{ ...currencyCodeField, label: 'Currency' }}
+                    label={t('Amount')}
+                    currencyCodeProps={{ ...currencyCodeField, label: t('Currency') }}
                   />
                 )}
               />
@@ -248,13 +253,13 @@ export const ModifyDocumentFields = ({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <MonthPickerInput
                 {...field}
-                label="VAT report date"
+                label={t('VAT report date')}
                 value={field.value ? new Date(field.value) : undefined}
                 onChange={date => {
                   trigger('vatReportDateOverride');
@@ -278,8 +283,12 @@ export const ModifyDocumentFields = ({
                     {...noVatField}
                     value={noVatField.value ?? undefined}
                     error={noVatFieldState.error?.message}
-                    label="no VAT amount"
-                    currencyCodeProps={{ ...currencyCodeField, label: 'Currency', disabled: true }}
+                    label={t('no VAT amount')}
+                    currencyCodeProps={{
+                      ...currencyCodeField,
+                      label: t('Currency'),
+                      disabled: true,
+                    }}
                   />
                 )}
               />
@@ -294,7 +303,7 @@ export const ModifyDocumentFields = ({
         defaultValue={document?.image}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Image URL</FormLabel>
+            <FormLabel>{t('Image URL')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value?.toString()} />
             </FormControl>
@@ -309,7 +318,7 @@ export const ModifyDocumentFields = ({
         defaultValue={document?.file}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>File URL</FormLabel>
+            <FormLabel>{t('File URL')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value?.toString()} />
             </FormControl>
@@ -324,7 +333,7 @@ export const ModifyDocumentFields = ({
         defaultValue={document?.description}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Description</FormLabel>
+            <FormLabel>{t('Description')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value ?? ''} />
             </FormControl>
@@ -339,7 +348,7 @@ export const ModifyDocumentFields = ({
         defaultValue={document?.remarks}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Remarks</FormLabel>
+            <FormLabel>{t('Remarks')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value ?? ''} />
             </FormControl>
@@ -355,7 +364,7 @@ export const ModifyDocumentFields = ({
         render={({ field }): ReactElement => (
           <FormItem>
             <FormLabel>
-              Exchange Rate Override
+              {t('Exchange Rate Override')}
               <span className="text-xs text-muted-foreground">
                 {`(${
                   processedDoc?.amount?.currency ?? defaultCurrency ?? Currency.Ils

@@ -9,6 +9,7 @@ import {
 } from '../../../helpers/discussions-to-delete.js';
 import { useDeleteConfirmationState } from '../../../hooks/use-delete-confirmation-state.js';
 import { useDeleteDocument } from '../../../hooks/use-delete-document.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
@@ -84,22 +85,29 @@ export function DeleteDocumentButton({
   function description(): string | undefined {
     if (changed !== null) {
       return changed === 0
-        ? 'Its discussions changed meanwhile: it now has none.'
-        : `Its discussions changed meanwhile: it now has ${discussionsLabel(changed)}, which will be deleted with it, with all their messages.`;
+        ? t('Its discussions changed meanwhile: it now has none.')
+        : t(
+            'Its discussions changed meanwhile: it now has {discussions}, which will be deleted with it, with all their messages.',
+            { discussions: discussionsLabel(changed) },
+          );
     }
     if (counting) {
-      return 'Counting its discussions…';
+      return t('Counting its discussions…');
     }
     if (!doc) {
-      return 'Its discussions could not be counted. If they would be deleted, you will be asked again first.';
+      return t(
+        'Its discussions could not be counted. If they would be deleted, you will be asked again first.',
+      );
     }
     const { total, open: openIssues } = doc.discussionSummary;
     if (total === 0) {
       return undefined;
     }
     return doc.charge
-      ? `Its ${discussionsLabel(total)} will move to its charge.`
-      : `Its ${discussionsWithOpenLabel(total, openIssues)} will be deleted with it, with all their messages.`;
+      ? t('Its {discussions} will move to its charge.', { discussions: discussionsLabel(total) })
+      : t('Its {discussions} will be deleted with it, with all their messages.', {
+          discussions: discussionsWithOpenLabel(total, openIssues),
+        });
   }
 
   function onConfirm(): void {
@@ -125,7 +133,7 @@ export function DeleteDocumentButton({
   return (
     <ConfirmationModal
       onConfirm={onConfirm}
-      title="Are you sure you want to delete this document?"
+      title={t('Are you sure you want to delete this document?')}
       description={description()}
       confirmDisabled={counting}
       open={open}
@@ -136,7 +144,7 @@ export function DeleteDocumentButton({
           variant="ghost"
           size="icon"
           className="size-7.5 text-red-500"
-          aria-label="Delete document"
+          aria-label={t('Delete document')}
         >
           <Trash className="size-5" />
         </Button>

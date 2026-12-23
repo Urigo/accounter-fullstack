@@ -3,6 +3,7 @@ import {
   type SetProviderBusinessMutation,
   type SetProviderBusinessMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -36,11 +37,11 @@ export const useSetProviderBusiness = (): UseSetProviderBusiness => {
   const { fetching, execute } = useApiMutation({
     document: SetProviderBusinessDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Saving provider business',
-    errorMessage: 'Failed to save provider business',
+    loadingMessage: t('Saving provider business'),
+    errorMessage: t('Failed to save provider business'),
     commonErrorPath: 'setProviderBusiness',
     select: data => data.setProviderBusiness,
-    successToast: { title: 'Provider business saved' },
+    successToast: { title: t('Provider business saved') },
   });
 
   return { fetching, setProviderBusiness: execute };

@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { getIrsCodeSource } from '../../helpers/irs-codes.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 import { IrsCodeLabel } from './irs-code-label.js';
 
@@ -30,7 +31,7 @@ export function IrsCodeWithSource({
         <span
           className="flex items-center gap-1 text-gray-500"
           data-irs-code-source="derived"
-          title="Sort code default"
+          title={t('Sort code default')}
         >
           <IrsCodeLabel code={defaultIrsCode!} />
         </span>
@@ -42,9 +43,9 @@ export function IrsCodeWithSource({
           <Badge
             variant="outline"
             className="border-amber-500 text-amber-700"
-            title="The sort code already defaults to this IRS code: the override is redundant"
+            title={t('The sort code already defaults to this IRS code: the override is redundant')}
           >
-            Redundant
+            {t('Redundant')}
           </Badge>
         </span>
       );

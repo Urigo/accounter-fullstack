@@ -17,6 +17,7 @@ import {
 } from '../../../helpers/index.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
 import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
+import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
@@ -128,7 +129,9 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
             chargeId: charge.id,
             tagIds: nonSimilarData.tagIds,
             showChargesWithExistingSuggestions: true,
-            summary: `Tags: ${nonSimilarData.tagIds.map(tag => tagNames.get(tag.id) ?? tag.id).join(', ')}`,
+            summary: t('Tags: {tags}', {
+              tags: nonSimilarData.tagIds.map(tag => tagNames.get(tag.id) ?? tag.id).join(', '),
+            }),
           });
         }
       }
@@ -152,7 +155,9 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
 
   useEffect(() => {
     if (businessTripsError) {
-      toast.error('Error', { description: 'An error occurred while fetching business trips.' });
+      toast.error(t('Error'), {
+        description: t('An error occurred while fetching business trips.'),
+      });
     }
   }, [businessTripsError]);
 
@@ -166,7 +171,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
             label: entity.name,
           }))
           .sort((a, b) => (a.label > b.label ? 1 : -1)),
-        { value: EMPTY_UUID, label: 'None' },
+        { value: EMPTY_UUID, label: t('None') },
       ]);
     }
   }, [businessTripsData, setBusinessTrips]);
@@ -182,11 +187,11 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               defaultValue={chargeInputData.userDescription}
               rules={{
                 required: 'Required',
-                minLength: { value: 2, message: 'Must be at least 2 characters' },
+                minLength: { value: 2, message: t('Must be at least 2 characters') },
               }}
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Description</FormLabel>
+                  <FormLabel>{t('Description')}</FormLabel>
                   <FormControl>
                     <Input {...field} value={field.value ?? undefined} />
                   </FormControl>
@@ -200,7 +205,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               defaultValue={chargeInputData.defaultTaxCategoryID}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Tax Category Override</FormLabel>
+                  <FormLabel>{t('Tax Category Override')}</FormLabel>
                   <FormControl>
                     <TaxCategorySelect {...field} value={field.value} formPart />
                   </FormControl>
@@ -214,7 +219,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               defaultValue={chargeInputData.businessTripID}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Business Trip</FormLabel>
+                  <FormLabel>{t('Business Trip')}</FormLabel>
                   <FormControl>
                     <div className="flex flex-row items-center gap-2">
                       <ComboBox
@@ -222,7 +227,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
                         data={businessTrips}
                         value={field.value}
                         disabled={fetchingBusinessTrips}
-                        placeholder="Scroll to see all options"
+                        placeholder={t('Scroll to see all options')}
                         formPart
                       />
                       <InsertBusinessTripModal onDone={refetchBusinessTripsCallback} />
@@ -241,7 +246,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
 
                 return (
                   <FormItem>
-                    <FormLabel>Tags</FormLabel>
+                    <FormLabel>{t('Tags')}</FormLabel>
                     <FormControl>
                       <MultiSelect
                         asChild
@@ -251,7 +256,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
                         }
                         defaultValue={selectedTagIds}
                         value={selectedTagIds}
-                        placeholder="Select Tags"
+                        placeholder={t('Select Tags')}
                         variant="default"
                         disabled={fetchingTags}
                         className={fieldState.error ? 'border-red-500' : undefined}
@@ -269,13 +274,13 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               defaultValue={chargeInputData.type}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Charge Type</FormLabel>
+                  <FormLabel>{t('Charge Type')}</FormLabel>
                   <FormControl>
                     <ComboBox
                       {...field}
                       data={chargeTypes}
                       value={field.value}
-                      placeholder="Scroll to see all options"
+                      placeholder={t('Scroll to see all options')}
                       formPart
                     />
                   </FormControl>
@@ -291,7 +296,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               render={({ field }) => (
                 <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Is Invoice-Payment currency difference</FormLabel>
+                    <FormLabel>{t('Is Invoice-Payment currency difference')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -307,7 +312,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               render={({ field }) => (
                 <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Is Decreased VAT</FormLabel>
+                    <FormLabel>{t('Is Decreased VAT')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -323,7 +328,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               render={({ field }) => (
                 <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Optional VAT</FormLabel>
+                    <FormLabel>{t('Optional VAT')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -339,7 +344,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
               render={({ field }) => (
                 <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
                   <div className="space-y-0.5">
-                    <FormLabel>Optional Documents</FormLabel>
+                    <FormLabel>{t('Optional Documents')}</FormLabel>
                   </div>
                   <FormControl>
                     <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -356,10 +361,10 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
             className="mt-8"
             disabled={isChargeLoading || Object.keys(dirtyChargeFields).length === 0}
           >
-            Accept
+            {t('Accept')}
           </Button>
           <Button type="button" variant="outline" className="mt-8" onClick={close}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>

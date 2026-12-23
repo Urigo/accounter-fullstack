@@ -16,6 +16,7 @@ import {
   type TimelessDateString,
 } from '../../../helpers/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
@@ -78,22 +79,22 @@ export const ModifySalaryRecord = ({
 
   useEffect(() => {
     if (pensionFundsError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error fetching pension funds! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error fetching pension funds! 🤥'),
       });
     }
   }, [pensionFundsError]);
   useEffect(() => {
     if (trainingFundsError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error fetching training funds! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error fetching training funds! 🤥'),
       });
     }
   }, [trainingFundsError]);
   useEffect(() => {
     if (employeesError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error employees! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error employees! 🤥'),
       });
     }
   }, [employeesError]);
@@ -208,8 +209,8 @@ export const ModifySalaryRecord = ({
                     data={businesses}
                     value={field.value}
                     disabled={fetchingBusinesses}
-                    label="Employer"
-                    placeholder="Scroll to see all options"
+                    label={t('Employer')}
+                    placeholder={t('Scroll to see all options')}
                     error={fieldState.error?.message}
                   />
                 )}
@@ -219,11 +220,11 @@ export const ModifySalaryRecord = ({
                 control={control}
                 defaultValue={defaultValues?.chargeId}
                 rules={{
-                  pattern: { value: UUID_REGEX, message: 'Invalid UUID' },
+                  pattern: { value: UUID_REGEX, message: t('Invalid UUID') },
                 }}
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Charge ID</FormLabel>
+                    <FormLabel>{t('Charge ID')}</FormLabel>
                     <FormControl>
                       <Input {...field} value={field.value ?? undefined} />
                     </FormControl>
@@ -244,8 +245,8 @@ export const ModifySalaryRecord = ({
                     data={employees}
                     value={field.value}
                     disabled={employeesFetching}
-                    label="Employee"
-                    placeholder="Scroll to see all options"
+                    label={t('Employee')}
+                    placeholder={t('Scroll to see all options')}
                     error={fieldState.error?.message}
                   />
                 )}
@@ -261,10 +262,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Base Salary"
+                    label={t('Base Salary')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -279,10 +280,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Global Additional Hours"
+                    label={t('Global Additional Hours')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -297,10 +298,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Bonus"
+                    label={t('Bonus')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -315,10 +316,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Gift"
+                    label={t('Gift')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -333,10 +334,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Travel and Subsistence"
+                    label={t('Travel and Subsistence')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -351,10 +352,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Recovery"
+                    label={t('Recovery')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                     }}
                   />
                 )}
@@ -368,10 +369,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Takeout"
+                    label={t('Vacation Takeout')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -386,10 +387,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Reserve Duty Pay"
+                    label={t('Reserve Duty Pay')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -404,10 +405,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Voluntary Deductions"
+                    label={t('Voluntary Deductions')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -425,10 +426,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Direct Payment"
+                    label={t('Direct Payment')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -446,8 +447,8 @@ export const ModifySalaryRecord = ({
                     data={pensionFunds}
                     value={field.value}
                     disabled={fetchingPensionFunds}
-                    label="Pension Fund"
-                    placeholder="Scroll to see all options"
+                    label={t('Pension Fund')}
+                    placeholder={t('Scroll to see all options')}
                     error={fieldState.error?.message}
                   />
                 )}
@@ -461,10 +462,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Pension Employee Amount"
+                    label={t('Pension Employee Amount')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -482,7 +483,7 @@ export const ModifySalaryRecord = ({
                     suffix="%"
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Pension Employee Percentage"
+                    label={t('Pension Employee Percentage')}
                   />
                 )}
               />
@@ -495,10 +496,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Pension Employer Amount"
+                    label={t('Pension Employer Amount')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -516,7 +517,7 @@ export const ModifySalaryRecord = ({
                     suffix="%"
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Pension Employer Percentage"
+                    label={t('Pension Employer Percentage')}
                   />
                 )}
               />
@@ -531,10 +532,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Compensations Amount"
+                    label={t('Compensations Amount')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -552,7 +553,7 @@ export const ModifySalaryRecord = ({
                     suffix="%"
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Compensations Percentage"
+                    label={t('Compensations Percentage')}
                   />
                 )}
               />
@@ -568,8 +569,8 @@ export const ModifySalaryRecord = ({
                     data={trainingFunds}
                     value={field.value}
                     disabled={fetchingTrainingFunds}
-                    label="Training Fund"
-                    placeholder="Scroll to see all options"
+                    label={t('Training Fund')}
+                    placeholder={t('Scroll to see all options')}
                     error={fieldState.error?.message}
                   />
                 )}
@@ -583,10 +584,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Training Employee Amount"
+                    label={t('Training Employee Amount')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -604,7 +605,7 @@ export const ModifySalaryRecord = ({
                     suffix="%"
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Training Employee Percentage"
+                    label={t('Training Employee Percentage')}
                   />
                 )}
               />
@@ -617,10 +618,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Training Employer Amount"
+                    label={t('Training Employer Amount')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -638,7 +639,7 @@ export const ModifySalaryRecord = ({
                     suffix="%"
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Training Employer Percentage"
+                    label={t('Training Employer Percentage')}
                   />
                 )}
               />
@@ -653,10 +654,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Social Security - Employee"
+                    label={t('Social Security - Employee')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -671,10 +672,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Social Security - Employer"
+                    label={t('Social Security - Employer')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -689,10 +690,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Health Insurance"
+                    label={t('Health Insurance')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -709,10 +710,10 @@ export const ModifySalaryRecord = ({
                     {...field}
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Income Tax"
+                    label={t('Income Tax')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -728,10 +729,10 @@ export const ModifySalaryRecord = ({
                     value={field.value ?? undefined}
                     error={fieldState.error?.message}
                     decimalScale={0}
-                    label="Notional Expense"
+                    label={t('Notional Expense')}
                     currencyCodeProps={{
                       value: 'ILS',
-                      label: 'Currency',
+                      label: t('Currency'),
                       disabled: true,
                     }}
                   />
@@ -750,7 +751,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Work Days"
+                    label={t('Work Days')}
                   />
                 )}
               />
@@ -795,7 +796,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Days Accrued"
+                    label={t('Vacation Days Accrued')}
                   />
                 )}
               />
@@ -810,7 +811,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Days Taken"
+                    label={t('Vacation Days Taken')}
                   />
                 )}
               />
@@ -825,7 +826,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Days Redeemed"
+                    label={t('Vacation Days Redeemed')}
                   />
                 )}
               />
@@ -840,7 +841,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Balance (Month End)"
+                    label={t('Vacation Balance (Month End)')}
                   />
                 )}
               />
@@ -855,7 +856,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Sick Days Accrued"
+                    label={t('Sick Days Accrued')}
                   />
                 )}
               />
@@ -870,7 +871,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Sick Days Taken"
+                    label={t('Sick Days Taken')}
                   />
                 )}
               />
@@ -885,7 +886,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Sick Balance (Month End)"
+                    label={t('Sick Balance (Month End)')}
                   />
                 )}
               />
@@ -898,10 +899,10 @@ export const ModifySalaryRecord = ({
             className="mt-8"
             disabled={isModifying || Object.keys(dirtySalaryRecordFields).length === 0}
           >
-            Accept
+            {t('Accept')}
           </Button>
           <Button type="button" variant="outline" className="mt-8" onClick={() => onDone()}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import {
   CopyToClipboardButton,
   DeleteDocumentButton,
@@ -31,10 +32,10 @@ export const EditDocumentModal = ({
       onClose={onDone}
       title={
         <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-5">
-          <h1 className="sm:text-2xl font-small text-gray-900">Edit Document</h1>
+          <h1 className="sm:text-2xl font-small text-gray-900">{t('Edit Document')}</h1>
           <div className="flex flex-row gap-2">
-            ID: {documentId}
-            <Tooltip content="Copy ID">
+            {t('ID:')} {documentId}
+            <Tooltip content={t('Copy ID')}>
               <CopyToClipboardButton content={documentId} />
             </Tooltip>
             <UnlinkDocumentButton

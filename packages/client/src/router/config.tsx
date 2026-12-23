@@ -4,6 +4,7 @@ import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
+import { t } from '../i18n/index.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
@@ -385,21 +386,21 @@ export const routes: RouteObject[] = [
         path: ROUTES.LOGIN,
         element: <PublicOnlyGuard>{withSuspense(LoginPage)}</PublicOnlyGuard>,
         handle: {
-          title: 'Login',
+          title: t('Login'),
         },
       },
       {
         path: ROUTES.AUTH_CALLBACK,
         element: withSuspense(AuthCallbackPage),
         handle: {
-          title: 'Processing Login...',
+          title: t('Processing Login...'),
         },
       },
       {
         path: ROUTES.ACCEPT_INVITATION(),
         element: withSuspense(AcceptInvitationPage),
         handle: {
-          title: 'Accept Invitation',
+          title: t('Accept Invitation'),
         },
       },
       // Authenticated but not linked to a business: outside the dashboard shell,
@@ -408,7 +409,7 @@ export const routes: RouteObject[] = [
         path: ROUTES.WELCOME,
         element: withSuspense(WelcomePage),
         handle: {
-          title: 'Welcome',
+          title: t('Welcome'),
         },
       },
 
@@ -432,7 +433,7 @@ export const routes: RouteObject[] = [
               // Charges section
               {
                 path: 'charges',
-                handle: { breadcrumb: 'Charges' },
+                handle: { breadcrumb: t('Charges') },
                 children: [
                   {
                     index: true,
@@ -440,46 +441,46 @@ export const routes: RouteObject[] = [
                     loader: allChargesLoader,
                     shouldRevalidate: shouldRevalidateAllCharges,
                     element: withSuspense(AllCharges, <TableSkeleton />),
-                    handle: { title: 'All Charges' },
+                    handle: { title: t('All Charges') },
                   },
                   {
                     path: 'missing-info',
                     element: withSuspense(MissingInfoCharges, <TableSkeleton />),
                     handle: {
-                      title: 'Missing Info Charges',
-                      breadcrumb: 'Missing Info',
+                      title: t('Missing Info Charges'),
+                      breadcrumb: t('Missing Info'),
                     },
                   },
                   {
                     path: 'ledger-validation',
                     element: withSuspense(ChargesLedgerValidation, <TableSkeleton />),
                     handle: {
-                      title: 'Ledger Validation',
-                      breadcrumb: 'Ledger Validation',
+                      title: t('Ledger Validation'),
+                      breadcrumb: t('Ledger Validation'),
                     },
                   },
                   {
                     path: 'discussions',
                     element: withSuspense(Discussions, <PageSkeleton />),
                     handle: {
-                      title: 'Discussions',
-                      breadcrumb: 'Discussions',
+                      title: t('Discussions'),
+                      breadcrumb: t('Discussions'),
                     },
                   },
                   {
                     path: 'matching',
                     element: withSuspense(ChargeMatchingReviewScreen, <PageSkeleton />),
                     handle: {
-                      title: 'Charge Matching',
-                      breadcrumb: 'Matching',
+                      title: t('Charge Matching'),
+                      breadcrumb: t('Matching'),
                     },
                   },
                   {
                     path: 'manual-automations',
                     element: withSuspense(ManualAutomations, <PageSkeleton />),
                     handle: {
-                      title: 'Manual Automations',
-                      breadcrumb: 'Manual Automations',
+                      title: t('Manual Automations'),
+                      breadcrumb: t('Manual Automations'),
                     },
                   },
                   {
@@ -487,8 +488,8 @@ export const routes: RouteObject[] = [
                     loader: chargeLoader,
                     element: withSuspense(Charge),
                     handle: {
-                      title: 'Charge Details',
-                      breadcrumb: 'Details',
+                      title: t('Charge Details'),
+                      breadcrumb: t('Details'),
                     },
                   },
                 ],
@@ -497,19 +498,19 @@ export const routes: RouteObject[] = [
               // Businesses section
               {
                 path: 'businesses',
-                handle: { breadcrumb: 'Businesses' },
+                handle: { breadcrumb: t('Businesses') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(Businesses, <TableSkeleton />),
-                    handle: { title: 'All Businesses' },
+                    handle: { title: t('All Businesses') },
                   },
                   {
                     path: 'ledger',
                     element: withSuspense(BusinessLedgerRecordsSummary, <TableSkeleton />),
                     handle: {
-                      title: 'Business Ledger Records Summary',
-                      breadcrumb: 'Ledger',
+                      title: t('Business Ledger Records Summary'),
+                      breadcrumb: t('Ledger'),
                     },
                   },
                   {
@@ -519,7 +520,7 @@ export const routes: RouteObject[] = [
                     shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(BusinessScreen),
                     handle: {
-                      title: 'Business Details',
+                      title: t('Business Details'),
                       breadcrumb: businessTabBreadcrumb,
                     },
                   },
@@ -527,32 +528,32 @@ export const routes: RouteObject[] = [
                     path: ':businessId/ledger',
                     element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
                     handle: {
-                      title: 'Business Ledger',
-                      breadcrumb: 'Ledger',
+                      title: t('Business Ledger'),
+                      breadcrumb: t('Ledger'),
                     },
                   },
                   {
                     path: ':businessId/auth-management',
                     element: withSuspense(AuthManagement),
                     handle: {
-                      title: 'Access Management',
-                      breadcrumb: 'Access Management',
+                      title: t('Access Management'),
+                      breadcrumb: t('Access Management'),
                     },
                   },
                   {
                     path: 'transfer-beneficiaries',
                     element: withSuspense(TransferBeneficiaries, <TableSkeleton />),
                     handle: {
-                      title: 'Transfer Beneficiaries',
-                      breadcrumb: 'Transfer Beneficiaries',
+                      title: t('Transfer Beneficiaries'),
+                      breadcrumb: t('Transfer Beneficiaries'),
                     },
                   },
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
                     handle: {
-                      title: 'Clients Contracts',
-                      breadcrumb: 'Contracts',
+                      title: t('Clients Contracts'),
+                      breadcrumb: t('Contracts'),
                     },
                   },
                 ],
@@ -561,19 +562,19 @@ export const routes: RouteObject[] = [
               // Business Trips section
               {
                 path: 'business-trips',
-                handle: { breadcrumb: 'Business Trips' },
+                handle: { breadcrumb: t('Business Trips') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(BusinessTrips, <TableSkeleton />),
-                    handle: { title: 'Business Trips' },
+                    handle: { title: t('Business Trips') },
                   },
                   {
                     path: ':businessTripId',
                     element: withSuspense(BusinessTrip),
                     handle: {
-                      title: 'Business Trip Details',
-                      breadcrumb: 'Details',
+                      title: t('Business Trip Details'),
+                      breadcrumb: t('Details'),
                     },
                   },
                 ],
@@ -582,19 +583,19 @@ export const routes: RouteObject[] = [
               // Charts section
               {
                 path: 'charts',
-                handle: { breadcrumb: 'Charts' },
+                handle: { breadcrumb: t('Charts') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(ChartPage),
-                    handle: { title: 'Charts' },
+                    handle: { title: t('Charts') },
                   },
                   {
                     path: 'monthly-income-expense',
                     element: withSuspense(MonthlyIncomeExpenseChart),
                     handle: {
-                      title: 'Monthly Income/Expense',
-                      breadcrumb: 'Income/Expense',
+                      title: t('Monthly Income/Expense'),
+                      breadcrumb: t('Income/Expense'),
                     },
                   },
                 ],
@@ -603,35 +604,35 @@ export const routes: RouteObject[] = [
               // Documents section
               {
                 path: 'documents',
-                handle: { breadcrumb: 'Documents' },
+                handle: { breadcrumb: t('Documents') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(DocumentsReport, <TableSkeleton />),
-                    handle: { title: 'All Documents' },
+                    handle: { title: t('All Documents') },
                   },
                   {
                     path: 'issue-document',
                     element: withSuspense(IssueDocumentScreen),
                     handle: {
-                      title: 'Issue Document',
-                      breadcrumb: 'Issue Document',
+                      title: t('Issue Document'),
+                      breadcrumb: t('Issue Document'),
                     },
                   },
                   {
                     path: 'issue-documents',
                     element: withSuspense(IssueDocuments),
                     handle: {
-                      title: 'Issue Monthly Documents',
-                      breadcrumb: 'Issue Monthly Documents',
+                      title: t('Issue Monthly Documents'),
+                      breadcrumb: t('Issue Monthly Documents'),
                     },
                   },
                   {
                     path: 'receipts-to-issue',
                     element: withSuspense(ReceiptsToIssue, <PageSkeleton />),
                     handle: {
-                      title: 'Receipts to Issue',
-                      breadcrumb: 'Receipts to Issue',
+                      title: t('Receipts to Issue'),
+                      breadcrumb: t('Receipts to Issue'),
                     },
                   },
                 ],
@@ -640,32 +641,32 @@ export const routes: RouteObject[] = [
               // Reports section
               {
                 path: 'reports',
-                handle: { breadcrumb: 'Reports' },
+                handle: { breadcrumb: t('Reports') },
                 children: [
                   {
                     path: 'trial-balance',
                     element: withSuspense(TrialBalanceReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Trial Balance Report',
-                      breadcrumb: 'Trial Balance',
+                      title: t('Trial Balance Report'),
+                      breadcrumb: t('Trial Balance'),
                     },
                   },
                   {
                     path: 'dynamic-report',
-                    handle: { breadcrumb: 'Dynamic Report' },
+                    handle: { breadcrumb: t('Dynamic Report') },
                     children: [
                       {
                         index: true,
                         element: withSuspense(DynamicReport, <ReportSkeleton />),
-                        handle: { title: 'Dynamic Report' },
+                        handle: { title: t('Dynamic Report') },
                       },
                       {
                         path: ':templateName',
                         element: withSuspense(DynamicReport, <ReportSkeleton />),
                         handle: {
-                          title: 'Dynamic Report',
+                          title: t('Dynamic Report'),
                           breadcrumb: (data: { templateName?: string }) =>
-                            data?.templateName || 'Template',
+                            data?.templateName || t('Template'),
                         },
                       },
                     ],
@@ -679,19 +680,19 @@ export const routes: RouteObject[] = [
                     shouldRevalidate: shouldRevalidateVatMonthlyReport,
                     element: withSuspense(VatMonthlyReport, <ReportSkeleton />),
                     handle: {
-                      title: 'VAT Monthly Report',
-                      breadcrumb: 'VAT Monthly',
+                      title: t('VAT Monthly Report'),
+                      breadcrumb: t('VAT Monthly'),
                     },
                   },
                   {
                     path: 'profit-and-loss',
-                    handle: { breadcrumb: 'Profit & Loss' },
+                    handle: { breadcrumb: t('Profit & Loss') },
                     children: [
                       {
                         index: true,
                         element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
                         handle: {
-                          title: 'Profit & Loss Report',
+                          title: t('Profit & Loss Report'),
                           // the year the report shows: the current one when the URL names none
                           breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
                             String(
@@ -709,13 +710,13 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'tax',
-                    handle: { breadcrumb: 'Tax' },
+                    handle: { breadcrumb: t('Tax') },
                     children: [
                       {
                         index: true,
                         element: withSuspense(TaxReport, <ReportSkeleton />),
                         handle: {
-                          title: 'Tax Report',
+                          title: t('Tax Report'),
                           // the year the report shows: the current one when the URL names none
                           breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
                             String(
@@ -735,69 +736,69 @@ export const routes: RouteObject[] = [
                     path: 'depreciation',
                     element: withSuspense(DepreciationReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Depreciation Report',
-                      breadcrumb: 'Depreciation',
+                      title: t('Depreciation Report'),
+                      breadcrumb: t('Depreciation'),
                     },
                   },
                   {
                     path: 'annual-revenue',
                     element: withSuspense(AnnualRevenueReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Annual Revenue Report',
-                      breadcrumb: 'Annual Revenue',
+                      title: t('Annual Revenue Report'),
+                      breadcrumb: t('Annual Revenue'),
                     },
                   },
                   {
                     path: 'shaam-6111',
                     element: withSuspense(Shaam6111Report, <ReportSkeleton />),
                     handle: {
-                      title: 'Shaam 6111 Report',
-                      breadcrumb: 'Shaam 6111',
+                      title: t('Shaam 6111 Report'),
+                      breadcrumb: t('Shaam 6111'),
                     },
                   },
                   {
                     path: '1214',
                     element: withSuspense(Form1214Report, <ReportSkeleton />),
                     handle: {
-                      title: 'Form 1214 Report',
-                      breadcrumb: 'Form 1214',
+                      title: t('Form 1214 Report'),
+                      breadcrumb: t('Form 1214'),
                     },
                   },
                   {
                     path: '901a',
                     element: withSuspense(Form901aReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Form 901א',
-                      breadcrumb: 'Form 901א',
+                      title: t('Form 901א'),
+                      breadcrumb: t('Form 901א'),
                     },
                   },
                   {
                     path: '973',
                     element: withSuspense(Form973Report, <ReportSkeleton />),
                     handle: {
-                      title: 'Form 973',
-                      breadcrumb: 'Form 973',
+                      title: t('Form 973'),
+                      breadcrumb: t('Form 973'),
                     },
                   },
                   {
                     path: 'irs-codes',
                     element: withSuspense(IrsCodesReport, <ReportSkeleton />),
                     handle: {
-                      title: 'IRS Codes Report',
-                      breadcrumb: 'IRS Codes',
+                      title: t('IRS Codes Report'),
+                      breadcrumb: t('IRS Codes'),
                     },
                   },
                   {
                     path: 'yearly-ledger',
                     element: withSuspense(YearlyLedgerReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Yearly Ledger Report',
-                      breadcrumb: 'Yearly Ledger',
+                      title: t('Yearly Ledger Report'),
+                      breadcrumb: t('Yearly Ledger'),
                     },
                   },
                   {
                     path: 'corporate-tax-ruling-compliance',
-                    handle: { breadcrumb: 'Tax Ruling' },
+                    handle: { breadcrumb: t('Tax Ruling') },
                     children: [
                       {
                         index: true,
@@ -805,7 +806,7 @@ export const routes: RouteObject[] = [
                           CorporateTaxRulingComplianceReport,
                           <ReportSkeleton />,
                         ),
-                        handle: { title: 'Corporate Tax Ruling Compliance Report' },
+                        handle: { title: t('Corporate Tax Ruling Compliance Report') },
                       },
                       {
                         path: ':year',
@@ -814,8 +815,8 @@ export const routes: RouteObject[] = [
                           <ReportSkeleton />,
                         ),
                         handle: {
-                          title: 'Corporate Tax Ruling Compliance Report',
-                          breadcrumb: (data: { year?: string }) => data?.year || 'Year',
+                          title: t('Corporate Tax Ruling Compliance Report'),
+                          breadcrumb: (data: { year?: string }) => data?.year || t('Year'),
                         },
                       },
                     ],
@@ -824,32 +825,32 @@ export const routes: RouteObject[] = [
                     path: 'balance',
                     element: withSuspense(BalanceReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Balance Report',
-                      breadcrumb: 'Balance',
+                      title: t('Balance Report'),
+                      breadcrumb: t('Balance'),
                     },
                   },
                   {
                     path: 'cpi-calculator',
                     element: withSuspense(PriceIndexCalculator),
                     handle: {
-                      title: 'CPI Linkage Calculator',
-                      breadcrumb: 'CPI Calculator',
+                      title: t('CPI Linkage Calculator'),
+                      breadcrumb: t('CPI Calculator'),
                     },
                   },
                   {
                     path: 'securities-semi-annual',
                     element: withSuspense(SecuritiesSemiAnnualReport, <ReportSkeleton />),
                     handle: {
-                      title: 'Securities Semi-Annual Report',
-                      breadcrumb: 'Securities Semi-Annual',
+                      title: t('Securities Semi-Annual Report'),
+                      breadcrumb: t('Securities Semi-Annual'),
                     },
                   },
                   {
                     path: 'validate-reports',
                     element: withSuspense(ValidateReportsScreen),
                     handle: {
-                      title: 'Validate Reports',
-                      breadcrumb: 'Validate',
+                      title: t('Validate Reports'),
+                      breadcrumb: t('Validate'),
                     },
                   },
                 ],
@@ -858,25 +859,27 @@ export const routes: RouteObject[] = [
               // Workflows section
               {
                 path: 'workflows',
-                handle: { breadcrumb: 'Workflows' },
+                handle: { breadcrumb: t('Workflows') },
                 children: [
                   {
                     path: 'annual-audit',
                     handle: {
-                      breadcrumb: 'Annual Audit',
+                      breadcrumb: t('Annual Audit'),
                     },
                     children: [
                       {
                         index: true,
                         element: withSuspense(AnnualAudit),
-                        handle: { title: 'Annual Audit' },
+                        handle: { title: t('Annual Audit') },
                       },
                       {
                         path: ':year',
                         element: withSuspense(AnnualAudit),
                         handle: {
                           title: (data: { year?: string }) =>
-                            data?.year ? `${data.year} Annual Audit` : 'Annual Audit',
+                            data?.year
+                              ? t('{year} Annual Audit', { year: data.year })
+                              : t('Annual Audit'),
                           breadcrumb: (data: { year?: string }) => data?.year || '',
                         },
                       },
@@ -889,55 +892,55 @@ export const routes: RouteObject[] = [
               {
                 path: 'bank-deposits',
                 element: withSuspense(DepositsScreen, <TableSkeleton />),
-                handle: { title: 'Bank Deposits', breadcrumb: 'Bank Deposits' },
+                handle: { title: t('Bank Deposits'), breadcrumb: t('Bank Deposits') },
               },
               {
                 path: 'accountant-approvals',
                 element: withSuspense(AccountantApprovals, <TableSkeleton />),
-                handle: { title: 'Accountant Approvals', breadcrumb: 'Accountant Approvals' },
+                handle: { title: t('Accountant Approvals'), breadcrumb: t('Accountant Approvals') },
               },
               {
                 path: 'salaries',
                 element: withSuspense(Salaries, <TableSkeleton />),
-                handle: { title: 'Salaries', breadcrumb: 'Salaries' },
+                handle: { title: t('Salaries'), breadcrumb: t('Salaries') },
               },
               // People and payroll
               {
                 path: 'workers',
-                handle: { breadcrumb: 'Workers' },
+                handle: { breadcrumb: t('Workers') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(Workers, <TableSkeleton />),
-                    handle: { title: 'Workers' },
+                    handle: { title: t('Workers') },
                   },
                   {
                     path: ':workerId',
                     element: withSuspense(WorkerScreen, <TableSkeleton />),
-                    handle: { title: 'Worker', breadcrumb: 'Worker' },
+                    handle: { title: t('Worker'), breadcrumb: t('Worker') },
                   },
                 ],
               },
               {
                 path: 'payroll',
-                handle: { breadcrumb: 'Payroll' },
+                handle: { breadcrumb: t('Payroll') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(PayrollScreen, <TableSkeleton />),
-                    handle: { title: 'Payroll' },
+                    handle: { title: t('Payroll') },
                   },
                   {
                     path: 'audit',
                     element: withSuspense(PayrollAuditScreen, <TableSkeleton />),
-                    handle: { title: 'Payroll Audit', breadcrumb: 'Audit' },
+                    handle: { title: t('Payroll Audit'), breadcrumb: t('Audit') },
                   },
                   {
                     path: ':month',
                     element: withSuspense(PayrollScreen, <TableSkeleton />),
                     handle: {
-                      title: 'Payroll',
-                      breadcrumb: (params: Params) => params.month ?? 'Month',
+                      title: t('Payroll'),
+                      breadcrumb: (params: Params) => params.month ?? t('Month'),
                     },
                   },
                 ],
@@ -945,42 +948,42 @@ export const routes: RouteObject[] = [
               {
                 path: 'pensions',
                 element: withSuspense(Pensions, <TableSkeleton />),
-                handle: { title: 'Pensions', breadcrumb: 'Pensions' },
+                handle: { title: t('Pensions'), breadcrumb: t('Pensions') },
               },
               {
                 path: 'me/payroll',
                 element: withSuspense(MyPayroll, <TableSkeleton />),
-                handle: { title: 'My Payroll', breadcrumb: 'My Payroll' },
+                handle: { title: t('My Payroll'), breadcrumb: t('My Payroll') },
               },
               {
                 path: 'securities',
-                handle: { breadcrumb: 'Securities' },
+                handle: { breadcrumb: t('Securities') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(Securities, <TableSkeleton />),
-                    handle: { title: 'Securities' },
+                    handle: { title: t('Securities') },
                   },
                   {
                     path: 'year-end-prices',
                     element: withSuspense(SecuritiesYearEndPrices, <TableSkeleton />),
-                    handle: { title: 'Year-End Prices', breadcrumb: 'Year-End Prices' },
+                    handle: { title: t('Year-End Prices'), breadcrumb: t('Year-End Prices') },
                   },
                 ],
               },
               {
                 path: 'tags',
                 element: withSuspense(TagsManager),
-                handle: { title: 'Tags', breadcrumb: 'Tags' },
+                handle: { title: t('Tags'), breadcrumb: t('Tags') },
               },
               {
                 path: 'tax-categories',
-                handle: { breadcrumb: 'Tax Categories' },
+                handle: { breadcrumb: t('Tax Categories') },
                 children: [
                   {
                     index: true,
                     element: withSuspense(TaxCategories),
-                    handle: { title: 'Tax Categories' },
+                    handle: { title: t('Tax Categories') },
                   },
                   {
                     path: ':taxCategoryId',
@@ -991,7 +994,7 @@ export const routes: RouteObject[] = [
                     handle: {
                       // `data` is undefined when the loader threw: the failed match is still listed.
                       title: (data?: TaxCategoryScreenData) =>
-                        data?.financialEntity?.name ?? 'Tax Category',
+                        data?.financialEntity?.name ?? t('Tax Category'),
                       breadcrumb: taxCategoryTabBreadcrumb,
                     },
                   },
@@ -999,8 +1002,8 @@ export const routes: RouteObject[] = [
                     path: ':taxCategoryId/ledger',
                     element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
                     handle: {
-                      title: 'Tax Category Ledger',
-                      breadcrumb: 'Ledger',
+                      title: t('Tax Category Ledger'),
+                      breadcrumb: t('Ledger'),
                     },
                   },
                 ],
@@ -1008,22 +1011,22 @@ export const routes: RouteObject[] = [
               {
                 path: 'sort-codes',
                 element: withSuspense(SortCodes),
-                handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
+                handle: { title: t('Sort Codes'), breadcrumb: t('Sort Codes') },
               },
               {
                 path: 'classification',
                 element: withSuspense(Classification),
-                handle: { title: 'Classification', breadcrumb: 'Classification' },
+                handle: { title: t('Classification'), breadcrumb: t('Classification') },
               },
               {
                 path: 'admin',
                 element: withSuspense(AdminDashboardScreen, <TableSkeleton />),
-                handle: { title: 'Super Admin', breadcrumb: 'Super Admin' },
+                handle: { title: t('Super Admin'), breadcrumb: t('Super Admin') },
               },
               {
                 path: 'admin/agent-feedback',
                 element: withSuspense(AgentFeedbackScreen, <TableSkeleton />),
-                handle: { title: 'Agent Feedback', breadcrumb: 'Agent Feedback' },
+                handle: { title: t('Agent Feedback'), breadcrumb: t('Agent Feedback') },
               },
               {
                 // The create-tenant form now opens over the dashboard; old links still land on it.
@@ -1035,7 +1038,7 @@ export const routes: RouteObject[] = [
               {
                 path: '*',
                 element: withSuspense(PageNotFound),
-                handle: { title: 'Page Not Found' },
+                handle: { title: t('Page Not Found') },
               },
             ],
           },

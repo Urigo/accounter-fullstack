@@ -3,6 +3,7 @@ import { Navigate, useParams } from 'react-router';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import { UserContext } from '@/providers/index.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import { ApiKeysTab } from './api-keys-tab.js';
 import { BusinessUsersTab } from './business-users-tab.js';
 import { InvitationsTab } from './invitations-tab.js';
@@ -21,12 +22,12 @@ export function AuthManagement(): ReactElement {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-2xl font-semibold">Access Management</h1>
+      <h1 className="text-2xl font-semibold">{t('Access Management')}</h1>
       <Tabs defaultValue="api-keys" className="w-full">
         <TabsList>
-          <TabsTrigger value="api-keys">API Keys</TabsTrigger>
-          <TabsTrigger value="invitations">Invitations</TabsTrigger>
-          <TabsTrigger value="users">Users</TabsTrigger>
+          <TabsTrigger value="api-keys">{t('API Keys')}</TabsTrigger>
+          <TabsTrigger value="invitations">{t('Invitations')}</TabsTrigger>
+          <TabsTrigger value="users">{t('Users')}</TabsTrigger>
         </TabsList>
         <TabsContent value="api-keys">
           <ApiKeysTab />

@@ -9,11 +9,12 @@ import {
   PaymentType,
 } from '../../../../../gql/graphql.js';
 import { currencyCodeToLabel, getDocumentNameFromType } from '../../../../../helpers/index.js';
+import { t } from '../../../../../i18n/index.js';
 
 // Helper functions to get enum options with labels
 export const getDocumentLangOptions = () => [
-  { value: DocumentLanguage.English, label: 'English' },
-  { value: DocumentLanguage.Hebrew, label: 'Hebrew' },
+  { value: DocumentLanguage.English, label: t('English') },
+  { value: DocumentLanguage.Hebrew, label: t('Hebrew') },
 ];
 
 // Currencies that can be issued on a document (crypto is not supported by the issuing provider)
@@ -32,14 +33,14 @@ export const getCurrencyOptions = () =>
   DOCUMENT_CURRENCIES.map(currency => ({ value: currency, label: currencyCodeToLabel(currency) }));
 
 export const getVatTypeOptions = () => [
-  { value: DocumentVatType.Default, label: 'Default (Based on business type)' },
-  { value: DocumentVatType.Exempt, label: 'Exempt (VAT free)' },
-  { value: DocumentVatType.Mixed, label: 'Mixed (Contains exempt and due VAT income rows)' },
+  { value: DocumentVatType.Default, label: t('Default (Based on business type)') },
+  { value: DocumentVatType.Exempt, label: t('Exempt (VAT free)') },
+  { value: DocumentVatType.Mixed, label: t('Mixed (Contains exempt and due VAT income rows)') },
 ];
 
 export const getDiscountTypeOptions = () => [
-  { value: DocumentDiscountType.Percentage, label: 'Percentage' },
-  { value: DocumentDiscountType.Sum, label: 'Fixed Amount' },
+  { value: DocumentDiscountType.Percentage, label: t('Percentage') },
+  { value: DocumentDiscountType.Sum, label: t('Fixed Amount') },
 ];
 
 export const getDocumentTypeOptions = () =>
@@ -74,25 +75,25 @@ export const getCountryOptions = () =>
   }));
 
 export const getPaymentTypeOptions = () => [
-  { value: PaymentType.TaxDeduction, label: 'Tax deduction (ניכוי במקור)' },
-  { value: PaymentType.Cash, label: 'Cash (מזומן)' },
-  { value: PaymentType.Cheque, label: 'Cheque (צ׳ק)' },
-  { value: PaymentType.CreditCard, label: 'Credit card (כרטיס אשראי)' },
-  { value: PaymentType.WireTransfer, label: 'Wire-transfer (העברה בנקאית)' },
-  { value: PaymentType.Paypal, label: 'PayPal (פייפאל)' },
-  { value: PaymentType.OtherDeduction, label: 'Other deduction (ניכוי אחר)' },
-  { value: PaymentType.PaymentApp, label: 'Payment app (אפליקציית תשלום)' },
-  { value: PaymentType.Other, label: 'Other (אחר)' },
+  { value: PaymentType.TaxDeduction, label: t('Tax deduction (ניכוי במקור)') },
+  { value: PaymentType.Cash, label: t('Cash (מזומן)') },
+  { value: PaymentType.Cheque, label: t('Cheque (צ׳ק)') },
+  { value: PaymentType.CreditCard, label: t('Credit card (כרטיס אשראי)') },
+  { value: PaymentType.WireTransfer, label: t('Wire-transfer (העברה בנקאית)') },
+  { value: PaymentType.Paypal, label: t('PayPal (פייפאל)') },
+  { value: PaymentType.OtherDeduction, label: t('Other deduction (ניכוי אחר)') },
+  { value: PaymentType.PaymentApp, label: t('Payment app (אפליקציית תשלום)') },
+  { value: PaymentType.Other, label: t('Other (אחר)') },
 ];
 
 export const getCardTypeOptions = () => [
-  { value: DocumentPaymentRecordCardType.Unknown, label: 'Unknown (לא ידוע)' },
-  { value: DocumentPaymentRecordCardType.Isracard, label: 'Isracard (ישראכרט)' },
-  { value: DocumentPaymentRecordCardType.Visa, label: 'Visa (ויזה)' },
-  { value: DocumentPaymentRecordCardType.Mastercard, label: 'Mastercard (מאסטרקארד)' },
+  { value: DocumentPaymentRecordCardType.Unknown, label: t('Unknown (לא ידוע)') },
+  { value: DocumentPaymentRecordCardType.Isracard, label: t('Isracard (ישראכרט)') },
+  { value: DocumentPaymentRecordCardType.Visa, label: t('Visa (ויזה)') },
+  { value: DocumentPaymentRecordCardType.Mastercard, label: t('Mastercard (מאסטרקארד)') },
   {
     value: DocumentPaymentRecordCardType.AmericanExpress,
-    label: 'American Express (אמריקן אקספרס)',
+    label: t('American Express (אמריקן אקספרס)'),
   },
-  { value: DocumentPaymentRecordCardType.Diners, label: 'Diners (דיינרס)' },
+  { value: DocumentPaymentRecordCardType.Diners, label: t('Diners (דיינרס)') },
 ];

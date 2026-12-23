@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import type { Currency, DepositTransactionFieldsFragment } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import {
   Amount,
@@ -80,12 +81,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Date
+          {t('Date')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -97,7 +98,7 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
   {
     id: 'indicator',
     accessorKey: 'amount.raw',
-    header: 'Type',
+    header: t('Type'),
     cell: ({ row }) => {
       return <DepositIndicator transaction={row.original} />;
     },
@@ -111,12 +112,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Origin Amount
+          {t('Origin Amount')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -134,12 +135,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Origin Balance
+          {t('Origin Balance')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -157,12 +158,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Interest
+          {t('Interest')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -180,12 +181,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Local Amount
+          {t('Local Amount')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -203,12 +204,12 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Local Balance
+          {t('Local Balance')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );

@@ -17,6 +17,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTaxProfile } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -45,27 +46,27 @@ import type { TaxProfileVersion } from './types.js';
 `;
 
 const MARITAL_LABELS: Record<MaritalStatus, string> = {
-  [MaritalStatus.Single]: 'Single',
-  [MaritalStatus.Married]: 'Married',
-  [MaritalStatus.Divorced]: 'Divorced',
-  [MaritalStatus.Widowed]: 'Widowed',
-  [MaritalStatus.Separated]: 'Separated',
+  [MaritalStatus.Single]: t('Single'),
+  [MaritalStatus.Married]: t('Married'),
+  [MaritalStatus.Divorced]: t('Divorced'),
+  [MaritalStatus.Widowed]: t('Widowed'),
+  [MaritalStatus.Separated]: t('Separated'),
 };
 
 const DEGREE_LABELS: Record<AcademicDegreeKind, string> = {
-  [AcademicDegreeKind.Bachelor]: 'Bachelor',
-  [AcademicDegreeKind.Master]: 'Master',
-  [AcademicDegreeKind.Doctorate]: 'Doctorate',
-  [AcademicDegreeKind.ProfessionalCertificate]: 'Professional certificate',
+  [AcademicDegreeKind.Bachelor]: t('Bachelor'),
+  [AcademicDegreeKind.Master]: t('Master'),
+  [AcademicDegreeKind.Doctorate]: t('Doctorate'),
+  [AcademicDegreeKind.ProfessionalCertificate]: t('Professional certificate'),
 };
 
 const OTHER_INCOME_LABELS: Record<OtherIncomeKind, string> = {
-  [OtherIncomeKind.OtherEmployer]: 'Another employer',
-  [OtherIncomeKind.PartialJob]: 'Partial job',
-  [OtherIncomeKind.Allowance]: 'Allowance',
-  [OtherIncomeKind.Scholarship]: 'Scholarship',
-  [OtherIncomeKind.Pension]: 'Pension',
-  [OtherIncomeKind.Other]: 'Other',
+  [OtherIncomeKind.OtherEmployer]: t('Another employer'),
+  [OtherIncomeKind.PartialJob]: t('Partial job'),
+  [OtherIncomeKind.Allowance]: t('Allowance'),
+  [OtherIncomeKind.Scholarship]: t('Scholarship'),
+  [OtherIncomeKind.Pension]: t('Pension'),
+  [OtherIncomeKind.Other]: t('Other'),
 };
 
 type Props = {
@@ -109,7 +110,7 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
         {canEdit && !adding && (
           <Button onClick={() => setAdding(true)}>
             <Plus className="size-4" />
-            {current ? 'New version' : `Add ${year} profile`}
+            {current ? t('New version') : t('Add {year} profile', { year })}
           </Button>
         )}
       </div>
@@ -118,7 +119,7 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm text-gray-500">
-              Credit points by the Tax Authority
+              {t('Credit points by the Tax Authority')}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold tabular-nums">
@@ -129,7 +130,9 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-gray-500">Credit points used in payroll</CardTitle>
+            <CardTitle className="text-sm text-gray-500">
+              {t('Credit points used in payroll')}
+            </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col">
             <span className="text-2xl font-semibold tabular-nums">
@@ -137,20 +140,20 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
             </span>
             {latestPayslip && (
               <span className="text-xs text-gray-500">
-                on the payslip of {formatMonth(latestPayslip.month)}
+                {t('on the payslip of {month}', { month: formatMonth(latestPayslip.month) })}
               </span>
             )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-gray-500">Signed Form 101</CardTitle>
+            <CardTitle className="text-sm text-gray-500">{t('Signed Form 101')}</CardTitle>
           </CardHeader>
           <CardContent>
             {current?.signedAt ? (
-              <span>Signed {current.signedAt}</span>
+              <span>{t('Signed {date}', { date: current.signedAt })}</span>
             ) : (
-              <span className="text-amber-700">Not signed for {year}</span>
+              <span className="text-amber-700">{t('Not signed for {year}', { year })}</span>
             )}
           </CardContent>
         </Card>
@@ -171,8 +174,10 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
 
       {versions.length === 0 ? (
         <p className="text-gray-500">
-          No tax profile for {year}.
-          {previousYear ? ` The last one is of ${previousYear.taxYear}.` : ''}
+          {t('No tax profile for {year}.', { year })}
+          {previousYear
+            ? ` ${t('The last one is of {year}.', { year: previousYear.taxYear })}`
+            : ''}
         </p>
       ) : (
         versions.map((version, index) => (
@@ -187,7 +192,7 @@ function yesNo(value: boolean | null | undefined): string {
   if (value == null) {
     return '—';
   }
-  return value ? 'Yes' : 'No';
+  return value ? t('Yes') : t('No');
 }
 
 function TaxProfileCard({
@@ -198,42 +203,45 @@ function TaxProfileCard({
   current: boolean;
 }): ReactElement {
   const facts: [string, string][] = [
-    ['Marital status', profile.maritalStatus ? MARITAL_LABELS[profile.maritalStatus] : '—'],
-    ['Spouse has income', yesNo(profile.spouseHasIncome)],
-    ['Single parent', yesNo(profile.singleParent)],
-    ['Disabled', yesNo(profile.disabled)],
-    ['Main employer', yesNo(profile.mainEmployer)],
+    [t('Marital status'), profile.maritalStatus ? MARITAL_LABELS[profile.maritalStatus] : '—'],
+    [t('Spouse has income'), yesNo(profile.spouseHasIncome)],
+    [t('Single parent'), yesNo(profile.singleParent)],
+    [t('Disabled'), yesNo(profile.disabled)],
+    [t('Main employer'), yesNo(profile.mainEmployer)],
     [
-      'Other income',
+      t('Other income'),
       profile.hasOtherIncome
         ? profile.otherIncomeKind
           ? OTHER_INCOME_LABELS[profile.otherIncomeKind]
-          : 'Yes'
-        : 'No',
+          : t('Yes')
+        : t('No'),
     ],
-    ['New immigrant since', profile.newImmigrantSince ?? '—'],
-    ['Returning resident since', profile.returningResidentSince ?? '—'],
+    [t('New immigrant since'), profile.newImmigrantSince ?? '—'],
+    [t('Returning resident since'), profile.returningResidentSince ?? '—'],
     [
-      'Discharged soldier',
+      t('Discharged soldier'),
       profile.dischargedSoldierRelease
-        ? `${profile.dischargedSoldierRelease}${profile.militaryServiceMonths ? ` (${profile.militaryServiceMonths} months)` : ''}`
+        ? `${profile.dischargedSoldierRelease}${profile.militaryServiceMonths ? ` (${t('{count} months', { count: profile.militaryServiceMonths })})` : ''}`
         : '—',
     ],
     [
-      'Eligible town',
+      t('Eligible town'),
       profile.eligibleTown
-        ? `${profile.eligibleTown}${profile.eligibleTownSince ? ` since ${profile.eligibleTownSince}` : ''}`
+        ? `${profile.eligibleTown}${profile.eligibleTownSince ? ` ${t('since {date}', { date: profile.eligibleTownSince })}` : ''}`
         : '—',
     ],
-    ['Pays alimony', yesNo(profile.paysAlimony)],
+    [t('Pays alimony'), yesNo(profile.paysAlimony)],
   ];
 
   return (
     <Card data-testid="tax-profile-version">
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
-          {profile.taxYear}, from {formatMonth(profile.effectiveFrom)}
-          {current && <Badge variant="secondary">Current</Badge>}
+          {t('{year}, from {month}', {
+            year: profile.taxYear,
+            month: formatMonth(profile.effectiveFrom),
+          })}
+          {current && <Badge variant="secondary">{t('Current')}</Badge>}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
@@ -248,21 +256,21 @@ function TaxProfileCard({
         <div className="grid gap-4 md:grid-cols-3">
           <div>
             <h4 className="mb-1 text-xs font-semibold text-gray-500">
-              Children ({profile.children.length})
+              {t('Children ({count})', { count: profile.children.length })}
             </h4>
             <ul className="flex flex-col gap-0.5">
               {profile.children.map(child => (
                 <li key={child.birthDate}>
-                  Born {child.birthDate}
-                  {child.inCustody ? ', in custody' : ''}
-                  {child.receivesChildAllowance ? ', child allowance' : ''}
-                  {child.disabled ? ', disabled' : ''}
+                  {t('Born {date}', { date: child.birthDate })}
+                  {child.inCustody ? `, ${t('in custody')}` : ''}
+                  {child.receivesChildAllowance ? `, ${t('child allowance')}` : ''}
+                  {child.disabled ? `, ${t('disabled')}` : ''}
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h4 className="mb-1 text-xs font-semibold text-gray-500">Degrees</h4>
+            <h4 className="mb-1 text-xs font-semibold text-gray-500">{t('Degrees')}</h4>
             <ul className="flex flex-col gap-0.5">
               {profile.degrees.map(degree => (
                 <li key={`${degree.kind}-${degree.completedOn}`}>
@@ -273,17 +281,17 @@ function TaxProfileCard({
           </div>
           <div>
             <h4 className="mb-1 text-xs font-semibold text-gray-500">
-              Tax coordination certificates
+              {t('Tax coordination certificates')}
             </h4>
             <ul className="flex flex-col gap-0.5">
               {profile.coordinationCertificates.map(certificate => (
                 <li key={`${certificate.reference}-${certificate.validFrom}`}>
-                  {certificate.reference ?? 'Certificate'}: {certificate.validFrom} –{' '}
+                  {certificate.reference ?? t('Certificate')}: {certificate.validFrom} –{' '}
                   {certificate.validTo}
                   {certificate.taxRate == null ? '' : `, ${formatPercent(certificate.taxRate)}`}
                   {certificate.creditPointsHere == null
                     ? ''
-                    : `, ${formatNumber(certificate.creditPointsHere)} points here`}
+                    : `, ${t('{count} points here', { count: formatNumber(certificate.creditPointsHere) })}`}
                 </li>
               ))}
             </ul>
@@ -403,7 +411,7 @@ function TaxProfileForm({
   // Plain data, compared with what the form opened with: comparing the serialized forms is exact
   useUnsavedChangesGuard(
     JSON.stringify(form) !== JSON.stringify(fromProfile(year, base)),
-    'You have an unsaved new tax profile. Discard it and leave?',
+    t('You have an unsaved new tax profile. Discard it and leave?'),
   );
   const { fetching, execute } = useAddEmployeeTaxProfile();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
@@ -497,25 +505,27 @@ function TaxProfileForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Tax profile for {year} (Form 101)</CardTitle>
+        <CardTitle className="text-base">
+          {t('Tax profile for {year} (Form 101)', { year })}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <div className="grid gap-3 md:grid-cols-4">
-            {input('effectiveFrom', 'Effective from', {
+            {input('effectiveFrom', t('Effective from'), {
               type: 'month',
               min: `${year}-01`,
               max: `${year}-12`,
               required: true,
             })}
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tax-marital">Marital status</Label>
+              <Label htmlFor="tax-marital">{t('Marital status')}</Label>
               <Select
                 value={form.maritalStatus}
                 onValueChange={value => set('maritalStatus', value as MaritalStatus)}
               >
                 <SelectTrigger id="tax-marital">
-                  <SelectValue placeholder="Choose" />
+                  <SelectValue placeholder={t('Choose')} />
                 </SelectTrigger>
                 <SelectContent>
                   {Object.values(MaritalStatus).map(status => (
@@ -526,26 +536,26 @@ function TaxProfileForm({
                 </SelectContent>
               </Select>
             </div>
-            {input('authorityCreditPoints', 'Credit points by the Tax Authority', {
+            {input('authorityCreditPoints', t('Credit points by the Tax Authority'), {
               type: 'number',
               step: '0.25',
             })}
-            {input('signedAt', 'Form 101 signed on', { type: 'date' })}
+            {input('signedAt', t('Form 101 signed on'), { type: 'date' })}
           </div>
           <div className="grid gap-3 md:grid-cols-4">
-            {toggle('spouseHasIncome', 'Spouse has income')}
-            {toggle('singleParent', 'Single parent')}
-            {toggle('disabled', 'Disabled (or blind)')}
-            {toggle('paysAlimony', 'Pays alimony')}
-            {toggle('mainEmployer', 'This is the main employer')}
-            {toggle('hasOtherIncome', 'Has other income')}
+            {toggle('spouseHasIncome', t('Spouse has income'))}
+            {toggle('singleParent', t('Single parent'))}
+            {toggle('disabled', t('Disabled (or blind)'))}
+            {toggle('paysAlimony', t('Pays alimony'))}
+            {toggle('mainEmployer', t('This is the main employer'))}
+            {toggle('hasOtherIncome', t('Has other income'))}
             {form.hasOtherIncome && (
               <Select
                 value={form.otherIncomeKind}
                 onValueChange={value => set('otherIncomeKind', value as OtherIncomeKind)}
               >
-                <SelectTrigger aria-label="Other income kind">
-                  <SelectValue placeholder="Kind of other income" />
+                <SelectTrigger aria-label={t('Other income kind')}>
+                  <SelectValue placeholder={t('Kind of other income')} />
                 </SelectTrigger>
                 <SelectContent>
                   {Object.values(OtherIncomeKind).map(kind => (
@@ -558,16 +568,16 @@ function TaxProfileForm({
             )}
           </div>
           <div className="grid gap-3 md:grid-cols-4">
-            {input('newImmigrantSince', 'New immigrant since', { type: 'date' })}
-            {input('returningResidentSince', 'Returning resident since', { type: 'date' })}
-            {input('dischargedSoldierRelease', 'Discharged from service on', { type: 'date' })}
-            {input('militaryServiceMonths', 'Months of service', { type: 'number' })}
-            {input('eligibleTown', 'Eligible town')}
-            {input('eligibleTownSince', 'Living there since', { type: 'date' })}
+            {input('newImmigrantSince', t('New immigrant since'), { type: 'date' })}
+            {input('returningResidentSince', t('Returning resident since'), { type: 'date' })}
+            {input('dischargedSoldierRelease', t('Discharged from service on'), { type: 'date' })}
+            {input('militaryServiceMonths', t('Months of service'), { type: 'number' })}
+            {input('eligibleTown', t('Eligible town'))}
+            {input('eligibleTownSince', t('Living there since'), { type: 'date' })}
           </div>
 
           <ListEditor
-            label="Children"
+            label={t('Children')}
             items={form.children}
             onChange={items => set('children', items)}
             create={() => ({
@@ -578,7 +588,7 @@ function TaxProfileForm({
             })}
             renderItem={(child, update) => (
               <>
-                <Cell label="Birth date">
+                <Cell label={t('Birth date')}>
                   <Input
                     type="date"
                     value={child.birthDate}
@@ -590,7 +600,7 @@ function TaxProfileForm({
                     checked={child.inCustody}
                     onCheckedChange={checked => update({ inCustody: checked === true })}
                   />
-                  In custody
+                  {t('In custody')}
                 </Label>
                 <Label className="flex items-center gap-1 pb-2 text-xs font-normal">
                   <Checkbox
@@ -599,27 +609,27 @@ function TaxProfileForm({
                       update({ receivesChildAllowance: checked === true })
                     }
                   />
-                  Child allowance
+                  {t('Child allowance')}
                 </Label>
                 <Label className="flex items-center gap-1 pb-2 text-xs font-normal">
                   <Checkbox
                     checked={child.disabled}
                     onCheckedChange={checked => update({ disabled: checked === true })}
                   />
-                  Disabled
+                  {t('Disabled')}
                 </Label>
               </>
             )}
           />
 
           <ListEditor
-            label="Academic degrees"
+            label={t('Academic degrees')}
             items={form.degrees}
             onChange={items => set('degrees', items)}
             create={() => ({ kind: AcademicDegreeKind.Bachelor, completedOn: '' })}
             renderItem={(degree, update) => (
               <>
-                <Cell label="Degree">
+                <Cell label={t('Degree')}>
                   <Select
                     value={degree.kind}
                     onValueChange={value => update({ kind: value as AcademicDegreeKind })}
@@ -636,7 +646,7 @@ function TaxProfileForm({
                     </SelectContent>
                   </Select>
                 </Cell>
-                <Cell label="Completed on">
+                <Cell label={t('Completed on')}>
                   <Input
                     type="date"
                     value={degree.completedOn}
@@ -648,7 +658,7 @@ function TaxProfileForm({
           />
 
           <ListEditor
-            label="Tax coordination certificates (תיאום מס)"
+            label={t('Tax coordination certificates (תיאום מס)')}
             items={form.coordinationCertificates}
             onChange={items => set('coordinationCertificates', items)}
             create={() => ({
@@ -661,28 +671,28 @@ function TaxProfileForm({
             })}
             renderItem={(certificate, update) => (
               <>
-                <Cell label="Reference">
+                <Cell label={t('Reference')}>
                   <Input
                     className="w-32"
                     value={certificate.reference}
                     onChange={event => update({ reference: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Valid from">
+                <Cell label={t('Valid from')}>
                   <Input
                     type="date"
                     value={certificate.validFrom}
                     onChange={event => update({ validFrom: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Valid to">
+                <Cell label={t('Valid to')}>
                   <Input
                     type="date"
                     value={certificate.validTo}
                     onChange={event => update({ validTo: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Tax rate %">
+                <Cell label={t('Tax rate %')}>
                   <Input
                     type="number"
                     step="0.01"
@@ -691,7 +701,7 @@ function TaxProfileForm({
                     onChange={event => update({ taxRate: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Credit points here">
+                <Cell label={t('Credit points here')}>
                   <Input
                     type="number"
                     step="0.25"
@@ -700,7 +710,7 @@ function TaxProfileForm({
                     onChange={event => update({ creditPointsHere: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Ceiling (₪)">
+                <Cell label={t('Ceiling (₪)')}>
                   <Input
                     type="number"
                     step="0.01"
@@ -714,7 +724,7 @@ function TaxProfileForm({
           />
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="tax-notes">Notes</Label>
+            <Label htmlFor="tax-notes">{t('Notes')}</Label>
             <Textarea
               id="tax-notes"
               value={form.notes}
@@ -724,10 +734,10 @@ function TaxProfileForm({
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!valid || fetching}>
-              Save tax profile
+              {t('Save tax profile')}
             </Button>
           </div>
         </form>
