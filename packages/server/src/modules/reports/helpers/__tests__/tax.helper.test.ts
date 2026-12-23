@@ -582,6 +582,44 @@ describe('computeCurrentTax with foreign tax withheld on securities income', () 
     expect(result.foreignTaxCredit).toBeCloseTo(100 * 0.23 + 10);
   });
 
+  it('splits the credit by the withholding tax category of each kind, to the cent', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 + 200,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 50, withholdingTaxCategoryId: 'dividend-withholding' },
+        { income: 200, foreignTax: 10.004, withholdingTaxCategoryId: 'bond-withholding' },
+      ],
+    });
+
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: 'dividend-withholding', amount: 23 },
+      { taxCategoryId: 'bond-withholding', amount: 10 },
+    ]);
+  });
+
+  it('gives the kinds the tax of the basket in their order when it caps the credit', () => {
+    // other regular-rate expenses of 200 leave 100 of the 300 taxable: a tax of 23
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 20, withholdingTaxCategoryId: 'dividend-withholding' },
+        { income: 200, foreignTax: 10, withholdingTaxCategoryId: 'bond-withholding' },
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(23);
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: 'dividend-withholding', amount: 20 },
+      { taxCategoryId: 'bond-withholding', amount: 3 },
+    ]);
+  });
+
   it('credits no more than the tax of the basket the income is in', () => {
     // other regular-rate expenses of 120 leave 30 of the 150 dividends taxable
     const result = computeCurrentTax({

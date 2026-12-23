@@ -16,6 +16,7 @@ import {
 import {
   calculateYearTax,
   computeDeferredTax,
+  FOREIGN_TAX_CREDIT_REFERENCE,
   type DeferredTaxByBasket,
   type TaxBasketKey,
 } from '../../../../reports/helpers/tax.helper.js';
@@ -148,11 +149,11 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       decoratedLedgerByYear.get(year)?.push(decoratedRecord);
     });
 
-    const { taxBaskets, currentTaxExpense: yearTax } = await calculateYearTax(
-      injector,
-      year,
-      decoratedLedgerByYear,
-    );
+    const {
+      taxBaskets,
+      currentTaxExpense: yearTax,
+      foreignTaxCreditByTaxCategory = [],
+    } = await calculateYearTax(injector, year, decoratedLedgerByYear);
 
     const errors = new Set<string>();
     // the settings to configure, for the charge's error section to offer setting them
@@ -260,6 +261,30 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
           localCurrencyCreditAmount1: currentTaxExpense,
           localCurrencyDebitAmount1: currentTaxExpense,
           description: `Tax expenses for ${year}`,
+        }),
+      );
+    }
+
+    // Foreign tax withheld on the year's income pays a part of its tax: the credit is moved from
+    // the withholding tax category to the tax authority, which is then owed the tax less the
+    // credit. It is never more than the current tax booked above: a tax that a carried loss
+    // covers is not there to credit
+    let foreignTaxCreditRoom = Math.round(currentTaxExpense * 100) / 100;
+    for (const { taxCategoryId, amount: credit } of foreignTaxCreditByTaxCategory) {
+      const amount = Math.round(Math.min(credit, foreignTaxCreditRoom) * 100) / 100;
+      if (amount <= 0) {
+        continue;
+      }
+      foreignTaxCreditRoom -= amount;
+      ledgerEntries.push(
+        yearEndEntry({
+          isCreditorCounterparty: false,
+          debitAccountID1: taxBusinessId,
+          creditAccountID1: taxCategoryId,
+          localCurrencyDebitAmount1: amount,
+          localCurrencyCreditAmount1: amount,
+          description: `Foreign tax credit for ${year}`,
+          reference: FOREIGN_TAX_CREDIT_REFERENCE,
         }),
       );
     }

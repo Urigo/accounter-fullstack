@@ -6,7 +6,7 @@ import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corpo
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
-import { calculateTaxAmounts } from '../tax.helper.js';
+import { calculateTaxAmounts, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
 
 /*
  * The unrealized gain or loss of the year-end securities fair value charge is in the books but not
@@ -27,6 +27,7 @@ const FEES = 'tax-category-securities-fees';
 const CONSULTANCY = 'tax-category-financial-consultancy';
 const INCOME = 'tax-category-income';
 const BANK = 'bank-account';
+const TAX_AUTHORITY = 'tax-authority';
 
 type SortCodeRow = { key: number; tax_treatment: string | null };
 
@@ -75,7 +76,7 @@ function mockInjector(
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
-const BALANCE_SHEET = new Set([BANK, ADJUSTMENT, SECURITIES, DIVIDEND_WITHHOLDING]);
+const BALANCE_SHEET = new Set([BANK, ADJUSTMENT, SECURITIES, DIVIDEND_WITHHOLDING, TAX_AUTHORITY]);
 
 /** A record debiting one entity and crediting another, in shekels */
 function record(debit: string, credit: string, amount: number): DecoratedLedgerRecord {
@@ -291,5 +292,36 @@ describe('calculateTaxAmounts with a securities capital result', () => {
     expect(result.capitalLoss).toBeCloseTo(2850, 6);
     expect(result.currentTaxExpense).toBeCloseTo(500 * 0.23, 6);
     expect(result.foreignTaxCredit).toBeCloseTo(23, 6);
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 23 },
+    ]);
+  });
+
+  it('keeps the credit once the tax expenses charge has settled it against the tax authority', async () => {
+    const settlement = {
+      ...record(TAX_AUTHORITY, DIVIDEND_WITHHOLDING, 23),
+      reference1: FOREIGN_TAX_CREDIT_REFERENCE,
+    };
+    const records = [
+      regularRateRecord(BANK, FOREIGN_DIVIDEND, 127),
+      regularRateRecord(DIVIDEND_WITHHOLDING, FOREIGN_DIVIDEND, 23),
+      settlement,
+    ];
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, 150);
+
+    expect(result.foreignTaxCredit).toBeCloseTo(23, 6);
+  });
+
+  it('nets a refund of withheld tax, which carries no such reference', async () => {
+    const records = [
+      regularRateRecord(BANK, FOREIGN_DIVIDEND, 127),
+      regularRateRecord(DIVIDEND_WITHHOLDING, FOREIGN_DIVIDEND, 23),
+      record(BANK, DIVIDEND_WITHHOLDING, 8),
+    ];
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, 150);
+
+    expect(result.foreignTaxCredit).toBeCloseTo(15, 6);
   });
 });
