@@ -56,6 +56,13 @@ export function researchAndDevelopmentForTax(
  * The tax computation of `year`, shared by the tax report, the tax-expense charge and 6111 so they
  * always agree. `decoratedLedgerByYear` must hold `year` and the two years before it (section 20A).
  */
+/**
+ * The reference of the ledger record by which the tax expenses charge settles the year's foreign
+ * tax credit: it moves the credit from the withholding tax category to the tax authority. The
+ * computation reads the withheld tax without it.
+ */
+export const FOREIGN_TAX_CREDIT_REFERENCE = 'foreign-tax-credit';
+
 export async function calculateYearTax(
   injector: Injector,
   year: number,
@@ -322,7 +329,12 @@ export async function calculateTaxAmounts(
 
   // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
   // credited against the Israeli tax on that kind of income only. The withheld tax is what the
-  // year's ledger debited on the withholding tax category, on any sort code
+  // year's ledger debited on the withholding tax category, on any sort code. The record by which
+  // the tax expenses charge settles the credit against the tax authority is not a refund of
+  // withheld tax: it is left out, so that booking the credit does not undo it
+  const withheldTaxLedgerRecords = decoratedLedgerRecords.filter(
+    record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
+  );
   const securitiesIncomeForeignTax = (
     [
       ['FOREIGN_DIVIDEND_INCOME', 'FOREIGN_DIVIDEND_WITHHOLDING_TAX'],
@@ -334,18 +346,17 @@ export async function calculateTaxAmounts(
     if (!incomeId || !withholdingId) {
       return [];
     }
-    const [income, foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(
-      decoratedLedgerRecords,
-      [
-        {
-          rule: (taxCategoryId, sortCode) =>
-            taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
-          negate: false,
-        },
-        { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
-      ],
-    );
-    return [{ income, foreignTax }];
+    const [income] = amountByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
+      {
+        rule: (taxCategoryId, sortCode) =>
+          taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
+        negate: false,
+      },
+    ]);
+    const [foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(withheldTaxLedgerRecords, [
+      { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
+    ]);
+    return [{ income, foreignTax, withholdingTaxCategoryId: withholdingId }];
   });
 
   const researchAndDevelopmentExpensesForTax =
@@ -469,6 +480,9 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *   `computeDeferredTax`) and before the foreign tax credit; never negative.
  * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
+ * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
+ *   is booked on (the kinds that name one), each to the cent. When the tax of the basket caps the
+ *   credit, the kinds use it in their order.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
  * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
  *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
@@ -498,13 +512,20 @@ export function computeCurrentTax({
    * The securities income by kind (each a part of `capitalLossOffsetRoom`), with the foreign tax
    * withheld on it
    */
-  securitiesIncomeForeignTax?: readonly { income: number; foreignTax: number }[];
+  securitiesIncomeForeignTax?: readonly {
+    income: number;
+    foreignTax: number;
+    /** The tax category the withheld foreign tax is booked on */
+    withholdingTaxCategoryId?: string;
+  }[];
 }) {
   const separateBaskets = taxRate !== specialTaxRate;
   // the foreign tax a kind of income can use: no more than the tax on that income
-  const creditableForeignTax = securitiesIncomeForeignTax.reduce(
-    (total, { income, foreignTax }) =>
-      total + Math.min(Math.max(0, foreignTax), Math.max(0, income) * specialTaxRate),
+  const creditableForeignTaxByKind = securitiesIncomeForeignTax.map(({ income, foreignTax }) =>
+    Math.min(Math.max(0, foreignTax), Math.max(0, income) * specialTaxRate),
+  );
+  const creditableForeignTax = creditableForeignTaxByKind.reduce(
+    (total, amount) => total + amount,
     0,
   );
   const incomeCoveredByForeignTax = specialTaxRate > 0 ? creditableForeignTax / specialTaxRate : 0;
@@ -535,6 +556,20 @@ export function computeCurrentTax({
   // the securities income is in the regular-rate basket, or in the single one
   const securitiesBasketTax =
     rateBaskets.find(({ basket }) => basket !== 'PREFERRED_RATE')?.tax ?? 0;
+  const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
+  let foreignTaxCreditLeft = foreignTaxCredit;
+  const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
+  securitiesIncomeForeignTax.forEach(({ withholdingTaxCategoryId }, index) => {
+    const amount = Math.min(creditableForeignTaxByKind[index], foreignTaxCreditLeft);
+    foreignTaxCreditLeft -= amount;
+    const cents = Math.round(amount * 100) / 100;
+    if (withholdingTaxCategoryId && cents > 0) {
+      foreignTaxCreditByTaxCategory.push({
+        taxCategoryId: withholdingTaxCategoryId,
+        amount: cents,
+      });
+    }
+  });
 
   return {
     taxBaskets,
@@ -544,7 +579,8 @@ export function computeCurrentTax({
     specialTaxableIncomeLoss: lossOf('REGULAR_RATE'),
     capitalLossOffset,
     capitalLoss,
-    foreignTaxCredit: Math.min(creditableForeignTax, securitiesBasketTax),
+    foreignTaxCredit,
+    foreignTaxCreditByTaxCategory,
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&
