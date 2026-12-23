@@ -412,7 +412,7 @@ export class TaxCategoriesProvider {
     this.invalidateTaxCategoryById(taxCategoryId);
 
     // delete tax category
-    deleteTaxCategory.run({ taxCategoryId }, this.db);
+    await deleteTaxCategory.run({ taxCategoryId }, this.db);
   }
 
   public async replaceTaxCategory(

@@ -144,7 +144,7 @@ async function expenseAccommodationTaxableAmounts(
   ) as BusinessTripAttendeeStayInput[];
   let cumulativeExpenseAccommodationNights = 0;
 
-  attendeesStay.map(async ({ attendeeId, nightsCount = 0 }) => {
+  attendeesStay.map(({ attendeeId, nightsCount = 0 }) => {
     cumulativeExpenseAccommodationNights += nightsCount;
 
     if (!attendeesAccommodationMap.has(attendeeId)) {
