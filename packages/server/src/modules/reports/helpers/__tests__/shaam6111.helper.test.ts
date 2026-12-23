@@ -340,6 +340,24 @@ describe('manual tax-adjustment amounts', () => {
     expect(issues.map(issue => issue.path)).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
   });
 
+  // T40 (review of #5100, "manual amounts don't flow"): fails on main. A manual amount moves 400
+  // and 500, but 510 (the same income, at the preferred rate) keeps the computed amount, so the
+  // file states two different taxable incomes
+  it('moves the preferred-rate income (510) with the taxable income the manual amounts change', () => {
+    const preferredRate = { ...inputs, hasPreferredTaxRate: true };
+    const byCode = (entries: ReturnType<typeof taxAdjustmentWithOverrides>, code: number) =>
+      entries.find(entry => entry.code === code)?.amount;
+
+    // without manual amounts all the income is at the preferred rate: 510 = 500
+    const computed = taxAdjustmentWithOverrides(preferredRate, {});
+    expect(byCode(computed, 510)).toBe(byCode(computed, 500));
+
+    // 160 (severance reserve) adds 200 to taxable income
+    const manual = taxAdjustmentWithOverrides(preferredRate, { '160': 200 });
+    expect(byCode(manual, 500)).toBe(1200);
+    expect(byCode(manual, 510)).toBe(1200);
+  });
+
   it('has nothing to say without manual amounts or depreciation', () => {
     expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, {}), {})).toEqual([]);
   });

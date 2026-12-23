@@ -525,6 +525,33 @@ describe('SHAAM 6111 report', () => {
     );
   });
 
+  // T40 (review of #5100, "manual amounts don't flow"): fails on main. A manual amount on a
+  // tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax report (and the tax
+  // expense charge, which reads the same computation) keeps the taxable income without it. The
+  // report stays valid, so the file can be downloaded with the two disagreeing.
+  it('matches the tax report when the year has manual amounts', async () => {
+    // 160 (increase in the net severance reserve): 5,000 added back by hand
+    await withAdminClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('shaam6111_settings')}
+         SET tax_adjustment_overrides = $2
+         WHERE owner_id = $1 AND year = 2025`,
+        [ADMIN_ID, JSON.stringify({ '160': 5000 })],
+      ),
+    );
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    expect(amountOf(shaam6111.data.taxAdjustment, 160)).toBe(5000);
+    expect(shaam6111.validation.isValid).toBe(true);
+    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(
+      Math.round(taxReport.report.taxableIncome.raw),
+    );
+  });
+
   it('returns the file to upload: one framed record, Windows-1255 encoded', async () => {
     const { shaam6111 } = await execute<{
       shaam6111: { file: { fileName: string; reportContent: string; encodedContent: string } };
