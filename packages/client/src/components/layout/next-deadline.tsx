@@ -1,13 +1,14 @@
-import { useMemo, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
+import { usePaysThroughDeel } from '../../hooks/use-pays-through-deel.js';
 import { t } from '../../i18n/index.js';
 import {
   daysUntil,
   describeDaysUntil,
   formatDayMonth,
-  upcomingFilingDeadlines,
-} from '../../lib/filing-deadlines.js';
+  upcomingDeadlines,
+} from '../../lib/monthly-deadlines.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import {
@@ -21,13 +22,14 @@ import {
 
 /** Within this many days a deadline is shown in amber. */
 const SOON_DAYS = 3;
+/** Enough for every kind of deadline to be listed at least once. */
+const LISTED_DEADLINES = 6;
 
-/** The next statutory filing date, with the ones after it in a menu. */
+/** The next monthly filing or salary payment, with the ones after it in a menu. */
 export function NextDeadline(): ReactElement | null {
+  const paysThroughDeel = usePaysThroughDeel();
   const today = new Date();
-  const dayKey = today.toDateString();
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- recomputed once a day, not per render
-  const deadlines = useMemo(() => upcomingFilingDeadlines(today, 4), [dayKey]);
+  const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, { paysThroughDeel });
   const next = deadlines[0];
   if (!next) {
     return null;
@@ -58,7 +60,7 @@ export function NextDeadline(): ReactElement | null {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-96">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          {t('Upcoming filing deadlines')}
+          {t('Upcoming deadlines')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {deadlines.map(deadline => (
@@ -74,7 +76,7 @@ export function NextDeadline(): ReactElement | null {
         <DropdownMenuSeparator />
         <p className="px-2 py-1.5 text-xs text-muted-foreground">
           {t(
-            'Statutory dates for a monthly VAT reporter. A date on a weekend or holiday usually moves to the next working day.',
+            'Filing dates are for a monthly VAT reporter, and usually move to the next working day from a weekend or holiday. Pay salaries before one.',
           )}
         </p>
       </DropdownMenuContent>
