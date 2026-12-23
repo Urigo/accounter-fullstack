@@ -3,9 +3,14 @@ import { TrialBalanceTableFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
-import { groupTrialBalance, trialBalanceTotals } from './trial-balance-groups.js';
+import {
+  groupTrialBalance,
+  trialBalanceTotals,
+  unclassifiedAccountsWithOpening,
+} from './trial-balance-groups.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
 
@@ -81,62 +86,85 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
       }),
     [businessTransactionsSum, filter.isShowZeroedAccounts],
   );
+  // From the CSV's groups, not the screen's: an account that opened with a balance and closed at
+  // zero is hidden on screen, and without it the opening, debit and credit totals don't balance.
   const totals = useMemo(
-    () => trialBalanceTotals(sortCodesGroups, priorYearsResult?.raw),
-    [sortCodesGroups, priorYearsResult?.raw],
+    () => trialBalanceTotals(csvGroups, priorYearsResult?.raw),
+    [csvGroups, priorYearsResult?.raw],
+  );
+  const unclassified = useMemo(
+    () => unclassifiedAccountsWithOpening(businessTransactionsSum),
+    [businessTransactionsSum],
   );
 
   return (
-    <Table>
-      <TableHeader className="sticky top-0 z-20">
-        <TableRow className="bg-gray-300">
-          <TableHead>{t('Sort Code')}</TableHead>
-          <TableHead>{t('Account')}</TableHead>
-          <TableHead>{t('Account Name')}</TableHead>
-          {withOpeningBalances && <TableHead>{t('Opening Balance')}</TableHead>}
-          <TableHead>{t('Total Debit')}</TableHead>
-          <TableHead>{t('Total Credit')}</TableHead>
-          <TableHead>{withOpeningBalances ? t('Closing Balance') : t('Balance')}</TableHead>
-          <TableHead>
-            <DownloadCSV
-              data={csvGroups}
-              priorYearsResult={priorYearsResult?.raw}
-              fromDate={filter.fromDate ?? undefined}
-              toDate={filter.toDate ?? undefined}
-            />
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {Object.entries(sortCodesGroups).map(([group, data]) => (
-          <TrialBalanceReportGroup
-            key={group}
-            data={data}
-            group={group}
-            filter={filter}
-            isAllOpened={isAllOpened}
-            withOpeningBalances={withOpeningBalances}
-          />
-        ))}
-        {priorYearsResult && (
-          <TableRow className="bg-gray-100">
-            <TableCell colSpan={3}>{t('Retained earnings (prior years)')}</TableCell>
-            <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
-            <TableCell />
-            <TableCell />
-            <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
-            <TableCell />
+    <>
+      {unclassified.length > 0 && (
+        <Alert variant="destructive" className="mb-2">
+          <AlertTitle>
+            {t('{count} accounts with an opening balance have no sort code', {
+              count: unclassified.length,
+            })}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              'They are carried forward as balance-sheet accounts. Give each a sort code: a profit and loss account should open at zero.',
+            )}{' '}
+            {unclassified.map(record => record.business.name).join(', ')}
+          </AlertDescription>
+        </Alert>
+      )}
+      <Table>
+        <TableHeader className="sticky top-0 z-20">
+          <TableRow className="bg-gray-300">
+            <TableHead>{t('Sort Code')}</TableHead>
+            <TableHead>{t('Account')}</TableHead>
+            <TableHead>{t('Account Name')}</TableHead>
+            {withOpeningBalances && <TableHead>{t('Opening Balance')}</TableHead>}
+            <TableHead>{t('Total Debit')}</TableHead>
+            <TableHead>{t('Total Credit')}</TableHead>
+            <TableHead>{withOpeningBalances ? t('Closing Balance') : t('Balance')}</TableHead>
+            <TableHead>
+              <DownloadCSV
+                data={csvGroups}
+                priorYearsResult={priorYearsResult?.raw}
+                fromDate={filter.fromDate ?? undefined}
+                toDate={filter.toDate ?? undefined}
+              />
+            </TableHead>
           </TableRow>
-        )}
-        <TableRow className="bg-gray-100">
-          <TableCell colSpan={2}>{t('Report total:')}</TableCell>
-          <TableCell />
-          {withOpeningBalances && <TableCell>{formatStringifyAmount(totals.opening)}</TableCell>}
-          <TableCell>({formatStringifyAmount(totals.totalDebit)})</TableCell>
-          <TableCell>({formatStringifyAmount(totals.totalCredit)})</TableCell>
-          <TableCell colSpan={1}>{formatStringifyAmount(totals.sum)}</TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {Object.entries(sortCodesGroups).map(([group, data]) => (
+            <TrialBalanceReportGroup
+              key={group}
+              data={data}
+              group={group}
+              filter={filter}
+              isAllOpened={isAllOpened}
+              withOpeningBalances={withOpeningBalances}
+            />
+          ))}
+          {priorYearsResult && (
+            <TableRow className="bg-gray-100">
+              <TableCell colSpan={3}>{t('Retained earnings (prior years)')}</TableCell>
+              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell />
+              <TableCell />
+              <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+              <TableCell />
+            </TableRow>
+          )}
+          <TableRow className="bg-gray-100">
+            <TableCell colSpan={2}>{t('Report total:')}</TableCell>
+            <TableCell />
+            {withOpeningBalances && <TableCell>{formatStringifyAmount(totals.opening)}</TableCell>}
+            <TableCell>({formatStringifyAmount(totals.totalDebit)})</TableCell>
+            <TableCell>({formatStringifyAmount(totals.totalCredit)})</TableCell>
+            <TableCell colSpan={1}>{formatStringifyAmount(totals.sum)}</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </>
   );
 };

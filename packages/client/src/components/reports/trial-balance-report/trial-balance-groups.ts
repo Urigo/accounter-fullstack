@@ -26,6 +26,26 @@ function isZero(amount: number | null | undefined): boolean {
   return !amount || (amount < EPSILON && amount > -EPSILON);
 }
 
+/**
+ * Whether a from date opens a year. Only then does the report ask for opening balances: they zero
+ * the profit and loss accounts and put their earlier result on the prior-years line, which is
+ * right at the start of a year and wrong for a period that starts inside one.
+ */
+export function isYearStart(fromDate: string | null | undefined): boolean {
+  return !!fromDate && fromDate.endsWith('-01-01');
+}
+
+/**
+ * The accounts with no sort code that open with a balance. The server tells profit and loss from
+ * balance sheet by sort code, so it carries such an account forward as a balance-sheet account; if
+ * it is a profit and loss account, its history should be in the prior-years result instead.
+ */
+export function unclassifiedAccountsWithOpening(
+  records: readonly ExtendedBusiness[],
+): ExtendedBusiness[] {
+  return records.filter(record => !record.business.sortCode && !isZero(record.openingBalance?.raw));
+}
+
 /** The balance an account ends the period with: its closing balance when there is one. */
 export function accountBalance(record: ExtendedBusiness): number {
   return record.closingBalance?.raw ?? record.total.raw;

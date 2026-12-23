@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { convertToCSV } from '../download-csv.js';
-import { groupTrialBalance } from '../trial-balance-groups.js';
+import {
+  groupTrialBalance,
+  isYearStart,
+  trialBalanceTotals,
+  unclassifiedAccountsWithOpening,
+} from '../trial-balance-groups.js';
 import type { ExtendedBusiness } from '../trial-balance-report-account.js';
 
 const money = (raw: number) => ({ raw, formatted: `₪${raw}` });
@@ -93,5 +98,49 @@ describe('groupTrialBalance on screen', () => {
       includeZeroBalanceWithMovement: false,
     });
     expect(shown[100].sortCodes[110].records).toHaveLength(3);
+  });
+});
+
+describe('trial balance totals', () => {
+  // opened at -300, collected in full during the year: hidden on screen
+  const withSettled: ExtendedBusiness[] = [
+    account('bank', 'Bank', BANKS, { debit: 300, credit: 0 }, -500),
+    account('settled', 'Settled customer', CUSTOMERS, { debit: 0, credit: 300 }, -300),
+  ];
+
+  it('balance with an account that opened with a balance and closed at zero', () => {
+    const screen = groupTrialBalance(withSettled, {
+      includeZeroedAccounts: false,
+      includeZeroBalanceWithMovement: false,
+    });
+    expect(screen[100].sortCodes[110]).toBeUndefined();
+
+    const totals = trialBalanceTotals(groupTrialBalance(withSettled, csvOptions), 800);
+    expect(totals.opening).toBe(0);
+    expect(totals.totalDebit).toBe(totals.totalCredit);
+    expect(totals.sum).toBe(0);
+  });
+});
+
+describe('opening balances mode', () => {
+  it('is on only for a from date that opens a year', () => {
+    expect(isYearStart('2025-01-01')).toBe(true);
+    expect(isYearStart('2025-04-01')).toBe(false);
+    expect(isYearStart('2025-01-31')).toBe(false);
+    expect(isYearStart(undefined)).toBe(false);
+  });
+
+  it('lists the accounts with no sort code that open with a balance', () => {
+    const noSortCode = (id: string, opening: number | undefined): ExtendedBusiness => {
+      const record = account(id, id, BANKS, { debit: 0, credit: 0 }, opening);
+      return { ...record, business: { ...record.business, sortCode: null } };
+    };
+    const records = [
+      ...yearEnd,
+      noSortCode('carried', 250),
+      noSortCode('no-opening', 0),
+      noSortCode('movement-only', undefined),
+    ];
+    expect(unclassifiedAccountsWithOpening(records).map(r => r.business.id)).toEqual(['carried']);
   });
 });
