@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useQuery } from 'urql';
@@ -13,7 +13,14 @@ import { getAccountTypeLabel } from '../../financial-accounts/utils.js';
 import { Button } from '../../ui/button.js';
 import { Card } from '../../ui/card.js';
 import { Checkbox } from '../../ui/checkbox.js';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../ui/dialog.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { AccounterLoader } from '../index.js';
 
@@ -49,6 +56,29 @@ type Transaction = {
   }
 `;
 
+/** The event date, and the value date below it when it is another day. */
+function TransactionDates({ transaction }: { transaction: Transaction }): ReactElement {
+  const eventDate = format(transaction.eventDate, 'yyyy-MM-dd');
+  const valueDate = transaction.valueDate && format(transaction.valueDate, 'yyyy-MM-dd');
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span>{eventDate}</span>
+      {valueDate && valueDate !== eventDate ? (
+        <span className="text-xs text-hc-fg-2">
+          {t('Value date')} <bdi>{valueDate}</bdi>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** Classes for a column's header and cells. */
+const columnClassNames: Record<string, { head?: string; cell?: string }> = {
+  // A bank description is one long line, often with no spaces to break at.
+  sourceDescription: { cell: 'w-full whitespace-normal wrap-anywhere' },
+  eventDate: { head: 'max-sm:hidden', cell: 'max-sm:hidden' },
+};
+
 const columns: ColumnDef<TableFeaturesConfig, Transaction>[] = [
   {
     id: 'select',
@@ -72,35 +102,35 @@ const columns: ColumnDef<TableFeaturesConfig, Transaction>[] = [
     enableHiding: false,
   },
   {
-    accessorKey: 'accountType',
-    header: t('Type'),
-    cell: ({ row }) => <div>{row.getValue('accountType')}</div>,
-  },
-  {
-    accessorKey: 'accountName',
-    header: t('Account'),
-    cell: ({ row }) => <div>{row.getValue('accountName')}</div>,
-  },
-  {
-    accessorKey: 'amountRaw',
-    header: t('Amount'),
-    cell: ({ row }) => <div>{row.original.amountFormatted}</div>,
-  },
-  {
     accessorKey: 'sourceDescription',
     header: t('Description'),
-    cell: ({ row }) => <div>{row.getValue('sourceDescription')}</div>,
+    cell: ({ row }) => (
+      <div className="flex flex-col gap-0.5">
+        <div>
+          <bdi>{row.original.sourceDescription}</bdi>
+        </div>
+        <span className="text-xs text-hc-fg-2">
+          {row.original.accountType} · <bdi>{row.original.accountName}</bdi>
+        </span>
+        {/* A phone has no room for the date column, so the dates go here instead. */}
+        <div className="text-xs sm:hidden">
+          <TransactionDates transaction={row.original} />
+        </div>
+      </div>
+    ),
   },
   {
     accessorKey: 'eventDate',
-    header: t('Event Date'),
-    cell: ({ row }) => <div>{format(row.getValue('eventDate'), 'yyyy-MM-dd')}</div>,
+    header: t('Date'),
+    cell: ({ row }) => <TransactionDates transaction={row.original} />,
   },
   {
-    accessorKey: 'valueDate',
-    header: t('Value Date'),
+    accessorKey: 'amountRaw',
+    header: () => <div className="text-end">{t('Amount')}</div>,
     cell: ({ row }) => (
-      <div>{row.getValue('valueDate') ? format(row.getValue('valueDate'), 'yyyy-MM-dd') : ''}</div>
+      <div className="text-end">
+        <bdi>{row.original.amountFormatted}</bdi>
+      </div>
     ),
   },
 ];
@@ -166,7 +196,7 @@ export function SimilarTransactionsModal({
       open={open && !!counterpartyId && transactions.length > 0}
       onOpenChange={onDialogChange}
     >
-      <DialogContent className="overflow-scroll max-h-screen w-full sm:max-w-[640px] md:max-w-[768px] lg:max-w-[900px]">
+      <DialogContent className="flex max-h-[calc(100vh-2rem)] flex-col sm:max-w-3xl">
         <ErrorBoundary fallback={<div>{t('Error fetching similar transactions')}</div>}>
           {fetching ? (
             <AccounterLoader />
@@ -207,6 +237,8 @@ function SimilarTransactionsTable({
     },
   });
 
+  const selectedCount = table.getSelectedRowModel().rows.length;
+
   const { updateTransactions } = useUpdateTransactions();
 
   const onApproveSelected = useCallback(async () => {
@@ -235,18 +267,21 @@ function SimilarTransactionsTable({
 
   return (
     <>
-      <DialogHeader className="flex flex-row items-center justify-between">
-        <DialogTitle>{t('Transactions')}</DialogTitle>
-        <Button onClick={onApproveSelected}>{t('Approve selected')}</Button>
+      <DialogHeader className="pe-8">
+        <DialogTitle>{t('Similar transactions')}</DialogTitle>
+        <DialogDescription>
+          {t('Select the transactions that should get the same counterparty.')}
+        </DialogDescription>
       </DialogHeader>
-      <Card>
+      {/* The only part that scrolls, so the title and the approve button stay in view. */}
+      <Card className="min-h-0 overflow-y-auto">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map(headerGroup => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map(header => {
                   return (
-                    <TableHead key={header.id}>
+                    <TableHead key={header.id} className={columnClassNames[header.column.id]?.head}>
                       {header.isPlaceholder
                         ? null
                         : flexRender(header.column.columnDef.header, header.getContext())}
@@ -260,7 +295,7 @@ function SimilarTransactionsTable({
             {table.getRowModel().rows.map(row => (
               <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
                 {row.getVisibleCells().map(cell => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className={columnClassNames[cell.column.id]?.cell}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}
@@ -269,6 +304,14 @@ function SimilarTransactionsTable({
           </TableBody>
         </Table>
       </Card>
+      <DialogFooter className="sm:items-center sm:justify-between">
+        <span className="text-sm text-hc-fg-2">
+          {t('{selected} of {total} selected', { selected: selectedCount, total: data.length })}
+        </span>
+        <Button onClick={onApproveSelected} disabled={selectedCount === 0}>
+          {t('Approve selected')}
+        </Button>
+      </DialogFooter>
     </>
   );
 }
