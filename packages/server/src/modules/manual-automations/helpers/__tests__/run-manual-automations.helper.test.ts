@@ -269,7 +269,7 @@ describe('runManualAutomations', () => {
     vi.mocked(isChargeLocked).mockReset().mockResolvedValue(false);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
-    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [] });
+    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [], notes: [] });
     vi.mocked(loadDeelPaymentMergeCandidates)
       .mockReset()
       .mockResolvedValue({ receipts: [], transfers: [], transferTransactions: [] });
@@ -298,6 +298,7 @@ describe('runManualAutomations', () => {
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 2 }],
       bookingIssues: [],
+      notes: [],
     });
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
@@ -431,6 +432,7 @@ describe('runManualAutomations', () => {
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 1 }],
       bookingIssues: [issue],
+      notes: [],
     });
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
@@ -450,6 +452,36 @@ describe('runManualAutomations', () => {
           event.state === 'COMPLETED_WITH_ERRORS',
       ),
     ).toMatchObject({ affectedCount: 1, errors: [issue] });
+  });
+
+  it('reports the Deel fee invoices waiting for their receipt as notes, and succeeds', async () => {
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+      { deelCredentials: { apiToken: 'token' } },
+    );
+    const note =
+      'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand';
+    vi.mocked(syncDeelDocuments).mockResolvedValue({
+      charges: [{ charge: buildCharge('deel-charge'), isNew: true, invoiceCount: 1 }],
+      bookingIssues: [],
+      notes: [note],
+    });
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FETCH_DEEL_DOCUMENTS' &&
+          event.state !== 'RUNNING',
+      ),
+    ).toMatchObject({ state: 'SUCCEEDED', affectedCount: 1, errors: null, notes: [note] });
   });
 
   it('reports the underlying cause when the Deel step fails', async () => {

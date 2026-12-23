@@ -13,7 +13,7 @@ import type { ManualAutomationsRunEvent } from './manual-automations-events.js';
 function status(
   step: ManualAutomationStep,
   state: ManualAutomationStepState,
-  extra: { affectedCount?: number; errors?: string[] } = {},
+  extra: { affectedCount?: number; errors?: string[]; notes?: string[] } = {},
 ): ManualAutomationsRunEvent {
   return {
     __typename: 'ManualAutomationStepStatus',
@@ -21,6 +21,7 @@ function status(
     state,
     affectedCount: extra.affectedCount ?? null,
     errors: extra.errors ?? null,
+    notes: extra.notes ?? null,
   };
 }
 
@@ -459,6 +460,9 @@ export const CompletedWithErrors: Story = {
       ...deelCharges,
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Succeeded, {
         affectedCount: 2,
+        notes: [
+          'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
+        ],
       }),
     ],
   },

@@ -6,6 +6,7 @@ import {
   Circle,
   CircleCheckBig,
   ExternalLink,
+  Info,
   MinusCircle,
   Unplug,
   XCircle,
@@ -145,6 +146,21 @@ function StepCard({
                 {step.errors.map(error => (
                   <li key={error} className="whitespace-pre-wrap">
                     {serverText(error)}
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        {step.notes.length > 0 && (
+          <Alert>
+            <Info className="size-4" />
+            <AlertTitle>{t('Notes')}</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc ps-4">
+                {step.notes.map(note => (
+                  <li key={note} className="whitespace-pre-wrap">
+                    {note}
                   </li>
                 ))}
               </ul>
