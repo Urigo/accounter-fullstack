@@ -46,6 +46,10 @@ export interface DocumentSuggestionsProto {
     currency: Currency;
   };
   isIncome?: boolean;
+  vat?: {
+    amount: number;
+    currency: Currency;
+  };
 }
 
 export type BusinessTransactionProto = {

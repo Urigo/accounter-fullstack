@@ -85,44 +85,64 @@ export const Vat = ({ document }: Props): ReactElement => {
     [isMissingVat, currency, document, context],
   );
 
+  // the VAT calculated from the amount, for an invoice of a local business
+  const suggestedVat =
+    isMissingVat && 'missingInfoSuggestions' in document
+      ? (document.missingInfoSuggestions?.vat ?? undefined)
+      : undefined;
+
   const { updateDocument, fetching } = useUpdateDocument();
 
-  const setZeroVat = useCallback(() => {
-    if (!currency) {
-      return;
-    }
-    updateDocument({
-      documentId: document.id,
-      fields: {
-        vat: {
-          raw: 0,
-          currency,
+  const setVat = useCallback(
+    (raw: number, vatCurrency: Currency | undefined) => {
+      if (!vatCurrency) {
+        return;
+      }
+      updateDocument({
+        documentId: document.id,
+        fields: {
+          vat: {
+            raw,
+            currency: vatCurrency,
+          },
         },
-      },
-    }).then(document.onUpdate);
-  }, [currency, document.id, document.onUpdate, updateDocument]);
+      }).then(document.onUpdate);
+    },
+    [document.id, document.onUpdate, updateDocument],
+  );
+
+  const hasSuggestion = suggestZeroVat || !!suggestedVat;
+  const shown = suggestZeroVat ? { raw: 0, formatted: '0' } : (vat ?? suggestedVat);
 
   return (
     <div className="flex flex-wrap">
       <div className="flex flex-col justify-center">
         <Indicator inline size={12} disabled={!isMissingVat} color="red">
           <div
-            className={suggestZeroVat ? 'bg-yellow-400' : undefined}
+            className={hasSuggestion ? 'bg-yellow-400' : undefined}
             style={{
-              color: Number(vat?.raw) > 0 ? 'green' : 'red',
+              color: Number(shown?.raw) > 0 ? 'green' : 'red',
               whiteSpace: 'nowrap',
             }}
           >
-            {suggestZeroVat ? '0' : vat?.formatted}
+            {shown?.formatted}
           </div>
         </Indicator>
       </div>
-      {suggestZeroVat && (
+      {suggestZeroVat ? (
         <ConfirmMiniButton
-          onClick={setZeroVat}
+          onClick={() => setVat(0, currency)}
           disabled={fetching}
           title={t('Foreign counterparty: set VAT to 0')}
         />
+      ) : (
+        suggestedVat && (
+          <ConfirmMiniButton
+            onClick={() => setVat(suggestedVat.raw, suggestedVat.currency)}
+            disabled={fetching}
+            title={t('Local business: set the VAT calculated from the amount')}
+          />
+        )
       )}
     </div>
   );
