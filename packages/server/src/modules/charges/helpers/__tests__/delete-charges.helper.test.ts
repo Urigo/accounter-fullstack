@@ -44,10 +44,18 @@ function buildInjector() {
     deleteChargesByIds: vi.fn(record('charges')),
     invalidateCharge: vi.fn(async () => {}),
   };
+  const adminContextRecord = record('adminContext');
+  const adminContextProvider = {
+    getVerifiedAdminContext: vi.fn(async (...args: unknown[]) => {
+      await adminContextRecord(...args);
+      return { ownerId: 'owner-1' };
+    }),
+    lockLedgerLockForWrite: vi.fn(record('adminLock')),
+  };
 
   const providers = new Map<unknown, Record<string, unknown>>([
     [TenantAwareDBClient, { transaction }],
-    [AdminContextProvider, { getVerifiedAdminContext: vi.fn(record('adminContext')) }],
+    [AdminContextProvider, adminContextProvider],
     [ChargeTagsProvider, { clearAllChargeTags: vi.fn(record('tags')) }],
     [BusinessTripsProvider, { unlinkChargesFromBusinessTrips: vi.fn(record('businessTrips')) }],
     [LedgerProvider, { deleteLedgerRecordsByChargeIds: vi.fn(record('ledger')) }],
@@ -90,6 +98,7 @@ describe('deleteCharges', () => {
       `auth:[${ids}]`,
       'adminContext:[]',
       'begin',
+      `adminLock:["owner-1"]`,
       `tags:[${ids}]`,
       `businessTrips:[${ids}]`,
       `ledger:[${ids}]`,

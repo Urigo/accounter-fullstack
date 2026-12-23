@@ -85,9 +85,12 @@ export const mergeChargesExecutor = async (
       baseChargeID,
       injector,
     );
-    await injector.get(AdminContextProvider).getVerifiedAdminContext();
+    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
     await injector.get(TenantAwareDBClient).transaction(async client => {
+      // Lock the admin row before moving any ledger record, the same order a ledger write and a
+      // ledger lock use, so a concurrent lock cannot deadlock with this merge.
+      await injector.get(AdminContextProvider).lockLedgerLockForWrite(ownerId, client);
       for (const id of chargeIdsToMerge) {
         await moveChargeRecords(id, baseChargeID, injector, client);
       }
