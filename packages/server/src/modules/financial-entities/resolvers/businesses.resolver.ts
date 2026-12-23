@@ -13,6 +13,7 @@ import {
   suggestionDataSchema,
 } from '../helpers/business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from '../helpers/businesses.helper.js';
+import { irsCodeUpdateParams } from '../helpers/financial-entities.helper.js';
 import {
   relationColumn,
   roleColumn,
@@ -309,9 +310,10 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       // A classification change the locked period does not allow refuses the whole batch before
       // anything is written, naming every business in the way, rather than stopping part way at
       // the first of them.
-      await injector
-        .get(FinancialEntitiesProvider)
-        .assertClassificationChangeAllowed(businessIds, fields);
+      await injector.get(FinancialEntitiesProvider).assertClassificationChangeAllowed(businessIds, {
+        sortCode: fields.sortCode,
+        ...irsCodeUpdateParams(fields),
+      });
       const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       for (const businessId of businessIds) {
         updatedBusinesses.push(await updateSingleBusiness(injector, businessId, ownerId, fields));

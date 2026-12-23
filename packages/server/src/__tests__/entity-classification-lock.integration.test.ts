@@ -794,6 +794,190 @@ describe("a change of a tax category's tax-excluded flag", () => {
   });
 });
 
+describe("a change of an entity's own IRS code", () => {
+  // every sort code of the suite has the default IRS code 1000
+
+  it('passes and is logged when the ledger is not locked', async () => {
+    await setLedgerLock(null);
+
+    const result = await updateTaxCategory('locked', { irsCode: 2300 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).irs_code).toBe(2300);
+    expect(await auditEntries()).toEqual([
+      {
+        user_id: USER_ID,
+        entity: 'FinancialEntity',
+        entity_id: ids.locked,
+        details: {
+          name: `entity-classification-lock ${ids.locked}`,
+          type: 'tax_category',
+          irsCode: { from: null, to: 2300 },
+        },
+      },
+    ]);
+  });
+
+  it('passes when the records of the entity are all after the lock date, or it has none', async () => {
+    expect((await updateTaxCategory('open', { irsCode: 2300 })).errors).toBeUndefined();
+    expect((await updateTaxCategory('unused', { irsCode: 2300 })).errors).toBeUndefined();
+
+    expect((await stored('open')).irs_code).toBe(2300);
+    expect((await stored('unused')).irs_code).toBe(2300);
+  });
+
+  it('is refused when a record of the entity is before the lock date, and writes nothing', async () => {
+    const result = await updateTaxCategory('locked', { name: 'Renamed', irsCode: 2300 });
+
+    expectRefusal(result, { keys: ['locked'], what: 'IRS code', reopenTo: '2024-06-29' });
+    expect(await stored('locked')).toEqual({
+      name: `entity-classification-lock ${ids.locked}`,
+      sort_code: FROM,
+      irs_code: null,
+    });
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('counts a record on the lock date, and one by its value date', async () => {
+    expectRefusal(await updateTaxCategory('onLockDate', { irsCode: 2300 }), {
+      keys: ['onLockDate'],
+      what: 'IRS code',
+      reopenTo: '2024-12-30',
+    });
+    expectRefusal(await updateTaxCategory('valueDateOnly', { irsCode: 2300 }), {
+      keys: ['valueDateOnly'],
+      what: 'IRS code',
+      reopenTo: '2024-12-29',
+    });
+  });
+
+  it('is refused when changing a code of its own, and when clearing it', async () => {
+    await setLedgerLock(null);
+    await updateTaxCategory('locked', { irsCode: 2300 });
+    await setLedgerLock(LOCK_DATE);
+
+    expectRefusal(await updateTaxCategory('locked', { irsCode: 2400 }), {
+      keys: ['locked'],
+      what: 'IRS code',
+      reopenTo: '2024-06-29',
+    });
+    // cleared, the entity would follow the default of its sort code, 1000
+    expectRefusal(await updateTaxCategory('locked', { irsCode: null }), {
+      keys: ['locked'],
+      what: 'IRS code',
+      reopenTo: '2024-06-29',
+    });
+    expect((await stored('locked')).irs_code).toBe(2300);
+  });
+
+  it("is not blocked by another owner's locked records", async () => {
+    const result = await updateTaxCategory('otherOwnersRecords', { irsCode: 2300 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('otherOwnersRecords')).irs_code).toBe(2300);
+  });
+
+  it('passes and is not logged when the update sends the code it already has, or clears none', async () => {
+    expect((await updateTaxCategory('locked', { irsCode: null })).errors).toBeUndefined();
+
+    await setLedgerLock(null);
+    await updateTaxCategory('locked', { irsCode: 2300 });
+    await setLedgerLock(LOCK_DATE);
+    await withSuperuserClient(client =>
+      client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = $1`, [OWNER_ID]),
+    );
+
+    const result = await updateTaxCategory('locked', { name: 'Renamed', irsCode: 2300 });
+
+    expect(result.errors).toBeUndefined();
+    expect(await stored('locked')).toEqual({ name: 'Renamed', sort_code: FROM, irs_code: 2300 });
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('passes and is logged when the entity gets the code it already inherits: no report changes', async () => {
+    const result = await updateTaxCategory('locked', { irsCode: 1000 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).irs_code).toBe(1000);
+    expect((await auditEntries()).map(entry => entry.details.irsCode)).toEqual([
+      { from: null, to: 1000 },
+    ]);
+
+    // and back: clearing a code equal to the default changes no report either
+    expect((await updateTaxCategory('locked', { irsCode: null })).errors).toBeUndefined();
+    expect((await stored('locked')).irs_code).toBeNull();
+  });
+
+  it('names the day before the first record, and goes through at exactly that date', async () => {
+    const refused = await updateTaxCategory('severalYears', { irsCode: 2300 });
+    expectRefusal(refused, { keys: ['severalYears'], what: 'IRS code', reopenTo: '2021-12-31' });
+
+    expect((await unlockLedger('2022-01-01')).errors).toBeUndefined();
+    const stillRefused = await updateTaxCategory('severalYears', { irsCode: 2300 });
+    expect(stillRefused.errors?.[0]?.extensions?.reopenTo).toBe('2021-12-31');
+
+    expect((await unlockLedger('2021-12-31')).errors).toBeUndefined();
+    const result = await updateTaxCategory('severalYears', { irsCode: 2300 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('severalYears')).irs_code).toBe(2300);
+  });
+
+  it('names both when the update also moves the entity to another sort code', async () => {
+    const result = await updateTaxCategory('locked', { sortCode: TO, irsCode: 2300 });
+
+    expectRefusal(result, {
+      keys: ['locked'],
+      what: 'sort code and IRS code',
+      reopenTo: '2024-06-29',
+    });
+  });
+
+  it('is refused through updateBusiness, and passes there for a business outside the locked period', async () => {
+    expectRefusal(await updateBusiness('businessLocked', { irsCode: 2300 }), {
+      keys: ['businessLocked'],
+      what: 'IRS code',
+      reopenTo: '2024-06-29',
+    });
+
+    const result = await updateBusiness('businessOpen', { irsCode: 2300 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('businessOpen')).irs_code).toBe(2300);
+  });
+
+  it('refuses the whole batch, naming every business in the way, and writes none of it', async () => {
+    const result = await batchUpdateBusinesses(
+      ['businessOpen', 'businessLocked', 'businessUnused', 'businessLockedEarlier'],
+      { irsCode: 2300 },
+    );
+
+    expectRefusal(result, {
+      keys: ['businessLocked', 'businessLockedEarlier'],
+      what: 'IRS code',
+      reopenTo: '2023-03-02',
+    });
+    expect((await stored('businessOpen')).irs_code).toBeNull();
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('lets a batch through that gives businesses the code they already inherit', async () => {
+    const result = await batchUpdateBusinesses(['businessLocked', 'businessLockedEarlier'], {
+      irsCode: 1000,
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('businessLocked')).irs_code).toBe(1000);
+    expect(await auditEntries()).toHaveLength(2);
+  });
+
+  it('is refused to an agent as to a person', async () => {
+    const result = await updateTaxCategory('locked', { irsCode: 2300 }, AGENT_HEADERS);
+
+    expectRefusal(result, { keys: ['locked'], what: 'IRS code', reopenTo: '2024-06-29' });
+  });
+});
+
 describe('the ledger lock moving while a change is checked', () => {
   it('waits for the change: the lock date is read under the row lock moveLedgerLock takes', async () => {
     // Hold the admin-context row as moveLedgerLock does, with the ledger still open.

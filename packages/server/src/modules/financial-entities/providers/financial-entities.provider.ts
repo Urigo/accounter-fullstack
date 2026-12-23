@@ -15,6 +15,7 @@ import type {
   IDeleteFinancialEntityQuery,
   IGetAllFinancialEntitiesQuery,
   IGetAllFinancialEntitiesResult,
+  IGetDefaultIrsCodesQuery,
   IGetFinancialEntitiesByIdsQuery,
   IGetFinancialEntitiesByIdsResult,
   IGetFinancialEntitiesUsedInYearQuery,
@@ -40,6 +41,12 @@ const getFinancialEntityForUpdate = sql<IGetFinancialEntityForUpdateQuery>`
     FROM accounter_schema.financial_entities
     WHERE id = $id!
     FOR UPDATE;`;
+
+const getDefaultIrsCodes = sql<IGetDefaultIrsCodesQuery>`
+    SELECT sc.key, sc.owner_id, sc.default_irs_code
+    FROM accounter_schema.sort_codes sc
+    WHERE sc.owner_id = ANY($ownerIds!::UUID[])
+      AND sc.key = ANY($keys!::INTEGER[]);`;
 
 const getAllFinancialEntities = sql<IGetAllFinancialEntitiesQuery>`
     SELECT *
@@ -156,18 +163,24 @@ const replaceFinancialEntities = sql<IReplaceFinancialEntitiesQuery>`
 `;
 
 /** The fields of an update that classify the entity in the reports. */
-type ClassificationParams = Pick<IUpdateFinancialEntityParams, 'sortCode'>;
+type ClassificationParams = Pick<
+  IUpdateFinancialEntityParams,
+  'sortCode' | 'irsCode' | 'clearIrsCode'
+>;
 
 type ClassificationChange = {
   sortCode?: { from: number | null; to: number | null };
+  /** The entity's own IRS code; null is "follows the default IRS code of its sort code" */
+  irsCode?: { from: number | null; to: number | null };
 };
 
 /**
  * What an update really changes of an entity's classification, compared with the stored row.
- * A null sort code in an update keeps the stored one, so a sort code is never cleared.
+ * A null sort code in an update keeps the stored one, so a sort code is never cleared. A null
+ * IRS code keeps the stored one too, unless `clearIrsCode` is set.
  */
 function classificationChange(
-  current: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code'>,
+  current: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code' | 'irs_code'>,
   params: ClassificationParams,
 ): ClassificationChange | null {
   const change: ClassificationChange = {};
@@ -175,7 +188,46 @@ function classificationChange(
   if (sortCode !== current.sort_code) {
     change.sortCode = { from: current.sort_code, to: sortCode };
   }
+  const irsCode = params.clearIrsCode === true ? null : (params.irsCode ?? current.irs_code);
+  if (irsCode !== current.irs_code) {
+    change.irsCode = { from: current.irs_code, to: irsCode };
+  }
   return Object.keys(change).length > 0 ? change : null;
+}
+
+/** The sort code of an owner, as the key of a map of the default IRS codes. */
+const sortCodeOf = (ownerId: string | null, sortCode: number) => `${ownerId}:${sortCode}`;
+
+/**
+ * Which parts of a change move the entity in the reports of the years it has records in.
+ *
+ * Another sort code always does. Another IRS code of the entity's own does only when the code the
+ * reports resolve for it changes: they read the entity's own IRS code, or else the default IRS
+ * code of its sort code (`irsCodesByEntity`, `groupLedgerRecordsByIrsCode`). So giving an entity
+ * the code it already inherits, or clearing a code equal to the default, changes no report.
+ */
+function reportedChanges(
+  entity: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code' | 'irs_code' | 'owner_id'>,
+  change: ClassificationChange,
+  defaultIrsCodes: ReadonlyMap<string, number | null>,
+): Array<'sort code' | 'IRS code'> {
+  const changes: Array<'sort code' | 'IRS code'> = [];
+  if (change.sortCode) {
+    changes.push('sort code');
+  }
+  if (change.irsCode) {
+    const defaultOf = (sortCode: number | null) =>
+      sortCode == null
+        ? null
+        : (defaultIrsCodes.get(sortCodeOf(entity.owner_id, sortCode)) ?? null);
+    const sortCode = change.sortCode ? change.sortCode.to : entity.sort_code;
+    const before = entity.irs_code ?? defaultOf(entity.sort_code);
+    const after = change.irsCode.to ?? defaultOf(sortCode);
+    if (before !== after) {
+      changes.push('IRS code');
+    }
+  }
+  return changes;
 }
 
 /** `Business "Acme"`, or `Businesses "Acme", "Beta" and 3 more`. */
@@ -274,11 +326,12 @@ export class FinancialEntitiesProvider {
    * uses, or null when the update is free to go through. Run it on the transaction that writes:
    * it holds the admin-context row lock until that transaction ends.
    *
-   * An entity counts when the update moves it to another sort code and one of the owner's ledger
-   * records dated on or before the ledger lock date posts to it. Any other sort code counts, not
-   * only one the reports treat differently: the reports of a year read the sort code itself (the
-   * P&L line, the tax treatment, the default IRS code, the trial balance group, the account in
-   * the uniform format file), so the same records would be reported elsewhere.
+   * An entity counts when one of the owner's ledger records dated on or before the ledger lock
+   * date posts to it, and the update either moves it to another sort code or changes the IRS code
+   * the reports resolve for it (see `reportedChanges`). Any other sort code counts, not only one
+   * the reports treat differently: the reports of a year read the sort code itself (the P&L
+   * line, the tax treatment, the default IRS code, the trial balance group, the account in the
+   * uniform format file), so the same records would be reported elsewhere.
    */
   private async lockedPeriodRefusal(
     client: PoolClient,
@@ -286,33 +339,70 @@ export class FinancialEntitiesProvider {
     params: ClassificationParams,
     { requested = entities.length }: { requested?: number } = {},
   ): Promise<LockedPeriodClassificationError | null> {
-    const changing = entities.filter(entity => classificationChange(entity, params));
+    const changing = entities.flatMap(entity => {
+      const change = classificationChange(entity, params);
+      return change ? [{ entity, change }] : [];
+    });
     if (changing.length === 0) {
       return null;
     }
     const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(
       client,
-      changing.map(entity => entity.id),
+      changing.map(({ entity }) => entity.id),
     );
-    const refused = changing.filter(entity => lockedUse?.reopenToByEntity.has(entity.id));
-    if (!lockedUse || refused.length === 0) {
+    const locked = changing.filter(({ entity }) => lockedUse?.reopenToByEntity.has(entity.id));
+    if (!lockedUse || locked.length === 0) {
+      return null;
+    }
+
+    // Read after the admin-context row lock is taken: a change of a default IRS code takes the
+    // same lock (`SortCodesProvider.updateSortCode`), so the two cannot pass each other.
+    const defaultIrsCodes = new Map<string, number | null>();
+    if (locked.some(({ change }) => change.irsCode)) {
+      const sortCodes = await getDefaultIrsCodes.run(
+        {
+          ownerIds: [...new Set(locked.flatMap(({ entity }) => entity.owner_id ?? []))],
+          keys: [
+            ...new Set(
+              locked.flatMap(({ entity, change }) => [
+                ...(entity.sort_code == null ? [] : [entity.sort_code]),
+                ...(change.sortCode?.to == null ? [] : [change.sortCode.to]),
+              ]),
+            ),
+          ],
+        },
+        client,
+      );
+      for (const sortCode of sortCodes) {
+        defaultIrsCodes.set(sortCodeOf(sortCode.owner_id, sortCode.key), sortCode.default_irs_code);
+      }
+    }
+
+    const refused = locked.flatMap(({ entity, change }) => {
+      const what = reportedChanges(entity, change, defaultIrsCodes);
+      return what.length > 0 ? [{ entity, what }] : [];
+    });
+    if (refused.length === 0) {
       return null;
     }
     // the earliest of the dates: ISO dates sort as text
     const reopenTo = refused
-      .map(entity => lockedUse.reopenToByEntity.get(entity.id)!)
+      .map(({ entity }) => lockedUse.reopenToByEntity.get(entity.id)!)
       .reduce((earliest, date) => (date < earliest ? date : earliest));
+    const what = (['sort code', 'IRS code'] as const).filter(field =>
+      refused.some(entry => entry.what.includes(field)),
+    );
     return new LockedPeriodClassificationError(
       lockedPeriodClassificationMessage({
-        subject: namedEntities(refused),
-        what: 'sort code',
+        subject: namedEntities(refused.map(({ entity }) => entity)),
+        what: what.join(' and '),
         ledgerLock: lockedUse.ledgerLock,
         reopenTo,
         plural: refused.length > 1,
         note: requested > 1 ? 'Nothing in this request was changed.' : undefined,
       }),
       {
-        financialEntityIds: refused.map(entity => entity.id),
+        financialEntityIds: refused.map(({ entity }) => entity.id),
         ledgerLock: lockedUse.ledgerLock,
         reopenTo,
       },
@@ -329,7 +419,9 @@ export class FinancialEntitiesProvider {
     financialEntityIds: readonly string[],
     params: ClassificationParams,
   ): Promise<void> {
-    if (financialEntityIds.length === 0 || params.sortCode == null) {
+    const asksForChange =
+      params.sortCode != null || params.irsCode != null || params.clearIrsCode === true;
+    if (financialEntityIds.length === 0 || !asksForChange) {
       return;
     }
     await this.db.transaction(async client => {
@@ -346,12 +438,13 @@ export class FinancialEntitiesProvider {
   /**
    * Updates a financial entity. Returns the updated row, or nothing when there is no such entity.
    *
-   * The reports of every year are computed from the current sort code of the entities their
-   * ledger records post to, so moving an entity to another sort code is refused
+   * The reports of every year are computed from the current sort code and IRS code of the
+   * entities their ledger records post to. So moving an entity to another sort code, or a change
+   * of its own IRS code that changes the code the reports resolve for it, is refused
    * (`LockedPeriodClassificationError`) when a ledger record on or before the owner's ledger lock
-   * date posts to it, and is written to the audit log when it goes through. The check, the
-   * update and the log entry share one transaction that holds the admin-context row lock, so the
-   * ledger lock cannot move in between.
+   * date posts to it. Every change of either is written to the audit log when it goes through.
+   * The check, the update and the log entry share one transaction that holds the admin-context
+   * row lock, so the ledger lock cannot move in between.
    */
   public async updateFinancialEntity(
     params: IUpdateFinancialEntityParams,

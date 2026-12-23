@@ -100,7 +100,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, apart from irsCode: null clears it, so the category follows its sort code's default IRS code. Returns the tax category after the update, or CommonError; the two underlying writes are one transaction. A change the ledger lock refuses (see fields.sortCode and fields.taxExcluded) is an error, not a CommonError. "
+    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, apart from irsCode: null clears it, so the category follows its sort code's default IRS code. Returns the tax category after the update, or CommonError; the two underlying writes are one transaction. A change the ledger lock refuses (see fields.sortCode, fields.irsCode and fields.taxExcluded) is an error, not a CommonError. "
     updateTaxCategory(
       taxCategoryId: UUID!
       fields: UpdateTaxCategoryInput!
@@ -123,7 +123,7 @@ export default gql`
     name: String
     " key of the sort code (chart-of-accounts group) the tax category is reported under. Moving the category to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default. Null clears it, so the category follows its sort code's default; omitted keeps it "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default. Null clears it, so the category follows its sort code's default; omitted keeps it. A change that moves the category to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " false marks the tax category as no longer in use "
     isActive: Boolean

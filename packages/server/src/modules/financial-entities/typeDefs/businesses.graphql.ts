@@ -224,7 +224,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. The one exception is a sort code change that the ledger lock refuses (see fields.sortCode): it refuses the whole batch before anything is written, and names every business in the way. Returns the updated businesses in the order of businessIds. "
+    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. The one exception is a sort code or IRS code change that the ledger lock refuses (see fields.sortCode and fields.irsCode): it refuses the whole batch before anything is written, and names every business in the way. Returns the updated businesses in the order of businessIds. "
     batchUpdateBusinesses(
       " the businesses to update "
       businessIds: [UUID!]!
@@ -279,7 +279,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D; DEFAULT clears the recorded role, omitted keeps it "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
@@ -357,7 +357,7 @@ export default gql`
     sortCode: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " PCN874 record type to force for these businesses in the VAT report "
     pcn874RecordType: Pcn874RecordType
