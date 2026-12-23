@@ -20,6 +20,7 @@ import { BusinessesOperationProvider } from '../../providers/businesses-operatio
 import { BusinessesProvider } from '../../providers/businesses.provider.js';
 import { ClientsProvider } from '../../providers/clients.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
 
@@ -64,7 +65,14 @@ function createInjector(): Injector {
     getLedgerLockForUpdate: async () => null,
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
+  const auditLogsProvider = new AuditLogsProvider(db);
+  const lockedPeriodUseProvider = new LockedPeriodUseProvider(adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+    db,
+    adminContextProvider,
+    auditLogsProvider,
+    lockedPeriodUseProvider,
+  );
   const businessesOperationProvider = new BusinessesOperationProvider(
     db,
     adminContextProvider,
@@ -85,7 +93,7 @@ function createInjector(): Injector {
     [AuthContextProvider, authContextProvider],
     [AdminContextProvider, adminContextProvider],
     [LedgerProvider, new LedgerProvider(db, adminContextProvider)],
-    [AuditLogsProvider, new AuditLogsProvider(db)],
+    [AuditLogsProvider, auditLogsProvider],
     [
       FinancialEntitiesProvider,
       new FinancialEntitiesProvider(
@@ -93,6 +101,9 @@ function createInjector(): Injector {
         businessesProvider,
         businessesOperationProvider,
         taxCategoriesProvider,
+        adminContextProvider,
+        auditLogsProvider,
+        lockedPeriodUseProvider,
       ),
     ],
   ]);
