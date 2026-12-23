@@ -1,11 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  EditTransactionDocument,
-  FinancialAccountType,
-  type UpdateTransactionInput,
-} from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { FinancialAccountType, type UpdateTransactionInput } from '../../../gql/graphql.js';
 import {
   relevantDataPicker,
   TIMELESS_DATE_REGEX,
@@ -14,15 +10,16 @@ import {
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
 import { t } from '../../../i18n/index.js';
+import type { EditTransactionQuery } from '../../../relay/__generated__/EditTransactionQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Switch } from '../../ui/switch.js';
 import { ComboBox, DatePickerInput, SimpleGrid } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EditTransaction($transactionIDs: [UUID!]!) {
+const editTransactionQuery = graphql`
+  query EditTransactionQuery($transactionIDs: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIDs) {
       id
       counterparty {
@@ -32,8 +29,9 @@ import { ComboBox, DatePickerInput, SimpleGrid } from '../index.js';
       effectiveDate
       isFee
       account {
-        type
         id
+        name
+        type
       }
     }
   }
@@ -46,12 +44,8 @@ type Props = {
 };
 
 export const EditTransaction = ({ transactionID, onDone, onChange }: Props): ReactElement => {
-  const [{ data: transactionData, fetching: fetchingTransaction }] = useQuery({
-    query: EditTransactionDocument,
-    variables: {
-      transactionIDs: [transactionID],
-    },
-  });
+  const { data: transactionData, fetching: fetchingTransaction } =
+    useFormQuery<EditTransactionQuery>(editTransactionQuery, { transactionIDs: [transactionID] });
 
   const transaction = transactionData?.transactionsByIDs?.[0];
   const formManager = useForm<UpdateTransactionInput>({

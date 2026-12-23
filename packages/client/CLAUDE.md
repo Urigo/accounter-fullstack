@@ -61,6 +61,9 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
+- The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
+  `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section

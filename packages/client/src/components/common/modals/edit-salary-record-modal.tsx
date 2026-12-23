@@ -1,16 +1,17 @@
 import { useCallback, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import { useQuery } from 'urql';
-import { EditSalaryRecordDocument, type SalaryRecordInput } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { SalaryRecordInput } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { useUpdateSalaryRecord } from '../../../hooks/use-update-salary-record.js';
 import { t } from '../../../i18n/index.js';
+import type { EditSalaryRecordModalQuery } from '../../../relay/__generated__/EditSalaryRecordModalQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EditSalaryRecord($month: TimelessDate!, $employeeIDs: [UUID!]!) {
+const editSalaryRecordModalQuery = graphql`
+  query EditSalaryRecordModalQuery($month: TimelessDate!, $employeeIDs: [UUID!]!) {
     salaryRecordsByDates(fromDate: $month, toDate: $month, employeeIDs: $employeeIDs) {
       month
       charge {
@@ -137,13 +138,11 @@ export const EditSalaryRecordModalContent = ({
   };
 }): ReactElement => {
   const { updateSalaryRecord, fetching } = useUpdateSalaryRecord();
-  const [{ data: salaryRecordData, fetching: fetchingSalaryRecord }] = useQuery({
-    query: EditSalaryRecordDocument,
-    variables: {
+  const { data: salaryRecordData, fetching: fetchingSalaryRecord } =
+    useFormQuery<EditSalaryRecordModalQuery>(editSalaryRecordModalQuery, {
       employeeIDs: [recordVariables.employeeId],
       month: format(new Date(recordVariables.month), 'yyyy-MM-dd') as TimelessDateString,
-    },
-  });
+    });
 
   const salaryRecord = salaryRecordData?.salaryRecordsByDates?.[0];
 

@@ -1,8 +1,12 @@
 import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
-import { useQuery } from 'urql';
-import { TaxCategoryToUpdateDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { FragmentType } from '../../../gql/fragment-masking.js';
+import type { TaxCategoryFormFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
+import type { EditTaxCategoryQuery } from '../../../relay/__generated__/EditTaxCategoryQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
@@ -15,12 +19,11 @@ import {
 } from '../../ui/dialog.js';
 import { TaxCategoryForm } from '../forms/tax-category-form.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TaxCategoryToUpdate($id: UUID!) {
+const editTaxCategoryQuery = graphql`
+  query EditTaxCategoryQuery($id: UUID!) {
     taxCategory(id: $id) {
       id
-      ...TaxCategoryFormFields
+      ...sharedFragments_TaxCategoryFormFields @relay(mask: false)
     }
   }
 `;
@@ -58,11 +61,8 @@ type ModalContentProps = {
 };
 
 function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: TaxCategoryToUpdateDocument,
-    variables: {
-      id: taxCategoryId,
-    },
+  const { data, fetching, error } = useFormQuery<EditTaxCategoryQuery>(editTaxCategoryQuery, {
+    id: taxCategoryId,
   });
 
   if (fetching) {
@@ -82,7 +82,7 @@ function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): React
 
   return (
     <TaxCategoryForm
-      data={taxCategory}
+      data={asUrqlFragment<FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>>(taxCategory)}
       onSaved={id => {
         onAdd?.(id);
         close();

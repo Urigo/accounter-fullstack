@@ -3,9 +3,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditTaxCategory } from '../edit-tax-category.js';
 
-const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
+const { useFormQueryMock } = vi.hoisted(() => ({ useFormQueryMock: vi.fn() }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/form-query.js', () => ({ useFormQuery: useFormQueryMock }));
 
 /** The form has its own tests; here only what the modal hands it matters */
 vi.mock('../../forms/tax-category-form.js', () => ({
@@ -30,7 +30,7 @@ describe('EditTaxCategory', () => {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
-    useQueryMock.mockReset();
+    useFormQueryMock.mockReset();
   });
 
   afterEach(() => {
@@ -47,19 +47,17 @@ describe('EditTaxCategory', () => {
     [...document.body.querySelectorAll('button')].map(button => button.textContent ?? '');
 
   it('reads the category being edited', () => {
-    useQueryMock.mockReturnValue([{ data: undefined, fetching: true }]);
+    useFormQueryMock.mockReturnValue({ data: undefined, fetching: true });
 
     open();
 
-    expect(useQueryMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variables: { id: 'tax-category-1' } }),
+    expect(useFormQueryMock).toHaveBeenCalledWith(
+      expect.anything(), { id: 'tax-category-1' },
     );
   });
 
   it('renders the form for the loaded category', () => {
-    useQueryMock.mockReturnValue([
-      { data: { taxCategory: { id: 'tax-category-1' } }, fetching: false },
-    ]);
+    useFormQueryMock.mockReturnValue({ data: { taxCategory: { id: 'tax-category-1' } }, fetching: false });
 
     open();
 
@@ -67,9 +65,7 @@ describe('EditTaxCategory', () => {
   });
 
   it('reports the saved id and closes the dialog after a save', () => {
-    useQueryMock.mockReturnValue([
-      { data: { taxCategory: { id: 'tax-category-1' } }, fetching: false },
-    ]);
+    useFormQueryMock.mockReturnValue({ data: { taxCategory: { id: 'tax-category-1' } }, fetching: false });
     const onAdd = vi.fn();
     open(onAdd);
 
@@ -84,9 +80,7 @@ describe('EditTaxCategory', () => {
   });
 
   it('shows an error instead of a form when the query fails', () => {
-    useQueryMock.mockReturnValue([
-      { data: undefined, fetching: false, error: new Error('[GraphQL] not found') },
-    ]);
+    useFormQueryMock.mockReturnValue({ data: undefined, fetching: false, error: new Error('[GraphQL] not found') });
 
     open();
 
@@ -95,7 +89,7 @@ describe('EditTaxCategory', () => {
   });
 
   it('shows an error instead of a form when no category came back', () => {
-    useQueryMock.mockReturnValue([{ data: { taxCategory: null }, fetching: false }]);
+    useFormQueryMock.mockReturnValue({ data: { taxCategory: null }, fetching: false });
 
     open();
 

@@ -1,7 +1,8 @@
 # Relay in the client
 
 Four screens read the server through [Relay](https://relay.dev): All Charges, the business page, the
-tax category page and the VAT monthly report. Every other screen uses urql, as described in
+tax category page and the VAT monthly report. So do the edit dialogs, on every screen that opens
+them (see "Edit dialogs" below). Everything else uses urql, as described in
 `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
 and its own store, and they share the endpoint, the session and the business scope.
 
@@ -18,6 +19,7 @@ src/relay/
   environment.tsx        the store, its record keys, and <RelayProvider> for a screen that uses it
   section-query.ts       a query a page section sends on its own, read in the shape urql's
                          useQuery gives
+  form-query.ts          what an edit dialog's form starts from
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
   all-charges/           the All Charges screen, and its list (filtered-charges.tsx), which the
@@ -138,6 +140,25 @@ nothing for what went out in the last 30 seconds, and the section then reads the
 store without a request. The aim is the one the charge rows use (`helpers/pointer-aim.ts`), on both
 axes. Tabs that read the page's query (Contact, Config) have nothing to prefetch; the admin cards
 (shown by role) and the Green Invoice lookup are not prefetched.
+
+## Edit dialogs
+
+The dialogs that edit a charge, a document, a transaction, a salary record, a tax category and a
+sort code (`components/common/forms` and `components/common/modals`) load what they edit with
+`useFormQuery`. They open on urql screens too, so they need no `<RelayProvider>`.
+
+- **It asks the server on every opening**, and shows nothing until the answer is in. A form takes
+  its values once, and the store does not know of an edit saved through urql: `useSectionQuery`
+  would open the form on the values from before the last save.
+- **The form does not follow the store.** A row read again behind an open dialog must not reset what
+  the user is typing.
+- **The answer does go into the store** the rows read. Select an object they show too (a tag, a
+  debtor, an amount) with the fields they read of it, or a row can be left with a hole.
+- **Saving** goes through the shared hooks of `src/hooks`, as the table cells do, and the screen is
+  told with `onChange`. Edit Charge takes its hook from `useChargeHooks()`, so on the VAT report it
+  saves through Relay. A urql mutation also clears the cached picker lists
+  (`helpers/lookup-cache-exchange.ts`); a Relay one does not.
+- The lists the pickers offer still come from urql.
 
 ## Components shared with urql screens
 

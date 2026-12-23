@@ -1,47 +1,66 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
-import { EditDocumentDocument, type UpdateDocumentFieldsInput } from '../../../gql/graphql.js';
+import type { UpdateDocumentFieldsInput } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/form.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
 import { t } from '../../../i18n/index.js';
+import type { EditDocumentQuery } from '../../../relay/__generated__/EditDocumentQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Form } from '../../ui/form.js';
 import { DocumentImageDrawer, SimpleGrid } from '../index.js';
 import { ModifyDocumentFields } from './modify-document-fields.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EditDocument($documentId: UUID!) {
+/**
+ * Objects the tables read too (amounts, parties) are selected with the fields those read: the
+ * answer goes into the store they share, and one they do not know yet must not arrive half filled.
+ */
+const editDocumentQuery = graphql`
+  query EditDocumentQuery($documentId: UUID!) {
     documentById(documentId: $documentId) {
+      __typename
       id
       image
       file
       documentType
       description
       remarks
-      __typename
       ... on FinancialDocument {
         vat {
           raw
+          formatted
           currency
         }
         serialNumber
         date
         amount {
           raw
+          formatted
           currency
         }
         debtor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         creditor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         vatReportDateOverride
         noVatAmount
@@ -51,21 +70,35 @@ import { ModifyDocumentFields } from './modify-document-fields.js';
       ... on Unprocessed {
         vat {
           raw
+          formatted
           currency
         }
         serialNumber
         date
         amount {
           raw
+          formatted
           currency
         }
         debtor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         creditor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         vatReportDateOverride
         noVatAmount
@@ -75,21 +108,35 @@ import { ModifyDocumentFields } from './modify-document-fields.js';
       ... on OtherDocument {
         vat {
           raw
+          formatted
           currency
         }
         serialNumber
         date
         amount {
           raw
+          formatted
           currency
         }
         debtor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         creditor {
           id
           name
+          ... on LtdFinancialEntity {
+            country {
+              id
+              code
+            }
+          }
         }
         vatReportDateOverride
         noVatAmount
@@ -107,12 +154,10 @@ interface Props {
 }
 
 export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElement => {
-  const [{ data: documentData, fetching: fetchingDocument }] = useQuery({
-    query: EditDocumentDocument,
-    variables: {
-      documentId,
-    },
-  });
+  const { data: documentData, fetching: fetchingDocument } = useFormQuery<EditDocumentQuery>(
+    editDocumentQuery,
+    { documentId },
+  );
 
   const document = documentData?.documentById;
   const formManager = useForm<UpdateDocumentFieldsInput>({ defaultValues: { ...document } });

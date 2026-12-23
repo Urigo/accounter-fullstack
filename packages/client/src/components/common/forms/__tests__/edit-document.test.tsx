@@ -19,9 +19,8 @@ function useLoadedAfter(ms: number): boolean {
   return loaded;
 }
 
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  useQuery: () => {
+vi.mock('../../../../relay/form-query.js', () => ({
+  useFormQuery: () => {
     const loaded = useLoadedAfter(10);
     const documentById = {
       __typename: 'Invoice',
@@ -42,7 +41,7 @@ vi.mock('urql', async importOriginal => ({
       allocationNumber: null,
       exchangeRateOverride: null,
     };
-    return [{ data: loaded ? { documentById } : undefined, fetching: !loaded }, vi.fn()];
+    return { data: loaded ? { documentById } : undefined, fetching: !loaded };
   },
 }));
 

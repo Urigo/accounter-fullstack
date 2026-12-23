@@ -1,16 +1,14 @@
 import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import {
-  SortCodeToUpdateDocument,
-  type AddSortCodeMutationVariables,
-  type SortCodeToUpdateQuery,
-} from '../../../gql/graphql.js';
+import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateSortCode } from '../../../hooks/use-update-sort-code.js';
 import { t } from '../../../i18n/index.js';
+import type { EditSortCodeQuery } from '../../../relay/__generated__/EditSortCodeQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -23,9 +21,8 @@ import {
 import { Form } from '../../ui/form.js';
 import { ModifySortCodeFields } from '../forms/index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SortCodeToUpdate($key: Int!, $ownerId: String!) {
+const editSortCodeQuery = graphql`
+  query EditSortCodeQuery($key: Int!, $ownerId: String!) {
     sortCode(key: $key, ownerId: $ownerId) {
       id
       key
@@ -77,12 +74,9 @@ type ModalContentProps = {
 };
 
 function ModalContent({ sortCodeKey, ownerId, close, onAdd }: ModalContentProps): ReactElement {
-  const [{ data, fetching }] = useQuery({
-    query: SortCodeToUpdateDocument,
-    variables: {
-      key: sortCodeKey,
-      ownerId,
-    },
+  const { data, fetching } = useFormQuery<EditSortCodeQuery>(editSortCodeQuery, {
+    key: sortCodeKey,
+    ownerId,
   });
 
   const sortCode = data?.sortCode;
@@ -108,7 +102,7 @@ export type EditSortCodeVariables = Partial<Omit<AddSortCodeMutationVariables, '
 type EditSortCodeFormProps = {
   close: () => void;
   onAdd?: (sortCodeKey: number) => void;
-  sortCode: NonNullable<SortCodeToUpdateQuery['sortCode']>;
+  sortCode: NonNullable<EditSortCodeQuery['response']['sortCode']>;
 };
 
 function EditSortCodeForm({ sortCode, close, onAdd }: EditSortCodeFormProps): ReactElement {
