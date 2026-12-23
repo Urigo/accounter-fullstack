@@ -512,6 +512,33 @@ describe('usage logging across outcomes', () => {
     });
   });
 
+  it('logs the sorted type/length shape of rejected arguments without their values', async () => {
+    await executeRegisteredTool({
+      tool: searchChargesTool,
+      rawArgs: {
+        zeta: 'secretvalue',
+        alpha: 123,
+        list: ['x', 'y', 'z'],
+        nested: { b: true, a: null },
+      },
+      auth: authContext(),
+      correlationId: 'corr-1',
+      client: client(),
+    });
+
+    const line = usageLine();
+    expect(line.argumentShape).toEqual({
+      type: 'object',
+      keys: {
+        alpha: 'number',
+        list: { type: 'array', length: 3, items: ['string'] },
+        nested: { type: 'object', keys: { a: 'null', b: 'boolean' } },
+        zeta: 'string',
+      },
+    });
+    expect(JSON.stringify(line)).not.toContain('secretvalue');
+  });
+
   it('logs an authorization_error for a caller with no memberships', async () => {
     await executeRegisteredTool({
       tool: searchChargesTool,
