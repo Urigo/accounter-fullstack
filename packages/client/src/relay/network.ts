@@ -11,6 +11,7 @@ import {
 } from 'relay-runtime';
 import { toast } from 'sonner';
 import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
+import { t } from '../i18n/index.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -48,16 +49,16 @@ function reportGraphQLErrors(errors: GraphQLError[], isMutation: boolean): void 
     return;
   }
   console.error('GraphQL Error:', first);
-  toast.error('Operation Error', {
-    description: first.message || 'An error occurred while processing your request.',
+  toast.error(t('Operation Error'), {
+    description: first.message || t('An error occurred while processing your request.'),
     duration: 5000,
   });
 }
 
 function reportNetworkError(error: unknown): void {
   console.error('Network Error:', error);
-  toast.error('Network Error', {
-    description: 'Failed to connect to the server. Please check your connection.',
+  toast.error(t('Network Error'), {
+    description: t('Failed to connect to the server. Please check your connection.'),
     duration: 5000,
   });
 }

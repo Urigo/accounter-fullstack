@@ -18,6 +18,7 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { DepreciationSettingsSectionQuery } from '../../../relay/__generated__/DepreciationSettingsSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
@@ -64,42 +65,45 @@ const SETTINGS = [
   {
     input: 'accumulatedDepreciationTaxCategoryId',
     field: 'accumulatedDepreciationTaxCategory',
-    label: 'Accumulated depreciation',
-    description: 'Also the tax category of the yearly depreciation charge',
+    label: t('Accumulated depreciation'),
+    description: t('Also the tax category of the yearly depreciation charge'),
   },
   {
     input: 'rndDepreciationExpensesTaxCategoryId',
     field: 'rndDepreciationExpensesTaxCategory',
-    label: 'R&D depreciation expenses',
+    label: t('R&D depreciation expenses'),
   },
   {
     input: 'gnmDepreciationExpensesTaxCategoryId',
     field: 'gnmDepreciationExpensesTaxCategory',
-    label: 'G&A depreciation expenses',
+    label: t('G&A depreciation expenses'),
   },
   {
     input: 'marketingDepreciationExpensesTaxCategoryId',
     field: 'marketingDepreciationExpensesTaxCategory',
-    label: 'Marketing depreciation expenses',
+    label: t('Marketing depreciation expenses'),
   },
   {
     input: 'depreciationDisposalGainTaxCategoryId',
     field: 'depreciationDisposalGainTaxCategory',
-    label: 'Gain on disposal of fixed assets',
-    description: 'Capital gain on a sale. Use sort code 991 (regular tax rate) and IRS code 5210',
+    label: t('Gain on disposal of fixed assets'),
+    description: t(
+      'Capital gain on a sale. Use sort code 991 (regular tax rate) and IRS code 5210',
+    ),
   },
   {
     input: 'depreciationDisposalLossTaxCategoryId',
     field: 'depreciationDisposalLossTaxCategory',
-    label: 'Loss on disposal of fixed assets',
-    description: 'Capital loss on a sale or write-off. IRS code 5310',
+    label: t('Loss on disposal of fixed assets'),
+    description: t('Capital loss on a sale or write-off. IRS code 5310'),
   },
   {
     input: 'depreciationCorrectionTaxCategoryId',
     field: 'depreciationCorrectionTaxCategory',
-    label: 'Depreciation correction (ordinary income)',
-    description:
+    label: t('Depreciation correction (ordinary income)'),
+    description: t(
       'Depreciation reversed by a supplier cost refund (a cost correction, not a sale). Confirm its sort code and IRS code with your CPA',
+    ),
   },
 ] as const satisfies ReadonlyArray<{
   input: keyof AdminContextInput;
@@ -154,7 +158,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
   const changed = Object.keys(edits).length > 0;
   useUnsavedChangesGuard(
     changed,
-    'You have unsaved changes in the depreciation settings. Discard them and leave?',
+    t('You have unsaved changes in the depreciation settings. Discard them and leave?'),
   );
 
   const onSave = async () => {
@@ -172,18 +176,19 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <TrendingDown className="size-5" />
-          Depreciation
+          {t('Depreciation')}
         </CardTitle>
         <CardDescription>
-          Tax categories used by the yearly depreciation charge, by asset disposals (sales and
-          write-offs) and by supplier cost refunds.
+          {t(
+            'Tax categories used by the yearly depreciation charge, by asset disposals (sales and write-offs) and by supplier cost refunds.',
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {fetching && <AccounterSpinner className="size-12 self-center" />}
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Failed to load depreciation settings</AlertTitle>
+            <AlertTitle>{t('Failed to load depreciation settings')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
@@ -221,7 +226,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
                         return updated;
                       });
                     }}
-                    placeholder="Not set"
+                    placeholder={t('Not set')}
                     disabled={saving}
                   />
                 </div>
@@ -237,11 +242,11 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
             disabled={saving || !changed}
             onClick={() => setEdits({})}
           >
-            Discard
+            {t('Discard')}
           </Button>
           <Button type="button" disabled={saving || !changed} onClick={onSave}>
             <Save className="h-4 w-4" />
-            Save Changes
+            {t('Save Changes')}
           </Button>
         </CardFooter>
       )}

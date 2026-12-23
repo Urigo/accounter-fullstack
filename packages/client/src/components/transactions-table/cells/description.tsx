@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import type { TransactionsTableRowType } from '../columns.js';
 
 type Props = {
@@ -6,7 +7,8 @@ type Props = {
 };
 
 export const Description = ({ transaction }: Props): ReactElement => {
-  const cellText = 'sourceDescription' in transaction ? transaction.sourceDescription : 'Missing';
+  const cellText =
+    'sourceDescription' in transaction ? transaction.sourceDescription : t('Missing');
 
   return (
     <div className="flex flex-wrap">

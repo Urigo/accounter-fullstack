@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import xlsx from 'node-xlsx';
+import type { OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { isFinalizedMonthsError } from '../helpers/finalized-month-lock.helper.js';
@@ -188,7 +189,8 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         throw new SalaryError('Failed to get or generate salary charge');
       }
 
-      const salaryRecords: Array<IInsertSalaryRecordsParams['salaryRecords'][0]> = [];
+      const salaryRecords: Array<OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][0]>> =
+        [];
 
       for (const [nationalId, employeeColumn] of employeesNationalIds) {
         const employee = allEmployees.find(
@@ -196,6 +198,10 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         );
         if (!employee) {
           throw new SalaryError(`Employee with national id ${nationalId} not found`);
+        }
+        const { employer } = employee;
+        if (!employer) {
+          throw new SalaryError(`Employee with national id ${nationalId} has no employer`);
         }
 
         function validateNumericCellWrapper(category: string, nullable?: boolean) {
@@ -228,12 +234,12 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
           return fundId;
         }
 
-        const record: IInsertSalaryRecordsParams['salaryRecords'][number] = {
+        const record: OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][number]> = {
           ownerId: salaryCharge.owner_id,
           month: salaryMonth,
           chargeId: salaryCharge.id,
           employeeId: employee.business_id,
-          employer: employee.employer,
+          employer,
           employee: employee.national_id,
 
           baseSalary: validateNumericCellWrapper('שכר יסוד'),

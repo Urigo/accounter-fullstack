@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { ReplyToDiscussionInput } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 
 type Props = {
@@ -16,9 +17,9 @@ export function DiscussionReplyBox({ businessId, discussionId, onReply }: Props)
   return (
     <DiscussionDraftForm
       businessId={businessId}
-      label="Reply"
-      placeholder="Reply…"
-      submitLabel="Reply"
+      label={t('Reply')}
+      placeholder={t('Reply…')}
+      submitLabel={t('Reply')}
       dataAttribute="data-discussion-reply"
       compact
       onSubmit={content => onReply({ discussionId, content })}

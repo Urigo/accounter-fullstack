@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs, Params } from 'react-router-dom';
+import type { LoaderFunctionArgs, Params } from 'react-router';
 
 /**
  * Type-safe route parameter definitions

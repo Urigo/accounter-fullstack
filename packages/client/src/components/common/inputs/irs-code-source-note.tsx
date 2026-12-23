@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 import { formatIrsCode, getIrsCodeSource } from '../../../helpers/irs-codes.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { FormDescription } from '../../ui/form.js';
 import type { SortCode } from './sort-code-select.js';
@@ -33,7 +34,7 @@ export function IrsCodeSourceNote({
   if (source === 'derived') {
     return (
       <FormDescription data-testid="irs-code-source" data-source={source}>
-        Derived from sort code {sortCodeLabel(sortCode)}: {formatIrsCode(defaultIrsCode!)}
+        {t('Derived from sort code')} {sortCodeLabel(sortCode)}: {formatIrsCode(defaultIrsCode!)}
       </FormDescription>
     );
   }
@@ -46,13 +47,19 @@ export function IrsCodeSourceNote({
       data-testid="irs-code-source"
       data-source={source}
       className={`flex flex-wrap items-center gap-x-2 text-sm ${
-        redundant ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'
+        redundant ? 'text-amber-700 ' : 'text-gray-500 '
       }`}
     >
       <span>
         {redundant
-          ? `Redundant override: sort code ${sortCodeLabel(sortCode)} already defaults to this IRS code. Clear it to follow the sort code.`
-          : `Overrides the default of sort code ${sortCodeLabel(sortCode)}: ${formatIrsCode(defaultIrsCode!)}`}
+          ? t(
+              'Redundant override: sort code {sortCode} already defaults to this IRS code. Clear it to follow the sort code.',
+              { sortCode: sortCodeLabel(sortCode) },
+            )
+          : t('Overrides the default of sort code {sortCode}: {code}', {
+              sortCode: sortCodeLabel(sortCode),
+              code: formatIrsCode(defaultIrsCode!),
+            })}
       </span>
       {onUseDefault && (
         <Button
@@ -62,7 +69,7 @@ export function IrsCodeSourceNote({
           className="h-auto p-0 text-inherit underline"
           onClick={onUseDefault}
         >
-          {redundant ? 'Clear override' : "Use the sort code's default"}
+          {redundant ? t('Clear override') : t("Use the sort code's default")}
         </Button>
       )}
     </div>

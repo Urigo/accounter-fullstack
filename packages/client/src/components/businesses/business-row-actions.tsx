@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { Table } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { useDeleteBusiness } from '../../hooks/use-delete-business.js';
+import { t } from '../../i18n/index.js';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,8 +56,8 @@ export function BusinessRowActions({ row, table }: BusinessRowActionsProps): Rea
     // is genuinely in use — reflect that rather than telling the user to enable a usage column.
     const isUsageLoaded = row.totalTransactions !== null;
     const disabledTitle = isUsageLoaded
-      ? 'This business is in use and cannot be deleted'
-      : 'Only unused businesses can be deleted — enable a usage column to load usage';
+      ? t('This business is in use and cannot be deleted')
+      : t('Only unused businesses can be deleted — enable a usage column to load usage');
     return (
       <span title={disabledTitle} className="inline-block cursor-not-allowed">
         <Button
@@ -78,20 +79,20 @@ export function BusinessRowActions({ row, table }: BusinessRowActionsProps): Rea
           variant="ghost"
           size="icon"
           className="text-red-600 hover:text-red-700"
-          title="Delete business"
+          title={t('Delete business')}
         >
           <Trash2 className="h-4 w-4" />
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete &quot;{row.name}&quot;?</AlertDialogTitle>
+          <AlertDialogTitle>{t('Delete "{name}"?', { name: row.name })}</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently deletes the business and cannot be undone.
+            {t('This permanently deletes the business and cannot be undone.')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
           <AlertDialogAction
             onClick={event => {
               event.preventDefault();
@@ -100,7 +101,7 @@ export function BusinessRowActions({ row, table }: BusinessRowActionsProps): Rea
             disabled={fetching}
             className="bg-red-600 hover:bg-red-700"
           >
-            Delete
+            {t('Delete')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

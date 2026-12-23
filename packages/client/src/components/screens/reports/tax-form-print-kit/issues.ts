@@ -1,3 +1,5 @@
+import { t } from '../../../../i18n/index.js';
+
 /** The severities a report issue has, most serious first */
 export type FormIssueSeverity = 'ERROR' | 'WARNING' | 'INFO';
 
@@ -26,9 +28,9 @@ export type FormIssueGroup<T extends FormIssue = FormIssue> = {
 const SEVERITY_ORDER: readonly FormIssueSeverity[] = ['ERROR', 'WARNING', 'INFO'];
 
 export const SEVERITY_LABELS: Record<FormIssueSeverity, string> = {
-  ERROR: 'Errors',
-  WARNING: 'Warnings',
-  INFO: 'For information',
+  ERROR: t('Errors'),
+  WARNING: t('Warnings'),
+  INFO: t('For information'),
 };
 
 /** The identifier of an issue, whichever name the report gives it */

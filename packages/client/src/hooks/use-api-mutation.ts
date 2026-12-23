@@ -13,6 +13,7 @@ import {
   notifyDuplicateBlocked,
   type ReleaseMutationCall,
 } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 
 /** Whether `data` holds a `CommonError` under `path`, as `handleCommonErrors` detects it. */
 function isCommonErrorResult(data: unknown, path: PropertyKey | undefined): boolean {
@@ -161,10 +162,10 @@ export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
  *   const { fetching, execute } = useApiMutation({
  *     document: AddTagDocument,
  *     notificationId: variables => `addTag-${variables.tagName}`,
- *     loadingMessage: 'Adding tag',
- *     errorMessage: variables => `Error adding new tag [${variables.tagName}]`,
+ *     loadingMessage: t('Adding tag'),
+ *     errorMessage: variables => t('Error adding new tag [{tagName}]', { tagName: variables.tagName }),
  *     successToast: (_, variables) => ({
- *       description: `"${variables.tagName}" tag was successfully added`,
+ *       description: t('"{tagName}" tag was successfully added', { tagName: variables.tagName }),
  *     }),
  *   });
  *
@@ -260,7 +261,11 @@ export function useApiMutation<
 
         const successOptions = resolve(successToast, result, variables);
         if (successOptions !== false) {
-          const { title = 'Success', variant = 'success', ...toastOptions } = successOptions ?? {};
+          const {
+            title = t('Success'),
+            variant = 'success',
+            ...toastOptions
+          } = successOptions ?? {};
           toast[variant](title, { ...toastOptions, id: notificationId });
         }
 
@@ -271,7 +276,7 @@ export function useApiMutation<
         // Pass the error as its own argument rather than interpolating it, so the console keeps
         // the Error object and its stack instead of just the message.
         console.error(`${errorMessage}:`, e);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           description: errorDescription ? errorDescription(e, variables) : errorMessage,
           ...ERROR_TOAST_DEFAULTS,
           ...errorToast,

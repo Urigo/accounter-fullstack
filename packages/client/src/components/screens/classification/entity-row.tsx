@@ -5,6 +5,7 @@ import { draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview';
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import type { FinancialEntityTypename } from '../../../router/routes.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { Badge } from '../../ui/badge.js';
@@ -27,10 +28,10 @@ const TYPENAMES: Record<
 
 function KindIcon({ kind }: { kind: ClassificationEntity['kind'] }): ReactElement {
   const props = { size: 14, className: 'shrink-0 text-muted-foreground' };
-  if (kind === 'tax-category') return <Receipt aria-label="Tax category" {...props} />;
-  if (kind === 'sort-code') return <FolderTree aria-label="Sort code" {...props} />;
-  if (kind === 'personal') return <User aria-label="Personal" {...props} />;
-  return <Building2 aria-label="Business" {...props} />;
+  if (kind === 'tax-category') return <Receipt aria-label={t('Tax category')} {...props} />;
+  if (kind === 'sort-code') return <FolderTree aria-label={t('Sort code')} {...props} />;
+  if (kind === 'personal') return <User aria-label={t('Personal')} {...props} />;
+  return <Building2 aria-label={t('Business')} {...props} />;
 }
 
 type EntityRowProps = {
@@ -128,7 +129,7 @@ export const EntityRow = memo(function EntityRow({
       {editable ? (
         <Checkbox
           checked={selected}
-          aria-label={`Select ${entity.name}`}
+          aria-label={t('Select {name}', { name: entity.name })}
           // The click carries the shift key; the checked state is owned by the selection.
           onClick={event => {
             event.stopPropagation();
@@ -156,12 +157,12 @@ export const EntityRow = memo(function EntityRow({
       </span>
       {!entity.isActive && (
         <Badge variant="outline" className="text-muted-foreground">
-          inactive
+          {t('inactive')}
         </Badge>
       )}
       {!editable && (
         <Badge variant="outline" className="text-muted-foreground">
-          read-only
+          {t('read-only')}
         </Badge>
       )}
       {saving && <Spinner className="size-3" />}
@@ -169,7 +170,7 @@ export const EntityRow = memo(function EntityRow({
         {codeLabel === null && <span className="text-muted-foreground">—</span>}
         {codeLabel != null && <Badge variant="secondary">{codeLabel}</Badge>}
         {codeLabel != null && codeInherited && (
-          <span className="text-xs italic text-muted-foreground">inherited</span>
+          <span className="text-xs italic text-muted-foreground">{t('inherited')}</span>
         )}
       </span>
     </div>

@@ -3,6 +3,7 @@ import {
   ManualAutomationStepState,
   type RunManualAutomationsMutation,
 } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 
 export type ManualAutomationsRunEvent =
   RunManualAutomationsMutation['runManualAutomations']['events'][number];
@@ -151,8 +152,9 @@ export function groupAutomationEvents(
   return view;
 }
 
-function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
+/** Picks the sentence for the count; each is translated as a whole, since the noun changes. */
+function pick(count: number, one: string, many: string): string {
+  return count === 1 ? one : many;
 }
 
 /**
@@ -194,30 +196,62 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     failed: states.includes(ManualAutomationStepState.Failed),
     withErrors: states.includes(ManualAutomationStepState.CompletedWithErrors),
     description: [
-      `${plural(mergedAwayCount, 'charge')} merged`,
-      `${plural(flaggedFees.length, 'fee')} flagged`,
+      pick(
+        mergedAwayCount,
+        t('1 charge merged'),
+        t('{count} charges merged', { count: mergedAwayCount }),
+      ),
+      pick(
+        flaggedFees.length,
+        t('1 fee flagged'),
+        t('{count} fees flagged', { count: flaggedFees.length }),
+      ),
       // only a business that sends foreign transfers has these: no zero counts for the others
       ...(assignedCounterparties.length > 0
         ? [
-            `${plural(assignedCounterparties.length, 'counterparty', 'counterparties')} set from transfer orders`,
+            pick(
+              assignedCounterparties.length,
+              t('1 counterparty set from transfer orders'),
+              t('{count} counterparties set from transfer orders', {
+                count: assignedCounterparties.length,
+              }),
+            ),
           ]
         : []),
       ...(filledBusinessDetails.length > 0
         ? [
-            `${plural(filledBusinessDetails.length, 'business address', 'business addresses')} filled`,
+            pick(
+              filledBusinessDetails.length,
+              t('1 business address filled'),
+              t('{count} business addresses filled', { count: filledBusinessDetails.length }),
+            ),
           ]
         : []),
       ...(businessDetailsOverrides.length > 0
         ? [
-            `${plural(businessDetailsOverrides.length, 'business address', 'business addresses')} to review`,
+            pick(
+              businessDetailsOverrides.length,
+              t('1 business address to review'),
+              t('{count} business addresses to review', { count: businessDetailsOverrides.length }),
+            ),
           ]
         : []),
-      `${plural(filledDebitDates.length, 'debit date')} filled`,
+      pick(
+        filledDebitDates.length,
+        t('1 debit date filled'),
+        t('{count} debit dates filled', { count: filledDebitDates.length }),
+      ),
       // a business without Deel never ran the pull, so "0 pulled" would be misleading
       ...(steps[ManualAutomationStep.FetchDeelDocuments].state ===
       ManualAutomationStepState.NotConfigured
         ? []
-        : [`${plural(deelCharges.length, 'Deel charge')} pulled`]),
+        : [
+            pick(
+              deelCharges.length,
+              t('1 Deel charge pulled'),
+              t('{count} Deel charges pulled', { count: deelCharges.length }),
+            ),
+          ]),
     ].join(' · '),
   };
 }

@@ -3,6 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import type { OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { salaryMonthYear } from '../helpers/employer-cost.helper.js';
@@ -124,7 +126,7 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     work_days,
     zkufot)
   VALUES $$salaryRecords(
-    ownerId,
+    ownerId!,
     source,
     vacationDaysAccrued,
     vacationDaysTaken,
@@ -136,17 +138,17 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     chargeId,
     compensationsEmployerAmount,
     compensationsEmployerPercentage,
-    directPaymentAmount,
+    directPaymentAmount!,
     employee,
-    employeeId,
-    employer,
+    employeeId!,
+    employer!,
     gift,
     globalAdditionalHours,
     healthPaymentAmount,
     hourlyRate,
     hours,
     jobPercentage,
-    month,
+    month!,
     pensionEmployeeAmount,
     pensionEmployeePercentage,
     pensionEmployerAmount,
@@ -388,7 +390,7 @@ export class SalariesProvider {
 
   private async batchGetSalaryRecordsByChargeIds(chargeIds: stringArray) {
     const salaries = await getSalaryRecordsByChargeIds.run({ chargeIds }, this.db);
-    return chargeIds.map(id => salaries.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, salaries, record => record.charge_id);
   }
 
   public getSalaryRecordsByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
@@ -489,7 +491,12 @@ export class SalariesProvider {
    * inside a caller's transaction (`finalizePayrollRun` does: its run is still APPROVED at that
    * point, so the check passes, and it is marked FINALIZED only afterwards).
    */
-  public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
+  public async insertSalaryRecords(
+    params: {
+      salaryRecords: OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][number]>[];
+    },
+    client?: PoolClient,
+  ) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const salaryRecords = params.salaryRecords.map(record => ({

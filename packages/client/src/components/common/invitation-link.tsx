@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Copy } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
@@ -18,14 +19,16 @@ export function InvitationLink({ token, email }: { token: string; email: string 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
-        Send this link to <strong>{email}</strong>. Accounter does not email it. The link is valid
-        for 7 days and works only for someone signed in with that exact email address.
+        {t('Send this link to')} <strong>{email}</strong>.{' '}
+        {t(
+          'Accounter does not email it. The link is valid for 7 days and works only for someone signed in with that exact email address.',
+        )}
       </p>
       <div className="flex gap-2">
         <Input
           readOnly
           value={link}
-          aria-label="Invitation link"
+          aria-label={t('Invitation link')}
           onFocus={event => event.currentTarget.select()}
         />
         <Button
@@ -34,12 +37,13 @@ export function InvitationLink({ token, email }: { token: string; email: string 
           onClick={() => void navigator.clipboard.writeText(link)}
         >
           <Copy className="size-4" />
-          Copy link
+          {t('Copy link')}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        This is the only time the link is shown. To get a new one, revoke the invitation in the
-        settings, under Invitations, and invite again.
+        {t(
+          'This is the only time the link is shown. To get a new one, revoke the invitation in the settings, under Invitations, and invite again.',
+        )}
       </p>
     </div>
   );

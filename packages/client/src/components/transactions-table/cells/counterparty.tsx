@@ -3,6 +3,7 @@ import { CheckIcon } from 'lucide-react';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useGetSecurityBusinesses } from '../../../hooks/use-get-security-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
 import { AddBusinessPhraseDialog } from '../../common/modals/add-business-phrase-dialog.js';
@@ -131,10 +132,10 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
               onChange={setSelectedBusinessId}
               search={search}
               onSearchChange={setSearch}
-              placeholder="Choose or create a business"
+              placeholder={t('Choose or create a business')}
               empty={search ? <InsertBusiness description={search} onAdd={updateBusiness} /> : null}
             />
-            <Tooltip content="Approve">
+            <Tooltip content={t('Approve')}>
               <Button
                 variant="outline"
                 size="icon"

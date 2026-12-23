@@ -69,7 +69,7 @@ const branchAnnotations: RowAnnotations = {
  * `diff` markers, the `value` badge, the row's own controls, then each `slot:<layer>`.
  */
 function trailing(): string[] {
-  const end = container.querySelector('.ml-auto');
+  const end = container.querySelector('.ms-auto');
   if (!end) throw new Error('no trailing end rendered');
   return [...end.children].map(child => {
     const slot = child.getAttribute('data-row-slot');
@@ -185,7 +185,7 @@ describe('RowTrailing', () => {
       'control:button',
       'slot:approval',
     ]);
-    expect(container.querySelector('.ml-auto > .font-mono')?.className).toContain('bg-red-100');
+    expect(container.querySelector('.ms-auto > .font-mono')?.className).toContain('bg-red-100');
   });
 
   it('renders only the value when there is nothing else', () => {

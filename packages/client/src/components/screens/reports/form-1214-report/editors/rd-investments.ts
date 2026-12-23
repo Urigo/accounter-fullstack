@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Report1214RdInvestmentInput } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import {
   addRowIssues,
   digitsDescription,
@@ -59,13 +60,15 @@ export type RdInvestmentRowErrors = Partial<Record<RdInvestmentField, string>>;
 export function validateRdInvestmentRow(row: RdInvestmentRow): RdInvestmentRowErrors {
   const errors: RdInvestmentRowErrors = {};
   if (!row.companyName.trim()) {
-    errors.companyName = 'Enter the company name';
+    errors.companyName = t('Enter the company name');
   }
   if (parseOptionalDigits(row.companyFileNumber, 1, 9) === undefined) {
-    errors.companyFileNumber = `The file number is ${digitsDescription(1, 9)}`;
+    errors.companyFileNumber = t('The file number is {digits}', {
+      digits: digitsDescription(1, 9),
+    });
   }
   if (parseOptionalNumber(row.investmentAmount) == null) {
-    errors.investmentAmount = 'Enter the investment amount as a number';
+    errors.investmentAmount = t('Enter the investment amount as a number');
   }
   return errors;
 }
@@ -82,7 +85,9 @@ export function rdInvestmentRowsToInput(
     const firstError = Object.values(validateRdInvestmentRow(row))[0];
     const investmentAmount = parseOptionalNumber(row.investmentAmount);
     if (firstError || investmentAmount == null) {
-      return parseError(`R&D investment ${index + 1}: ${firstError}`);
+      return parseError(
+        t('R&D investment {n}: {error}', { n: index + 1, error: firstError ?? '' }),
+      );
     }
     input.push({
       companyName: row.companyName.trim(),

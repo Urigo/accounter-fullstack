@@ -7,6 +7,7 @@ import {
   TAX_CATEGORY_TAB_LABELS,
   type TaxCategoryTab,
 } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import type { TaxCategory_entity$key } from '../../relay/__generated__/TaxCategory_entity.graphql.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
@@ -57,7 +58,9 @@ export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
         <Suspense fallback={<AccounterBarSpinner />}>
           <LazyEntityChargesSection
             entityId={taxCategory.id}
-            description="Charges whose transactions, documents or ledger records reference this tax category"
+            description={t(
+              'Charges whose transactions, documents or ledger records reference this tax category',
+            )}
           />
         </Suspense>
       ),

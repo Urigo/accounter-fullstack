@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { GraphQLError } from 'graphql';
-import { Logger, type LogWriter as HiveLogWriter } from '@graphql-hive/logger';
+import { Logger } from 'graphql-yoga';
 
 /**
  * Single-line JSON logging.
@@ -394,6 +394,11 @@ function consumeLoggedCopy(error: unknown): boolean {
   return true;
 }
 
+/** Yoga re-exports the `Logger` class, but not the type of its writers. */
+type YogaLogWriter = NonNullable<
+  NonNullable<ConstructorParameters<typeof Logger>[0]>['writers']
+>[number];
+
 /** The message of the per-request summary Yoga 6 logs at `info` (`YogaServer.handle`). */
 const YOGA_REQUEST_SUMMARY = 'Request processed';
 
@@ -401,16 +406,17 @@ const YOGA_REQUEST_SUMMARY = 'Request processed';
  * Yoga's logger, writing single-line JSON records at the process-wide level. Hive forwards its own
  * logs to this logger too.
  *
- * Yoga (v6) takes a `@graphql-hive/logger` `Logger`, and derives a child of it per request
+ * Yoga (v6) takes a `Logger` of `@graphql-hive/logger`, and derives a child of it per request
  * (`requestId`), so this is a real `Logger` whose only writer renders the same records as `log()`.
- * Yoga logs a masked error as `{ err }`.
+ * The class is imported from Yoga, which re-exports the one it uses: two versions of the logger
+ * package have incompatible `Logger` types. Yoga logs a masked error as `{ err }`.
  *
  * Yoga logs every error it masks. An execution error has already been logged by `requestLogPlugin`
  * together with its operation, so it is skipped here; anything else (an error outside execution,
  * e.g. while building the context) is still logged.
  */
 export function createYogaLogger(): Logger {
-  const writer: HiveLogWriter = {
+  const yogaWriter: YogaLogWriter = {
     write(hiveLevel, attrs, text) {
       // Yoga 6 writes a `Request processed` summary for every request, repeating the
       // `graphql-operation` line, so it is kept out at the default level.
@@ -442,7 +448,7 @@ export function createYogaLogger(): Logger {
   // logger spells `silent` as `false`.
   return new Logger({
     level: () => (threshold === 'silent' ? false : threshold),
-    writers: [writer],
+    writers: [yogaWriter],
   });
 }
 

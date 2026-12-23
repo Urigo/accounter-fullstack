@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import query from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import {
@@ -13,7 +13,8 @@ import {
 } from '../../../components/reports/vat-monthly-report/utils.js';
 import { vatMonthlyReportLoader } from '../vat-monthly-report-loader.js';
 
-const { prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
+const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
+  canSendMock: vi.fn<() => Promise<boolean>>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
@@ -27,7 +28,7 @@ vi.mock('../root-loader.js', () => ({
 }));
 
 vi.mock('../../../providers/urql.js', () => ({
-  canSendAuthenticatedRequests: () => Promise.resolve(true),
+  canSendAuthenticatedRequests: canSendMock,
 }));
 
 /** Lets the loader's dynamic imports and the promises it chains settle. */
@@ -45,6 +46,8 @@ const filterParam = (filter: object) =>
 
 describe('vatMonthlyReportLoader', () => {
   beforeEach(() => {
+    canSendMock.mockReset();
+    canSendMock.mockResolvedValue(true);
     prefetchMock.mockReset();
     readContextMock.mockReset();
     readContextMock.mockResolvedValue({ adminBusinessId: 'owner-1' });
@@ -98,6 +101,23 @@ describe('vatMonthlyReportLoader', () => {
     await settle();
 
     expect(prefetchMock).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing without a session, also for a business named in the URL', async () => {
+    canSendMock.mockResolvedValue(false);
+    runLoader('/2025-10?business=business-2', '2025-10');
+    await settle();
+    await settle();
+
+    expect(prefetchMock).not.toHaveBeenCalled();
+  });
+
+  it('starts at once for a business named in the URL, without the user context', async () => {
+    readContextMock.mockReturnValue(new Promise(() => undefined));
+    runLoader('/2025-10?business=business-2', '2025-10');
+    await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(1));
+
+    expect(readContextMock).not.toHaveBeenCalled();
   });
 
   it('sends an old link to the same report at its new address', async () => {

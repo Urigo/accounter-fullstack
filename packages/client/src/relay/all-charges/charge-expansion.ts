@@ -54,6 +54,9 @@ export const chargeExpansionFragment = graphql`
       depreciationDisposalsCount
       isLedgerLocked
       openDocuments
+      paymentsAwaitingReceipt {
+        id
+      }
     }
     totalAmount {
       raw

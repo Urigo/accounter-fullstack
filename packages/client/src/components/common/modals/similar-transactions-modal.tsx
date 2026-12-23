@@ -8,6 +8,7 @@ import { flexRender, useTable, type ColumnDef, type SortingState } from '@tansta
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { SimilarTransactionsDocument } from '../../../gql/graphql.js';
 import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
+import { t } from '../../../i18n/index.js';
 import { getAccountTypeLabel } from '../../financial-accounts/utils.js';
 import { Button } from '../../ui/button.js';
 import { Card } from '../../ui/card.js';
@@ -57,14 +58,14 @@ const columns: ColumnDef<TableFeaturesConfig, Transaction>[] = [
           table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')
         }
         onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
+        aria-label={t('Select all')}
       />
     ),
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={value => row.toggleSelected(!!value)}
-        aria-label="Select row"
+        aria-label={t('Select row')}
       />
     ),
     enableSorting: false,
@@ -72,32 +73,32 @@ const columns: ColumnDef<TableFeaturesConfig, Transaction>[] = [
   },
   {
     accessorKey: 'accountType',
-    header: 'Type',
+    header: t('Type'),
     cell: ({ row }) => <div>{row.getValue('accountType')}</div>,
   },
   {
     accessorKey: 'accountName',
-    header: 'Account',
+    header: t('Account'),
     cell: ({ row }) => <div>{row.getValue('accountName')}</div>,
   },
   {
     accessorKey: 'amountRaw',
-    header: 'Amount',
+    header: t('Amount'),
     cell: ({ row }) => <div>{row.original.amountFormatted}</div>,
   },
   {
     accessorKey: 'sourceDescription',
-    header: 'Description',
+    header: t('Description'),
     cell: ({ row }) => <div>{row.getValue('sourceDescription')}</div>,
   },
   {
     accessorKey: 'eventDate',
-    header: 'Event Date',
+    header: t('Event Date'),
     cell: ({ row }) => <div>{format(row.getValue('eventDate'), 'yyyy-MM-dd')}</div>,
   },
   {
     accessorKey: 'valueDate',
-    header: 'Value Date',
+    header: t('Value Date'),
     cell: ({ row }) => (
       <div>{row.getValue('valueDate') ? format(row.getValue('valueDate'), 'yyyy-MM-dd') : ''}</div>
     ),
@@ -166,7 +167,7 @@ export function SimilarTransactionsModal({
       onOpenChange={onDialogChange}
     >
       <DialogContent className="overflow-scroll max-h-screen w-full sm:max-w-[640px] md:max-w-[768px] lg:max-w-[900px]">
-        <ErrorBoundary fallback={<div>Error fetching similar transactions</div>}>
+        <ErrorBoundary fallback={<div>{t('Error fetching similar transactions')}</div>}>
           {fetching ? (
             <AccounterLoader />
           ) : counterpartyId ? (
@@ -235,8 +236,8 @@ function SimilarTransactionsTable({
   return (
     <>
       <DialogHeader className="flex flex-row items-center justify-between">
-        <DialogTitle>Transactions</DialogTitle>
-        <Button onClick={onApproveSelected}>Approve selected</Button>
+        <DialogTitle>{t('Transactions')}</DialogTitle>
+        <Button onClick={onApproveSelected}>{t('Approve selected')}</Button>
       </DialogHeader>
       <Card>
         <Table>

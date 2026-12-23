@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   Form973ProfileDocument,
@@ -8,6 +8,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
@@ -293,8 +294,10 @@ export function Form973Report(): ReactElement {
 
   return (
     <PrintableReportPage
-      title="Form 973"
-      description="Annual notice of a technological / preferred enterprise (Law for the Encouragement of Capital Investments)"
+      title={t('Form 973')}
+      description={t(
+        'Annual notice of a technological / preferred enterprise (Law for the Encouragement of Capital Investments)',
+      )}
       printFileName={form973FileName(year)}
       ready={report !== undefined}
       fetching={fetching}
@@ -312,10 +315,13 @@ export function Form973Report(): ReactElement {
             year={year}
             profile={profile}
             saving={saving}
-            onSave={input => saveProfile(input, 'profile')}
+            onSave={input => saveProfile(input, t('profile'))}
             staleOverrides={staleOverrides}
             onRemoveOverride={cellId =>
-              saveOverrides(withoutOverride(overrides, cellId), `removed override of ${cellId}`)
+              saveOverrides(
+                withoutOverride(overrides, cellId),
+                t('removed override of {cell}', { cell: cellId }),
+              )
             }
           />
         </ReportControls>
@@ -323,7 +329,7 @@ export function Form973Report(): ReactElement {
     >
       {profileError && (
         <Alert variant="destructive" className="print:hidden" data-testid="profile-error">
-          <AlertTitle>Could not load the form 973 profile</AlertTitle>
+          <AlertTitle>{t('Could not load the form 973 profile')}</AlertTitle>
           <AlertDescription>
             {profileError.graphQLErrors[0]?.message ??
               profileError.networkError?.message ??
@@ -334,18 +340,24 @@ export function Form973Report(): ReactElement {
       {report && (
         <>
           {!report.required && (
-            <NotRequiredBanner title={`Form 973 is not required for ${report.year}`}>
-              Per the recorded tax-incentive regimes, this company is not a preferred or
-              technological enterprise in {report.year}.
-              {noLayout ? '' : ' The form is still shown below, filled in from the books.'}
+            <NotRequiredBanner
+              title={t('Form 973 is not required for {year}', { year: report.year })}
+            >
+              {t(
+                'Per the recorded tax-incentive regimes, this company is not a preferred or technological enterprise in {year}.',
+                { year: report.year },
+              )}
+              {noLayout ? '' : ` ${t('The form is still shown below, filled in from the books.')}`}
             </NotRequiredBanner>
           )}
           <FormIssues issues={report.issues} testId="form-973-issues" />
           {noLayout ? (
             <Alert className="print:hidden" data-testid="no-layout-notice">
-              <AlertTitle>No form 973 layout for this tax year yet</AlertTitle>
+              <AlertTitle>{t('No form 973 layout for this tax year yet')}</AlertTitle>
               <AlertDescription>
-                The form for {report.year} is not supported, so there is nothing to show or print.
+                {t('The form for {year} is not supported, so there is nothing to show or print.', {
+                  year: report.year,
+                })}
               </AlertDescription>
             </Alert>
           ) : (

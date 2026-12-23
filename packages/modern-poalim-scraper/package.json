@@ -31,7 +31,7 @@
   "dependencies": {
     "date-fns": "4.4.0",
     "node-xlsx": "0.25.0",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -50,6 +50,7 @@ import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useSetDeelCredentials } from '@/hooks/use-set-deel-credentials.js';
 import { useSetProviderBusiness } from '@/hooks/use-set-provider-business.js';
 import { useSetProviderTaxCategories } from '@/hooks/use-set-provider-tax-categories.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 
 type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
 type CurrentBusiness = StatusEntry['business'];
@@ -63,7 +64,7 @@ const bookkeepingFormSchema = z.object({
 type BookkeepingFormValues = z.infer<typeof bookkeepingFormSchema>;
 
 const businessFormSchema = z.object({
-  businessId: z.string().min(1, 'Required'),
+  businessId: z.string().min(1, t('Required')),
 });
 
 type BusinessFormValues = z.infer<typeof businessFormSchema>;
@@ -71,7 +72,7 @@ type BusinessFormValues = z.infer<typeof businessFormSchema>;
 // connecting doesn't require the business: a workspace may not have its Deel business yet, and can
 // set it afterwards with "Set business"
 const connectFormSchema = businessFormSchema.extend({
-  apiToken: z.string().min(1, 'Required'),
+  apiToken: z.string().min(1, t('Required')),
   businessId: z.string().optional(),
 });
 
@@ -106,7 +107,7 @@ function DeelBusinessField<T extends FieldValues>({
       name={name}
       render={({ field }) => (
         <FormItem>
-          <FormLabel>Deel business</FormLabel>
+          <FormLabel>{t('Deel business')}</FormLabel>
           <FormControl>
             <ComboBox
               {...field}
@@ -114,13 +115,14 @@ function DeelBusinessField<T extends FieldValues>({
               data={options}
               disabled={fetching && options.length === 0}
               onChange={value => field.onChange(value ?? undefined)}
-              placeholder="Select the Deel business"
+              placeholder={t('Select the Deel business')}
               formPart
             />
           </FormControl>
           <FormDescription>
-            The business that issues the Deel invoices in your books. Deel documents are recorded
-            against it.
+            {t(
+              'The business that issues the Deel invoices in your books. Deel documents are recorded against it.',
+            )}
           </FormDescription>
           <FormMessage />
         </FormItem>
@@ -164,13 +166,15 @@ function DeelBusinessDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">{currentBusiness ? 'Change business' : 'Set business'}</Button>
+        <Button variant="outline">
+          {currentBusiness ? t('Change business') : t('Set business')}
+        </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Deel business</DialogTitle>
+          <DialogTitle>{t('Deel business')}</DialogTitle>
           <DialogDescription>
-            Choose the business that represents Deel in your books.
+            {t('Choose the business that represents Deel in your books.')}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -182,7 +186,7 @@ function DeelBusinessDialog({
             />
             <DialogFooter>
               <Button type="submit" disabled={fetching}>
-                {fetching ? 'Saving…' : 'Save'}
+                {fetching ? t('Saving…') : t('Save')}
               </Button>
             </DialogFooter>
           </form>
@@ -222,9 +226,9 @@ function TaxCategoryField({
               value={field.value ?? null}
               knownTaxCategories={knownTaxCategories}
               onChange={value => field.onChange(value ?? null)}
-              placeholder="Not booked"
+              placeholder={t('Not booked')}
               clearable
-              clearLabel="Don't book"
+              clearLabel={t("Don't book")}
               formPart
             />
           </FormControl>
@@ -276,20 +280,24 @@ function DeelBookkeepingForm({
         <TaxCategoryField
           control={form.control}
           name="prepaidCreditsTaxCategoryId"
-          label="Prepaid credits"
-          description="The asset account prepaid and Deel-granted credits are held in. A paid credits purchase is moved to it from the fees, and the credits a payment used are booked from it."
+          label={t('Prepaid credits')}
+          description={t(
+            'The asset account prepaid and Deel-granted credits are held in. A paid credits purchase is moved to it from the fees, and the credits a payment used are booked from it.',
+          )}
           currentTaxCategory={status.prepaidCreditsTaxCategory}
         />
         <TaxCategoryField
           control={form.control}
           name="feesTaxCategoryId"
-          label="Deel fees"
-          description="The account of Deel's fees. A credits purchase is booked to it as a fee paid in advance, and the credits used on invoices net of them are booked back to it."
+          label={t('Deel fees')}
+          description={t(
+            "The account of Deel's fees. A credits purchase is booked to it as a fee paid in advance, and the credits used on invoices net of them are booked back to it.",
+          )}
           currentTaxCategory={status.feesTaxCategory}
         />
         <DialogFooter>
           <Button type="submit" disabled={fetching}>
-            {fetching ? 'Saving…' : 'Save'}
+            {fetching ? t('Saving…') : t('Save')}
           </Button>
         </DialogFooter>
       </form>
@@ -309,14 +317,15 @@ function DeelBookkeepingDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">Bookkeeping accounts</Button>
+        <Button variant="outline">{t('Bookkeeping accounts')}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Deel bookkeeping accounts</DialogTitle>
+          <DialogTitle>{t('Deel bookkeeping accounts')}</DialogTitle>
           <DialogDescription>
-            The Deel sync books the credits of the invoices and payments it records for the first
-            time to these accounts. Credits without an account are not booked: book them by hand.
+            {t(
+              'The Deel sync books the credits of the invoices and payments it records for the first time to these accounts. Credits without an account are not booked: book them by hand.',
+            )}
           </DialogDescription>
         </DialogHeader>
         {/* the form mounts with the dialog, so it opens on the saved values */}
@@ -369,31 +378,39 @@ export function DeelCard({
     <Card>
       <CardHeader>
         <CardTitle>Deel</CardTitle>
-        <CardDescription>Payment processing and payroll integration</CardDescription>
+        <CardDescription>{t('Payment processing and payroll integration')}</CardDescription>
       </CardHeader>
       <CardContent>
         {status ? (
           <div className="flex flex-col gap-2">
-            <Badge className="w-fit bg-green-600 text-white hover:bg-green-600">Connected</Badge>
+            <Badge className="w-fit bg-green-600 text-white hover:bg-green-600">
+              {t('Connected')}
+            </Badge>
             <p className="text-sm text-gray-500">
-              Since {new Date(status.configuredAt).toLocaleDateString('en-US')}
+              {t('Since {date}', {
+                date: new Date(status.configuredAt).toLocaleDateString(numericDateLocale),
+              })}
             </p>
             {status.business ? (
-              <p className="text-sm text-gray-500">Deel business: {status.business.name}</p>
+              <p className="text-sm text-gray-500">
+                {t('Deel business: {name}', { name: status.business.name })}
+              </p>
             ) : (
               <Badge className="w-fit bg-amber-500 text-white hover:bg-amber-500">
-                Deel business not set
+                {t('Deel business not set')}
               </Badge>
             )}
             <p className="text-sm text-gray-500">
-              Prepaid credits: {status.prepaidCreditsTaxCategory?.name ?? 'not booked'}
+              {t('Prepaid credits: {name}', {
+                name: status.prepaidCreditsTaxCategory?.name ?? t('not booked'),
+              })}
             </p>
             <p className="text-sm text-gray-500">
-              Deel fees: {status.feesTaxCategory?.name ?? 'not booked'}
+              {t('Deel fees: {name}', { name: status.feesTaxCategory?.name ?? t('not booked') })}
             </p>
           </div>
         ) : (
-          <p className="text-sm text-gray-500">Not connected</p>
+          <p className="text-sm text-gray-500">{t('Not connected')}</p>
         )}
       </CardContent>
       <CardFooter className="flex gap-2">
@@ -405,20 +422,20 @@ export function DeelCard({
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="outline" disabled={deletingCredentials}>
-                Disconnect
+                {t('Disconnect')}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Disconnect Deel?</AlertDialogTitle>
+                <AlertDialogTitle>{t('Disconnect Deel?')}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Are you sure you want to disconnect Deel? You can reconnect at any time.
+                  {t('Are you sure you want to disconnect Deel? You can reconnect at any time.')}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
                 <AlertDialogAction onClick={handleDisconnect} disabled={deletingCredentials}>
-                  Disconnect
+                  {t('Disconnect')}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -432,14 +449,15 @@ export function DeelCard({
             }}
           >
             <DialogTrigger asChild>
-              <Button>Connect</Button>
+              <Button>{t('Connect')}</Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Connect Deel</DialogTitle>
+                <DialogTitle>{t('Connect Deel')}</DialogTitle>
                 <DialogDescription>
-                  Enter your Deel API token and choose the business that represents Deel in your
-                  books.
+                  {t(
+                    'Enter your Deel API token and choose the business that represents Deel in your books.',
+                  )}
                 </DialogDescription>
               </DialogHeader>
               <Form {...form}>
@@ -449,7 +467,7 @@ export function DeelCard({
                     name="apiToken"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>API Token</FormLabel>
+                        <FormLabel>{t('API Token')}</FormLabel>
                         <FormControl>
                           <Input type="password" {...field} />
                         </FormControl>

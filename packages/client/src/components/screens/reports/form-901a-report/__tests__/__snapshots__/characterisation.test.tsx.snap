@@ -4,10 +4,10 @@ exports[`Form901aReport markup > a compact form, with more markets than the form
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap" disabled="">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap" disabled="">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -17,13 +17,13 @@ exports[`Form901aReport markup > a compact form, with more markets than the form
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -417,10 +417,10 @@ exports[`Form901aReport markup > a failed load 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap" disabled="">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap" disabled="">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -430,13 +430,13 @@ exports[`Form901aReport markup > a failed load 1`] = `
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -445,7 +445,7 @@ exports[`Form901aReport markup > a failed load 1`] = `
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 border border-red-500/50 dark:[&amp;>svg]:text-red-900 dark:border-red-900/50 dark:dark:border-red-900 dark:text-red-900 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
 <h5 class="font-medium leading-none mb-1 tracking-tight">Could not load the report</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">Not allowed</div>
 </div>
@@ -457,10 +457,10 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -470,13 +470,13 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -485,7 +485,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-gray-950 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-white border border-gray-200 dark:[&amp;>svg]:text-gray-50 dark:bg-gray-950 dark:border-gray-800 dark:text-gray-50 print:hidden px-4 py-3 relative rounded-lg text-gray-950 text-sm w-full" data-testid="not-required-banner">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-gray-950 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-white border border-gray-200 print:hidden px-4 py-3 relative rounded-lg text-gray-950 text-sm w-full" data-testid="not-required-banner">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -498,7 +498,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <div class="[&amp;_p]:leading-relaxed text-sm">Per the recorded tax-incentive regime, this company is not an industrial preferred enterprise in 2024. The form is still shown below, filled in from the books.</div>
 </div>
 <div class="flex flex-col gap-3 print:hidden" data-testid="form-901a-issues">
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-red-50 border-2 border-red-500 dark:[&amp;>svg]:text-red-900 dark:border-red-900/50 dark:dark:border-red-900 dark:text-red-900 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="unattributed-revenue">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="unattributed-revenue">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-circle lucide-circle-alert lucide-circle-exclamation-point size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -510,7 +510,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <h5 class="font-medium leading-none mb-1 tracking-tight">₪ 5,000 (4.50%) of the revenue is on no row of the form</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">This revenue has no customer or country, so the rows below add up to the total less this amount. The form has no line for it: attribute it to a customer before filing.</div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-600 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-red-50 border-2 border-red-500 dark:[&amp;>svg]:text-gray-50 dark:bg-gray-950 dark:border-gray-800 dark:text-gray-50 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="issues-error">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-600 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="issues-error">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-circle lucide-circle-alert lucide-circle-exclamation-point size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -862,10 +862,10 @@ exports[`Form901aReport markup > a load error while the previous report is still
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -875,13 +875,13 @@ exports[`Form901aReport markup > a load error while the previous report is still
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -890,7 +890,7 @@ exports[`Form901aReport markup > a load error while the previous report is still
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 border border-red-500/50 dark:[&amp;>svg]:text-red-900 dark:border-red-900/50 dark:dark:border-red-900 dark:text-red-900 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
 <h5 class="font-medium leading-none mb-1 tracking-tight">Could not load the report</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">offline</div>
 </div>
@@ -1228,10 +1228,10 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -1241,13 +1241,13 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -1257,7 +1257,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 </div>
 </div>
 <div class="flex flex-col gap-3 print:hidden" data-testid="form-901a-issues">
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-amber-700 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-amber-50 border border-amber-300 dark:[&amp;>svg]:text-gray-50 dark:bg-gray-950 dark:border-gray-800 dark:text-gray-50 px-4 py-3 relative rounded-lg text-amber-900 text-sm w-full" data-testid="issues-warning">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-amber-700 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-amber-50 border border-amber-300 px-4 py-3 relative rounded-lg text-amber-900 text-sm w-full" data-testid="issues-warning">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-triangle lucide-triangle-alert lucide-triangle-exclamation-point size-4" aria-hidden="true">
 <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3">
 </path>
@@ -1274,7 +1274,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 </ul>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-blue-700 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-blue-50 border border-blue-200 dark:[&amp;>svg]:text-gray-50 dark:bg-gray-950 dark:border-gray-800 dark:text-gray-50 px-4 py-3 relative rounded-lg text-blue-900 text-sm w-full" data-testid="issues-info">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-blue-700 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-blue-50 border border-blue-200 px-4 py-3 relative rounded-lg text-blue-900 text-sm w-full" data-testid="issues-info">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -1626,10 +1626,10 @@ exports[`Form901aReport markup > an undecided market box and form 908 filed with
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -1639,13 +1639,13 @@ exports[`Form901aReport markup > an undecided market box and form 908 filed with
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">
@@ -1992,10 +1992,10 @@ exports[`Form901aReport markup > loading the first time 1`] = `
 "<div class="flex flex-col gap-5" id="main-page">
 <div class="flex items-center justify-between print:hidden">
 <div>
-<h2 class="font-bold md:text-3xl text-2xl tracking-tight w-full">Form 901א</h2>
-<p class="mt-2 text-gray-500">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
+<h2 class="hc-voice-display w-full">Form 901א</h2>
+<p class="mt-2 text-hc-fg-2">Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)</p>
 </div>
-<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-gray-900 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-50 dark:dark:aria-invalid:ring-red-900/40 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-50/90 dark:text-gray-900 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-gray-900/90 inline-flex items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shadow-xs shrink-0 text-gray-50 text-sm transition-all whitespace-nowrap" disabled="">
+<button data-slot="button" class="[&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 active:bg-hc-primary-pressed aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-primary disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 font-medium gap-2 h-9 has-[>svg]:px-3 hover:bg-hc-primary-hover inline-flex inset-ring inset-ring-hc-primary-edge items-center justify-center outline-none print:hidden px-4 py-2 rounded-md shrink-0 text-primary-foreground text-sm transition-all whitespace-nowrap" disabled="">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-printer size-4" aria-hidden="true">
 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
 </path>
@@ -2005,13 +2005,13 @@ exports[`Form901aReport markup > loading the first time 1`] = `
 </rect>
 </svg>Print / Save PDF</button>
 </div>
-<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 dark:bg-gray-800 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
+<div data-orientation="horizontal" role="none" data-slot="separator" class="bg-gray-200 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px print:hidden shrink-0">
 </div>
 <div class="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
 <div data-testid="report-controls" class="bg-white border flex flex-wrap gap-6 items-end p-4 print:hidden rounded-xl shadow-sm">
 <div class="space-y-1.5">
 <label data-slot="label" class="flex font-medium gap-2 group-data-[disabled=true]:opacity-50 group-data-[disabled=true]:pointer-events-none items-center leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50 select-none text-sm">Tax year</label>
-<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-gray-200 dark:[&amp;_svg:not([class*='text-'])]:text-gray-400 dark:aria-invalid:border-red-900 dark:aria-invalid:ring-red-900/20 dark:bg-gray-200/30 dark:border-gray-800 dark:dark:aria-invalid:ring-red-900/40 dark:dark:bg-gray-800/30 dark:dark:hover:bg-gray-800/50 dark:data-[placeholder]:text-gray-400 dark:focus-visible:border-gray-300 dark:focus-visible:ring-gray-300/50 dark:hover:bg-gray-200/50 data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
+<button type="button" role="combobox" aria-expanded="false" aria-autocomplete="none" dir="ltr" data-state="closed" data-slot="select-trigger" data-size="default" class="*:data-[slot=select-value]:flex *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:line-clamp-1 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg:not([class*='text-'])]:text-gray-500 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 aria-invalid:border-red-500 aria-invalid:ring-red-500/20 bg-transparent border border-input data-[placeholder]:text-gray-500 data-[size=default]:h-9 data-[size=sm]:h-8 disabled:cursor-not-allowed disabled:opacity-50 flex focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 gap-2 items-center justify-between outline-none px-3 py-2 rounded-md shadow-xs text-sm transition-[color,box-shadow] w-28 whitespace-nowrap">
 <span data-slot="select-value" style="pointer-events: none;">2024</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down opacity-50 size-4" aria-hidden="true">
 <path d="m6 9 6 6 6-6">

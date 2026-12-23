@@ -13,7 +13,7 @@ const { useLoaderDataMock, useSectionQueryMock, refetchMock, pagePropsMock, moun
   pagePropsMock: vi.fn(),
 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useLoaderData: useLoaderDataMock,
   useParams: () => ({
     taxCategoryId: (useLoaderDataMock() as { financialEntity: { id: string } }).financialEntity.id,

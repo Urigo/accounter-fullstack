@@ -1,4 +1,5 @@
 import { MergeBusinessesDocument, type MergeBusinessesMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -25,10 +26,13 @@ export const useMergeBusinesses = (): UseMergeBusinesses => {
   const { fetching, execute } = useApiMutation({
     document: MergeBusinessesDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.targetBusinessId}`,
-    loadingMessage: 'Merging Businesses',
-    errorMessage: variables => `Error merging into business ID [${variables.targetBusinessId}]`,
+    loadingMessage: t('Merging Businesses'),
+    errorMessage: variables =>
+      t('Error merging into business ID [{targetBusinessId}]', {
+        targetBusinessId: variables.targetBusinessId,
+      }),
     select: data => data.mergeBusinesses.id,
-    successToast: { description: 'Businesses merged' },
+    successToast: { description: t('Businesses merged') },
   });
 
   return {

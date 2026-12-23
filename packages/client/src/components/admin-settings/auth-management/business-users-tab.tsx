@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/table.js';
 import { ListBusinessUsersDocument, type ListBusinessUsersQuery } from '@/gql/graphql.js';
 import { useRemoveBusinessUser } from '@/hooks/use-remove-business-user.js';
+import { t } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/index.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,11 +33,11 @@ import { ConfirmationModal } from '../../common/index.js';
 
 // Friendly labels for any role a business user may hold.
 const ROLE_LABELS: Record<string, string> = {
-  business_owner: 'Business Owner',
-  accountant: 'Accountant',
-  employee: 'Employee',
-  scraper: 'Scraper',
-  gmail_listener: 'Gmail Listener',
+  business_owner: t('Business Owner'),
+  accountant: t('Accountant'),
+  employee: t('Employee'),
+  scraper: t('Scraper'),
+  gmail_listener: t('Gmail Listener'),
 };
 
 const roleLabel = (roleId: string): string => ROLE_LABELS[roleId] ?? roleId;
@@ -72,27 +73,27 @@ export function BusinessUsersTab(): ReactElement {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h2 className="text-lg font-medium">Users</h2>
-        <p className="text-sm text-muted-foreground">People with access to this business.</p>
+        <h2 className="text-lg font-medium">{t('Users')}</h2>
+        <p className="text-sm text-muted-foreground">{t('People with access to this business.')}</p>
       </div>
 
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load users</AlertTitle>
+          <AlertTitle>{t('Failed to load users')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching ? (
         <BusinessUsersTableSkeleton />
       ) : users.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">No users found.</p>
+        <p className="p-6 text-center text-sm text-muted-foreground">{t('No users found.')}</p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t('Name')}</TableHead>
+              <TableHead>{t('Email')}</TableHead>
+              <TableHead>{t('Role')}</TableHead>
+              <TableHead className="text-end">{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -105,14 +106,21 @@ export function BusinessUsersTab(): ReactElement {
                 <TableCell>
                   <Badge variant="secondary">{roleLabel(user.roleId)}</Badge>
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRemove(user.id)}
-                    title={`Remove ${user.name?.trim() ? `${user.name.trim()} (${user.email})` : user.email} from this business? They will lose access immediately.`}
+                    title={t(
+                      'Remove {user} from this business? They will lose access immediately.',
+                      {
+                        user: user.name?.trim()
+                          ? `${user.name.trim()} (${user.email})`
+                          : user.email,
+                      },
+                    )}
                   >
                     <Button variant="destructive" size="sm" disabled={removing}>
                       <Trash2 className="size-4" />
-                      Remove User
+                      {t('Remove User')}
                     </Button>
                   </ConfirmationModal>
                 </TableCell>
@@ -130,10 +138,10 @@ function BusinessUsersTableSkeleton(): ReactElement {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Email</TableHead>
-          <TableHead>Role</TableHead>
-          <TableHead className="text-right">Actions</TableHead>
+          <TableHead>{t('Name')}</TableHead>
+          <TableHead>{t('Email')}</TableHead>
+          <TableHead>{t('Role')}</TableHead>
+          <TableHead className="text-end">{t('Actions')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -148,8 +156,8 @@ function BusinessUsersTableSkeleton(): ReactElement {
             <TableCell>
               <Skeleton className="h-6 w-24" />
             </TableCell>
-            <TableCell className="text-right">
-              <Skeleton className="ml-auto h-8 w-28" />
+            <TableCell className="text-end">
+              <Skeleton className="ms-auto h-8 w-28" />
             </TableCell>
           </TableRow>
         ))}

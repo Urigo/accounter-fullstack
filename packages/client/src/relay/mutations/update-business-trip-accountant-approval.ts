@@ -1,6 +1,7 @@
 import { graphql } from 'react-relay';
 import type { UpdateBusinessTripAccountantApprovalMutation } from '../__generated__/UpdateBusinessTripAccountantApprovalMutation.graphql.js';
 import type { useUpdateBusinessTripAccountantApproval } from '../../hooks/use-update-business-trip-accountant-approval.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 const mutation = graphql`
@@ -25,11 +26,11 @@ export const useUpdateBusinessTripAccountantApprovalRelay: typeof useUpdateBusin
       mutation,
       notificationId: variables =>
         `updateBusinessTripAccountantApproval-${variables.businessTripId}`,
-      loadingMessage: 'Updating accountant approval status',
+      loadingMessage: t('Updating accountant approval status'),
       errorMessage: variables =>
-        `Error toggling accountant approval for trip [${variables.businessTripId}]`,
+        t('Error toggling accountant approval for trip [{id}]', { id: variables.businessTripId }),
       select: data => data.updateBusinessTripAccountantApproval,
-      successToast: { description: 'Accountant approval status updated' },
+      successToast: { description: t('Accountant approval status updated') },
     });
     return {
       fetching,

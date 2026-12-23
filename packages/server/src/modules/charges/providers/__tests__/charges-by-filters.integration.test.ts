@@ -373,6 +373,72 @@ const CHARGES = {
       },
     ],
   },
+  // Income paid in two transfers, receipted one transfer at a time as each arrived
+  wirePartReceipted: {
+    transactions: [
+      { amount: '1930.41', currency: 'USD', eventDate: '2023-04-09', businessId: WIRE_CLIENT },
+      { amount: '869.59', currency: 'USD', eventDate: '2023-04-17', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-09',
+        total: 1930.41,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-2',
+      },
+    ],
+  },
+  wireFullyReceipted: {
+    transactions: [
+      { amount: '1000.00', currency: 'USD', eventDate: '2023-04-10', businessId: WIRE_CLIENT },
+      { amount: '500.00', currency: 'USD', eventDate: '2023-04-12', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-10',
+        total: 1000,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-3',
+      },
+      {
+        type: 'INVOICE_RECEIPT',
+        date: '2023-04-12',
+        total: 500,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'IR-1',
+      },
+    ],
+  },
+  // Receipted in shekels for a payment in dollars: no way to compare, so it counts as covered
+  wireReceiptedInShekels: {
+    transactions: [
+      { amount: '1000.00', currency: 'USD', eventDate: '2023-04-11', businessId: WIRE_CLIENT },
+      { amount: '500.00', currency: 'USD', eventDate: '2023-04-13', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-11',
+        total: 3700,
+        vat: 0,
+        currency: 'ILS',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-4',
+      },
+    ],
+  },
   ledgerOnly: {
     ledger: [
       { invoiceDate: '2024-06-30', valueDate: '2024-07-02', credit1: UMBRELLA, debit1: OWNER },
@@ -1066,6 +1132,29 @@ describe('ChargesProvider.getChargesByFilters', () => {
       ).toEqual(['consulting', 'empty']);
     });
 
+    it('withPaymentsAwaitingReceipt keeps income with a payment no receipt covers yet', async () => {
+      expect(
+        await matching({
+          ...among(
+            'wirePartReceipted',
+            'wireFullyReceipted',
+            'wireReceiptedInShekels',
+            'wireWithReceipt',
+            'wireFeeSameDay',
+            'consulting',
+            'coffee',
+          ),
+          withPaymentsAwaitingReceipt: true,
+        }),
+      ).toEqual(['consulting', 'wireFeeSameDay', 'wirePartReceipted']);
+    });
+
+    it('withPaymentsAwaitingReceipt leaves out counterparties that need no invoices', async () => {
+      expect(
+        await matching({ ...among('exemptCounterparty'), withPaymentsAwaitingReceipt: true }),
+      ).toEqual([]);
+    });
+
     it('withoutDocuments keeps charges with no documents of any type', async () => {
       expect(
         await matching({
@@ -1557,7 +1646,7 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
   it('returns every matching charge without a limit, each carrying the total', async () => {
     const rows = await query();
     expect(rows).toHaveLength(CHARGE_NAMES.length);
-    expect(new Set(rows.map(row => row.total_count))).toEqual(new Set([String(CHARGE_NAMES.length)]));
+    expect(new Set(rows.map(row => row.total_count))).toEqual(new Set([CHARGE_NAMES.length]));
   });
 
   it('pages through the same order as the unpaged query, with the full total on every page', async () => {
@@ -1568,7 +1657,7 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
       const rows = await query({ limit: pageSize, offset });
       expect(rows.length).toBe(Math.min(pageSize, all.length - offset));
       for (const row of rows) {
-        expect(row.total_count).toBe(String(all.length));
+        expect(row.total_count).toBe(all.length);
       }
       paged.push(...rows.map(row => row.id));
     }
@@ -1578,14 +1667,14 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
   it('counts only the charges the filters keep', async () => {
     const rows = await query({ withoutTags: true, limit: 3, offset: 0 });
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.total_count).toBe(String(CHARGE_NAMES.length - 2));
+    expect(rows[0]!.total_count).toBe(CHARGE_NAMES.length - 2);
   });
 
   it('pages in the requested sort order', async () => {
     const amounts = { ...among('coffee', 'consulting', 'supplierReceipt', 'proforma') };
     const secondPage = await query({ ...amounts, sortColumn: 'event_amount', asc: true, limit: 2, offset: 2 });
     expect(secondPage.map(row => chargeNamesById.get(row.id))).toEqual(['proforma', 'consulting']);
-    expect(secondPage[0]!.total_count).toBe('4');
+    expect(secondPage[0]!.total_count).toBe(4);
   });
 
   it('returns no rows for a page past the end', async () => {

@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -65,7 +66,7 @@ const updateBusinessTripEmployeePayment = sql<IUpdateBusinessTripEmployeePayment
 
 const insertBusinessTripEmployeePayment = sql<IInsertBusinessTripEmployeePaymentQuery>`
   INSERT INTO accounter_schema.business_trips_employee_payments (id, charge_id, date, value_date, amount, currency, employee_business_id, owner_id)
-  VALUES($businessTripExpenseId, $chargeId, $date, $valueDate, $amount, $currency, $employeeBusinessId, $ownerId)
+  VALUES($businessTripExpenseId!, $chargeId!, $date!, $valueDate, $amount!, $currency!, $employeeBusinessId!, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripEmployeePayment = sql<IDeleteBusinessTripEmployeePaymentQuery>`
@@ -98,7 +99,7 @@ export class BusinessTripEmployeePaymentsProvider {
       },
       this.db,
     );
-    return chargeIds.map(id => businessTrips.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, businessTrips, record => record.charge_id);
   }
 
   public getBusinessTripEmployeePaymentsByChargeIdLoader = new DataLoader(
@@ -133,7 +134,9 @@ export class BusinessTripEmployeePaymentsProvider {
     return replaceBusinessTripsEmployeePaymentsChargeId.run(params, client ?? this.db);
   }
 
-  public async insertBusinessTripEmployeePayment(params: IInsertBusinessTripEmployeePaymentParams) {
+  public async insertBusinessTripEmployeePayment(
+    params: OptionalOwnerId<IInsertBusinessTripEmployeePaymentParams>,
+  ) {
     if (params.chargeId) {
       this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.chargeId);
     }

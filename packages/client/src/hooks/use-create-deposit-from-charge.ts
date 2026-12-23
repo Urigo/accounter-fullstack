@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { CreateDepositFromChargeDocument } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -29,12 +30,16 @@ export const useCreateDepositFromCharge = (): UseCreateDepositFromCharge => {
     document: CreateDepositFromChargeDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Creating deposit',
-    errorMessage: variables => `Error creating deposit "${variables.name}" from charge`,
+    loadingMessage: t('Creating deposit'),
+    errorMessage: variables =>
+      t('Error creating deposit "{name}" from charge', { name: variables.name }),
     select: data => data.createDepositFromCharge,
     successToast: deposit => ({
-      title: 'Deposit created',
-      description: `Deposit "${deposit.name}" (${deposit.currency}) created successfully`,
+      title: t('Deposit created'),
+      description: t('Deposit "{name}" ({currency}) created successfully', {
+        name: deposit.name,
+        currency: String(deposit.currency),
+      }),
     }),
   });
 

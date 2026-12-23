@@ -262,6 +262,12 @@ export const CHARGE_FILTER_SHAPE = {
     .boolean()
     .optional()
     .describe('Include only charges with no linked receipt document.'),
+  withPaymentsAwaitingReceipt: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only income charges with a payment no receipt covers yet: those with no receipt, and those paid in parts that have a receipt for some payments but not all.',
+    ),
   withoutTags: z
     .boolean()
     .optional()
@@ -356,6 +362,9 @@ export function buildChargeFilters(
   if (input.withoutInvoice !== undefined) filters.withoutInvoice = input.withoutInvoice;
   if (input.withoutLedger !== undefined) filters.withoutLedger = input.withoutLedger;
   if (input.withoutReceipt !== undefined) filters.withoutReceipt = input.withoutReceipt;
+  if (input.withPaymentsAwaitingReceipt !== undefined) {
+    filters.withPaymentsAwaitingReceipt = input.withPaymentsAwaitingReceipt;
+  }
   if (input.withoutTags !== undefined) filters.withoutTags = input.withoutTags;
   if (input.withoutTransactions !== undefined) {
     filters.withoutTransactions = input.withoutTransactions;

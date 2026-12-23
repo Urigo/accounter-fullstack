@@ -73,6 +73,7 @@ import {
   INCOME_TAX_CATEGORY_KEYS,
   isDividendInKindDistribution,
   priceEntryAtRate,
+  splitThroughClearingAccount,
   toAmount,
   validateSecurityCommissions,
   WITHHOLDING_TAX_CATEGORY_KEYS,
@@ -328,17 +329,13 @@ async function eventDatePricedExecution(
  */
 async function priceAtEventDate(params: {
   injector: Injector;
-  ownerId: string;
   defaultLocalCurrency: Currency;
   baseEntry: StrictLedgerProto;
-  execution: SecurityExecutionRow | undefined;
+  /** the execution whose event date prices it (`eventDatePricedExecution`) */
+  priced: SecurityExecutionRow | null;
 }): Promise<StrictLedgerProto> {
-  const { injector, defaultLocalCurrency, baseEntry, execution } = params;
-  if (!execution || baseEntry.currency === defaultLocalCurrency || baseEntry.debitAmount1 == null) {
-    return baseEntry;
-  }
-  const priced = await eventDatePricedExecution(injector, params.ownerId, execution);
-  if (!priced) {
+  const { injector, defaultLocalCurrency, baseEntry, priced } = params;
+  if (!priced || baseEntry.currency === defaultLocalCurrency || baseEntry.debitAmount1 == null) {
     return baseEntry;
   }
   const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(priced);
@@ -982,6 +979,9 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     locality,
     ledgerLock,
     foreignSecurities: { taxCategories },
+    general: {
+      taxCategories: { exchangeRateTaxCategoryId },
+    },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   const errors: Set<string> = new Set();
@@ -1109,6 +1109,9 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     const mainTransactionsPromises = mainTransactions.map(async transaction => {
       const execution = executionsByTransactionId.get(transaction.id);
       let baseEntry: StrictLedgerProto;
+      // the bank row's own entry, at its own rate and dates: the cash leg of a split action
+      let cashEntry: StrictLedgerProto;
+      let pricedExecution: SecurityExecutionRow | null;
       try {
         baseEntry = await ledgerEntryFromMainTransaction(
           { ...transaction, source_reference: FOREIGN_SECURITIES_ACCOUNT_NUMBER },
@@ -1128,12 +1131,15 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
             }),
           );
         }
+        cashEntry = baseEntry;
+        pricedExecution = execution
+          ? await eventDatePricedExecution(injector, charge.owner_id, execution)
+          : null;
         baseEntry = await priceAtEventDate({
           injector,
-          ownerId: charge.owner_id,
           defaultLocalCurrency,
           baseEntry,
-          execution,
+          priced: pricedExecution,
         });
       } catch (e) {
         if (e instanceof LedgerError) {
@@ -1163,11 +1169,48 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         errors,
         missingTaxCategories,
       });
-      const entries = [ledgerEntry!, ...revaluationEntries];
-      for (const entry of entries) {
+      let mainEntries = [ledgerEntry!];
+      let revaluations = revaluationEntries;
+      // booked on the event date it is priced at (a cancelled buy on its buy's, so the two net out
+      // there) and cleared through the clearing account when the bank moved the cash on another day
+      const eventDate = pricedExecution
+        ? (await injector.get(SecurityEventDatesProvider).getEventDate(pricedExecution)).date
+        : null;
+      if (eventDate && eventDate !== cashEntry.valueDate) {
+        const ids = requireTaxCategories(
+          ['FOREIGN_SECURITIES_CLEARING'],
+          taxCategories,
+          errors,
+          missingTaxCategories,
+        );
+        if (ids) {
+          try {
+            mainEntries = splitThroughClearingAccount({
+              entry: ledgerEntry!,
+              cashEntry,
+              clearingTaxCategoryId: ids.FOREIGN_SECURITIES_CLEARING,
+              exchangeRateTaxCategoryId,
+              eventDate,
+              defaultLocalCurrency,
+            });
+            // the revaluation belongs to the sale itself, on its event date
+            revaluations = revaluations.map(entry => ({
+              ...entry,
+              invoiceDate: eventDate,
+              valueDate: eventDate,
+            }));
+          } catch (e) {
+            if (!(e instanceof LedgerError)) {
+              throw e;
+            }
+            errors.add(e.message);
+          }
+        }
+      }
+      for (const entry of [...mainEntries, ...revaluations]) {
         updateLedgerBalanceByEntry(entry, ledgerBalance, defaultLocalCurrency);
       }
-      return entries;
+      return { mainEntries, revaluations };
     });
 
     // create a ledger record for fee transactions
@@ -1307,11 +1350,13 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
 
     await Promise.all(entriesPromises);
 
+    // the entry of each action that holds the security (its own, or its trade leg when split)
+    const holdingEntries: StrictLedgerProto[] = [];
     for (const entries of await Promise.all(mainTransactionsPromises)) {
       if (entries) {
-        const [mainEntry, ...revaluationEntries] = entries;
-        financialAccountLedgerEntries.push(mainEntry!);
-        saleRevaluationLedgerEntries.push(...revaluationEntries);
+        holdingEntries.push(entries.mainEntries[0]!);
+        financialAccountLedgerEntries.push(...entries.mainEntries);
+        saleRevaluationLedgerEntries.push(...entries.revaluations);
       }
     }
 
@@ -1350,7 +1395,7 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     // is still a debit (debits are negative in the balance map): a security sold beyond what the
     // charge bought is reported. A charge of fees only has no main entry.
     const allowedUnbalancedBusinesses = new Set<string>(
-      financialAccountLedgerEntries
+      holdingEntries
         .filter(entry => !entry.isCreditorCounterparty)
         .map(entry => entry.debitAccountID1)
         .filter(accountId => (ledgerBalance.get(accountId)?.amount ?? 0) < 0),

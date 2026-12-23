@@ -3,7 +3,9 @@ import type { Injector } from 'graphql-modules';
 import type {
   AddBusinessTripTravelAndSubsistenceExpenseInput,
   BusinessTripExpenseCategories,
+  Currency,
 } from '../../../__generated__/types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
@@ -225,6 +227,9 @@ export const updateExistingTripExpense = async (
   category?: BusinessTripExpenseCategories,
   amount?: number | null,
 ) => {
+  if (amount == null) {
+    throw new GraphQLError(`No amount to match transaction ${transactionId} to the expense`);
+  }
   const updateTransactionMatchPromise = injector
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .insertBusinessTripExpenseMatch({
@@ -267,6 +272,29 @@ export const updateExistingTripExpense = async (
   await Promise.all([updateTransactionMatchPromise, insertToCategoryPromise()]);
 };
 
+/**
+ * The fields of an employee payment that `business_trips_employee_payments` requires: its date,
+ * amount, currency and employee are NOT NULL. Check them before anything is written, so a missing
+ * one fails the mutation with this error, not with a database error after the expense and its
+ * charge were already created.
+ */
+export function requireEmployeePaymentFields(fields: {
+  date?: TimelessDateString | null;
+  valueDate?: TimelessDateString | null;
+  amount?: number | null;
+  currency?: Currency | null;
+  employeeBusinessId?: string | null;
+}) {
+  const { date, amount, currency, employeeBusinessId } = fields;
+  if (date == null || amount == null || currency == null || employeeBusinessId == null) {
+    const missing = Object.entries({ date, amount, currency, employeeBusinessId })
+      .filter(([, value]) => value == null)
+      .map(([name]) => name);
+    throw new GraphQLError(`An expense an employee paid needs ${missing.join(', ')}`);
+  }
+  return { date, valueDate: fields.valueDate ?? null, amount, currency, employeeBusinessId };
+}
+
 export async function createTravelAndSubsistenceExpense(
   context: GraphQLModules.Context,
   fields: AddBusinessTripTravelAndSubsistenceExpenseInput,
@@ -274,6 +302,7 @@ export async function createTravelAndSubsistenceExpense(
   const { injector } = context;
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const { businessTripTagId } = adminContext.businessTrips;
+  const payment = requireEmployeePaymentFields(fields);
   try {
     const coreExpensePromise = injector
       .get(BusinessTripExpensesProvider)
@@ -305,11 +334,7 @@ export async function createTravelAndSubsistenceExpense(
       injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
         businessTripExpenseId: coreExpense.id,
         chargeId,
-        date: fields.date,
-        valueDate: fields.valueDate,
-        amount: fields.amount,
-        currency: fields.currency,
-        employeeBusinessId: fields.employeeBusinessId,
+        ...payment,
       }),
       businessTripTagId
         ? injector.get(ChargeTagsProvider).insertChargeTag({ chargeId, tagId: businessTripTagId })

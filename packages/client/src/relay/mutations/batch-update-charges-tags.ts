@@ -1,6 +1,7 @@
 import { graphql } from 'react-relay';
 import type { BatchUpdateChargesTagsMutation } from '../__generated__/BatchUpdateChargesTagsMutation.graphql.js';
 import type { useBatchUpdateChargesTags } from '../../hooks/use-batch-update-charges-tags.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 /** Each charge comes back with the fields of its row. */
@@ -40,8 +41,8 @@ export const useBatchUpdateChargesTagsRelay: typeof useBatchUpdateChargesTags = 
   >({
     mutation,
     notificationId: 'batchUpdateChargesTags-batch',
-    loadingMessage: 'Updating tags',
-    errorMessage: 'Error updating charges tags',
+    loadingMessage: t('Updating tags'),
+    errorMessage: t('Error updating charges tags'),
     commonErrorPath: 'batchUpdateChargesTags',
     select: data => {
       const result = data.batchUpdateChargesTags;
@@ -52,7 +53,12 @@ export const useBatchUpdateChargesTagsRelay: typeof useBatchUpdateChargesTags = 
     },
     successToast: (_result, variables) => {
       const count = Array.isArray(variables.chargeIds) ? variables.chargeIds.length : 1;
-      return { description: `Tags updated for ${count} charge${count > 1 ? 's' : ''}` };
+      return {
+        description:
+          count > 1
+            ? t('Tags updated for {count} charges', { count })
+            : t('Tags updated for 1 charge'),
+      };
     },
   });
   return {

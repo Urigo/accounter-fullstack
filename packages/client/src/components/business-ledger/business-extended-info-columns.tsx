@@ -3,6 +3,7 @@ import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { Currency } from '../../gql/graphql.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
+import { t } from '../../i18n/index.js';
 import { DataTableColumnHeader } from '../common/index.js';
 import type { ExtendedLedger } from './business-extended-info.js';
 import { AmountCell } from './cells/amount-cell.js';
@@ -20,7 +21,7 @@ export const getBaseColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extend
   {
     accessorKey: 'business.name',
     id: 'businessName',
-    header: 'Business Name',
+    header: t('Business Name'),
     cell: ({ row }) => (
       <BusinessNameCell business={row.original.business as NamedFinancialEntityRef} />
     ),
@@ -30,7 +31,7 @@ export const getBaseColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extend
   {
     accessorKey: 'invoiceDate',
     id: 'date',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Date')} />,
     cell: ({ row }) => <DateCell date={row.original.invoiceDate} />,
     // Rows arrive in chronological order, the order their running balances are computed in, so sort by
     // position. Unlike comparing dates, a descending sort then reverses same-day rows too, and the
@@ -40,14 +41,14 @@ export const getBaseColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extend
   {
     accessorKey: 'amount.raw',
     id: 'amount',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Amount')} />,
     cell: ({ row }) => <AmountCell amount={row.original.amount} />,
     sortFn: 'basic',
   },
   {
     accessorKey: 'ilsBalance',
     id: 'ilsBalance',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Balance" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Amount Balance')} />,
     cell: ({ row }) => <BalanceCell balance={row.original.ilsBalance} currency={Currency.Ils} />,
     sortFn: 'basic',
   },
@@ -75,7 +76,7 @@ export const getCurrencyColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Ex
       id: `${currency.toLowerCase()}Amount`,
       accessorFn: row => (row.foreignAmount?.currency === currency ? row.foreignAmount.raw : null),
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={`${currency} Amount`} />
+        <DataTableColumnHeader column={column} title={t('{currency} Amount', { currency })} />
       ),
       cell: ({ row }) => <CurrencyAmountCell row={row.original} currency={currency} />,
       sortFn: 'basic',
@@ -86,7 +87,7 @@ export const getCurrencyColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Ex
       id: `${currency.toLowerCase()}Balance`,
       accessorFn: row => row[`${currency.toLowerCase()}Balance`] ?? null,
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={`${currency} Balance`} />
+        <DataTableColumnHeader column={column} title={t('{currency} Balance', { currency })} />
       ),
       cell: ({ row }) => <CurrencyBalanceCell row={row.original} currency={currency} />,
       sortFn: 'basic',
@@ -103,7 +104,7 @@ export const getEndColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extende
   {
     accessorKey: 'reference',
     id: 'reference',
-    header: 'Reference',
+    header: t('Reference'),
     // Break anywhere (references rarely have whitespace); `min-w-24` keeps the column from
     // collapsing to a single character, which `wrap-anywhere` would otherwise allow.
     cell: ({ row }) => (
@@ -116,7 +117,7 @@ export const getEndColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extende
   {
     accessorKey: 'details',
     id: 'details',
-    header: 'Details',
+    header: t('Details'),
     // Wrap on whitespace only.
     cell: ({ row }) => (
       <p className="text-sm whitespace-normal min-w-40">{row.original.details ?? ''}</p>
@@ -126,7 +127,7 @@ export const getEndColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extende
   {
     accessorKey: 'counterAccount.name',
     id: 'counterAccount',
-    header: 'Counter Account',
+    header: t('Counter Account'),
     cell: ({ row }) => (
       <CounterAccountCell
         counterAccount={row.original.counterAccount as NamedFinancialEntityRef | null | undefined}

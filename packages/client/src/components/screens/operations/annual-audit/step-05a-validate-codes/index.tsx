@@ -1,3 +1,4 @@
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink, type StepLink } from '../step-with-link.js';
@@ -14,8 +15,8 @@ interface Step05aProps extends BaseStepProps {
  */
 export function Step05aValidateCodes({ adminBusinessId, year, ...props }: Step05aProps) {
   const links: StepLink[] = [
-    { label: 'Review Tax Categories', href: ROUTES.TAX_CATEGORIES.USED_IN_YEAR(year) },
-    { label: 'Review Businesses', href: ROUTES.BUSINESSES.FILTERED({ usedInYear: year }) },
+    { label: t('Review Tax Categories'), href: ROUTES.TAX_CATEGORIES.USED_IN_YEAR(year) },
+    { label: t('Review Businesses'), href: ROUTES.BUSINESSES.FILTERED({ usedInYear: year }) },
   ];
 
   return (

@@ -12,7 +12,7 @@ const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
   useSearchParams: () => [new URLSearchParams('?year=2024')],
   Link: ({ children }: { children: React.ReactNode }) => React.createElement('a', null, children),

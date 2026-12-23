@@ -3,6 +3,7 @@ import {
   UploadPayrollFileDocument,
   type UploadPayrollFileMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -27,11 +28,12 @@ export const useUploadPayrollFile = (): UseUploadPayrollFile => {
   const { fetching, execute } = useApiMutation({
     document: UploadPayrollFileDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Uploading payroll file',
-    errorMessage: variables => `Error uploading payroll file to charge ID [${variables.chargeId}]`,
+    loadingMessage: t('Uploading payroll file'),
+    errorMessage: variables =>
+      t('Error uploading payroll file to charge ID [{chargeId}]', { chargeId: variables.chargeId }),
     commonErrorPath: 'insertSalaryRecordsFromFile',
     select: data => data.insertSalaryRecordsFromFile,
-    successToast: { description: 'Payroll file added' },
+    successToast: { description: t('Payroll file added') },
   });
 
   const uploadPayrollFile = useCallback(

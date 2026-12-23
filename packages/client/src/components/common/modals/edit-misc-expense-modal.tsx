@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { EditMiscExpenseFieldsFragmentDoc } from '../../../gql/graphql.js';
 import type { FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Dialog, DialogContent, DialogTrigger } from '../../ui/dialog.js';
 import { EditMiscExpense, Tooltip } from '../index.js';
@@ -20,7 +21,7 @@ export const EditMiscExpenseModal = ({ onDone, data }: Props): ReactElement => {
   }
   return (
     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-      <Tooltip content="Edit Misc Expense">
+      <Tooltip content={t('Edit Misc Expense')}>
         <DialogTrigger asChild>
           <Button variant="ghost" size="icon" className="size-7.5">
             <Edit className="size-5" />

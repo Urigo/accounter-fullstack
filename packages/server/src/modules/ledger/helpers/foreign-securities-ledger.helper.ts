@@ -780,3 +780,113 @@ export function findDistributionCancellation<T extends DistributionHistoryExecut
     ) ?? null
   );
 }
+
+type EntrySlot = 'debit1' | 'credit1';
+
+/** The slot an entry holds the bank's cash on: debited when money comes in, credited when it goes out */
+function bankSlotOf(entry: StrictLedgerProto): EntrySlot {
+  return entry.isCreditorCounterparty ? 'debit1' : 'credit1';
+}
+
+function slotLine(entry: StrictLedgerProto, slot: EntrySlot) {
+  return slot === 'debit1'
+    ? {
+        accountId: entry.debitAccountID1,
+        foreign: entry.debitAmount1,
+        local: entry.localCurrencyDebitAmount1,
+      }
+    : {
+        accountId: entry.creditAccountID1,
+        foreign: entry.creditAmount1,
+        local: entry.localCurrencyCreditAmount1,
+      };
+}
+
+/**
+ * A securities action whose event date (trade, redemption or payment date) is not the day the bank
+ * moved its cash, booked through the securities clearing account instead of as one entry:
+ *
+ * 1. the action itself on its event date, at that day's rate: the entry as booked, with the
+ *    clearing account in place of the bank;
+ * 2. the cash between the clearing account and the bank on the bank's date, at the bank row's own
+ *    rate;
+ * 3. the difference the two rates leave on the clearing account, in the local currency, to the
+ *    exchange rate account on the bank's date. None when the rates agree or the cash is in the
+ *    local currency.
+ *
+ * `entry` is the action's entry priced at its event date, the bank on its cash slot; `cashEntry` is
+ * the bank row's own entry, before that pricing, whose cash slot holds the bank's account, amount,
+ * rate and dates.
+ */
+export function splitThroughClearingAccount(params: {
+  entry: StrictLedgerProto;
+  cashEntry: StrictLedgerProto;
+  clearingTaxCategoryId: string;
+  exchangeRateTaxCategoryId: string;
+  eventDate: StrictLedgerProto['invoiceDate'];
+  defaultLocalCurrency: Currency;
+}): StrictLedgerProto[] {
+  const { entry, cashEntry, clearingTaxCategoryId: clearing } = params;
+  const slot = bankSlotOf(cashEntry);
+  const bank = slotLine(cashEntry, slot);
+  const booked = slotLine(entry, slot);
+  if (!bank.accountId || booked.accountId !== bank.accountId) {
+    throw new LedgerError(
+      `Cannot book "${entry.description ?? entry.id}" through the securities clearing account: ` +
+        'its bank leg was not found',
+    );
+  }
+
+  const tradeEntry: StrictLedgerProto =
+    slot === 'debit1'
+      ? { ...entry, debitAccountID1: clearing }
+      : { ...entry, creditAccountID1: clearing };
+  tradeEntry.invoiceDate = params.eventDate;
+  tradeEntry.valueDate = params.eventDate;
+
+  const cashDates = {
+    invoiceDate: cashEntry.valueDate,
+    valueDate: cashEntry.valueDate,
+  };
+  const cashIn = slot === 'debit1';
+  const cashLeg: StrictLedgerProto = {
+    ...cashEntry,
+    ...cashDates,
+    debitAccountID1: cashIn ? bank.accountId : clearing,
+    creditAccountID1: cashIn ? clearing : bank.accountId,
+    debitAmount1: bank.foreign,
+    creditAmount1: bank.foreign,
+    localCurrencyDebitAmount1: bank.local,
+    localCurrencyCreditAmount1: bank.local,
+    debitAccountID2: undefined,
+    debitAmount2: undefined,
+    localCurrencyDebitAmount2: undefined,
+    creditAccountID2: undefined,
+    creditAmount2: undefined,
+    localCurrencyCreditAmount2: undefined,
+  };
+
+  // what the clearing account is left with in the local currency, as a debit: the action's side
+  // less the cash's
+  const leftOnClearing = cashIn ? booked.local - bank.local : bank.local - booked.local;
+  if (Math.abs(leftOnClearing) < MIN_AMOUNT) {
+    return [tradeEntry, cashLeg];
+  }
+  const amount = Math.abs(leftOnClearing);
+  const exchangeEntry: StrictLedgerProto = {
+    id: entry.id,
+    ownerId: entry.ownerId,
+    chargeId: entry.chargeId,
+    ...cashDates,
+    currency: params.defaultLocalCurrency,
+    // a debit left on the clearing account is closed by crediting it: an exchange-rate loss
+    debitAccountID1: leftOnClearing > 0 ? params.exchangeRateTaxCategoryId : clearing,
+    creditAccountID1: leftOnClearing > 0 ? clearing : params.exchangeRateTaxCategoryId,
+    localCurrencyDebitAmount1: amount,
+    localCurrencyCreditAmount1: amount,
+    description: `Exchange rate difference: ${entry.description ?? entry.id}`,
+    reference: entry.reference,
+    isCreditorCounterparty: leftOnClearing < 0,
+  };
+  return [tradeEntry, cashLeg, exchangeEntry];
+}

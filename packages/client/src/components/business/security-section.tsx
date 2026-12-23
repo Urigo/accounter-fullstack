@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
+import { t } from '../../i18n/index.js';
 import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
@@ -183,11 +184,11 @@ export function SecuritySection({ businessId }: Props): ReactElement {
   // Only the first load replaces the section: a refetch for another account keeps the picker
   // mounted and the previous numbers in place until the new ones land.
   if (fetching && !data) {
-    return <div>Loading security history...</div>;
+    return <div>{t('Loading security history...')}</div>;
   }
 
   if (!history) {
-    return <div>No security details found for this business</div>;
+    return <div>{t('No security details found for this business')}</div>;
   }
 
   const { security, position, executions, accounts } = history;
@@ -209,7 +210,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           </SecurityHeading>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <Label htmlFor="security-group">Group</Label>
+              <Label htmlFor="security-group">{t('Group')}</Label>
               <Select
                 value={security.isTradable ? MARKETABLE : LONG_TERM_INVESTMENTS}
                 disabled={updatingTradability}
@@ -225,8 +226,10 @@ export function SecuritySection({ businessId }: Props): ReactElement {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={MARKETABLE}>Marketable</SelectItem>
-                  <SelectItem value={LONG_TERM_INVESTMENTS}>Long-Term Investments</SelectItem>
+                  <SelectItem value={MARKETABLE}>{t('Marketable')}</SelectItem>
+                  <SelectItem value={LONG_TERM_INVESTMENTS}>
+                    {t('Long-Term Investments')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -236,22 +239,30 @@ export function SecuritySection({ businessId }: Props): ReactElement {
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Quantities can be fractional for ETFs and mutual funds. */}
-            <Stat label="Current hold" value={formatSecurityDecimal(position.quantity)} />
-            <Stat label="Average cost" value={position.averageCost?.formatted ?? '—'} />
-            <Stat label="Total bought" value={position.totalBought?.formatted ?? '—'} />
-            <Stat label="Total sold" value={position.totalSold?.formatted ?? '—'} />
-            <Stat label="Cost of holding" value={formatCostOfHolding(position.costBasis)} />
+            <Stat label={t('Current hold')} value={formatSecurityDecimal(position.quantity)} />
+            <Stat label={t('Average cost')} value={position.averageCost?.formatted ?? '—'} />
+            <Stat label={t('Total bought')} value={position.totalBought?.formatted ?? '—'} />
+            <Stat label={t('Total sold')} value={position.totalSold?.formatted ?? '—'} />
+            <Stat label={t('Cost of holding')} value={formatCostOfHolding(position.costBasis)} />
           </div>
           <div className="text-xs text-gray-400">
-            {accountName && `In ${accountName} only. `}
+            {accountName && `${t('In {account} only.', { account: accountName })} `}
             {position.historyStartDate
-              ? `Added up from the scraped trades since ${formatSecurityDate(position.historyStartDate)}` +
-                (position.lastExecutionDate
-                  ? `, last one ${formatSecurityDate(position.lastExecutionDate)}`
-                  : '') +
-                '. The bank does not report a holding, so anything held before that date is not counted here.'
-              : 'No executions ingested for this security yet.'}
-            {poalimKeys.length > 0 && ` · Poalim key ${poalimKeys.join(', ')}`}
+              ? position.lastExecutionDate
+                ? t(
+                    'Added up from the scraped trades since {since}, last one {last}. The bank does not report a holding, so anything held before that date is not counted here.',
+                    {
+                      since: formatSecurityDate(position.historyStartDate),
+                      last: formatSecurityDate(position.lastExecutionDate),
+                    },
+                  )
+                : t(
+                    'Added up from the scraped trades since {since}. The bank does not report a holding, so anything held before that date is not counted here.',
+                    { since: formatSecurityDate(position.historyStartDate) },
+                  )
+              : t('No executions ingested for this security yet.')}
+            {poalimKeys.length > 0 &&
+              ` · ${t('Poalim key {keys}', { keys: poalimKeys.join(', ') })}`}
           </div>
         </CardContent>
       </Card>
@@ -267,16 +278,18 @@ export function SecuritySection({ businessId }: Props): ReactElement {
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
           <div className="flex flex-col gap-1.5">
-            <CardTitle>Execution history</CardTitle>
+            <CardTitle>{t('Execution history')}</CardTitle>
             <CardDescription>
               {accountName
-                ? `Every ingested action in this security in ${accountName}, oldest first`
-                : 'Every ingested action in this security, oldest first'}
+                ? t('Every ingested action in this security in {account}, oldest first', {
+                    account: accountName,
+                  })
+                : t('Every ingested action in this security, oldest first')}
             </CardDescription>
           </div>
           <DownloadCSVButton
             createFileVariables={createExecutionsFile}
-            label="Download execution history CSV"
+            label={t('Download execution history CSV')}
             buttonProps={{ size: 'icon', disabled: executions.length === 0 }}
           />
         </CardHeader>

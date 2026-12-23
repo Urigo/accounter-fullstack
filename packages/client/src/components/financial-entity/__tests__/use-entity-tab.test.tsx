@@ -1,12 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import {
-  createMemoryRouter,
-  MemoryRouter,
-  RouterProvider,
-  useLocation,
-  useNavigationType,
-} from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, useLocation, useNavigationType } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shouldRevalidateEntityScreen } from '../../../router/loaders/should-revalidate-entity-screen.js';
 import { useEntityTab } from '../use-entity-tab.js';

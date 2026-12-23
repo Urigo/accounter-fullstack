@@ -1,0 +1,453 @@
+/*
+  Tailwind's colour scales in Honeycomb's hues.
+
+  Screens name Tailwind's scales directly (`text-gray-600`, `bg-amber-50`, `text-red-700` …), about
+  two thousand times. Swapping the scales moves all of them onto Honeycomb at once.
+
+  - `gray` is Honeycomb's warm neutral ("wax"), with `gray-200` (the default border) on its default
+    border. The status and accent scales are its six hues. A step Honeycomb has no counterpart for
+    is a mix of its neighbours.
+  - Honeycomb has six hues, so neighbouring scales share one: rose is red, orange and yellow are
+    amber, and so on (the last block). A screen that needs two of a group to look different should
+    name `--hc-*` tokens instead.
+  - Step 500 is chosen so that it reads as text on a surface, and white text reads on it (4.5:1), in
+    both themes. `__tests__/contrast.test.ts` holds the pairs that have to stay readable.
+
+  In the dark theme each scale is mirrored: step 50 holds what 950 holds in the light theme, 100
+  holds 900, and so on, and white and black become the surface and text colours. A class therefore
+  keeps its meaning ("the faintest tint", "strong text") in both themes. A `dark:` variant that names
+  a scale step is not needed and would be mirrored twice: do not add one. Use `dark:` only for what
+  is not a colour step.
+*/
+@theme {
+  --color-gray-50: var(--hc-palette-wax-25);
+  --color-gray-100: var(--hc-palette-wax-50);
+  --color-gray-200: var(--hc-palette-wax-150);
+  --color-gray-300: var(--hc-palette-wax-200);
+  --color-gray-400: var(--hc-palette-wax-400);
+  --color-gray-500: color-mix(in oklab, var(--hc-palette-wax-500) 60%, var(--hc-palette-wax-600));
+  --color-gray-600: var(--hc-palette-wax-600);
+  --color-gray-700: var(--hc-palette-wax-650);
+  --color-gray-800: var(--hc-palette-wax-750);
+  --color-gray-900: var(--hc-palette-wax-850);
+  --color-gray-950: var(--hc-palette-wax-950);
+
+  --color-red-50: var(--hc-palette-propolis-50);
+  --color-red-100: var(--hc-palette-propolis-100);
+  --color-red-200: var(--hc-palette-propolis-150);
+  --color-red-300: var(--hc-palette-propolis-200);
+  --color-red-400: var(--hc-palette-propolis-300);
+  --color-red-500: color-mix(
+    in oklab,
+    var(--hc-palette-propolis-500) 50%,
+    var(--hc-palette-propolis-600)
+  );
+  --color-red-600: var(--hc-palette-propolis-600);
+  --color-red-700: color-mix(
+    in oklab,
+    var(--hc-palette-propolis-600) 60%,
+    var(--hc-palette-propolis-800)
+  );
+  --color-red-800: var(--hc-palette-propolis-800);
+  --color-red-900: var(--hc-palette-propolis-850);
+  --color-red-950: var(--hc-palette-propolis-900);
+
+  --color-amber-50: var(--hc-palette-honey-50);
+  --color-amber-100: var(--hc-palette-honey-100);
+  --color-amber-200: var(--hc-palette-honey-150);
+  --color-amber-300: var(--hc-palette-honey-200);
+  --color-amber-400: var(--hc-palette-honey-300);
+  --color-amber-500: color-mix(
+    in oklab,
+    var(--hc-palette-honey-500) 50%,
+    var(--hc-palette-honey-600)
+  );
+  --color-amber-600: var(--hc-palette-honey-600);
+  --color-amber-700: color-mix(
+    in oklab,
+    var(--hc-palette-honey-600) 60%,
+    var(--hc-palette-honey-800)
+  );
+  --color-amber-800: var(--hc-palette-honey-800);
+  --color-amber-900: var(--hc-palette-honey-850);
+  --color-amber-950: var(--hc-palette-honey-900);
+
+  --color-green-50: var(--hc-palette-clover-50);
+  --color-green-100: var(--hc-palette-clover-100);
+  --color-green-200: var(--hc-palette-clover-150);
+  --color-green-300: var(--hc-palette-clover-200);
+  --color-green-400: var(--hc-palette-clover-300);
+  --color-green-500: color-mix(
+    in oklab,
+    var(--hc-palette-clover-500) 50%,
+    var(--hc-palette-clover-600)
+  );
+  --color-green-600: var(--hc-palette-clover-600);
+  --color-green-700: color-mix(
+    in oklab,
+    var(--hc-palette-clover-600) 60%,
+    var(--hc-palette-clover-800)
+  );
+  --color-green-800: var(--hc-palette-clover-800);
+  --color-green-900: var(--hc-palette-clover-850);
+  --color-green-950: var(--hc-palette-clover-900);
+
+  --color-blue-50: var(--hc-palette-bluebell-50);
+  --color-blue-100: var(--hc-palette-bluebell-100);
+  --color-blue-200: var(--hc-palette-bluebell-150);
+  --color-blue-300: var(--hc-palette-bluebell-200);
+  --color-blue-400: var(--hc-palette-bluebell-300);
+  --color-blue-500: color-mix(
+    in oklab,
+    var(--hc-palette-bluebell-500) 30%,
+    var(--hc-palette-bluebell-600)
+  );
+  --color-blue-600: var(--hc-palette-bluebell-600);
+  --color-blue-700: color-mix(
+    in oklab,
+    var(--hc-palette-bluebell-600) 60%,
+    var(--hc-palette-bluebell-800)
+  );
+  --color-blue-800: var(--hc-palette-bluebell-800);
+  --color-blue-900: var(--hc-palette-bluebell-850);
+  --color-blue-950: var(--hc-palette-bluebell-900);
+
+  --color-indigo-50: var(--hc-palette-borage-50);
+  --color-indigo-100: color-mix(
+    in oklab,
+    var(--hc-palette-borage-50) 50%,
+    var(--hc-palette-borage-200)
+  );
+  --color-indigo-200: var(--hc-palette-borage-200);
+  --color-indigo-300: color-mix(
+    in oklab,
+    var(--hc-palette-borage-200) 50%,
+    var(--hc-palette-borage-300)
+  );
+  --color-indigo-400: var(--hc-palette-borage-300);
+  --color-indigo-500: color-mix(
+    in oklab,
+    var(--hc-palette-borage-500) 50%,
+    var(--hc-palette-borage-600)
+  );
+  --color-indigo-600: var(--hc-palette-borage-600);
+  --color-indigo-700: color-mix(
+    in oklab,
+    var(--hc-palette-borage-600) 60%,
+    var(--hc-palette-borage-900)
+  );
+  --color-indigo-800: color-mix(
+    in oklab,
+    var(--hc-palette-borage-600) 25%,
+    var(--hc-palette-borage-900)
+  );
+  --color-indigo-900: var(--hc-palette-borage-900);
+  --color-indigo-950: var(--hc-palette-borage-900);
+
+  --color-pink-50: var(--hc-palette-heather-50);
+  --color-pink-100: color-mix(
+    in oklab,
+    var(--hc-palette-heather-50) 50%,
+    var(--hc-palette-heather-200)
+  );
+  --color-pink-200: var(--hc-palette-heather-200);
+  --color-pink-300: color-mix(
+    in oklab,
+    var(--hc-palette-heather-200) 50%,
+    var(--hc-palette-heather-300)
+  );
+  --color-pink-400: var(--hc-palette-heather-300);
+  --color-pink-500: color-mix(
+    in oklab,
+    var(--hc-palette-heather-500) 50%,
+    var(--hc-palette-heather-600)
+  );
+  --color-pink-600: var(--hc-palette-heather-600);
+  --color-pink-700: color-mix(
+    in oklab,
+    var(--hc-palette-heather-600) 60%,
+    var(--hc-palette-heather-900)
+  );
+  --color-pink-800: color-mix(
+    in oklab,
+    var(--hc-palette-heather-600) 25%,
+    var(--hc-palette-heather-900)
+  );
+  --color-pink-900: var(--hc-palette-heather-900);
+  --color-pink-950: var(--hc-palette-heather-900);
+}
+
+.dark {
+  --color-white: var(--hc-bg-surface);
+  --color-black: var(--hc-text-primary);
+
+  --color-gray-50: var(--hc-palette-wax-950);
+  --color-gray-100: var(--hc-palette-wax-850);
+  --color-gray-200: var(--hc-palette-wax-750);
+  --color-gray-300: var(--hc-palette-wax-650);
+  --color-gray-400: var(--hc-palette-wax-500);
+  --color-gray-500: color-mix(in oklab, var(--hc-palette-wax-350) 50%, var(--hc-palette-wax-400));
+  --color-gray-600: var(--hc-palette-wax-350);
+  --color-gray-700: var(--hc-palette-wax-200);
+  --color-gray-800: var(--hc-palette-wax-150);
+  --color-gray-900: var(--hc-palette-wax-50);
+  --color-gray-950: var(--hc-palette-wax-25);
+
+  --color-red-50: var(--hc-palette-propolis-900);
+  --color-red-100: var(--hc-palette-propolis-850);
+  --color-red-200: var(--hc-palette-propolis-800);
+  --color-red-300: color-mix(
+    in oklab,
+    var(--hc-palette-propolis-600) 60%,
+    var(--hc-palette-propolis-800)
+  );
+  --color-red-400: var(--hc-palette-propolis-600);
+  --color-red-500: color-mix(
+    in oklab,
+    var(--hc-palette-propolis-300) 50%,
+    var(--hc-palette-propolis-500)
+  );
+  --color-red-600: var(--hc-palette-propolis-300);
+  --color-red-700: var(--hc-palette-propolis-200);
+  --color-red-800: var(--hc-palette-propolis-150);
+  --color-red-900: var(--hc-palette-propolis-100);
+  --color-red-950: var(--hc-palette-propolis-50);
+
+  --color-amber-50: var(--hc-palette-honey-900);
+  --color-amber-100: var(--hc-palette-honey-850);
+  --color-amber-200: var(--hc-palette-honey-800);
+  --color-amber-300: color-mix(
+    in oklab,
+    var(--hc-palette-honey-600) 60%,
+    var(--hc-palette-honey-800)
+  );
+  --color-amber-400: var(--hc-palette-honey-600);
+  --color-amber-500: color-mix(
+    in oklab,
+    var(--hc-palette-honey-300) 50%,
+    var(--hc-palette-honey-500)
+  );
+  --color-amber-600: var(--hc-palette-honey-300);
+  --color-amber-700: var(--hc-palette-honey-200);
+  --color-amber-800: var(--hc-palette-honey-150);
+  --color-amber-900: var(--hc-palette-honey-100);
+  --color-amber-950: var(--hc-palette-honey-50);
+
+  --color-green-50: var(--hc-palette-clover-900);
+  --color-green-100: var(--hc-palette-clover-850);
+  --color-green-200: var(--hc-palette-clover-800);
+  --color-green-300: color-mix(
+    in oklab,
+    var(--hc-palette-clover-600) 60%,
+    var(--hc-palette-clover-800)
+  );
+  --color-green-400: var(--hc-palette-clover-600);
+  --color-green-500: color-mix(
+    in oklab,
+    var(--hc-palette-clover-300) 50%,
+    var(--hc-palette-clover-500)
+  );
+  --color-green-600: var(--hc-palette-clover-300);
+  --color-green-700: var(--hc-palette-clover-200);
+  --color-green-800: var(--hc-palette-clover-150);
+  --color-green-900: var(--hc-palette-clover-100);
+  --color-green-950: var(--hc-palette-clover-50);
+
+  --color-blue-50: var(--hc-palette-bluebell-900);
+  --color-blue-100: var(--hc-palette-bluebell-850);
+  --color-blue-200: var(--hc-palette-bluebell-800);
+  --color-blue-300: color-mix(
+    in oklab,
+    var(--hc-palette-bluebell-600) 60%,
+    var(--hc-palette-bluebell-800)
+  );
+  --color-blue-400: var(--hc-palette-bluebell-600);
+  --color-blue-500: color-mix(
+    in oklab,
+    var(--hc-palette-bluebell-300) 50%,
+    var(--hc-palette-bluebell-500)
+  );
+  --color-blue-600: var(--hc-palette-bluebell-300);
+  --color-blue-700: var(--hc-palette-bluebell-200);
+  --color-blue-800: var(--hc-palette-bluebell-150);
+  --color-blue-900: var(--hc-palette-bluebell-100);
+  --color-blue-950: var(--hc-palette-bluebell-50);
+
+  --color-indigo-50: var(--hc-palette-borage-900);
+  --color-indigo-100: var(--hc-palette-borage-900);
+  --color-indigo-200: color-mix(
+    in oklab,
+    var(--hc-palette-borage-600) 25%,
+    var(--hc-palette-borage-900)
+  );
+  --color-indigo-300: color-mix(
+    in oklab,
+    var(--hc-palette-borage-600) 60%,
+    var(--hc-palette-borage-900)
+  );
+  --color-indigo-400: var(--hc-palette-borage-600);
+  --color-indigo-500: color-mix(
+    in oklab,
+    var(--hc-palette-borage-300) 50%,
+    var(--hc-palette-borage-500)
+  );
+  --color-indigo-600: var(--hc-palette-borage-300);
+  --color-indigo-700: color-mix(
+    in oklab,
+    var(--hc-palette-borage-200) 50%,
+    var(--hc-palette-borage-300)
+  );
+  --color-indigo-800: var(--hc-palette-borage-200);
+  --color-indigo-900: color-mix(
+    in oklab,
+    var(--hc-palette-borage-50) 50%,
+    var(--hc-palette-borage-200)
+  );
+  --color-indigo-950: var(--hc-palette-borage-50);
+
+  --color-pink-50: var(--hc-palette-heather-900);
+  --color-pink-100: var(--hc-palette-heather-900);
+  --color-pink-200: color-mix(
+    in oklab,
+    var(--hc-palette-heather-600) 25%,
+    var(--hc-palette-heather-900)
+  );
+  --color-pink-300: color-mix(
+    in oklab,
+    var(--hc-palette-heather-600) 60%,
+    var(--hc-palette-heather-900)
+  );
+  --color-pink-400: var(--hc-palette-heather-600);
+  --color-pink-500: color-mix(
+    in oklab,
+    var(--hc-palette-heather-300) 50%,
+    var(--hc-palette-heather-500)
+  );
+  --color-pink-600: var(--hc-palette-heather-300);
+  --color-pink-700: color-mix(
+    in oklab,
+    var(--hc-palette-heather-200) 50%,
+    var(--hc-palette-heather-300)
+  );
+  --color-pink-800: var(--hc-palette-heather-200);
+  --color-pink-900: color-mix(
+    in oklab,
+    var(--hc-palette-heather-50) 50%,
+    var(--hc-palette-heather-200)
+  );
+  --color-pink-950: var(--hc-palette-heather-50);
+}
+
+/*
+  The scales that share a hue with another. `inline`, so `bg-rose-50` compiles to the variable of
+  `red-50` itself and needs no dark counterpart here.
+*/
+@theme inline {
+  --color-rose-50: var(--color-red-50);
+  --color-rose-100: var(--color-red-100);
+  --color-rose-200: var(--color-red-200);
+  --color-rose-300: var(--color-red-300);
+  --color-rose-400: var(--color-red-400);
+  --color-rose-500: var(--color-red-500);
+  --color-rose-600: var(--color-red-600);
+  --color-rose-700: var(--color-red-700);
+  --color-rose-800: var(--color-red-800);
+  --color-rose-900: var(--color-red-900);
+  --color-rose-950: var(--color-red-950);
+
+  --color-orange-50: var(--color-amber-50);
+  --color-orange-100: var(--color-amber-100);
+  --color-orange-200: var(--color-amber-200);
+  --color-orange-300: var(--color-amber-300);
+  --color-orange-400: var(--color-amber-400);
+  --color-orange-500: var(--color-amber-500);
+  --color-orange-600: var(--color-amber-600);
+  --color-orange-700: var(--color-amber-700);
+  --color-orange-800: var(--color-amber-800);
+  --color-orange-900: var(--color-amber-900);
+  --color-orange-950: var(--color-amber-950);
+
+  --color-yellow-50: var(--color-amber-50);
+  --color-yellow-100: var(--color-amber-100);
+  --color-yellow-200: var(--color-amber-200);
+  --color-yellow-300: var(--color-amber-300);
+  --color-yellow-400: var(--color-amber-400);
+  --color-yellow-500: var(--color-amber-500);
+  --color-yellow-600: var(--color-amber-600);
+  --color-yellow-700: var(--color-amber-700);
+  --color-yellow-800: var(--color-amber-800);
+  --color-yellow-900: var(--color-amber-900);
+  --color-yellow-950: var(--color-amber-950);
+
+  --color-emerald-50: var(--color-green-50);
+  --color-emerald-100: var(--color-green-100);
+  --color-emerald-200: var(--color-green-200);
+  --color-emerald-300: var(--color-green-300);
+  --color-emerald-400: var(--color-green-400);
+  --color-emerald-500: var(--color-green-500);
+  --color-emerald-600: var(--color-green-600);
+  --color-emerald-700: var(--color-green-700);
+  --color-emerald-800: var(--color-green-800);
+  --color-emerald-900: var(--color-green-900);
+  --color-emerald-950: var(--color-green-950);
+
+  --color-sky-50: var(--color-blue-50);
+  --color-sky-100: var(--color-blue-100);
+  --color-sky-200: var(--color-blue-200);
+  --color-sky-300: var(--color-blue-300);
+  --color-sky-400: var(--color-blue-400);
+  --color-sky-500: var(--color-blue-500);
+  --color-sky-600: var(--color-blue-600);
+  --color-sky-700: var(--color-blue-700);
+  --color-sky-800: var(--color-blue-800);
+  --color-sky-900: var(--color-blue-900);
+  --color-sky-950: var(--color-blue-950);
+
+  --color-cyan-50: var(--color-blue-50);
+  --color-cyan-100: var(--color-blue-100);
+  --color-cyan-200: var(--color-blue-200);
+  --color-cyan-300: var(--color-blue-300);
+  --color-cyan-400: var(--color-blue-400);
+  --color-cyan-500: var(--color-blue-500);
+  --color-cyan-600: var(--color-blue-600);
+  --color-cyan-700: var(--color-blue-700);
+  --color-cyan-800: var(--color-blue-800);
+  --color-cyan-900: var(--color-blue-900);
+  --color-cyan-950: var(--color-blue-950);
+
+  --color-violet-50: var(--color-indigo-50);
+  --color-violet-100: var(--color-indigo-100);
+  --color-violet-200: var(--color-indigo-200);
+  --color-violet-300: var(--color-indigo-300);
+  --color-violet-400: var(--color-indigo-400);
+  --color-violet-500: var(--color-indigo-500);
+  --color-violet-600: var(--color-indigo-600);
+  --color-violet-700: var(--color-indigo-700);
+  --color-violet-800: var(--color-indigo-800);
+  --color-violet-900: var(--color-indigo-900);
+  --color-violet-950: var(--color-indigo-950);
+
+  --color-purple-50: var(--color-indigo-50);
+  --color-purple-100: var(--color-indigo-100);
+  --color-purple-200: var(--color-indigo-200);
+  --color-purple-300: var(--color-indigo-300);
+  --color-purple-400: var(--color-indigo-400);
+  --color-purple-500: var(--color-indigo-500);
+  --color-purple-600: var(--color-indigo-600);
+  --color-purple-700: var(--color-indigo-700);
+  --color-purple-800: var(--color-indigo-800);
+  --color-purple-900: var(--color-indigo-900);
+  --color-purple-950: var(--color-indigo-950);
+
+  --color-fuchsia-50: var(--color-pink-50);
+  --color-fuchsia-100: var(--color-pink-100);
+  --color-fuchsia-200: var(--color-pink-200);
+  --color-fuchsia-300: var(--color-pink-300);
+  --color-fuchsia-400: var(--color-pink-400);
+  --color-fuchsia-500: var(--color-pink-500);
+  --color-fuchsia-600: var(--color-pink-600);
+  --color-fuchsia-700: var(--color-pink-700);
+  --color-fuchsia-800: var(--color-pink-800);
+  --color-fuchsia-900: var(--color-pink-900);
+  --color-fuchsia-950: var(--color-pink-950);
+}

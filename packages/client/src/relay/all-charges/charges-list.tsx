@@ -53,6 +53,7 @@ import {
   TableRow,
 } from '../../components/ui/table.js';
 import { useHeightVariable } from '../../hooks/use-height-variable.js';
+import { t } from '../../i18n/index.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -325,7 +326,7 @@ export function ChargesList({
   const { rows } = table.getRowModel();
   const chargesCount = (
     <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-      Showing {loaded} of {connection.totalCount} charges
+      {t('Showing {shown} of {total} charges', { shown: loaded, total: connection.totalCount })}
     </span>
   );
 
@@ -374,14 +375,14 @@ export function ChargesList({
               table's own horizontal scroll is turned off (the cells wrap, and an expanded row
               scrolls by itself). */}
           <div
-            className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950 [&>[data-slot=table-container]]:overflow-visible"
+            className="overflow-clip rounded-md border w-full bg-white [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
-            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
+            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
               <TableHeader
                 ref={tableHeader}
                 className={cn(
-                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] dark:bg-gray-950',
+                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] ',
                   hasSelection
                     ? 'top-[calc(var(--charges-filters-height,0px)+var(--charges-toolbar-height,0px))]'
                     : 'top-[var(--charges-filters-height,0px)]',
@@ -416,7 +417,7 @@ export function ChargesList({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -429,7 +430,7 @@ export function ChargesList({
                 <AccounterBarSpinner />
               ) : (
                 <Button variant="outline" size="sm" onClick={loadMore}>
-                  Load more charges
+                  {t('Load more charges')}
                 </Button>
               )}
             </div>
@@ -518,7 +519,7 @@ export const ChargesListRow = memo(function ChargesListRow({
     <>
       <TableRow
         className={cn(
-          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
+          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 ',
           dropClassName,
         )}
         data-state={selected ? 'selected' : undefined}

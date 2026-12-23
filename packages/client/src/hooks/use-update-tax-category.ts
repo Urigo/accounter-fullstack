@@ -3,6 +3,7 @@ import {
   type UpdateTaxCategoryMutation,
   type UpdateTaxCategoryMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -40,11 +41,13 @@ export const useUpdateTaxCategory = (): UseUpdateTaxCategory => {
   const { fetching, execute } = useApiMutation({
     document: UpdateTaxCategoryDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.taxCategoryId}`,
-    loadingMessage: 'Uploading Tax Category',
-    errorMessage: 'Error updating tax category',
+    loadingMessage: t('Uploading Tax Category'),
+    errorMessage: t('Error updating tax category'),
     commonErrorPath: 'updateTaxCategory',
     select: data => data.updateTaxCategory,
-    successToast: taxCategory => ({ description: `${taxCategory.name} was updated` }),
+    successToast: taxCategory => ({
+      description: t('{name} was updated', { name: taxCategory.name }),
+    }),
   });
 
   return {

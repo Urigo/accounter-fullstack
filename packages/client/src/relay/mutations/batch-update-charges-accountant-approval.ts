@@ -1,6 +1,7 @@
 import { graphql } from 'react-relay';
 import type { BatchUpdateChargesAccountantApprovalMutation } from '../__generated__/BatchUpdateChargesAccountantApprovalMutation.graphql.js';
 import type { useBatchUpdateChargesAccountantApproval } from '../../hooks/use-batch-update-charges-accountant-approval.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 /** Each charge comes back with its new status, which the store files on the charge. */
@@ -36,8 +37,8 @@ export const useBatchUpdateChargesAccountantApprovalRelay: typeof useBatchUpdate
     >({
       mutation,
       notificationId: 'batchUpdateChargesAccountantApproval-batch',
-      loadingMessage: 'Updating accountant status',
-      errorMessage: 'Error updating charges accountant status',
+      loadingMessage: t('Updating accountant status'),
+      errorMessage: t('Error updating charges accountant status'),
       commonErrorPath: 'batchUpdateChargesAccountantApproval',
       select: data => {
         const result = data.batchUpdateChargesAccountantApproval;
@@ -49,7 +50,10 @@ export const useBatchUpdateChargesAccountantApprovalRelay: typeof useBatchUpdate
       successToast: (_result, variables) => {
         const count = Array.isArray(variables.chargeIds) ? variables.chargeIds.length : 1;
         return {
-          description: `Accountant status updated for ${count} charge${count > 1 ? 's' : ''}`,
+          description:
+            count > 1
+              ? t('Accountant status updated for {count} charges', { count })
+              : t('Accountant status updated for 1 charge'),
         };
       },
     });

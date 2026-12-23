@@ -5,6 +5,7 @@ import type { InsertBusinessTripAttendeeInput } from '../../../../gql/graphql.js
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/index.js';
 import { useGetBusinesses } from '../../../../hooks/use-get-businesses.js';
 import { useInsertBusinessTripAttendee } from '../../../../hooks/use-insert-business-trip-attendee.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Form,
@@ -24,7 +25,7 @@ export function AddAttendee(props: { businessTripId: string; onAdd?: () => void 
 
   return (
     <>
-      <Tooltip content="Add Attendee">
+      <Tooltip content={t('Add Attendee')}>
         <Button
           variant="outline"
           size="icon"
@@ -74,7 +75,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Attendee">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Attendee')}>
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-2">
           <Controller
@@ -86,9 +87,9 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
                 data={businesses}
                 value={field.value}
                 disabled={fetchingBusinesses}
-                label="Attendee"
+                label={t('Attendee')}
                 required
-                placeholder="Scroll to see all options"
+                placeholder={t('Scroll to see all options')}
                 error={fieldState.error?.message}
               />
             )}
@@ -100,12 +101,12 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem className="h-min">
-                <FormLabel htmlFor="arrival-date">Arrival</FormLabel>
+                <FormLabel htmlFor="arrival-date">{t('Arrival')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="arrival-date"
@@ -127,12 +128,12 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem className="h-min">
-                <FormLabel htmlFor="departure-date">Departure</FormLabel>
+                <FormLabel htmlFor="departure-date">{t('Departure')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="departure-date"
@@ -149,12 +150,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
           />
 
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Add
-            </button>
+            <Button type="submit">{t('Add')}</Button>
           </div>
         </form>
       </Form>

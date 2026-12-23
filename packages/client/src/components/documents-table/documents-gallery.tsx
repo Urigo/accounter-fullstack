@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { DocumentsGalleryFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { EditDocumentModal } from '../common/index.js';
 import { Badge } from '../ui/badge.js';
 import {
@@ -55,13 +56,13 @@ export const DocumentsGallery = ({
                   <CarouselItem key={doc.id}>
                     <div className="flex flex-col items-center">
                       <h2 className="text-gray-900 text-base font-medium">
-                        {'documentType' in doc ? doc.documentType : 'Unprocessed'}
+                        {'documentType' in doc ? doc.documentType : t('Unprocessed')}
                       </h2>
                       <button onClick={(): void => setOpenModal(doc.id)}>
                         <div className="flex rounded-lg h-full bg-gray-100 p-2 m-2 flex-col">
                           {/* Mantine's `withPlaceholder` drew a grey box for a missing src;
                               the wrapper above is already that grey box. */}
-                          <img alt="Document scan" src={doc.image?.toString()} />
+                          <img alt={t('Document scan')} src={doc.image?.toString()} />
                         </div>
                       </button>
                     </div>
@@ -85,7 +86,7 @@ export const DocumentsGallery = ({
           />
         </>
       ) : (
-        <Badge variant="destructive">No Documents Related</Badge>
+        <Badge variant="destructive">{t('No Documents Related')}</Badge>
       )}
     </div>
   );

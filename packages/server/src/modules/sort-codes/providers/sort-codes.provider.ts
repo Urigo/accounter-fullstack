@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { standardSortCodeTaxTreatment } from '../helpers/tax-treatment.helper.js';
@@ -27,7 +28,7 @@ const getAllSortCodes = sql<IGetAllSortCodesQuery>`
 const getSortCodesByIds = sql<IGetSortCodesByIdsQuery>`
   SELECT sc.*
   FROM accounter_schema.sort_codes sc
-  WHERE ($isSortCodesIds = 0 OR sc.key IN $$sortCodesIds);`;
+  WHERE sc.key = ANY($sortCodesIds!::INTEGER[]);`;
 
 const getSortCodesByOwnerIds = sql<IGetSortCodesByOwnerIdsQuery>`
   SELECT sc.*
@@ -36,13 +37,13 @@ const getSortCodesByOwnerIds = sql<IGetSortCodesByOwnerIdsQuery>`
 
 const insertSortCode = sql<IInsertSortCodeQuery>`
     INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
-    VALUES ($name, $key, $defaultIrsCode, $ownerId, $taxTreatment)
+    VALUES ($name!, $key!, $defaultIrsCode, $ownerId!, $taxTreatment)
     RETURNING *;
   `;
 
 const insertSortCodes = sql<IInsertSortCodesQuery>`
     INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
-    VALUES $$sortCodes(name, key, defaultIrsCode, ownerId, taxTreatment)
+    VALUES $$sortCodes(name!, key!, defaultIrsCode, ownerId!, taxTreatment)
     ON CONFLICT (key, owner_id) DO NOTHING
     RETURNING *;
   `;
@@ -116,7 +117,7 @@ export class SortCodesProvider {
       },
       this.db,
     );
-    return ownerIds.map(id => sortCodes.filter(record => record.owner_id === id));
+    return filterByKeys(ownerIds, sortCodes, record => record.owner_id);
   }
 
   public getSortCodesByOwnerIdLoader = new DataLoader((ownerIds: readonly string[]) =>
@@ -126,7 +127,6 @@ export class SortCodesProvider {
   private async batchSortCodesByIds(keys: readonly { key: number; ownerId: string }[]) {
     const sortCodes = await getSortCodesByIds.run(
       {
-        isSortCodesIds: keys.length > 0 ? 1 : 0,
         sortCodesIds: keys.map(k => k.key),
       },
       this.db,
@@ -144,7 +144,7 @@ export class SortCodesProvider {
    * Adds a sort code. Without a tax treatment (`taxTreatment` undefined) it gets the one of its key
    * in the standard chart, if any; an explicit null adds it without one.
    */
-  public async addSortCode(params: IInsertSortCodeParams) {
+  public async addSortCode(params: OptionalOwnerId<IInsertSortCodeParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertSortCode.run(

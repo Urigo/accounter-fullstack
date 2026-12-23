@@ -1,7 +1,8 @@
 import { lazy, Suspense, useContext, useState, type JSX } from 'react';
 import { CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { LogoutButton } from '../common/buttons/logout-button.js';
@@ -40,8 +41,8 @@ export function UserNav(): JSX.Element | null {
     return null;
   }
 
-  const userName = user.name ?? user.email ?? userContext?.username ?? 'User';
-  const userEmail = user.email ?? 'No email';
+  const userName = user.name ?? user.email ?? userContext?.username ?? t('User');
+  const userEmail = user.email ?? t('No email');
   const initials = userName
     .split(' ')
     .map(namePart => namePart[0])
@@ -98,7 +99,9 @@ export function UserNav(): JSX.Element | null {
             <div className="flex flex-col space-y-1">
               <p className="text-sm font-medium leading-none">{userName}</p>
               <p className="text-xs leading-none text-muted-foreground">{userEmail}</p>
-              <p className="text-xs leading-none text-muted-foreground">Role: {roleLabel}</p>
+              <p className="text-xs leading-none text-muted-foreground">
+                {t('Role: {role}', { role: roleLabel })}
+              </p>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
@@ -112,24 +115,24 @@ export function UserNav(): JSX.Element | null {
                   }}
                 >
                   <Shield className="size-4" />
-                  <span className="hidden sm:inline">Admin Configurations</span>
+                  <span className="hidden sm:inline">{t('Admin Configurations')}</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.BUSINESSES.AUTH_MANAGEMENT(userContext.context.adminBusinessId)}>
                   <KeyRound className="size-4" />
-                  <span className="hidden sm:inline">Access Management</span>
+                  <span className="hidden sm:inline">{t('Access Management')}</span>
                 </Link>
               </DropdownMenuItem>
             </>
           )}
           <DropdownMenuItem asChild>
             <Button variant="ghost" onClick={() => showModal('balance-charge')}>
-              Add Balance Charge
+              {t('Add Balance Charge')}
             </Button>
           </DropdownMenuItem>
           <DropdownMenuItem>
-            <Tooltip content="Pull Green Invoice Documents">
+            <Tooltip content={t('Pull Green Invoice Documents')}>
               <Button
                 variant="ghost"
                 size="icon"
@@ -141,11 +144,15 @@ export function UserNav(): JSX.Element | null {
             </Tooltip>
           </DropdownMenuItem>
           {canRunManualAutomations(userContext?.context) && (
-            <Tooltip content="Run data fix-ups on demand: flag fees, merge charges, fill debit dates, pull Deel documents">
+            <Tooltip
+              content={t(
+                'Run data fix-ups on demand: flag fees, merge charges, fill debit dates, pull Deel documents',
+              )}
+            >
               <DropdownMenuItem asChild>
                 <Link to={ROUTES.CHARGES.MANUAL_AUTOMATIONS}>
                   <CircleCheckBig className="size-4" />
-                  <span className="hidden sm:inline">Manual Automations</span>
+                  <span className="hidden sm:inline">{t('Manual Automations')}</span>
                 </Link>
               </DropdownMenuItem>
             </Tooltip>

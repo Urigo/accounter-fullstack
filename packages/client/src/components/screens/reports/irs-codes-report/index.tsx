@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { IrsCodesReportScreenDocument } from '../../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helpers/index.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
+import { t } from '../../../../i18n/index.js';
 import { normalizeFilter } from '../../../../router/routes.js';
 import { DatePickerInput } from '../../../common/inputs/date-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -92,13 +93,15 @@ export function IrsCodesReport(): ReactElement {
 
   return (
     <PageLayout
-      title="IRS Codes Report"
-      description="Ledger sums by IRS code for a period, with the financial entities assigned to each code"
+      title={t('IRS Codes Report')}
+      description={t(
+        'Ledger sums by IRS code for a period, with the financial entities assigned to each code',
+      )}
     >
       <div className="flex flex-col gap-6 pb-10">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="irs-codes-from-date">From Date</Label>
+            <Label htmlFor="irs-codes-from-date">{t('From Date')}</Label>
             <DatePickerInput
               id="irs-codes-from-date"
               value={filter.fromDate}
@@ -106,7 +109,7 @@ export function IrsCodesReport(): ReactElement {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="irs-codes-to-date">To Date</Label>
+            <Label htmlFor="irs-codes-to-date">{t('To Date')}</Label>
             <DatePickerInput
               id="irs-codes-to-date"
               value={filter.toDate}
@@ -117,8 +120,10 @@ export function IrsCodesReport(): ReactElement {
 
         {filter.fromDate > filter.toDate && (
           <Alert variant="destructive">
-            <AlertTitle>Invalid period</AlertTitle>
-            <AlertDescription>From date must be before or equal to to date.</AlertDescription>
+            <AlertTitle>{t('Invalid period')}</AlertTitle>
+            <AlertDescription>
+              {t('From date must be before or equal to to date.')}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -126,7 +131,7 @@ export function IrsCodesReport(): ReactElement {
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Could not load the report</AlertTitle>
+            <AlertTitle>{t('Could not load the report')}</AlertTitle>
             <AlertDescription>{error.graphQLErrors[0]?.message ?? error.message}</AlertDescription>
           </Alert>
         )}
@@ -136,9 +141,9 @@ export function IrsCodesReport(): ReactElement {
             <Table className="[&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>IRS Code</TableHead>
-                  <TableHead>Label</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('IRS Code')}</TableHead>
+                  <TableHead>{t('Label')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -146,7 +151,7 @@ export function IrsCodesReport(): ReactElement {
                 {records.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center text-muted-foreground">
-                      No ledger records in this period
+                      {t('No ledger records in this period')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -156,9 +161,9 @@ export function IrsCodesReport(): ReactElement {
                     subCommentaryData={record.entities}
                     dataRow={button => (
                       <TableRow>
-                        <TableCell className="font-medium">{record.irsCode ?? 'Misc'}</TableCell>
+                        <TableCell className="font-medium">{record.irsCode ?? t('Misc')}</TableCell>
                         <TableCell>
-                          {record.irsCode === null ? 'No IRS code' : record.label}
+                          {record.irsCode === null ? t('No IRS code') : record.label}
                         </TableCell>
                         <TableCell>{record.amount.formatted}</TableCell>
                         <TableCell>{button}</TableCell>

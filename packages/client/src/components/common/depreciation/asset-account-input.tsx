@@ -1,4 +1,5 @@
 import { type ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import { TaxCategorySelect } from '../inputs/tax-category-select.js';
 
 const DEFAULT_OPTION = { value: '', label: "Charge's tax category (default)" };
@@ -24,7 +25,7 @@ export function AssetAccountInput({
         leadingOptions={LEADING_OPTIONS}
         value={value ?? ''}
         onChange={option => onChange(option || null)}
-        label="Asset account"
+        label={t('Asset account')}
         form={form}
       />
       <p className="text-muted-foreground text-xs">

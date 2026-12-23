@@ -1,6 +1,7 @@
 import { act, useContext, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WelcomePage } from '../../components/screens/welcome.js';

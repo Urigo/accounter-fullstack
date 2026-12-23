@@ -23,6 +23,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.j
 import { Button } from '../../components/ui/button.js';
 import { LoadingOverlay } from '../../components/ui/overlay.js';
 import type { ChargeFilter } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { getRelayEnvironment } from '../environment.js';
 import { noteFetched, wasSentRecently } from '../network.js';
 import { prefetchSectionQuery } from '../section-query.js';
@@ -88,7 +89,7 @@ export function ExpandAllButton({
   isAllOpened: boolean;
   onToggle: () => void;
 }): ReactElement {
-  const label = isAllOpened ? 'Collapse all charges' : 'Expand all charges';
+  const label = isAllOpened ? t('Collapse all charges') : t('Expand all charges');
   return (
     <Tooltip content={label} asChild>
       <Button
@@ -107,10 +108,10 @@ export function ExpandAllButton({
 export function ListError({ resetErrorBoundary }: FallbackProps): ReactElement {
   return (
     <Alert variant="destructive">
-      <AlertTitle>The charges could not be loaded</AlertTitle>
+      <AlertTitle>{t('The charges could not be loaded')}</AlertTitle>
       <AlertDescription>
         <Button variant="outline" size="sm" onClick={resetErrorBoundary}>
-          Try again
+          {t('Try again')}
         </Button>
       </AlertDescription>
     </Alert>

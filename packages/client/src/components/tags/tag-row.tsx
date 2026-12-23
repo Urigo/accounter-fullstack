@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu.js';
 import type { AllTagsScreenQuery } from '@/gql/graphql';
 import { cn, isRTL } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 type Tag = AllTagsScreenQuery['allTags'][number];
 
@@ -50,7 +51,7 @@ export function TagRow({
             onClick={() => onToggleCollapse(tag.id)}
             className="p-0.5 rounded hover:bg-secondary transition-colors shrink-0"
             aria-expanded={!isCollapsed}
-            aria-label={isCollapsed ? 'Expand' : 'Collapse'}
+            aria-label={isCollapsed ? t('Expand') : t('Collapse')}
           >
             <ChevronRight
               className={cn(
@@ -82,20 +83,20 @@ export function TagRow({
             className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
           >
             <MoreHorizontal className="size-4" />
-            <span className="sr-only">Actions</span>
+            <span className="sr-only">{t('Actions')}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => onEdit(tag)}>
             <Pencil className="size-4 me-2" />
-            Edit
+            {t('Edit')}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => onDelete(tag)}
             className="text-destructive focus:text-destructive"
           >
             <Trash2 className="size-4 me-2" />
-            Delete
+            {t('Delete')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

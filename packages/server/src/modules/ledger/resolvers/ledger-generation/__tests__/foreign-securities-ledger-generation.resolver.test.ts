@@ -55,6 +55,11 @@ vi.mock('../../../../charges/helpers/common.helper.js', async importOriginal => 
  *    the difference as a price gain or loss; a second, local-currency entry books its rate PnL, so
  *    the securities account gives up the units at the rate they were bought at.
  *
+ * An action whose event date (trade, redemption or payment date) is not the day the bank moved its
+ * cash is booked against the securities clearing account on the event date, at that day's rate;
+ * the bank settles the clearing account on its own day, at its own rate, and an exchange-difference
+ * entry books what the rate moved in between.
+ *
  * All IDs, amounts, rates and dates below are made up.
  */
 
@@ -86,8 +91,10 @@ const TAX_CATEGORIES: Record<SecuritiesTaxCategoryKey, string> = {
   FOREIGN_SECURITIES_FAIR_VALUE_GAIN: 'tax-category-securities-fair-value-gain',
   FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'tax-category-securities-fair-value-loss',
   FOREIGN_SECURITIES_EXCHANGE_REVALUATION: 'tax-category-securities-exchange-revaluation',
+  FOREIGN_SECURITIES_CLEARING: 'tax-category-securities-clearing',
   FINANCIAL_CONSULTANCY: 'tax-category-financial-consultancy',
 };
+const EXCHANGE_RATE_TAX_CATEGORY_ID = 'tax-category-exchange-rate';
 
 const DAY: TimelessDateString = '2025-03-12';
 const USD_RATE = 3.5;
@@ -364,6 +371,7 @@ function makeInjector(scenario: Scenario) {
             defaultLocalCurrency: Currency.Ils,
             locality: 'ISR',
             ledgerLock: scenario.ledgerLock,
+            general: { taxCategories: { exchangeRateTaxCategoryId: EXCHANGE_RATE_TAX_CATEGORY_ID } },
             foreignSecurities: {
               foreignSecuritiesBusinessId: null,
               foreignSecuritiesFeesCategoryId: (scenario.taxCategories ?? TAX_CATEGORIES)
@@ -533,6 +541,44 @@ function netByEntity(records: IGetLedgerRecordsByChargesIdsResult[], amounts: 'f
   return net;
 }
 
+const CLEARING = TAX_CATEGORIES.FOREIGN_SECURITIES_CLEARING;
+
+/** A record with the days it is booked on */
+function dated(record: IGetLedgerRecordsByChargesIdsResult) {
+  return {
+    ...summarize(record),
+    invoiceDate: record.invoice_date,
+    valueDate: record.value_date,
+  };
+}
+
+/** The bank's leg of an action split through the clearing account: its amounts on its own day */
+function cashLegRecord(params: {
+  cashIn: boolean;
+  foreign: number;
+  local: number;
+  day: TimelessDateString;
+}) {
+  const { cashIn, foreign, local, day } = params;
+  return {
+    currency: Currency.Usd,
+    debit1: cashIn ? BANK_USD : CLEARING,
+    debitForeign1: foreign,
+    debitLocal1: local,
+    debit2: null,
+    debitForeign2: null,
+    debitLocal2: null,
+    credit1: cashIn ? CLEARING : BANK_USD,
+    creditForeign1: foreign,
+    creditLocal1: local,
+    credit2: null,
+    creditForeign2: null,
+    creditLocal2: null,
+    invoiceDate: day,
+    valueDate: day,
+  };
+}
+
 /** What a cash-in movement looks like before this change, and still does when it can't be improved */
 function baseCashInRecord(amount: number) {
   return {
@@ -644,8 +690,26 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       });
 
       expect(errors).toEqual([]);
-      expect(records.map(record => round(record.debit_local_amount1))).toEqual([3450, 3450]);
+      // both go through the clearing account: booked on 11 Mar at 3.45, cleared on DAY at 3.50,
+      // with the 50 between them an exchange difference each way
+      expect(records.map(record => round(record.debit_local_amount1))).toEqual([
+        3450, 3500, 50, 3450, 3500, 50,
+      ]);
+      expect(records.map(record => record.invoice_date)).toEqual([
+        TRADED_ON,
+        DAY,
+        DAY,
+        TRADED_ON,
+        DAY,
+        DAY,
+      ]);
+      expect(netByEntity(records, 'local').get(BANK_USD) ?? 0).toBeCloseTo(0, 6);
+      expect(netByEntity(records, 'local').get(EXCHANGE_RATE_TAX_CATEGORY_ID) ?? 0).toBeCloseTo(
+        0,
+        6,
+      );
       expect(netByEntity(records, 'local').get(SECURITIES_USD) ?? 0).toBeCloseTo(0, 6);
+      expect(netByEntity(records, 'local').get(CLEARING) ?? 0).toBeCloseTo(0, 6);
     });
   });
 
@@ -825,13 +889,22 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         expect([...bought.errors, ...sold.errors]).toEqual([]);
         // the buy is booked at its trade date's rate, 3.70, on both legs, and the sale measures
         // from it
-        expect(bought.records.map(summarize)).toEqual([
+        expect(bought.records.map(dated)).toEqual([
           {
             ...baseCashInRecord(1000),
             debit1: SECURITIES_USD,
             debitLocal1: 3700,
-            credit1: BANK_USD,
+            credit1: CLEARING,
             creditLocal1: 3700,
+            invoiceDate: TRADED_ON,
+            valueDate: TRADED_ON,
+          },
+          // the bank pays the clearing account on its own day, at its own rate
+          cashLegRecord({ cashIn: false, foreign: 1000, local: 3800, day: DEBITED_ON }),
+          {
+            ...localRecord(EXCHANGE_RATE_TAX_CATEGORY_ID, CLEARING, 100),
+            invoiceDate: DEBITED_ON,
+            valueDate: DEBITED_ON,
           },
         ]);
         expect(sold.records.map(summarize)[1]).toEqual(
@@ -871,10 +944,29 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
           creditForeign2: 100,
           creditLocal2: 100 * 3.7,
         });
-        // the units are measured from their purchase rate, 3.40: 1,000 × (3.70 − 3.40)
-        expect(records.map(summarize)[1]).toEqual(
-          localRecord(SECURITIES_USD, TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN, 300),
-        );
+        // the trade is booked against the clearing account on its day; the bank settles it at 3.80
+        expect(records.map(dated).slice(0, 3)).toEqual([
+          expect.objectContaining({
+            debit1: CLEARING,
+            credit1: SECURITIES_USD,
+            invoiceDate: TRADED_ON,
+            valueDate: TRADED_ON,
+          }),
+          cashLegRecord({ cashIn: true, foreign: 1100, local: 1100 * 3.8, day: DEBITED_ON }),
+          {
+            ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 110),
+            invoiceDate: DEBITED_ON,
+            valueDate: DEBITED_ON,
+          },
+        ]);
+        // the units are measured from their purchase rate, 3.40: 1,000 × (3.70 − 3.40), on the
+        // trade's day
+        expect(records.map(dated)[3]).toEqual({
+          ...localRecord(SECURITIES_USD, TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN, 300),
+          invoiceDate: TRADED_ON,
+          valueDate: TRADED_ON,
+        });
+        expect(netByEntity(records, 'local').get(CLEARING) ?? 0).toBeCloseTo(0, 6);
         // the capital gain prices the same trade at the same rates
         const gain = await getSecurityCapitalGain(injector, sale);
         expect(gain?.saleRate).toBe(3.7);
@@ -2693,17 +2785,28 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       });
 
       expect(errors).toEqual([]);
-      expect(records.map(summarize)[0]).toMatchObject({
-        debit1: BANK_USD,
-        debitForeign1: 1000,
-        debitLocal1: 3450,
-        credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
-        creditLocal1: 3450,
-      });
-      // booked on the payment date, the day its rate belongs to; the cash keeps the debit date
-      expect(records[0]!.invoice_date).toEqual(EVENT_DAY);
-      expect(records[0]!.value_date).toEqual(DAY);
+      expect(records.map(dated)).toEqual([
+        // the income, on the payment date at its rate, owed by the clearing account
+        expect.objectContaining({
+          debit1: CLEARING,
+          debitForeign1: 1000,
+          debitLocal1: 3450,
+          credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+          creditLocal1: 3450,
+          invoiceDate: EVENT_DAY,
+          valueDate: EVENT_DAY,
+        }),
+        // the bank collects it on the debit date at that day's rate
+        cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
+        // and the dollar's rise between the two days is an exchange gain
+        {
+          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+          invoiceDate: DAY,
+          valueDate: DAY,
+        },
+      ]);
       expect(records[0]!.description).not.toMatch(/rate of/);
+      expect(records[2]!.description).toMatch(/^Exchange rate difference: /);
     });
 
     it('flags an entry its event date books into the locked period', async () => {
@@ -2746,17 +2849,31 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       });
 
       expect(errors).toEqual([]);
-      expect(records.map(summarize)[0]).toMatchObject({ debitLocal1: 3450, creditLocal1: 3450 });
-      // the lot was bought at 3.50: 1,000 × (3.45 − 3.50)
-      expect(records.map(summarize)[1]).toEqual(
-        localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
-      );
-      expect(records[0]!.invoice_date).toEqual(EVENT_DAY);
-      expect(records[0]!.value_date).toEqual(DAY);
-      // the revaluation is booked on the redemption's date too, and names the lot's rate day
+      expect(records.map(dated).slice(0, 3)).toEqual([
+        expect.objectContaining({
+          debit1: CLEARING,
+          debitLocal1: 3450,
+          credit1: SECURITIES_USD,
+          creditLocal1: 3450,
+          invoiceDate: EVENT_DAY,
+          valueDate: EVENT_DAY,
+        }),
+        cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
+        {
+          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+          invoiceDate: DAY,
+          valueDate: DAY,
+        },
+      ]);
+      // the lot was bought at 3.50: 1,000 × (3.45 − 3.50), booked on the redemption's date too,
+      // naming the lot's rate day
+      expect(records.map(dated)[3]).toEqual({
+        ...localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
+        invoiceDate: EVENT_DAY,
+        valueDate: EVENT_DAY,
+      });
       const [year, month, day] = FLAT_RATE_PURCHASE_DAYS[0]!.split('-');
-      expect(records[1]!.invoice_date).toEqual(EVENT_DAY);
-      expect(records[1]!.description).toMatch(new RegExp(`\\(cost rate of ${day}/${month}/${year}\\)$`));
+      expect(records[3]!.description).toMatch(new RegExp(`\\(cost rate of ${day}/${month}/${year}\\)$`));
       const gain = await getSecurityCapitalGain(injector, redemption);
       expect(gain?.exchangeRateGain).toBeCloseTo(-50, 6);
     });
@@ -2776,13 +2893,220 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
       const { records, errors, injector } = await generate(scenario);
 
-      expect(records.map(summarize)[0]).toMatchObject({ debitLocal1: 3450 });
-      expect(records.map(summarize)[1]).toEqual(
+      expect(records.map(summarize)[0]).toMatchObject({ debit1: CLEARING, debitLocal1: 3450 });
+      expect(records[0]!.invoice_date).toEqual(EVENT_DAY);
+      expect(records.map(summarize)[3]).toEqual(
         localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
       );
       expect(errors).toEqual([]);
       const gain = await getSecurityCapitalGain(injector, sale);
       expect(gain?.saleRate).toBe(3.45);
+    });
+
+    describe('the securities clearing account', () => {
+      const dividendOnEventDay = (overrides: Partial<SecurityExecutionRow> = {}) =>
+        buildExecution({
+          id: 'execution-dividend',
+          trade_type: TRADE_TYPES.dividend,
+          payment_type: 'דיבידנד',
+          trade_date: EVENT_DAY,
+          value_date: DAY,
+          settlement_date: DAY,
+          payment_date: EVENT_DAY,
+          ...overrides,
+        });
+
+      it('keeps one entry when the bank moved the cash on the event date', async () => {
+        const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
+
+        const { records, errors } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: dividendOnEventDay({ payment_date: DAY }) },
+          rates: EVENT_RATES,
+        });
+
+        expect(errors).toEqual([]);
+        expect(records.map(dated)).toEqual([
+          expect.objectContaining({
+            debit1: BANK_USD,
+            credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+            creditLocal1: 3500,
+            invoiceDate: DAY,
+            valueDate: DAY,
+          }),
+        ]);
+      });
+
+      it('books withheld tax with the income, on the payment date', async () => {
+        // 1,250 declared, 250 withheld abroad, 1,000 received
+        const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
+
+        const { records, errors } = await generate({
+          transactions: [transaction],
+          executions: {
+            [transaction.id]: dividendOnEventDay({
+              trade_gross_value_trade_currency: '1250',
+              foreign_tax_value_settlement_currency: '250',
+            }),
+          },
+          rates: EVENT_RATES,
+        });
+
+        expect(errors).toEqual([]);
+        expect(records.map(dated)).toEqual([
+          {
+            currency: Currency.Usd,
+            debit1: CLEARING,
+            debitForeign1: 1000,
+            debitLocal1: 3450,
+            debit2: TAX_CATEGORIES.FOREIGN_DIVIDEND_WITHHOLDING_TAX,
+            debitForeign2: 250,
+            debitLocal2: 862.5,
+            credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+            creditForeign1: 1250,
+            creditLocal1: 4312.5,
+            credit2: null,
+            creditForeign2: null,
+            creditLocal2: null,
+            invoiceDate: EVENT_DAY,
+            valueDate: EVENT_DAY,
+          },
+          cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
+          {
+            ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+            invoiceDate: DAY,
+            valueDate: DAY,
+          },
+        ]);
+      });
+
+      it('books a buy against the clearing account, settled on the debit date', async () => {
+        const transaction = buildTransaction({ id: 'transaction-buy', amount: '-1000' });
+        const buy = { ...buyExecution('execution-buy', EVENT_DAY, 10, 1000), value_date: DAY };
+
+        const { records, errors } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: buy },
+          history: [buy],
+          rates: EVENT_RATES,
+        });
+
+        expect(errors).toEqual([]);
+        expect(records.map(dated)).toEqual([
+          {
+            ...baseCashInRecord(1000),
+            debit1: SECURITIES_USD,
+            debitLocal1: 3450,
+            credit1: CLEARING,
+            creditLocal1: 3450,
+            invoiceDate: EVENT_DAY,
+            valueDate: EVENT_DAY,
+          },
+          cashLegRecord({ cashIn: false, foreign: 1000, local: 3500, day: DAY }),
+          // the dollar cost more on the debit date: an exchange loss
+          {
+            ...localRecord(EXCHANGE_RATE_TAX_CATEGORY_ID, CLEARING, 50),
+            invoiceDate: DAY,
+            valueDate: DAY,
+          },
+        ]);
+        for (const amounts of ['foreign', 'local'] as const) {
+          expect(netByEntity(records, amounts).get(CLEARING) ?? 0).toBeCloseTo(0, 6);
+        }
+      });
+
+      it('splits a trade in shekels by its dates, with no exchange difference', async () => {
+        const transaction = buildTransaction({
+          id: 'transaction-sale',
+          amount: '1100',
+          currency: Currency.Ils,
+        });
+        const ilsExecution = {
+          trade_currency: ILS_LABEL,
+          settlement_currency: ILS_LABEL,
+          trade_gross_value_trade_currency: '0',
+          net_value_trade_currency: '0',
+          net_value_settlement_currency: '0',
+        };
+        const sale = saleExecution(10, 1100, {
+          ...ilsExecution,
+          trade_date: EVENT_DAY,
+          value_date: DAY,
+          settlement_date: DAY,
+          trade_gross_value_trade_currency: '1100',
+          net_value_nis: '1100',
+        });
+        const buy = buildExecution({
+          ...ilsExecution,
+          id: 'execution-buy',
+          trade_type: TRADE_TYPES.buy,
+          transaction_type: TRADE_TYPES.buy,
+          trade_date: FLAT_RATE_PURCHASE_DAYS[0]!,
+          nv: '10',
+          net_value_nis: '-1000',
+        });
+
+        const { records, errors } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: sale },
+          history: [buy, sale],
+          rates: EVENT_RATES,
+        });
+
+        expect(errors).toEqual([]);
+        expect(records.map(dated)).toEqual([
+          {
+            currency: Currency.Ils,
+            debit1: CLEARING,
+            debitForeign1: null,
+            debitLocal1: 1100,
+            debit2: null,
+            debitForeign2: null,
+            debitLocal2: null,
+            credit1: SECURITIES_ILS,
+            creditForeign1: null,
+            creditLocal1: 1000,
+            credit2: TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_GAIN,
+            creditForeign2: null,
+            creditLocal2: 100,
+            invoiceDate: EVENT_DAY,
+            valueDate: EVENT_DAY,
+          },
+          {
+            ...localRecord(BANK_ILS, CLEARING, 1100),
+            invoiceDate: DAY,
+            valueDate: DAY,
+          },
+        ]);
+      });
+
+      it('keeps one entry and names the setting when the clearing account is missing', async () => {
+        const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
+        const { FOREIGN_SECURITIES_CLEARING: _, ...taxCategories } = TAX_CATEGORIES;
+
+        const { records, errors, missingSecuritiesTaxCategories } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: dividendOnEventDay() },
+          rates: EVENT_RATES,
+          taxCategories,
+        });
+
+        expect(records.map(dated)).toEqual([
+          expect.objectContaining({
+            debit1: BANK_USD,
+            debitLocal1: 3450,
+            credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+            invoiceDate: EVENT_DAY,
+            valueDate: DAY,
+          }),
+        ]);
+        expect(errors).toEqual([
+          expect.stringContaining(
+            'Missing securities tax category "Foreign securities clearing account"',
+          ),
+        ]);
+        expect(missingSecuritiesTaxCategories).toEqual(['FOREIGN_SECURITIES_CLEARING']);
+      });
     });
 
     describe('sanity checks', () => {

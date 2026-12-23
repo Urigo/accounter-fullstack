@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { TaxIncentiveRegimeRowInput } from '../helpers/tax-incentive-regime-input.helper.js';
 import { translateTaxIncentiveWriteError } from '../helpers/tax-incentive-regime-input.helper.js';
@@ -36,12 +37,12 @@ const insertTaxIncentiveRegime = sql<IInsertTaxIncentiveRegimeQuery>`
     approval_date
   )
   VALUES (
-    $ownerId,
-    $regime,
+    $ownerId!,
+    $regime!,
     $isIndustrial,
     $developmentArea,
     $areaAShare,
-    $fromYear,
+    $fromYear!,
     $toYear,
     $electionYear,
     $form908FiledOn,
@@ -88,7 +89,7 @@ export class TaxIncentivesProvider {
   private async batchRegimesByOwnerIds(ownerIds: readonly string[]) {
     const rows = await getTaxIncentiveRegimesByOwnerIds.run({ ownerIds }, this.db);
     // rows come ordered by from_year, regime, id: filtering keeps that order per owner
-    return ownerIds.map(ownerId => rows.filter(row => row.owner_id === ownerId));
+    return filterByKeys(ownerIds, rows, row => row.owner_id);
   }
 
   /** The owner's regimes, ordered by `from_year`, `regime`. The owner ID must be lowercase. */

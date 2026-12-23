@@ -8,6 +8,7 @@ import {
 import { Currency, YearlyLedgerDocument, type YearlyLedgerQuery } from '../../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../../helpers/index.js';
 import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
@@ -87,7 +88,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
     id: 'counterparty',
     accessorKey: 'counterparty',
-    header: 'Counterparty',
+    header: t('Counterparty'),
     cell: ({ row }) => {
       return <div className="font-medium">{row.original.counterParty?.name}</div>;
     },
@@ -95,7 +96,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
     id: 'invoiceDate',
     accessorKey: 'invoiceDate',
-    header: 'Invoice Date',
+    header: t('Invoice Date'),
     cell: ({ row }) => {
       return <div className="font-medium">{row.original.invoiceDate}</div>;
     },
@@ -103,7 +104,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
     id: 'valueDate',
     accessorKey: 'valueDate',
-    header: 'Value Date',
+    header: t('Value Date'),
     cell: ({ row }) => {
       return <div className="font-medium">{row.original.valueDate}</div>;
     },
@@ -111,16 +112,16 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
     id: 'reference',
     accessorKey: 'reference',
-    header: 'Reference',
+    header: t('Reference'),
   },
   {
     id: 'description',
     accessorKey: 'description',
-    header: 'Description',
+    header: t('Description'),
   },
   {
     id: 'debit',
-    header: 'Debit',
+    header: t('Debit'),
     cell: ({ row }) => {
       const amount = row.original.amount.raw;
 
@@ -129,7 +130,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   },
   {
     id: 'credit',
-    header: 'Credit',
+    header: t('Credit'),
     cell: ({ row }) => {
       const amount = row.original.amount.raw;
 
@@ -139,7 +140,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
     id: 'balance',
     accessorKey: 'balance',
-    header: 'Balance',
+    header: t('Balance'),
     cell: ({ row }) => (
       <div className="font-medium">{formatter.format(row.getValue('balance'))}</div>
     ),
@@ -240,7 +241,7 @@ export const YearlyLedgerReport = (): ReactElement => {
   ]);
 
   return (
-    <PageLayout title="Yearly Ledger Report">
+    <PageLayout title={t('Yearly Ledger Report')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : reportData ? (
@@ -281,7 +282,9 @@ export const YearlyLedgerReport = (): ReactElement => {
                       <TableRow key={row.id}>
                         <TableCell />
                         <TableCell colSpan={row.getVisibleCells().length - 1}>
-                          <div className="text-muted-foreground">No movements in the year</div>
+                          <div className="text-muted-foreground">
+                            {t('No movements in the year')}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -301,7 +304,7 @@ export const YearlyLedgerReport = (): ReactElement => {
           </Table>
         </div>
       ) : (
-        <div className="rounded-md border h-24 text-center">No results.</div>
+        <div className="rounded-md border h-24 text-center">{t('No results.')}</div>
       )}
     </PageLayout>
   );
@@ -328,7 +331,7 @@ function EntityOpeningRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
       <TableRow key={`${row.id}-opening2`} className="bg-gray-200">
         <TableCell />
         <TableCell>
-          <div className="font-medium">Opening Balance</div>
+          <div className="font-medium">{t('Opening Balance')}</div>
         </TableCell>
         <TableCell />
         <TableCell />
@@ -349,7 +352,7 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
     <>
       <TableRow key={`${row.id}-totals1`} className="bg-gray-200">
         <TableCell>
-          <div className="font-medium">Total</div>
+          <div className="font-medium">{t('Total')}</div>
         </TableCell>
         <TableCell>
           <div className="font-medium">{row.original.entity.name}</div>
@@ -360,7 +363,9 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell />
         <TableCell>
-          <div className="font-medium">{formatter.format(row.original.totalDebit.raw)} Debit</div>
+          <div className="font-medium">
+            {t('{amount} Debit', { amount: formatter.format(row.original.totalDebit.raw) })}
+          </div>
         </TableCell>
         <TableCell />
       </TableRow>
@@ -373,7 +378,9 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell />
         <TableCell>
-          <div className="font-medium">{formatter.format(row.original.totalCredit.raw)} Credit</div>
+          <div className="font-medium">
+            {t('{amount} Credit', { amount: formatter.format(row.original.totalCredit.raw) })}
+          </div>
         </TableCell>
         <TableCell>
           <div className="font-medium">{formatter.format(row.original.closingBalance.raw)}</div>
@@ -389,7 +396,9 @@ function EntityClosingRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell>
           <div className="font-medium">
-            {formatter.format(row.original.totalCredit.raw - row.original.totalDebit.raw)} Diff
+            {t('{amount} Diff', {
+              amount: formatter.format(row.original.totalCredit.raw - row.original.totalDebit.raw),
+            })}
           </div>
         </TableCell>
         <TableCell />

@@ -1,6 +1,7 @@
 import { format, subMonths } from 'date-fns';
 import type { Pcn874RecordType, VatReportFilter } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 
 /**
  * The month the VAT report opens on by default: the previous month. The current month is still
@@ -152,29 +153,29 @@ export function getRecordTypeName(recordType: Pcn874RecordType): string {
   switch (recordType) {
     case 'C':
     case 'M':
-      return 'Self Invoice';
+      return t('Self Invoice');
     case 'H':
-      return 'Single Doc By Law';
+      return t('Single Doc By Law');
     case 'I':
-      return 'Palestinian Customer';
+      return t('Palestinian Customer');
     case 'K':
-      return 'Petty Cash';
+      return t('Petty Cash');
     case 'L1':
-      return 'Unidentified Customer';
+      return t('Unidentified Customer');
     case 'L2':
-      return 'Unidentified Zero or Exempt';
+      return t('Unidentified Zero or Exempt');
     case 'P':
-      return 'Palestinian Supplier';
+      return t('Palestinian Supplier');
     case 'R':
-      return 'Import';
+      return t('Import');
     case 'S1':
     case 'T':
-      return 'Regular';
+      return t('Regular');
     case 'S2':
-      return 'Zero or Exempt';
+      return t('Zero or Exempt');
     case 'Y':
-      return 'Export';
+      return t('Export');
     default:
-      return 'Unknown';
+      return t('Unknown');
   }
 }

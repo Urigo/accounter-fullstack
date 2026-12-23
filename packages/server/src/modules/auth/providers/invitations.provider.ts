@@ -3,6 +3,7 @@ import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -91,7 +92,7 @@ const insertInvitation = sql<IInsertInvitationQuery>`
     invited_by_business_id,
     expires_at
   )
-  VALUES ($userId, $ownerId, $email, $roleId, $tokenHash, $auth0UserCreated, $auth0UserId, $invitedByUserId, $invitedByBusinessId, $expiresAt)
+  VALUES ($userId!, $ownerId!, $email!, $roleId!, $tokenHash!, $auth0UserCreated, $auth0UserId, $invitedByUserId, $invitedByBusinessId, $expiresAt!)
   RETURNING id, email, business_id, role_id, expires_at;
 `;
 
@@ -136,7 +137,7 @@ export class InvitationsProvider {
       },
       this.db,
     );
-    return tokenHashes.map(tokenHash => invitations.filter(t => t.token_hash === tokenHash));
+    return filterByKeys(tokenHashes, invitations, t => t.token_hash);
   }
 
   public getInvitationByTokensLoader = new DataLoader((tokenHashes: readonly string[]) =>

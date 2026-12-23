@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { stringifyVariables } from 'urql';
+import { t } from '../i18n/index.js';
 
 /**
  * Default dedupe window for mutations whose accidental repeat does harm: ones that create records,
@@ -76,8 +77,8 @@ export function claimMutationCall(
 
 /** The notification for a call `claimMutationCall` blocked. */
 export function notifyDuplicateBlocked(notificationId: string): void {
-  toast.warning('Duplicate request blocked', {
-    description: 'This exact operation was just submitted, so it was not sent again.',
+  toast.warning(t('Duplicate request blocked'), {
+    description: t('This exact operation was just submitted, so it was not sent again.'),
     // Its own id, so it does not replace the in-flight call's loading toast.
     id: `${notificationId}-duplicate`,
   });

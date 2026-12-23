@@ -62,7 +62,7 @@ component can hold both, and neither side sees the other's documents.
 3. **A section that loads on its own keeps its query in its file** (`useSectionQuery`): the tabs
    that page through a ledger, a year or a security, and the admin cards, each of which is fetched
    only when its tab opens.
-4. **A screen is one query.** Its route loader starts the query (`preloadAllCharges`) and the screen
+4. **A screen is one query.** Its route loader starts the query (`startQuery`, below) and the screen
    reads the same one with the same variables, so it joins that request. Build the variables with
    one shared function. The screen reads it without suspending (`useChargesQuery`): a subscription
    to the request that sets state on the first payload. React shows a suspended component again only
@@ -86,6 +86,37 @@ component can hold both, and neither side sees the other's documents.
    screens that use it, and the store follows the user and the business scope: it is replaced
    whenever urql's client is.
 9. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
+
+## Starting a screen's query in its route loader
+
+`startQuery` (`router/loaders/start-query.ts`) sends a query as soon as the router matches the URL,
+beside the screen's code. It waits for the code the query needs and for a session, starts it, and
+returns null at once, so the page never waits for the data. A screen that reads with
+`useSectionQuery` needs only this:
+
+```ts
+export function thingLoader({ params }: LoaderFunctionArgs): null {
+  return startQuery(
+    Promise.all([
+      import('../../relay/__generated__/ThingQuery.graphql.js'),
+      import('../../relay/section-query.js')
+    ]),
+    ([{ default: query }, { prefetchSectionQuery }]) =>
+      prefetchSectionQuery(query, { id: params.thingId })
+  )
+}
+```
+
+- Import inside the loader. The router is in the first chunk of every screen, and a static import
+  would put Relay there too.
+- `startQueryForUser` also hands over the user context, for variables such as the admin business. It
+  uses the context remembered from the last visit, so the query does not wait for a new one.
+- Build the variables with the function the screen uses, or the screen sends a second request.
+- A screen that follows the URL itself needs `shouldRevalidate: () => false` on its route, or every
+  filter change runs the loader again.
+- Wait for the answer in the loader only when it decides the route: the business and tax category
+  pages do (`loadFinancialEntity`), for their 404 and for the redirect between them. Navigation then
+  waits for it.
 
 ## Sections that load on their own
 

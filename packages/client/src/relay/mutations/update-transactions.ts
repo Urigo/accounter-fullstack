@@ -1,6 +1,7 @@
 import { graphql } from 'react-relay';
 import type { UpdateTransactionsMutation } from '../__generated__/UpdateTransactionsMutation.graphql.js';
 import type { useUpdateTransactions } from '../../hooks/use-update-transactions.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 const mutation = graphql`
@@ -38,9 +39,9 @@ export const useUpdateTransactionsRelay: typeof useUpdateTransactions = () => {
   >({
     mutation,
     notificationId: variables => `updateTransactions-${joinIds(variables.transactionIds)}`,
-    loadingMessage: 'Updating Transactions',
+    loadingMessage: t('Updating Transactions'),
     errorMessage: variables =>
-      `Error updating transactions ID [${joinIds(variables.transactionIds)}]`,
+      t('Error updating transactions ID [{ids}]', { ids: joinIds(variables.transactionIds) }),
     commonErrorPath: 'updateTransactions',
     select: data => {
       const result = data.updateTransactions;
@@ -49,7 +50,7 @@ export const useUpdateTransactionsRelay: typeof useUpdateTransactions = () => {
       }
       return result.transactions.flatMap(transaction => (transaction.id ? [transaction.id] : []));
     },
-    successToast: { description: 'Transactions updated' },
+    successToast: { description: t('Transactions updated') },
   });
   return {
     fetching,

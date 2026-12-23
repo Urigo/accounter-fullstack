@@ -150,8 +150,16 @@ export function useAgentRules(options: AgentRulesOptions = {}): Plugin {
   };
 }
 
-/** The schema coordinate a graphql-js error message is about, if it names one. */
+/**
+ * The schema coordinate a graphql-js error message is about, if it names one. Reads the wording of
+ * graphql 16 and 17, which differ.
+ */
 export function coordinateIn(message: string): string | null {
+  // graphql 17: Expected value of type "MoneyInput" to include required field "raw", found: {}.
+  const missing = message.match(/of type "([A-Za-z_]\w*)" to include required field "(\w+)"/);
+  if (missing) {
+    return `${missing[1]}.${missing[2]}`;
+  }
   const patterns: RegExp[] = [
     // Variable "$f" of type "String" used in position expecting type "ChargeFilter".
     /expecting type "\[?([A-Za-z_]\w*)/,
@@ -165,10 +173,13 @@ export function coordinateIn(message: string): string | null {
     // Field "Query.allCharges" argument "filters" of type "ChargeFilter!" is required
     /Field "([A-Za-z_]\w*\.[A-Za-z_]\w*)"/,
     // Field "nodes" of type "[Charge!]!" must have a selection of subfields.
+    // graphql 17: Expected value of type "ChargeFilter" not to include unknown field "x", found: {}.
     /of type "\[?([A-Za-z_]\w*)/,
     // Expected type "ChargeFilter" / Enum "X" cannot represent
     /[Tt]ype "\[?([A-Za-z_]\w*)/,
     /Enum "([A-Za-z_]\w*)"/,
+    // graphql 17: Argument "Query.search(text:)" of type "String!" is required
+    /Argument "([A-Za-z_]\w*\.[A-Za-z_]\w*)\(/,
   ];
   for (const pattern of patterns) {
     const match = message.match(pattern);

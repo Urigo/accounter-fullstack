@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { ChargeScreenDocument } from '../../gql/graphql.js';
 import { getUrqlClient } from '../../providers/urql.js';
 import { validateChargeParams } from '../types.js';

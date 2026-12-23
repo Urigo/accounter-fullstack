@@ -8,6 +8,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { useUpdateBusinessTripFlightsExpense } from '../../../../hooks/use-update-business-trip-flights-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import { Form } from '../../../ui/form.js';
@@ -108,7 +109,9 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
                       </Fragment>
                     ))
                   ) : (
-                    <div className="flex gap-2 items-center font-bold text-red-500">Missing</div>
+                    <div className="flex gap-2 items-center font-bold text-red-500">
+                      {t('Missing')}
+                    </div>
                   )}
                 </div>
               )}
@@ -125,16 +128,16 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
                       {...field}
                       data={flightClasses}
                       value={field.value}
-                      label="Flight Class"
-                      placeholder="Scroll to see all options"
+                      label={t('Flight Class')}
+                      placeholder={t('Scroll to see all options')}
                       error={fieldState.error?.message}
                     />
                   )}
                 />
               ) : (
-                <div
-                  className={cn('text-sm', flightExpense.class ? undefined : 'text-red-500')}
-                >{`Class: ${flightExpense.class ?? 'Missing'}`}</div>
+                <div className={cn('text-sm', flightExpense.class ? undefined : 'text-red-500')}>
+                  {t('Class: {class}', { class: flightExpense.class ?? t('Missing') })}
+                </div>
               )}
             </div>
           </form>
@@ -155,7 +158,7 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
                   `htmlFor` would associate nothing.
                 */}
                 <Label asChild className="mb-1">
-                  <span id={`flight-attendees-label-${flightExpense.id}`}>Attendees</span>
+                  <span id={`flight-attendees-label-${flightExpense.id}`}>{t('Attendees')}</span>
                 </Label>
                 <NegatableMultiSelect
                   ref={field.ref}
@@ -163,7 +166,7 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
                   options={attendeesData}
                   value={field.value ?? []}
                   onValueChange={field.onChange}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   aria-labelledby={`flight-attendees-label-${flightExpense.id}`}
                   aria-invalid={!!fieldState.error}
                 />
@@ -178,7 +181,7 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
             {flightExpense.attendees?.length ? (
               flightExpense.attendees.map(attendee => <li key={attendee.id}>{attendee.name}</li>)
             ) : (
-              <li className="list-none text-red-500 text-sm">Missing</li>
+              <li className="list-none text-red-500 text-sm">{t('Missing')}</li>
             )}
           </ul>
         )}
@@ -186,7 +189,7 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
       <TableCell>
         {onChange && (
           <>
-            <Tooltip content="Edit">
+            <Tooltip content={t('Edit')}>
               <Button
                 disabled={updatingInProcess}
                 variant={isEditMode ? 'default' : 'outline'}
@@ -201,7 +204,7 @@ export const FlightsRow = ({ data, businessTripId, onChange, attendees }: Props)
               </Button>
             </Tooltip>
             {isEditMode && (
-              <Tooltip content="Confirm Changes">
+              <Tooltip content={t('Confirm Changes')}>
                 <Button
                   type="submit"
                   form={`form ${flightExpense.id}`}

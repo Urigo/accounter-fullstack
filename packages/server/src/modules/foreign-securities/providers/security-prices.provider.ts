@@ -2,6 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -57,9 +58,7 @@ export class SecurityPricesProvider {
       { businessIds: [...new Set(businessIds)] },
       this.db,
     );
-    return businessIds.map(businessId =>
-      rows.filter(row => row.security_business_id === businessId),
-    );
+    return filterByKeys(businessIds, rows, row => row.security_business_id);
   }
 
   /** Every price entered for a security, newest first */
