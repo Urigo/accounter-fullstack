@@ -63,9 +63,9 @@
     "bob-the-bundler": "7.0.1",
     "oxlint": "1.98.0",
     "prettier": "3.10.3",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.1.2",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
