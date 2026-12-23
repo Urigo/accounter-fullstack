@@ -3,13 +3,13 @@
  * rules. The single validation entry point of the public API.
  */
 import { unsupportedTaxYearIssue } from './errors.js';
-import { getLayout, provisionalBaseYear, supportedTaxYears } from './layout/registry.js';
+import { getLayout, supportedTaxYears } from './layout/registry.js';
 import type { Report1214Input, SupportedTaxYear } from './model/input.js';
 import type { NormalizedReport } from './model/normalized.js';
 import type { ValidateOptions } from './model/options.js';
 import { normalizeReport } from './normalize/report.js';
 import { runRules } from './validate/engine.js';
-import { compareIssues, makeIssue, type Issue } from './validate/issue.js';
+import { compareIssues, type Issue } from './validate/issue.js';
 import { checkShape } from './validate/shape.js';
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -17,28 +17,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The struct.taxYear.provisionalLayout warning of `taxYear`, if its layout is provisional. Also
- * raised by parse1214 for a file of such a year.
- */
-export function provisionalLayoutIssues(taxYear: number): Issue[] {
-  const baseYear = provisionalBaseYear(taxYear);
-  if (baseYear === undefined) {
-    return [];
-  }
-  return [
-    makeIssue('struct.taxYear.provisionalLayout', {
-      message: `Tax year ${taxYear} has no SHAAM layout of its own yet: the report uses the ${baseYear} layout and is provisional (SPEC §14).`,
-      path: 'taxYear',
-      value: taxYear,
-      expected: 'a tax year with its own layout',
-    }),
-  ];
-}
-
-/**
- * Validates `input`: stage 1 checks the tax year, stops on struct.taxYear.unsupported and warns
- * with struct.taxYear.provisionalLayout (without stopping; the warning is about the year, so it is
- * reported even when a later stage stops); stage 2 checks the code maps and the shape with the
+ * Validates `input`: stage 1 checks the tax year and stops on struct.taxYear.unsupported; stage 2 checks the code maps and the shape with the
  * year's strict schema and stops on input.unknownCode, input.derivedCode or input.shape; then the
  * input is normalized and every rule runs. `report` is set unless a stopping stage failed. Never
  * throws for bad input; issues are sorted (SPEC §9.1).
@@ -52,13 +31,12 @@ export function runPipeline(
   if (typeof taxYear !== 'number' || !supported.includes(taxYear)) {
     return { issues: [unsupportedTaxYearIssue(taxYear, supported)] };
   }
-  const yearIssues = provisionalLayoutIssues(taxYear);
   const shapeIssues = checkShape(input, taxYear as SupportedTaxYear);
   if (shapeIssues.length > 0) {
-    return { issues: [...yearIssues, ...shapeIssues].sort(compareIssues) };
+    return { issues: shapeIssues.sort(compareIssues) };
   }
   // The schema is Report1214Input with plain strings where the types have literal unions (phone
   // prefixes); the field rules check those values.
   const report = normalizeReport(input as Report1214Input, getLayout(taxYear), options);
-  return { report, issues: [...yearIssues, ...runRules(report)].sort(compareIssues) };
+  return { report, issues: runRules(report) };
 }

@@ -5,6 +5,7 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../providers/security-businesses.provider.js';
+import { SecurityEodPricesProvider } from '../../providers/security-eod-prices.provider.js';
 import { SecurityMarketPricesProvider } from '../../providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../providers/security-prices.provider.js';
 import type { SecuritiesYearEndPricesProto } from '../../types.js';
@@ -61,6 +62,7 @@ function mockInjector(
     firstPriceAfter: null,
   },
   usdRate: number | null = 3.5,
+  eodPrice: { symbol: string; date: string; close: number; currency: string | null } | null = null,
 ) {
   const securities = [
     securityRow('held', OWNER),
@@ -75,6 +77,11 @@ function mockInjector(
   );
   const getMarketPrice = vi.fn(async () => marketPrice);
   const getMarketPriceGap = vi.fn(async () => marketPriceGap);
+  const loadEodPrices = vi.fn(async (keys: readonly unknown[]) =>
+    keys.map(() =>
+      eodPrice ? { ...eodPrice, adjustedClose: null, fetchedThroughDate: true } : null,
+    ),
+  );
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -118,9 +125,17 @@ function mockInjector(
     ],
     [SecurityPricesProvider, { getPricesByOwnerAndDate, setPrices }],
     [SecurityMarketPricesProvider, { getMarketPrice, getMarketPriceGap }],
+    [SecurityEodPricesProvider, { eodPriceLoader: { loadMany: loadEodPrices } }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, setPrices, getPricesByOwnerAndDate, getMarketPrice, getMarketPriceGap };
+  return {
+    injector,
+    setPrices,
+    getPricesByOwnerAndDate,
+    getMarketPrice,
+    getMarketPriceGap,
+    loadEodPrices,
+  };
 }
 
 type Resolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
@@ -203,6 +218,95 @@ describe('securitiesYearEndPrices', () => {
     expect(fields.bankPriceIssue!(unpriced, {}, { injector }, {})).toBe(
       'the bank gives only its latest price, from 2025-03-04, and no past prices: it keeps no daily price history of funds and bonds',
     );
+  });
+
+  it("measures a holding the bank has no price of at the provider's close, in its main unit", async () => {
+    const { injector, loadEodPrices } = mockInjector(null, undefined, 3.5, {
+      symbol: 'UNPRICED.LSE',
+      date: '2024-12-31',
+      close: 11_050,
+      currency: 'USX',
+    });
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    // only for the holding with no price set
+    // one batch, only of the holding with no price set
+    expect(loadEodPrices).toHaveBeenCalledTimes(1);
+    expect(loadEodPrices).toHaveBeenCalledWith([
+      { securityBusinessId: 'unpriced', date: '2024-12-31' },
+    ]);
+    const [held, unpriced] = result.holdings;
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    const field = (name: string) => fields[name]!(unpriced, {}, { injector }, {});
+    expect(fields.priceSource!(held, {}, { injector }, {})).toBe('MANUAL');
+    expect(field('eodPriceSymbol')).toBe('UNPRICED.LSE');
+    // USX is not a unit the app knows: no price is made up of it
+    expect(field('eodPrice')).toBeNull();
+    expect(field('eodPriceIssue')).toContain('has no known currency');
+    expect(field('priceSource')).toBeNull();
+  });
+
+  it("offers the provider's close as the price of a holding the bank has none of, and as a check of the bank's", async () => {
+    const eod = { symbol: 'UNPRICED.LSE', date: '2024-12-31', close: 11_271, currency: 'GBX' };
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+
+    const pence = mockInjector(null, undefined, 3.5, eod);
+    const [, mismatched] = (
+      (await query({}, { year: 2024 }, { injector: pence.injector }, {})) as SecuritiesYearEndPricesProto
+    ).holdings;
+    // pence into pounds; the holding is in dollars, so it is not used
+    expect(fields.eodPriceIssue!(mismatched, {}, {}, {})).toBe(
+      'the EODHD UNPRICED.LSE close of 2024-12-31 is in GBP, but the holding is in USD',
+    );
+
+    const usd = { ...eod, close: 112.71, currency: 'USD' };
+    const alone = mockInjector(null, undefined, 3.5, usd);
+    const [, unpriced] = (
+      (await query({}, { year: 2024 }, { injector: alone.injector }, {})) as SecuritiesYearEndPricesProto
+    ).holdings;
+    expect(fields.priceSource!(unpriced, {}, {}, {})).toBe('EOD_PROVIDER');
+    expect(fields.eodPrice!(unpriced, {}, {}, {})).toMatchObject({ raw: 112.71, currency: Currency.Usd });
+    expect(fields.eodPriceDate!(unpriced, {}, {}, {})).toBe('2024-12-31');
+    // 4 units × 112.71
+    expect(fields.fairValue!(unpriced, {}, {}, {})).toMatchObject({ raw: 450.84 });
+    expect(fields.priceSourcesDeviation!(unpriced, {}, {}, {})).toBeNull();
+
+    const both = mockInjector(
+      {
+        closePrice: 11_050,
+        currencyDivider: 100,
+        splitFactor: 1,
+        currencyCode: 'USD',
+        date: '2024-12-30',
+        splitAdjustmentConfirmed: true,
+      },
+      undefined,
+      3.5,
+      usd,
+    );
+    const [, checked] = (
+      (await query({}, { year: 2024 }, { injector: both.injector }, {})) as SecuritiesYearEndPricesProto
+    ).holdings;
+    // the bank's price measures; the close is 2% above it
+    expect(fields.priceSource!(checked, {}, {}, {})).toBe('BANK');
+    expect(fields.fairValue!(checked, {}, {}, {})).toMatchObject({ raw: 442 });
+    expect(fields.priceSourcesDeviation!(checked, {}, {}, {})).toBeCloseTo(0.02);
+  });
+
+  it("reads no provider close for a year that is not over: the last close is not the year-end's", async () => {
+    const { injector, loadEodPrices } = mockInjector(null, undefined, 3.5, {
+      symbol: 'UNPRICED.US',
+      date: '2024-12-31',
+      close: 100,
+      currency: 'USD',
+    });
+
+    const year = new Date().getFullYear() + 1;
+    const result = (await query({}, { year }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    expect(loadEodPrices).not.toHaveBeenCalled();
+    expect(result.holdings.every(holding => !holding.input.eodPrice)).toBe(true);
   });
 
   it('gives the fair value in the local currency, at the rate the charge converts at', async () => {

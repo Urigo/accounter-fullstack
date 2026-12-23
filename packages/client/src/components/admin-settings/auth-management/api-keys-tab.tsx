@@ -47,7 +47,7 @@ import { useRevokeApiKey } from '@/hooks/use-revoke-api-key.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ListApiKeys {
     listApiKeys {

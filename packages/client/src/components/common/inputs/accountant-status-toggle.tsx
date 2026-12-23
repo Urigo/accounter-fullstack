@@ -64,7 +64,7 @@ export function AccountantStatusToggle({
 
   return (
     // The group is a composite widget: focus goes to its radios (roving tabindex), not to it.
-    // eslint-disable-next-line jsx-a11y/interactive-supports-focus
+    // oxlint-disable-next-line jsx-a11y/interactive-supports-focus
     <div
       role="radiogroup"
       aria-label="Accountant status"

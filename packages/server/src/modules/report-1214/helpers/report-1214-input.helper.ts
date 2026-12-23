@@ -123,6 +123,13 @@ const REQUIRED_DECLARATION_LABELS: Record<(typeof REQUIRED_DECLARATION_KEYS)[num
 };
 
 /**
+ * What the 2025 layout of form 1214 changed in the declarations (SPEC §14 of the generator): 1032
+ * (`fewMembersCompany62A`) became a required yes/no, and 1103
+ * (`undistributedProfitsSection6Applies`) is a new field that earlier years do not have.
+ */
+const FIRST_YEAR_OF_2025_DECLARATIONS = 2025;
+
+/**
  * Parses an Israeli phone number as people type it into the `{ prefix, number }` form 1214 wants.
  * Accepts `+972` / `972` / `00972` country codes (with or without the trunk 0 after them), spaces,
  * dashes, dots, parentheses and invisible format characters (bidi marks pasted with Hebrew text).
@@ -453,6 +460,22 @@ function assembleDeclarations(
       );
       filled[key] = false;
     }
+  }
+  if (year >= FIRST_YEAR_OF_2025_DECLARATIONS) {
+    if (typeof filled.fewMembersCompany62A !== 'boolean') {
+      issues.push(
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.declarationMissing,
+          'error',
+          'declarations.fewMembersCompany62A',
+          'Answer whether the company is a company of few members under section 62A (1032) in the 1214 profile',
+        ),
+      );
+      filled.fewMembersCompany62A = false;
+    }
+  } else {
+    // The form of an earlier year has no field 1103: the generator rejects the property there.
+    delete filled.undistributedProfitsSection6Applies;
   }
   return filled as Declarations;
 }

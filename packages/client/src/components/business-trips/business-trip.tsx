@@ -1,5 +1,5 @@
 import { useContext, useEffect, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { BusinessTripScreenDocument } from '../../gql/graphql.js';
 import { FiltersContext } from '../../providers/filters-context.js';
@@ -7,7 +7,7 @@ import { AccounterLoader, PrintToPdfButton } from '../common/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { EditableBusinessTrip } from './editable-business-trip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessTripScreen($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {

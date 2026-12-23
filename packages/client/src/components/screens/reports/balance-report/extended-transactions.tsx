@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import type { PeriodInfo } from './index.js';
 import { PeriodSummary } from './period-summary.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BalanceReportExtendedTransactions($transactionIDs: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIDs) {

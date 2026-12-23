@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminTenantInvitationStatus } from '../../../../gql/graphql.js';
 import type { AdminTenant } from '../../../../hooks/use-admin-tenants.js';

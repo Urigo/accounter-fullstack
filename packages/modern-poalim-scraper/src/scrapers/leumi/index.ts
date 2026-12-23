@@ -64,11 +64,13 @@ export async function leumi(
 
   const sessionId = options.alreadySignedIn
     ? await attachToSignedInPage(page)
-    : await login(page, credentials, {
-        ...(options.manualLoginTimeoutMs === undefined
+    : await login(
+        page,
+        credentials,
+        options.manualLoginTimeoutMs === undefined
           ? {}
-          : { manualLoginTimeoutMs: options.manualLoginTimeoutMs }),
-      });
+          : { manualLoginTimeoutMs: options.manualLoginTimeoutMs },
+      );
 
   return {
     // accounts

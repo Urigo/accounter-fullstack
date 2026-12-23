@@ -1,21 +1,19 @@
 import type { ReactElement, ReactNode } from 'react';
-import { PanelRightOpen } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
+import type { AccountantStatus } from '../../../../gql/graphql.js';
 import { formatStringifyAmount, formatTimelessDate } from '../../../../helpers/index.js';
+import type { ChargeType } from '../../../../helpers/index.js';
 import type { RecordsTable_records$data } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { DateCell } from '../../../charges/cells/date.js';
-import {
-  ChargeNavigateButton,
-  FinancialEntityLink,
-  ToggleMergeSelected,
-  Tooltip,
-} from '../../../common/index.js';
+import { ChargeActionsMenu } from '../../../charges/charge-actions-menu.js';
+import { FinancialEntityLink, Tooltip, UpdateAccountantStatus } from '../../../common/index.js';
 import { Preview } from '../../../documents-table/cells/preview.js';
 import { Button } from '../../../ui/button.js';
-import { AccountantApproval } from '../cells/accountant-approval.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { getRecordTypeName } from '../utils.js';
 
 /** One record of the table, as `RecordsTable_records` reads it. */
@@ -31,9 +29,11 @@ export type RecordsTableRowType = {
   mergeSelectedCharges: Set<string>;
   /** Expenses only: the rounded VAT of this row and the rows above it. */
   cumulativeVat: number;
-  /** Opens the row's charge in the side panel. */
-  openCharge: (chargeId: string) => void;
   cumulativeAmount: number;
+  /** After an action from the row's menu changed the charge. */
+  onChargeChanged: (chargeId: string, detailsOpen: boolean) => void;
+  /** After the charge was deleted: the report reads its lists again. */
+  onChargeDeleted: () => void;
 };
 
 /**
@@ -93,6 +93,59 @@ function foreignHint(record: VatReportRecordRow): ReactNode {
 }
 
 const allColumns = columnHelper.columns([
+  // The row's controls, in one cluster at its leading edge as on All Charges: select for merging,
+  // open, approve, act. The rest of the row is data; clicking it also opens or closes the charge.
+  columnHelper.display({
+    id: 'controls',
+    header: '',
+    cell: info => {
+      const { row } = info;
+      const { data: record, side, mergeSelectedCharges, toggleMergeCharge } = row.original;
+      const chargeId = record.charge.id;
+      const isExpanded = row.getIsExpanded();
+      return (
+        <div className="flex items-center gap-1.5 border-r pr-2">
+          <Checkbox
+            className="border-gray-400"
+            checked={mergeSelectedCharges.has(chargeId)}
+            onCheckedChange={(): void => toggleMergeCharge(chargeId)}
+            aria-label="Select the charge for merging"
+          />
+          <Tooltip asChild content={isExpanded ? 'Collapse info' : 'Expand info'}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={isExpanded ? 'Collapse info' : 'Expand info'}
+              aria-expanded={isExpanded}
+              onClick={(event): void => {
+                event.stopPropagation();
+                row.toggleExpanded();
+              }}
+              className="size-7"
+            >
+              <ChevronRight
+                className={cn('size-4 transition-transform', isExpanded && 'rotate-90')}
+              />
+            </Button>
+          </Tooltip>
+          <UpdateAccountantStatus
+            chargeId={chargeId}
+            value={record.charge.accountantApproval as AccountantStatus}
+            variant="segmented"
+            // Once the status is set the charge is handled: close its details, as All Charges does.
+            onStatusChange={(): void => row.toggleExpanded(false)}
+          />
+          <ChargeActionsMenu
+            chargeId={chargeId}
+            chargeType={record.charge.__typename as ChargeType}
+            onChange={(): void => row.original.onChargeChanged(chargeId, row.getIsExpanded())}
+            onDelete={row.original.onChargeDeleted}
+            isIncome={side === 'income'}
+          />
+        </div>
+      );
+    },
+  }),
   columnHelper.display({
     id: 'document',
     header: 'Doc',
@@ -249,52 +302,20 @@ const allColumns = columnHelper.columns([
     header: shekelsHeader('Cum. VAT ₪', 'Filed VAT, this row and the rows above it'),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
-
-  columnHelper.display({
-    id: 'accountantApproval',
-    header: 'Approval',
-    cell: info => <AccountantApproval data={info.row.original.data} />,
-  }),
-  columnHelper.display({
-    id: 'actions',
-    header: '',
-    cell: info => {
-      const record = info.row.original.data;
-      return (
-        <div className="flex items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            title="Open the charge beside the report"
-            aria-label="Open the charge beside the report"
-            onClick={(): void => info.row.original.openCharge(record.charge.id)}
-          >
-            <PanelRightOpen className="size-4" />
-          </Button>
-          <ToggleMergeSelected
-            toggleMergeSelected={(): void => info.row.original.toggleMergeCharge(record.charge.id)}
-            mergeSelected={info.row.original.mergeSelectedCharges.has(record.charge.id)}
-          />
-          <ChargeNavigateButton chargeId={record.charge.id} />
-        </div>
-      );
-    },
-  }),
 ]);
 
 const COLUMN_IDS: Record<VatReportSide, string[]> = {
   income: [
+    'controls',
     'document',
     'business',
     'documentSerial',
     'documentDate',
     'incomeLocalAmount',
     'incomeCumulativeAmount',
-    'accountantApproval',
-    'actions',
   ],
   expenses: [
+    'controls',
     'document',
     'business',
     'documentSerial',
@@ -306,14 +327,12 @@ const COLUMN_IDS: Record<VatReportSide, string[]> = {
     'localAmount',
     'cumulativeAmount',
     'cumulativeVat',
-    'accountantApproval',
-    'actions',
   ],
 };
 
 /** The columns of one side of the report, in their order. */
 // The columns keep their own value types in allColumns; a side's list only needs the common type.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 type RecordColumn = ColumnDef<TableFeaturesConfig, RecordsTableRowType, any>;
 
 export const recordColumns: Record<VatReportSide, RecordColumn[]> = {

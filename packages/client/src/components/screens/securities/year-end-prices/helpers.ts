@@ -87,3 +87,36 @@ export function changedPrices(
 export function formatMoney(amount: number, currency: Currency): string {
   return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 }
+
+/**
+ * How far apart the bank's price and the market-data provider's close of one holding may be, as a
+ * share of the bank's, before the screen points it out: closes of one trading day agree to within
+ * rounding, and those of two different days to within a day's move.
+ */
+export const PRICE_SOURCES_SAME_DAY_TOLERANCE = 0.01;
+export const PRICE_SOURCES_OTHER_DAY_TOLERANCE = 0.02;
+/** Beyond this, the two are not the same price: another listing, a split, pence read as pounds */
+export const PRICE_SOURCES_ERROR_THRESHOLD = 0.05;
+
+/**
+ * What to make of the gap between the bank's price and the provider's close: nothing, worth a
+ * look (`'check'`), or one of the two is wrong (`'mismatch'`)
+ */
+export function assessPriceSourcesDeviation(
+  deviation: number | null | undefined,
+  sameDay: boolean,
+): 'ok' | 'check' | 'mismatch' {
+  if (deviation == null) {
+    return 'ok';
+  }
+  if (deviation > PRICE_SOURCES_ERROR_THRESHOLD) {
+    return 'mismatch';
+  }
+  const tolerance = sameDay ? PRICE_SOURCES_SAME_DAY_TOLERANCE : PRICE_SOURCES_OTHER_DAY_TOLERANCE;
+  return deviation > tolerance ? 'check' : 'ok';
+}
+
+/** A share as a percentage, e.g. 0.0234 as "2.3%" */
+export function formatShare(share: number): string {
+  return `${(share * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+}

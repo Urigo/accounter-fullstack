@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { CalendarCheck, TriangleAlert, Wallet } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { ROUTES } from '../../router/routes.js';
@@ -10,7 +10,7 @@ import { AdminContextTaxCategoryDialog } from './admin-context-tax-category-dial
 import { GeneralFeesSuggestionButton } from './general-fees-suggestion-button.js';
 import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableErrorsFields on Charge {
     id

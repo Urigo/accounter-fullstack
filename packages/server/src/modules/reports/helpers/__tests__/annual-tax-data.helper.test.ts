@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../../admin-context/types.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
@@ -62,12 +63,20 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   const providers = new Map<unknown, unknown>([
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
-    [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    [
+      SortCodesProvider,
+      {
+        getAllSortCodes: async () => SORT_CODES,
+        // the tax treatments of the owner's sort codes, read by the tax computation
+        getSortCodesByOwnerIdLoader: { load: async () => SORT_CODES },
+      },
+    ],
     // read by the tax computation (`calculateTaxAmounts`)
     [
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
+          ownerId: OWNER_ID,
           general: { taxCategories: {} },
           foreignSecurities: { taxCategories: {} },
         }),
@@ -168,8 +177,26 @@ describe('loadAnnualTaxData', () => {
       2025,
       data.decoratedLedgerByYear,
       data.profitLossByYear,
+      undefined,
+      OWNER_ID,
     );
     // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
     expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
+  });
+
+  it("uses the given admin context instead of the session's", async () => {
+    const { injector } = fakeInjector();
+    const getVerifiedAdminContext = vi.spyOn(
+      injector.get(AdminContextProvider),
+      'getVerifiedAdminContext',
+    );
+    const adminContext = {
+      general: { taxCategories: {} },
+      foreignSecurities: { taxCategories: {} },
+    } as unknown as AdminContext;
+    await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);
+
+    expect(vi.mocked(calculateYearTax).mock.calls[0]?.[4]).toBe(adminContext);
+    expect(getVerifiedAdminContext).not.toHaveBeenCalled();
   });
 });

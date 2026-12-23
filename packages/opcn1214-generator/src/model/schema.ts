@@ -46,7 +46,8 @@ const preparer = z.strictObject({
   phone: phone.optional(),
 });
 
-const declarations = z.strictObject({
+/** The declarations of tax year 2024; later years extend it (declarationsFor). */
+const declarations2024 = z.strictObject({
   hasTaxPlanningAction: z.boolean(),
   hadRelatedPartyTransactions: z.boolean(),
   controlsBodyOfPersons: z.boolean(),
@@ -81,6 +82,11 @@ const declarations = z.strictObject({
   partOfMultinationalGroup: z.boolean().optional(),
   noBankAccount: z.boolean().optional(),
   hasCapitalGainsAppendix: z.boolean().optional(),
+});
+
+/** From tax year 2025: 1000@1103 (new field of the 2025 layout). */
+const declarations2025 = declarations2024.extend({
+  undistributedProfitsSection6Applies: z.boolean().optional(),
 });
 
 const otherTaxableIncome = z.strictObject({
@@ -336,38 +342,53 @@ const shareholder = z.strictObject({
   otherPayments: z.number().optional(),
 });
 
-/** The schema of a `Report1214Input` (SPEC §7.2); one schema serves every supported year today. */
-export const report1214InputSchema = z.strictObject({
-  taxYear: z.literal([2024, 2025]),
-  meta: z
-    .strictObject({
-      softwareName: z.string().optional(),
-      saveDate: isoDate.optional(),
-    })
-    .optional(),
-  company,
-  preparer: preparer.optional(),
-  declarations,
-  otherTaxableIncome: otherTaxableIncome.optional(),
-  attachments: attachments.optional(),
-  capitalGainsSummary: capitalGainsSummary.optional(),
-  qualifyingCompany: qualifyingCompany.optional(),
-  /** Any strings: main.bankAccount.format checks the digits. */
-  bankAccount: z
-    .strictObject({ bank: z.string(), branch: z.string(), account: z.string() })
-    .optional(),
-  amounts: z.partialRecord(z.enum(MAIN_FORM_INPUT_CODES), z.number().optional()),
-  /** Any length: struct.relatedCompanies.max reports more than three. */
-  relatedCompanies: z.array(relatedCompany).optional(),
-  shareholders: z.array(shareholder),
-  /** Any length: struct.rdInvestments.max reports more than five. */
-  rdInvestments: z.array(rdInvestment).optional(),
-  foreignAppendix: foreignAppendix.optional(),
-  /** Any length: struct.capitalGains.max reports more than fourteen. */
-  capitalGains: z.array(capitalGainsAppendix).optional(),
-});
+/** The schema of a `Report1214Input` (SPEC §7.2) whose declarations are `declarations`. */
+function reportSchema(declarations: typeof declarations2025) {
+  return z.strictObject({
+    taxYear: z.literal([2024, 2025]),
+    meta: z
+      .strictObject({
+        softwareName: z.string().optional(),
+        saveDate: isoDate.optional(),
+      })
+      .optional(),
+    company,
+    preparer: preparer.optional(),
+    declarations,
+    otherTaxableIncome: otherTaxableIncome.optional(),
+    attachments: attachments.optional(),
+    capitalGainsSummary: capitalGainsSummary.optional(),
+    qualifyingCompany: qualifyingCompany.optional(),
+    /** Any strings: main.bankAccount.format checks the digits. */
+    bankAccount: z
+      .strictObject({ bank: z.string(), branch: z.string(), account: z.string() })
+      .optional(),
+    amounts: z.partialRecord(z.enum(MAIN_FORM_INPUT_CODES), z.number().optional()),
+    /** Any length: struct.relatedCompanies.max reports more than three. */
+    relatedCompanies: z.array(relatedCompany).optional(),
+    shareholders: z.array(shareholder),
+    /** Any length: struct.rdInvestments.max reports more than five. */
+    rdInvestments: z.array(rdInvestment).optional(),
+    foreignAppendix: foreignAppendix.optional(),
+    /** Any length: struct.capitalGains.max reports more than fourteen. */
+    capitalGains: z.array(capitalGainsAppendix).optional(),
+  });
+}
+
+/**
+ * The schema of a `Report1214Input` of the newest tax year (SPEC §7.2): every property of the
+ * model. A year's own schema (schemaFor) leaves out what its layout does not have.
+ */
+export const report1214InputSchema = reportSchema(declarations2025);
+
+/** 2024 has no 1000@1103: `declarations.undistributedProfitsSection6Applies` is an unknown key. */
+const report1214InputSchema2024 = reportSchema(
+  // The 2024 declarations are the 2025 ones without the properties 2025 added; the cast only
+  // widens the static type, the strict runtime schema still rejects those keys.
+  declarations2024 as typeof declarations2025,
+);
 
 /** The input schema of `taxYear` (SPEC §9.2: the schema is per year). */
-export function schemaFor(_taxYear: SupportedTaxYear): typeof report1214InputSchema {
-  return report1214InputSchema;
+export function schemaFor(taxYear: SupportedTaxYear): typeof report1214InputSchema {
+  return taxYear === 2024 ? report1214InputSchema2024 : report1214InputSchema;
 }

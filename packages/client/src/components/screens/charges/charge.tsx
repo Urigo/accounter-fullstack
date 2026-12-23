@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
-import { useLoaderData, useParams } from 'react-router-dom';
+import { useLoaderData, useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { ChargesTable } from '@/components/charges/charges-table.js';
 import { ChargeScreenDocument, type ChargeScreenQuery } from '@/gql/graphql.js';
 import { AccounterLoader } from '../../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeScreen($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

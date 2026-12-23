@@ -55,6 +55,8 @@ export default gql`
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
+    " put each correction of the tax withheld on a securities dividend or interest payment (the bank cancels the payment and pays it again, both posted on one day) into one charge, with the refunded and the new commission, and flag the refund as a fee. A correction once merged into the original payment's charge is moved out of it. A correction whose charges hold anything else is reported, not changed "
+    MERGE_DIVIDEND_CORRECTION_CHARGES
     " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS
     " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "

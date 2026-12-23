@@ -5,6 +5,7 @@ import {
   SecurityTransactionType,
 } from '../../../../shared/enums.js';
 import {
+  isCashlessUnitExpiration,
   isUnitRestatementCandidate,
   paymentTypeToRaw,
   toSecurityPaymentType,
@@ -169,5 +170,29 @@ describe('isUnitRestatementCandidate', () => {
     ['a blank price', { trade_price: ' ' }],
   ])('rejects %s', (_label, overrides) => {
     expect(isUnitRestatementCandidate({ ...splitCredit, ...overrides })).toBe(false);
+  });
+});
+
+describe('isCashlessUnitExpiration', () => {
+  const expiration = {
+    trade_type: tradeTypeToRaw[SecurityTradeType.TransferOut],
+    transaction_type: transactionTypeToRaw[SecurityTransactionType.PaymentsAndCorporateActions],
+    payment_type: paymentTypeToRaw[SecurityPaymentType.Expiration],
+    net_value_trade_currency: '0',
+    net_value_settlement_currency: null,
+    net_value_nis: '0.00',
+  };
+
+  it('accepts a transfer out under corporate actions, paid as an expiration, with no cash', () => {
+    expect(isCashlessUnitExpiration(expiration)).toBe(true);
+  });
+
+  it.each([
+    ['a net value', { net_value_nis: '-37' }],
+    ['another payment type', { payment_type: null }],
+    ['another bucket', { transaction_type: transactionTypeToRaw[SecurityTransactionType.Transfers] }],
+    ['a transfer in', { trade_type: tradeTypeToRaw[SecurityTradeType.TransferIn] }],
+  ])('rejects one with %s', (_label, overrides) => {
+    expect(isCashlessUnitExpiration({ ...expiration, ...overrides })).toBe(false);
   });
 });

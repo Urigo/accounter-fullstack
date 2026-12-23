@@ -14,7 +14,7 @@ import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { MigratingSubsteps } from './migrating-substep.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditOpeningBalanceStatus($ownerId: UUID!, $year: Int!) {
     annualAuditOpeningBalanceStatus(ownerId: $ownerId, year: $year) {

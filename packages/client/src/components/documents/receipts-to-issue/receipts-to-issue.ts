@@ -23,9 +23,11 @@ export const RECEIPT_CHARGE_TYPES: ChargeType[] = [
 ];
 
 /**
- * The income charges still waiting for a receipt, oldest payment first: the order they have to be
- * issued in, since receipts are numbered in the order they are issued and each is dated by the day
- * its payment arrived. It goes back a year, and never into the period the ledger lock closed.
+ * The income charges with a payment still waiting for a receipt: those with no receipt, and those
+ * paid in parts that have a receipt for some of the payments. Receipts are numbered in the order
+ * they are issued and each is dated by the day its payment arrived, so they are issued oldest
+ * payment first ({@link byPaymentAwaitingReceipt}). It goes back a year, and never into the period
+ * the ledger lock closed.
  */
 export function receiptsToIssueFilter(
   ledgerLock: string | null | undefined,
@@ -35,7 +37,7 @@ export function receiptsToIssueFilter(
   const afterLock = ledgerLock ? dayAfter(ledgerLock) : null;
   return {
     chargesType: ChargeFilterType.Income,
-    withoutReceipt: true,
+    withPaymentsAwaitingReceipt: true,
     byChargeTypes: RECEIPT_CHARGE_TYPES,
     fromAnyDate: afterLock && afterLock > yearAgo ? afterLock : yearAgo,
     sortBy: { field: ChargeSortByField.Date, asc: true },
@@ -56,6 +58,38 @@ export function paidOn(transactions: readonly QueueTransaction[]): TimelessDateS
     .filter((date): date is TimelessDateString => !!date)
     .sort();
   return dates[0] ?? null;
+}
+
+type QueueCharge = {
+  transactions: readonly QueueTransaction[];
+  metadata?: { paymentsAwaitingReceipt: readonly QueueTransaction[] } | null;
+};
+
+/**
+ * The day the payment a charge's next receipt is for arrived: its oldest payment no receipt covers
+ * yet, else (when that is not known) the day its payment arrived.
+ */
+export function awaitingSince(charge: QueueCharge): TimelessDateString | null {
+  return paidOn(charge.metadata?.paymentsAwaitingReceipt ?? []) ?? paidOn(charge.transactions);
+}
+
+/**
+ * The charges in the order their receipts are to be issued: by the oldest payment of each that no
+ * receipt covers yet. The server sorts by the charge's first payment, which is later than that for
+ * a charge paid in parts whose first payments have their receipts. Ties keep the server's order.
+ */
+export function byPaymentAwaitingReceipt<T extends QueueCharge>(charges: readonly T[]): T[] {
+  return charges
+    .map((charge, index) => ({ charge, index, date: awaitingSince(charge) }))
+    .sort((a, b) => {
+      if (a.date !== b.date) {
+        if (!a.date) return 1;
+        if (!b.date) return -1;
+        return a.date.localeCompare(b.date);
+      }
+      return a.index - b.index;
+    })
+    .map(({ charge }) => charge);
 }
 
 /**

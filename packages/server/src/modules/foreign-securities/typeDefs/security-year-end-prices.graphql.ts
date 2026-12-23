@@ -10,7 +10,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Set or remove the 31/12 prices of several of the active business's securities at once, all or none. A security with no price set is measured at the bank's market price, when usable. Regenerate the year's securities fair value charge to apply them "
+    " Set or remove the 31/12 prices of several of the active business's securities at once, all or none. A security with no price set is measured at the bank's market price, when usable, else at the market-data provider's (EODHD's) close. Regenerate the year's securities fair value charge to apply them "
     setSecuritiesYearEndPrices(
       " The year whose 31/12 prices to set "
       year: Int!
@@ -44,6 +44,16 @@ export default gql`
     holdings: [SecurityYearEndHolding!]!
   }
 
+  " Where the price a year-end holding is measured at comes from "
+  enum SecurityYearEndPriceSource {
+    " Set by hand on the year-end prices screen "
+    MANUAL
+    " The bank's market price "
+    BANK
+    " The market-data provider's (EODHD's) close "
+    EOD_PROVIDER
+  }
+
   " A Marketable security held at the end of a year "
   type SecurityYearEndHolding {
     " The security's business id "
@@ -58,13 +68,25 @@ export default gql`
     cost: FinancialAmount
     " The price per unit set for the date by hand "
     price: FinancialAmount
-    " The bank's market price per unit on or before the date, which the fair value charge uses when no price is set; null when a price is set, or the bank's cannot be used (see bankPriceIssue) "
+    " Where the price the fair value charge measures the holding at comes from; null when it has none it can use "
+    priceSource: SecurityYearEndPriceSource
+    " The bank's market price per unit on or before the date, which the fair value charge uses when no price is set and it is in the holding's currency; null when a price is set, or the bank's cannot be used (see bankPriceIssue) "
     bankPrice: FinancialAmount
     " The trading day of bankPrice "
     bankPriceDate: TimelessDate
     " Why the bank's market price cannot stand for the year-end price (none, too old, a split may be missing from it, unknown currency); null when a price is set or the bank's is used "
     bankPriceIssue: String
-    " Units × the price the charge measures at (the one set, else bankPrice); null without either "
+    " The market-data provider's (EODHD's) close per unit on or before the date, as traded on its day (not adjusted for later splits or dividends), which the fair value charge uses when no price is set and the bank's cannot be used; next to a bank price it is a second, independent source to check it by. Null when a price is set, the provider has no close of the security, or its close cannot be used (see eodPriceIssue) "
+    eodPrice: FinancialAmount
+    " The trading day of eodPrice "
+    eodPriceDate: TimelessDate
+    " The provider's symbol of the listing its close is of, e.g. VOO.US or SPXS.LSE; null when a price is set or the provider has no close of the security "
+    eodPriceSymbol: String
+    " Why the provider's close cannot stand for the year-end price (a bond quote, too old, not fetched up to the date yet, another currency than the holding's, a split booked soon after it); null when a price is set, the provider has none, or its close can be used "
+    eodPriceIssue: String
+    " How far eodPrice is from bankPrice, as a share of bankPrice (0.02 is 2%), when both can be used and are in one currency; null otherwise. A gap means one of the two sources is off and is worth checking against the bank's year-end holdings statement "
+    priceSourcesDeviation: Float
+    " Units × the price the charge measures at (the one set, else bankPrice, else eodPrice); null without any "
     fairValue: FinancialAmount
     " The exchange rate of the holding currency to the local currency on the date (Bank of Israel's representative rate for ILS), which the fair value charge converts at; 1 for a holding in the local currency, null when the rate is not known "
     exchangeRate: Float

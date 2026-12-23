@@ -1,52 +1,34 @@
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// ESLint runs only the GraphQL rules (@graphql-eslint): the schema in the server's typeDefs and
+// the operations in the client. Everything else, JavaScript and TypeScript, is linted by Oxlint
+// (`.oxlintrc.json`), which cannot parse GraphQL. `yarn lint` runs both.
 import gitignore from 'eslint-config-flat-gitignore';
-import eslintPluginN from 'eslint-plugin-n';
-import eslintPluginUnicorn from 'eslint-plugin-unicorn';
-import globals from 'globals';
-import { fixupConfigRules } from '@eslint/compat';
-import { FlatCompat } from '@eslint/eslintrc';
-import js from '@eslint/js';
 import graphqlPlugin from '@graphql-eslint/eslint-plugin';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const require = createRequire(import.meta.url);
-const guildBaseConfig = require('@theguild/eslint-config/base');
-const guildReactBaseConfig = require('@theguild/eslint-config/react-base');
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-  recommendedConfig: js.configs.recommended,
-  allConfig: js.configs.all,
-});
-
-// override @theguild's unicorn version with local
-function replaceUnicornRules(set) {
-  if (!set?.plugins?.unicorn) {
-    return set;
-  }
-  const next = { ...set, plugins: { ...set.plugins, unicorn: eslintPluginUnicorn } };
-
-  // unicorn v66 renamed `no-array-for-each` to `no-for-each`; @theguild/eslint-config still
-  // references the old name, so remap it onto the current rule name to keep the config valid.
-  if (set.rules?.['unicorn/no-array-for-each'] != null) {
-    const { 'unicorn/no-array-for-each': renamed, ...rest } = set.rules;
-    next.rules = { ...rest, 'unicorn/no-for-each': renamed };
-  }
-  return next;
-}
-
-// eslint-plugin-n v18 is ESM-only. Node.js 24 can require() ESM but returns the namespace object
-// ({ default: plugin }) instead of the plugin itself, so FlatCompat registers a malformed plugin
-// that lacks a `rules` property. Replace it in-place with the correctly ESM-imported instance.
-function replaceNPlugin(set) {
-  return set?.plugins?.n ? { ...set, plugins: { ...set.plugins, n: eslintPluginN } } : set;
-}
-
-function applyPluginReplacements(set) {
-  return replaceNPlugin(replaceUnicornRules(set));
-}
+/**
+ * Parser for the files the GraphQL processor reads operations and typeDefs from. ESLint still
+ * parses each such file after the processor has pulled its GraphQL out, but no rule runs on it
+ * (Oxlint lints JS and TS), so an empty program is all it needs. A real TypeScript parser here
+ * (@typescript-eslint/parser) would tie ESLint to the TypeScript 6 compiler API, which TypeScript 7
+ * no longer has.
+ */
+const graphqlHostFileParser = {
+  meta: { name: 'graphql-host-file-parser', version: '1.0.0' },
+  parse(code) {
+    const lines = code.split(/\r\n|[\n\r\u2028\u2029]/);
+    return {
+      type: 'Program',
+      body: [],
+      sourceType: 'module',
+      comments: [],
+      tokens: [],
+      range: [0, code.length],
+      loc: {
+        start: { line: 1, column: 0 },
+        end: { line: lines.length, column: lines.at(-1).length },
+      },
+    };
+  },
+};
 
 export default [
   gitignore(),
@@ -75,32 +57,10 @@ export default [
       '**/.claude/',
     ],
   },
-  // @theguild entrypoint currently patches ESLint via @rushstack/eslint-patch,
-  // which fails on ESLint 10. Load equivalent base configs directly.
-  ...fixupConfigRules(compat.config(guildBaseConfig)).map(applyPluginReplacements),
   {
-    languageOptions: {
-      ecmaVersion: 5,
-      sourceType: 'script',
-
-      parserOptions: {
-        // Resolve the nearest tsconfig.json per file. Replaces a `project` glob list that
-        // silently matched nothing under packages/ and fell back to the (whole-repo) root
-        // project, which OOM'd ESLint.
-        projectService: true,
-        tsconfigRootDir: __dirname,
-      },
-    },
-
-    rules: {
-      'no-console': 1,
-      'import/no-default-export': 'off',
-      // @theguild/eslint-config sets ignoreUsedVariables which was removed in unicorn v55+;
-      // override here using the current option name with equivalent semantics.
-      'unicorn/prefer-export-from': ['error', { checkUsedVariables: false }],
-      // unicorn v65 added directory-name checking (checkDirectories defaults to true);
-      // preserve pre-v65 behaviour of only checking file names.
-      'unicorn/filename-case': ['error', { checkDirectories: false }],
+    // \`eslint-disable\` comments in JS and TS files are for Oxlint's rules, which ESLint no longer runs.
+    linterOptions: {
+      reportUnusedDisableDirectives: 'off',
     },
   },
   {
@@ -115,11 +75,6 @@ export default [
       ecmaVersion: 5,
       sourceType: 'script',
     },
-
-    rules: {
-      // unicorn/no-empty-file accesses node.body.some() which is undefined in the GraphQL AST
-      'unicorn/no-empty-file': 'off',
-    },
   },
   {
     files: [
@@ -127,6 +82,11 @@ export default [
       'packages/server/src/modules/*/typeDefs/*.graphql.ts',
     ],
 
+    // The host files are read only so the processor can pull their GraphQL out; no JS or TS
+    // rule runs here (Oxlint lints them).
+    languageOptions: {
+      parser: graphqlHostFileParser,
+    },
     processor: graphqlPlugin.processor,
   },
   //   ...compat.extends('plugin:@graphql-eslint/schema-recommended').map(config => ({
@@ -308,6 +268,7 @@ export default [
               'SecurityEodPricesSyncFailure',
               'SecurityEodPricesSyncResult',
               'Shaam6111Header',
+              'Shaam6111LineOverride',
               'Shaam6111ReportEntry',
               'Shaam6111Validation',
               'Shaam6111ValidationIssue',
@@ -365,181 +326,6 @@ export default [
           ignoreClientDirectives: ['@defer', '@stream'],
         },
       ],
-    },
-  },
-  ...fixupConfigRules(compat.config(guildReactBaseConfig)).map(config => {
-    return {
-      ...applyPluginReplacements(config),
-      files: ['packages/client/src/**/*.{,c,m}{j,t}s{,x}'],
-    };
-  }),
-  {
-    files: ['packages/client/src/**/*.{,c,m}{j,t}s{,x}'],
-
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-      },
-    },
-    rules: {
-      'react-hooks/set-state-in-effect': 'off',
-    },
-  },
-  {
-    // Mantine is gone from the client: the packages are uninstalled and nothing imports
-    // them. This rule keeps it that way, and gives anyone reaching for a Mantine component
-    // the pointer to shadcn/ui and Tailwind instead.
-    //
-    // Deliberately the whole package rather than `src/`: `MantineProvider` lived in
-    // `.storybook/preview.tsx` until the teardown, so a `src`-only glob would let it back in
-    // through the one file that had it last.
-    files: ['packages/client/**/*.{,c,m}{j,t}s{,x}'],
-
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['@mantine/*'],
-              message:
-                'Mantine has been removed from this project. Use src/components/ui/ (shadcn) or Tailwind utilities instead.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ['server/**'],
-
-    languageOptions: {
-      globals: {
-        ...globals.node,
-      },
-    },
-  },
-  {
-    files: ['packages/migrations/**'],
-    rules: {
-      'unicorn/filename-case': 0,
-      'promise/no-nesting': 1,
-    },
-  },
-  {
-    files: ['packages/migrations/**/*.cjs', 'packages/server/**/*.cjs'],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'commonjs',
-      globals: {
-        ...globals.node,
-      },
-    },
-  },
-  {
-    files: ['*.config.mjs', 'eslint.config.mjs', 'prettier.config.mjs'],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      globals: {
-        ...globals.node,
-      },
-    },
-  },
-  {
-    files: ['**/resolvers/**/*.ts', '**/services/**/*.ts', '**/providers/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['pg'],
-              message: 'Do not import "pg" directly. Use TenantAwareDBClient for RLS enforcement.',
-            },
-            {
-              group: ['**/db.provider*', '**/app-providers/db.provider*'],
-              message:
-                'Providers must inject TenantAwareDBClient for RLS enforcement. Only migrations, scripts, and explicitly exempt global/auth providers can access DBProvider directly.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    // The form 973 domain core is pure TypeScript: types, calculators, rules and the form layout,
-    // with no database, dependency injection or GraphQL. The server module maps its data onto it.
-    // Keeping it free of providers is what makes it unit-testable without a database and reusable
-    // by later stages. `report-973/domain/__tests__/purity.test.ts` checks the same from the
-    // source text, since ESLint does not lint `__tests__`.
-    files: ['packages/server/src/modules/report-973/domain/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'graphql-modules',
-              message:
-                'The form 973 domain is pure: no dependency injection. Inject providers in the module and pass plain data in.',
-            },
-            {
-              name: 'pg',
-              message: 'The form 973 domain is pure: no database access. Pass plain data in.',
-            },
-          ],
-          patterns: [
-            {
-              group: ['@pgtyped/*'],
-              message: 'The form 973 domain is pure: no database access or generated SQL types.',
-            },
-            {
-              group: ['**/providers', '**/providers/**', '**/*.provider', '**/*.provider.js'],
-              message:
-                'The form 973 domain must not import providers: the module calls the domain, never the reverse.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: [
-      // Exempt global/auth providers that need direct DB access for RLS bypass to function
-      'packages/server/src/modules/auth/providers/auth-context.provider.ts',
-      'packages/server/src/modules/auth/providers/accept-invitations.provider.ts',
-      // pending-invitations.provider.ts serves callers with no membership at all,
-      // so TenantAwareDBClient would throw UNAUTHENTICATED. Isolation comes from
-      // filtering on an identity-provider-verified email, never a client-supplied one.
-      'packages/server/src/modules/auth/providers/pending-invitations.provider.ts',
-      'packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts',
-      'packages/server/src/modules/countries/providers/countries.provider.ts',
-      'packages/server/src/modules/depreciation/providers/depreciation-categories.provider.ts',
-      // Global exchange-rates reference data (no owner_id); the BOI sync also runs outside DI
-      'packages/server/src/modules/exchange-rates/providers/exchange-rates-sync.provider.ts',
-      'packages/server/src/modules/exchange-rates/providers/fiat-exchange.provider.ts',
-      // Global CBS price-index reference data (no owner_id); the sync also runs outside DI
-      'packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts',
-      'packages/server/src/modules/price-indexes/providers/price-indexes.provider.ts',
-      // Global EODHD day-end prices (no owner_id); the sync also runs outside DI, and reads every
-      // tenant's holdings in a READ ONLY transaction with the read scope widened
-      'packages/server/src/modules/foreign-securities/providers/security-eod-prices-sync.provider.ts',
-      'packages/server/src/modules/vat/providers/vat.provider.ts',
-      // email-ingestion-ingest.provider.ts uses raw pool intentionally: the ingest endpoint is
-      // called with gateway_control_plane auth (empty businessId), so TenantAwareDBClient would
-      // throw UNAUTHENTICATED. Tenant isolation is enforced via explicit owner_id parameters.
-      'packages/server/src/modules/email-ingestion/providers/email-ingestion-control.provider.ts',
-      'packages/server/src/modules/email-ingestion/providers/email-ingestion-ingest.provider.ts',
-      // The email log writer runs in the same control-plane context, on a tenant-pinned client.
-      'packages/server/src/modules/email-ingestion/providers/email-ingestion-log-writer.provider.ts',
-      // Exempt migrations, scripts, and tests that may need direct DB access for setup, maintenance, or testing purposes
-      '**/migrations/**/*.ts',
-      '**/scripts/**/*.ts',
-      '**/*.test.ts',
-    ],
-    rules: {
-      'no-restricted-imports': 'off',
     },
   },
 ];

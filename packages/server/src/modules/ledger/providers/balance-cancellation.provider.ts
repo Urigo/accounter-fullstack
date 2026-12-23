@@ -1,8 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteBalanceCancellationByBusinessIdQuery,
@@ -37,7 +38,7 @@ export class BalanceCancellationProvider {
       },
       this.db,
     );
-    return ids.map(id => ballanceCancellations.filter(record => record.charge_id === id));
+    return filterByKeys(ids, ballanceCancellations, record => record.charge_id);
   }
 
   public getBalanceCancellationByChargesIdLoader = new DataLoader((keys: readonly string[]) =>

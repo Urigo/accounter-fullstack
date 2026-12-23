@@ -54,11 +54,11 @@ const insertShareholders = sql<IInsertShareholdersQuery>`
     sort_order
   )
   VALUES $$shareholders(
-    ownerId,
-    year,
+    ownerId!,
+    year!,
     businessId,
-    idNumber,
-    fullName,
+    idNumber!,
+    fullName!,
     isControlling,
     dividendRightsPercent,
     votingRightsPercent,

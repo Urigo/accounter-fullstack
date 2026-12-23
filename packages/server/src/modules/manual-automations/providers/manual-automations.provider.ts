@@ -9,6 +9,8 @@ import type {
   IFlagForeignFeeTransactionsParams,
   IFlagForeignFeeTransactionsQuery,
   IGetAddressSuggestionDismissalsQuery,
+  IGetDividendCorrectionTransactionsParams,
+  IGetDividendCorrectionTransactionsQuery,
   IGetReferenceMergeCandidatesParams,
   IGetReferenceMergeCandidatesQuery,
   IGetSwiftMergeCandidatesParams,
@@ -245,8 +247,8 @@ const getTransferFeeMergeCandidates = sql<IGetTransferFeeMergeCandidatesQuery>`
     c.source_reference,
     c.source_description,
     c.kind,
-    COALESCE(cc.transaction_count, 0)::INT AS charge_transaction_count,
-    COALESCE(rc.transaction_count, 0) > 1 AS reference_shared
+    COALESCE(cc.transaction_count, 0)::INT AS "charge_transaction_count!",
+    COALESCE(rc.transaction_count, 0) > 1 AS "reference_shared!"
   FROM candidates c
   LEFT JOIN charge_counts cc ON cc.charge_id = c.charge_id
   LEFT JOIN reference_counts rc
@@ -367,6 +369,25 @@ const dismissAddressSuggestion = sql<IDismissAddressSuggestionQuery>`
   VALUES ($ownerId!, $businessId!, $fingerprint!, $address, $city, $zipCode, $country)
   ON CONFLICT (owner_id, business_id, fingerprint) DO NOTHING;`;
 
+/**
+ * Every transaction of each charge that holds a transaction whose cash moved on one of the given
+ * days (its event date or its effective debit date): the cash and commission movements of a
+ * withholding correction, and whatever else their charges hold.
+ */
+const getDividendCorrectionTransactions = sql<IGetDividendCorrectionTransactionsQuery>`
+  SELECT t.id, t.charge_id, t.amount, t.currency, t.event_date, t.debit_date,
+    t.debit_date_override, t.account_id, t.source_description, t.source_reference, t.is_fee
+  FROM accounter_schema.transactions t
+  WHERE t.owner_id = $ownerId!
+    AND t.charge_id IN (
+      SELECT d.charge_id
+      FROM accounter_schema.transactions d
+      WHERE d.owner_id = $ownerId!
+        AND d.charge_id IS NOT NULL
+        AND (d.event_date = ANY($dates!::date[])
+          OR COALESCE(d.debit_date_override, d.debit_date) = ANY($dates!::date[])))
+  ORDER BY t.event_date, t.id;`;
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -384,6 +405,13 @@ export class ManualAutomationsProvider {
 
   public async getTransferFeeMergeCandidates(params: IGetTransferFeeMergeCandidatesParams) {
     return getTransferFeeMergeCandidates.run(params, this.db);
+  }
+
+  public async getDividendCorrectionTransactions(params: IGetDividendCorrectionTransactionsParams) {
+    if (params.dates.length === 0) {
+      return [];
+    }
+    return getDividendCorrectionTransactions.run(params, this.db);
   }
 
   public async flagForeignFeeTransactions(params: IFlagForeignFeeTransactionsParams) {

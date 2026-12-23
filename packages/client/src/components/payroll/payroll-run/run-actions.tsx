@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Calculator, CheckCircle2, Lock, Send } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { PayrollRunStatus } from '../../../gql/graphql.js';
 import type { PayrollMonth } from '../../../helpers/payroll.js';
 import {

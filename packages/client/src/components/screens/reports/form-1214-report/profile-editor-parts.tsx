@@ -49,7 +49,7 @@ export function useResetAfterSave<T extends FieldValues>(
       form.reset(defaults);
     }
     // Only a new stored block resets the form; becoming clean (Cancel, a save) resets it already
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [defaults, form]);
 
   const markSaved = useCallback((values: T) => form.reset(values), [form]);

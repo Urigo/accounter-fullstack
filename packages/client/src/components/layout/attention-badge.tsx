@@ -1,6 +1,6 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import {
   HeaderAttentionCountDocument,
@@ -13,7 +13,7 @@ import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query HeaderAttentionCount($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {

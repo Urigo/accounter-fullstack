@@ -7,8 +7,8 @@ import { FinancialEntitiesProvider } from '../providers/financial-entities.provi
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
 import type {
   IGetBusinessesByIdsResult,
+  IInsertBusinessTaxCategoryParams,
   IUpdateBusinessParams,
-  IUpdateBusinessTaxCategoryParams,
 } from '../types.js';
 import type { SuggestionData } from './business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from './businesses.helper.js';
@@ -118,7 +118,7 @@ export async function updateSingleBusiness(
   }
 
   if (fields.taxCategory) {
-    const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+    const taxCategoryParams: IInsertBusinessTaxCategoryParams = {
       businessId,
       ownerId,
       taxCategoryId: fields.taxCategory,

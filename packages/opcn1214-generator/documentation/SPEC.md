@@ -5,7 +5,10 @@ Status: **implemented** (golden-file verification on shopcn:
 מייצגים (OPCN ואינטרנט מייצג) לטעינת דוחות 1214 מקוון 2024"_, dated 20/01/2025 —
 [`specifications/1214-2024.pdf`](specifications/1214-2024.pdf) (71 pages). Machine-readable
 extraction of every record layout: [`layout/2024/`](layout/2024/) (see
-[`layout/README.md`](layout/README.md)).
+[`layout/README.md`](layout/README.md)). Tax year 2025 follows SHAAM's 2025 edition of the same
+document, dated 01/03/2026 — [`specifications/1214-2025.pdf`](specifications/1214-2025.pdf),
+[`layout/2025/`](layout/2025/); §14 lists what it changed. Page references in the text are to the
+2024 PDF unless a year is named; each year's layout carries its own page numbers.
 
 Page references below (`p.N`) are PDF page numbers. Field positions are **1-based**, as in the spec.
 
@@ -77,7 +80,7 @@ foreign appendix (2000) or a capital-gains appendix (30xx).
 | R-9  | Values the spec defines as derived from other data (§7.4) are computed by the package, never taken from the caller.                                                                          |
 | R-10 | Output is deterministic: same input (including `meta.saveDate`) ⇒ identical bytes; object key order is irrelevant.                                                                           |
 | R-11 | `parse1214(generate1214(x).bytes)` equals `canonicalize(x)` for every valid `x` (§8.4).                                                                                                      |
-| R-12 | The layout used is selected by `input.taxYear`; supported years: 2024, 2025 (2025 = 2024 layout, flagged provisional, until a 2025 spec is added, §14).                                      |
+| R-12 | The layout used is selected by `input.taxYear`; supported years: 2024, 2025, each with the layout of SHAAM's specification for that year (§14).                                              |
 | R-13 | Hebrew text is written in logical order, windows-1255, with no bidi control characters (§4.3).                                                                                               |
 | R-14 | No silent data loss: values are never truncated or rounded unless the caller opted in (§4.4, `rounding`).                                                                                    |
 
@@ -379,8 +382,8 @@ packages/opcn1214-generator/
 ├── documentation/
 │   ├── SPEC.md                         ← this document
 │   ├── layout/README.md                ← CSV column reference + provenance
-│   ├── layout/2024/{records,fields,codes,countries}.csv   ← source of truth for the 2024 layout
-│   ├── specifications/1214-2024.pdf    ← normative spec
+│   ├── layout/<year>/{records,fields,codes,countries}.csv ← source of truth for a year's layout
+│   ├── specifications/1214-<year>.pdf  ← normative spec of a year
 │   └── tools/extract_layout.py         ← PDF → raw layout extractor + CSV diff (yearly updates)
 ├── scripts/
 │   └── generate-layout.ts              ← CSV → src/layout/<year>/layout.generated.ts
@@ -394,8 +397,7 @@ packages/opcn1214-generator/
 │   ├── layout/
 │   │   ├── types.ts                    ← FieldDef, CodeDef, RecordDef, YearLayout, kinds
 │   │   ├── registry.ts                 ← getLayout(year), supportedTaxYears()
-│   │   ├── 2024/layout.generated.ts    ← generated, committed, `as const`
-│   │   └── 2025/index.ts               ← 2024 layout + overrides (none yet)
+│   │   └── <year>/layout.generated.ts  ← generated, committed, `as const` (2024, 2025)
 │   ├── model/
 │   │   ├── input.ts                    ← Report1214Input and sub-types (public)
 │   │   ├── codes.generated.ts          ← code unions per record (generated)
@@ -434,8 +436,8 @@ packages/opcn1214-generator/
   `src/model/codes.generated.ts` as `as const` data plus literal-union types:
 
   ```ts
-  export type MainFormCode = '008' | '010' | … | '299';           // 102 codes
-  export type MainFormInputCode = Exclude<MainFormCode, DerivedMainCode>; // 95 codes
+  export type MainFormCode = '008' | '010' | … | '299';           // 110 codes
+  export type MainFormInputCode = Exclude<MainFormCode, DerivedMainCode>; // 103 codes
   export type ForeignAppendixCode = '401' | … | '494';             // 51 codes
   export type CountryBreakdownCode = '416' | '417' | … | '461';    // 23 codes
   export type CapitalGainsCode<S extends Symbol> = …;              // per symbol
@@ -661,7 +663,7 @@ export interface GenerateResult {
 
 export interface ParseResult {
   report: Report1214Input // canonical form (§8.4) for a file written by generate1214; decoded values otherwise
-  issues: Issue[] // validation of the parsed content (errors and warnings, incl. struct.taxYear.provisionalLayout)
+  issues: Issue[] // validation of the parsed content (errors and warnings)
   saveDate: IsoDate // from 1000@165
   softwareName: string // from 1000@150
 }
@@ -856,9 +858,10 @@ export interface Declarations {
   hasBuildingIncome?: boolean // 884 (yes/no; → code 259 required)
   isTrustBeneficiary?: boolean // 886
   nonDeductibleSalaryExpenses?: boolean // 1031
-  fewMembersCompany62A?: boolean // 1032
+  fewMembersCompany62A?: boolean // 1032 (2024: a mark; from 2025 a required yes/no, §14)
   partOfMultinationalGroup?: boolean // 1033 (yes/no)
   noBankAccount?: boolean // 1064
+  undistributedProfitsSection6Applies?: boolean // 1103 (yes/no; from 2025, input.shape in 2024, §14)
   /** Forces 833 = yes when capital-gains appendices exist but none are transmitted. */
   hasCapitalGainsAppendix?: boolean // 833 (otherwise derived, §7.4)
 }
@@ -1228,14 +1231,13 @@ has an error, every error and warning of every report is thrown together. The re
    exist can differ; a required derived field the file leaves empty is `field.required`, not a
    mismatch. The country-entry affiliation of 2200 is `parse.countrySection` (step 5).
 7. Build `NormalizedReport`, denormalize to `Report1214Input`, and run the rule engine on it; return
-   its issues in `ParseResult.issues` (they are not thrown), together with
-   `struct.taxYear.provisionalLayout` for a file of a provisional tax year (§14). For a file written
-   by `generate1214` the report is the canonical form (§8.4); for any other well-formed file the
-   values come back as read (e.g. a zero value of a non-`zeroAllowed` code, or text with double
-   spaces), so `canonicalize(report)` may differ from it. Issue paths are those of the reconstructed
-   input, the n-th record of a type standing for the n-th input element. A required value that the
-   file leaves empty is absent from `ParseResult.report` too (its `field.required` issue reports
-   it); `ParseResult.saveDate` / `softwareName` are then `''`.
+   its issues in `ParseResult.issues` (they are not thrown). For a file written by `generate1214`
+   the report is the canonical form (§8.4); for any other well-formed file the values come back as
+   read (e.g. a zero value of a non-`zeroAllowed` code, or text with double spaces), so
+   `canonicalize(report)` may differ from it. Issue paths are those of the reconstructed input, the
+   n-th record of a type standing for the n-th input element. A required value that the file leaves
+   empty is absent from `ParseResult.report` too (its `field.required` issue reports it);
+   `ParseResult.saveDate` / `softwareName` are then `''`.
 
 Structural problems from steps 1–6 throw `Opcn1214ParseError` with every problem found in the file
 (the parser continues to the next line where possible; it does not stop at the first problem). Its
@@ -1346,25 +1348,24 @@ code → rule ID.
 
 ### 9.2 Stages
 
-| Stage        | Input                   | Rules                                                                | Stops pipeline?       |
-| ------------ | ----------------------- | -------------------------------------------------------------------- | --------------------- |
-| 1. Year      | `input.taxYear`         | `struct.taxYear.unsupported`, `struct.taxYear.provisionalLayout` (W) | on `unsupported` only |
-| 2. Shape     | raw input, zod (strict) | `input.shape`, `input.unknownCode`, `input.derivedCode`              | yes                   |
-| 3. Field     | `NormalizedReport`      | `field.*` (layout-driven)                                            | no                    |
-| 4. Business  | `NormalizedReport`      | `main.*`, `shareholders.*`, `foreign.*`, `cg.*`                      | no                    |
-| 5. Structure | `NormalizedReport`      | `struct.*`                                                           | no                    |
+| Stage        | Input                   | Rules                                                   | Stops pipeline? |
+| ------------ | ----------------------- | ------------------------------------------------------- | --------------- |
+| 1. Year      | `input.taxYear`         | `struct.taxYear.unsupported`                            | yes             |
+| 2. Shape     | raw input, zod (strict) | `input.shape`, `input.unknownCode`, `input.derivedCode` | yes             |
+| 3. Field     | `NormalizedReport`      | `field.*` (layout-driven)                               | no              |
+| 4. Business  | `NormalizedReport`      | `main.*`, `shareholders.*`, `foreign.*`, `cg.*`         | no              |
+| 5. Structure | `NormalizedReport`      | `struct.*`                                              | no              |
 
-All issues from stages 3–5 are collected (no fail-fast). `struct.taxYear.provisionalLayout` is about
-the year, not the data, so it is reported even when the shape stage fails and stops the pipeline.
-The zod schema deliberately accepts any string for phone prefixes and country codes (the TS types
-are literal unions): those are checked by `field.phonePrefix` and
-`foreign.breakdown.country.unknown`, so the rules stay reachable for untyped callers. Before zod
-runs, keys of code maps that are unknown or derived are reported as `input.unknownCode` /
-`input.derivedCode` and removed, so they are not reported twice. zod's `unrecognized_keys` issues
-become one `input.shape` issue per key, with the key appended to the path. The zod schema is
-generated per year from the layout (code maps, enum literals) plus the hand-written object shapes of
-§7.2; zod issues are mapped to `input.shape` issues with the zod path converted to the path grammar
-above.
+All issues from stages 3–5 are collected (no fail-fast). The zod schema is per year (a property a
+year's layout has no field for, such as 1000@1103 in 2024, is an unknown property). It deliberately
+accepts any string for phone prefixes and country codes (the TS types are literal unions): those are
+checked by `field.phonePrefix` and `foreign.breakdown.country.unknown`, so the rules stay reachable
+for untyped callers. Before zod runs, keys of code maps that are unknown or derived are reported as
+`input.unknownCode` / `input.derivedCode` and removed, so they are not reported twice. zod's
+`unrecognized_keys` issues become one `input.shape` issue per key, with the key appended to the
+path. The zod schema is generated per year from the layout (code maps, enum literals) plus the
+hand-written object shapes of §7.2; zod issues are mapped to `input.shape` issues with the zod path
+converted to the path grammar above.
 
 ### 9.3 Generic field rules (stage 3)
 
@@ -1389,20 +1390,19 @@ message). Every rule must exist in `RULES` and have tests (§13.4).
 
 ### 10.1 Input and structure
 
-| Rule ID                            | Sev | Source  | Condition (violation)                                                                                                                                            | Ref           |
-| ---------------------------------- | --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `struct.taxYear.unsupported`       | E   | derived | `taxYear` not in `supportedTaxYears()`                                                                                                                           | —             |
-| `struct.taxYear.provisionalLayout` | W   | derived | `taxYear` reuses an earlier year's layout until its own SHAAM spec is added (2025 → 2024, §14); one warning per report, path `taxYear`                           | §14           |
-| `input.shape`                      | E   | derived | wrong JS type, missing required property, unknown property, `null`, array too long (e.g. > 4 withholders, > 2 wallet addresses), a date not in `YYYY-MM-DD` form | —             |
-| `input.unknownCode`                | E   | spec    | an `amounts` / `countryBreakdown` key that is not a code of that record for the year                                                                             | p.13, 27, 34+ |
-| `input.derivedCode`                | E   | derived | caller passed a derived code (008, 028, 273, 277, 278, 280, 297, 501–505)                                                                                        | §7.4          |
-| `struct.relatedCompanies.max`      | E   | spec    | more than 3 related companies                                                                                                                                    | p.2           |
-| `struct.shareholders.min`          | E   | spec    | no shareholders and `declarations.isKibbutz` is not true                                                                                                         | p.1, 21       |
-| `struct.shareholders.max`          | E   | spec    | more than 99 shareholders                                                                                                                                        | p.2, 21       |
-| `struct.rdInvestments.max`         | E   | spec    | more than 5 R&D investments                                                                                                                                      | p.2           |
-| `struct.capitalGains.max`          | E   | spec    | more than 14 capital-gains appendices                                                                                                                            | p.1, 32       |
-| `struct.mainCodePairs.max`         | E   | spec    | more than 61 code-amount pairs in record 1000 (after derivations)                                                                                                | p.13          |
-| `struct.batch.size`                | E   | spec    | batch with 0 or more than 50 reports                                                                                                                             | p.1           |
+| Rule ID                       | Sev | Source  | Condition (violation)                                                                                                                                            | Ref           |
+| ----------------------------- | --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `struct.taxYear.unsupported`  | E   | derived | `taxYear` not in `supportedTaxYears()`                                                                                                                           | —             |
+| `input.shape`                 | E   | derived | wrong JS type, missing required property, unknown property, `null`, array too long (e.g. > 4 withholders, > 2 wallet addresses), a date not in `YYYY-MM-DD` form | —             |
+| `input.unknownCode`           | E   | spec    | an `amounts` / `countryBreakdown` key that is not a code of that record for the year                                                                             | p.13, 27, 34+ |
+| `input.derivedCode`           | E   | derived | caller passed a derived code (008, 028, 273, 277, 278, 280, 297, 501–505)                                                                                        | §7.4          |
+| `struct.relatedCompanies.max` | E   | spec    | more than 3 related companies                                                                                                                                    | p.2           |
+| `struct.shareholders.min`     | E   | spec    | no shareholders and `declarations.isKibbutz` is not true                                                                                                         | p.1, 21       |
+| `struct.shareholders.max`     | E   | spec    | more than 99 shareholders                                                                                                                                        | p.2, 21       |
+| `struct.rdInvestments.max`    | E   | spec    | more than 5 R&D investments                                                                                                                                      | p.2           |
+| `struct.capitalGains.max`     | E   | spec    | more than 14 capital-gains appendices                                                                                                                            | p.1, 32       |
+| `struct.mainCodePairs.max`    | E   | spec    | more than 61 code-amount pairs in record 1000 (after derivations)                                                                                                | p.13          |
+| `struct.batch.size`           | E   | spec    | batch with 0 or more than 50 reports                                                                                                                             | p.1           |
 
 ### 10.2 Generic field rules (apply to every field/code by layout)
 
@@ -1707,26 +1707,35 @@ uses the repository root as working directory.
 ## 14. Tax-year versioning
 
 - `src/layout/registry.ts` maps `taxYear → YearLayout`. `supportedTaxYears()` returns the keys.
-- **2024** is generated from `documentation/layout/2024/`.
-- **2025** re-exports the 2024 layout with `taxYear: 2025` until SHAAM's 2025 specification is
-  added. The layout changes every year (the 2024 PDF's "שינויים ב-2024" column lists new codes, new
-  fields, a changed 9999 length and year-specific values), so a 2025 report built on it is
-  provisional. Until the procedure below has been run on the 2025 PDF, every 2025 report carries one
-  warning `struct.taxYear.provisionalLayout` (W, derived, path `taxYear`, raised by the year stage,
-  §9.2, §10.1, and reported even when the shape stage stops the pipeline; `parse1214` reports it for
-  a file of that year, §8.2); `provisionalBaseYear()` in the registry lists the provisional years.
-  Known year-sensitive text: the 3065/3066 withholding-status values describe the halves of the tax
-  year (the 2024 text says "January–June 2024"); the turnover threshold printed at 834 (₪256,410) is
+- Every supported year is generated from its own `documentation/layout/<year>/`, extracted from
+  SHAAM's specification for that year: **2024** and **2025**. A year without a layout is
+  `struct.taxYear.unsupported`; no year borrows another year's layout.
+- The layout changes every year (the PDF's "שינויים ב-<year>" column lists the changes). What the
+  **2025** specification changed against 2024, all in record 1000 unless noted:
+
+  | Where              | 2024                          | 2025                                                                                       |
+  | ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------ |
+  | 1000@1032          | optional mark (`1` = marked)  | required yes/no (`1` = yes, `2` = no): `declarations.fewMembersCompany62A`                 |
+  | 1000@1103          | start of the filler (1082)    | new optional yes/no `declarations.undistributedProfitsSection6Applies`; filler 1104 (1081) |
+  | codes              | —                             | new: 073, 166, 167, 169, 170, 171, 173, 175 (amounts, 0 allowed)                           |
+  | 3065@146, 3066@143 | text names the halves of 2024 | text names the halves of 2025 (same values 2/3)                                            |
+
+  Consequences: the input model is one type for all years; a property or code a year's layout does
+  not have is rejected for that year (`input.shape`, `input.unknownCode`), and
+  `fewMembersCompany62A` absent is `field.required` from 2025. `src/model/codes.generated.ts` holds
+  the code unions of the newest year. The turnover threshold printed at 834 (₪256,410) is
   informational only (not validated).
-- **Adding a year** (e.g. when the 2025 PDF is published):
+
+- **Adding a year** (when SHAAM publishes its specification):
   1. Save the PDF to `documentation/specifications/1214-<year>.pdf`.
   2. `python3 documentation/tools/extract_layout.py extract <pdf> /tmp/raw.json`
   3. Copy `layout/<prev>/` to `layout/<year>/`, then
      `python3 documentation/tools/extract_layout.py diff /tmp/raw.json documentation/layout/<year>`
      and reconcile every difference in the CSVs (add `key`/`kind`/`values` for new fields/codes; the
      "שינויים ב-<year>" column marks what changed).
-  4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year (and remove
-     it from the provisional years in `registry.ts`).
+  4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year in
+     `registry.ts`; add what the year added to the input model (`input.ts`, the year's schema in
+     `schema.ts`, the normalizer) and to the table above.
   5. Add golden files for the year; verify on shopcn; add a changeset (minor).
 
 ---
@@ -1755,7 +1764,7 @@ phase noted, and this table updated with the outcome.
 | A-15 | Dividend rights total                                          | "dividend rights of all shareholders should add up to 100%"                                                                        | Enforced (E) only when at least one shareholder states dividend rights                                                                                                                                                                   | —                                                                                                         |
 | A-16 | Country table completeness                                     | Appendix is "an initial table; follow official publications for updates"                                                           | Unknown codes rejected; update `countries.csv` when SHAAM publishes changes                                                                                                                                                              | P3                                                                                                        |
 | A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input)                                                                                                                                                                                        | —                                                                                                         |
-| A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year                                                                                                                                                                                       | 2025 spec                                                                                                 |
+| A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year Confirmed by the 2025 spec: same values, the text names the halves of 2025                                                                                                            | 2025 spec                                                                                                 |
 | A-19 | Phone-prefix field types                                       | 493/503 alphanumeric; 822 numeric — same value list                                                                                | Follow each field's type for padding (` 02` vs `002` for a 2-digit prefix)                                                                                                                                                               | P1                                                                                                        |
 | A-20 | Absent optional yes/no                                         | Not stated                                                                                                                         | `0`                                                                                                                                                                                                                                      | P1                                                                                                        |
 | A-21 | 1091 amortization amount                                       | Type alphanumeric; "0 may be entered"                                                                                              | Digits with alphanumeric padding (`amountX`); 0 is written as `0`                                                                                                                                                                        | P1                                                                                                        |
@@ -1847,11 +1856,12 @@ golden with only the stated bytes changed; every probe passed:
 ## Appendix A — Layout data files
 
 See [`layout/README.md`](layout/README.md). Summary: `records.csv` (17 rows), `fields.csv` (270
-header fields incl. fillers), `codes.csv` (260 codes: 1000 = 102, 2000 = 51, capital gains 107),
-`countries.csv` (255). Extracted from the PDF with `tools/extract_layout.py` and cross-checked
-against the earlier hand-typed JSON: they agree on all positions and lengths except known defects in
-that JSON (off-by-one positions at 1000@613, 2200@140 and the whole 9999 record; 3065 filler 837 vs
-834; two 3050 dates wrongly optional).
+header fields incl. fillers), `codes.csv` (260 codes: 1000 = 102, 2000 = 51, capital gains 107), in
+2024; 2025 has 271 header fields and 268 codes (1000 = 110). `countries.csv` (255). Extracted from
+the PDF with `tools/extract_layout.py` and cross-checked against the earlier hand-typed JSON: they
+agree on all positions and lengths except known defects in that JSON (off-by-one positions at
+1000@613, 2200@140 and the whole 9999 record; 3065 filler 837 vs 834; two 3050 dates wrongly
+optional).
 
 ## Appendix B — Accounter integration notes (follow-up, non-normative)
 

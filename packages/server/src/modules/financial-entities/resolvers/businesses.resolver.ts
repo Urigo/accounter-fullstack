@@ -25,7 +25,7 @@ import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
 import type {
   FinancialEntitiesModule,
   IGetBusinessesByIdsResult,
-  IUpdateBusinessTaxCategoryParams,
+  IInsertBusinessTaxCategoryParams,
 } from '../types.js';
 import { commonChargeFields, commonFinancialEntityFields } from './common.js';
 
@@ -184,7 +184,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
           }
 
           if (fields.taxCategory) {
-            const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+            const taxCategoryParams: IInsertBusinessTaxCategoryParams = {
               businessId: financialEntity.id,
               ownerId,
               taxCategoryId: fields.taxCategory,
@@ -342,10 +342,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         }
         suggestionData.phrases.map(phrase => {
           const description = phrase.toLowerCase();
-          if (!businessIdsPerDescription.has(description)) {
-            businessIdsPerDescription.set(description, new Set());
-          }
-          businessIdsPerDescription.get(description)?.add(business.id);
+          businessIdsPerDescription
+            .getOrInsertComputed(description, () => new Set())
+            .add(business.id);
         });
       });
 
@@ -384,10 +383,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             pair => pair[0] === t.source_description,
           );
           if (businessId) {
-            if (!businessTransactions.has(businessId[1])) {
-              businessTransactions.set(businessId[1], []);
-            }
-            businessTransactions.get(businessId[1])?.push(t.id);
+            businessTransactions.getOrInsertComputed(businessId[1], () => []).push(t.id);
           }
         }
       });

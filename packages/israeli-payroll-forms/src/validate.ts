@@ -38,8 +38,11 @@ export function isYearMonth(value: string): boolean {
 /** Collects every problem in an input, then throws them together. */
 export class Validator {
   readonly issues: PayrollFormIssue[] = [];
+  private readonly form: string;
 
-  constructor(private readonly form: string) {}
+  constructor(form: string) {
+    this.form = form;
+  }
 
   add(path: string, message: string): void {
     this.issues.push({ path, message });

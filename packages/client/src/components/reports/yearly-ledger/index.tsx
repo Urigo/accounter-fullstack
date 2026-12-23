@@ -16,7 +16,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearlyLedger($year: Int!) {
     yearlyLedgerReport(year: $year) {
@@ -67,12 +67,16 @@ import { DownloadCSV } from './download-csv.js';
 
 const formatter = getCurrencyFormatter(Currency.Ils);
 
-type RowType =
-  YearlyLedgerQuery['yearlyLedgerReport']['financialEntitiesInfo'][number]['records'][number] &
-    Pick<
-      YearlyLedgerQuery['yearlyLedgerReport']['financialEntitiesInfo'][number],
-      'openingBalance' | 'closingBalance' | 'totalCredit' | 'totalDebit' | 'entity'
-    >;
+type EntityInfo = YearlyLedgerQuery['yearlyLedgerReport']['financialEntitiesInfo'][number];
+
+type RowType = EntityInfo['records'][number] &
+  Pick<
+    EntityInfo,
+    'openingBalance' | 'closingBalance' | 'totalCredit' | 'totalDebit' | 'entity'
+  > & {
+    /** Stands in for an account that has an opening balance and no movement in the year. */
+    noMovement?: true;
+  };
 
 const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   {
@@ -156,24 +160,36 @@ export const YearlyLedgerReport = (): ReactElement => {
   });
 
   const reportData = data?.yearlyLedgerReport;
-  const { financialEntitiesInfo } = reportData ?? {};
+  const { financialEntitiesInfo, year: reportYear } = reportData ?? {};
 
   const records = useMemo(() => {
     return (
       financialEntitiesInfo?.flatMap(i => {
         const { entity, openingBalance, closingBalance, totalCredit, totalDebit } = i;
-        const rows: RowType[] = i.records.map(r => ({
-          entity,
-          openingBalance,
-          closingBalance,
-          totalCredit,
-          totalDebit,
-          ...r,
-        }));
+        const cardFields = { entity, openingBalance, closingBalance, totalCredit, totalDebit };
+        if (i.records.length === 0) {
+          // One row keeps the card in the table, so its opening and closing rows are shown. Its
+          // cells are not rendered; it carries the date the opening balance is as of.
+          const openingDate = `${reportYear}-01-01` as RowType['invoiceDate'];
+          const placeholder: RowType = {
+            ...cardFields,
+            id: `${entity.id}-no-movement`,
+            amount: { raw: 0, formatted: '' },
+            invoiceDate: openingDate,
+            valueDate: openingDate,
+            description: null,
+            reference: null,
+            counterParty: null,
+            balance: openingBalance.raw,
+            noMovement: true,
+          };
+          return [placeholder];
+        }
+        const rows: RowType[] = i.records.map(r => ({ ...cardFields, ...r }));
         return rows;
       }) ?? []
     );
-  }, [financialEntitiesInfo]);
+  }, [financialEntitiesInfo, reportYear]);
 
   const table = useTable({
     features: paginatedTableFeaturesConfig,
@@ -261,13 +277,22 @@ export const YearlyLedgerReport = (): ReactElement => {
                       </TableRow>
                     )}
                     {isFirstOfEntity && <EntityOpeningRows row={row} />}
-                    <TableRow key={row.id}>
-                      {row.getVisibleCells().map(cell => (
-                        <TableCell key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {row.original.noMovement ? (
+                      <TableRow key={row.id}>
+                        <TableCell />
+                        <TableCell colSpan={row.getVisibleCells().length - 1}>
+                          <div className="text-muted-foreground">No movements in the year</div>
                         </TableCell>
-                      ))}
-                    </TableRow>
+                      </TableRow>
+                    ) : (
+                      <TableRow key={row.id}>
+                        {row.getVisibleCells().map(cell => (
+                          <TableCell key={cell.id}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    )}
                     {isLastOfEntity && <EntityClosingRows row={row} />}
                   </>
                 );

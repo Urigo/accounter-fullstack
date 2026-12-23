@@ -1,4 +1,3 @@
-import { ClientError } from 'graphql-request';
 import { z } from 'zod';
 import {
   isSameMissingAccount,
@@ -7,18 +6,17 @@ import {
   type MissingAccounts,
 } from '../../shared/ws-protocol.js';
 import type { ScraperUploadResult } from './client.js';
+import { GraphQLRequestError } from './http.js';
 
 /**
  * A failed upload to the Accounter server, with a message meant for the task row.
  *
- * `graphql-request`'s own `ClientError` embeds the whole request — query and every
- * transaction in the variables — in its message, which buries the one line that
- * matters (the server's error) under kilobytes of JSON. This keeps the server's
- * message and code, and nothing of the payload.
+ * It keeps the server's message and code, and nothing of the payload: no query and none of
+ * the uploaded transactions (account numbers, amounts, balances, descriptions), which a log
+ * that prints an error with its cause (`console.error({ err })` does) would write out.
  *
- * Nor is the `ClientError` kept as the `cause`: it holds that same request, so any log
- * that prints the error with its cause (`console.error({ err })` does) would write every
- * uploaded transaction (account numbers, amounts, balances, descriptions) to the log.
+ * Nor is the {@link GraphQLRequestError} kept as the `cause`: it holds the raw response body,
+ * which can be a whole HTML page.
  */
 export class UploadError extends Error {
   override name = 'UploadError';
@@ -133,7 +131,7 @@ type ServerErrorExtensions = {
   constraint?: unknown;
 };
 
-function describeClientError(error: ClientError, operation: string): UploadError {
+function describeRequestError(error: GraphQLRequestError, operation: string): UploadError {
   const { status, errors } = error.response;
 
   if (status === 401 || status === 403) {
@@ -171,13 +169,13 @@ function describeClientError(error: ClientError, operation: string): UploadError
 }
 
 /**
- * Turns anything thrown by a `graphql-request` call into an {@link UploadError}.
+ * Turns anything thrown by a `requestGraphQL` call into an {@link UploadError}.
  * `serverUrl` is only used to say where the request was headed when it never got
  * a response.
  */
 export function toUploadError(error: unknown, operation: string, serverUrl: string): UploadError {
   if (error instanceof UploadError) return error;
-  if (error instanceof ClientError) return describeClientError(error, operation);
+  if (error instanceof GraphQLRequestError) return describeRequestError(error, operation);
 
   const reason = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : null;

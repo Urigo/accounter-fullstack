@@ -36,11 +36,9 @@ export function bankBalancesOf(
   position: SecurityPositionWithIdProto,
   injector: Injector,
 ): Promise<SecurityBankBalanceProto[]> {
-  let balances = bankBalancesByPosition.get(position);
-  if (!balances) {
-    balances = computeBankBalances(position, injector);
-    bankBalancesByPosition.set(position, balances);
-  }
+  const balances = bankBalancesByPosition.getOrInsertComputed(position, () =>
+    computeBankBalances(position, injector),
+  );
   return balances;
 }
 

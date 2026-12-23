@@ -53,7 +53,7 @@ const upsertExchangeRates = sql<IUpsertExchangeRatesQuery>`
     OR (exchange_rates.jpy IS NULL AND EXCLUDED.jpy IS NOT NULL)
     OR (exchange_rates.aud IS NULL AND EXCLUDED.aud IS NOT NULL)
     OR (exchange_rates.sek IS NULL AND EXCLUDED.sek IS NOT NULL)
-  RETURNING exchange_date, (xmax = 0) AS inserted;
+  RETURNING exchange_date, (xmax = 0) AS "inserted!";
 `;
 
 export type ExchangeRatesSyncResult = {

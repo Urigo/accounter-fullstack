@@ -115,19 +115,20 @@ yarn workspace @accounter/client bench:all-charges --target base=http://localhos
 
 On every pull request that touches the client, `.github/workflows/client-bench.yml` builds the
 client from the pull request and from its base, serves both against one server and the e2e database,
-and runs 10 rounds with the CPU slowed 4×: All Charges, then the business page landing on its
-Charges tab and on its Transactions tab. The table lands in the job summary. The job fails when a
-gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided Mann-Whitney
-test over every run says the difference is unlikely to be noise (p < 0.05), or when the pull
-request's build sent more GraphQL requests on every load.
+and runs 10 rounds with the CPU slowed 4×: All Charges, and the business page landing on its Charges
+tab and on its Transactions tab. Each page runs in a job of its own, on its own runner, so the three
+run at the same time without timing on one machine. Each page's table lands in its job's summary. A
+job fails when a gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided
+Mann-Whitney test over every run says the difference is unlikely to be noise (p < 0.05), or when the
+pull request's build sent more GraphQL requests on every load.
 
-It also compares the two builds' first download: what `index.html` loads before any screen (its
-module script, the modules it preloads and its stylesheets), gzipped (`e2e/bench/bundle-size.ts`).
-The job fails when the pull request's is larger by more than 10 KB and 3%. A static import in a
-layout or the router lands there, and every screen waits for it. The base build runs against the
-pull request's server, so a pull request that removes a field the base client still queries fails
-the benchmark too; that is expected, and the job's other results still say whether the screen got
-slower.
+The All Charges job also compares the two builds' first download: what `index.html` loads before any
+screen (its module script, the modules it preloads and its stylesheets), gzipped
+(`e2e/bench/bundle-size.ts`). It fails when the pull request's is larger by more than 10 KB and 3%.
+A static import in a layout or the router lands there, and every screen waits for it. The base build
+runs against the pull request's server, so a pull request that removes a field the base client still
+queries fails the benchmark too; that is expected, and the job's other results still say whether the
+screen got slower.
 
 The benchmark does not use `E2E_SERVER_PORT`: it takes the URLs of the previews you pass as targets,
 and the server port is whatever you inlined into each build with `GRAPHQL_URL`. To compare two

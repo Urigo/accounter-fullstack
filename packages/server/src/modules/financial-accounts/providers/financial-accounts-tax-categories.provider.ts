@@ -1,8 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -40,7 +41,7 @@ const insertFinancialAccountTaxCategories = sql<IInsertFinancialAccountTaxCatego
         financial_account_id, currency, tax_category_id, non_tradable_tax_category_id, owner_id
       )
       VALUES $$financialAccountsTaxCategories(
-        financialAccountId, currency, taxCategoryId, nonTradableTaxCategoryId, ownerId
+        financialAccountId!, currency!, taxCategoryId!, nonTradableTaxCategoryId, ownerId!
       )
       RETURNING *;`;
 
@@ -69,9 +70,7 @@ export class FinancialAccountsTaxCategoriesProvider {
       },
       this.db,
     );
-    return accountIds.map(accountId =>
-      taxCategories.filter(tc => tc.financial_account_id === accountId),
-    );
+    return filterByKeys(accountIds, taxCategories, tc => tc.financial_account_id);
   }
 
   public getFinancialAccountTaxCategoriesByFinancialAccountIdLoader = new DataLoader(

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../../config/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 const mockOtelConfig = vi.hoisted(() => ({
   startupStrict: false,

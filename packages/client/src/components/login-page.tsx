@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useLogin } from '../hooks/use-login.js';
 import { AUTH0_ERROR_MESSAGES } from '../lib/auth0-errors.js';

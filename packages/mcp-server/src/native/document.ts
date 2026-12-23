@@ -126,8 +126,8 @@ export function printWithDirectives(
             ...[...new Set(directives)]
               .filter(name => !present.has(name))
               .map(name => ({
-                kind: Kind.DIRECTIVE as const,
-                name: { kind: Kind.NAME as const, value: name },
+                kind: Kind.DIRECTIVE,
+                name: { kind: Kind.NAME, value: name },
               })),
           ],
         };

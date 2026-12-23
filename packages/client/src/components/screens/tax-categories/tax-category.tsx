@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { graphql } from 'react-relay';
-import { useLoaderData, useParams } from 'react-router-dom';
+import { useLoaderData, useParams } from 'react-router';
 import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
 import type { UserInfo } from '@/providers/user-provider.js';

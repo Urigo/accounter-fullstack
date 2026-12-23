@@ -1,10 +1,11 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -174,12 +175,12 @@ RETURNING *;
 
 const insertTaxCategory = sql<IInsertTaxCategoryQuery>`
   INSERT INTO accounter_schema.tax_categories (id, hashavshevet_name, tax_excluded, revalue_at_year_end, owner_id)
-  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId)
+  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId!)
   RETURNING *;`;
 
 const insertBusinessTaxCategory = sql<IInsertBusinessTaxCategoryQuery>`
   INSERT INTO accounter_schema.business_tax_category_match (business_id, owner_id, tax_category_id)
-  VALUES ($businessId, $ownerId, $taxCategoryId)
+  VALUES ($businessId!, $ownerId!, $taxCategoryId!)
   RETURNING *;`;
 
 const deleteBusinessTaxCategory = sql<IDeleteBusinessTaxCategoryQuery>`
@@ -233,19 +234,16 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByBusinessIDs(
     businessIds: readonly string[],
   ): Promise<(IGetAllTaxCategoriesResult | undefined)[]> {
-    const BusinessIdsSet = new Set<string | null>(businessIds);
-
     const taxCategories = await getTaxCategoryByBusinessIDs.run(
       {
-        BusinessIds: BusinessIdsSet.size === 0 ? [null] : Array.from(BusinessIdsSet),
+        BusinessIds: Array.from(new Set(businessIds)),
       },
       this.db,
     );
-    return businessIds.map(
-      businessId =>
-        taxCategories.find(tc => tc.business_id === businessId) as unknown as
-          IGetAllTaxCategoriesResult | undefined, // TODO: temporary type casting, should be fixed later
-    );
+    // TODO: temporary type casting, should be fixed later
+    return findByKeys(businessIds, taxCategories, tc => tc.business_id) as unknown as (
+      IGetAllTaxCategoriesResult | undefined
+    )[];
   }
 
   public taxCategoryByBusinessIDsLoader = new DataLoader((businessIds: readonly string[]) =>
@@ -261,7 +259,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return ids.map(id => taxCategories.find(tc => tc.id === id));
+    return findByKeys(ids, taxCategories, tc => tc.id);
   }
 
   public taxCategoryByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -277,7 +275,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return sortCodes.map(sortCode => taxCategories.filter(tc => tc.sort_code === sortCode));
+    return filterByKeys(sortCodes, taxCategories, tc => tc.sort_code);
   }
 
   public taxCategoriesBySortCodeLoader = new DataLoader((sortCodes: readonly number[]) =>
@@ -287,14 +285,10 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByFinancialAccountIdsAndCurrencies(
     entries: readonly { financialAccountId: string; currency: Currency }[],
   ): Promise<(AccountCurrencyTaxCategory | undefined)[]> {
-    const FinancialAccountIdsSet = new Set<string | null>(entries.map(e => e.financialAccountId));
-    const CurrenciesSet = new Set<Currency | null>(entries.map(e => e.currency));
-
     const taxCategories = await getTaxCategoryByFinancialAccountIdsAndCurrencies.run(
       {
-        FinancialAccountIds:
-          FinancialAccountIdsSet.size === 0 ? [null] : Array.from(FinancialAccountIdsSet),
-        Currencies: CurrenciesSet.size === 0 ? [null] : Array.from(CurrenciesSet),
+        FinancialAccountIds: Array.from(new Set(entries.map(e => e.financialAccountId))),
+        Currencies: Array.from(new Set(entries.map(e => e.currency))),
       },
       this.db,
     );
@@ -321,7 +315,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return ownerIds.map(id => taxCategories.filter(tc => tc.financial_account_owner_id === id));
+    return filterByKeys(ownerIds, taxCategories, tc => tc.financial_account_owner_id);
   }
 
   public taxCategoryByFinancialAccountOwnerIdsLoader = new DataLoader((keys: readonly string[]) =>
@@ -335,9 +329,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return financialAccountIds.map(id =>
-      taxCategories.filter(tc => tc.financial_account_id === id),
-    );
+    return filterByKeys(financialAccountIds, taxCategories, tc => tc.financial_account_id);
   }
 
   public taxCategoryByFinancialAccountIdsLoader = new DataLoader((keys: readonly string[]) =>
@@ -347,10 +339,8 @@ export class TaxCategoriesProvider {
   private async batchBusinessIdsByTaxCategoryIds(taxCategoryIds: readonly string[]) {
     const matches = await getBusinessMatchesByTaxCategoryIds.run({ taxCategoryIds }, this.db);
     // The query orders by business name, so each bucket comes out sorted.
-    return taxCategoryIds.map(taxCategoryId =>
-      matches
-        .filter(match => match.tax_category_id === taxCategoryId)
-        .map(match => match.business_id),
+    return filterByKeys(taxCategoryIds, matches, match => match.tax_category_id).map(
+      categoryMatches => categoryMatches.map(match => match.business_id),
     );
   }
 
@@ -361,7 +351,7 @@ export class TaxCategoriesProvider {
 
   private async batchRevaluedTaxCategoriesByOwnerIds(ownerIds: readonly string[]) {
     const taxCategories = await getRevaluedTaxCategoriesByOwnerIds.run({ ownerIds }, this.db);
-    return ownerIds.map(id => taxCategories.filter(tc => tc.owner_id === id));
+    return filterByKeys(ownerIds, taxCategories, tc => tc.owner_id);
   }
 
   /**
@@ -391,7 +381,7 @@ export class TaxCategoriesProvider {
     return updateBusinessTaxCategory.run(params, this.db);
   }
 
-  public async insertTaxCategory(params: IInsertTaxCategoryParams) {
+  public async insertTaxCategory(params: OptionalOwnerId<IInsertTaxCategoryParams>) {
     if (!params.id) {
       throw new Error('Missing required parameters');
     }

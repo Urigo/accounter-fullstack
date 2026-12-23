@@ -8,7 +8,6 @@ import {
   daysInMonth,
   employedDaysInMonth,
   emptyYtd,
-  monthlyLeaveAccrual,
   monthsBetween,
   PayrollInputError,
   PayrollRulesError,
@@ -29,6 +28,7 @@ import {
   type RecordedPayslip,
   type TaxCoordination,
 } from '@accounter/israeli-payroll';
+import { statutoryVacationAccrual } from '../../salaries/helpers/leave-balance.helper.js';
 import type { YearMonth } from './month.helper.js';
 
 /**
@@ -691,10 +691,6 @@ export function buildPayslipInput(worker: EngineWorkerMonth, ytdBefore: YtdState
 // ---------------------------------------------------------------------------------------------
 // result
 
-function seniorityYear(startDate: string, month: YearMonth): number {
-  return Math.floor(Math.max(0, monthsBetween(startDate.slice(0, 7), month)) / 12) + 1;
-}
-
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 
 /** Maps the calculator's result to the payslip the module stores. */
@@ -714,16 +710,22 @@ export function mapPayslipResult(params: {
       engine.imputed.severance,
   );
 
-  // Vacation and sick days: a balance is carried once known. A worker with no history at all
-  // starts from zero; one whose history came without balances stays unknown.
-  const noHistory = ytdBefore.source === 'EMPTY' && ytdBefore.lastMonth === null;
+  // Vacation and sick days: a balance is carried once known. A worker hired this month with no
+  // history starts from zero; one employed before with no known balance stays unknown until an
+  // opening balance is entered (employee_leave_balances), rather than starting from a guess.
+  const noHistory =
+    ytdBefore.source === 'EMPTY' &&
+    ytdBefore.lastMonth === null &&
+    worker.startDate.slice(0, 7) >= month;
   const jobShare = worker.terms.jobPercentage / 100;
+  // the start month earns only its employed part, as the leave walk reads it back
   const vacationAccrued = employed
-    ? monthlyLeaveAccrual({
-        seniorityYear: seniorityYear(worker.startDate, month),
-        workDaysPerWeek: worker.terms.workDaysPerWeek >= 6 ? 6 : 5,
-        jobPercentage: worker.terms.jobPercentage,
-        year: Number(month.slice(0, 4)),
+    ? statutoryVacationAccrual({
+        startDate: worker.startDate,
+        month,
+        workDaysPerWeek: worker.terms.workDaysPerWeek,
+        jobShare,
+        hourly: worker.terms.payBasis === 'HOURLY',
       })
     : 0;
   const previousVacation = ytdBefore.vacationBalance ?? (noHistory ? 0 : null);

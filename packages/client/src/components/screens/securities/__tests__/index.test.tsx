@@ -3,7 +3,8 @@
 import { useState, type ReactElement } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   SecurityAccountsDocument,
@@ -94,6 +95,12 @@ function holding(index: number, overrides: Record<string, unknown> = {}) {
       averageCost: { raw: 100 + index, formatted: `$${100 + index}` },
       totalBought: { raw: 1000 + index, formatted: `$${1000 + index}` },
       totalSold: { raw: 0, formatted: '$0' },
+      costBasis: {
+        id: `security-${index}`,
+        amount: { raw: 1200 + index, formatted: `$${1200 + index}.50` },
+        coveredQuantity: index + 1,
+        unknownCostQuantity: 0,
+      },
       historyStartDate: '2024-01-05',
       lastExecutionDate: '2024-03-10',
     },
@@ -308,6 +315,7 @@ describe('Securities screen', () => {
           averageCost: null,
           totalBought: null,
           totalSold: null,
+          costBasis: null,
           historyStartDate: null,
           lastExecutionDate: null,
         },
@@ -318,6 +326,50 @@ describe('Securities screen', () => {
       act(() => root.render(<Harness />));
     }).not.toThrow();
     expect(container.textContent).toContain('—');
+  });
+
+  it('shows the cost of what is held next to the paid-for figures', () => {
+    mockHoldings([holding(3)]);
+    act(() => root.render(<Harness />));
+
+    expect(container.textContent).toContain('Cost of holding');
+    expect(container.textContent).toContain('$1203.50');
+  });
+
+  it('says how many units have no known cost, rather than showing them as costing nothing', () => {
+    const partly = holding(4);
+    const none = holding(5);
+    mockHoldings([
+      {
+        ...partly,
+        position: {
+          ...partly.position,
+          costBasis: {
+            id: 'security-4',
+            amount: { raw: 800, formatted: '$800.00' },
+            coveredQuantity: 3,
+            unknownCostQuantity: 2,
+          },
+        },
+      },
+      {
+        ...none,
+        position: {
+          ...none.position,
+          costBasis: {
+            id: 'security-5',
+            amount: { raw: 0, formatted: '$0.00' },
+            coveredQuantity: 0,
+            unknownCostQuantity: 6,
+          },
+        },
+      },
+    ]);
+    act(() => root.render(<Harness />));
+
+    expect(container.textContent).toContain('$800.00 + 2 units at unknown cost');
+    expect(container.textContent).toContain('6 units at unknown cost');
+    expect(container.textContent).not.toContain('$0.00');
   });
 
   it('links each security to its own page', () => {

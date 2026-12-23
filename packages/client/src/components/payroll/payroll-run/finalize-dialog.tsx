@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import {
   ChargeType,
@@ -35,7 +35,7 @@ import { Label } from '../../ui/label.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunStatusBadge } from '../status-badges.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollFinalizeCharges($filters: ChargeFilter!) {
     allCharges(filters: $filters, limit: 50) {
@@ -52,7 +52,7 @@ import { RunStatusBadge } from '../status-badges.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollFinalizeRunStatus($month: String!) {
     payrollRun(month: $month) {

@@ -18,7 +18,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Switch } from '../../ui/switch.js';
 import { ComboBox, DatePickerInput, SimpleGrid } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditTransaction($transactionIDs: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIDs) {
@@ -144,7 +144,7 @@ export const EditTransaction = ({ transactionID, onDone, onChange }: Props): Rea
                     )}
                   />
                 ) : (
-                  // eslint-disable-next-line react/jsx-no-useless-fragment
+                  // oxlint-disable-next-line react/jsx-no-useless-fragment
                   <></>
                 )}
                 <FormField

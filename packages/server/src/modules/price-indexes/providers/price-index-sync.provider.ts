@@ -37,7 +37,7 @@ const getPriceIndexBasesForSync = sql<IGetPriceIndexBasesForSyncQuery>`
 const upsertPriceIndexBases = sql<IUpsertPriceIndexBasesQuery>`
   INSERT INTO accounter_schema.price_index_bases
     (index_code, base_label, first_period, chain_coefficient, chained_factor)
-  VALUES $$bases(indexCode, baseLabel, firstPeriod, chainCoefficient, chainedFactor)
+  VALUES $$bases(indexCode!, baseLabel!, firstPeriod!, chainCoefficient, chainedFactor!)
   ON CONFLICT (index_code, base_label) DO UPDATE SET
     first_period = LEAST(price_index_bases.first_period, EXCLUDED.first_period),
     chain_coefficient = EXCLUDED.chain_coefficient,
@@ -45,14 +45,14 @@ const upsertPriceIndexBases = sql<IUpsertPriceIndexBasesQuery>`
   WHERE price_index_bases.first_period > EXCLUDED.first_period
     OR price_index_bases.chain_coefficient IS DISTINCT FROM EXCLUDED.chain_coefficient
     OR price_index_bases.chained_factor <> EXCLUDED.chained_factor
-  RETURNING base_label, (xmax = 0) AS inserted;
+  RETURNING base_label, (xmax = 0) AS "inserted!";
 `;
 
 // published_on is never overwritten: a manually corrected publication date must survive re-syncs
 const upsertPriceIndexValues = sql<IUpsertPriceIndexValuesQuery>`
   INSERT INTO accounter_schema.price_index_values
     (index_code, period, value, base_label, chained_value, monthly_change_pct, yearly_change_pct, published_on)
-  VALUES $$values(indexCode, period, value, baseLabel, chainedValue, monthlyChangePct, yearlyChangePct, publishedOn)
+  VALUES $$values(indexCode!, period!, value!, baseLabel!, chainedValue!, monthlyChangePct, yearlyChangePct, publishedOn!)
   ON CONFLICT (index_code, period) DO UPDATE SET
     value = EXCLUDED.value,
     base_label = EXCLUDED.base_label,
@@ -65,7 +65,7 @@ const upsertPriceIndexValues = sql<IUpsertPriceIndexValuesQuery>`
     OR price_index_values.chained_value <> EXCLUDED.chained_value
     OR price_index_values.monthly_change_pct IS DISTINCT FROM EXCLUDED.monthly_change_pct
     OR price_index_values.yearly_change_pct IS DISTINCT FROM EXCLUDED.yearly_change_pct
-  RETURNING period, (xmax = 0) AS inserted;
+  RETURNING period, (xmax = 0) AS "inserted!";
 `;
 
 export type PriceIndexSyncResult = {

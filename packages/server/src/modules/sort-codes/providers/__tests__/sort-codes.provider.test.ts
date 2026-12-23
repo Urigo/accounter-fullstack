@@ -91,3 +91,60 @@ describe('SortCodesProvider.addSortCode', () => {
     expect(values).toContain('Cash');
   });
 });
+
+describe('SortCodesProvider tax treatment', () => {
+  it('gives a new sort code without a treatment the standard one of its key', async () => {
+    const { provider, query } = createProvider([], 'owner-a');
+
+    await provider.addSortCode({ key: 931, name: 'Reserves', defaultIrsCode: undefined });
+
+    const [, values] = query.mock.calls[0];
+    expect(values).toContain('RESERVES');
+  });
+
+  it('keeps an explicit null treatment, even on a standard key', async () => {
+    const { provider, query } = createProvider([], 'owner-a');
+
+    await provider.addSortCode({ key: 931, name: 'Salaries', taxTreatment: null });
+
+    const [, values] = query.mock.calls[0];
+    expect(values).not.toContain('RESERVES');
+  });
+
+  it('gives a key outside the standard chart no treatment', async () => {
+    const { provider, query } = createProvider([], 'owner-a');
+
+    await provider.addSortCode({ key: 100, name: 'Bank' });
+
+    const [, values] = query.mock.calls[0];
+    expect(values).toEqual(expect.arrayContaining([null]));
+    expect(values).not.toContain('RESERVES');
+  });
+
+  it('suggests the standard treatments in a bulk insert (SHAAM import)', async () => {
+    const { provider, query } = createProvider([], 'owner-a');
+
+    await provider.addSortCodes({
+      sortCodes: [
+        { key: 990, name: 'Financing', defaultIrsCode: null, ownerId: 'owner-a' },
+        { key: 991, name: 'Special', defaultIrsCode: null, ownerId: 'owner-a', taxTreatment: null },
+      ],
+    });
+
+    const [, values] = query.mock.calls[0];
+    expect(values).toContain('NONTAXABLE_LINKAGE');
+    expect(values).not.toContain('REGULAR_RATE_INCOME');
+  });
+
+  it('sets or clears the treatment on update only when asked to', async () => {
+    const { provider, query } = createProvider([], 'owner-a');
+
+    await provider.updateSortCode({ key: 930, setTaxTreatment: true, taxTreatment: 'RESERVES' });
+    await provider.updateSortCode({ key: 931, setTaxTreatment: true, taxTreatment: null });
+    await provider.updateSortCode({ key: 932, name: 'Renamed' });
+
+    expect(query.mock.calls[0][1]).toEqual(expect.arrayContaining([true, 'RESERVES']));
+    expect(query.mock.calls[1][1]).toEqual(expect.arrayContaining([true, null]));
+    expect(query.mock.calls[2][1]).not.toContain(true);
+  });
+});

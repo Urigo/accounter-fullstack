@@ -1,5 +1,6 @@
 import { createModule } from 'graphql-modules';
 import { EmployeeFactsProvider } from './providers/employee-facts.provider.js';
+import { LeaveDaysProvider } from './providers/leave-days.provider.js';
 import { MonthInputsProvider } from './providers/month-inputs.provider.js';
 import { PayrollAccessProvider } from './providers/payroll-access.provider.js';
 import { PayrollCalculationProvider } from './providers/payroll-calculation.provider.js';
@@ -37,6 +38,7 @@ export const payrollModule = createModule({
     PayrollWorkersProvider,
     EmployeeFactsProvider,
     MonthInputsProvider,
+    LeaveDaysProvider,
     PayrollRunsProvider,
     PayrollAccessProvider,
     PayrollCalculationProvider,

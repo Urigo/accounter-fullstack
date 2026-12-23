@@ -170,5 +170,13 @@ export type AccounterContext = YogaInitialContext & {
  */
 export declare type TimelessDateString = `${number}-${number}-${number}`;
 
+/**
+ * The value of a Postgres `bit(1)` column, as node-pg reads it and as it must be sent: `'1'` or
+ * `'0'`. A JS boolean is sent as `t` / `f`, which `bit` rejects. pgtyped types `bit` as `boolean`
+ * by default; `typesOverrides` in `pgconfig.json` maps it to this type instead. Every `bit` column
+ * in the schema is `bit(1)`.
+ */
+export declare type BitString = '0' | '1';
+
 export type * from './ledger.js';
 export type * from './utils.js';
