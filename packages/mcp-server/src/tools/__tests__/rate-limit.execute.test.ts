@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildAuthContext, type McpAuthContext } from '../../auth/identity.js';
 import type { AuthPrincipal } from '../../auth/token.js';
 import { RateLimiter } from '../../rate-limit/limiter.js';
-import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
-import { searchChargesTool } from '../charges.js';
 import { executeRegisteredTool } from '../execute.js';
+import { sampleTool } from './sample-tool.js';
 
 function authContext(memberBusinessIds: string[]): McpAuthContext {
   const principal: AuthPrincipal = {
@@ -22,31 +21,12 @@ function authContext(memberBusinessIds: string[]): McpAuthContext {
   );
 }
 
-function client() {
-  const fetchImpl = vi.fn(
-    async () =>
-      ({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          data: { allCharges: { nodes: [], pageInfo: { totalPages: 0, totalRecords: 0, currentPage: 1, pageSize: 25 } } },
-        }),
-      }) as unknown as Response,
-  );
-  return new UpstreamGraphQLClient({
-    endpoint: 'http://localhost:4000/graphql',
-    timeoutMs: 1000,
-    fetchImpl: fetchImpl as unknown as typeof fetch,
-  });
-}
-
 function run(limiter: RateLimiter, auth: McpAuthContext) {
   return executeRegisteredTool({
-    tool: searchChargesTool,
+    tool: sampleTool,
     rawArgs: {},
     auth,
     correlationId: 'corr-1',
-    client: client(),
     authorization: 'Bearer tok',
     limiter,
   });

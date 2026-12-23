@@ -1,5 +1,11 @@
 # MCP Connector — Known Gaps & Open Decisions
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Findings from the first end-to-end Claude Desktop ↔ `@accounter/mcp-server` connection
 (2026-07-30/31). The connector works locally; this records what stands between that and a
 production/published connector, and what still needs a decision.
