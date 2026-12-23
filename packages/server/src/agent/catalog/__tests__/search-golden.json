@@ -2,6 +2,14 @@
   "about": "What people and models ask the agent search for, in their own words, with the answers that would serve them: catalog operation names and schema coordinates. An intent is a hit when any one of its answers comes back. `scenario` is the task the wording comes from (1 to 20, 0 for general). Add an intent when a real search misses; do not reword one to make it pass. `leads` holds wordings that cold agents used and that once led with the wrong operation: the first operation returned must be one of `first`. `readOnly` holds requests that only read: no mutation may come back in full for them.",
   "intents": [
     {
+      "scenario": 0,
+      "intent": "attach a local PDF from my disk to a charge",
+      "expect": [
+        "createDocumentUploadTarget",
+        "Mutation.createDocumentUploadTarget"
+      ]
+    },
+    {
       "scenario": 1,
       "intent": "which companies do I have access to",
       "expect": [
