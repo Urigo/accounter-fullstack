@@ -12,7 +12,6 @@
  * it is down), so a shared test database is the caller's business; wrap the command in whatever
  * lock your setup uses.
  */
-/* eslint-disable no-console */
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

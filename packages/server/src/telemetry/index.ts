@@ -58,6 +58,7 @@ export async function shutdownTelemetry() {
 
   try {
     await currentSdk.shutdown();
+    // oxlint-disable-next-line no-console -- the logger imports `graphql`, which has to load after the instrumentation
     console.info('OpenTelemetry shutdown completed.');
   } catch (error) {
     console.error('OpenTelemetry shutdown failed.', error);

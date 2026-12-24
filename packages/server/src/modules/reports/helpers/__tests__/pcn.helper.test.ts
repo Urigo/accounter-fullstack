@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   ExtendedPCNTransaction,
   getEntryTypeByRecord,
@@ -13,6 +13,7 @@ import {
   transactionsFromVatReportRecords,
 } from '../pcn.helper.js';
 import { EntryType, validatePcn874 } from '@accounter/pcn874-generator';
+import { setLogWriter } from '../../../../observability/log.js';
 import type { RawVatReportRecord } from '../vat-report.helper.js';
 import { Currency } from '../../../../shared/enums.js';
 import { getVatRecords } from '../../resolvers/get-vat-records.resolver.js';
@@ -1105,7 +1106,9 @@ describe('pcn.helper', () => {
           const business = createMockBusiness();
           const injector = createMockInjector({ business, vatRecords });
 
-          const consoleDebugSpy = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+          const logged: string[] = [];
+          setLogWriter(line => logged.push(line));
+          onTestFinished(() => setLogWriter());
 
           vi.mocked(getVatRecords).mockResolvedValue({
             income: vatRecords,
@@ -1127,9 +1130,7 @@ describe('pcn.helper', () => {
           const lines = result.reportContent.split('\n').filter((line) => line.length > 0);
           const transactionLines = lines.slice(1, -1);
           expect(transactionLines.length).toBe(1);
-          expect(consoleDebugSpy).toHaveBeenCalled();
-
-          consoleDebugSpy.mockRestore();
+          expect(logged.join('')).toContain('pcn-document-without-date-skipped');
         });
 
         it('should generate minimal report for empty records', async () => {

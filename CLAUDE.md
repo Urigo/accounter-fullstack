@@ -59,10 +59,13 @@ generated files. Prefer them to pasting the long command sequence.
 
 # Linting
 
-- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`, carried over from the former
-  ESLint config). It runs in under a second; no type information is used yet. Prefer Oxlint's native
-  rules to JS plugins: a JS plugin runs in JavaScript and slows the whole run
-  (`eslint-plugin-sonarjs` alone made it about five times slower before it was dropped).
+- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`), without type information. Its
+  `correctness` category is on as a whole, so an upgrade can bring new checks: fix what they find or
+  turn a noisy one off in the config. Every rule is an error or off, never a warning. Test files get
+  `correctness` and a few shared rules, not the style rules.
+- `console.log`, `.info` and `.debug` are errors in server and client source. On the server, use
+  `getLogger` (`packages/server/src/observability/log.ts`).
+- Prefer Oxlint's native rules to JS plugins, which slow the whole run.
 - **ESLint** runs only `@graphql-eslint`: the schema rules on the server's `typeDefs` and the
   operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
 - Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,

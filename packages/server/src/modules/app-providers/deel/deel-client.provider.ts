@@ -119,7 +119,7 @@ export class DeelClientProvider {
         const rawData = await res.json();
 
         if ('errors' in rawData) {
-          console.log(rawData);
+          console.error(rawData);
           throw new Error('Deel API returned an error');
         }
 
@@ -164,7 +164,7 @@ export class DeelClientProvider {
       const rawData = await res.json();
 
       if ('errors' in rawData) {
-        console.log(rawData);
+        console.error(rawData);
         throw new Error('Deel API returned an error');
       }
 
@@ -211,7 +211,7 @@ export class DeelClientProvider {
         const rawData = await res.json();
 
         if ('errors' in rawData) {
-          console.log(rawData);
+          console.error(rawData);
           throw new Error('Deel API returned an error');
         }
 
@@ -296,7 +296,7 @@ export class DeelClientProvider {
       const rawData = await res.json();
 
       if ('errors' in rawData) {
-        console.log(rawData);
+        console.error(rawData);
         throw new Error('Deel API returned an error');
       }
 
