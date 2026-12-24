@@ -15,28 +15,21 @@
   "author": "Gil Gardosh <gilgardosh@gmail.com>",
   "license": "MIT",
   "engines": {
-    "node": "^20.0.0 || >= 22"
+    "node": ">=22.12.0"
   },
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/index.js",
   "exports": {
     ".": {
-      "require": {
-        "types": "./dist/typings/index.d.cts",
-        "default": "./dist/cjs/index.js"
-      },
-      "import": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "default": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      }
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
-  "typings": "dist/typings/index.d.ts",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
   "keywords": [
     "pcn",
     "pcn874",
@@ -45,7 +38,7 @@
     "accounter"
   ],
   "scripts": {
-    "build": "yarn lint && bob build",
+    "build": "yarn lint && tsc",
     "dev": "node --experimental-json-modules --import ../../scripts/register-esm.js src/index.ts",
     "lint": "oxlint --quiet --fix src",
     "start": "node ./dist"
@@ -54,14 +47,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "bob-the-bundler": "7.0.1",
-    "oxlint": "1.98.0"
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
-  },
-  "typescript": {
-    "definition": "dist/typings/index.d.ts"
   }
 }

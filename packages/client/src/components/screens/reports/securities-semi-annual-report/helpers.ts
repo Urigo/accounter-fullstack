@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import { SecuritiesTaxCategoryKey } from '../../../../gql/graphql.js';
 import {
   SecuritiesIncomeKind,
   SecuritiesIncomeLocality,
-  SecuritiesTaxCategoryKey,
   SemiAnnualAdvanceNote,
   YearHalf,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
 import {
   FALLBACK_MIN_YEAR,

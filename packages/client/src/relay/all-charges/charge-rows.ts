@@ -1,11 +1,10 @@
-import { commitLocalUpdate, graphql } from 'react-relay';
-import { createOperationDescriptor, getRequest, type Environment } from 'relay-runtime';
+import { graphql } from 'react-relay';
 import type { ChargeRows_charges$data } from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
 import type { ChargeRowsDiscussions_charge$data } from '../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import type { CounterpartyProps } from '../../components/charges/cells/counterparty.js';
 import { getDateProps } from '../../components/charges/cells/date.js';
-import type { ChargeRow, SavedCharge } from '../../components/charges/charges-table.js';
+import type { ChargeRow } from '../../components/charges/charges-table.js';
 import {
   shouldHaveCounterparty,
   shouldHaveTaxCategory,
@@ -111,6 +110,12 @@ export const chargeRowDeferredFragment = graphql`
       }
       transactionIds
     }
+    generalFeesSuggestion {
+      taxCategory {
+        id
+        name
+      }
+    }
   }
 `;
 
@@ -118,8 +123,7 @@ export const chargeRowDeferredFragment = graphql`
  * The discussion counter of a row (V1 to V3): how many discussions the charge shows, on itself and
  * on the documents and transactions it holds, and how many are open issues. A deferred part of its
  * own, so that the counter neither slows the rows' first paint nor waits for the slower ledger
- * fields above. It stays out of `ChargeRows_charges`: a charge mutation's result does not carry it
- * (see `writeSavedCharge`).
+ * fields above. It stays out of `ChargeRows_charges`: a charge mutation's result does not carry it.
  */
 export const chargeRowDiscussionsFragment = graphql`
   fragment ChargeRowsDiscussions_charge on Charge {
@@ -147,57 +151,6 @@ export const chargeRowRefetchQuery = graphql`
     }
   }
 `;
-
-/**
- * Only ever written, never fetched: its shape is how a charge that a urql mutation handed back
- * (the fields of a row, see `ChargeMutationResultFields`) is filed into the store. `Query.charge`
- * returns a `Charge`, the type the row fragment is on, so the payload needs nothing but the charge.
- */
-const chargeRowWriteQuery = graphql`
-  query ChargeRowsWriteQuery($chargeId: UUID!) {
-    charge(chargeId: $chargeId) {
-      ...ChargeRows_charges
-    }
-  }
-`;
-
-/**
- * Writes a charge that a mutation handed back into the store, so its row shows the edit with no
- * request. The mutation ran through urql; its result carries the fields `ChargeRows_charges`
- * selects, which a test keeps true.
- */
-export function writeSavedCharge(environment: Environment, saved: SavedCharge): void {
-  const charge = saved as unknown as { id: string; __typename: string };
-  environment.commitPayload(
-    createOperationDescriptor(getRequest(chargeRowWriteQuery), { chargeId: charge.id }),
-    {
-      charge: {
-        ...charge,
-        // Relay asks the server, with every fragment on an interface, whether the object's type
-        // implements it, and keeps the answer per type. This is that answer for `Charge`, under
-        // the name the compiler gives it. A payload without it is read as "this type is not a
-        // Charge", and from then on `node(id:)` reads every charge of the type as not being one:
-        // the details under its row show an error. A urql result does not carry it, so it is
-        // added here.
-        [IS_CHARGE]: charge.__typename,
-      },
-    },
-  );
-}
-
-/** Relay's response key for "this type implements `Charge`" (the `abstractKey` in its artifacts). */
-const IS_CHARGE = '__isCharge';
-
-/** Writes a charge's new accountant status into the store. */
-export function writeAccountantApproval(
-  environment: Environment,
-  chargeId: string,
-  status: ChargeData['accountantApproval'],
-): void {
-  commitLocalUpdate(environment, store => {
-    store.get(chargeId)?.setValue(status, 'accountantApproval');
-  });
-}
 
 type ChargeData = ChargeRows_charges$data[number];
 
@@ -267,6 +220,12 @@ export function toChargeRow(
             ? {
                 counterparty: toEntity(deferred.counterpartySuggestion.counterparty),
                 transactionIds: [...deferred.counterpartySuggestion.transactionIds],
+              }
+            : undefined,
+          generalFees: deferred?.generalFeesSuggestion
+            ? {
+                id: deferred.generalFeesSuggestion.taxCategory.id,
+                name: deferred.generalFeesSuggestion.taxCategory.name,
               }
             : undefined,
         }

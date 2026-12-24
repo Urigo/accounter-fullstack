@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState, type ReactElement } from 'react';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
-import { ConfirmationModal } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
 import {
   Dialog,
@@ -15,11 +15,16 @@ import { Label } from '@/components/ui/label.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { useLedgerLock } from '@/hooks/use-ledger-lock.js';
 import { useLedgerUnlock } from '@/hooks/use-ledger-unlock.js';
-import { UserContext } from '@/providers/user-provider.js';
-import { AdminLedgerLockDateDocument } from '../../../../../gql/graphql.js';
+import { UserContext } from '@/providers/user-context.js';
+import {
+  AdminLedgerLockDateDocument,
+  LedgerLockReadinessDocument,
+  type LedgerLockBlockerReason,
+} from '../../../../../gql/graphql.js';
 import { formatLongDate } from '../../../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
+import { ROUTES } from '../../../../../router/routes.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,6 +36,61 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
     }
   }
 `;
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query LedgerLockReadiness($date: TimelessDate!) {
+    ledgerLockReadiness(date: $date) {
+      id
+      canLock
+      checkedChargesCount
+      blockers {
+        id
+        reason
+        charge {
+          id
+          userDescription
+        }
+      }
+    }
+  }
+`;
+
+const BLOCKER_REASONS: Record<LedgerLockBlockerReason, string> = {
+  NO_LEDGER: t('No ledger records'),
+  STALE_LEDGER: t('Ledger differs from what the charge would generate now'),
+  GENERATION_FAILED: t('Ledger fails to generate or does not balance'),
+};
+
+/** The most charges a list in the lock dialog shows; the rest are counted. */
+const MAX_LISTED_CHARGES = 50;
+
+type ListedCharge = { id: string; userDescription?: string | null; note?: string };
+
+function ChargeList({ charges }: { charges: ListedCharge[] }): ReactElement {
+  return (
+    <ul className="max-h-60 overflow-y-auto text-sm list-disc ps-5">
+      {charges.slice(0, MAX_LISTED_CHARGES).map(charge => (
+        <li key={charge.id}>
+          <Link
+            className="underline"
+            to={ROUTES.CHARGES.DETAIL(charge.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {charge.userDescription?.trim() || t('Charge {id}', { id: charge.id })}
+          </Link>
+          {charge.note ? <span className="text-muted-foreground"> · {charge.note}</span> : null}
+        </li>
+      ))}
+      {charges.length > MAX_LISTED_CHARGES && (
+        <li className="list-none text-muted-foreground">
+          {t('and {count} more', { count: charges.length - MAX_LISTED_CHARGES })}
+        </li>
+      )}
+    </ul>
+  );
+}
 
 interface Step08Props extends BaseStepProps {
   year: number;
@@ -49,6 +109,7 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
   const ledgerLockDate = `${year}-12-31` as TimelessDateString;
   const [reopenDate, setReopenDate] = useState<string>(`${year - 1}-12-31`);
   const [reason, setReason] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
 
   const [{ data, fetching }, refetchLedgerLockDate] = useQuery({
     query: AdminLedgerLockDateDocument,
@@ -56,6 +117,17 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
       ownerId: adminBusinessId,
     },
   });
+
+  // The server makes the same check when it locks; this one is for showing what stands in the way.
+  // It generates the ledger of every charge of the year, so it runs only while the dialog is open.
+  const [{ data: readinessData, fetching: checking, error: readinessError }] = useQuery({
+    query: LedgerLockReadinessDocument,
+    variables: { date: ledgerLockDate },
+    pause: !open,
+    requestPolicy: 'network-only',
+  });
+  const readiness = open && !checking ? readinessData?.ledgerLockReadiness : undefined;
+  const blockers = readiness?.blockers ?? [];
 
   // Take the lock date from the fresh query, not the user context loaded at login
   const currentLockDate = data?.adminContext?.ledgerLock ?? null;
@@ -83,9 +155,16 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
   }, [refetchLedgerLockDate, refreshUserContext]);
 
   const onLedgerLockClicked = useCallback(async () => {
-    await ledgerLock({ date: ledgerLockDate });
+    const locked = await ledgerLock({
+      date: ledgerLockDate,
+      overrideReason: overrideReason.trim() || undefined,
+    });
+    if (locked) {
+      setOpen(false);
+      setOverrideReason('');
+    }
     onLockChanged();
-  }, [ledgerLockDate, ledgerLock, onLockChanged]);
+  }, [ledgerLockDate, ledgerLock, onLockChanged, overrideReason]);
 
   const onReopenConfirmed = useCallback(async () => {
     const reopened = await ledgerUnlock({
@@ -119,14 +198,66 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
           },
         ]}
       />
-      <ConfirmationModal
-        onConfirm={onLedgerLockClicked}
-        title={t('Are you sure you want to lock all ledger records until {date}?', {
-          date: formatLongDate(new Date(ledgerLockDate)),
-        })}
-        open={open}
-        setOpen={setOpen}
-      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('Lock ledger until {date}', { date: formatLongDate(new Date(ledgerLockDate)) })}
+            </DialogTitle>
+            <DialogDescription>
+              {checking
+                ? t('Checking the charges dated up to {date}…', { date: ledgerLockDate })
+                : !readiness || readinessError
+                  ? t(
+                      'The check failed, so the ledger cannot be locked from here. Close and try again.',
+                    )
+                  : blockers.length > 0
+                    ? t(
+                        '{count} charges are not ready to be locked. Regenerate or fix them, then lock.',
+                        { count: blockers.length },
+                      )
+                    : t(
+                        'All {count} charges dated up to {date} have their ledger as it would be generated now. Locking cannot be undone for the records it locks.',
+                        { count: readiness.checkedChargesCount, date: ledgerLockDate },
+                      )}
+            </DialogDescription>
+          </DialogHeader>
+          {blockers.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <ChargeList
+                charges={blockers.map(({ charge, reason: why }) => ({
+                  ...charge,
+                  note: BLOCKER_REASONS[why],
+                }))}
+              />
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="lock-override-reason">
+                  {t('To lock anyway, write why. The reason and the charges are logged.')}
+                </Label>
+                <Textarea
+                  id="lock-override-reason"
+                  value={overrideReason}
+                  onChange={e => setOverrideReason(e.target.value)}
+                  placeholder={t('Reason to lock anyway')}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {t('Cancel')}
+            </Button>
+            <Button
+              onClick={onLedgerLockClicked}
+              disabled={
+                !readiness || lockingLedger || (blockers.length > 0 && !overrideReason.trim())
+              }
+            >
+              {blockers.length > 0 ? t('Lock anyway') : t('Lock')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
         <DialogContent>
           <DialogHeader>

@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../../helpers/remembered-user-context.js';
 import { readLoaderUserContext, rememberedUserContext } from '../root-loader.js';
 
-const { queryMock, canSendMock, scopeMock } = vi.hoisted(() => ({
-  queryMock: vi.fn<() => { toPromise: () => Promise<unknown> }>(),
+const { readMock, canSendMock, scopeMock } = vi.hoisted(() => ({
+  readMock: vi.fn<() => Promise<unknown>>(),
   canSendMock: vi.fn<() => Promise<boolean>>(),
   scopeMock: vi.fn<() => string[]>(),
 }));
@@ -12,7 +12,10 @@ vi.mock('../../../providers/urql.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
   canSendAuthenticatedRequests: canSendMock,
   getBusinessScopeIds: scopeMock,
-  getUrqlClient: () => ({ query: queryMock }),
+}));
+vi.mock('../../../providers/signed-in-user-provider.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../providers/signed-in-user-provider.js')>()),
+  readUserContext: readMock,
 }));
 
 const USER_CONTEXT = {
@@ -26,9 +29,7 @@ const USER_CONTEXT = {
   locality: 'IL',
 };
 
-const answer = (userContext: unknown) => ({
-  toPromise: () => Promise.resolve({ data: { userContext } }),
-});
+const answer = (userContext: unknown) => Promise.resolve({ viewer: null, userContext });
 
 describe('the remembered user context', () => {
   beforeEach(() => {
@@ -37,8 +38,8 @@ describe('the remembered user context', () => {
     canSendMock.mockResolvedValue(true);
     scopeMock.mockReset();
     scopeMock.mockReturnValue([]);
-    queryMock.mockReset();
-    queryMock.mockReturnValue(answer(USER_CONTEXT));
+    readMock.mockReset();
+    readMock.mockReturnValue(answer(USER_CONTEXT));
   });
 
   it('is empty before any user context was read', () => {
@@ -63,10 +64,16 @@ describe('the remembered user context', () => {
 
   it('keeps the earlier one when a read returns no user context', async () => {
     await readLoaderUserContext();
-    queryMock.mockReturnValue(answer(null));
+    readMock.mockReturnValue(answer(null));
 
     await expect(readLoaderUserContext()).resolves.toBeNull();
     expect(rememberedUserContext()?.adminBusinessId).toBe('owner-1');
+  });
+
+  it('is null, without an error, when the read fails', async () => {
+    readMock.mockReturnValue(Promise.reject(new Error('Failed to fetch')));
+
+    await expect(readLoaderUserContext()).resolves.toBeNull();
   });
 
   it('is nothing when what is stored cannot be read', () => {

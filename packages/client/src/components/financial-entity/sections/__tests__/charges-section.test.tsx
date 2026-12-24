@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeSortByField } from '../../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { getAllChargesParams } from '../../../../router/routes.js';
 import { EntityChargesSection } from '../charges-section.js';
 
@@ -31,7 +31,7 @@ vi.mock('../../../../relay/all-charges/filtered-charges.js', () => ({
   ),
 }));
 
-vi.mock('../../../../relay/environment.js', () => ({
+vi.mock('../../../../relay/relay-provider.js', () => ({
   RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 

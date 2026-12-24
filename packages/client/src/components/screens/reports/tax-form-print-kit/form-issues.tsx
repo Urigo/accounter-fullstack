@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
   groupIssues,
@@ -82,7 +83,7 @@ export function FormIssues({ issues, hideCodes, leading, testId }: Props): React
               <ul className="mt-2 list-disc space-y-1 ps-5">
                 {group.map((issue, index) => (
                   <li key={issue.id ?? `${issueCode(issue) ?? 'issue'}-${index}`}>
-                    {issue.message}
+                    {serverText(issue.message)}
                     {issue.path ? (
                       <code className="ms-2 text-xs opacity-70" dir="ltr">
                         {issue.path}

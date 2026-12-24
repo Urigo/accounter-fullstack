@@ -20,6 +20,7 @@ import { t } from '../i18n/index.js';
           state
           affectedCount
           errors
+          notes
         }
         ... on ForeignFeeTransactionFlagged {
           transaction {
@@ -70,6 +71,25 @@ import { t } from '../i18n/index.js';
               formatted
             }
             counterparty {
+              id
+              name
+            }
+          }
+        }
+        ... on OwnTransferCounterpartySet {
+          counterparty {
+            id
+            name
+          }
+          transaction {
+            id
+            chargeId
+            eventDate
+            sourceDescription
+            amount {
+              formatted
+            }
+            account {
               id
               name
             }

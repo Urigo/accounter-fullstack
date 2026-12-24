@@ -1,8 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { ListPlus } from 'lucide-react';
-import { useQuery } from 'urql';
-import { MiscExpenseTransactionFieldsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type { InsertMiscExpenseModalQuery } from '../../../relay/__generated__/InsertMiscExpenseModalQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -13,9 +14,8 @@ import {
 } from '../../ui/dialog.js';
 import { InsertMiscExpense, Tooltip } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query MiscExpenseTransactionFields($transactionId: UUID!) {
+const insertMiscExpenseModalQuery = graphql`
+  query InsertMiscExpenseModalQuery($transactionId: UUID!) {
     transactionsByIDs(transactionIDs: [$transactionId]) {
       id
       chargeId
@@ -46,13 +46,14 @@ export const InsertMiscExpenseModal = ({
 }: Props): ReactElement => {
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const [{ data: transactionData, fetching: fetchingTransaction }] = useQuery({
-    query: MiscExpenseTransactionFieldsDocument,
-    pause: !dialogOpen || !transactionId,
-    variables: {
-      transactionId,
-    },
-  });
+  const { data: transactionData, fetching: fetchingTransaction } =
+    useFormQuery<InsertMiscExpenseModalQuery>(
+      insertMiscExpenseModalQuery,
+      {
+        transactionId,
+      },
+      { pause: !dialogOpen || !transactionId },
+    );
 
   const transaction = transactionData?.transactionsByIDs[0];
 

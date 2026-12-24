@@ -7,6 +7,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
 import { t, tc } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import {
   Table,
   TableBody,
@@ -210,7 +211,7 @@ export function PayslipView({ data, actions }: Props): ReactElement {
           {payslip.warnings.map(warning => (
             <li key={warning} className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              {warning}
+              {serverText(warning)}
             </li>
           ))}
         </ul>

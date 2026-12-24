@@ -1,20 +1,17 @@
-import {
-  UpdateChargeDocument,
-  type UpdateChargeMutation,
-  type UpdateChargeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateChargeMutation } from '../relay/__generated__/UseUpdateChargeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateCharge($chargeId: UUID!, $fields: UpdateChargeInput!) {
+const mutation: MutationNode<UseUpdateChargeMutation> = graphql`
+  mutation UseUpdateChargeMutation($chargeId: UUID!, $fields: UpdateChargeInput!) {
     updateCharge(chargeId: $chargeId, fields: $fields) {
       __typename
       ... on UpdateChargeSuccessfulResult {
         charge {
           id
-          ...ChargeMutationResultFields
+          ...ChargeRows_charges
         }
       }
       ... on CommonError {
@@ -25,13 +22,13 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Charge = Extract<
-  UpdateChargeMutation['updateCharge'],
+  UseUpdateChargeMutation['response']['updateCharge'],
   { __typename: 'UpdateChargeSuccessfulResult' }
 >['charge'];
 
 type UseUpdateCharge = {
   fetching: boolean;
-  updateCharge: (variables: UpdateChargeMutationVariables) => Promise<Charge | void>;
+  updateCharge: (variables: UseUpdateChargeMutation['variables']) => Promise<Charge | void>;
 };
 
 const NOTIFICATION_ID = 'updateCharge';
@@ -41,7 +38,7 @@ export const useUpdateCharge = (): UseUpdateCharge => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateChargeDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Updating charge'),
     errorMessage: variables =>

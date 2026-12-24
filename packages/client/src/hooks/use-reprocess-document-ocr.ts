@@ -1,12 +1,6 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useMutation } from 'urql';
-import {
-  BatchReprocessDocumentsOcrDocument,
-  ReprocessDocumentOcrDocument,
-  type BatchReprocessDocumentsOcrMutation,
-  type ReprocessDocumentOcrMutation,
-} from '../gql/graphql.js';
 import { handleCommonErrors } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
@@ -14,10 +8,13 @@ import {
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
+import type { UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation } from '../relay/__generated__/UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation.graphql.js';
+import type { UseReprocessDocumentOcrReprocessDocumentOcrMutation } from '../relay/__generated__/UseReprocessDocumentOcrReprocessDocumentOcrMutation.graphql.js';
+import { useMutation, type MutationNode } from '../relay/use-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ReprocessDocumentOcr($documentId: UUID!) {
+const reprocessDocumentOcrMutation: MutationNode<UseReprocessDocumentOcrReprocessDocumentOcrMutation> = graphql`
+  mutation UseReprocessDocumentOcrReprocessDocumentOcrMutation($documentId: UUID!) {
     reprocessDocumentOcr(documentId: $documentId) {
       __typename
       ... on ReprocessDocumentOcrSuccessfulResult {
@@ -33,9 +30,8 @@ import { t } from '../i18n/index.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchReprocessDocumentsOcr($documentIds: [UUID!]!) {
+const batchReprocessDocumentsOcrMutation: MutationNode<UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation> = graphql`
+  mutation UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation($documentIds: [UUID!]!) {
     batchReprocessDocumentsOcr(documentIds: $documentIds) {
       __typename
       ... on ReprocessDocumentOcrSuccessfulResult {
@@ -51,8 +47,10 @@ import { t } from '../i18n/index.js';
   }
 `;
 
-type ReprocessResult = ReprocessDocumentOcrMutation['reprocessDocumentOcr'];
-type BatchReprocessResult = BatchReprocessDocumentsOcrMutation['batchReprocessDocumentsOcr'];
+type ReprocessResult =
+  UseReprocessDocumentOcrReprocessDocumentOcrMutation['response']['reprocessDocumentOcr'];
+type BatchReprocessResult =
+  UseReprocessDocumentOcrBatchReprocessDocumentsOcrMutation['response']['batchReprocessDocumentsOcr'];
 
 type UseReprocessDocumentOcr = {
   fetching: boolean;
@@ -70,9 +68,9 @@ const NOTIFICATION_ID = 'reprocessDocumentOcr';
  * so. `updatedFields` is reported in the toast for exactly that reason.
  */
 export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
-  const [{ fetching: fetchingSingle }, mutateSingle] = useMutation(ReprocessDocumentOcrDocument);
+  const [{ fetching: fetchingSingle }, mutateSingle] = useMutation(reprocessDocumentOcrMutation);
   const [{ fetching: fetchingBatch }, mutateBatch] = useMutation(
-    BatchReprocessDocumentsOcrDocument,
+    batchReprocessDocumentsOcrMutation,
   );
 
   const reprocessDocumentOcr = useCallback(
@@ -83,7 +81,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
       // Every run is a paid OCR call, so a repeat is blocked for the window — after a failure too:
       // the server reports any error as a `CommonError`, including one after OCR already ran.
       const release = claimMutationCall(
-        ReprocessDocumentOcrDocument,
+        reprocessDocumentOcrMutation,
         { documentId },
         MUTATION_DEDUPE_WINDOW_MS,
       );
@@ -101,8 +99,10 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         const data = handleCommonErrors(res, message, notificationId);
         if (data) {
           const result = data.reprocessDocumentOcr;
-          if (result.__typename === 'CommonError') {
-            throw new Error(result.message);
+          if (result.__typename !== 'ReprocessDocumentOcrSuccessfulResult') {
+            throw new Error(
+              result.__typename === 'CommonError' ? serverText(result.message) : message,
+            );
           }
           if (result.updatedFields.length === 0) {
             toast.warning(t('Nothing extracted'), {
@@ -143,7 +143,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
       // As for a single document: even an all-failed batch may have paid for OCR.
       const release = claimMutationCall(
-        BatchReprocessDocumentsOcrDocument,
+        batchReprocessDocumentsOcrMutation,
         { documentIds },
         MUTATION_DEDUPE_WINDOW_MS,
       );
@@ -170,7 +170,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
           // Every document failed — surface the combined message through the error branch below.
           if (failures.length > 0 && failures.length === results.length) {
-            throw new Error(failures.map(failure => failure.message).join('\n'));
+            throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
           }
 
           const enriched = results.filter(

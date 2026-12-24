@@ -1,17 +1,17 @@
 import { useCallback, useId, useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import { Form1214FileDocument } from '../../../../gql/graphql.js';
 import { base64ToBytes, downloadFile } from '../../../../helpers/files.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { DownloadButtonForm1214FileQuery } from '../../../../relay/__generated__/DownloadButtonForm1214FileQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../../relay/fetch-complete-answer.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form1214File($year: Int!) {
+const downloadButtonForm1214FileQuery = graphql`
+  query DownloadButtonForm1214FileQuery($year: Int!) {
     report1214(year: $year) {
       id
       file {
@@ -34,43 +34,31 @@ type Props = {
 
 /** Downloads the form 1214 file for upload to SHAAM (Windows-1255, as the server encoded it). */
 export function Form1214DownloadButton({ year, disabledReason }: Props): ReactElement {
-  const client = useClient();
   const [fetching, setFetching] = useState(false);
 
   const download = useCallback(async () => {
     setFetching(true);
     try {
-      const { data, error } = await client
-        .query(
-          Form1214FileDocument,
-          { year },
-          // This button reports its own failure: skip the client-wide error toast so a failed
-          // download (e.g. data changed since the panel loaded) shows one toast, not two. The
-          // file reflects the current data, so it is never served from a cache.
-          { ...SUPPRESS_ERROR_TOAST_CONTEXT, requestPolicy: 'network-only' },
-        )
-        .toPromise();
-      // `file` is null (with a REPORT_1214_VALIDATION_FAILED error) while the report has errors
-      const file = data?.report1214.file;
-      if (error || !file) {
-        toast.error(t('Error'), {
-          // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
-          description:
-            error?.graphQLErrors[0]?.message ??
-            error?.networkError?.message ??
-            t('Failed to generate the 1214 file'),
-        });
-        return;
+      // Asked for on each click: the file reflects the current books.
+      const data = await fetchCompleteAnswer<DownloadButtonForm1214FileQuery>(
+        downloadButtonForm1214FileQuery,
+        { year },
+      );
+      const { file } = data.report1214;
+      if (!file) {
+        throw new Error(t('Failed to generate the 1214 file'));
       }
       downloadFile(
         new File([base64ToBytes(file.encodedContent)], file.fileName, {
           type: 'application/octet-stream',
         }),
       );
+    } catch (error) {
+      toast.error(t('Error'), { description: requestErrorMessage(error as Error) });
     } finally {
       setFetching(false);
     }
-  }, [client, year]);
+  }, [year]);
 
   const reasonId = useId();
   return (

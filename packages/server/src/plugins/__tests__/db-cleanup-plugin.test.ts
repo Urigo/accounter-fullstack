@@ -302,9 +302,9 @@ describe('dbCleanupPlugin with a streamed (@defer) result', () => {
   });
 
   it('releases the connection when the client leaves before the stream starts', async () => {
-    // Over a real socket: the HTTP adapter finds it closed when the result is ready, and drops the
-    // stream unread. The abort itself only defers the disposal (`disposeWhenIdle` answers true),
-    // since the operation is still running then.
+    // Over a real socket: the HTTP adapter finds it closed when the result is ready, and cancels the
+    // response body, which closes the stream (since graphql-yoga 6.2.1). The abort itself only defers
+    // the disposal (`disposeWhenIdle` answers true), since the operation is still running then.
     const { promise: resolverReached, resolve: reachResolver } = Promise.withResolvers<void>();
     const { promise: clientGone, resolve: releaseResolver } = Promise.withResolvers<void>();
     const dispose = vi.fn().mockResolvedValue(undefined);

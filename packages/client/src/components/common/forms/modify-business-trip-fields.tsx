@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { type Control } from 'react-hook-form';
-import type { InsertBusinessTripInput } from '../../../gql/graphql.js';
+import type { InsertBusinessTripInput } from '../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useAllCountries } from '../../../hooks/use-get-countries.js';
 import { t } from '../../../i18n/index.js';

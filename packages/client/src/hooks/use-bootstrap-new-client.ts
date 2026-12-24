@@ -1,16 +1,14 @@
-import type { CombinedError } from 'urql';
-import {
-  BootstrapNewClientDocument,
-  type BootstrapClientInput,
-  type BootstrapNewClientMutation,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { BootstrapClientInput } from '../gql/schema-types.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseBootstrapNewClientMutation } from '../relay/__generated__/UseBootstrapNewClientMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BootstrapNewClient($input: BootstrapClientInput!) {
+const mutation: MutationNode<UseBootstrapNewClientMutation> = graphql`
+  mutation UseBootstrapNewClientMutation($input: BootstrapClientInput!) {
     bootstrapNewClient(input: $input) {
       id
       invitationToken
@@ -24,10 +22,10 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseBootstrapNewClient = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: ResponseError | undefined;
   bootstrapNewClient: (input: {
     input: BootstrapClientInput;
-  }) => Promise<BootstrapNewClientMutation['bootstrapNewClient'] | void>;
+  }) => Promise<UseBootstrapNewClientMutation['response']['bootstrapNewClient'] | void>;
 };
 
 const NOTIFICATION_ID = 'bootstrapNewClient';
@@ -37,7 +35,7 @@ const MESSAGE = t('Error creating tenant');
 /** Creates a client tenant and its owner's invitation. Super-admin only (checked by the server). */
 export const useBootstrapNewClient = (): UseBootstrapNewClient => {
   const { fetching, error, execute } = useApiMutation({
-    document: BootstrapNewClientDocument,
+    mutation,
     // Creates a tenant and an Auth0 user: an accidental double submit must not run it twice.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,

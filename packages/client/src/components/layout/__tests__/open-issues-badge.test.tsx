@@ -1,21 +1,19 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
+import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DiscussionOpenIssuesDocument } from '../../../gql/graphql.js';
 import { notifyDiscussionsChanged } from '../../charges/discussions/discussion-changes.js';
 import { OpenIssuesBadge, OpenIssuesBadgeView } from '../open-issues-badge.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type QueryOptions = { query: unknown; context?: unknown };
-
 const { useQueryMock, refetchMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
-  refetchMock: vi.fn<(options?: unknown) => void>(),
+  useQueryMock: vi.fn<(query: unknown, variables: unknown, options: unknown) => unknown>(),
+  refetchMock: vi.fn<() => Promise<void>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../relay/section-query.js', () => ({ useSectionQuery: useQueryMock }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -71,9 +69,9 @@ describe('OpenIssuesBadge', () => {
     answer({ discussionCounts: { openIssues: 4 } });
     render(<OpenIssuesBadge />);
 
-    const options = useQueryMock.mock.calls[0]![0];
-    expect(options.query).toBe(DiscussionOpenIssuesDocument);
-    expect(options.context).toEqual({ suppressErrorToast: true });
+    const [query, , options] = useQueryMock.mock.calls[0]!;
+    expect(getRequest(query as GraphQLTaggedNode).params.name).toBe('UseOpenIssuesCountQuery');
+    expect(options).toMatchObject({ quiet: true });
     expect(badge()!.textContent).toContain('4');
   });
 
@@ -91,7 +89,6 @@ describe('OpenIssuesBadge', () => {
 
     act(() => notifyDiscussionsChanged());
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
 
     act(() => root.render(<div />));
     act(() => notifyDiscussionsChanged());

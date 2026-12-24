@@ -1,6 +1,5 @@
 node_modules/
 dist/
-/.bob
 .DS_Store
 *.log
 .env

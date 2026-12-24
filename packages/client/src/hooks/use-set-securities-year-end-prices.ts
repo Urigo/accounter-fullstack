@@ -1,13 +1,14 @@
-import {
-  SetSecuritiesYearEndPricesDocument,
-  type SetSecuritiesYearEndPricesMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetSecuritiesYearEndPricesMutation } from '../relay/__generated__/UseSetSecuritiesYearEndPricesMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetSecuritiesYearEndPrices($year: Int!, $prices: [SecurityYearEndPriceInput!]!) {
+const mutation: MutationNode<UseSetSecuritiesYearEndPricesMutation> = graphql`
+  mutation UseSetSecuritiesYearEndPricesMutation(
+    $year: Int!
+    $prices: [SecurityYearEndPriceInput!]!
+  ) {
     setSecuritiesYearEndPrices(year: $year, prices: $prices) {
       year
     }
@@ -18,14 +19,14 @@ type UseSetSecuritiesYearEndPrices = {
   fetching: boolean;
   /** The year saved, or nothing when saving failed (the hook already reported it) */
   setSecuritiesYearEndPrices: (
-    variables: SetSecuritiesYearEndPricesMutationVariables,
+    variables: UseSetSecuritiesYearEndPricesMutation['variables'],
   ) => Promise<number | void>;
 };
 
 /** Sets or removes the 31/12 prices of several securities at once, all or none */
 export const useSetSecuritiesYearEndPrices = (): UseSetSecuritiesYearEndPrices => {
   const { fetching, execute } = useApiMutation({
-    document: SetSecuritiesYearEndPricesDocument,
+    mutation,
     notificationId: variables => `securitiesYearEndPrices-${variables.year}`,
     loadingMessage: t('Saving year-end prices'),
     errorMessage: t('Error saving year-end prices'),

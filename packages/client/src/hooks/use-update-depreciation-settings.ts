@@ -1,14 +1,11 @@
-import {
-  UpdateDepreciationSettingsDocument,
-  type UpdateDepreciationSettingsMutation,
-  type UpdateDepreciationSettingsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDepreciationSettingsMutation } from '../relay/__generated__/UseUpdateDepreciationSettingsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDepreciationSettings($context: AdminContextInput!) {
+const mutation: MutationNode<UseUpdateDepreciationSettingsMutation> = graphql`
+  mutation UseUpdateDepreciationSettingsMutation($context: AdminContextInput!) {
     updateAdminContext(context: $context) {
       id
     }
@@ -18,13 +15,13 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateDepreciationSettings = {
   fetching: boolean;
   updateDepreciationSettings: (
-    variables: UpdateDepreciationSettingsMutationVariables,
-  ) => Promise<UpdateDepreciationSettingsMutation['updateAdminContext'] | void>;
+    variables: UseUpdateDepreciationSettingsMutation['variables'],
+  ) => Promise<UseUpdateDepreciationSettingsMutation['response']['updateAdminContext'] | void>;
 };
 
 export const useUpdateDepreciationSettings = (): UseUpdateDepreciationSettings => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateDepreciationSettingsDocument,
+    mutation,
     notificationId: 'updateDepreciationSettings',
     loadingMessage: t('Saving depreciation settings'),
     errorMessage: t('Error saving depreciation settings'),

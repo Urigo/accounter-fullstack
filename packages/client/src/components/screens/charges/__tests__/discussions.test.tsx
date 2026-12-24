@@ -2,23 +2,17 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionKind,
-  DiscussionOpenIssuesDocument,
-  DiscussionsPageDocument,
-  DiscussionViewFieldsFragmentDoc,
-  type DiscussionViewFieldsFragment,
-} from '../../../../gql/graphql.js';
+import { DiscussionKind, DiscussionsPageDocument, DiscussionViewFieldsFragmentDoc, type DiscussionViewFieldsFragment } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
-import { onDiscussionsChanged } from '../../../charges/discussions/discussion-changes.js';
-import { chargeStripParts } from '../../../charges/discussions/discussions-results.js';
 import {
   BUSINESS_ID,
   CHARGE_ID,
   discussion,
   ON_INVOICE,
 } from '../../../charges/discussions/__tests__/discussion-fixtures.js';
-import { writeText, submit } from '../../../charges/discussions/__tests__/discussion-helpers.js';
+import { submit, writeText } from '../../../charges/discussions/__tests__/discussion-helpers.js';
+import { onDiscussionsChanged } from '../../../charges/discussions/discussion-changes.js';
+import { chargeStripParts } from '../../../charges/discussions/discussions-results.js';
 import { DiscussionsPage, SEARCH_DEBOUNCE_MS } from '../discussions.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +28,13 @@ const { useQueryMock, refetchMock, replyMock, resolveMock } = vi.hoisted(() => (
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/section-query.js', () => ({
+  // The open-issues count, the page's one read through Relay.
+  useSectionQuery: () => [
+    { data: { discussionCounts: { openIssues } }, fetching: false },
+    refetchMock,
+  ],
+}));
 vi.mock('../../../../hooks/use-start-discussion.js', () => ({
   useStartDiscussion: () => ({ fetching: false, startDiscussion: vi.fn() }),
 }));
@@ -116,9 +117,6 @@ beforeEach(() => {
     mock.mockReset();
   }
   useQueryMock.mockImplementation(({ query, variables }) => {
-    if (query === DiscussionOpenIssuesDocument) {
-      return [{ data: { discussionCounts: { openIssues } }, fetching: false }, refetchMock];
-    }
     if (query === DiscussionsPageDocument) {
       const { after } = variables as unknown as Variables;
       const page = windows[after ?? ''];
@@ -302,7 +300,12 @@ describe('DiscussionsPage: load more', () => {
   it('offers more only while the server has more, and asks after the last cursor', () => {
     windows = {
       '': { discussions: [discussion('first')], hasNextPage: true, endCursor: 'c1', totalCount: 3 },
-      c1: { discussions: [discussion('second')], hasNextPage: true, endCursor: 'c2', totalCount: 3 },
+      c1: {
+        discussions: [discussion('second')],
+        hasNextPage: true,
+        endCursor: 'c2',
+        totalCount: 3,
+      },
       c2: { discussions: [discussion('third')], totalCount: 3 },
     };
     renderPage();
@@ -392,7 +395,9 @@ describe('DiscussionsPage: changes', () => {
     renderPage();
     replyMock.mockResolvedValue({ id: 'first' });
 
-    const replyBox = container.querySelector('[data-discussion-id="first"] [data-discussion-reply]')!;
+    const replyBox = container.querySelector(
+      '[data-discussion-id="first"] [data-discussion-reply]',
+    )!;
     writeText(replyBox, 'It is the March invoice.');
     await submit(replyBox);
 

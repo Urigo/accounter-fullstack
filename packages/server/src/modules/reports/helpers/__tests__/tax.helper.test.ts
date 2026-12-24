@@ -60,6 +60,18 @@ const STANDARD_SORT_CODES: SortCodeRow[] = [...STANDARD_SORT_CODE_TAX_TREATMENTS
   ([key, tax_treatment]) => ({ key, tax_treatment }),
 );
 
+const adminContext = (ownerId: string) => ({
+  ownerId,
+  general: {
+    taxCategories: {
+      fineTaxCategoryId: 'fines',
+      untaxableGiftsTaxCategoryId: 'gifts',
+      salaryExcessExpensesTaxCategoryId: 'salary-excess',
+    },
+  },
+  foreignSecurities: { taxCategories: {} },
+});
+
 function fakeInjector(
   taxExcludedCategoryIds: string[] = [],
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
@@ -72,25 +84,14 @@ function fakeInjector(
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          ownerId: 'owner',
-          general: {
-            taxCategories: {
-              fineTaxCategoryId: 'fines',
-              untaxableGiftsTaxCategoryId: 'gifts',
-              salaryExcessExpensesTaxCategoryId: 'salary-excess',
-            },
-          },
-          foreignSecurities: { taxCategories: {} },
-        }),
+        getVerifiedAdminContext: async () => adminContext('owner'),
+        adminContextByOwnerIdLoader: { load: async (ownerId: string) => adminContext(ownerId) },
       },
     ],
     [
       CorporateTaxesProvider,
       {
-        getCorporateTaxesByDateLoader: {
-          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
-        },
+        getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
@@ -524,6 +525,129 @@ describe('computeCurrentTax with a securities capital result', () => {
 
     expect(result.taxBaskets[1]!.tax).toBeCloseTo(100 * 0.23);
     expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(100 * 0.23);
+  });
+});
+
+describe('computeCurrentTax with foreign tax withheld on securities income', () => {
+  const twoRates = { taxRate: 0.075, specialTaxRate: 0.23 };
+
+  it('keeps the income the foreign tax covers out of the capital loss offset, and credits the tax', () => {
+    // regular-rate income: 400 deposit interest, 150 dividends with 23 of foreign tax withheld
+    // (the tax on 100 of them), and a 3,100 capital loss
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: -1800,
+      specialTaxableIncomeAmount: 400 + 150 - 3100,
+      capitalResultAmount: -3100,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 23 }],
+    });
+
+    expect(result.capitalLossOffset).toBeCloseTo(50);
+    expect(result.capitalLoss).toBeCloseTo(3050);
+    // the deposit interest and the covered dividends are taxed; the credit pays for the latter
+    expect(result.currentTaxExpense).toBeCloseTo(500 * 0.23);
+    expect(result.foreignTaxCredit).toBeCloseTo(23);
+  });
+
+  it('credits no more foreign tax than the tax on the income it was withheld on', () => {
+    // 60 withheld on 150 of dividends, whose tax is 34.5; the tax on the interest is not touched
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 400 + 150 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 60 }],
+    });
+
+    // the whole dividend is covered, so none of the loss is used on it
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.foreignTaxCredit).toBeCloseTo(150 * 0.23);
+    expect(result.currentTaxExpense).toBeCloseTo(550 * 0.23);
+  });
+
+  it('caps each kind of income apart: excess tax on one is not credited against another', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 + 200,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 50 },
+        { income: 200, foreignTax: 10 },
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(100 * 0.23 + 10);
+  });
+
+  it('splits the credit by the withholding tax category of each kind, to the cent', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 + 200,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 50, withholdingTaxCategoryId: 'dividend-withholding' },
+        { income: 200, foreignTax: 10.004, withholdingTaxCategoryId: 'bond-withholding' },
+      ],
+    });
+
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: 'dividend-withholding', amount: 23 },
+      { taxCategoryId: 'bond-withholding', amount: 10 },
+    ]);
+  });
+
+  it('gives the kinds the tax of the basket in their order when it caps the credit', () => {
+    // other regular-rate expenses of 200 leave 100 of the 300 taxable: a tax of 23
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 20, withholdingTaxCategoryId: 'dividend-withholding' },
+        { income: 200, foreignTax: 10, withholdingTaxCategoryId: 'bond-withholding' },
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(23);
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: 'dividend-withholding', amount: 20 },
+      { taxCategoryId: 'bond-withholding', amount: 3 },
+    ]);
+  });
+
+  it('credits no more than the tax of the basket the income is in', () => {
+    // other regular-rate expenses of 120 leave 30 of the 150 dividends taxable
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 1000,
+      specialTaxableIncomeAmount: 150 - 120,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 30 }],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(30 * 0.23);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 30 * 0.23);
+  });
+
+  it('credits nothing with no foreign tax, and ignores a refund', () => {
+    const base = {
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 150,
+      capitalLossOffsetRoom: 150,
+    };
+
+    expect(computeCurrentTax(base).foreignTaxCredit).toBe(0);
+    expect(
+      computeCurrentTax({ ...base, securitiesIncomeForeignTax: [{ income: 150, foreignTax: -5 }] })
+        .foreignTaxCredit,
+    ).toBe(0);
   });
 });
 

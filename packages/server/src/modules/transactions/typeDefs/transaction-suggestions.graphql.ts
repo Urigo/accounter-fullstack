@@ -12,7 +12,7 @@ export default gql`
   }
 
   extend interface Transaction {
-    " suggested counterparty for a transaction that has none, from built-in rules on its source, description and amount. Null when it already has a counterparty or nothing can be suggested "
+    " suggested counterparty for a transaction that has none, from the businesses' own phrases and rules, the other side of a transfer between two of the owner's accounts, the customer of an invoice the payment names, and built-in rules on its source, description and amount. Null when it already has a counterparty or nothing can be suggested "
     missingInfoSuggestions: TransactionSuggestions
   }
 

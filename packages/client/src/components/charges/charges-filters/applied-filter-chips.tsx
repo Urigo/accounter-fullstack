@@ -7,7 +7,7 @@ import { useGetFinancialAccounts } from '../../../hooks/use-get-financial-accoun
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { accountantApprovalOptions } from '../../common/inputs/update-accountant-status.js';
 import { buildChips, FilterChipList, type ChipLabelSources } from './active-filter-chips.js';
 import {

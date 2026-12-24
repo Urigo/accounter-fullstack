@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { YearHalf } from '../../../../gql/graphql.js';
+import { YearHalf } from '../../../../gql/schema-types.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import type { AdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { t } from '../../../../i18n/index.js';

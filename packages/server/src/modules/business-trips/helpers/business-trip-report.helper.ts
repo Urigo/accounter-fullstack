@@ -211,14 +211,16 @@ export async function flightExpenseDataCollector(
   const fullyTaxableClasses: flight_class[] = ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS'];
   if (!businessTripExpense.class) {
     console.error(`Flight class not found for flight expense ID ${businessTripExpense.id}`);
-    throw new BusinessTripError('Flights expenses: some flights are missing class');
+    throw new BusinessTripError(
+      `Flights expenses: expense ID ${businessTripExpense.id} is missing its flight class`,
+    );
   }
   if (!fullyTaxableClasses.includes(businessTripExpense.class)) {
     console.error(
       `Taxability logic for flight class ${businessTripExpense.class} is not implemented yet (trip expense ID: ${businessTripExpense.id})`,
     );
     throw new BusinessTripError(
-      `Flights expenses: taxability logic for class ${businessTripExpense.class} is not implemented yet`,
+      `Flights expenses: taxability logic for class ${businessTripExpense.class} of expense ID ${businessTripExpense.id} is not implemented yet`,
     );
   }
 

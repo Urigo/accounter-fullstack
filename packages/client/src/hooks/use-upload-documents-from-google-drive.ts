@@ -1,19 +1,14 @@
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { NewDocumentsList } from '../components/common/new-documents-list.js';
-import {
-  UploadDocumentsFromGoogleDriveDocument,
-  type NewFetchedDocumentFieldsFragmentDoc,
-  type UploadDocumentsFromGoogleDriveMutation,
-  type UploadDocumentsFromGoogleDriveMutationVariables,
-} from '../gql/graphql.js';
-import type { FragmentType } from '../gql/index.js';
+import { NewDocumentsList, type NewDocument } from '../components/common/new-documents-list.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseUploadDocumentsFromGoogleDriveMutation } from '../relay/__generated__/UseUploadDocumentsFromGoogleDriveMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UploadDocumentsFromGoogleDrive(
+const mutation: MutationNode<UseUploadDocumentsFromGoogleDriveMutation> = graphql`
+  mutation UseUploadDocumentsFromGoogleDriveMutation(
     $sharedFolderUrl: String!
     $chargeId: UUID
     $isSensitive: Boolean
@@ -29,7 +24,14 @@ import { useApiMutation } from './use-api-mutation.js';
       ... on UploadDocumentSuccessfulResult {
         document {
           id
-          ...NewFetchedDocumentFields
+          charge {
+            id
+            userDescription
+            counterparty {
+              id
+              name
+            }
+          }
         }
       }
     }
@@ -37,15 +39,15 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UploadDocumentsFromGoogleDrive =
-  UploadDocumentsFromGoogleDriveMutation['batchUploadDocumentsFromGoogleDrive'];
+  UseUploadDocumentsFromGoogleDriveMutation['response']['batchUploadDocumentsFromGoogleDrive'];
 
 /** The documents that actually uploaded — per-file failures are dropped from the batch. */
-type UploadedDocuments = FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>[];
+type UploadedDocuments = readonly NewDocument[];
 
 type UseUploadDocumentsFromGoogleDrive = {
   uploading: boolean;
   uploadDocumentsFromGoogleDrive: (
-    variables: UploadDocumentsFromGoogleDriveMutationVariables,
+    variables: UseUploadDocumentsFromGoogleDriveMutation['variables'],
   ) => Promise<UploadedDocuments | void>;
 };
 
@@ -56,7 +58,7 @@ export const useUploadDocumentsFromGoogleDrive = (): UseUploadDocumentsFromGoogl
   // TODO: add local data update method after change
 
   const { fetching: uploading, execute } = useApiMutation({
-    document: UploadDocumentsFromGoogleDriveDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Uploading Documents'),
@@ -70,7 +72,7 @@ export const useUploadDocumentsFromGoogleDrive = (): UseUploadDocumentsFromGoogl
           UploadDocumentsFromGoogleDrive[number],
           { __typename?: 'UploadDocumentSuccessfulResult' }
         >[]
-      ).map(({ document }) => document as FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>),
+      ).map(({ document }) => document as NewDocument),
     successToast: documents => ({
       title: t('Upload Successful'),
       description:

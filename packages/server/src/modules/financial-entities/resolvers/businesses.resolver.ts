@@ -2,8 +2,12 @@ import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { getLogger } from '../../../observability/log.js';
 import type { CountryCode } from '../../../shared/enums.js';
+import { LedgerLockError, LockedPeriodClassificationError } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { loadSuggestionTags } from '../../tags/helpers/suggestion-tags.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { paginateBusinesses } from '../helpers/all-businesses.helper.js';
@@ -13,6 +17,7 @@ import {
   suggestionDataSchema,
 } from '../helpers/business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from '../helpers/businesses.helper.js';
+import { irsCodeUpdateParams } from '../helpers/financial-entities.helper.js';
 import {
   relationColumn,
   roleColumn,
@@ -97,6 +102,10 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       try {
         return await updateSingleBusiness(injector, businessId, ownerId, fields);
       } catch (e) {
+        // a refusal over the ledger lock tells the user what to do; it must reach them as it is
+        if (e instanceof LockedPeriodClassificationError) {
+          throw e;
+        }
         return {
           __typename: 'CommonError',
           message: `Failed to update business ID="${businessId}": ${(e as Error).message}`,
@@ -217,38 +226,42 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     },
     mergeBusinesses: async (_, { targetBusinessId, businessIdsToMerge }, { injector }) => {
       try {
-        const [targetBusiness, ...businessesToMerge] = await injector
-          .get(BusinessesProvider)
-          .getBusinessByIdLoader.loadMany([targetBusinessId, ...businessIdsToMerge]);
+        // Reads and validation come first: nothing is written until all of it holds.
+        const idsToMerge = [...new Set(businessIdsToMerge)];
+        if (idsToMerge.includes(targetBusinessId)) {
+          throw new GraphQLError('A business cannot be merged into itself');
+        }
+        const businessesProvider = injector.get(BusinessesProvider);
+        const financialEntitiesProvider = injector.get(FinancialEntitiesProvider);
+        const [targetBusiness, ...businessesToMerge] =
+          await businessesProvider.getBusinessByIdLoader.loadMany([
+            targetBusinessId,
+            ...idsToMerge,
+          ]);
         if (!targetBusiness || targetBusiness instanceof Error) {
           throw new GraphQLError(`Target business not found`);
         }
-
-        const mergeBusinessPromises = businessIdsToMerge.map(businessIdToMerge =>
-          injector
-            .get(FinancialEntitiesProvider)
-            .replaceFinancialEntity(targetBusinessId, businessIdToMerge, true),
+        const entities = await Promise.all(
+          [targetBusinessId, ...idsToMerge].map(id =>
+            financialEntitiesProvider.getFinancialEntityByIdLoader.load(id),
+          ),
         );
-        await Promise.all(mergeBusinessPromises);
+        const nameOf = (id: string) => entities.find(entity => entity?.id === id)?.name ?? id;
 
-        // handle suggestions
-        let suggestionData: SuggestionData | null = null;
-
+        // a business with no stored suggestion data has none to merge into
         const {
           data: targetSuggestionData,
           error,
           success,
-        } = suggestionDataSchema.safeParse(targetBusiness.suggestion_data);
-        if (success) {
-          suggestionData = targetSuggestionData;
-        } else {
+        } = suggestionDataSchema.safeParse(targetBusiness.suggestion_data ?? {});
+        if (!success) {
           console.error('Failed to parse suggestion data for business', {
             businessId: targetBusiness.id,
             error,
           });
           throw new GraphQLError('Failed to parse suggestion data for target business');
         }
-
+        let suggestionData: SuggestionData = targetSuggestionData;
         for (const businessToMerge of businessesToMerge) {
           if (!businessToMerge || businessToMerge instanceof Error) {
             continue;
@@ -264,17 +277,69 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             );
           }
         }
-        if (suggestionData) {
-          await injector.get(BusinessesProvider).updateBusiness({
+        const [{ ownerId }, userId] = await Promise.all([
+          injector.get(AdminContextProvider).getVerifiedAdminContext(),
+          getActingUserId(injector),
+        ]);
+
+        // The lock check, every rewrite, the deletes and the audit entry are one transaction that
+        // holds the admin-context row lock: the ledger lock cannot move in between, and a failure
+        // at any step leaves every business and record as it was.
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          const ledgerLock = await injector
+            .get(AdminContextProvider)
+            .getLedgerLockForUpdate(client);
+          // A merge rewrites the records that name a merged business, so none of them may be
+          // locked. The records of the target are not written.
+          const withLockedRecords = await injector
+            .get(LedgerProvider)
+            .getEntitiesWithLockedRecords([targetBusinessId, ...idsToMerge], ledgerLock, client);
+          const lockedMerged = idsToMerge.filter(id => withLockedRecords.has(id));
+          if (lockedMerged.length > 0) {
+            const name = nameOf(lockedMerged[0]);
+            // The other way round works when this is the only business with locked records.
+            throw new LedgerLockError(
+              withLockedRecords.size === 1
+                ? `Business "${name}" has locked ledger records, which a merge would rewrite, so it cannot be merged into another business. Keep it as the target and merge the other business into it instead.`
+                : `Business "${name}" has locked ledger records, which a merge would rewrite, so these businesses cannot be merged.`,
+              { financialEntityIds: [...withLockedRecords], ledgerLock },
+            );
+          }
+
+          // one after the other: they share the transaction's connection
+          for (const businessIdToMerge of idsToMerge) {
+            await financialEntitiesProvider.replaceFinancialEntity(
+              targetBusinessId,
+              businessIdToMerge,
+              true,
+            );
+          }
+
+          await businessesProvider.updateBusiness({
             businessId: targetBusinessId,
             suggestionData,
           });
-        }
+
+          await injector.get(AuditLogsProvider).log(
+            {
+              ownerId,
+              userId: userId ?? undefined,
+              action: 'BUSINESSES_MERGED',
+              entity: 'Business',
+              entityId: targetBusinessId,
+              details: {
+                target: { id: targetBusinessId, name: nameOf(targetBusinessId) },
+                merged: idsToMerge.map(id => ({ id, name: nameOf(id) })),
+              },
+            },
+            client,
+          );
+        });
 
         // refetch updated target business
-        const updatedBusiness = await injector
-          .get(BusinessesProvider)
-          .getBusinessByIdLoader.load(targetBusinessId);
+        businessesProvider.invalidateBusinessById(targetBusinessId);
+        const updatedBusiness =
+          await businessesProvider.getBusinessByIdLoader.load(targetBusinessId);
         if (!updatedBusiness || updatedBusiness instanceof Error) {
           throw new GraphQLError(`Target business not found`);
         }
@@ -301,10 +366,17 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     },
     batchUpdateBusinesses: async (_, { businessIds, fields }, { injector }) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      // A classification change the locked period does not allow refuses the whole batch before
+      // anything is written, naming every business in the way, rather than stopping part way at
+      // the first of them.
+      await injector.get(FinancialEntitiesProvider).assertClassificationChangeAllowed(businessIds, {
+        sortCode: fields.sortCode,
+        ...irsCodeUpdateParams(fields),
+      });
+      const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       // sequential: the external green-invoice sync inside updateSingleBusiness is not behind
       // the DB mutex, so a concurrent Promise.all would fire those calls in parallel, and a
       // failure mid-batch should stop rather than leave more partial updates behind
-      const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       for (const businessId of businessIds) {
         updatedBusinesses.push(await updateSingleBusiness(injector, businessId, ownerId, fields));
       }
@@ -355,7 +427,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       const multipleMatchesDescriptions: [string, string[]][] = [];
       const nonMatchesDescriptions: string[] = [];
 
-      Array.from(businessIdsPerDescription.entries()).map(async ([description, businessIds]) => {
+      Array.from(businessIdsPerDescription.entries()).map(([description, businessIds]) => {
         if (businessIds.size === 1) {
           descriptionBusinessPairs.push([description, businessIds.values().next().value!]);
           return;
@@ -388,16 +460,11 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         }
       });
 
-      Array.from(businessTransactions.entries())
-        .map(([businessId, transactionIds]) =>
-          transactionIds.map(transactionId =>
-            injector.get(TransactionsProvider).updateTransactions({
-              businessId,
-              transactionIds: [transactionId],
-            }),
-          ),
-        )
-        .flat();
+      await Promise.all(
+        Array.from(businessTransactions.entries()).map(([businessId, transactionIds]) =>
+          injector.get(TransactionsProvider).updateTransactions({ businessId, transactionIds }),
+        ),
+      );
 
       const newBusinessesIds = await Promise.all(
         uniqueDescriptions.map(async description => {

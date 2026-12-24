@@ -60,6 +60,7 @@ const COLUMN_VALUES: Record<string, string> = {
   'email_ingestion_sender_tag_rules.sender_email': `'seed@example.com'`,
   'discussions.kind': `'issue'`,
   'employee_leave_balances.as_of_month': `'2026-01'`,
+  'saved_report_views.report': `'BALANCE'`,
 };
 
 /**

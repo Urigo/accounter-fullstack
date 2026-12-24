@@ -62,7 +62,8 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
     ON bt.id = btc.business_trip_id
   LEFT JOIN business_trips_dates
     ON business_trips_dates.id = bt.id
-  WHERE business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date < $toDate ;`;
+  WHERE business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date <= $toDate
+    AND ($ownerId::UUID IS NULL OR bt.owner_id = $ownerId);`;
 
 const updateChargeBusinessTrip = sql<IUpdateChargeBusinessTripQuery>`
   INSERT INTO accounter_schema.business_trip_charges (charge_id, business_trip_id, owner_id)
@@ -179,6 +180,14 @@ export class BusinessTripsProvider {
     this.batchChargeIdsByBusinessTripIds(ids),
   );
 
+  /**
+   * Trips that lie wholly within [fromDate, toDate], both days included: the earliest arrival of
+   * the attendees is on or after `fromDate` and their latest departure on or before `toDate`. A
+   * trip that crosses either date is not returned, and neither is a trip without attendee dates.
+   * Without `ownerId` these are the trips of every business in the request's read scope; pass it
+   * to read one business's trips (the tax computation does, so that a scope of several businesses
+   * does not mix them).
+   */
   public getBusinessTripsByDates(params: IGetBusinessTripsByDatesParams) {
     return getBusinessTripsByDates.run(params, this.db);
   }

@@ -16,7 +16,9 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../../financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityExecutionChargesProvider } from '../../../foreign-securities/providers/security-execution-charges.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
@@ -78,7 +80,12 @@ beforeAll(async () => {
       }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(dbClient, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(dbClient, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+dbClient,
+adminContextProvider,
+new AuditLogsProvider(dbClient),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   provider = new PoalimScraperIngestionProvider(
     dbClient,
     authContextProvider,
@@ -91,6 +98,9 @@ beforeAll(async () => {
         businessesProvider,
         {} as never,
         taxCategoriesProvider,
+        adminContextProvider,
+        new AuditLogsProvider(dbClient),
+        new LockedPeriodUseProvider(adminContextProvider),
       ),
       businessesProvider,
       taxCategoriesProvider,

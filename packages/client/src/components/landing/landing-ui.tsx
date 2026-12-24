@@ -1,6 +1,5 @@
 import type { AnchorHTMLAttributes, ReactElement, ReactNode } from 'react';
 import { cn } from '@/lib/utils.js';
-import { useLandingContent } from './landing-i18n.js';
 
 /**
  * The landing page's building blocks, drawn from the Honeycomb tokens. Each one
@@ -90,12 +89,6 @@ export function Tag({
   );
 }
 
-/** Marks something added since the page was last written. */
-export function NewTag(): ReactElement {
-  const { content } = useLandingContent();
-  return <Tag tone="accent">{content.newLabel}</Tag>;
-}
-
 /** Honeycomb's SectionHead: a small label, then a rule that runs to the edge. */
 export function RuleLabel({
   children,
@@ -138,18 +131,17 @@ export function Section({ id, tone = 'canvas', className, children }: SectionPro
 }
 
 export function SectionHeading({
-  eyebrow,
   title,
   description,
+  className,
 }: {
-  eyebrow: string;
   title: string;
   description?: string;
+  className?: string;
 }): ReactElement {
   return (
-    <div>
-      <RuleLabel>{eyebrow}</RuleLabel>
-      <h2 className="mt-6 max-w-3xl font-hc-serif text-3xl leading-tight font-normal text-balance text-hc-fg sm:text-4xl rtl:font-medium">
+    <div className={className}>
+      <h2 className="max-w-3xl font-hc-serif text-3xl leading-tight font-normal text-balance text-hc-fg sm:text-4xl rtl:font-medium">
         {title}
       </h2>
       {description ? (
@@ -161,24 +153,25 @@ export function SectionHeading({
   );
 }
 
-/** A 28px icon tile, as in Honeycomb's Explainer. */
-export function IconTile({
-  accent = false,
+/**
+ * A section whose heading stands in a column of its own, beside what it introduces. For the
+ * sections that are a list to read down; the ones built around a panel keep the heading on top.
+ */
+export function SplitSection({
+  heading,
   children,
-}: {
-  accent?: boolean;
+  ...section
+}: Omit<SectionProps, 'children'> & {
+  heading: { title: string; description?: string };
   children: ReactNode;
 }): ReactElement {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'flex size-7 shrink-0 items-center justify-center rounded-hc-sm [&_svg]:size-4',
-        accent ? 'bg-hc-accent-soft text-hc-on-accent' : 'bg-hc-neutral text-hc-fg-2',
-      )}
-    >
-      {children}
-    </span>
+    <Section {...section}>
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-12">
+        <SectionHeading {...heading} className="lg:sticky lg:top-24 lg:col-span-4 lg:self-start" />
+        <div className="min-w-0 lg:col-span-8">{children}</div>
+      </div>
+    </Section>
   );
 }
 

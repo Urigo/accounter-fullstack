@@ -1,8 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
-import { useQuery } from 'urql';
-import { TaxCategoryToUpdateDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type { EditTaxCategoryQuery } from '../../../relay/__generated__/EditTaxCategoryQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
@@ -15,12 +16,11 @@ import {
 } from '../../ui/dialog.js';
 import { TaxCategoryForm } from '../forms/tax-category-form.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TaxCategoryToUpdate($id: UUID!) {
+const editTaxCategoryQuery = graphql`
+  query EditTaxCategoryQuery($id: UUID!) {
     taxCategory(id: $id) {
       id
-      ...TaxCategoryFormFields
+      ...taxCategoryForm_taxCategory @relay(mask: false)
     }
   }
 `;
@@ -37,11 +37,11 @@ export function EditTaxCategory({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="icon">
+        <Button variant="outline" size="icon" aria-label={t('Edit Tax Category')}>
           <Edit />
         </Button>
       </DialogTrigger>
-      <DialogContent className="w-[400px] max-w-screen-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('Edit Tax Category')}</DialogTitle>
         </DialogHeader>
@@ -58,15 +58,12 @@ type ModalContentProps = {
 };
 
 function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: TaxCategoryToUpdateDocument,
-    variables: {
-      id: taxCategoryId,
-    },
+  const { data, fetching, error } = useFormQuery<EditTaxCategoryQuery>(editTaxCategoryQuery, {
+    id: taxCategoryId,
   });
 
   if (fetching) {
-    return <AccounterSpinner />;
+    return <AccounterSpinner className="mx-auto my-8" />;
   }
 
   const taxCategory = data?.taxCategory;
@@ -82,7 +79,8 @@ function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): React
 
   return (
     <TaxCategoryForm
-      data={taxCategory}
+      taxCategory={taxCategory}
+      onCancel={close}
       onSaved={id => {
         onAdd?.(id);
         close();

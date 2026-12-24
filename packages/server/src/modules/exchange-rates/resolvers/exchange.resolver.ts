@@ -12,7 +12,11 @@ import {
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
-import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/exchange.helper.js';
+import {
+  defineConversionBaseAndQuote,
+  getFiatExchangeRate,
+  orientReportedRate,
+} from '../helpers/exchange.helper.js';
 import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.provider.js';
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
@@ -195,7 +199,13 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       return {
         from: baseCurrency,
         to: quoteCurrency,
-        rate,
+        // the bank reports the pair's rate the same way for both directions; officialRate is
+        // from the currency sold to the currency bought, and this has to compare with it
+        rate: orientReportedRate(
+          rate,
+          Number(baseTransaction.amount),
+          Number(quoteTransaction.amount),
+        ),
       };
     },
   },

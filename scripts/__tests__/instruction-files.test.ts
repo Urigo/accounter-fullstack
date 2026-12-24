@@ -28,9 +28,6 @@ const repoRoot = join(import.meta.dirname, '../..');
 /** Anthropic's guidance for a `CLAUDE.md`. Split a longer one into `.claude/rules/` or a package. */
 const CLAUDE_MD_MAX_LINES = 200;
 
-/** Excluded from the monorepo build and never edited; see "Frozen packages" in `CLAUDE.md`. */
-const FROZEN_PACKAGES = ['old-accounter', 'hashavshevet-mesh', 'payper-mesh'];
-
 type AllowlistEntry = {
   /** The instruction file, relative to the repo root. */
   file: string;
@@ -103,7 +100,6 @@ function instructionFiles(files: string[]): { found: string[]; brokenSkillLinks:
   const found = files
     .filter(path => !path.split('/').includes('node_modules'))
     .filter(path => !path.startsWith('.claude/worktrees/'))
-    .filter(path => !FROZEN_PACKAGES.some(name => path.startsWith(`packages/${name}/`)))
     .filter(
       path =>
         path === 'CLAUDE.md' ||
@@ -283,7 +279,7 @@ function workspaces(files: string[]): Map<string, Workspace> {
 
   for (const path of files) {
     const match = /^packages\/([^/]+)\/package\.json$/.exec(path);
-    if (!match || FROZEN_PACKAGES.includes(match[1]!)) continue;
+    if (!match) continue;
     const dir = join(repoRoot, 'packages', match[1]!);
     if (!existsSync(join(dir, 'package.json'))) continue;
     const manifest = read(dir);
@@ -460,7 +456,6 @@ describe('agent instruction files', () => {
       ]),
     );
     expect(result.files.some(file => file.startsWith('.claude/worktrees/'))).toBe(false);
-    expect(result.files.some(file => file.startsWith('packages/old-accounter/'))).toBe(false);
   });
 
   describe('references', () => {

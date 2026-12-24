@@ -2,39 +2,24 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { buildAuthContext, type BusinessMembership } from '../auth/identity.js';
-import type { AuthPrincipal } from '../auth/token.js';
-import { searchChargesTool } from '../tools/charges.js';
+import { GUILD, oneBusiness } from '../native/__tests__/native-harness.js';
+import { queryTool } from '../native/tools.js';
+import { NativeUpstream } from '../native/upstream.js';
 import { executeRegisteredTool } from '../tools/execute.js';
 import { UpstreamError, UpstreamGraphQLClient } from '../upstream/graphql-client.js';
 
 /**
- * Practical performance & timeout validation for phase-1 read-only workloads
- * (blueprint Prompt 22). Deterministic and service-free: the upstream is an
- * injected `fetchImpl`, so the numbers reflect our own pipeline overhead
- * (validation → policy → handler → client), not a real network.
+ * Practical performance & timeout validation for a read. Deterministic and
+ * service-free: the upstream is an injected `fetchImpl`, so the numbers reflect
+ * our own pipeline overhead (validation → policy → handler → parsing the
+ * operation → sending it → encoding the result), not a real network.
  *
  * Kept lightweight enough to run in the normal suite; it also writes a short
  * benchmark summary artifact to `packages/mcp-server/bench/summary.md`.
  */
 
-const BUSINESS = 'aa000000-0000-4000-8000-000000000001';
-
-function authContext() {
-  const principal: AuthPrincipal = {
-    subject: 'user-perf',
-    issuer: 'https://tenant.auth0.com/',
-    audience: 'mcp-api',
-    scopes: ['business_owner'],
-    email: 'perf@example.com',
-    expiresAt: undefined,
-    claims: { sub: 'user-perf' },
-  };
-  const memberships: BusinessMembership[] = [
-    { memberBusinessId: BUSINESS, roleId: 'business_owner' },
-  ];
-  return buildAuthContext(principal, memberships);
-}
+const BUSINESS = GUILD;
+const authContext = oneBusiness;
 
 const CHARGES_RESPONSE = {
   data: {
@@ -43,14 +28,12 @@ const CHARGES_RESPONSE = {
         {
           id: 'charge-1',
           userDescription: 'Coffee',
-          // Owner is selected since Phase 5; keep the fixture representative so
-          // the latency budget is measured against the real payload shape.
           owner: { id: BUSINESS, name: 'Acme Ltd' },
           totalAmount: { raw: -12.5, currency: 'ILS' },
           minEventDate: '2026-01-05',
         },
       ],
-      pageInfo: { totalPages: 1, totalRecords: 1, currentPage: null, pageSize: null },
+      pageInfo: { totalPages: 1, totalRecords: 1 },
     },
   },
 };
@@ -90,13 +73,43 @@ function delayedFetch(delayMs: number, body: unknown): typeof fetch {
   }) as unknown as typeof fetch;
 }
 
-function fastClient(): UpstreamGraphQLClient {
-  return new UpstreamGraphQLClient({
+/** The GraphQL server the tools send to, answering at once. */
+function fastUpstream(): NativeUpstream {
+  return new NativeUpstream({
     endpoint: 'http://upstream.local/graphql',
     timeoutMs: 1000,
-    fetchImpl: delayedFetch(0, CHARGES_RESPONSE),
+    agentClient: 'accounter-mcp/perf',
+    fetchImpl: (async () =>
+      new Response(JSON.stringify(CHARGES_RESPONSE), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch,
   });
 }
+
+const CHARGES_QUERY = /* GraphQL */ `
+  query {
+    allCharges(filters: { fromDate: "2026-01-01" }) {
+      nodes {
+        id
+        userDescription
+        owner {
+          id
+          name
+        }
+        totalAmount {
+          raw
+          currency
+        }
+        minEventDate
+      }
+      pageInfo {
+        totalPages
+        totalRecords
+      }
+    }
+  }
+`;
 
 function percentile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0;
@@ -121,29 +134,29 @@ let summary: {
   throughputPerSec: number;
 } | null = null;
 
-async function callCharges(client: UpstreamGraphQLClient, auth = authContext()) {
+async function callCharges(graphql: NativeUpstream, auth = authContext()) {
   return executeRegisteredTool({
-    tool: searchChargesTool,
-    rawArgs: { fromDate: '2026-01-01' },
+    tool: queryTool,
+    rawArgs: { query: CHARGES_QUERY },
     auth,
     correlationId: 'perf',
-    client,
+    graphql,
   });
 }
 
 describe('read-only tool call load', () => {
   it('keeps per-call p95 latency within target', async () => {
     const auth = authContext();
-    const client = fastClient();
+    const graphql = fastUpstream();
 
     // True per-call latency: measured sequentially so the sample reflects
     // pipeline cost, not queueing behind concurrent calls. Warm up first.
-    for (let i = 0; i < 20; i++) await callCharges(client, auth);
+    for (let i = 0; i < 20; i++) await callCharges(graphql, auth);
 
     const durations: number[] = [];
     for (let i = 0; i < 100; i++) {
       const start = performance.now();
-      const result = await callCharges(client, auth);
+      const result = await callCharges(graphql, auth);
       durations.push(performance.now() - start);
       expect(result.isError).toBeUndefined();
     }
@@ -162,7 +175,7 @@ describe('read-only tool call load', () => {
 
   it('sustains throughput under baseline concurrency with no errors', async () => {
     const auth = authContext();
-    const client = fastClient();
+    const graphql = fastUpstream();
 
     const start = performance.now();
     let completed = 0;
@@ -176,7 +189,7 @@ describe('read-only tool call load', () => {
           // so the pool issues exactly LOAD_CALLS across all workers.
           const current = issued++;
           if (current >= LOAD_CALLS) break;
-          const result = await callCharges(client, auth);
+          const result = await callCharges(graphql, auth);
           expect(result.isError).toBeUndefined();
           completed++;
         }
@@ -210,17 +223,23 @@ describe('timeout and retry behavior', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
-  it('does not retry a validation/handler error (only retryable failures loop)', async () => {
-    const client = fastClient();
+  it('does not send a call it refuses (only retryable failures loop)', async () => {
+    const fetchImpl = vi.fn();
     const result = await executeRegisteredTool({
-      tool: searchChargesTool,
-      rawArgs: { fromDate: '2026-13-40' }, // impossible date → VALIDATION_ERROR, no upstream call
+      tool: queryTool,
+      rawArgs: { query: 'mutation { addTag(name: "x") }' }, // not a read → refused, no upstream call
       auth: authContext(),
       correlationId: 'perf',
-      client,
+      graphql: new NativeUpstream({
+        endpoint: 'http://upstream.local/graphql',
+        timeoutMs: 1000,
+        agentClient: 'accounter-mcp/perf',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
     });
     expect(result.isError).toBe(true);
-    expect((result.structuredContent as { code: string }).code).toBe('VALIDATION_ERROR');
+    expect(result.content[0].text).toMatch(/^VALIDATION_ERROR: /);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('completes a delayed-but-within-budget upstream response successfully', async () => {
@@ -253,14 +272,14 @@ afterAll(() => {
   if (!summary) return;
   const artifactPath = fileURLToPath(new URL('../../bench/summary.md', import.meta.url));
   const lines = [
-    '# MCP server — phase 1 benchmark summary',
+    '# MCP server — benchmark summary',
     '',
     '_Generated by `packages/mcp-server/src/__tests__/perf.test.ts`. Numbers reflect in-process',
-    'pipeline overhead (validation → policy → handler → upstream client) with a mocked upstream._',
+    'pipeline overhead (validation → policy → handler → upstream) with a mocked upstream._',
     '',
-    '## Read-only tool call latency',
+    '## Read latency',
     '',
-    `- Scenario: \`accounter_search_charges\` (${summary.latencySamples} sequential samples)`,
+    `- Scenario: \`accounter_query\` listing charges (${summary.latencySamples} sequential samples)`,
     `- p50: ${summary.p50.toFixed(3)} ms`,
     `- p95: ${summary.p95.toFixed(3)} ms (target < ${P95_TARGET_MS} ms)`,
     `- max: ${summary.max.toFixed(3)} ms`,
@@ -273,8 +292,8 @@ afterAll(() => {
     '## Timeout & retry',
     '',
     '- A slow upstream past the timeout budget aborts and surfaces a retryable `TIMEOUT_ERROR`.',
-    '- Retryable failures loop up to `maxRetries` (1 + 2 attempts observed); non-retryable',
-    '  validation/handler errors do not retry.',
+    '- Retryable failures loop up to `maxRetries` (1 + 2 attempts observed); a call the server',
+    '  refuses is not sent at all.',
     '- A delayed-but-within-budget response completes successfully.',
     '',
   ];

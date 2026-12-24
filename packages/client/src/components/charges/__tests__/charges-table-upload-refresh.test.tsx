@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestEnvironment } from '../../../relay/testing-environment.js';
 import { ChargesTable } from '../charges-table.js';
 
 // The upload itself is multipart, which the JSON-only fetch harness below can't read — stub the
@@ -12,7 +13,18 @@ vi.mock('../../../hooks/use-upload-multiple-documents.js', () => ({
   useUploadMultipleDocuments: () => ({ uploading: false, uploadMultipleDocuments }),
 }));
 
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
+
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A charge as a save hands it back: Relay needs the type of an object to file it. */
+const SAVED_CHARGE = { __typename: 'CommonCharge', __isCharge: 'CommonCharge', id: 'charge-1' };
 
 type ChargeFixture = ReturnType<typeof makeCharge>;
 
@@ -49,11 +61,15 @@ function makeCharge(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** Builds an urql client backed by a scripted, request-recording fetch. */
+/** Scripts both clients: the table reads through urql, and its cells save through Relay. */
 function makeClient(
   operations: string[],
   responses: Record<string, (variables: Record<string, unknown>) => unknown>,
 ): Client {
+  current.environment = createTestEnvironment((operationName, variables) => {
+    operations.push(operationName);
+    return { data: (responses[operationName] ?? (() => ({})))(variables) };
+  });
   const mockFetch = (async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as {
       operationName: string;
@@ -190,8 +206,8 @@ describe('charges table refresh after a document upload', () => {
     },
     FetchCharge: () => ({ charge: makeCharge() }),
     ChargesExtendedInfoBatch: () => ({ chargesByIDs: [makeCharge()] }),
-    UpdateCharge: () => ({
-      updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+    UseUpdateChargeMutation: () => ({
+      updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
     }),
     // Opened by the description cell after an edit; no matches closes it again.
     SimilarCharges: () => ({ similarCharges: [] }),
@@ -323,7 +339,7 @@ describe('charges table refresh after a document upload', () => {
     }
     await click(accept);
 
-    expect(operations).toContain('UpdateCharge');
+    expect(operations).toContain('UseUpdateChargeMutation');
     expect(refetched).toEqual(['charge-1']);
     expect(batchFetches(operations)).toBe(1);
   });

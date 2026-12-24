@@ -1,27 +1,25 @@
 import { useCallback } from 'react';
-import {
-  DismissBankValueDateRestatementDocument,
-  type DismissBankValueDateRestatementMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseDismissBankValueDateRestatementMutation } from '../relay/__generated__/UseDismissBankValueDateRestatementMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DismissBankValueDateRestatement($id: UUID!) {
+const mutation: MutationNode<UseDismissBankValueDateRestatementMutation> = graphql`
+  mutation UseDismissBankValueDateRestatementMutation($id: UUID!) {
     dismissBankValueDateRestatement(id: $id)
   }
 `;
 
 type UseDismissBankValueDateRestatement = {
   fetching: boolean;
-  dismiss: (variables: DismissBankValueDateRestatementMutationVariables) => Promise<boolean>;
+  dismiss: (variables: UseDismissBankValueDateRestatementMutation['variables']) => Promise<boolean>;
 };
 
 export const useDismissBankValueDateRestatement = (): UseDismissBankValueDateRestatement => {
   const { fetching, execute } = useApiMutation({
-    document: DismissBankValueDateRestatementDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `dismissBankValueDateRestatement-${variables.id}`,
     loadingMessage: t('Dismissing...'),
@@ -30,7 +28,7 @@ export const useDismissBankValueDateRestatement = (): UseDismissBankValueDateRes
   });
 
   const dismiss = useCallback(
-    async (variables: DismissBankValueDateRestatementMutationVariables) =>
+    async (variables: UseDismissBankValueDateRestatementMutation['variables']) =>
       (await execute(variables)) ?? false,
     [execute],
   );

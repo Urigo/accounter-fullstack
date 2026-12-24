@@ -1,21 +1,19 @@
-import {
-  DeleteTagDocument,
-  type DeleteTagMutation,
-  type DeleteTagMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteTagMutation } from '../relay/__generated__/UseDeleteTagMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteTag($tagId: UUID!) {
+/** `name` is for the notifications; the server is sent the id alone. */
+type DeleteTagVariables = { tagId: string; name: string };
+
+const mutation: MutationNode<WithVariables<UseDeleteTagMutation, DeleteTagVariables>> = graphql`
+  mutation UseDeleteTagMutation($tagId: UUID!) {
     deleteTag(id: $tagId)
   }
 `;
 
 /** The tag name is only used for the notifications, so it rides along with the variables. */
-type DeleteTagVariables = DeleteTagMutationVariables & { name: string };
-
 type UseDeleteTag = {
   fetching: boolean;
   deleteTag: (variables: DeleteTagVariables) => Promise<void>;
@@ -27,14 +25,8 @@ export const useDeleteTag = (): UseDeleteTag => {
   // TODO: add authentication
   // TODO: add local data update method after change
 
-  // The variables are explicit because they carry `name` on top of the mutation's own.
-  const { fetching, execute } = useApiMutation<
-    DeleteTagMutation,
-    DeleteTagVariables,
-    undefined,
-    void
-  >({
-    document: DeleteTagDocument,
+  const { fetching, execute } = useApiMutation({
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.tagId}`,
     loadingMessage: variables => t('Deleting tag [{name}]', { name: variables.name }),
     errorMessage: variables => t('Error deleting new tag [{name}]', { name: variables.name }),

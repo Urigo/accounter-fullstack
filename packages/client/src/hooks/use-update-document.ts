@@ -1,14 +1,14 @@
-import {
-  UpdateDocumentDocument,
-  type UpdateDocumentMutation,
-  type UpdateDocumentMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UpdateDocumentFieldsInput } from '../gql/schema-types.js';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDocumentMutation } from '../relay/__generated__/UseUpdateDocumentMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDocument($documentId: UUID!, $fields: UpdateDocumentFieldsInput!) {
+type Variables = { documentId: string; fields: Partial<UpdateDocumentFieldsInput> };
+
+const mutation: MutationNode<WithVariables<UseUpdateDocumentMutation, Variables>> = graphql`
+  mutation UseUpdateDocumentMutation($documentId: UUID!, $fields: UpdateDocumentFieldsInput!) {
     updateDocument(documentId: $documentId, fields: $fields) {
       __typename
       ... on CommonError {
@@ -25,15 +25,13 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UpdateDocumentSuccessfulResult = Extract<
-  UpdateDocumentMutation['updateDocument'],
+  UseUpdateDocumentMutation['response']['updateDocument'],
   { __typename: 'UpdateDocumentSuccessfulResult' }
 >;
 
 type UseUpdateDocument = {
   fetching: boolean;
-  updateDocument: (
-    variables: UpdateDocumentMutationVariables,
-  ) => Promise<UpdateDocumentSuccessfulResult | void>;
+  updateDocument: (variables: Variables) => Promise<UpdateDocumentSuccessfulResult | void>;
 };
 
 const NOTIFICATION_ID = 'updateDocument';
@@ -43,7 +41,7 @@ export const useUpdateDocument = (): UseUpdateDocument => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateDocumentDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.documentId}`,
     loadingMessage: t('Updating document'),
     errorMessage: variables =>

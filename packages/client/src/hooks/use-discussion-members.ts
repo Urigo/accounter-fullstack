@@ -1,9 +1,9 @@
-import { useQuery } from 'urql';
-import { DiscussionMembersDocument } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UseDiscussionMembersQuery } from '../relay/__generated__/UseDiscussionMembersQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DiscussionMembers($businessId: UUID!) {
+const query = graphql`
+  query UseDiscussionMembersQuery($businessId: UUID!) {
     discussionMembers(businessId: $businessId) {
       userId
       name
@@ -13,7 +13,7 @@ import { DiscussionMembersDocument } from '../gql/graphql.js';
 
 type UseDiscussionMembers = {
   /** The current owners and accountants of the business; undefined until they arrive. */
-  members: { userId: string; name: string }[] | undefined;
+  members: readonly { userId: string; name: string }[] | undefined;
   fetching: boolean;
   error: Error | undefined;
 };
@@ -24,10 +24,8 @@ type UseDiscussionMembers = {
  * read again.
  */
 export function useDiscussionMembers(businessId: string): UseDiscussionMembers {
-  const [{ data, fetching, error }] = useQuery({
-    query: DiscussionMembersDocument,
-    variables: { businessId },
-    requestPolicy: 'cache-and-network',
+  const [{ data, fetching, error }] = useSectionQuery<UseDiscussionMembersQuery>(query, {
+    businessId,
   });
   return { members: data?.discussionMembers, fetching, error };
 }

@@ -1,15 +1,12 @@
-import {
-  CategorizeBusinessTripExpenseDocument,
-  type CategorizeBusinessTripExpenseMutation,
-  type CategorizeBusinessTripExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseCategorizeBusinessTripExpenseMutation } from '../relay/__generated__/UseCategorizeBusinessTripExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CategorizeBusinessTripExpense($fields: CategorizeBusinessTripExpenseInput!) {
+const mutation: MutationNode<UseCategorizeBusinessTripExpenseMutation> = graphql`
+  mutation UseCategorizeBusinessTripExpenseMutation($fields: CategorizeBusinessTripExpenseInput!) {
     categorizeBusinessTripExpense(fields: $fields)
   }
 `;
@@ -17,8 +14,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseCategorizeBusinessTripExpense = {
   fetching: boolean;
   categorizeBusinessTripExpense: (
-    variables: CategorizeBusinessTripExpenseMutationVariables,
-  ) => Promise<CategorizeBusinessTripExpenseMutation['categorizeBusinessTripExpense'] | void>;
+    variables: UseCategorizeBusinessTripExpenseMutation['variables'],
+  ) => Promise<
+    UseCategorizeBusinessTripExpenseMutation['response']['categorizeBusinessTripExpense'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'categorizeBusinessTripExpense';
@@ -28,7 +27,7 @@ export const useCategorizeBusinessTripExpense = (): UseCategorizeBusinessTripExp
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: CategorizeBusinessTripExpenseDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Updating trip expense category'),

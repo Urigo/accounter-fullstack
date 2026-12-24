@@ -1,12 +1,12 @@
 import { Fragment, useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
+import { BusinessTripReportFlightsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
+import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import {
-  BusinessTripReportFlightsRowFieldsFragmentDoc,
   FlightClass,
   type UpdateBusinessTripFlightsExpenseInput,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+} from '../../../../gql/schema-types.js';
 import { useUpdateBusinessTripFlightsExpense } from '../../../../hooks/use-update-business-trip-flights-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';

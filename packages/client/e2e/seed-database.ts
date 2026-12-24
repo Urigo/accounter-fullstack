@@ -13,7 +13,7 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, type ChargeGroup } from './data.js';
+import { addDays, CHARGE_GROUPS, TAGGABLE, type ChargeGroup } from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -52,6 +52,50 @@ async function insertBusiness(client: pg.Client, ownerId: string, name: string):
     ownerId,
   ]);
   return id;
+}
+
+/**
+ * Makes the transaction of a charge one that a bank listed with the account's balance after it, for
+ * the balance report. Only the bank's own row carries a balance the server reads.
+ */
+async function seedBankBalance(
+  client: pg.Client,
+  description: string,
+  date: string,
+  balance: number,
+): Promise<void> {
+  // Its trigger would add a transaction of its own; the seeded one takes the row instead.
+  await client.query(
+    'ALTER TABLE accounter_schema.poalim_ils_account_transactions DISABLE TRIGGER USER',
+  );
+  const { rows: bankRows } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.poalim_ils_account_transactions (
+       event_date, formatted_event_date, serial_number, activity_type_code, activity_description,
+       text_code, reference_number, reference_catenated_number, value_date, formatted_value_date,
+       event_amount, event_activity_type_code, current_balance, internal_link_code,
+       original_event_create_date, transaction_type, data_group_code, expanded_event_date,
+       executing_branch_number, event_id, different_date_indication, table_number, record_number,
+       contra_bank_number, contra_branch_number, contra_account_number, contra_account_type_code,
+       marketing_offer_context, comment_existence_switch, field_desc_display_switch,
+       bank_number, branch_number, account_number)
+     VALUES ($1::date, $1::date, 1, 1, 'e2e', 0, 1, 0, $1::date, $1::date,
+       10, 2, $2, 0, 0, 'REGULAR', 0, 1, 0, 1, '', 0, 0, 0, 0, 0, 0,
+       B'0', B'0', B'0', 12, 600, 1)
+     RETURNING id`,
+    [date, balance],
+  );
+  await client.query(
+    'ALTER TABLE accounter_schema.poalim_ils_account_transactions ENABLE TRIGGER USER',
+  );
+  const { rows: rawRows } = await client.query<{ id: string }>(
+    'INSERT INTO accounter_schema.transactions_raw_list (poalim_ils_id) VALUES ($1) RETURNING id',
+    [bankRows[0]!.id],
+  );
+  await client.query(
+    `UPDATE accounter_schema.transactions SET source_id = $1
+     WHERE charge_id = (SELECT id FROM accounter_schema.charges WHERE user_description = $2)`,
+    [rawRows[0]!.id, description],
+  );
 }
 
 async function seedGroup(
@@ -230,6 +274,7 @@ async function seed(): Promise<void> {
     for (const group of CHARGE_GROUPS) {
       await seedGroup(client, ownerId, accountId, tagIds, group);
     }
+    await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

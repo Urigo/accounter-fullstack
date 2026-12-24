@@ -4,11 +4,23 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { Client, Provider, fetchExchange } from 'urql';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FollowUpsProvider, useFollowUps } from '../../../providers/follow-ups.js';
 import { ChargesTable } from '../charges-table.js';
+import { createTestEnvironment } from '../../../relay/testing-environment.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A charge as a save hands it back: Relay needs the type of an object to file it. */
+const SAVED_CHARGE = { __typename: 'CommonCharge', __isCharge: 'CommonCharge', id: 'charge-1' };
 
 type ChargeFixture = ReturnType<typeof makeCharge>;
 
@@ -49,6 +61,11 @@ function makeClient(
   operations: string[],
   responses: Record<string, (variables: Record<string, unknown>) => unknown>,
 ): Client {
+  // The similar charges are read through Relay: the same script answers both.
+  current.environment = createTestEnvironment((operationName, variables) => {
+    operations.push(operationName);
+    return { data: (responses[operationName] ?? (() => ({})))(variables) };
+  });
   const mockFetch = (async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as {
       operationName: string;
@@ -143,10 +160,10 @@ describe('charges table row refetch', () => {
   it('refetches the charge and repaints the row after a description suggestion is confirmed', async () => {
     const operations: string[] = [];
     const client = makeClient(operations, {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       RefetchChargeForChargesTable: () => ({
         charge: makeCharge({ userDescription: 'Confirmed description' }),
       }),
@@ -166,7 +183,7 @@ describe('charges table row refetch', () => {
     expect(confirm).toBeDefined();
     await click(confirm);
 
-    expect(operations).toContain('UpdateCharge');
+    expect(operations).toContain('UseUpdateChargeMutation');
     expect(operations).toContain('RefetchChargeForChargesTable');
     expect(container.textContent).toContain('Confirmed description');
     expect(container.textContent).not.toContain('Suggested description');
@@ -175,10 +192,10 @@ describe('charges table row refetch', () => {
   it('reads the discussion counter again with the row, so a change to a discussion shows on it', async () => {
     const operations: string[] = [];
     const client = makeClient(operations, {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       // The issue was resolved meanwhile: the charge keeps its discussions, with none open.
       RefetchChargeForChargesTable: () => ({
         charge: makeCharge({ discussionSummary: { total: 2, open: 0 } }),
@@ -215,10 +232,10 @@ describe('charges table row refetch', () => {
     const operations: string[] = [];
     let refetchCount = 0;
     const client = makeClient(operations, {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       RefetchChargeForChargesTable: () => {
         refetchCount += 1;
         return refetchCount === 1
@@ -292,16 +309,16 @@ describe('charges table row refetch', () => {
     let approved = false;
 
     const client = makeClient(operations, {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
       // `charge-2` is a row in the table *and* a similar charge — the case that used to go stale.
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-2',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,
@@ -320,12 +337,12 @@ describe('charges table row refetch', () => {
           },
         ],
       }),
-      BatchUpdateCharges: () => {
+      UseBatchUpdateChargesMutation: () => {
         approved = true;
         return {
           batchUpdateCharges: {
             __typename: 'BatchUpdateChargesSuccessfulResult',
-            charges: [{ id: 'charge-2' }],
+            charges: [{ ...SAVED_CHARGE, id: 'charge-2' }],
           },
         };
       },
@@ -374,7 +391,7 @@ describe('charges table row refetch', () => {
     expect(approve).toBeDefined();
     await click(approve!);
 
-    expect(operations).toContain('BatchUpdateCharges');
+    expect(operations).toContain('UseBatchUpdateChargesMutation');
     // The approval only ever touched charge-2, so that is the row that had to be refreshed.
     expect(refetched.filter(id => id === 'charge-2')).not.toHaveLength(0);
     expect(container.textContent).not.toContain('Stale description');
@@ -384,15 +401,15 @@ describe('charges table row refetch', () => {
 
   it('keeps the follow-up when its review is closed without a decision', async () => {
     const client = makeClient([], {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-2',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,
@@ -442,15 +459,15 @@ describe('charges table row refetch', () => {
     const refetched: string[] = [];
 
     const client = makeClient(operations, {
-      UpdateCharge: () => ({
-        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      UseUpdateChargeMutation: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: SAVED_CHARGE },
       }),
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-elsewhere',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,
@@ -469,10 +486,10 @@ describe('charges table row refetch', () => {
           },
         ],
       }),
-      BatchUpdateCharges: () => ({
+      UseBatchUpdateChargesMutation: () => ({
         batchUpdateCharges: {
           __typename: 'BatchUpdateChargesSuccessfulResult',
-          charges: [{ id: 'charge-elsewhere' }],
+          charges: [{ ...SAVED_CHARGE, id: 'charge-elsewhere' }],
         },
       }),
       RefetchChargeForChargesTable: variables => {
@@ -497,7 +514,7 @@ describe('charges table row refetch', () => {
     await click(modal!.querySelector<HTMLElement>('[role="checkbox"]')!);
     await click(buttonByText(modal!, 'Approve selected')!);
 
-    expect(operations).toContain('BatchUpdateCharges');
+    expect(operations).toContain('UseBatchUpdateChargesMutation');
     // Only charge-1's own post-mutation refresh; the approved charge isn't rendered anywhere.
     expect(refetched).not.toContain('charge-elsewhere');
   });

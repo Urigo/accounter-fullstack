@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import type { DynamicReportSnapshotInput } from '../../../../gql/graphql.js';
+import type { DynamicReportSnapshotInput } from '../../../../gql/schema-types.js';
 import { useInsertDynamicReportTemplate } from '../../../../hooks/use-insert-dynamic-report-template.js';
 import { t } from '../../../../i18n/index.js';
 import { serializeReportTree } from '../utils/template-serialization.js';
@@ -23,7 +23,7 @@ export interface SaveAsNewTemplateDialogRef {
 
 type Props = {
   setSelectedTemplateName: (name: string | null) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   setIsDirty: (dirty: boolean) => void;
   setCurrentTemplate: (template: Template | null) => void;
   reportTree: FlatNode<CustomData>[];
@@ -80,7 +80,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
         });
         setSelectedTemplateName(result.name);
         setIsDirty(false);
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setSaveAsDialogOpen(false);
       setSaveAsName('');

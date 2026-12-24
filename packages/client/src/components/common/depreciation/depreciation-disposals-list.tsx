@@ -1,25 +1,24 @@
 import { useState, type ReactElement } from 'react';
 import { Edit, Trash } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  DepreciationDisposalFieldsFragmentDoc,
-  DepreciationDisposalType,
-  type DepreciationDisposalFieldsFragment,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { DepreciationDisposalType } from '../../../gql/schema-types.js';
 import { formatTimelessDate } from '../../../helpers/dates.js';
 import { formatStringifyAmount } from '../../../helpers/numbers.js';
 import { useDeleteDepreciationDisposal } from '../../../hooks/use-delete-depreciation-disposal.js';
 import { t } from '../../../i18n/index.js';
+import type {
+  DepreciationDisposalsList_disposals$data,
+  DepreciationDisposalsList_disposals$key,
+} from '../../../relay/__generated__/DepreciationDisposalsList_disposals.graphql.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ConfirmationModal, Tooltip } from '../index.js';
 import { DepreciationDisposalModal, REFUND_MODE_LABELS } from './depreciation-disposal-modal.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationDisposalFields on DepreciationDisposal {
+const disposalsFragment = graphql`
+  fragment DepreciationDisposalsList_disposals on DepreciationDisposal @relay(plural: true) {
     id
     type
     refundMode
@@ -67,7 +66,7 @@ import { DepreciationDisposalModal, REFUND_MODE_LABELS } from './depreciation-di
   }
 `;
 
-type Disposal = DepreciationDisposalFieldsFragment;
+type Disposal = DepreciationDisposalsList_disposals$data[number];
 
 const TYPE_LABELS: Record<DepreciationDisposalType, string> = {
   SALE: t('Sale'),
@@ -79,7 +78,7 @@ const amount = (value: number) =>
   value < 0 ? `(${formatStringifyAmount(-value, 0)})` : formatStringifyAmount(value, 0);
 
 type Props = {
-  disposals: FragmentType<typeof DepreciationDisposalFieldsFragmentDoc>[];
+  disposals: DepreciationDisposalsList_disposals$key;
   /** Show which asset each disposal belongs to (on the sale / refund charge) */
   showAsset?: boolean;
   onChange?: () => void;
@@ -94,9 +93,7 @@ export function DepreciationDisposalsList({
   showAsset,
   onChange,
 }: Props): ReactElement | null {
-  const all = rawDisposals.map(disposal =>
-    getFragmentData(DepreciationDisposalFieldsFragmentDoc, disposal),
-  );
+  const all = useFragment(disposalsFragment, rawDisposals);
   const [editing, setEditing] = useState<Disposal | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const { deleteDepreciationDisposal } = useDeleteDepreciationDisposal();

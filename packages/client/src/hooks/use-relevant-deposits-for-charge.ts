@@ -1,9 +1,9 @@
-import { useQuery } from 'urql';
-import { RelevantDepositsForChargeDocument } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UseRelevantDepositsForChargeQuery } from '../relay/__generated__/UseRelevantDepositsForChargeQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query RelevantDepositsForCharge($chargeId: UUID!) {
+const query = graphql`
+  query UseRelevantDepositsForChargeQuery($chargeId: UUID!) {
     relevantDepositsForCharge(chargeId: $chargeId) {
       id
       deposits {
@@ -19,9 +19,8 @@ import { RelevantDepositsForChargeDocument } from '../gql/graphql.js';
 `;
 
 export const useRelevantDepositsForCharge = (chargeId: string) => {
-  const [{ data, fetching, error }] = useQuery({
-    query: RelevantDepositsForChargeDocument,
-    variables: { chargeId },
+  const [{ data, fetching, error }] = useSectionQuery<UseRelevantDepositsForChargeQuery>(query, {
+    chargeId,
   });
 
   return {

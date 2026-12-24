@@ -1,13 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/fragment-masking.js';
-import { SimilarChargesTableFragmentDoc } from '../../../../gql/graphql.js';
-import { getChargeTypeName, type TimelessDateString } from '../../../../helpers/index.js';
+import {
+  getChargeTypeName,
+  type ChargeType,
+  type TimelessDateString,
+} from '../../../../helpers/index.js';
 import { useBatchUpdateCharges } from '../../../../hooks/use-batch-update-charges.js';
 import { t } from '../../../../i18n/index.js';
+import type { SimilarChargesTable_charges$key } from '../../../../relay/__generated__/SimilarChargesTable_charges.graphql.js';
 import { Button } from '../../../ui/button.js';
 import { Card } from '../../../ui/card.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -21,9 +25,8 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SimilarChargesTable on Charge {
+const chargesFragment = graphql`
+  fragment SimilarChargesTable_charges on Charge @relay(plural: true) {
     id
     __typename
     counterparty {
@@ -204,7 +207,7 @@ export function SimilarChargesTable({
   onOpenChange,
   title = t('Similar Charges'),
 }: {
-  data: FragmentType<typeof SimilarChargesTableFragmentDoc>[];
+  data: SimilarChargesTable_charges$key;
   tagIds?: { id: string }[];
   description?: string;
   onOpenChange: (open: boolean) => void;
@@ -213,16 +216,13 @@ export function SimilarChargesTable({
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [rowSelection, setRowSelection] = React.useState({});
 
-  const similarCharges = useMemo(
-    () => data.map(charge => getFragmentData(SimilarChargesTableFragmentDoc, charge)),
-    [data],
-  );
+  const similarCharges = useFragment(chargesFragment, data);
 
   const charges = useMemo((): SimilarCharge[] => {
     const charges: SimilarCharge[] =
       similarCharges.map(c => ({
         id: c.id,
-        chargeType: getChargeTypeName(c.__typename),
+        chargeType: getChargeTypeName(c.__typename as ChargeType),
         counterpartyName: c.counterparty?.name,
         date: c.minEventDate || c.minDebitDate || c.minDocumentsDate || undefined,
         amountRaw: c.totalAmount?.raw,

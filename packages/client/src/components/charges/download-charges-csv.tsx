@@ -1,103 +1,111 @@
 import { useCallback, type ReactElement } from 'react';
 import { format } from 'date-fns';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import {
-  ChargesForCsvExportDocument,
-  type ChargeForCsvExportFieldsFragment,
-} from '../../gql/graphql.js';
 import { t } from '../../i18n/index.js';
+import type { DownloadChargesCsvQuery } from '../../relay/__generated__/DownloadChargesCsvQuery.graphql.js';
+import type { OnErrors } from '../../relay/network.js';
+import { fetchSectionQuery } from '../../relay/section-query.js';
 import { DownloadCSVButton } from '../common/index.js';
-import { convertChargesToCsv } from './charges-csv.js';
+import { convertChargesToCsv, type ChargesForCsv } from './charges-csv.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment ChargeForCsvExportFields on Charge {
-    id
-    __typename
-    minEventDate
-    minDebitDate
-    minDocumentsDate
-    totalAmount {
-      raw
-      currency
-    }
-    vat {
-      raw
-    }
-    counterparty {
+const query = graphql`
+  query DownloadChargesCsvQuery($chargeIDs: [UUID!]!) {
+    chargesByIDs(chargeIDs: $chargeIDs) {
       id
-      name
-    }
-    userDescription
-    tags {
-      id
-      name
-    }
-    taxCategory {
-      id
-      name
-    }
-    accountantApproval
-    validationData {
-      isValid
-      missingInfo
-    }
-    missingInfoSuggestions {
-      description
+      __typename
+      minEventDate
+      minDebitDate
+      minDocumentsDate
+      totalAmount {
+        raw
+        currency
+      }
+      vat {
+        raw
+      }
+      counterparty {
+        id
+        name
+      }
+      userDescription
       tags {
         id
         name
       }
-    }
-    metadata {
-      transactionsCount
-      documentsCount
-      invoicesCount
-      receiptsCount
-      ledgerCount
-      miscExpensesCount
-      openDocuments
-      invalidLedger
-    }
-    ledger {
-      balance {
-        isBalanced
-      }
-      validate {
-        isValid
-        errors
-      }
-    }
-    transactions {
-      id
-      ...TransactionForTransactionsTableFields
-    }
-    additionalDocuments {
-      id
-      ...TableDocumentsRowFields
-    }
-    ... on BusinessTripCharge {
-      businessTrip {
+      taxCategory {
         id
         name
       }
-    }
-    ... on CreditcardBankCharge {
-      validCreditCardAmount
+      accountantApproval
+      validationData {
+        isValid
+        missingInfo
+      }
+      missingInfoSuggestions {
+        description
+        tags {
+          id
+          name
+        }
+      }
+      metadata {
+        transactionsCount
+        documentsCount
+        invoicesCount
+        receiptsCount
+        ledgerCount
+        miscExpensesCount
+        openDocuments
+        invalidLedger
+      }
+      ledger {
+        balance {
+          isBalanced
+        }
+        validate {
+          isValid
+          errors
+        }
+      }
+      transactions {
+        id
+        ...sharedFragments_TransactionForTransactionsTableFields @relay(mask: false)
+      }
+      additionalDocuments {
+        id
+        ...sharedFragments_TableDocumentsRowFields @relay(mask: false)
+      }
+      ... on BusinessTripCharge {
+        businessTrip {
+          id
+          name
+        }
+      }
+      ... on CreditcardBankCharge {
+        validCreditCardAmount
+      }
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargesForCsvExport($chargeIDs: [UUID!]!) {
-    chargesByIDs(chargeIDs: $chargeIDs) {
-      id
-      ...ChargeForCsvExportFields
-    }
+/**
+ * The charges, complete, or a rejection. Relay hands over what arrived when only a part of the
+ * answer failed: a file made of that would lack rows or values with nothing in it to say so.
+ */
+async function fetchChargesForCsv(chargeIDs: string[]): Promise<ChargesForCsv> {
+  const errors: string[] = [];
+  const onErrors: OnErrors = failed => errors.push(...failed.map(error => error.message));
+  const { chargesByIDs } = await fetchSectionQuery<DownloadChargesCsvQuery>(
+    query,
+    { chargeIDs },
+    { metadata: { quiet: true, onErrors } },
+  );
+  if (errors.length > 0) {
+    throw new Error(errors[0]);
   }
-`;
+  return chargesByIDs;
+}
 
 interface Props {
   /** Charge ids to export. Typically the table's selected rows, or all rows when none selected. */
@@ -107,25 +115,19 @@ interface Props {
 }
 
 export const DownloadChargesCsv = ({ chargeIds, businessName }: Props): ReactElement => {
-  const client = useClient();
-
   const createFileVariables = useCallback(async () => {
     const fileName = `${businessName ? `business_${businessName}_` : ''}charges_${format(new Date(), 'yyyy-MM-dd')}`;
     if (chargeIds.length === 0) {
       return { fileContent: '', fileName };
     }
-    const { data, error } = await client
-      .query(ChargesForCsvExportDocument, { chargeIDs: chargeIds })
-      .toPromise();
-    // On a network/GraphQL error `data` is undefined; without this guard we'd silently download a
-    // header-only CSV. Surface the failure and abort so no misleading empty file is produced.
-    if (error) {
+    try {
+      const charges = await fetchChargesForCsv(chargeIds);
+      return { fileContent: convertChargesToCsv(charges), fileName };
+    } catch (error) {
       toast.error(t('Error'), { description: t('Failed to fetch charges for CSV export') });
       throw error;
     }
-    const charges = (data?.chargesByIDs ?? []) as ChargeForCsvExportFieldsFragment[];
-    return { fileContent: convertChargesToCsv(charges), fileName };
-  }, [client, chargeIds, businessName]);
+  }, [chargeIds, businessName]);
 
   return (
     <DownloadCSVButton

@@ -1,23 +1,19 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useMutation } from 'urql';
 import { notifyDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
-import {
-  DeleteDocumentDocument,
-  type DeleteDocumentMutation,
-  type DeleteDocumentMutationVariables,
-} from '../gql/graphql.js';
 import {
   discussionsToDeleteMismatch,
   isDiscussionsChanged,
   type DiscussionsChanged,
 } from '../helpers/discussions-to-delete.js';
 import { t } from '../i18n/index.js';
+import type { UseDeleteDocumentMutation } from '../relay/__generated__/UseDeleteDocumentMutation.graphql.js';
+import { useMutation, type MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteDocument($documentId: UUID!, $discussionsToDelete: Int) {
+const mutation: MutationNode<UseDeleteDocumentMutation> = graphql`
+  mutation UseDeleteDocumentMutation($documentId: UUID!, $discussionsToDelete: Int) {
     deleteDocument(documentId: $documentId, discussionsToDelete: $discussionsToDelete) {
       success
       chargeId
@@ -26,11 +22,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type DeleteDocumentResult = DeleteDocumentMutation['deleteDocument'];
+type DeleteDocumentResult = UseDeleteDocumentMutation['response']['deleteDocument'];
 
 /** A document of a batch delete, with the number of its discussions the delete may take. */
 export type DocumentToDelete = Pick<
-  DeleteDocumentMutationVariables,
+  UseDeleteDocumentMutation['variables'],
   'documentId' | 'discussionsToDelete'
 >;
 
@@ -53,7 +49,7 @@ type UseDeleteDocument = {
    * number, for the dialog to show and ask again.
    */
   deleteDocument: (
-    variables: DeleteDocumentMutationVariables,
+    variables: UseDeleteDocumentMutation['variables'],
   ) => Promise<DeleteDocumentResult | DiscussionsChanged | void>;
   /**
    * Delete several documents, reporting once for the batch rather than once per document.
@@ -77,7 +73,7 @@ export const useDeleteDocument = (): UseDeleteDocument => {
   // TODO: add local data delete method after change
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteDocumentDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.documentId}`,
     loadingMessage: t('Deleting Document'),
     errorMessage: variables =>
@@ -103,7 +99,7 @@ export const useDeleteDocument = (): UseDeleteDocument => {
   // The batch path deliberately does not go through `useApiMutation`: that hook is one call, one
   // toast, and a bulk delete of twenty documents would stack twenty notifications. Fanning out here
   // keeps a single loading toast that resolves into one summary.
-  const [, mutate] = useMutation(DeleteDocumentDocument);
+  const [, mutate] = useMutation(mutation);
 
   const batchDeleteDocuments = useCallback(
     async (documents: DocumentToDelete[]) => {
@@ -187,7 +183,7 @@ export const useDeleteDocument = (): UseDeleteDocument => {
   );
 
   const deleteDocument = useCallback(
-    async (variables: DeleteDocumentMutationVariables) => {
+    async (variables: UseDeleteDocumentMutation['variables']) => {
       const result = await execute(variables);
       if (result && !isDiscussionsChanged(result) && (variables.discussionsToDelete ?? 0) > 0) {
         // A document with no charge took its discussions with it: the open-issues counts read

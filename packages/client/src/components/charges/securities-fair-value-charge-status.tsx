@@ -5,6 +5,7 @@ import { SecuritiesFairValueChargeStatusFieldsFragmentDoc } from '../../gql/grap
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { t } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import { ROUTES } from '../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 import { Button } from '../ui/button.js';
@@ -126,7 +127,8 @@ export function SecuritiesFairValueChargeStatusAlert({
               <ul className="list-disc ps-5">
                 {status.missingPrices.map(missing => (
                   <li key={missing.id}>
-                    <span className="font-medium">{missing.name}</span>: {missing.reason}
+                    <span className="font-medium">{missing.name}</span>:{' '}
+                    {serverText(missing.reason)}
                   </li>
                 ))}
               </ul>
@@ -145,7 +147,7 @@ export function SecuritiesFairValueChargeStatusAlert({
               <p>{t('Other holdings cannot be measured:')}</p>
               <ul className="list-disc ps-5">
                 {status.issues.map(issue => (
-                  <li key={issue}>{issue}</li>
+                  <li key={issue}>{serverText(issue)}</li>
                 ))}
               </ul>
             </div>

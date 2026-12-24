@@ -2,12 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionContentState,
-  DiscussionKind,
-  DiscussionViewFieldsFragmentDoc,
-  type DiscussionViewFieldsFragment,
-} from '../../../../gql/graphql.js';
+import { DiscussionContentState, DiscussionKind, DiscussionViewFieldsFragmentDoc, type DiscussionViewFieldsFragment } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
 import {
   canChangeMessage,

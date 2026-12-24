@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -213,7 +214,7 @@ function CellIssues({ issues }: { issues: readonly CellIssue[] }): ReactElement 
     <ul data-testid="cell-issues" className="space-y-1 text-xs text-red-700">
       {issues.map(issue => (
         <li key={issue.id}>
-          <span className="font-semibold">{issue.severity}</span> {issue.message}
+          <span className="font-semibold">{issue.severity}</span> {serverText(issue.message)}
         </li>
       ))}
     </ul>
@@ -298,7 +299,7 @@ export function CellMarker({
   if (note === null && !editable && !hasIssues) {
     return null;
   }
-  const issueNote = cell.issues.map(issue => issue.message).join('\n');
+  const issueNote = cell.issues.map(issue => serverText(issue.message)).join('\n');
   // with an edit target over the cell the marks sit under it and cannot be hovered: its tooltip
   // carries what they say. Without one the marks take the pointer themselves.
   const hover = editable ? 'pointer-events-none' : 'pointer-events-auto size-2.5';

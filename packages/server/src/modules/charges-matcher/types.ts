@@ -22,7 +22,22 @@ export interface ChargeMatchProto {
   chargeId: string;
   /** Confidence score between 0.00 and 1.00 (two decimal precision) */
   confidenceScore: number;
+  /** What the two charges have in common; none when left out */
+  reasons?: MatchReason[];
 }
+
+/**
+ * Something a transaction charge and a document charge have in common, shown next to a suggestion
+ * so the user sees why it is there. Mirrors the ChargeMatchReason GraphQL enum.
+ */
+export type MatchReason =
+  | 'SAME_AMOUNT'
+  | 'AMOUNT_BEFORE_FEES'
+  | 'CONVERTED_AMOUNT'
+  | 'SAME_BUSINESS'
+  | 'DOCUMENT_NUMBER'
+  | 'CLOSE_DATE'
+  | 'OWN_ACCOUNT_TRANSFER';
 
 /**
  * Result of finding matches for a single charge
@@ -72,6 +87,13 @@ export interface AggregatedTransaction {
   debitDate: TimelessDateString | null;
   /** Concatenated source_description values */
   description: string;
+  /**
+   * Amount the payer sent, before the fees taken out of an incoming payment (such as a SWIFT
+   * transfer's fee); null when no fee was taken out
+   */
+  grossAmount: number | null;
+  /** Descriptions of every transaction, fee transactions included (SWIFT remittance information) */
+  referenceText: string;
 }
 
 /**
@@ -88,6 +110,8 @@ export interface AggregatedDocument {
   date: TimelessDateString;
   /** Concatenated serial numbers and identifiers */
   description: string;
+  /** Serial numbers of every accounting document of the charge (those that have one) */
+  serialNumbers: string[];
   /** Document type (for date matching logic) */
   type: document_type;
   /** Whether the business is on the creditor side */
@@ -172,6 +196,15 @@ export interface MatchScore {
   components: ConfidenceScores;
   /** Whether client gentle scoring was applied (for tie-breakers) */
   gentleMode?: boolean;
+  /** Whether the transactions' text names one of the documents' serial numbers */
+  referenceMatch?: boolean;
+  /**
+   * Whether money moved the other way than the documents say (a payment received against a
+   * supplier's invoice): such a pair is never a match
+   */
+  directionMismatch?: boolean;
+  /** What the two charges have in common */
+  reasons: MatchReason[];
 }
 
 /**

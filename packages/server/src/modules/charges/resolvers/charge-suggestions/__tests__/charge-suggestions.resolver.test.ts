@@ -148,7 +148,7 @@ describe('missingInfoSuggestions phrase matching', () => {
     businesses = [business('b-1', { phrases: ['ACME'], description: 'Acme' })];
     // The schema accepts only ids today, so patch the request's table to cover older rows. The
     // resolver reads this same table: it is cached on the same business list.
-    getPhraseSuggestions(businesses as never)['ACME'] = { description: 'Acme', tags: ['software'] };
+    getPhraseSuggestions(businesses as never)[0][1].tags = ['software'];
     transactionDescriptions = { c1: 'ACME' };
 
     const result = await suggest('c1', makeInjector());
@@ -165,7 +165,7 @@ describe('getPhraseSuggestions', () => {
       business('b-2', { phrases: ['SHARED'], description: 'second' }),
     ] as never);
 
-    expect(table['SHARED']?.description).toBe('second');
+    expect(table).toEqual([['SHARED', { description: 'second', tags: undefined }]]);
   });
 
   it('skips businesses whose suggestion data does not parse, logging each once per request', async () => {

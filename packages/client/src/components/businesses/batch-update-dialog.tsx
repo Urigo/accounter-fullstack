@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactElement } from 'react';
-import type { BatchUpdateBusinessInput } from '../../gql/graphql.js';
+import type { BatchUpdateBusinessInput } from '../../gql/schema-types.js';
 import { useBatchUpdateBusinesses } from '../../hooks/use-batch-update-businesses.js';
 import { useAllCountries } from '../../hooks/use-get-countries.js';
 import { useGetTags } from '../../hooks/use-get-tags.js';

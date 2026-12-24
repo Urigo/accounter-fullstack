@@ -6,6 +6,7 @@ import {
   Circle,
   CircleCheckBig,
   ExternalLink,
+  Info,
   MinusCircle,
   Unplug,
   XCircle,
@@ -16,6 +17,7 @@ import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-busin
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
 import { useUpdateBusiness } from '../../hooks/use-update-business.js';
 import { t, tc } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { ConfirmationModal } from '../common/modals/confirmation-modal.js';
@@ -41,6 +43,7 @@ import {
   type FlaggedFee,
   type ManualAutomationsRunEvent,
   type MergedCharges,
+  type OwnTransferCounterparty,
 } from './manual-automations-events.js';
 
 /** Renders a date-only (`YYYY-MM-DD`) or ISO date-time value; date-only values stay local. */
@@ -142,7 +145,22 @@ function StepCard({
               <ul className="list-disc ps-4">
                 {step.errors.map(error => (
                   <li key={error} className="whitespace-pre-wrap">
-                    {error}
+                    {serverText(error)}
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        {step.notes.length > 0 && (
+          <Alert>
+            <Info className="size-4" />
+            <AlertTitle>{t('Notes')}</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc ps-4">
+                {step.notes.map(note => (
+                  <li key={note} className="whitespace-pre-wrap">
+                    {serverText(note)}
                   </li>
                 ))}
               </ul>
@@ -432,10 +450,13 @@ function BusinessDetailsOverridesTable({
 function TransactionsTable({
   rows,
   debitDateHeader,
+  showCounterparty = false,
 }: {
-  rows: (FlaggedFee | FilledDebitDate)[];
+  rows: (FlaggedFee | FilledDebitDate | OwnTransferCounterparty)[];
   /** Adds a column for the debit date the automations filled in */
   debitDateHeader?: string;
+  /** Adds a column for the counterparty the automations set */
+  showCounterparty?: boolean;
 }): ReactElement {
   return (
     <Table>
@@ -446,6 +467,7 @@ function TransactionsTable({
           <TableHead>{t('Amount')}</TableHead>
           <TableHead>{t('Description')}</TableHead>
           {debitDateHeader && <TableHead>{debitDateHeader}</TableHead>}
+          {showCounterparty && <TableHead>{t('Counterparty')}</TableHead>}
           <TableHead>{t('Charge')}</TableHead>
         </TableRow>
       </TableHeader>
@@ -461,6 +483,9 @@ function TransactionsTable({
             {debitDateHeader && (
               <TableCell>{'debitDate' in row ? formatDate(row.debitDate) : null}</TableCell>
             )}
+            {showCounterparty && (
+              <TableCell>{'counterparty' in row ? row.counterparty.name : null}</TableCell>
+            )}
             <TableCell>
               <ChargeLink chargeId={row.transaction.chargeId}>{tc('action', 'Open')}</ChargeLink>
             </TableCell>
@@ -473,7 +498,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = t('Manual Automations');
 const PAGE_DESCRIPTION = t(
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, gather securities withholding corrections into one charge each, pull Deel documents, and merge bank transfers into the Deel payments they paid',
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, merge Payoneer withdrawals with their bank deposits, merge payments into the invoices they name, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, gather securities withholding corrections into one charge each, pull Deel documents, and merge bank transfers into the Deel payments they paid',
 );
 
 type ManualAutomationsViewProps = {
@@ -508,6 +533,9 @@ export function ManualAutomationsView({
     mergedCharges,
     swiftMerges,
     transferFeeMerges,
+    ownTransferMerges,
+    ownTransferCounterparties,
+    invoicePaymentMerges,
     dividendCorrectionMerges,
     transferDocumentMerges,
     assignedCounterparties,
@@ -603,6 +631,36 @@ export function ManualAutomationsView({
             itemsCount={transferFeeMerges.length}
           >
             <MergedChargesTable merges={transferFeeMerges} referenceHeader={t('Fee reference')} />
+          </StepCard>
+          <StepCard
+            title={t('Payoneer withdrawals merged with their bank deposits')}
+            step={steps[ManualAutomationStep.MergeOwnAccountTransfers]}
+            itemsCount={ownTransferMerges.length + ownTransferCounterparties.length}
+          >
+            {ownTransferMerges.length > 0 && (
+              <MergedChargesTable
+                merges={ownTransferMerges}
+                referenceHeader={t('Withdrawal reference')}
+              />
+            )}
+            {ownTransferCounterparties.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-muted-foreground">
+                  {t('Counterparties set, with nothing merged')}
+                </p>
+                <TransactionsTable rows={ownTransferCounterparties} showCounterparty />
+              </div>
+            )}
+          </StepCard>
+          <StepCard
+            title={t('Payments merged into the invoices they name')}
+            step={steps[ManualAutomationStep.MergeInvoicePayments]}
+            itemsCount={invoicePaymentMerges.length}
+          >
+            <MergedChargesTable
+              merges={invoicePaymentMerges}
+              referenceHeader={t('Invoice number')}
+            />
           </StepCard>
           <StepCard
             title={t('Counterparties set from bank transfer orders')}

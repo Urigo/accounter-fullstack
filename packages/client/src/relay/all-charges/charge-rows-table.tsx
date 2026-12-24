@@ -70,8 +70,7 @@ type Props = {
 };
 
 /**
- * Charges in Relay's store, for a screen that saves through the Relay charge hooks
- * (`RelayChargeHooksProvider`): their payloads are in the store as they arrive, so a row needs no
+ * Charges in Relay's store. What a save hands back is in the store as it arrives, so a row needs no
  * request after an edit that handed back its charge or its status. After any other edit the row
  * reads its charge again by id.
  */
@@ -133,13 +132,13 @@ export function ChargeRowsTable({
           deferredById.get(charge.id),
           {
             onChange: refresh,
-            // The Relay mutation filed the charge it handed back; without one, read the row again.
+            // The save filed the charge it handed back; without one, read the row again.
             onSaved: saved => {
               if (!saved) {
                 refresh();
               }
             },
-            // The Relay mutation set the status on the charge.
+            // The save set the status on the charge.
             onApprovalSaved: () => undefined,
             onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
             onDelete: () => removeRow(charge.id),

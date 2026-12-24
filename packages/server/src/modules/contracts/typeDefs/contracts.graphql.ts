@@ -30,7 +30,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Record a client contract (billing agreement) owned by the caller's business: the term, the amount per billing cycle and the type of document to issue for it. For a renewal, input.deactivateContracts marks earlier contracts inactive before the new one is inserted; that is not rolled back if the insert then fails. Returns the new contract. "
+    " Record a client contract (billing agreement) owned by the caller's business: the term, the amount per billing cycle and the type of document to issue for it. For a renewal, input.deactivateContracts marks earlier contracts inactive, together with the insert or not at all. Returns the new contract. "
     createContract(input: CreateContractInput!): Contract!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -128,7 +128,7 @@ export default gql`
     msCloud: URL
     " false records the contract as already retired "
     isActive: Boolean!
-    " number of operations per month the contract includes, as a full count "
+    " number of operations per month the contract includes, as a full count. Omitted means 0 "
     operationsLimit: BigInt
     " ids of existing contracts to mark inactive before this one is created, as when renewing "
     deactivateContracts: [UUID!]

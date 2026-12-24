@@ -8,7 +8,9 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../../financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityBusinessesProvider } from '../security-businesses.provider.js';
 
@@ -65,13 +67,21 @@ function createProvider(ownerId = TEST_OWNER_ID) {
   );
   const adminContextProvider = createMockAdminContextProvider(ownerId);
   const businessesProvider = new BusinessesProvider(dbClient, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(dbClient, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+dbClient,
+adminContextProvider,
+new AuditLogsProvider(dbClient),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     dbClient,
     businessesProvider,
     // BusinessesOperationProvider is only used by delete/replace paths this suite never takes.
     {} as never,
     taxCategoriesProvider,
+    adminContextProvider,
+    new AuditLogsProvider(dbClient),
+    new LockedPeriodUseProvider(adminContextProvider),
   );
 
   return new SecurityBusinessesProvider(

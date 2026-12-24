@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { CircleAlert, CircleCheck } from 'lucide-react';
-import type { VatReportFilter } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { PCNGenerator } from './pcn-generator.js';
 
 /**

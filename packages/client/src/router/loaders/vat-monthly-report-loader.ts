@@ -1,6 +1,6 @@
 import { redirect, type LoaderFunctionArgs, type ShouldRevalidateFunction } from 'react-router';
 import { rememberedUserContext } from './root-loader.js';
-import { startQuery, startQueryForUser } from './start-query.js';
+import { startReportQuery } from './start-query.js';
 
 /**
  * VAT monthly report route loader: starts the report's query as soon as the router matches the
@@ -30,22 +30,20 @@ export function vatMonthlyReportLoader({
     import('../../relay/__generated__/VatMonthlyReportQuery.graphql.js'),
     import('../../relay/section-query.js'),
   ]);
-  const start = (
-    [utils, { default: query }, { prefetchSectionQuery }]: Awaited<typeof code>,
-    adminBusinessId?: string,
-  ) => {
-    const filter = utils.readVatReportFilterFromUrl(
-      params['month'],
-      url.searchParams,
-      adminBusinessId,
-    );
-    return filter.financialEntityId
-      ? prefetchSectionQuery(query, utils.vatReportVariables(filter))
-      : null;
-  };
-  return url.searchParams.has('business')
-    ? startQuery(code, loaded => start(loaded))
-    : startQueryForUser(code, (loaded, user) => start(loaded, user.adminBusinessId));
+  return startReportQuery(
+    code,
+    url.searchParams,
+    ([utils, { default: query }, { prefetchSectionQuery }], adminBusinessId) => {
+      const filter = utils.readVatReportFilterFromUrl(
+        params['month'],
+        url.searchParams,
+        adminBusinessId,
+      );
+      return filter.financialEntityId
+        ? prefetchSectionQuery(query, utils.vatReportVariables(filter))
+        : null;
+    },
+  );
 }
 
 /** The screen reads the URL itself and asks for each month's report as it changes. */

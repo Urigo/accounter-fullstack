@@ -19,10 +19,13 @@ const { toastMock, useMutationMock, useQueryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
-  useQuery: useQueryMock,
+}));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -118,7 +121,7 @@ describe('DeleteDocumentButton', () => {
     await click('Confirm');
     expect(mutate).toHaveBeenCalledWith(
       { documentId: DOCUMENT_ID, discussionsToDelete: 0 },
-      undefined,
+      {},
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -137,7 +140,7 @@ describe('DeleteDocumentButton', () => {
     await click('Confirm');
     expect(mutate).toHaveBeenCalledWith(
       { documentId: DOCUMENT_ID, discussionsToDelete: 2 },
-      undefined,
+      {},
     );
   });
 
@@ -153,7 +156,7 @@ describe('DeleteDocumentButton', () => {
     await click('Confirm');
     expect(mutate).toHaveBeenCalledWith(
       { documentId: DOCUMENT_ID, discussionsToDelete: undefined },
-      undefined,
+      {},
     );
   });
 
@@ -176,7 +179,7 @@ describe('DeleteDocumentButton', () => {
     await click('Confirm');
     expect(mutate).toHaveBeenLastCalledWith(
       { documentId: DOCUMENT_ID, discussionsToDelete: 2 },
-      undefined,
+      {},
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });

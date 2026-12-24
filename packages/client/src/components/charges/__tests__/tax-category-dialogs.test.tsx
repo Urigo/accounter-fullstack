@@ -1,7 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import { AdminContextTaxCategoryDialog } from '../admin-context-tax-category-dialog.js';
 import { SecuritiesTaxCategoryDialog } from '../securities-tax-category-dialog.js';
 
@@ -17,11 +17,11 @@ const {
   regenerateLedgerRecords,
   insertTaxCategory,
 } = vi.hoisted(() => ({
-    insertTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'tc-created' })),
-    updateSecuritiesContext: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
-    updateAdminContextTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
-    regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
-  }));
+  insertTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'tc-created' })),
+  updateSecuritiesContext: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
+  updateAdminContextTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
+}));
 
 vi.mock('urql', () => ({ useQuery: () => [{ data: undefined, fetching: false }, vi.fn()] }));
 
@@ -188,7 +188,10 @@ describe('tax category dialogs of the ledger errors', () => {
 
   it('creates the clearing account with IRS code 7290 by default', async () => {
     await createAndSave(
-      <SecuritiesTaxCategoryDialog taxCategoryKey="FOREIGN_SECURITIES_CLEARING" defaultMode="new" />,
+      <SecuritiesTaxCategoryDialog
+        taxCategoryKey="FOREIGN_SECURITIES_CLEARING"
+        defaultMode="new"
+      />,
       'Set Foreign securities clearing account',
     );
 
@@ -200,7 +203,9 @@ describe('tax category dialogs of the ledger errors', () => {
       },
     });
     expect(updateSecuritiesContext).toHaveBeenCalledWith({
-      input: { taxCategories: [{ key: 'FOREIGN_SECURITIES_CLEARING', taxCategoryId: 'tc-created' }] },
+      input: {
+        taxCategories: [{ key: 'FOREIGN_SECURITIES_CLEARING', taxCategoryId: 'tc-created' }],
+      },
     });
   });
 
@@ -218,7 +223,11 @@ describe('tax category dialogs of the ledger errors', () => {
   it('saves an admin context tax category without regenerating the ledger', async () => {
     const onDone = vi.fn();
     await chooseAndSave(
-      <AdminContextTaxCategoryDialog role="DEFERRED_TAX_ASSET" chargeId="charge-1" onDone={onDone} />,
+      <AdminContextTaxCategoryDialog
+        role="DEFERRED_TAX_ASSET"
+        chargeId="charge-1"
+        onDone={onDone}
+      />,
       'Set Deferred taxes receivable',
     );
 

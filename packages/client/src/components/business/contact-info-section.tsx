@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import type { UpdateBusinessInput } from '@/gql/graphql.js';
+import type { UpdateBusinessInput } from '@/gql/schema-types.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { dirtyFieldMarker, relevantDataPicker, type MakeBoolean } from '@/helpers/index.js';
 import { duplicateEmailError, hasNoDuplicateEmails } from '@/helpers/list-input-validation.js';
@@ -32,7 +32,7 @@ import { useAllCountries } from '@/hooks/use-get-countries.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import { t } from '../../i18n/index.js';
 import type {
   ContactInfoSection_business$data,

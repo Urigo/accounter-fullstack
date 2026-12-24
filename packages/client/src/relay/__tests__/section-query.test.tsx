@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
+  commitLocalUpdate,
   Environment,
   Network,
   Observable,
@@ -10,15 +11,15 @@ import {
   type Variables,
 } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
 import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
+import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
+import { noteFetched } from '../network.js';
 import {
   fetchSectionQuery,
   prefetchSectionQuery,
   useSectionQuery,
   type SectionQueryResult,
 } from '../section-query.js';
-import { noteFetched } from '../network.js';
 
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
 
@@ -49,12 +50,17 @@ let names: Record<string, string>;
 const requests: Variables[] = [];
 /** When set, answers wait in `pending` until a test lets them through. */
 let delayAnswers: boolean;
+/** When set, the server cannot be reached. */
+let failing: boolean;
 const pending: (() => void)[] = [];
 
 function createEnvironment(): Environment {
   return new Environment({
     network: Network.create((_request, variables) => {
       requests.push(variables);
+      if (failing) {
+        return Observable.create(sink => sink.error(new Error('offline')));
+      }
       const id = variables.taxCategoryId as string;
       const answer = answerFor(id, names[id] ?? 'unknown') as GraphQLResponse;
       if (!delayAnswers) {
@@ -76,11 +82,13 @@ let container: HTMLDivElement;
 let seen: SectionQueryResult<{ financialEntity: { name: string } }>[];
 let refetch: () => Promise<void>;
 
-function Reader({ id, keep = false }: { id: string; keep?: boolean }): ReactElement {
+type ReaderProps = { id: string; keep?: boolean; asAnswered?: boolean };
+
+function Reader({ id, keep = false, asAnswered = false }: ReaderProps): ReactElement {
   const [result, refetchIt] = useSectionQuery<TaxCategoryQuery>(
     taxCategoryQuery,
     { taxCategoryId: id },
-    { keepPreviousData: keep },
+    { keepPreviousData: keep, asAnswered },
   );
   seen.push(result as (typeof seen)[number]);
   refetch = refetchIt;
@@ -104,6 +112,7 @@ beforeEach(() => {
   current.environment = createEnvironment();
   names = { 'tc-1': 'Office supplies', 'tc-2': 'Travel' };
   delayAnswers = false;
+  failing = false;
   pending.length = 0;
   requests.length = 0;
   seen = [];
@@ -171,6 +180,48 @@ describe('useSectionQuery', () => {
     await answerPending();
     expect(seen.map(result => result.data?.financialEntity.name)).not.toContain('Office supplies');
     expect(container.textContent).toBe('Travel');
+  });
+
+  it('with keepPreviousData, does not pass the last read’s data for the answer of one that failed', async () => {
+    await render('tc-1', true);
+    failing = true;
+    await render('tc-2', true);
+    expect(container.textContent).toBe('-');
+    expect(seen.at(-1)?.error?.message).toBe('offline');
+    expect(seen.at(-1)?.fetching).toBe(false);
+  });
+
+  it('says parts are still to come until the answer is complete', async () => {
+    delayAnswers = true;
+    await render('tc-1');
+    expect(seen.at(-1)?.hasNext).toBe(true);
+    await answerPending();
+    expect(seen.at(-1)?.hasNext).toBe(false);
+  });
+
+  it('asAnswered: gives each answer as it came, and follows no other change in the store', async () => {
+    await act(async () => {
+      await fetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    });
+    delayAnswers = true;
+    await act(async () => root.render(<Reader id="tc-1" asAnswered />));
+    // What the store has is not shown: a draft starts from the server's answer.
+    expect(container.textContent).toBe('-');
+    await answerPending();
+    expect(container.textContent).toBe('Office supplies');
+    const first = seen.at(-1)?.data;
+
+    act(() =>
+      commitLocalUpdate(current.environment as Environment, store =>
+        store.get('tc-1')?.setValue('Renamed elsewhere', 'name'),
+      ),
+    );
+    expect(seen.at(-1)?.data).toBe(first);
+
+    names['tc-1'] = 'Renamed on the server';
+    delayAnswers = false;
+    await act(async () => refetch());
+    expect(container.textContent).toBe('Renamed on the server');
   });
 
   it('with keepPreviousData, keeps the last read’s data until the new one is in', async () => {

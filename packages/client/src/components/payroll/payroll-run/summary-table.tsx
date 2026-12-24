@@ -13,6 +13,7 @@ import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatIls, NOTABLE_CHANGE, relativeChange, splitMonth } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Badge } from '../../ui/badge.js';
@@ -148,7 +149,7 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
           <Badge
             variant="outline"
             className="border-amber-300 bg-amber-50 text-amber-900"
-            title={row.original.warnings.join('\n')}
+            title={row.original.warnings.map(serverText).join('\n')}
           >
             <AlertTriangle className="size-3" />
             {row.original.warnings.length}

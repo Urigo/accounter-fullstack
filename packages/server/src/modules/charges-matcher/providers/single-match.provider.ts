@@ -12,8 +12,17 @@ import {
   minTimelessDate,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { isWithinDateWindow } from '../helpers/candidate-filter.helper.js';
-import type { Document, DocumentCharge, Transaction, TransactionCharge } from '../types.js';
+import {
+  isValidTransactionForMatching,
+  isWithinDateWindow,
+} from '../helpers/candidate-filter.helper.js';
+import type {
+  Document,
+  DocumentCharge,
+  MatchReason,
+  Transaction,
+  TransactionCharge,
+} from '../types.js';
 import { aggregateDocuments } from './document-aggregator.js';
 import { scoreMatch } from './match-scorer.provider.js';
 import { aggregateTransactions } from './transaction-aggregator.js';
@@ -30,6 +39,8 @@ export interface MatchResult {
     business: number;
     date: number;
   };
+  /** What the two charges have in common */
+  reasons: MatchReason[];
   dateProximity?: number; // Days between earliest tx date and latest doc date (for tie-breaking)
   gentleMode?: boolean; // Whether gentle client scoring applied
 }
@@ -40,7 +51,16 @@ export interface MatchResult {
 export interface FindMatchesOptions {
   maxMatches?: number; // Default 5
   dateWindowMonths?: number; // Default 12
+  /** Candidates scoring below this are left out. Default {@link MIN_SUGGESTION_CONFIDENCE} */
+  minConfidence?: number;
 }
+
+/**
+ * The lowest score worth suggesting. Any document in the transaction's currency scores about 0.35
+ * whatever its amount and business, so without a floor every charge gets five suggestions and most
+ * mean nothing. From 0.5 up a candidate shares the business, or the amount, with the charge.
+ */
+export const MIN_SUGGESTION_CONFIDENCE = 0.5;
 
 /**
  * Type guard: check if charge is TransactionCharge
@@ -146,6 +166,7 @@ export async function findMatches(
 ): Promise<MatchResult[]> {
   const maxMatches = options?.maxMatches ?? 5;
   const dateWindowMonths = options?.dateWindowMonths ?? 12;
+  const minConfidence = options?.minConfidence ?? MIN_SUGGESTION_CONFIDENCE;
 
   // Step 1: Validate source charge is unmatched
   validateUnmatchedCharge(sourceCharge);
@@ -185,9 +206,14 @@ export async function findMatches(
     return isWithinDateWindow(sourceDate, candidateDate, dateWindowMonths);
   });
 
-  // Step 6: Filter candidates using candidate filter logic
-  // Note: Additional filtering (is_fee, null checks) is handled by aggregators
-  // which will throw errors for invalid data
+  // Step 6: Leave out charges that hold only fees. Fees are never matched to a
+  // document, so such a charge is an ordinary one to skip, not a failed scoring.
+  // Other checks (currencies, null values) are handled by the aggregators, which
+  // throw for invalid data.
+  const matchableCandidates = windowFilteredCandidates.filter(
+    candidate =>
+      !isTransactionCharge(candidate) || candidate.transactions.some(isValidTransactionForMatching),
+  );
 
   // Step 7: Exclude candidates with same chargeId
   const sameChargeCandidate = windowFilteredCandidates.find(
@@ -210,7 +236,7 @@ export async function findMatches(
   };
 
   const scoredResults = await Promise.all(
-    windowFilteredCandidates.map(async (candidate): Promise<ScoredCandidate | null> => {
+    matchableCandidates.map(async (candidate): Promise<ScoredCandidate | null> => {
       try {
         const txCharge = isSourceTransaction
           ? (sourceCharge as TransactionCharge)
@@ -220,6 +246,12 @@ export async function findMatches(
           : (sourceCharge as DocumentCharge);
         const matchScore = await scoreMatch(txCharge, docCharge, userId, injector);
 
+        // Not a suggestion: money moved the other way than the documents say, or the two
+        // charges have too little in common
+        if (matchScore.directionMismatch || matchScore.confidenceScore < minConfidence) {
+          return null;
+        }
+
         // Calculate date proximity for tie-breaking
         const dateProximity = calculateDateProximity(txCharge, docCharge);
 
@@ -227,6 +259,7 @@ export async function findMatches(
           chargeId: candidate.chargeId,
           confidenceScore: matchScore.confidenceScore,
           components: matchScore.components,
+          reasons: matchScore.reasons,
           dateProximity,
           gentleMode: matchScore.gentleMode === true,
           _txCharge: txCharge,

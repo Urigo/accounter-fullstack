@@ -31,7 +31,8 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { Switch } from '@/components/ui/switch.js';
-import { Currency, FinancialAccountType, PrivateOrBusinessType } from '@/gql/graphql.js';
+import { Currency, FinancialAccountType } from '@/gql/graphql.js';
+import { PrivateOrBusinessType } from '@/gql/schema-types.js';
 import { useCreateFinancialAccount } from '@/hooks/use-create-financial-account.js';
 import { useUpdateFinancialAccount } from '@/hooks/use-update-financial-account.js';
 import { t } from '../../i18n/index.js';

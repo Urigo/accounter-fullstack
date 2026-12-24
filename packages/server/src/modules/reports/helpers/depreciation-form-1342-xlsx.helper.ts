@@ -10,8 +10,8 @@ import {
   sanitizeTextContent,
   type FoundElement,
 } from 'write-excel-file/utility';
-import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-1342.helper.js';
+import { toExcelDate, XLSX_MIME_TYPE } from './report-xlsx.helper.js';
 
 /*
  * Form 1342 as an Excel workbook: one right-to-left, landscape sheet laid out like the accountant's
@@ -31,8 +31,7 @@ import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-13
 
 export const FORM_1342_XLSX_SHEET_NAME = 'טופס 1342';
 
-export const FORM_1342_XLSX_MIME_TYPE =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const FORM_1342_XLSX_MIME_TYPE = XLSX_MIME_TYPE;
 
 /**
  * The template's widths of its columns C to O, in characters, except the notes column (M): wider
@@ -118,12 +117,6 @@ function put(row: Cell[], column: number, cell: CellObject, span = 1): void {
   for (let index = column + 1; index < column + span; index++) {
     row[index] = null;
   }
-}
-
-/** The date at UTC midnight, which `write-excel-file` stores as that calendar date's serial */
-function toExcelDate(date: TimelessDateString): Date {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day));
 }
 
 function amountValue(value: number | null): CellObject {

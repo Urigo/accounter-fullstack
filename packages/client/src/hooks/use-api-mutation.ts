@@ -1,19 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { MutationParameters, SelectorStoreUpdater } from 'relay-runtime';
 import { toast, type ExternalToast } from 'sonner';
-import {
-  useMutation,
-  type AnyVariables,
-  type CombinedError,
-  type OperationContext,
-  type TypedDocumentNode,
-} from 'urql';
 import { handleCommonErrors, type NonCommonError } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
   notifyDuplicateBlocked,
   type ReleaseMutationCall,
 } from '../helpers/mutation-dedupe.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import { useMutation, type MutateOptions, type MutationNode } from '../relay/use-mutation.js';
 
 /** Whether `data` holds a `CommonError` under `path`, as `handleCommonErrors` detects it. */
 function isCommonErrorResult(data: unknown, path: PropertyKey | undefined): boolean {
@@ -55,6 +51,8 @@ export type SuccessToast = ExternalToast & {
   variant?: 'success' | 'warning' | 'info' | 'error';
 };
 
+type Data<TMutation extends MutationParameters> = TMutation['response'] & object;
+
 /** Error notification defaults: long-lived and dismissible, so a failure is never missed. */
 const ERROR_TOAST_DEFAULTS = {
   duration: 100_000,
@@ -62,22 +60,21 @@ const ERROR_TOAST_DEFAULTS = {
 } as const satisfies ExternalToast;
 
 export type UseApiMutationOptions<
-  TData extends object,
-  TVariables extends AnyVariables,
-  TKey extends keyof TData | undefined,
+  TMutation extends MutationParameters,
+  TKey extends keyof Data<TMutation> | undefined,
   TResult,
 > = {
-  /** The generated mutation document, e.g. `AddTagDocument`. */
-  document: TypedDocumentNode<TData, TVariables>;
+  /** The mutation: a `graphql` tag, typed with its artifact (see `MutationNode`). */
+  mutation: MutationNode<TMutation>;
   /**
    * Sonner toast id, so the loading toast is replaced in place by the success or error one.
    * Derive it from the variables to let concurrent calls of the same mutation notify separately.
    */
-  notificationId: FromVariables<TVariables, string>;
+  notificationId: FromVariables<TMutation['variables'], string>;
   /** Heading of the toast shown while the mutation is in flight, e.g. `'Adding tag'`. */
-  loadingMessage: FromVariables<TVariables, string>;
+  loadingMessage: FromVariables<TMutation['variables'], string>;
   /** Description of the error toast, and the prefix of the logged error. */
-  errorMessage: FromVariables<TVariables, string>;
+  errorMessage: FromVariables<TMutation['variables'], string>;
   /**
    * Field of the mutation result that may hold a `CommonError`. When set, a `CommonError`
    * response is reported as an error and excluded from the type handed to `select`.
@@ -90,9 +87,12 @@ export type UseApiMutationOptions<
    * It runs inside the hook's `try`, so throwing from it rejects a response the server reported
    * as unsuccessful, turning it into the hook's error notification.
    */
-  select?: (data: NonCommonError<TData, TKey>, variables: TVariables) => TResult;
+  select?: (
+    data: NonCommonError<Data<TMutation>, TKey>,
+    variables: TMutation['variables'],
+  ) => TResult;
   /** Success notification, or `false` to show none. Defaults to a plain `'Success'` toast. */
-  successToast?: FromResult<TResult, TVariables, SuccessToast | false>;
+  successToast?: FromResult<TResult, TMutation['variables'], SuccessToast | false>;
   /**
    * Side effects to run once the mutation succeeded and its toast was shown — refreshing a cache,
    * or reporting the partial failures inside an otherwise successful batch. Use `select` instead
@@ -100,14 +100,18 @@ export type UseApiMutationOptions<
    * narrowed away. Runs inside the hook's `try`, so throwing from it replaces the success toast
    * with an error one and makes `execute` resolve to nothing.
    */
-  onSuccess?: (result: TResult, variables: TVariables, data: NonCommonError<TData, TKey>) => void;
+  onSuccess?: (
+    result: TResult,
+    variables: TMutation['variables'],
+    data: NonCommonError<Data<TMutation>, TKey>,
+  ) => void;
   /** Overrides for the error notification, on top of {@link ERROR_TOAST_DEFAULTS}. */
   errorToast?: ExternalToast;
   /**
    * Description of the error notification. Receives whatever was thrown, so a hook can surface a
    * server-provided reason instead of its generic message. Defaults to `errorMessage`.
    */
-  errorDescription?: (error: unknown, variables: TVariables) => ReactNode;
+  errorDescription?: (error: unknown, variables: TMutation['variables']) => ReactNode;
   /**
    * A refusal the caller handles itself instead of reporting it as an error, such as a delete the
    * server refused with a number for the dialog to show and ask again. Called with the response's
@@ -116,7 +120,7 @@ export type UseApiMutationOptions<
    * Only for a refusal that changed nothing: it also lifts the `dedupe` guard, so the call can be
    * repeated at once.
    */
-  refusal?: (error: CombinedError, variables: TVariables) => TResult | undefined;
+  refusal?: (error: ResponseError, variables: TMutation['variables']) => TResult | undefined;
   /**
    * Blocks a repeat of this mutation with identical variables while the first call is in flight
    * and for `windowMs` after it settles — for non-idempotent writes with external effects, such as
@@ -136,21 +140,29 @@ export type UseApiMutationOptions<
    * `{ windowMs: MUTATION_DEDUPE_WINDOW_MS }` from `helpers/mutation-dedupe.ts`.
    */
   dedupe?: { windowMs: number; liftOnCommonError?: boolean };
+  /**
+   * Writes into the store what the payload does not file by itself (a scalar result, such as a new
+   * accountant status, or an object to add to a list). Relay files every object with an id that the
+   * payload selects on its own.
+   */
+  updater?: (variables: TMutation['variables']) => SelectorStoreUpdater<TMutation['response']>;
 };
 
-export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
+export type UseApiMutation<TVariables, TResult> = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: ResponseError | undefined;
   /**
-   * Runs the mutation. Resolves to the selected result, or to `undefined` on failure. `context`
-   * is passed to urql for this call alone, e.g. to send it to one business
-   * (`operationContextForBusiness`).
+   * Runs the mutation. Resolves to the selected result, or to `undefined` on failure. `businessId`
+   * sends this call to one business, whichever business the app is scoped to.
    */
-  execute: (variables: TVariables, context?: Partial<OperationContext>) => Promise<TResult | void>;
+  execute: (
+    variables: TVariables,
+    options?: Pick<MutateOptions<MutationParameters>, 'businessId'>,
+  ) => Promise<TResult | void>;
 };
 
 /**
- * Runs a GraphQL mutation with the notification and error handling every mutation hook in this
+ * Runs a mutation through Relay with the notification and error handling every mutation hook in this
  * package shares: a loading toast while in flight, `handleCommonErrors` on the response, a
  * success toast, and an error toast plus a console entry when anything throws.
  *
@@ -158,9 +170,11 @@ export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
  * consuming a purpose-named hook:
  *
  * ```ts
+ * const mutation: MutationNode<UseAddTagMutation> = graphql`mutation UseAddTagMutation …`;
+ *
  * export const useAddTag = (): UseAddTag => {
  *   const { fetching, execute } = useApiMutation({
- *     document: AddTagDocument,
+ *     mutation,
  *     notificationId: variables => `addTag-${variables.tagName}`,
  *     loadingMessage: t('Adding tag'),
  *     errorMessage: variables => t('Error adding new tag [{tagName}]', { tagName: variables.tagName }),
@@ -177,14 +191,13 @@ export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
  * though the options object and its callbacks are re-created on every render.
  */
 export function useApiMutation<
-  TData extends object,
-  TVariables extends AnyVariables,
-  TKey extends keyof TData | undefined = undefined,
-  TResult = NonCommonError<TData, TKey>,
+  TMutation extends MutationParameters,
+  TKey extends keyof Data<TMutation> | undefined = undefined,
+  TResult = NonCommonError<Data<TMutation>, TKey>,
 >(
-  options: UseApiMutationOptions<TData, TVariables, TKey, TResult>,
-): UseApiMutation<TVariables, TResult> {
-  const [{ fetching, error }, mutate] = useMutation(options.document);
+  options: UseApiMutationOptions<TMutation, TKey, TResult>,
+): UseApiMutation<TMutation['variables'], TResult> {
+  const [{ fetching, error }, mutate] = useMutation(options.mutation);
 
   // Reading the options through a ref keeps `execute` stable across renders while still running
   // the latest callbacks, which close over up-to-date props and state. The ref starts out holding
@@ -198,9 +211,12 @@ export function useApiMutation<
   });
 
   const execute = useCallback(
-    async (variables: TVariables, context?: Partial<OperationContext>): Promise<TResult | void> => {
+    async (
+      variables: TMutation['variables'],
+      callOptions?: Pick<MutateOptions<MutationParameters>, 'businessId'>,
+    ): Promise<TResult | void> => {
       const {
-        document,
+        mutation,
         commonErrorPath,
         select,
         successToast,
@@ -209,6 +225,7 @@ export function useApiMutation<
         errorDescription,
         dedupe,
         refusal,
+        updater,
       } = optionsRef.current;
       const notificationId = resolve(optionsRef.current.notificationId, variables);
       const errorMessage = resolve(optionsRef.current.errorMessage, variables);
@@ -217,7 +234,7 @@ export function useApiMutation<
       // cannot both get through.
       let release: ReleaseMutationCall | undefined;
       if (dedupe) {
-        const claim = claimMutationCall(document, variables, dedupe.windowMs);
+        const claim = claimMutationCall(mutation, variables, dedupe.windowMs);
         if (!claim) {
           notifyDuplicateBlocked(notificationId);
           return void 0;
@@ -233,7 +250,7 @@ export function useApiMutation<
       // describe a partly applied batch. Only a hook's `liftOnCommonError` vouches otherwise.
       let mayHaveRun = true;
       try {
-        const res = await mutate(variables, context);
+        const res = await mutate(variables, { ...callOptions, updater: updater?.(variables) });
 
         const refused = res.error && refusal ? refusal(res.error, variables) : undefined;
         if (refused !== undefined) {

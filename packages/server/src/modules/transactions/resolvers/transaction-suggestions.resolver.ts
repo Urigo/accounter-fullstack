@@ -9,6 +9,7 @@ import type {
 import { formatAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { extractTransactionSecurityKeys } from '../../foreign-securities/helpers/security-key.helper.js';
@@ -17,13 +18,26 @@ import {
   matchBusinessByBeneficiary,
   withBusiness,
 } from '../helpers/beneficiary-matching.helper.js';
+import {
+  extractInvoiceNumbers,
+  matchCustomerByInvoice,
+} from '../helpers/payment-reference.helper.js';
 import { matchBusinessBySuggestions } from '../helpers/suggestion-rules.helper.js';
+import { OwnTransfersProvider } from '../providers/own-transfers.provider.js';
 import { TransactionsProvider } from '../providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';
 
 type Suggestion = Omit<Awaited<ResolversTypes['TransactionSuggestions']>, 'business'> & {
   business: string;
+};
+
+/** The admin context's business of the bank, for the origins whose conversions the bank makes. */
+const BANK_BUSINESS_BY_SOURCE_ORIGIN: Partial<
+  Record<string, 'poalimBusinessId' | 'otsarHahayalBusinessId'>
+> = {
+  POALIM: 'poalimBusinessId',
+  OTSAR_HAHAYAL: 'otsarHahayalBusinessId',
 };
 
 /** The business suggested for a transaction that has none, by id; null when there is none to suggest. */
@@ -136,6 +150,22 @@ const missingInfoSuggestions = async (
     }
   }
 
+  // A conversion is made with the bank that holds the account, whatever its free-text memo says.
+  // The memo often names what the money was converted for ("deel dec"), which the phrases of that
+  // business would otherwise claim.
+  const conversionBank = BANK_BUSINESS_BY_SOURCE_ORIGIN[transaction.source_origin ?? ''];
+  const conversionBankId = conversionBank && adminContext.financialAccounts[conversionBank];
+  if (conversionBankId && transaction.charge_id) {
+    const charge = await injector
+      .get(ChargesProvider)
+      .getChargeByIdLoader.load(transaction.charge_id);
+    if (charge?.type === 'CONVERSION') {
+      return {
+        business: conversionBankId,
+      };
+    }
+  }
+
   // A securities trade names the security it traded — in its description, or for a domestic trade
   // in its reference. That key resolves to one business, which is a stronger signal than any
   // phrase — and stronger than the POALIM description heuristics further down, which would
@@ -205,6 +235,39 @@ const missingInfoSuggestions = async (
     return {
       business: suggestedBusinessId,
     };
+  }
+
+  if (!transaction.is_fee) {
+    // A transfer between the owner's own accounts: the other side is the other account's provider
+    const transferCounterparty = await injector
+      .get(OwnTransfersProvider)
+      .suggestCounterparty(transaction);
+    if (transferCounterparty) {
+      return {
+        business: transferCounterparty,
+      };
+    }
+
+    // An incoming payment that names the invoice it pays comes from that invoice's customer
+    const amount = formatAmount(transaction.amount);
+    const invoiceNumbers = amount > 0 ? extractInvoiceNumbers(description) : [];
+    if (invoiceNumbers.length > 0) {
+      const { getIssuedInvoicesByNumberLoader } = injector.get(DocumentsProvider);
+      const invoices = await Promise.all(
+        invoiceNumbers.map(serialNumber =>
+          getIssuedInvoicesByNumberLoader.load({ ownerId: transaction.owner_id, serialNumber }),
+        ),
+      );
+      const customerId = matchCustomerByInvoice(
+        { amount, currency: transaction.currency },
+        invoices.flat(),
+      );
+      if (customerId) {
+        return {
+          business: customerId,
+        };
+      }
+    }
   }
 
   switch (transaction.source_origin) {

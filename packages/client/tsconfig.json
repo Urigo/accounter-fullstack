@@ -38,6 +38,8 @@
     "hebrew-dictionary.ts",
     "preload-route-chunks.ts",
     "preconnect-hints.ts",
+    "landing-head.ts",
+    "og-images.ts",
     "relay-compiler-plugin.ts",
     "mirror-charge-expansion.ts",
     "mirror-shared-fragments.ts",

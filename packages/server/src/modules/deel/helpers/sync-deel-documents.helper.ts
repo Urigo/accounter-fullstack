@@ -10,6 +10,7 @@ import {
   getCreditPurchaseBookings,
   getCreditPurchaseDescription,
   getReceiptCreditBookings,
+  getZeroFeeInvoiceAwaitingReceiptNote,
   getZeroFeeInvoiceIssue,
   type DeelBookings,
 } from './deel-bookkeeping.helper.js';
@@ -57,6 +58,8 @@ type SyncTally = {
   bookingIssues: string[];
   /** Invoices on a receipt whose credits this run booked */
   creditsBookedInvoiceIds: Set<string>;
+  /** New invoices that no receipt pays yet */
+  awaitingReceiptInvoiceIds: Set<string>;
 };
 
 /**
@@ -141,14 +144,15 @@ function countWrittenInvoice(
  * document is still the invoice that run made (see `updateDeelInvoiceRecord`). The entries the
  * settings ask for that cannot be booked are returned as `bookingIssues`, for a person to book by
  * hand, with the new fee invoices of 0 Deel paid from credits (see `getZeroFeeInvoiceIssue`)
- * whose receipt's credits this run did not book.
+ * whose receipt's credits this run did not book. The new fee invoices of 0 that no receipt pays
+ * yet are returned as `notes`: the sync that records their receipt books its credits.
  *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
  */
 export async function syncDeelDocuments(
   injector: Injector,
-): Promise<{ charges: SyncedDeelCharge[]; bookingIssues: string[] }> {
+): Promise<{ charges: SyncedDeelCharge[]; bookingIssues: string[]; notes: string[] }> {
   const { newInvoices, unmatchedExistingInvoices, changedInvoices } =
     await fetchAndFilterInvoices(injector);
 
@@ -158,6 +162,7 @@ export async function syncDeelDocuments(
     formerChargeIds: new Set(),
     bookingIssues: [],
     creditsBookedInvoiceIds: new Set(),
+    awaitingReceiptInvoiceIds: new Set(),
   };
 
   // bring the recorded invoices Deel changed up to date before any of them is matched to a payment
@@ -175,16 +180,27 @@ export async function syncDeelDocuments(
   }
 
   // a fee invoice Deel paid from credits when it issued it has nothing the sync can book, unless
-  // the receipt it is on reports the credits it used and this run booked them
+  // the receipt it is on reports the credits it used and this run booked them. One no receipt
+  // pays yet waits for the run that records its receipt, which books them
+  const zeroFeeInvoices = newInvoices.filter(
+    invoice => !tally.creditsBookedInvoiceIds.has(invoice.id),
+  );
   const bookingIssues = [
-    ...newInvoices.flatMap(invoice =>
-      tally.creditsBookedInvoiceIds.has(invoice.id) ? [] : (getZeroFeeInvoiceIssue(invoice) ?? []),
+    ...zeroFeeInvoices.flatMap(invoice =>
+      tally.awaitingReceiptInvoiceIds.has(invoice.id)
+        ? []
+        : (getZeroFeeInvoiceIssue(invoice) ?? []),
     ),
     ...tally.bookingIssues,
   ];
+  const notes = zeroFeeInvoices.flatMap(invoice =>
+    tally.awaitingReceiptInvoiceIds.has(invoice.id)
+      ? (getZeroFeeInvoiceAwaitingReceiptNote(invoice) ?? [])
+      : [],
+  );
   const { invoiceCountByChargeId, createdChargeIds, formerChargeIds } = tally;
   if (invoiceCountByChargeId.size === 0 && formerChargeIds.size === 0) {
-    return { charges: [], bookingIssues };
+    return { charges: [], bookingIssues, notes };
   }
 
   // delete the charges left empty, both the ones written to and the ones documents moved off
@@ -214,6 +230,7 @@ export async function syncDeelDocuments(
         invoiceCount: invoiceCountByChargeId.get(charge.id) ?? 0,
       })),
     bookingIssues,
+    notes,
   };
 }
 
@@ -278,6 +295,8 @@ async function recordInvoices(
     const chargeId = invoiceChargeMap.get(invoice.id);
     if (chargeId) {
       log('info', 'deel-invoice-matched-through-charge', { invoiceId: invoice.id, chargeId });
+    } else {
+      tally.awaitingReceiptInvoiceIds.add(invoice.id);
     }
 
     const match = createDeelInvoiceMatchFromUnmatchedInvoice(invoice);

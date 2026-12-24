@@ -22,8 +22,7 @@ import {
  * | ------------------------------------------- | ---------------------------------------------- |
  * | buy, sale, transfer (series exchange too)   | the trade date                                 |
  * | redemption                                  | the redemption date: the payment date, when the bank reports one, else the trade date |
- * | dividend                                    | the trade date, the day the bank credits the account: its payment and value dates are when the bank posted it, which can be days later |
- * | interest                                    | the payment date, when the account is credited: else the value date, else the trade date |
+ * | dividend, interest                          | the trade date, the day the payment is for: its payment and value dates are when the bank posted it, which can be days or, for a corrected payment, months later |
  * | dividend in kind                            | the distribution's value date, else the trade date (as `distributionValueDate`) |
  *
  * A corrected date entered by hand (`SecurityEventDateOverride`) replaces all of these.
@@ -38,12 +37,7 @@ import {
 
 /** Where an execution's event date was read from */
 export type SecurityEventDateSource =
-  | 'TRADE_DATE'
-  | 'REDEMPTION_DATE'
-  | 'PAYMENT_DATE'
-  | 'VALUE_DATE'
-  | 'DISTRIBUTION_DATE'
-  | 'OVERRIDE';
+  'TRADE_DATE' | 'REDEMPTION_DATE' | 'DISTRIBUTION_DATE' | 'OVERRIDE';
 
 /** A corrected event date for one execution, entered by hand, with why */
 export type SecurityEventDateOverride = {
@@ -79,13 +73,6 @@ export function securityExecutionEventDate(
     case SecurityTradeType.Redemption:
       return execution.payment_date
         ? { date: execution.payment_date, source: 'REDEMPTION_DATE' }
-        : { date: execution.trade_date, source: 'TRADE_DATE' };
-    case SecurityTradeType.InterestPayment:
-      if (execution.payment_date) {
-        return { date: execution.payment_date, source: 'PAYMENT_DATE' };
-      }
-      return execution.value_date
-        ? { date: execution.value_date, source: 'VALUE_DATE' }
         : { date: execution.trade_date, source: 'TRADE_DATE' };
     default:
       return { date: execution.trade_date, source: 'TRADE_DATE' };

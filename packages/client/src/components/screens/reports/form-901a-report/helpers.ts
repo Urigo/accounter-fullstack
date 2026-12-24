@@ -2,7 +2,7 @@ import {
   DevelopmentArea,
   Report901aForm908Status,
   Report901aRowKind,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import {
   FALLBACK_MIN_YEAR,
   includeYears,

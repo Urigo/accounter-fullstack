@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Settings } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import {
-  ClientInfoForDocumentIssuingDocument,
   Currency,
   DocumentLanguage,
   DocumentLinkType,
   DocumentType,
   DocumentVatType,
-  IssueDocumentClientFieldsFragmentDoc,
+  type IssueDocumentClientFieldsFragment,
 } from '../../../../gql/graphql.js';
-import { getFragmentData } from '../../../../gql/index.js';
 import { useGetAllClients } from '../../../../hooks/use-get-all-clients.js';
 import { t } from '../../../../i18n/index.js';
+import type { IssueDocumentClientQuery } from '../../../../relay/__generated__/IssueDocumentClientQuery.graphql.js';
+import { useFormQuery } from '../../../../relay/form-query.js';
+import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
@@ -43,9 +44,8 @@ export * from './utils/enum-helpers.js';
 export * from './utils/link-type.js';
 export * from './types/document.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ClientInfoForDocumentIssuing($businessId: UUID!) {
+const clientQuery = graphql`
+  query IssueDocumentClientQuery($businessId: UUID!) {
     client(businessId: $businessId) {
       id
       defaultDocumentVatType
@@ -57,7 +57,7 @@ export * from './types/document.js';
           name
         }
       }
-      ...IssueDocumentClientFields
+      ...sharedFragments_IssueDocumentClientFields @relay(mask: false)
     }
   }
 `;
@@ -89,26 +89,19 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
   // arrives. A draft that comes with its client keeps the VAT type it was deduced with.
   const applyClientVatTypeRef = useRef(false);
 
-  const [{ data: clientInfoData, fetching: clientFetching }, fetchNewClient] = useQuery({
-    pause: true,
-    query: ClientInfoForDocumentIssuingDocument,
-    variables: {
-      businessId: selectedClientId ?? '',
-    },
-  });
+  // A new client has a made-up id until it is saved, and nothing to read.
+  const isNewClient = selectedClientId === 'new' || !!selectedClientId?.startsWith('temp-');
+  const { data: clientInfoData, fetching: clientFetching } = useFormQuery<IssueDocumentClientQuery>(
+    clientQuery,
+    { businessId: selectedClientId ?? '' },
+    { pause: !selectedClientId || isNewClient },
+  );
 
   useEffect(() => {
     if (formData.client?.id) {
       setSelectedClientId(formData.client.id);
     }
   }, [formData.client?.id]);
-
-  // on client change, trigger fetch
-  useEffect(() => {
-    if (selectedClientId) {
-      fetchNewClient();
-    }
-  }, [selectedClientId, fetchNewClient]);
 
   const updateClient = useCallback(
     (client: DocumentClient) => {
@@ -122,7 +115,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
   useEffect(() => {
     if (clientInfoData?.client?.integrations.greenInvoiceInfo) {
       const clientInfo = normalizeClientInfo(
-        getFragmentData(IssueDocumentClientFieldsFragmentDoc, clientInfoData.client),
+        asUrqlFragment<IssueDocumentClientFieldsFragment>(clientInfoData.client),
       );
       updateClient(clientInfo);
     }

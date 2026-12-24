@@ -322,18 +322,37 @@ export function getReceiptCreditBookings(
   return bookings;
 }
 
+type ZeroFeeInvoice = Pick<Invoice, 'billing_type' | 'total' | 'label' | 'id'>;
+
+/** Whether a Deel invoice is a fee invoice with a total of 0, which Deel paid from credits */
+function isZeroFeeInvoice(invoice: ZeroFeeInvoice): boolean {
+  return invoice.billing_type === 'FEE' && Number(invoice.total) === 0;
+}
+
 /**
- * The issue a new Deel fee invoice with a total of 0 raises: Deel issues one when it pays the fees
- * from prepaid credits, but reports no amount for the credits it took. The fees its PDF shows are
- * booked by hand, from the credits asset to the fees account. Null for any other invoice.
+ * The issue a new Deel fee invoice with a total of 0 raises when it is on a receipt whose credits
+ * the sync did not book: Deel issues one when it pays the fees from prepaid credits, and the
+ * invoice carries no amount for the credits it took. The fees its PDF shows are booked by hand,
+ * from the credits asset to the fees account. Null for any other invoice.
  */
-export function getZeroFeeInvoiceIssue(
-  invoice: Pick<Invoice, 'billing_type' | 'total' | 'label' | 'id'>,
-): string | null {
-  if (invoice.billing_type !== 'FEE' || Number(invoice.total) !== 0) {
+export function getZeroFeeInvoiceIssue(invoice: ZeroFeeInvoice): string | null {
+  if (!isZeroFeeInvoice(invoice)) {
     return null;
   }
   return `${invoice.label || invoice.id}: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand`;
+}
+
+/**
+ * The note on a new Deel fee invoice with a total of 0 that no receipt pays yet. Deel issues the
+ * receipt of the credits it used later, and the sync that first records that receipt books its
+ * credits (see `getReceiptCreditBookings`), so nothing is booked by hand: entries booked now would
+ * be booked twice. Null for any other invoice.
+ */
+export function getZeroFeeInvoiceAwaitingReceiptNote(invoice: ZeroFeeInvoice): string | null {
+  if (!isZeroFeeInvoice(invoice)) {
+    return null;
+  }
+  return `${invoice.label || invoice.id}: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand`;
 }
 
 type ExistingMiscExpense = Pick<

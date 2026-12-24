@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { CellMarker, OverrideForm } from '../cell-marker.js';
 import { Form973EditingContext, type Form973Editing } from '../editing-context.js';
 import { buildForm973View, type CellView } from '../helpers.js';
-import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { buttonByText, click, typeInto } from './dom.js';
 import { pfeAreaACells, sheetData } from './fixtures.js';
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 afterEach(() => {
   cleanup();
@@ -48,7 +53,9 @@ describe('OverrideForm', () => {
 
     await typeInto(el.querySelector('input') as HTMLInputElement, '');
     await click(buttonByText(el, 'Save override'));
-    expect(byTestId(el, 'override-error').textContent).toBe('Enter a number, or clear the override');
+    expect(byTestId(el, 'override-error').textContent).toBe(
+      'Enter a number, or clear the override',
+    );
   });
 
   it('only offers to clear an override that is saved', async () => {

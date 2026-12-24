@@ -4,7 +4,7 @@ import {
   Report901aForm908Status,
   Report901aIssueSeverity,
   Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 import {
   buildFormTable,
   checkbox,
@@ -130,9 +130,7 @@ describe('buildFormTable', () => {
   });
 
   it('keeps every market beyond the fourth, unnumbered', () => {
-    const markets = ['A', 'B', 'C', 'D', 'E', 'F'].map((code, i) =>
-      market(code, 100 - i, 10),
-    );
+    const markets = ['A', 'B', 'C', 'D', 'E', 'F'].map((code, i) => market(code, 100 - i, 10));
     const table = buildFormTable([israel, ...markets, other], 1000);
 
     expect(table.markets).toHaveLength(6);
@@ -145,7 +143,11 @@ describe('buildFormTable', () => {
   it('shows Israel and the other markets as zero when the server sent none', () => {
     const table = buildFormTable([], 0);
     expect(table.israel).toMatchObject({ revenue: 0, sharePercent: 0 });
-    expect(table.otherMarkets).toMatchObject({ revenue: 0, sharePercent: 0, box: { checked: null } });
+    expect(table.otherMarkets).toMatchObject({
+      revenue: 0,
+      sharePercent: 0,
+      box: { checked: null },
+    });
     expect(table.markets).toHaveLength(4);
   });
 
@@ -179,9 +181,11 @@ describe('buildFormTable', () => {
 
 describe('headerBoxes', () => {
   it('ticks "not obliged" for NOT_REQUIRED', () => {
-    expect(
-      headerBoxes({ form908Status: Report901aForm908Status.NotRequired }).form908,
-    ).toEqual({ notRequired: true, filed: false, filedOn: null });
+    expect(headerBoxes({ form908Status: Report901aForm908Status.NotRequired }).form908).toEqual({
+      notRequired: true,
+      filed: false,
+      filedOn: null,
+    });
   });
 
   it('ticks "yes" with the date for FILED', () => {
@@ -194,19 +198,21 @@ describe('headerBoxes', () => {
   });
 
   it('leaves both unticked for MISSING', () => {
-    expect(
-      headerBoxes({ form908Status: Report901aForm908Status.Missing }).form908,
-    ).toEqual({ notRequired: false, filed: false, filedOn: null });
+    expect(headerBoxes({ form908Status: Report901aForm908Status.Missing }).form908).toEqual({
+      notRequired: false,
+      filed: false,
+      filedOn: null,
+    });
   });
 
   it('ticks the development area', () => {
     const status = { form908Status: Report901aForm908Status.Missing };
-    expect(headerBoxes({ ...status, developmentArea: DevelopmentArea.AreaA }).developmentArea).toEqual(
-      { areaA: true, other: false },
-    );
-    expect(headerBoxes({ ...status, developmentArea: DevelopmentArea.Other }).developmentArea).toEqual(
-      { areaA: false, other: true },
-    );
+    expect(
+      headerBoxes({ ...status, developmentArea: DevelopmentArea.AreaA }).developmentArea,
+    ).toEqual({ areaA: true, other: false });
+    expect(
+      headerBoxes({ ...status, developmentArea: DevelopmentArea.Other }).developmentArea,
+    ).toEqual({ areaA: false, other: true });
     expect(headerBoxes({ ...status, developmentArea: null }).developmentArea).toEqual({
       areaA: false,
       other: false,
@@ -236,11 +242,13 @@ describe('issues', () => {
   ];
 
   it('groups by severity, errors first, leaving empty groups out', () => {
-    expect(groupIssues(issues).map(group => [group.severity, group.issues.map(i => i.id)])).toEqual([
-      [Report901aIssueSeverity.Error, ['e1', 'e2']],
-      [Report901aIssueSeverity.Warning, ['w1']],
-      [Report901aIssueSeverity.Info, ['i1']],
-    ]);
+    expect(groupIssues(issues).map(group => [group.severity, group.issues.map(i => i.id)])).toEqual(
+      [
+        [Report901aIssueSeverity.Error, ['e1', 'e2']],
+        [Report901aIssueSeverity.Warning, ['w1']],
+        [Report901aIssueSeverity.Info, ['i1']],
+      ],
+    );
     expect(groupIssues(issues.slice(0, 1)).map(group => group.severity)).toEqual([
       Report901aIssueSeverity.Info,
     ]);

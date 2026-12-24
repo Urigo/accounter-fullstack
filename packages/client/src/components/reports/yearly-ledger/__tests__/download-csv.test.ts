@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { LedgerCsvFieldsFragment } from '../../../../gql/graphql.js';
+import type { DownloadCsv_report$data } from '../../../../relay/__generated__/DownloadCsv_report.graphql.js';
 import { convertToCSV, unclassifiedAccountsWithOpening } from '../download-csv.js';
 
 const money = (raw: number) => ({ raw, formatted: `₪${raw}` });
 
-type Card = LedgerCsvFieldsFragment['financialEntitiesInfo'][number];
+type Card = DownloadCsv_report$data['financialEntitiesInfo'][number];
 
 function card(
   id: string,
@@ -28,7 +28,11 @@ function card(
     };
   });
   return {
-    entity: { id, name, sortCode: sortCode == null ? null : { id: `sc-${sortCode}`, key: sortCode } },
+    entity: {
+      id,
+      name,
+      sortCode: sortCode == null ? null : { id: `sc-${sortCode}`, key: sortCode },
+    },
     openingBalance: money(opening),
     totalCredit: money(movements.filter(m => m > 0).reduce((a, b) => a + b, 0)),
     totalDebit: money(-movements.filter(m => m < 0).reduce((a, b) => a + b, 0)),
@@ -46,7 +50,7 @@ const report = {
     card('bank', 'Bank', 100, -800, [-500]),
     card('revenue', 'Revenue', 800, 0, [500]),
   ],
-} as unknown as LedgerCsvFieldsFragment;
+} as unknown as DownloadCsv_report$data;
 
 describe('yearly ledger CSV', () => {
   it('ends with the prior years result, opening and closing at the same amount', () => {

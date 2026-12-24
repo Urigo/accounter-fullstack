@@ -6,6 +6,7 @@ import {
 } from '../../../../shared/helpers/index.js';
 import {
   calculateMonthlyVatTotalAmount,
+  incompleteDocumentsOfTheMonth,
   isWithinMonthlyVatAmountTolerance,
   type RawVatReportRecord,
 } from '../../../reports/helpers/vat-report.helper.js';
@@ -52,7 +53,7 @@ export const missingMonthlyVatInfoSuggestions: ResolverFn<
     );
 
     // The month's VAT leaves these documents out, so a match against it would be a guess.
-    if (incompleteDocuments.length > 0) {
+    if (incompleteDocumentsOfTheMonth(incompleteDocuments).length > 0) {
       return null;
     }
 

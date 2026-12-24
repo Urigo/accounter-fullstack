@@ -1,14 +1,11 @@
-import {
-  UpdateDynamicReportTemplateDocument,
-  type UpdateDynamicReportTemplateMutation,
-  type UpdateDynamicReportTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDynamicReportTemplateMutation } from '../relay/__generated__/UseUpdateDynamicReportTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDynamicReportTemplate(
+const mutation: MutationNode<UseUpdateDynamicReportTemplateMutation> = graphql`
+  mutation UseUpdateDynamicReportTemplateMutation(
     $name: String!
     $template: String!
     $snapshot: DynamicReportSnapshotInput
@@ -21,12 +18,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UpdateDynamicReportTemplate =
-  UpdateDynamicReportTemplateMutation['updateDynamicReportTemplate'];
+  UseUpdateDynamicReportTemplateMutation['response']['updateDynamicReportTemplate'];
 
 type UseUpdateDynamicReportTemplate = {
   fetching: boolean;
   updateDynamicReportTemplate: (
-    variables: UpdateDynamicReportTemplateMutationVariables,
+    variables: UseUpdateDynamicReportTemplateMutation['variables'],
   ) => Promise<UpdateDynamicReportTemplate | void>;
 };
 
@@ -37,7 +34,7 @@ export const useUpdateDynamicReportTemplate = (): UseUpdateDynamicReportTemplate
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateDynamicReportTemplateDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
     loadingMessage: t('Updating report template'),
     errorMessage: variables =>

@@ -51,8 +51,8 @@ export const envSchema = zod
     // Tool allowlist: an empty value imposes no restriction (every registered
     // tool is exposed); a non-empty value restricts `tools/list` and `tools/call`
     // to exactly the named tools. Enforced in `mcp/handler.ts` via
-    // `tools/allowlist.ts`. When narrowing, keep `accounter_list_business_memberships`
-    // in the set — it is the discovery entry point for business scoping.
+    // `tools/allowlist.ts`. When narrowing, keep `accounter_search` in the set: the model
+    // finds what to ask for with it.
     MCP_TOOL_ALLOWLIST: emptyStringAsUndefined(zod.string().optional().default('')),
     // Master switch for mutating tools. Defaults to OFF so upgrading a running
     // deployment never silently grants the model write access: an operator has
@@ -60,29 +60,16 @@ export const envSchema = zod
     // MCP_TOOL_ALLOWLIST — turning writes on still respects a narrowed allowlist,
     // and a write tool named in the allowlist stays hidden while this is off.
     MCP_ENABLE_WRITE_TOOLS: booleanFlag('0'),
-    // What becomes of the per-capability tools now that the schema-native ones lead
-    // (`accounter_search`, `accounter_query`, `accounter_mutate`, `accounter_feedback`):
-    //   listed   - still in `tools/list`, each as a one-line deprecation stub, and callable. The
-    //              default, because published pages call them by name and a client may refuse a
-    //              call to a tool it was not shown.
-    //   callable - out of `tools/list`, still callable by name.
-    //   off      - gone.
-    // The write switch and the allowlist apply to them as before.
-    MCP_LEGACY_TOOLS: emptyStringAsUndefined(
-      zod.enum(['listed', 'callable', 'off']).optional().default('listed'),
-    ),
     AUTH0_JWKS_URL: emptyStringAsUndefined(
       zod.url({ message: 'AUTH0_JWKS_URL must be a valid URL' }).optional(),
     ),
     GRAPHQL_UPSTREAM_TIMEOUT_MS: emptyStringAsUndefined(
       zod.coerce.number().int().positive().max(120_000).optional().default(10_000),
     ),
-    // Budget for the operations that are slow by nature rather than by fault:
-    // document ingestion downloads the file, uploads it to Cloudinary and runs
-    // OCR before it writes, and the VAT report read validates every charge in
-    // the month before it answers. The ordinary budget is sized for a database
-    // read and expires before either finishes, so those calls get this one
-    // instead.
+    // Budget for an operation a model runs. One an agent composed can be as heavy
+    // as a report, and a mutation can ingest a document (download, upload, OCR)
+    // before it writes. The ordinary budget is sized for a database read (the
+    // membership lookup, schema search) and would expire before those finish.
     GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS: emptyStringAsUndefined(
       zod.coerce.number().int().positive().max(900_000).optional().default(300_000),
     ),
@@ -175,8 +162,6 @@ export interface AppConfig {
     toolAllowlist: readonly string[];
     /** Whether mutating (write) tools are exposed at all. Off by default. */
     writeToolsEnabled: boolean;
-    /** What becomes of the per-capability tools: see `MCP_LEGACY_TOOLS`. */
-    legacyTools: 'listed' | 'callable' | 'off';
   };
   /**
    * Local dev-auth mode (`MCP_LOCAL_DEV_AUTH_USER_ID`), or `null` when off (the default). When
@@ -274,7 +259,6 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppConfig {
         .map(name => name.trim())
         .filter(Boolean),
       writeToolsEnabled: raw.MCP_ENABLE_WRITE_TOOLS === '1',
-      legacyTools: raw.MCP_LEGACY_TOOLS,
     },
     localDevAuth:
       raw.MCP_LOCAL_DEV_AUTH_USER_ID === undefined

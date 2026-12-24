@@ -5,17 +5,14 @@ import { AnnualAuditProvider } from '../../annual-audit/providers/annual-audit.p
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
-import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import {
   carryForwardApprovals,
   parseLeafApprovals,
   stampApprovals,
 } from '../helpers/dynamic-report-approvals.helper.js';
+import { templateNodes } from '../helpers/dynamic-report-template.helper.js';
 import {
-  isLegacyTemplate,
-  migrateLegacyTemplate,
   parseSnapshotTree,
-  parseTemplate,
   recordToSnapshotFingerprints,
   recordToSnapshotValues,
   snapshotFingerprintsToRecord,
@@ -361,28 +358,7 @@ export const dynamicReportResolver: ReportsModule.Resolvers = {
       // Batched per owner, so narrow to this template. Already ordered newest first by the query.
       return snapshots.filter(snapshot => snapshot.template_name === report.name);
     },
-    template: async (report, _args, { injector }) => {
-      try {
-        return parseTemplate(report.template) as DynamicReportNode[];
-      } catch (error) {
-        // Legacy template: attempt in-place migration before returning
-        try {
-          const raw: unknown[] = JSON.parse(report.template);
-          if (isLegacyTemplate(raw)) {
-            const entityBySortCode = await injector
-              .get(FinancialEntitiesProvider)
-              .getEntityBySortCodeMap();
-            const migrated = migrateLegacyTemplate(
-              raw as Parameters<typeof migrateLegacyTemplate>[0],
-              entityBySortCode,
-            );
-            return migrated as DynamicReportNode[];
-          }
-        } catch {
-          // fall through to the original error
-        }
-        throw errorSimplifier(`Failed to parse template for report ${report.name}`, error);
-      }
-    },
+    template: async (report, _args, { injector }) =>
+      (await templateNodes(injector, report)) as DynamicReportNode[],
   },
 };

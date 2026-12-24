@@ -1,15 +1,12 @@
 import { useCallback, useRef } from 'react';
-import {
-  UpdateReport973ProfileDocument,
-  type UpdateReport973ProfileMutation,
-  type UpdateReport973ProfileMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateReport973ProfileMutation } from '../relay/__generated__/UseUpdateReport973ProfileMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateReport973Profile($year: Int!, $input: Report973ProfileInput!) {
+const mutation: MutationNode<UseUpdateReport973ProfileMutation> = graphql`
+  mutation UseUpdateReport973ProfileMutation($year: Int!, $input: Report973ProfileInput!) {
     updateReport973Profile(year: $year, input: $input) {
       id
       updatedAt
@@ -54,7 +51,7 @@ type UseUpdateReport973Profile = {
    * failure is reported by the error toast, which carries the server's message.
    */
   updateReport973Profile: (
-    variables: UpdateReport973ProfileMutationVariables,
+    variables: UseUpdateReport973ProfileMutation['variables'],
     blockName: string,
   ) => Promise<SavedReport973Profile | null>;
 };
@@ -67,17 +64,12 @@ type UseUpdateReport973Profile = {
 export const useUpdateReport973Profile = (): UseUpdateReport973Profile => {
   // Read by the notification callbacks, which only get the GraphQL variables
   const blockName = useRef('profile');
-  const { fetching, execute } = useApiMutation<
-    UpdateReport973ProfileMutation,
-    UpdateReport973ProfileMutationVariables,
-    undefined,
-    SavedReport973Profile
-  >({
-    document: UpdateReport973ProfileDocument,
+  const { fetching, execute } = useApiMutation({
+    mutation,
     notificationId: variables => `updateReport973Profile-${variables.year}-${blockName.current}`,
     loadingMessage: () => t('Saving the form 973 {current}', { current: blockName.current }),
     errorMessage: () => t('Error saving the form 973 {current}', { current: blockName.current }),
-    select: data => data.updateReport973Profile,
+    select: (data): SavedReport973Profile => data.updateReport973Profile,
     successToast: (_result, variables) => ({
       title: t('Saved'),
       description: t('Saved the form 973 {current} for {year}', {
@@ -88,7 +80,7 @@ export const useUpdateReport973Profile = (): UseUpdateReport973Profile => {
   });
 
   const updateReport973Profile = useCallback(
-    async (variables: UpdateReport973ProfileMutationVariables, name: string) => {
+    async (variables: UseUpdateReport973ProfileMutation['variables'], name: string) => {
       blockName.current = name;
       return (await execute(variables)) ?? null;
     },

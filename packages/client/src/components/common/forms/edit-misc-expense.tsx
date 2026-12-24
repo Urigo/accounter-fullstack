@@ -1,10 +1,8 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  EditMiscExpenseFieldsFragmentDoc,
-  type UpdateMiscExpenseInput,
-} from '../../../gql/graphql.js';
+import { EditMiscExpenseFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import type { UpdateMiscExpenseInput } from '../../../gql/schema-types.js';
 import { useUpdateMiscExpense } from '../../../hooks/use-update-misc-expense.js';
 import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';

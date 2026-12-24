@@ -26,6 +26,21 @@ type ViewerState = {
     roleId: string;
     expiresAt: string;
   }>;
+  workspaceRequest: WorkspaceRequestState | null;
+};
+
+type WorkspaceRequestState = {
+  id: string;
+  email: string;
+  companyName: string;
+  companyNumber: string;
+  banks: string;
+  accountant: string | null;
+  note: string | null;
+  status: 'PENDING' | 'APPROVED' | 'DECLINED';
+  declineReason: string | null;
+  createdAt: string;
+  businessId: string | null;
 };
 
 /**
@@ -75,6 +90,20 @@ const invitation = {
   expiresAt: '2030-01-01T00:00:00.000Z',
 };
 
+const workspaceRequest: WorkspaceRequestState = {
+  id: 'request-1',
+  email: 'new.user@example.com',
+  companyName: 'Example Ltd.',
+  companyNumber: '515555555',
+  banks: 'Bank Hapoalim, Isracard, American Express',
+  accountant: 'Dana Levi, dana@example.com',
+  note: null,
+  status: 'PENDING',
+  declineReason: null,
+  createdAt: '2026-12-20T10:00:00.000Z',
+  businessId: null,
+};
+
 /**
  * The screen under its own urql client and a signed-in Auth0 context.
  *
@@ -119,7 +148,9 @@ type Story = StoryObj<typeof meta>;
 /**
  * The dead end: a verified account with no membership and nothing waiting for
  * it. Accounter is invitation-only, so this explains the situation instead of
- * dropping the user on an empty dashboard.
+ * dropping the user on an empty dashboard, and has the form that asks for a
+ * workspace. Sending the form goes through Relay to the server: run
+ * `yarn mock:server` to see it answer.
  */
 export const NoWorkspace: Story = {
   render: () =>
@@ -130,6 +161,69 @@ export const NoWorkspace: Story = {
       isSuperAdmin: false,
       hasPendingInvitation: false,
       pendingInvitations: [],
+      workspaceRequest: null,
+    }),
+};
+
+/** The request was sent and is waiting for an answer: what was sent, and a way to edit it. */
+export const WorkspaceRequestReceived: Story = {
+  render: () =>
+    renderWelcome({
+      email: 'new.user@example.com',
+      emailVerified: true,
+      status: 'NO_WORKSPACE',
+      isSuperAdmin: false,
+      hasPendingInvitation: false,
+      pendingInvitations: [],
+      workspaceRequest,
+    }),
+};
+
+/** The request was declined: the reason the super-admin gave, and the form to send it again. */
+export const WorkspaceRequestDeclined: Story = {
+  render: () =>
+    renderWelcome({
+      email: 'new.user@example.com',
+      emailVerified: true,
+      status: 'NO_WORKSPACE',
+      isSuperAdmin: false,
+      hasPendingInvitation: false,
+      pendingInvitations: [],
+      workspaceRequest: {
+        ...workspaceRequest,
+        status: 'DECLINED',
+        declineReason: 'The company number does not match the name in the companies registry.',
+      },
+    }),
+};
+
+/** The request was approved: its answer is the invitation to the business created for it. */
+export const WorkspaceRequestApproved: Story = {
+  render: () =>
+    renderWelcome({
+      email: 'new.user@example.com',
+      emailVerified: true,
+      status: 'NO_WORKSPACE',
+      isSuperAdmin: false,
+      hasPendingInvitation: true,
+      pendingInvitations: [
+        { ...invitation, businessName: 'Example Ltd.', roleId: 'business_owner' },
+      ],
+      workspaceRequest: { ...workspaceRequest, status: 'APPROVED', businessId: 'biz-1' },
+    }),
+};
+
+/** Approved, but the invitation expired before it was accepted: nothing to accept, so write to us. */
+export const WorkspaceRequestApprovedInvitationGone: Story = {
+  render: () =>
+    renderWelcome({
+      email: 'new.user@example.com',
+      emailVerified: true,
+      status: 'NO_WORKSPACE',
+      isSuperAdmin: false,
+      hasPendingInvitation: false,
+      pendingInvitations: [],
+      workspaceRequest: { ...workspaceRequest, status: 'APPROVED', businessId: 'biz-1' },
     }),
 };
 
@@ -143,6 +237,7 @@ export const EmailUnverified: Story = {
       isSuperAdmin: false,
       hasPendingInvitation: false,
       pendingInvitations: [],
+      workspaceRequest: null,
     }),
 };
 
@@ -160,6 +255,7 @@ export const InvitationEmailUnverified: Story = {
       isSuperAdmin: false,
       hasPendingInvitation: true,
       pendingInvitations: [],
+      workspaceRequest: null,
     }),
 };
 
@@ -173,6 +269,7 @@ export const InvitationWaiting: Story = {
       isSuperAdmin: false,
       hasPendingInvitation: true,
       pendingInvitations: [invitation],
+      workspaceRequest: null,
     }),
 };
 
@@ -202,6 +299,7 @@ export const MultipleInvitations: Story = {
           roleId: 'accountant',
         },
       ],
+      workspaceRequest: null,
     }),
 };
 

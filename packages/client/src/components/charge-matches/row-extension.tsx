@@ -1,27 +1,28 @@
 import { useState } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { type Row } from '@tanstack/react-table';
-import { ChargeExtendedInfoForChargeMatchesDocument } from '@/gql/graphql.js';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import { t } from '../../i18n/index.js';
+import type { RowExtensionQuery } from '../../relay/__generated__/RowExtensionQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { TableSkeleton } from '../common/index.js';
 import { DocumentsTable } from '../documents-table/index.js';
 import { TransactionsTable } from '../transactions-table/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import type { ChargeMatchRow } from './index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeExtendedInfoForChargeMatches($chargeId: UUID!) {
+const rowExtensionQuery = graphql`
+  query RowExtensionQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       transactions {
         id
-        ...TransactionForTransactionsTableFields
+        ...sharedFragments_TransactionForTransactionsTableFields @relay(mask: false)
       }
       additionalDocuments {
         id
-        ...TableDocumentsRowFields
+        ...sharedFragments_TableDocumentsRowFields @relay(mask: false)
       }
     }
   }
@@ -34,13 +35,13 @@ interface Props {
 export function ChargeMatchesRowExtensions({ row }: Props) {
   const [openSections, setOpenSections] = useState<string[]>(['transactions', 'documents']);
 
-  const [{ data: chargeData, fetching: fetchingData }] = useQuery({
-    query: ChargeExtendedInfoForChargeMatchesDocument,
-    variables: {
+  const [{ data: chargeData, fetching: fetchingData }] = useSectionQuery<RowExtensionQuery>(
+    rowExtensionQuery,
+    {
       chargeId: row.original.id ?? '',
     },
-    pause: !row.original.id,
-  });
+    { pause: !row.original.id },
+  );
 
   const transactions = chargeData?.charge.transactions;
   const hasTransactions = !!transactions && transactions.length > 0;
@@ -72,7 +73,7 @@ export function ChargeMatchesRowExtensions({ row }: Props) {
             <AccordionContent>
               {transactions && (
                 <div className="p-2">
-                  <TransactionsTable transactionsProps={transactions} />
+                  <TransactionsTable transactionsProps={asUrqlFragment(transactions)} />
                 </div>
               )}
             </AccordionContent>
@@ -98,7 +99,7 @@ export function ChargeMatchesRowExtensions({ row }: Props) {
             <AccordionContent>
               {documents && (
                 <div className="p-2">
-                  <DocumentsTable documentsProps={documents} />
+                  <DocumentsTable documentsProps={asUrqlFragment(documents)} />
                 </div>
               )}
             </AccordionContent>

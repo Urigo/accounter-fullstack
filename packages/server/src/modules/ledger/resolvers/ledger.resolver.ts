@@ -1,11 +1,7 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { type Injector } from 'graphql-modules';
 import { Repeater } from 'graphql-yoga';
-import {
-  ChargeSortByField,
-  type Resolvers,
-  type ResolversTypes,
-} from '../../../__generated__/types.js';
+import type { Resolvers, ResolversTypes } from '../../../__generated__/types.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
@@ -20,17 +16,30 @@ import {
   getChargeDocumentsMeta,
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
+import { fetchAllFilteredCharges } from '../../charges/helpers/filtered-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { accountant_statusArray, type IGetChargesByIdsResult } from '../../charges/types.js';
+import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import {
+  getChargeLedgerContext,
+  otherBusinessLedgerMessage,
+} from '../helpers/charge-business.helper.js';
 import {
   EXCHANGE_RATE_GAP_THRESHOLD,
   invoicePaymentConversion,
   rateGap,
   type ExchangeRateGapProto,
 } from '../helpers/exchange-rate-gap.helper.js';
-import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
+import {
+  generateChargeLedger,
+  ledgerGenerationByCharge,
+} from '../helpers/ledger-by-charge-type.helper.js';
+import {
+  checkLedgerLockReadiness,
+  type LedgerLockBlockerReason,
+} from '../helpers/ledger-lock-readiness.helper.js';
+import { reconcileLedgerWithLock } from '../helpers/ledger-lock-reconcile.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
   convertLedgerRecordToInput,
@@ -182,6 +191,9 @@ function assertLedgerDateRange(
 // batch selections from saturating the DB connection pool.
 const REGENERATE_LEDGER_CONCURRENCY = 5;
 
+/** The most blocking charges a refused or overridden lock names, in its error and its audit entry. */
+const MAX_REPORTED_BLOCKERS = 200;
+
 // Regenerate the ledger records for a single charge. Any failure (charge not
 // found, locked, or a generation/storage error) is returned as a `CommonError`
 // rather than thrown, so a batched call never aborts the remaining charges.
@@ -202,15 +214,17 @@ async function regenerateSingleChargeLedgerRecords(
         message: `Charge with id ${chargeId} not found`,
       };
     }
-    if (await isChargeLocked(charge, injector, ledgerLock)) {
+    const { canGenerate } = await getChargeLedgerContext(charge, injector);
+    if (!canGenerate) {
       return {
         __typename: 'CommonError',
-        message: `Charge with id ${chargeId} is locked`,
+        message: otherBusinessLedgerMessage(chargeId),
       };
     }
 
-    // Generated without storing: the comparison below stores what is missing, under the lock.
-    const generated = await ledgerGenerationByCharge(
+    // Generated without storing, and with no regard to the ledger lock: the comparison below
+    // reconciles it with the lock and stores what is missing, under the charge's lock.
+    const generated = await generateChargeLedger(
       charge,
       { insertLedgerRecordsIfNotExists: false },
       context,
@@ -235,10 +249,15 @@ async function regenerateSingleChargeLedgerRecords(
           throw new GraphQLError(`Charge with id ${chargeId} not found`);
         }
 
-        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
+        // Frozen records (flagged, or dated on or before the lock date) stay as they are. What the
+        // generation changes about them is the target of the records that can still change:
+        // reversals and re-postings dated after the lock.
+        const { openRecords, target } = reconcileLedgerWithLock(
           storageLedgerRecords,
           records,
+          ledgerLock,
         );
+        const fullMatching = ledgerRecordsGenerationFullMatchComparison(openRecords, target);
         if (fullMatching.isFullyMatched) {
           return { changed: false, records: storageLedgerRecords };
         }
@@ -254,7 +273,7 @@ async function regenerateSingleChargeLedgerRecords(
           ...toRemove.map(record => record.id),
         ]);
         await ledgerProvider.deleteLedgerRecordsOnClient(
-          storageLedgerRecords.filter(record => deletedIds.has(record.id)),
+          openRecords.filter(record => deletedIds.has(record.id)),
           client,
         );
         await ledgerProvider.insertLedgerRecords(
@@ -367,45 +386,15 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       const { injector } = context;
       const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-      // handle sort column
-      let sortColumn: 'event_date' | 'event_amount' | 'abs_event_amount' = 'event_date';
-      switch (filters?.sortBy?.field) {
-        case ChargeSortByField.Amount:
-          sortColumn = 'event_amount';
-          break;
-        case ChargeSortByField.AbsAmount:
-          sortColumn = 'abs_event_amount';
-          break;
-        case ChargeSortByField.Date:
-          sortColumn = 'event_date';
-          break;
-      }
-
-      const charges = await injector
-        .get(ChargesProvider)
-        .getChargesByFilters({
-          ownerIds: filters?.byOwners,
-          fromDate: filters?.fromDate,
-          toDate: filters?.toDate,
+      // The same filter set as the charge lists, so a filter the screen offers (charge types,
+      // exclusions, free text, ...) is never silently ignored here.
+      const charges = await fetchAllFilteredCharges(injector, {
+        filters: {
+          ...filters,
           // The ledger lock bounds `fromAnyDate`, not `fromDate`: see the helper.
           fromAnyDate: getLedgerValidationFromAnyDate(ledgerLock, filters?.fromAnyDate),
-          toAnyDate: filters?.toAnyDate,
-          sortColumn,
-          asc: filters?.sortBy?.asc !== false,
-          chargeType: filters?.chargesType,
-          businessIds: filters?.byBusinesses,
-          withoutInvoice: filters?.withoutInvoice,
-          withoutReceipt: filters?.withoutReceipt,
-          withoutDocuments: filters?.withoutDocuments,
-          withoutLedger: filters?.withoutLedger,
-          tags: filters?.byTags,
-          accountantStatuses: filters?.accountantStatus as accountant_statusArray | undefined,
-        })
-        .catch(e => {
-          const message = 'Error fetching charges';
-          console.error(`${message}: ${e}`);
-          throw new Error(message);
-        });
+        },
+      });
 
       const limitedCharges = limit ? charges.slice(0, limit) : charges;
 
@@ -419,13 +408,6 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
 
         await Promise.all(
           limitedCharges.map(async charge => {
-            if (await isChargeLocked(charge, injector, ledgerLock)) {
-              handledCharges++;
-              if (handledCharges % 50 === 0 || handledCharges === limitedCharges.length) {
-                push({ progress: calculateProgress() });
-              }
-              return;
-            }
             try {
               const generatedRecordsPromise = ledgerGenerationByCharge(
                 charge,
@@ -475,6 +457,21 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         push({ progress: 100 });
         stop();
       }) as unknown as Promise<readonly ResolversTypes['ChargesWithLedgerChangesResult'][]>;
+    },
+    ledgerLockReadiness: async (_, { date }, context, info) => {
+      const { ownerId } = await context.injector
+        .get(AdminContextProvider)
+        .getVerifiedAdminContext();
+      const readiness = await checkLedgerLockReadiness(date, context, info);
+      return {
+        ...readiness,
+        id: `ledger-lock-readiness-${ownerId}-${date}`,
+        canLock: readiness.blockers.length === 0,
+        blockers: readiness.blockers.map(blocker => ({
+          ...blocker,
+          id: `ledger-lock-blocker-${date}-${blocker.charge.id}`,
+        })),
+      };
     },
     ledgerRecordsByDates: async (_, { fromDate, toDate }, { injector }) => {
       if (fromDate > toDate) {
@@ -547,11 +544,45 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       }
       return results;
     },
-    lockLedgerRecords: async (_, { date }, { injector }) => {
+    lockLedgerRecords: async (_, { date, overrideReason }, context, info) => {
+      const { injector } = context;
+      const reason = overrideReason?.trim();
+
+      // The check generates ledgers, which takes long and only reads: it runs before the lock's
+      // transaction. The transaction then refuses if the lock date is no longer the one the check
+      // was made against (`expectedFrom`), under the admin-context row lock.
+      const readiness = await checkLedgerLockReadiness(date, context, info);
+      const blockers = readiness.blockers;
+      if (blockers.length > 0 && !reason) {
+        const count = (wanted: LedgerLockBlockerReason) =>
+          blockers.filter(blocker => blocker.reason === wanted).length;
+        throw new GraphQLError(
+          `The ledger cannot be locked until ${date}: ${blockers.length} charge(s) dated up to it are not ready (${count('NO_LEDGER')} with no ledger, ${count('STALE_LEDGER')} whose ledger differs from what the charge would generate now, ${count('GENERATION_FAILED')} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.`,
+          {
+            extensions: {
+              code: 'LEDGER_LOCK_BLOCKED',
+              chargeIds: blockers.slice(0, MAX_REPORTED_BLOCKERS).map(({ charge }) => charge.id),
+              blockersCount: blockers.length,
+            },
+          },
+        );
+      }
+
       await injector.get(AdminContextProvider).moveLedgerLock({
         action: 'LOCK',
         date,
         userId: await getActingUserId(injector),
+        expectedFrom: readiness.currentLock,
+        override:
+          blockers.length > 0 && reason
+            ? {
+                reason,
+                blockersCount: blockers.length,
+                blockers: blockers
+                  .slice(0, MAX_REPORTED_BLOCKERS)
+                  .map(({ charge, reason: why }) => ({ chargeId: charge.id, reason: why })),
+              }
+            : undefined,
       });
       return true;
     },
@@ -588,6 +619,10 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       // A stored ledger (`Charge.ledger`) carries no balance. Generating the charge's ledger works
       // one out with the rules of its charge type: which businesses may stay unbalanced. It is the
       // balance of the generated records, which are the stored ones unless the status is DIFF.
+      const { canGenerate } = await getChargeLedgerContext(parent.charge, context.injector);
+      if (!canGenerate) {
+        return null;
+      }
       const generated = await ledgerGenerationByCharge(
         parent.charge,
         { insertLedgerRecordsIfNotExists: false },
@@ -601,14 +636,14 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
     },
     validate: async ({ charge, records }, _, context, info) => {
       const { injector } = context;
-      const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      if (await isChargeLocked(charge, injector, ledgerLock)) {
+      const { canGenerate } = await getChargeLedgerContext(charge, injector);
+      if (!canGenerate) {
         return {
-          isValid: true,
+          isValid: false,
           differences: [],
           proposedRecords: [],
-          matches: records.map(r => r.id),
-          errors: [],
+          matches: [],
+          errors: [otherBusinessLedgerMessage(charge.id)],
           missingSecuritiesTaxCategories: [],
           missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
@@ -763,7 +798,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   ChargeMetadata: {
     isLedgerLocked: async (DbCharge, _, { injector }) => {
-      const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const { ledgerLock } = await getChargeLedgerContext(DbCharge, injector);
       return isChargeLocked(DbCharge, injector, ledgerLock);
     },
   },

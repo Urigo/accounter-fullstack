@@ -44,15 +44,16 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
+import { ProviderKey } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
+import type { ProviderCredentialStatus } from '@/hooks/use-provider-credentials.js';
 import { useSetDeelCredentials } from '@/hooks/use-set-deel-credentials.js';
 import { useSetProviderBusiness } from '@/hooks/use-set-provider-business.js';
 import { useSetProviderTaxCategories } from '@/hooks/use-set-provider-tax-categories.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
 
-type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
+type StatusEntry = ProviderCredentialStatus;
 type CurrentBusiness = StatusEntry['business'];
 type CurrentTaxCategory = StatusEntry['prepaidCreditsTaxCategory'];
 

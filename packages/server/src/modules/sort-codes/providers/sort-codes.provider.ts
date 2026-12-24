@@ -3,7 +3,10 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { LockedPeriodClassificationError } from '../../../shared/errors.js';
+import {
+  LockedPeriodClassificationError,
+  lockedPeriodClassificationMessage,
+} from '../../../shared/errors.js';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -225,6 +228,14 @@ export class SortCodesProvider {
     const values = reassureOwnerIdExists(params, ownerId);
     try {
       return await this.db.transaction(async client => {
+        // Taken before the sort code row, whenever the update may change the classification. A
+        // change of an entity's sort code holds this lock while its UPDATE takes a key-share lock
+        // on the sort code row (the foreign key), so the other order here could deadlock with it.
+        const asksForClassificationChange =
+          values.key != null && (values.setTaxTreatment === true || values.defaultIrsCode != null);
+        const ledgerLock = asksForClassificationChange
+          ? await this.adminContextProvider.getLedgerLockForUpdate(client)
+          : null;
         const [current] =
           values.key == null
             ? []
@@ -241,25 +252,27 @@ export class SortCodesProvider {
         const taxTreatmentChanges = newTaxTreatment !== current.tax_treatment;
         const defaultIrsCodeChanges = newDefaultIrsCode !== current.default_irs_code;
 
-        if (taxTreatmentChanges || defaultIrsCodeChanges) {
-          const ledgerLock = await this.adminContextProvider.getLedgerLockForUpdate(client);
-          if (ledgerLock) {
-            const [{ reopen_to: reopenTo }] = await getSortCodeUseUpToDate.run(
-              {
-                key: current.key,
-                ownerId: current.owner_id,
-                date: ledgerLock,
-                // the default IRS code only reaches entities with no IRS code of their own
-                onlyInheritingIrsCode: !taxTreatmentChanges,
-              },
-              client,
+        if (ledgerLock && (taxTreatmentChanges || defaultIrsCodeChanges)) {
+          const [{ reopen_to: reopenTo }] = await getSortCodeUseUpToDate.run(
+            {
+              key: current.key,
+              ownerId: current.owner_id,
+              date: ledgerLock,
+              // the default IRS code only reaches entities with no IRS code of their own
+              onlyInheritingIrsCode: !taxTreatmentChanges,
+            },
+            client,
+          );
+          if (reopenTo) {
+            throw new LockedPeriodClassificationError(
+              lockedPeriodClassificationMessage({
+                subject: `Sort code ${current.key} (${current.name})`,
+                what: taxTreatmentChanges ? 'tax treatment' : 'default IRS code',
+                ledgerLock,
+                reopenTo,
+              }),
+              { sortCode: current.key, ledgerLock, reopenTo },
             );
-            if (reopenTo) {
-              throw new LockedPeriodClassificationError(
-                `Sort code ${current.key} (${current.name}) is used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so its ${taxTreatmentChanges ? 'tax treatment' : 'default IRS code'} cannot be changed. The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`,
-                { sortCode: current.key, ledgerLock, reopenTo },
-              );
-            }
           }
         }
 

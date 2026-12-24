@@ -7,9 +7,13 @@ import {
   getChargeTypeName,
   type ChargeType,
 } from '@/helpers/index.js';
-import type { FetchMultipleChargesQuery, UpdateChargeInput } from '../../../gql/graphql.js';
+import type { UpdateChargeInput } from '../../../gql/schema-types.js';
+import {
+  useFetchMultipleCharges,
+  type ChargeToMerge,
+} from '../../../hooks/use-fetch-multiple-charges.js';
+import { useMergeCharges } from '../../../hooks/use-merge-charges.js';
 import { t } from '../../../i18n/index.js';
-import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader, ListCapsule, Tooltip } from '../index.js';
@@ -25,16 +29,11 @@ export function MergeChargesSelectionForm({
   onDone,
   resetMergeList,
 }: Props): ReactElement {
-  // The screen decides how the form reads and saves: through urql, or through Relay on a screen
-  // that keeps its charges in Relay's store (see `charge-hooks.ts`).
-  const { useMergeCharges, useFetchMultipleCharges } = useChargeHooks();
   const { mergeCharges, fetching: merging } = useMergeCharges();
   const distinctChargeIDs = Array.from(new Set(chargeIds));
   const { data, fetching } = useFetchMultipleCharges(distinctChargeIDs);
 
-  const [mainCharge, setMainCharge] = useState<
-    FetchMultipleChargesQuery['chargesByIDs'][number] | undefined
-  >(data?.chargesByIDs[0]);
+  const [mainCharge, setMainCharge] = useState<ChargeToMerge | undefined>(data?.chargesByIDs[0]);
   const [selectedDescription, setSelectedDescription] = useState<
     { id: string; value: string } | undefined
   >(undefined);
@@ -205,7 +204,7 @@ export function MergeChargesSelectionForm({
                         });
                         setSelectedType({
                           id: charge.id,
-                          value: charge.__typename,
+                          value: charge.__typename as ChargeType,
                         });
                         setSelectedDecreasedVAT({
                           id: charge.id,
@@ -262,7 +261,7 @@ export function MergeChargesSelectionForm({
                     onClick={(): void => {
                       setSelectedType({
                         id: charge.id,
-                        value: charge.__typename,
+                        value: charge.__typename as ChargeType,
                       });
                     }}
                   >
@@ -270,8 +269,8 @@ export function MergeChargesSelectionForm({
                       className="flex items-center justify-center px-2 py-2 border-x-2"
                       style={selectedType?.id === charge.id ? { background: '#228be633' } : {}}
                     >
-                      <Tooltip content={getChargeTypeName(charge.__typename)}>
-                        {getChargeTypeIcon(charge.__typename)}
+                      <Tooltip content={getChargeTypeName(charge.__typename as ChargeType)}>
+                        {getChargeTypeIcon(charge.__typename as ChargeType)}
                       </Tooltip>
                     </div>
                   </button>
