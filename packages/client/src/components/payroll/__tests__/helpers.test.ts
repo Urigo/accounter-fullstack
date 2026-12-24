@@ -31,6 +31,13 @@ describe('payroll helpers', () => {
     expect(isUnavailableError(finalized)).toBe(false);
   });
 
+  it('says who sets the deduction file number a form is missing', () => {
+    const missing = describePayrollError(errorWithCode('PAYROLL_EMPLOYER_SETTINGS_MISSING'));
+    expect(missing.message).toContain('deduction file number');
+    expect(missing.message).toContain('The business owner sets it');
+    expect(isUnavailableError(missing)).toBe(false);
+  });
+
   it('explains invalid inputs and missing rules, keeping the server’s detail', () => {
     const invalid = describePayrollError(errorWithCode('PAYROLL_INPUT_INVALID'));
     expect(invalid.code).toBe('PAYROLL_INPUT_INVALID');

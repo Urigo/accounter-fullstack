@@ -166,6 +166,9 @@ const PAYROLL_ERROR_MESSAGES: Record<string, string> = {
   PAYROLL_RUN_CHANGED: t(
     'The payroll run changed since it was loaded. Reload the month and review it again.',
   ),
+  PAYROLL_EMPLOYER_SETTINGS_MISSING: t(
+    'The company’s deduction file number (תיק ניכויים) is not set yet, and this form cannot be made without it. The business owner sets it on the Payroll page, under Payroll settings.',
+  ),
   PAYROLL_FUND_MISSING: t('A worker of the run has deposits but no pension or training fund set.'),
   PAYROLL_COMPONENTS_MISMATCH: t('The run’s components do not add up. Recalculate the run.'),
   PAYROLL_SALARY_RECORD_EXISTS: t(
