@@ -200,6 +200,52 @@ test.describe('Balance report', () => {
     expect(operations.filter(name => URQL_PAGE_OPERATIONS.includes(name))).toEqual([]);
   });
 
+  test('a view is saved, opened from another report, deleted and put back', async ({ page }) => {
+    const operations = await openReport(page, '&ownTransfers=show&compare=year-before');
+    await settle(page);
+    expect(sent(operations, 'SavedViewsQuery')).toBe(0);
+
+    const menu = page.getByRole('button', { name: 'Views', exact: true });
+    await menu.click();
+    await page.getByRole('button', { name: 'Save this view' }).click();
+    await page.getByLabel('Name').fill('With transfers');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('The view "With transfers" was saved')).toBeVisible();
+
+    // From another report: the business and the filters are the view's, the dates stay.
+    await page.goto(`/reports/balance?from=${from}&to=${month}-28`);
+    await menu.click();
+    const view = page.getByRole('button', { name: 'With transfers', exact: true });
+    await expect(view).toHaveAttribute('aria-pressed', 'false');
+    await view.click();
+    await expect(page).toHaveURL(
+      new RegExp(
+        `business=${ownerId}&from=${from}&to=${month}-28&ownTransfers=show&compare=year-before$`,
+      ),
+    );
+
+    await menu.click();
+    await expect(view).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Delete the view With transfers' }).click();
+    await expect(view).toBeHidden();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByText('The view "With transfers" was saved')).toBeVisible();
+    if (!(await view.isVisible())) {
+      await menu.click();
+    }
+    await expect(view).toBeVisible();
+  });
+
+  test('every filter can be reached on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openReport(page);
+    for (const name of ['More filters', 'Views']) {
+      const button = page.getByRole('button', { name, exact: true });
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+  });
+
   test('an old link opens the same report at its new address', async ({ page }) => {
     const filter = {
       ownerId,
