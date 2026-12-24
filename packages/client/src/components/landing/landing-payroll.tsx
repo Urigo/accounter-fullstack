@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { FileText } from 'lucide-react';
 import { useLandingContent } from './landing-i18n.js';
-import { Ltr, NewTag, RuleLabel, Section, SectionHeading, Tag } from './landing-ui.js';
+import { Ltr, RuleLabel, Section, SectionHeading, Tag } from './landing-ui.js';
 
 export function LandingPayroll(): ReactElement {
   const { content } = useLandingContent();
@@ -32,58 +32,56 @@ export function LandingPayroll(): ReactElement {
   );
 }
 
-/** An invented payslip. Decorative: the points beside it say the same in words. */
+/** An invented payslip, to show what a run produces. The caption under it says it is one. */
 function Payslip(): ReactElement {
   const { content } = useLandingContent();
   const { slip } = content.payroll;
 
   return (
-    <div aria-hidden="true" className="rounded-hc-lg bg-hc-inset p-3 inset-ring inset-ring-hc-line">
-      <div className="rounded-hc-md bg-hc-raised p-5 shadow-hc-panel">
-        <div className="flex items-center justify-between gap-3">
-          <span className="hc-heading text-hc-fg">{slip.title}</span>
-          <span className="flex items-center gap-2">
+    <figure>
+      <div className="rounded-hc-lg bg-hc-inset p-3 inset-ring inset-ring-hc-line">
+        <div className="rounded-hc-md bg-hc-raised p-5 shadow-hc-panel">
+          <div className="flex items-center justify-between gap-3">
+            <span className="hc-heading text-hc-fg">{slip.title}</span>
             <span className="hc-body-dense text-hc-fg-3">{slip.period}</span>
-            <NewTag />
-          </span>
-        </div>
+          </div>
 
-        <dl className="mt-4 border-t border-hc-line">
-          {slip.rows.map(row => (
-            <div
-              key={row.label}
-              className="flex items-baseline justify-between gap-4 border-b border-hc-line-subtle py-2.5"
-            >
-              <dt className="hc-body-dense text-hc-fg-2">{row.label}</dt>
-              <dd className="hc-code text-hc-fg tabular-nums">
-                <Ltr>{row.value}</Ltr>
+          <dl className="mt-4 border-t border-hc-line">
+            {slip.rows.map(row => (
+              <div
+                key={row.label}
+                className="flex items-baseline justify-between gap-4 border-b border-hc-line-subtle py-2.5"
+              >
+                <dt className="hc-body-dense text-hc-fg-2">{row.label}</dt>
+                <dd className="hc-code text-hc-fg tabular-nums">
+                  <Ltr>{row.value}</Ltr>
+                </dd>
+              </div>
+            ))}
+            <div className="flex items-baseline justify-between gap-4 pt-4">
+              <dt className="hc-heading text-hc-fg">{slip.net.label}</dt>
+              <dd className="font-hc-serif text-3xl text-hc-fg">
+                <Ltr>{slip.net.value}</Ltr>
               </dd>
             </div>
-          ))}
-          <div className="flex items-baseline justify-between gap-4 pt-4">
-            <dt className="hc-heading text-hc-fg">{slip.net.label}</dt>
-            <dd className="font-hc-serif text-3xl text-hc-fg">
-              <mark className="hc-mark">
-                <Ltr>{slip.net.value}</Ltr>
-              </mark>
-            </dd>
-          </div>
-        </dl>
-      </div>
+          </dl>
+        </div>
 
-      <div className="px-2 pt-4 pb-1">
-        <RuleLabel>{slip.filesTitle}</RuleLabel>
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {slip.files.map(file => (
-            <li key={file}>
-              <Tag tone="outline">
-                <FileText className="size-3 text-hc-fg-3" />
-                {file}
-              </Tag>
-            </li>
-          ))}
-        </ul>
+        <div className="px-2 pt-4 pb-1">
+          <RuleLabel>{slip.filesTitle}</RuleLabel>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {slip.files.map(file => (
+              <li key={file}>
+                <Tag tone="outline">
+                  <FileText className="size-3 text-hc-fg-3" />
+                  {file}
+                </Tag>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
-    </div>
+      <figcaption className="hc-body-dense mt-3 text-hc-fg-3">{content.exampleNote}</figcaption>
+    </figure>
   );
 }

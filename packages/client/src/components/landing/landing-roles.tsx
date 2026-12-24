@@ -1,34 +1,24 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
-import { IconTile, Section, SectionHeading } from './landing-ui.js';
+import { SplitSection } from './landing-ui.js';
 
 export function LandingRoles(): ReactElement {
   const { content } = useLandingContent();
   const { roles } = content;
 
   return (
-    <Section>
-      <SectionHeading {...roles.heading} />
-
-      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <SplitSection tone="surface" heading={roles.heading}>
+      <dl className="border-b border-hc-line">
         {roles.items.map(role => (
-          <article
+          <div
             key={role.title}
-            className="flex flex-col rounded-hc-lg bg-hc-surface p-5 shadow-hc-card"
+            className="flex flex-col gap-1 border-t border-hc-line py-4 sm:flex-row sm:gap-6"
           >
-            <div className="flex items-center gap-3">
-              <IconTile>
-                <role.icon />
-              </IconTile>
-              <h3 className="hc-heading text-hc-fg">{role.title}</h3>
-            </div>
-            <p className="hc-voice-body mt-3 grow text-hc-fg-2">{role.description}</p>
-            <p className="hc-label mt-4 border-t border-hc-line-subtle pt-3 font-normal text-hc-fg-3">
-              {role.replaces}
-            </p>
-          </article>
+            <dt className="font-hc-serif text-xl text-hc-fg sm:w-44 sm:shrink-0">{role.title}</dt>
+            <dd className="hc-voice-body text-hc-fg-2">{role.description}</dd>
+          </div>
         ))}
-      </div>
-    </Section>
+      </dl>
+    </SplitSection>
   );
 }

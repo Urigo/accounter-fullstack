@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import { loadEnvFiles } from '../migrations/src/env-files.js';
 import { clientBuildEnvDefines } from './build-env.js';
 import { hebrewDictionary } from './hebrew-dictionary.js';
+import { landingHeadPlugin } from './landing-head.js';
 import { preconnectHints } from './preconnect-hints.js';
 import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
@@ -32,6 +33,9 @@ export default defineConfig({
     splitGraphqlDocuments(),
     // The Hebrew interface text, loaded before the app and only in Hebrew.
     hebrewDictionary(path.resolve(import.meta.dirname, './src/i18n/he')),
+    // What search engines and link previews read about the landing page, in the HTML of each
+    // language's address, with `robots.txt` and `sitemap.xml`.
+    landingHeadPlugin(),
     // The API and Auth0 are other hosts: their connections open while the app's code downloads.
     preconnectHints(),
     // All Charges is where the app opens: its chunks download with the page, not after it. The
@@ -50,7 +54,7 @@ export default defineConfig({
         },
       ],
       // Every signed-in page waits for the user context, read by a chunk that brings Relay.
-      { except: ['/', '/login'], module: 'src/providers/signed-in-user-provider.tsx' },
+      { except: ['/', '/en', '/login'], module: 'src/providers/signed-in-user-provider.tsx' },
     ),
   ],
   resolve: {

@@ -256,6 +256,8 @@ export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): 
 export const ROUTES = {
   /** Public landing page. Logged-out visitors land here; see `LandingRoute`. */
   HOME: '/',
+  /** The landing page in English. Keep in step with `LANDING_PATHS` in `landing-seo.ts`. */
+  HOME_EN: '/en',
   /**
    * First screen inside the app shell. `HOME` is the marketing page now, so
    * anything that means "send the user into the app" points here instead.

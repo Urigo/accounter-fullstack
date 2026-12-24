@@ -106,6 +106,47 @@ describe('WelcomePage', () => {
     await cleanup();
   });
 
+  it('gives someone with no invitation a request that carries their sign-in address', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [],
+      },
+    });
+
+    const request = [...container.querySelectorAll('a')].find(
+      link => link.textContent === 'Request a workspace',
+    );
+    const href = request?.getAttribute('href') ?? '';
+    expect(href.startsWith('mailto:hello@accounter.tax?subject=')).toBe(true);
+    // The address an invitation has to be sent to is already in the message.
+    expect(decodeURIComponent(href)).toContain('new@example.com');
+    // Both people who land here are told what to do: the invited one and the one who wants in.
+    expect(container.textContent).toContain('Someone invited you');
+    expect(container.textContent).toContain('You want Accounter for your company');
+    await cleanup();
+  });
+
+  it('offers no workspace request while an invitation is waiting', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [{ id: 'inv-1', businessName: 'Acme Ltd', roleId: 'accountant' }],
+      },
+    });
+
+    expect(container.textContent).not.toContain('Request a workspace');
+    await cleanup();
+  });
+
   it('asks an unverified user to verify their email', async () => {
     const { html, cleanup } = await renderWelcome({
       fetching: false,
