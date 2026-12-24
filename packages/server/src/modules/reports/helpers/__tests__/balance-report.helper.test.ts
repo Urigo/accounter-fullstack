@@ -165,7 +165,7 @@ describe('balanceReportShares', () => {
     { amount: '-20', amount_usd: '-20', business_id: 'cafe', charge_id: 'c3' },
     { amount: '-15', amount_usd: '-15', business_id: 'landlord', charge_id: 'c4' },
     // No exchange rate: it counts as a transaction, with no dollars.
-    { amount: '-5', amount_usd: null, business_id: null, charge_id: null },
+    { amount: '-5', amount_usd: null, business_id: null, charge_id: 'c-none' },
   ];
   const listed = (shares: ReturnType<typeof balanceReportShares>) =>
     shares.map(({ id, usd, transactionsCount }) => [id, usd, transactionsCount]);

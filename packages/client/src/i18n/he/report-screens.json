@@ -561,7 +561,6 @@
   "Bank balance": "יתרה בבנק",
   "Opening bank balance": "יתרת פתיחה בבנק",
   "Closing bank balance": "יתרת סגירה בבנק",
-  "Other changes": "שינויים אחרים",
   "Last reported on {date}": "דווחה לאחרונה ב-{date}",
   "Without {currencies}: no exchange rate was found.": "ללא {currencies}: לא נמצא שער חליפין.",
   "The bank balance is what the banks reported by the end of each period, in USD at the rate of that day. It covers bank accounts only: no cards, wallets, deposits or securities.": "היתרה בבנק היא היתרה שהבנקים דיווחו עד סוף כל תקופה, בדולרים לפי השער של אותו יום. היא כוללת חשבונות בנק בלבד: ללא כרטיסים, ארנקים, פיקדונות או ניירות ערך.",
