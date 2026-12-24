@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SemiAnnualAdvanceNote, YearHalf } from '../../../../../gql/graphql.js';
+import { SemiAnnualAdvanceNote, YearHalf } from '../../../../../gql/schema-types.js';
 import {
   advanceNoteText,
   defaultSemiAnnualFilter,

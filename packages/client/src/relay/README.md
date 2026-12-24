@@ -1,11 +1,11 @@
 # Relay in the client
 
-Five screens read the server through [Relay](https://relay.dev): All Charges, the business page, the
-tax category page, the VAT monthly report and the balance report. So do the app around every screen
-(the user context, the header's counts), the lists the pickers offer (see "Picker lists and the user
-context" below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as described
-in `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own
-compiler and its own store, and they share the endpoint, the session and the business scope.
+All Charges, the business page, the tax category page and every report under `/reports` read the
+server through [Relay](https://relay.dev). So do the accountant approvals, the app around every
+screen (the user context, the header's counts), the lists the pickers offer (see "Picker lists and
+the user context" below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as
+described in `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its
+own compiler and its own store, and they share the endpoint, the session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the
@@ -23,6 +23,7 @@ src/relay/
                          useQuery gives
   lookup-query.ts        a list or a setting many components read: one copy, shared and kept
   form-query.ts          what an edit dialog's form starts from
+  fetch-complete-answer.ts  a query sent on a click whose answer is no use in part: a file
   use-mutation.ts        how every save is sent, on every screen
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
@@ -85,7 +86,11 @@ component can hold both, and neither side sees the other's documents.
    type and id (`getDataID` in `environment.ts`): several types share the id of the business they
    describe (`Client`, `AdminBusiness`, `SecurityBusiness`), and under the bare id they would
    overwrite the business and each other. `NODE_TYPES` lists the types that are nodes;
-   `node-types.test.ts` checks it against the schema.
+   `node-types.test.ts` checks it against the schema. An `id` must name one content: a report whose
+   reference years are part of what it holds has them in its id, or the next choice of years
+   overwrites this one. Where the same `id` is right in several parents (a row of a dynamic report,
+   in the draft and in each saved baseline; an asset, in every year's report), the type goes in
+   `OWNED_BY_PARENT` and is filed by its place instead.
 8. **Wrap the screen in `<RelayProvider>`**, not the app. The store follows the user and the
    business scope: it is replaced whenever urql's client is. **Keep Relay out of the entry chunk**:
    nothing the root layout or the router imports statically may import it. The user context is read
@@ -150,6 +155,23 @@ request brings it up to date. A route loader fetches the page's query with `fetc
 which keeps the result in the store until the screen reads it; `loadFinancialEntity` adds the 404
 and the error page. A save refetches the page's query, and every component reading it follows the
 store.
+
+The options a report uses:
+
+- **`keepPreviousData`**: the last year's figures stay while another year loads. A read that fails
+  shows its error, not the last read's data.
+- **`asAnswered`**: each answer as the server gave it, and nothing from the store before or after
+  it. For a screen that copies the data into a draft the user edits: the dynamic report rebuilds its
+  trees from its template's answer, and a business renamed elsewhere must not undo unsaved drags.
+- **`quiet`**: a failure shows in `error`, with no toast. `requestErrorMessage(error)`
+  (`helpers/response-error.ts`) gives the server's own words.
+- **`hasNext`** in the result says whether deferred or streamed parts are still to come.
+
+A file to download, and anything else that is no use in part, is fetched on the click with
+`fetchCompleteAnswer`, which throws when any part of the answer failed.
+
+Code that is not a component (a CSV, a form's cell map) reads its data from an `@inline` fragment
+with `readInlineData`, so the screen's query need not list the fields it uses.
 
 ### Fetched before the tab is opened
 

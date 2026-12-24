@@ -1,14 +1,23 @@
 import { act, createRef, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Client, CombinedError, Provider, type Exchange, type OperationResult } from 'urql';
+import { getRequest } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { map, pipe } from 'wonka';
+import deleteTemplateConfirmationQuery from '../../../../relay/__generated__/DeleteTemplateConfirmationQuery.graphql.js';
+import { createTestEnvironment } from '../../../../relay/testing-environment.js';
 import {
   DeleteTemplateConfirmation,
   type DeleteTemplateConfirmationRef,
 } from '../dialogs/delete-template-confirmation.js';
 import { Toolbar } from '../toolbar.js';
 import type { Template } from '../utils/types.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 vi.mock('sonner', () => ({
   toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
@@ -131,54 +140,43 @@ describe('Toolbar: Discussions', () => {
 
 // ── DeleteTemplateConfirmation ─────────────────────────────────────────────────────
 
-type Asked = { templateName: string; policy: string; name: string; selectsMessages: boolean };
+type Asked = { templateName: unknown; name: string };
 
-function mockClient(
-  respond: (templateName: string) => OperationResult['data'] | Error,
-  asked: Asked[],
-) {
-  const exchange: Exchange = () => operations$ =>
-    pipe(
-      operations$,
-      map((operation): OperationResult => {
-        const templateName = (operation.variables as { templateName: string }).templateName;
-        if (operation.kind === 'query') {
-          const definition = operation.query.definitions[0];
-          asked.push({
-            templateName,
-            policy: operation.context.requestPolicy,
-            name: definition?.kind === 'OperationDefinition' ? (definition.name?.value ?? '') : '',
-            selectsMessages: JSON.stringify(operation.query).includes('"messages"'),
-          });
-        }
-        const response = respond(templateName);
-        const base = { operation, extensions: undefined, hasNext: false, stale: false };
-        return response instanceof Error
-          ? { ...base, data: undefined, error: new CombinedError({ networkError: response }) }
-          : { ...base, data: response, error: undefined };
-      }),
-    );
-  return new Client({ url: '/graphql', exchanges: [exchange] });
+function serve(respond: () => object | Error, asked: Asked[]): void {
+  current.environment = createTestEnvironment((name, { templateName }) => {
+    asked.push({ templateName, name });
+    const response = respond();
+    if (response instanceof Error) {
+      throw response;
+    }
+    return { data: response };
+  });
 }
 
-async function openDeleteDialog(client: Client, template: Template): Promise<void> {
+/** Lets the test's server answer what was asked, and what that answer made the code ask. */
+async function answers(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  }
+}
+
+async function openDeleteDialog(template: Template): Promise<void> {
   const ref = createRef<DeleteTemplateConfirmationRef>();
   act(() =>
     root.render(
-      <Provider value={client}>
-        <DeleteTemplateConfirmation
-          ref={ref}
-          setSelectedTemplateName={noop}
-          refetchAllTemplates={noop}
-          currentTemplate={TEMPLATE}
-          setCurrentTemplate={noop}
-        />
-      </Provider>,
+      <DeleteTemplateConfirmation
+        ref={ref}
+        setSelectedTemplateName={noop}
+        refetchAllTemplates={noop}
+        currentTemplate={TEMPLATE}
+        setCurrentTemplate={noop}
+      />,
     ),
   );
   await act(async () => {
     ref.current?.deleteTemplate(template);
   });
+  await answers();
 }
 
 const threadsOf = (count: number) => ({
@@ -189,48 +187,34 @@ describe('DeleteTemplateConfirmation: threads', () => {
   it('says how many threads go with the template, looked up for that template', async () => {
     const asked: Asked[] = [];
     const other = { ...TEMPLATE, id: 'owner-1-Other', name: 'Other' };
-    await openDeleteDialog(
-      mockClient(() => threadsOf(3), asked),
-      other,
-    );
+    serve(() => threadsOf(3), asked);
+    await openDeleteDialog(other);
     // The lean count query: ids only, so the server never resolves the messages.
-    expect(asked).toEqual([
-      {
-        templateName: 'Other',
-        policy: 'network-only',
-        name: 'DynamicReportThreadCount',
-        selectsMessages: false,
-      },
-    ]);
+    expect(asked).toEqual([{ templateName: 'Other', name: 'DeleteTemplateConfirmationQuery' }]);
+    expect(getRequest(deleteTemplateConfirmationQuery).params.text).not.toContain('messages');
     expect(document.body.textContent).toContain(
       'Its 3 discussion threads will be deleted with it.',
     );
   });
 
   it('reads naturally for one thread', async () => {
-    await openDeleteDialog(
-      mockClient(() => threadsOf(1), []),
-      TEMPLATE,
-    );
+    serve(() => threadsOf(1), []);
+    await openDeleteDialog(TEMPLATE);
     expect(document.body.textContent).toContain('Its discussion thread will be deleted with it.');
   });
 
   it('mentions no threads when there are none', async () => {
-    await openDeleteDialog(
-      mockClient(() => threadsOf(0), []),
-      TEMPLATE,
-    );
+    serve(() => threadsOf(0), []);
+    await openDeleteDialog(TEMPLATE);
     expect(document.body.textContent).toContain('This action cannot be undone.');
     expect(document.body.textContent).not.toContain('discussion thread');
   });
 
   it('degrades to the plain confirmation when the lookup fails', async () => {
     const asked: Asked[] = [];
-    await openDeleteDialog(
-      mockClient(() => new Error('offline'), asked),
-      TEMPLATE,
-    );
-    expect(asked.map(entry => entry.name)).toEqual(['DynamicReportThreadCount']);
+    serve(() => new Error('offline'), asked);
+    await openDeleteDialog(TEMPLATE);
+    expect(asked.map(entry => entry.name)).toEqual(['DeleteTemplateConfirmationQuery']);
     expect(document.body.textContent).toContain('Are you sure you want to delete "T"?');
     expect(document.body.textContent).not.toContain('discussion thread');
   });

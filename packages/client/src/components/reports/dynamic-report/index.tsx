@@ -7,19 +7,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
 import { extractInstruction } from '@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { FiltersContext } from '@/providers/index.js';
-import {
-  AllDynamicReportsDocument,
-  DynamicReportDocument,
-  DynamicReportTemplateDocument,
-  type AccountantStatus,
-  type AllDynamicReportsQuery,
-  type DynamicReportTemplateQuery,
-} from '../../../gql/graphql.js';
+import { type AccountantStatus } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { useCaptureDynamicReportBaseline } from '../../../hooks/use-capture-dynamic-report-baseline.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
@@ -29,6 +22,13 @@ import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dy
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
 import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-context.js';
+import type { DynamicReportQuery } from '../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import type { DynamicReportTemplateQuery } from '../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
+import type {
+  DynamicReportTemplatesQuery,
+  DynamicReportTemplatesQuery$data,
+} from '../../../relay/__generated__/DynamicReportTemplatesQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { DynamicReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { ChangePeriodDialog, type ChangePeriodDialogRef } from './dialogs/change-period-dialog.js';
 import {
@@ -84,9 +84,8 @@ import {
   type Template,
 } from './utils/types.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllDynamicReports {
+const dynamicReportTemplatesQuery = graphql`
+  query DynamicReportTemplatesQuery {
     allDynamicReports {
       id
       name
@@ -98,9 +97,8 @@ import {
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReport($filters: BusinessTransactionsFilter) {
+const dynamicReportQuery = graphql`
+  query DynamicReportQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {
       __typename
       ... on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
@@ -138,9 +136,8 @@ import {
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportTemplate($name: String!) {
+const dynamicReportTemplateQuery = graphql`
+  query DynamicReportTemplateQuery($name: String!) {
     dynamicReport(name: $name) {
       id
       name
@@ -171,73 +168,7 @@ import {
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportSnapshot($id: UUID!) {
-    dynamicReportSnapshot(id: $id) {
-      id
-      createdAt
-      fromDate
-      toDate
-      scopeOwnerId
-      tree {
-        id
-        parent
-        text
-        droppable
-        data {
-          nodeType
-          isOpen
-          hebrewText
-          sortCode
-        }
-      }
-      values {
-        entityId
-        value
-        fingerprint
-      }
-      approvals {
-        entityId
-        status
-        setAt
-        setBy
-        isSystem
-      }
-    }
-  }
-`;
-
-// Comment threads come through their own query, never as a field of DynamicReportTemplate:
-// refetching that one rebuilds both trees (Effect 1) and would wipe unsaved drags and renames.
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportThreads($templateName: String!) {
-    dynamicReportThreads(templateName: $templateName) {
-      id
-      nodeId
-      nodeKind
-      nodeLabel
-      createdAt
-      resolvedAt
-      resolvedBy
-      messages {
-        id
-        content
-        createdAt
-        editedAt
-        deletedAt
-        author
-        isMine
-        fromDate
-        toDate
-        scopeOwnerId
-      }
-    }
-  }
-`;
-
-type AllDynamicReportsTemplate = AllDynamicReportsQuery['allDynamicReports'][number];
+type AllDynamicReportsTemplate = DynamicReportTemplatesQuery$data['allDynamicReports'][number];
 
 export type DynamicReportFiltersType = {
   fromDate?: TimelessDateString | null;
@@ -438,17 +369,17 @@ export function DynamicReport() {
     [adminBusinesses],
   );
 
-  const [{ data: allTemplatesData }, refetchAllTemplates] = useQuery({
-    query: AllDynamicReportsDocument,
-  });
+  const [{ data: allTemplatesData }, refetchAllTemplates] =
+    useSectionQuery<DynamicReportTemplatesQuery>(dynamicReportTemplatesQuery, {});
 
-  // Template nodes query — paused until a template is selected
+  // Template nodes query — paused until a template is selected. The trees are a draft built from
+  // this answer (Effect 1), so it must change only when it is asked for again: `asAnswered`.
   const [{ data: templateNodesData, fetching: templateNodesFetching }, refetchTemplateNodes] =
-    useQuery<DynamicReportTemplateQuery>({
-      query: DynamicReportTemplateDocument,
-      variables: { name: selectedTemplateName ?? '' },
-      pause: !selectedTemplateName,
-    });
+    useSectionQuery<DynamicReportTemplateQuery>(
+      dynamicReportTemplateQuery,
+      { name: selectedTemplateName ?? '' },
+      { pause: !selectedTemplateName, keepPreviousData: true, asAnswered: true },
+    );
 
   // ── Period ────────────────────────────────────────────────────────────────
   // A draft owns the period it was built for, so the pickers are read-only while one is loaded.
@@ -493,10 +424,12 @@ export function DynamicReport() {
   );
 
   const [{ data: businessSumsData, fetching: businessSumsFetching }, refetchBusinessSums] =
-    useQuery({
-      query: DynamicReportDocument,
-      variables: { filters: ledgerFilter },
-    });
+    useSectionQuery<DynamicReportQuery>(
+      dynamicReportQuery,
+      { filters: ledgerFilter },
+      // The bank tree, with the branches added to it, is rebuilt from these (Effect 2).
+      { keepPreviousData: true, asAnswered: true },
+    );
 
   // Derive business sums array
   const businessSums = useMemo(() => {
@@ -590,10 +523,7 @@ export function DynamicReport() {
   // Hidden by default. A changed code is written to the entity straight away, like a comment: it is
   // not part of the template, so it never makes the draft dirty. A sort code change fetches the
   // figures again, since the bank tree is grouped by sort code.
-  const refreshFigures = useCallback(
-    () => refetchBusinessSums({ requestPolicy: 'network-only' }),
-    [refetchBusinessSums],
-  );
+  const refreshFigures = useCallback(() => void refetchBusinessSums(), [refetchBusinessSums]);
   const sortCodesLayer = useSortCodesLayer({
     enabled: showSortCodes,
     businessSums,
@@ -883,9 +813,8 @@ export function DynamicReport() {
       // against what they just saved rather than against something older with nothing on screen
       // saying so.
       setSelectedBaselineId(null);
-      // The client installs no urql cache, so a mutation invalidates nothing — without this the
-      // baseline just written stays invisible until a reload.
-      refetchTemplateNodes({ requestPolicy: 'network-only' });
+      // The saved layout and the new baseline are read again: nothing else tells this draft of them.
+      refetchTemplateNodes();
     }
   }, [
     currentTemplate,
@@ -924,7 +853,7 @@ export function DynamicReport() {
       if (result) {
         setApprovalOverrides(current => dropSavedOverrides(current, savedOverrides));
         setSelectedBaselineId(null);
-        refetchTemplateNodes({ requestPolicy: 'network-only' });
+        refetchTemplateNodes();
       }
     } finally {
       saveReviewInFlight.current = false;
@@ -993,7 +922,7 @@ export function DynamicReport() {
         setSelectedTemplateName(result.name);
       }
       if (result) {
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
     },
     [

@@ -1,11 +1,23 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DepreciationForm1342PrintFragmentDoc, DepreciationForm1342RowKind, DepreciationForm1342SubColumnKey, type DepreciationForm1342PrintFragment } from '../../../../../gql/graphql.js';
-import { makeFragmentData } from '../../../../../gql/index.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DepreciationForm1342RowKind,
+  DepreciationForm1342SubColumnKey,
+} from '../../../../../gql/schema-types.js';
+import type {
+  Form1342_form$data,
+  Form1342_form$key,
+} from '../../../../../relay/__generated__/Form1342_form.graphql.js';
+import { fragmentKey } from '../../../../../relay/testing.js';
 import { Form1342 } from '../form-1342.js';
 
-type Form = DepreciationForm1342PrintFragment;
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
+type Form = Omit<Form1342_form$data, ' $fragmentType'>;
 type Row = Form['rows'][number];
 
 const emptyRow = {
@@ -190,7 +202,7 @@ let root: Root;
 
 const render = (form: Form) => {
   act(() => {
-    root.render(<Form1342 data={makeFragmentData(form, DepreciationForm1342PrintFragmentDoc)} />);
+    root.render(<Form1342 data={fragmentKey<Form1342_form$key>(form)} />);
   });
 };
 

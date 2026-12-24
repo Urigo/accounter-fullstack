@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  Form973EditingContext,
-  type Form973Editing,
-} from '../editing-context.js';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
+import { Form973EditingContext, type Form973Editing } from '../editing-context.js';
 import { Form973Sheet } from '../form-sheet.js';
 import type { CellIssue } from '../helpers.js';
-import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import {
   DISTRIBUTED_ROWS,
   F_COLUMNS,
-  PTE_ROWS,
   pfeAreaACells,
+  PTE_ROWS,
   sheetData,
   type ReportOptions,
 } from './fixtures.js';
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 afterEach(cleanup);
 
@@ -31,8 +33,7 @@ const renderSheet = (
 const cellText = (el: HTMLElement, cellId: string) => byTestId(el, `cell-${cellId}`).textContent;
 const crossedCells = (el: HTMLElement, row: number) =>
   F_COLUMNS.filter(
-    column =>
-      byTestId(el, `cell-F.r${row}.${column}`).getAttribute('data-crossed') === 'true',
+    column => byTestId(el, `cell-F.r${row}.${column}`).getAttribute('data-crossed') === 'true',
   );
 
 describe('Form973Sheet: a preferred enterprise in area A', () => {
@@ -107,7 +108,9 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     const el = await renderSheet(options);
     // field 3 (approval) and field 4 (venture capital) have no value: every box is undecided
     for (const field of [3, 4, 6]) {
-      const marks = byTestId(el, `field-${field}`).querySelectorAll('[data-testid="undecided-mark"]');
+      const marks = byTestId(el, `field-${field}`).querySelectorAll(
+        '[data-testid="undecided-mark"]',
+      );
       expect(marks.length).toBeGreaterThan(0);
       for (const mark of marks) {
         expect(mark.className).toContain('print:hidden');
@@ -204,7 +207,9 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     const el = await renderSheet(options);
     for (const row of [35, 37]) {
       expect(crossedCells(el, row)).toEqual(
-        F_COLUMNS.filter(column => !{ 35: ['c6', 'c7_5', 'c12'], 37: ['corp'] }[row]!.includes(column)),
+        F_COLUMNS.filter(
+          column => !{ 35: ['c6', 'c7_5', 'c12'], 37: ['corp'] }[row]!.includes(column),
+        ),
       );
       // what the form leaves open is empty, tinted and not crossed
       expect(byTestId(el, `cell-F.r${row}.corp`).getAttribute('data-crossed')).toBe(
@@ -284,7 +289,11 @@ describe('Form973Sheet: other regimes', () => {
     expect(note.className).toContain('print:hidden');
     expect(note.textContent).toContain('Parts B, C, D');
     // the parts print as headed, empty boxes to fill in by hand
-    for (const [part, title] of [['B', 'חלק ב'], ['C', 'חלק ג'], ['D', 'חלק ד']]) {
+    for (const [part, title] of [
+      ['B', 'חלק ב'],
+      ['C', 'חלק ג'],
+      ['D', 'חלק ד'],
+    ]) {
       const box = byTestId(el, `manual-part-${part}`);
       expect(box.textContent).toBe('ימולא ידנית');
       expect(box.closest('section')!.querySelector('h3')!.textContent).toBe(title);
@@ -393,8 +402,20 @@ describe('on-screen markers and editing', () => {
 
 describe('findings about a cell', () => {
   const issues: CellIssue[] = [
-    { id: 'i1', ruleId: '973.partF.negative', severity: 'ERROR', message: 'Negative amount', path: 'F.r36.c7_5' },
-    { id: 'i2', ruleId: '973.report.other', severity: 'INFO', message: 'About the report', path: null },
+    {
+      id: 'i1',
+      ruleId: '973.partF.negative',
+      severity: 'ERROR',
+      message: 'Negative amount',
+      path: 'F.r36.c7_5',
+    },
+    {
+      id: 'i2',
+      ruleId: '973.report.other',
+      severity: 'INFO',
+      message: 'About the report',
+      path: null,
+    },
   ];
 
   it('marks the cell a finding is about with a red mark on screen only, and no other cell', async () => {
@@ -411,7 +432,13 @@ describe('findings about a cell', () => {
 describe('findings and marks you can reach without a click', () => {
   const issues: CellIssue[] = [
     { id: 'i1', ruleId: 'r1', severity: 'ERROR', message: 'Total is off', path: 'F.total.c7_5' },
-    { id: 'i2', ruleId: 'r2', severity: 'WARNING', message: 'Check the name', path: 'DECLARATION.name' },
+    {
+      id: 'i2',
+      ruleId: 'r2',
+      severity: 'WARNING',
+      message: 'Check the name',
+      path: 'DECLARATION.name',
+    },
     { id: 'i3', ruleId: 'r3', severity: 'ERROR', message: 'Negative amount', path: 'F.r36.c7_5' },
     { id: 'i4', ruleId: 'r4', severity: 'ERROR', message: 'Crossed but filled', path: 'F.r36.c6' },
   ];
