@@ -5,26 +5,53 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminTenantInvitationStatus } from '../../../../gql/graphql.js';
 import type { AdminTenant } from '../../../../hooks/use-admin-tenants.js';
 import { AdminDashboardScreen } from '../admin-dashboard.js';
+import type { AdminWorkspaceRequest } from '../workspace-requests.js';
 
-const { adminTenantsState, refreshMock, sessionViewerState, useAdminTenantsMock } = vi.hoisted(
-  () => {
-    const state = {
+const {
+  adminTenantsState,
+  refreshMock,
+  sessionViewerState,
+  useAdminTenantsMock,
+  requestsState,
+  refetchRequestsMock,
+  useSectionQueryMock,
+} = vi.hoisted(() => {
+  const state = {
+    fetching: false,
+    error: undefined as { message: string } | undefined,
+    tenants: [] as AdminTenant[],
+  };
+  const refresh = vi.fn();
+  const requests = {
+    fetching: false,
+    error: undefined as Error | undefined,
+    requests: [] as AdminWorkspaceRequest[],
+  };
+  const refetchRequests = vi.fn<() => Promise<void>>(async () => {});
+  return {
+    adminTenantsState: state,
+    refreshMock: refresh,
+    sessionViewerState: {
       fetching: false,
-      error: undefined as { message: string } | undefined,
-      tenants: [] as AdminTenant[],
-    };
-    const refresh = vi.fn();
-    return {
-      adminTenantsState: state,
-      refreshMock: refresh,
-      sessionViewerState: {
-        fetching: false,
-        viewer: { isSuperAdmin: true } as { isSuperAdmin: boolean } | null,
-      },
-      useAdminTenantsMock: vi.fn((_options?: { pause?: boolean }) => ({ ...state, refresh })),
-    };
-  },
-);
+      viewer: { isSuperAdmin: true } as { isSuperAdmin: boolean } | null,
+    },
+    useAdminTenantsMock: vi.fn((_options?: { pause?: boolean }) => ({ ...state, refresh })),
+    requestsState: requests,
+    refetchRequestsMock: refetchRequests,
+    useSectionQueryMock: vi.fn(
+      (_query: unknown, _variables: unknown, _options?: { pause?: boolean; quiet?: boolean }) => [
+        {
+          data: requests.error ? undefined : { adminWorkspaceRequests: requests.requests },
+          fetching: requests.fetching,
+          error: requests.error,
+        },
+        refetchRequests,
+      ],
+    ),
+  };
+});
+
+vi.mock('../../../../relay/section-query.js', () => ({ useSectionQuery: useSectionQueryMock }));
 
 vi.mock('../../../../hooks/use-admin-tenants.js', () => ({
   useAdminTenants: useAdminTenantsMock,
@@ -38,10 +65,27 @@ vi.mock('../../../../hooks/use-viewer.js', () => ({
   }),
 }));
 
-// The form has tests of its own; here it only has to report back.
+// The list has tests of its own too.
+vi.mock('../../../../hooks/use-decline-workspace-request.js', () => ({
+  useDeclineWorkspaceRequest: () => ({
+    fetching: false,
+    error: undefined,
+    declineWorkspaceRequest: vi.fn(),
+  }),
+}));
+
+// The form has tests of its own; here it only has to say what it was given and report back.
 vi.mock('../create-tenant.js', () => ({
-  CreateTenantForm: ({ onCreated, onDone }: { onCreated?: () => void; onDone?: () => void }) => (
-    <div data-testid="create-tenant-form">
+  CreateTenantForm: ({
+    request,
+    onCreated,
+    onDone,
+  }: {
+    request?: { id: string } | null;
+    onCreated?: () => void;
+    onDone?: () => void;
+  }) => (
+    <div data-testid="create-tenant-form" data-request-id={request?.id ?? ''}>
       <button type="button" onClick={() => onCreated?.()}>
         stub-create
       </button>
@@ -86,6 +130,24 @@ const GLOBEX: AdminTenant = {
   latestInvitation: null,
 };
 
+const EXAMPLE_REQUEST: AdminWorkspaceRequest = {
+  id: '00000000-0000-0000-0000-0000000000a1',
+  email: 'founder@example.com',
+  companyName: 'Example Ltd.',
+  companyNumber: '515555555',
+  banks: 'Bank Hapoalim, Isracard',
+  accountant: null,
+  note: null,
+  createdAt: '2026-12-20T10:00:00.000Z',
+};
+
+const OTHER_REQUEST: AdminWorkspaceRequest = {
+  ...EXAMPLE_REQUEST,
+  id: '00000000-0000-0000-0000-0000000000a2',
+  email: 'owner@other.example',
+  companyName: 'Other Inc.',
+};
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 3; i++) {
     await Promise.resolve();
@@ -117,6 +179,9 @@ describe('AdminDashboardScreen', () => {
     adminTenantsState.fetching = false;
     adminTenantsState.error = undefined;
     adminTenantsState.tenants = [ACME, GLOBEX];
+    requestsState.fetching = false;
+    requestsState.error = undefined;
+    requestsState.requests = [];
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -153,6 +218,10 @@ describe('AdminDashboardScreen', () => {
     expect(container.textContent).toContain('Super-admin access required');
     expect(container.querySelector('table')).toBeNull();
     expect(useAdminTenantsMock).toHaveBeenCalledWith({ pause: true });
+    // Nor for the workspace requests.
+    expect(useSectionQueryMock.mock.calls.every(([, , options]) => options?.pause === true)).toBe(
+      true,
+    );
   });
 
   it('lists every tenant with its country, members and latest invitation', async () => {
@@ -228,5 +297,84 @@ describe('AdminDashboardScreen', () => {
     await render('/admin?create=1');
 
     expect(document.body.querySelector('[data-testid="create-tenant-form"]')).not.toBeNull();
+  });
+
+  it('counts the open requests on their tab, and shows none when there are none', async () => {
+    await render();
+    expect(container.querySelector('[data-testid="workspace-request-count"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+
+    requestsState.requests = [EXAMPLE_REQUEST, OTHER_REQUEST];
+    await render();
+
+    const count = container.querySelector('[data-testid="workspace-request-count"]');
+    expect(count?.textContent).toBe('2');
+    expect(count?.getAttribute('aria-label')).toBe('2 open requests');
+    // The tenants stay the first thing shown.
+    expect(container.querySelectorAll('[data-testid="admin-tenant-row"]')).toHaveLength(2);
+    expect(container.querySelector('[data-testid="workspace-request-row"]')).toBeNull();
+    expect(useSectionQueryMock).toHaveBeenCalledWith(
+      expect.anything(),
+      {},
+      { pause: false, quiet: true },
+    );
+  });
+
+  it('opens the requests from their tab', async () => {
+    requestsState.requests = [EXAMPLE_REQUEST];
+    await render();
+
+    const tab = container.querySelector<HTMLElement>('[data-testid="workspace-requests-tab"]');
+    await act(async () => {
+      // Radix tabs change on mouse down, not on click.
+      tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await settle();
+    });
+
+    expect(container.querySelectorAll('[data-testid="workspace-request-row"]')).toHaveLength(1);
+    expect(container.querySelector('[data-testid="admin-tenant-row"]')).toBeNull();
+  });
+
+  it('approves a request in the create-tenant form, then reads both lists again', async () => {
+    requestsState.requests = [EXAMPLE_REQUEST, OTHER_REQUEST];
+    await render('/admin?tab=requests');
+
+    const rows = container.querySelectorAll('[data-testid="workspace-request-row"]');
+    expect(rows).toHaveLength(2);
+    await click(
+      Array.from(rows[1].querySelectorAll('button')).find(
+        button => button.textContent?.trim() === 'Approve',
+      ),
+    );
+
+    const form = document.body.querySelector('[data-testid="create-tenant-form"]');
+    expect(form?.getAttribute('data-request-id')).toBe(OTHER_REQUEST.id);
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Approve request',
+    );
+
+    await click(buttonByText('stub-create'));
+    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refetchRequestsMock).toHaveBeenCalledOnce();
+
+    await click(buttonByText('stub-done'));
+    expect(document.body.querySelector('[data-testid="create-tenant-form"]')).toBeNull();
+
+    // The next plain "Create tenant" starts empty, not from the request just approved.
+    await click(buttonByText('Create tenant'));
+    expect(
+      document.body
+        .querySelector('[data-testid="create-tenant-form"]')
+        ?.getAttribute('data-request-id'),
+    ).toBe('');
+  });
+
+  it('shows a failed load of the requests in their tab, with the tenants untouched', async () => {
+    requestsState.error = new Error('Super-admin access required');
+    await render('/admin?tab=requests');
+
+    expect(container.textContent).toContain('Could not load requests');
+    expect(container.textContent).not.toContain('Could not load tenants');
   });
 });

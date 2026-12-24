@@ -13,6 +13,11 @@ type LoginOptions = {
    * keeps any `returnTo` a previous step already stored.
    */
   isReauth?: boolean;
+  /**
+   * Opens Universal Login on its sign-up form, for someone who has no login yet. They can still
+   * switch to signing in there.
+   */
+  signUp?: boolean;
 };
 
 /**
@@ -27,7 +32,7 @@ export function useLogin(): (options?: LoginOptions) => Promise<void> {
   const { loginWithRedirect } = useAuth0();
 
   return useCallback(
-    ({ returnTo = ROUTES.APP_HOME, isReauth = false }: LoginOptions = {}) => {
+    ({ returnTo = ROUTES.APP_HOME, isReauth = false, signUp = false }: LoginOptions = {}) => {
       // Do not overwrite a returnTo an earlier step in the reauth flow stored.
       if (!isReauth || !sessionStorage.getItem('auth:returnTo')) {
         sessionStorage.setItem('auth:returnTo', returnTo);
@@ -38,6 +43,7 @@ export function useLogin(): (options?: LoginOptions) => Promise<void> {
           audience: import.meta.env.VITE_AUTH0_AUDIENCE,
           scope: LOGIN_SCOPE,
           ...(isReauth ? { prompt: 'login' } : {}),
+          ...(signUp ? { screen_hint: 'signup' } : {}),
           redirect_uri: `${window.location.origin}${ROUTES.AUTH_CALLBACK}`,
         },
         appState: { returnTo },

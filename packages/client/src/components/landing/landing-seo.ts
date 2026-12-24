@@ -54,7 +54,7 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
       {
         question: 'אפשר פשוט להירשם?',
         answer:
-          'אפשר ליצור משתמש, אבל משתמש לבדו לא פותח סביבת עבודה. סביבת עבודה נפתחת על ידינו, או בהזמנה מחברה שכבר עובדת עם Accounter. אם נרשמתם וקיבלתם את ההודעה ״אין עדיין סביבת עבודה״, שלחו את הבקשה שלמעלה מאותה כתובת מייל.',
+          'אפשר ליצור משתמש, אבל משתמש לבדו לא פותח סביבת עבודה. סביבת עבודה נפתחת על ידינו, או בהזמנה מחברה שכבר עובדת עם Accounter. כדי לבקש אחת, צרו משתמש ושלחו את הבקשה מהמסך שאליו תגיעו, ״אין עדיין סביבת עבודה״. אחרי שנאשר אותה, ההזמנה תופיע באותו מסך.',
       },
       {
         question: 'למי Accounter מתאים?',
@@ -94,7 +94,7 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
       {
         question: 'Can I sign up on my own?',
         answer:
-          'You can create a login, but a login alone does not open a workspace. A workspace is opened by us, or by an invitation from a company that already uses Accounter. If you signed up and were told “No workspace yet”, send the request above from the same email address.',
+          'You can create a login, but a login alone does not open a workspace. A workspace is opened by us, or by an invitation from a company that already uses Accounter. To ask for one, create a login, then send the request from the screen you land on, “No workspace yet”. Once we approve it, your invitation appears on that same screen.',
       },
       {
         question: 'Who is Accounter for?',

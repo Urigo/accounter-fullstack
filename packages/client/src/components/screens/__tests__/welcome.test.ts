@@ -9,14 +9,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../router/routes.js';
 import { WelcomePage } from '../welcome.js';
 
-const { useAuth0Mock, useViewerMock, useLogoutMock, claimInvitationMock, refreshViewerMock } =
-  vi.hoisted(() => ({
-    useAuth0Mock: vi.fn(),
-    useViewerMock: vi.fn(),
-    useLogoutMock: vi.fn(),
-    claimInvitationMock: vi.fn(),
-    refreshViewerMock: vi.fn(),
-  }));
+const {
+  useAuth0Mock,
+  useViewerMock,
+  useLogoutMock,
+  claimInvitationMock,
+  refreshViewerMock,
+  requestWorkspaceMock,
+} = vi.hoisted(() => ({
+  useAuth0Mock: vi.fn(),
+  useViewerMock: vi.fn(),
+  useLogoutMock: vi.fn(),
+  claimInvitationMock: vi.fn(),
+  refreshViewerMock: vi.fn(),
+  requestWorkspaceMock: vi.fn(),
+}));
 
 vi.mock('@auth0/auth0-react', () => ({
   useAuth0: useAuth0Mock,
@@ -38,11 +45,51 @@ vi.mock('../../../hooks/use-claim-invitation.js', () => ({
   }),
 }));
 
+vi.mock('../../../hooks/use-request-workspace.js', () => ({
+  useRequestWorkspace: () => ({
+    fetching: false,
+    error: undefined,
+    requestWorkspace: requestWorkspaceMock,
+  }),
+}));
+
 (
   globalThis as typeof globalThis & {
     IS_REACT_ACT_ENVIRONMENT?: boolean;
   }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const WORKSPACE_REQUEST = {
+  id: 'request-1',
+  email: 'new@example.com',
+  companyName: 'Example Ltd.',
+  companyNumber: '515555555',
+  banks: 'Bank Hapoalim, Isracard',
+  accountant: null,
+  note: null,
+  status: 'PENDING',
+  declineReason: null,
+  createdAt: '2026-12-20T10:00:00.000Z',
+  businessId: null,
+};
+
+/** Sets a React-controlled field's value the way typing would. */
+function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const prototype =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, value);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function settle(): Promise<void> {
+  // react-hook-form validates and submits asynchronously.
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+}
 
 async function renderWelcome(
   viewerState: Record<string, unknown>,
@@ -106,7 +153,8 @@ describe('WelcomePage', () => {
     await cleanup();
   });
 
-  it('gives someone with no invitation a request that carries their sign-in address', async () => {
+  it('gives someone with no invitation a form that asks for a workspace', async () => {
+    requestWorkspaceMock.mockResolvedValue(WORKSPACE_REQUEST);
     const { container, cleanup } = await renderWelcome({
       fetching: false,
       error: undefined,
@@ -115,19 +163,173 @@ describe('WelcomePage', () => {
         emailVerified: true,
         status: 'NO_WORKSPACE',
         pendingInvitations: [],
+        workspaceRequest: null,
       },
     });
 
-    const request = [...container.querySelectorAll('a')].find(
-      link => link.textContent === 'Request a workspace',
-    );
-    const href = request?.getAttribute('href') ?? '';
-    expect(href.startsWith('mailto:hello@accounter.tax?subject=')).toBe(true);
-    // The address an invitation has to be sent to is already in the message.
-    expect(decodeURIComponent(href)).toContain('new@example.com');
     // Both people who land here are told what to do: the invited one and the one who wants in.
     expect(container.textContent).toContain('Someone invited you');
     expect(container.textContent).toContain('You want Accounter for your company');
+    // The request is sent from here, not by email, and never asks for an address.
+    expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(container.querySelector('input[type="email"]')).toBeNull();
+
+    await act(async () => {
+      for (const [name, value] of Object.entries({
+        companyName: 'Example Ltd.',
+        companyNumber: '515555555',
+        banks: 'Bank Hapoalim, Isracard',
+      })) {
+        typeInto(container.querySelector<HTMLInputElement>(`[name="${name}"]`)!, value);
+      }
+      await settle();
+    });
+    await act(async () => {
+      container
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+    });
+
+    expect(requestWorkspaceMock).toHaveBeenCalledWith({
+      companyName: 'Example Ltd.',
+      companyNumber: '515555555',
+      banks: 'Bank Hapoalim, Isracard',
+      accountant: null,
+      note: null,
+    });
+    // What the server stored shows at once, with no second viewer query.
+    expect(container.querySelector('form')).toBeNull();
+    expect(container.textContent).toContain('Request received');
+    expect(refreshViewerMock).not.toHaveBeenCalled();
+    await cleanup();
+  });
+
+  it('shows a request the viewer already sent as received', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [],
+        workspaceRequest: WORKSPACE_REQUEST,
+      },
+    });
+
+    expect(container.textContent).toContain('No workspace yet');
+    expect(container.textContent).toContain('Request received');
+    expect(container.textContent).toContain('Example Ltd.');
+    expect(container.querySelector('form')).toBeNull();
+    await cleanup();
+  });
+
+  it('shows the reason a request was declined, and the form to send it again', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [],
+        workspaceRequest: {
+          ...WORKSPACE_REQUEST,
+          status: 'DECLINED',
+          declineReason: 'The company number does not match the registry.',
+        },
+      },
+    });
+
+    expect(container.textContent).toContain('Your request for Example Ltd. was declined');
+    expect(container.textContent).toContain('The company number does not match the registry.');
+    expect(container.querySelector<HTMLInputElement>('[name="companyName"]')?.value).toBe(
+      'Example Ltd.',
+    );
+    await cleanup();
+  });
+
+  it('tells an approved requester that the waiting invitation answers their request', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        hasPendingInvitation: true,
+        pendingInvitations: [
+          {
+            id: 'inv-1',
+            businessId: 'biz-1',
+            businessName: 'Example Ltd.',
+            roleId: 'business_owner',
+            expiresAt: '2030-01-01T00:00:00.000Z',
+          },
+        ],
+        workspaceRequest: { ...WORKSPACE_REQUEST, status: 'APPROVED', businessId: 'biz-1' },
+      },
+    });
+
+    expect(container.textContent).toContain("You've been invited");
+    expect(
+      container.querySelector('[data-testid="workspace-request-approved-invitation"]')?.textContent,
+    ).toBe('Your request for Example Ltd. was approved.');
+    expect([...container.querySelectorAll('button')].map(b => b.textContent)).toContain('Accept');
+    await cleanup();
+  });
+
+  it('does not credit an unrelated invitation to the approved request', async () => {
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [
+          {
+            id: 'inv-2',
+            businessId: 'biz-other',
+            businessName: 'Another Ltd.',
+            roleId: 'accountant',
+            expiresAt: '2030-01-01T00:00:00.000Z',
+          },
+        ],
+        workspaceRequest: { ...WORKSPACE_REQUEST, status: 'APPROVED', businessId: 'biz-1' },
+      },
+    });
+
+    expect(
+      container.querySelector('[data-testid="workspace-request-approved-invitation"]'),
+    ).toBeNull();
+    await cleanup();
+  });
+
+  it('asks the server again on Check again, dropping what this screen sent', async () => {
+    requestWorkspaceMock.mockResolvedValue(WORKSPACE_REQUEST);
+    const { container, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: {
+        email: 'new@example.com',
+        emailVerified: true,
+        status: 'NO_WORKSPACE',
+        pendingInvitations: [],
+        workspaceRequest: WORKSPACE_REQUEST,
+      },
+    });
+
+    const checkAgain = [...container.querySelectorAll('button')].find(
+      button => button.textContent === 'Check again',
+    );
+    await act(async () => {
+      checkAgain?.click();
+      await settle();
+    });
+
+    expect(refreshViewerMock).toHaveBeenCalledOnce();
     await cleanup();
   });
 
@@ -143,7 +345,8 @@ describe('WelcomePage', () => {
       },
     });
 
-    expect(container.textContent).not.toContain('Request a workspace');
+    expect(container.textContent).not.toContain('You want Accounter for your company');
+    expect(container.querySelector('form')).toBeNull();
     await cleanup();
   });
 
@@ -160,6 +363,8 @@ describe('WelcomePage', () => {
     });
 
     expect(html).toContain('Verify your email');
+    // The server refuses a request from an unverified address, so the form is not offered.
+    expect(html).not.toContain('You want Accounter for your company');
     await cleanup();
   });
 

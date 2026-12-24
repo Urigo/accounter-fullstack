@@ -1294,6 +1294,7 @@
         "packages/server/src/modules/email-ingestion/providers/email-ingestion-control.provider.ts",
         "packages/server/src/modules/email-ingestion/providers/email-ingestion-ingest.provider.ts",
         "packages/server/src/modules/email-ingestion/providers/email-ingestion-log-writer.provider.ts",
+        "packages/server/src/modules/onboarding/providers/workspace-requests.provider.ts",
         "**/migrations/**/*.ts",
         "**/scripts/**/*.ts",
         "**/*.test.ts"

@@ -71,6 +71,14 @@ const mocks = {
   ValidationData: () => ({ missingInfo: ['DESCRIPTION', 'TAGS'] }),
   UserContext: () => ({ activeReadScope: [MOCK_BUSINESS_ID] }),
   Viewer: () => ({ isSuperAdmin: process.env.MOCK_SUPER_ADMIN !== '0' }),
+  // Open requests, so the super-admin dashboard's Requests tab has rows to approve or decline.
+  WorkspaceRequest: () => ({
+    email: 'founder@example.com',
+    status: 'PENDING',
+    declineReason: null,
+    decidedAt: null,
+    businessId: null,
+  }),
   BusinessMembership: () => ({ businessId: MOCK_BUSINESS_ID, role: ROLE }),
   // Payroll: months are `YYYY-MM` strings, which the default string mock is not.
   Worker: () => nextWorker(),
