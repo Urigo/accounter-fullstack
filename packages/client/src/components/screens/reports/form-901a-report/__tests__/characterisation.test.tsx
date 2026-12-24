@@ -6,11 +6,22 @@ import {
   Report901aForm908Status,
   Report901aIssueSeverity,
   Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
+import { Form901aReport } from '../index.js';
 
 const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 vi.mock('react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -18,10 +29,9 @@ vi.mock('react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => React.createElement('a', null, children),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
-
-import { Form901aReport } from '../index.js';
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 /**
  * Characterisation of the whole 901א page (controls, banners, issues, the A4 sheet): the markup
@@ -217,7 +227,7 @@ describe('Form901aReport markup', () => {
     const el = await renderPage({
       data: { report901a: report(TWO_MARKETS) },
       fetching: false,
-      error: { message: 'boom', graphQLErrors: [], networkError: { message: 'offline' } },
+      error: new Error('offline'),
     });
     expect(markup(el)).toMatchSnapshot();
   });
@@ -231,7 +241,7 @@ describe('Form901aReport markup', () => {
     const el = await renderPage({
       data: undefined,
       fetching: false,
-      error: { message: 'boom', graphQLErrors: [{ message: 'Not allowed' }] },
+      error: Object.assign(new Error('boom'), { source: { errors: [{ message: 'Not allowed' }] } }),
     });
     expect(markup(el)).toMatchSnapshot();
   });

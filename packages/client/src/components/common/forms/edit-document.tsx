@@ -1,7 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { useForm, useWatch, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import type { UpdateDocumentFieldsInput } from '../../../gql/graphql.js';
+import type { UpdateDocumentFieldsInput } from '../../../gql/schema-types.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/form.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
 import type { EditDocumentQuery } from '../../../relay/__generated__/EditDocumentQuery.graphql.js';

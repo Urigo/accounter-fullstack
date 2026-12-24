@@ -1,14 +1,13 @@
-import {
-  UpdateBusinessTripOtherExpenseDocument,
-  type UpdateBusinessTripOtherExpenseMutation,
-  type UpdateBusinessTripOtherExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessTripOtherExpenseMutation } from '../relay/__generated__/UseUpdateBusinessTripOtherExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusinessTripOtherExpense($fields: UpdateBusinessTripOtherExpenseInput!) {
+const mutation: MutationNode<UseUpdateBusinessTripOtherExpenseMutation> = graphql`
+  mutation UseUpdateBusinessTripOtherExpenseMutation(
+    $fields: UpdateBusinessTripOtherExpenseInput!
+  ) {
     updateBusinessTripOtherExpense(fields: $fields)
   }
 `;
@@ -16,8 +15,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBusinessTripOtherExpense = {
   fetching: boolean;
   updateBusinessTripOtherExpense: (
-    variables: UpdateBusinessTripOtherExpenseMutationVariables,
-  ) => Promise<UpdateBusinessTripOtherExpenseMutation['updateBusinessTripOtherExpense'] | void>;
+    variables: UseUpdateBusinessTripOtherExpenseMutation['variables'],
+  ) => Promise<
+    UseUpdateBusinessTripOtherExpenseMutation['response']['updateBusinessTripOtherExpense'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'updateBusinessTripOtherExpense';
@@ -27,7 +28,7 @@ export const useUpdateBusinessTripOtherExpense = (): UseUpdateBusinessTripOtherE
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateBusinessTripOtherExpenseDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Updating business trip "other" expense'),
     errorMessage: t('Error updating business trip "other" expense'),

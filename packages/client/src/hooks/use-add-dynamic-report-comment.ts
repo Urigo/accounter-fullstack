@@ -1,16 +1,13 @@
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import {
-  AddDynamicReportCommentDocument,
-  type AddDynamicReportCommentMutation,
-  type AddDynamicReportCommentMutationVariables,
-} from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseAddDynamicReportCommentMutation } from '../relay/__generated__/UseAddDynamicReportCommentMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddDynamicReportComment($input: AddDynamicReportCommentInput!) {
+const mutation: MutationNode<UseAddDynamicReportCommentMutation> = graphql`
+  mutation UseAddDynamicReportCommentMutation($input: AddDynamicReportCommentInput!) {
     addDynamicReportComment(input: $input) {
       id
       nodeId
@@ -19,12 +16,13 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type AddDynamicReportComment = AddDynamicReportCommentMutation['addDynamicReportComment'];
+type AddDynamicReportComment =
+  UseAddDynamicReportCommentMutation['response']['addDynamicReportComment'];
 
 type UseAddDynamicReportComment = {
   fetching: boolean;
   addDynamicReportComment: (
-    variables: AddDynamicReportCommentMutationVariables,
+    variables: UseAddDynamicReportCommentMutation['variables'],
   ) => Promise<AddDynamicReportComment | void>;
 };
 
@@ -32,7 +30,7 @@ const NOTIFICATION_ID = 'addDynamicReportComment';
 
 export const useAddDynamicReportComment = (): UseAddDynamicReportComment => {
   const { fetching, execute } = useApiMutation({
-    document: AddDynamicReportCommentDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.input.nodeId}`,
     loadingMessage: t('Posting comment'),

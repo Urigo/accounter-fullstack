@@ -1,18 +1,19 @@
 import { useCallback } from 'react';
-import { UpdateSortCodeDocument, type UpdateSortCodeMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateSortCodeMutation } from '../relay/__generated__/UseUpdateSortCodeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateSortCode($key: Int!, $fields: UpdateSortCodeFieldsInput!) {
+export const updateSortCodeMutation: MutationNode<UseUpdateSortCodeMutation> = graphql`
+  mutation UseUpdateSortCodeMutation($key: Int!, $fields: UpdateSortCodeFieldsInput!) {
     updateSortCode(key: $key, fields: $fields)
   }
 `;
 
 type UseUpdateSortCode = {
   fetching: boolean;
-  updateSortCode: (variables: UpdateSortCodeMutationVariables) => Promise<boolean>;
+  updateSortCode: (variables: UseUpdateSortCodeMutation['variables']) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'updateSortCode';
@@ -22,7 +23,7 @@ export const useUpdateSortCode = (): UseUpdateSortCode => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateSortCodeDocument,
+    mutation: updateSortCodeMutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.key}`,
     loadingMessage: t('Updating Sort Code...'),
     errorMessage: variables => t('Error updating sort code ID [{key}]', { key: variables.key }),
@@ -32,7 +33,8 @@ export const useUpdateSortCode = (): UseUpdateSortCode => {
   });
 
   const updateSortCode = useCallback(
-    async (variables: UpdateSortCodeMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: UseUpdateSortCodeMutation['variables']) =>
+      (await execute(variables)) ?? false,
     [execute],
   );
 

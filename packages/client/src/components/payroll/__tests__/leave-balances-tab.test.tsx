@@ -1,10 +1,15 @@
 import { act } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
+import { useMutation } from '../../../relay/use-mutation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { LeaveBalancesTab } from '../worker/leave-balances-tab.js';
 
-vi.mock('urql', () => ({ useQuery: vi.fn(), useMutation: vi.fn() }));
+vi.mock('urql', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useQuery: vi.fn(),
+}));
+vi.mock('../../../relay/use-mutation.js', () => ({ useMutation: vi.fn() }));
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
@@ -53,7 +58,7 @@ describe('Leave balances tab', () => {
     );
     const button = container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Remove"]')[1];
     await act(async () => button.click());
-    expect(remove).toHaveBeenCalledWith({ employeeId: 'w1', asOfMonth: '2023-12' }, undefined);
+    expect(remove).toHaveBeenCalledWith({ employeeId: 'w1', asOfMonth: '2023-12' }, {});
     expect(refetch).toHaveBeenCalled();
   });
 

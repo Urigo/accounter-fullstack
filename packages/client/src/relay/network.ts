@@ -7,6 +7,8 @@ import {
   type FetchFunction,
   type GraphQLResponse,
   type GraphQLTaggedNode,
+  type RequestParameters,
+  type UploadableMap,
   type Variables,
 } from 'relay-runtime';
 import { toast } from 'sonner';
@@ -151,12 +153,49 @@ export const FAILURE_REPORTED_BY_CALLER = { metadata: { quietWithoutData: true }
  */
 export type OnErrors = (errors: GraphQLError[]) => void;
 
-export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
+/**
+ * The variables that leave the browser. Relay fills in `null` for every variable a caller left out,
+ * and the server tells the two apart: `null` clears a field that a missing variable leaves as it
+ * is. So a mutation names the variables its caller gave (`metadata.given`), and only those are sent.
+ */
+function sentVariables(variables: Variables, given: readonly string[] | undefined): Variables {
+  return given
+    ? Object.fromEntries(Object.entries(variables).filter(([name]) => given.includes(name)))
+    : variables;
+}
+
+/**
+ * The body of a request, and its type. With files it is a form (the GraphQL multipart request
+ * specification): the operation, a map from each part to the variable it fills, and the files.
+ * The browser sets a form's own type, with its boundary.
+ */
+function requestBody(
+  request: RequestParameters,
+  variables: Variables,
+  uploadables: UploadableMap | null | undefined,
+): { body: BodyInit; headers: Record<string, string> } {
+  const operation = JSON.stringify({ operationName: request.name, query: request.text, variables });
+  if (!uploadables) {
+    return { body: operation, headers: { 'content-type': 'application/json' } };
+  }
+  const files = Object.entries(uploadables);
+  const form = new FormData();
+  form.append('operations', operation);
+  form.append('map', JSON.stringify(Object.fromEntries(files.map(([path], i) => [i, [path]]))));
+  for (const [i, [, file]] of files.entries()) {
+    form.append(String(i), file);
+  }
+  return { body: form, headers: {} };
+}
+
+export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, uploadables) =>
   Observable.create<GraphQLResponse>(sink => {
     const quiet = cacheConfig?.metadata?.quiet === true;
     const quietWithoutData = quiet || cacheConfig?.metadata?.quietWithoutData === true;
     const unscoped = cacheConfig?.metadata?.unscoped === true;
+    const businessId = cacheConfig?.metadata?.businessId as string | undefined;
     const onErrors = cacheConfig?.metadata?.onErrors as OnErrors | undefined;
+    const given = cacheConfig?.metadata?.given as readonly string[] | undefined;
     const abort = new AbortController();
     // Set once the whole response was handed over. Relay then ends its subscription, which must
     // not abort the request: the browser may still be reading the response's closing bytes, and
@@ -164,19 +203,21 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
     let finished = false;
     const isQuery = request.operationKind === 'query';
 
-    const send = async (): Promise<Response> =>
-      trackGraphqlRequest(
+    const send = async (): Promise<Response> => {
+      const { body, headers } = requestBody(request, sentVariables(variables, given), uploadables);
+      return trackGraphqlRequest(
         fetch(resolveGraphQLUrl(), {
           method: 'POST',
           headers: {
-            ...(await getAuthHeaders({ unscoped })),
-            'content-type': 'application/json',
+            ...(await getAuthHeaders({ unscoped, businessId })),
+            ...headers,
             accept: INCREMENTAL_ACCEPT,
           },
-          body: JSON.stringify({ operationName: request.name, query: request.text, variables }),
+          body,
           signal: abort.signal,
         }),
       );
+    };
 
     const run = async (): Promise<void> => {
       // Relay hands the network its own form of the variables, the form `sentKey` puts others in.

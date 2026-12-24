@@ -1,11 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportOtherRowFieldsFragmentDoc,
-  type UpdateBusinessTripOtherExpenseInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportOtherRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { UpdateBusinessTripOtherExpenseInput } from '../../../../gql/schema-types.js';
 import { useUpdateBusinessTripOtherExpense } from '../../../../hooks/use-update-business-trip-other-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';

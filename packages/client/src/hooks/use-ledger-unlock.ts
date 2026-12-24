@@ -1,25 +1,26 @@
 import { useCallback } from 'react';
-import { LedgerUnlockDocument, type LedgerUnlockMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseLedgerUnlockMutation } from '../relay/__generated__/UseLedgerUnlockMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation LedgerUnlock($date: TimelessDate!, $reason: String!) {
+const mutation: MutationNode<UseLedgerUnlockMutation> = graphql`
+  mutation UseLedgerUnlockMutation($date: TimelessDate!, $reason: String!) {
     unlockLedger(date: $date, reason: $reason)
   }
 `;
 
 type UseLedgerUnlock = {
   fetching: boolean;
-  ledgerUnlock: (variables: LedgerUnlockMutationVariables) => Promise<boolean>;
+  ledgerUnlock: (variables: UseLedgerUnlockMutation['variables']) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'ledgerUnlock';
 
 export const useLedgerUnlock = (): UseLedgerUnlock => {
   const { fetching, execute } = useApiMutation({
-    document: LedgerUnlockDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.date}`,
     loadingMessage: t('Reopening ledger'),
     errorMessage: t('Error reopening ledger'),
@@ -28,7 +29,7 @@ export const useLedgerUnlock = (): UseLedgerUnlock => {
   });
 
   const ledgerUnlock = useCallback(
-    async (variables: LedgerUnlockMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: UseLedgerUnlockMutation['variables']) => (await execute(variables)) ?? false,
     [execute],
   );
 

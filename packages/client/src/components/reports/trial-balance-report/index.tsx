@@ -1,10 +1,12 @@
-import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useQuery } from 'urql';
-import { TrialBalanceReportDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { TrialBalanceReportQuery } from '../../../relay/__generated__/TrialBalanceReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { Tooltip } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -13,22 +15,21 @@ import { isYearStart } from './trial-balance-groups.js';
 import { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceTable } from './trial-balance-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TrialBalanceReport($filters: BusinessTransactionsFilter) {
+const trialBalanceReportQuery = graphql`
+  query TrialBalanceReportQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {
-      ... on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
-        __typename
-        ...TrialBalanceTableFields
-      }
-      ... on CommonError {
-        __typename
-      }
+      ...TrialBalanceTable_sums @alias(as: "sums")
     }
   }
 `;
 
-export const TrialBalanceReport = (): ReactElement => {
+export const TrialBalanceReport = (): ReactElement => (
+  <RelayProvider>
+    <TrialBalanceReportScreen />
+  </RelayProvider>
+);
+
+const TrialBalanceReportScreen = (): ReactElement => {
   const [isAllOpened, setIsAllOpened] = useState(false);
   const { get } = useUrlQuery();
   const { setFiltersContext } = useContext(FiltersContext);
@@ -39,9 +40,9 @@ export const TrialBalanceReport = (): ReactElement => {
         ) as TrialBalanceReportFilters)
       : {},
   );
-  const [{ data, fetching }] = useQuery({
-    query: TrialBalanceReportDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<TrialBalanceReportQuery>(
+    trialBalanceReportQuery,
+    {
       filters: {
         fromDate: filter?.fromDate,
         toDate: filter?.toDate,
@@ -50,7 +51,8 @@ export const TrialBalanceReport = (): ReactElement => {
         includeOpeningBalances: isYearStart(filter?.fromDate),
       },
     },
-  });
+    { keepPreviousData: true },
+  );
   useEffect(() => {
     setFiltersContext(
       <div className="flex flex-row gap-2">
@@ -69,25 +71,18 @@ export const TrialBalanceReport = (): ReactElement => {
     );
   }, [filter, isAllOpened, setFiltersContext]);
 
-  const businessTransactionsData = useMemo(() => {
-    return data?.businessTransactionsSumFromLedgerRecords.__typename === 'CommonError'
-      ? undefined
-      : data?.businessTransactionsSumFromLedgerRecords;
-  }, [data?.businessTransactionsSumFromLedgerRecords]);
+  // Null when the server answered with an error of its own.
+  const sums = data?.businessTransactionsSumFromLedgerRecords.sums;
 
   return (
     <PageLayout
       title={t('Trial Balance Report')}
       description={t('Trial balance report for all businesses')}
     >
-      {fetching || !businessTransactionsData ? (
+      {fetching || !sums ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
-        <TrialBalanceTable
-          data={businessTransactionsData}
-          filter={filter}
-          isAllOpened={isAllOpened}
-        />
+        <TrialBalanceTable data={sums} filter={filter} isAllOpened={isAllOpened} />
       )}
     </PageLayout>
   );

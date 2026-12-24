@@ -1,14 +1,11 @@
-import {
-  SetShareholdersDocument,
-  type SetShareholdersMutation,
-  type SetShareholdersMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetShareholdersMutation } from '../relay/__generated__/UseSetShareholdersMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetShareholders($year: Int!, $shareholders: [ShareholderInput!]!) {
+const mutation: MutationNode<UseSetShareholdersMutation> = graphql`
+  mutation UseSetShareholdersMutation($year: Int!, $shareholders: [ShareholderInput!]!) {
     setShareholders(year: $year, shareholders: $shareholders) {
       id
       idNumber
@@ -30,13 +27,13 @@ type UseSetShareholders = {
   fetching: boolean;
   /** Replaces the active business's shareholders of a tax year; the list order is the report order. */
   setShareholders: (
-    variables: SetShareholdersMutationVariables,
-  ) => Promise<SetShareholdersMutation['setShareholders'] | void>;
+    variables: UseSetShareholdersMutation['variables'],
+  ) => Promise<UseSetShareholdersMutation['response']['setShareholders'] | void>;
 };
 
 export const useSetShareholders = (): UseSetShareholders => {
   const { fetching, execute } = useApiMutation({
-    document: SetShareholdersDocument,
+    mutation,
     notificationId: ({ year }) => `setShareholders-${year}`,
     loadingMessage: t('Saving shareholders'),
     errorMessage: ({ year }) => t('Error saving the shareholders of {year}', { year }),

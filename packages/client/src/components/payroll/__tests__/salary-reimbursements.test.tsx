@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
 
 import { act } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
+import { useMutation } from '../../../relay/use-mutation.js';
 import { SalaryChargeReimbursements } from '../../charges/extended-info/salary-reimbursements.js';
 
-vi.mock('urql', () => ({ useQuery: vi.fn(), useMutation: vi.fn() }));
+vi.mock('urql', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useQuery: vi.fn(),
+}));
+vi.mock('../../../relay/use-mutation.js', () => ({ useMutation: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 /* All names, ids and amounts below are made up. */
@@ -42,11 +47,10 @@ beforeEach(() => {
   remove.mockClear();
   vi.mocked(useQuery).mockReturnValue([{ data, fetching: false, stale: false }, refetch] as never);
   vi.mocked(useMutation).mockImplementation(
-    (document: unknown) =>
+     (mutation: unknown) =>
       [
         { fetching: false },
-        String((document as { definitions?: Array<{ name?: { value: string } }> }).definitions?.[0]
-          ?.name?.value).startsWith('Remove')
+        (mutation as { params: { name: string } }).params.name.includes('Remove')
           ? remove
           : reimburse,
       ] as never,

@@ -1,14 +1,15 @@
-import {
-  UpdateBusinessDocument,
-  type UpdateBusinessMutation,
-  type UpdateBusinessMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessMutation } from '../relay/__generated__/UseUpdateBusinessMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusiness($businessId: UUID!, $ownerId: UUID!, $fields: UpdateBusinessInput!) {
+const mutation: MutationNode<UseUpdateBusinessMutation> = graphql`
+  mutation UseUpdateBusinessMutation(
+    $businessId: UUID!
+    $ownerId: UUID!
+    $fields: UpdateBusinessInput!
+  ) {
     updateBusiness(businessId: $businessId, ownerId: $ownerId, fields: $fields) {
       __typename
       ... on LtdFinancialEntity {
@@ -23,13 +24,13 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Business = Extract<
-  UpdateBusinessMutation['updateBusiness'],
+  UseUpdateBusinessMutation['response']['updateBusiness'],
   { __typename: 'LtdFinancialEntity' }
 >;
 
 type UseUpdateBusiness = {
   fetching: boolean;
-  updateBusiness: (variables: UpdateBusinessMutationVariables) => Promise<Business | void>;
+  updateBusiness: (variables: UseUpdateBusinessMutation['variables']) => Promise<Business | void>;
 };
 
 const NOTIFICATION_ID = 'updateBusiness';
@@ -39,7 +40,7 @@ export const useUpdateBusiness = (): UseUpdateBusiness => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateBusinessDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
     loadingMessage: t('Updating business'),
     errorMessage: variables =>

@@ -1,14 +1,11 @@
-import {
-  SetDeelCredentialsDocument,
-  type SetDeelCredentialsMutation,
-  type SetDeelCredentialsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetDeelCredentialsMutation } from '../relay/__generated__/UseSetDeelCredentialsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetDeelCredentials($apiToken: String!, $businessId: UUID) {
+const mutation: MutationNode<UseSetDeelCredentialsMutation> = graphql`
+  mutation UseSetDeelCredentialsMutation($apiToken: String!, $businessId: UUID) {
     setDeelCredentials(apiToken: $apiToken, businessId: $businessId) {
       ... on ProviderCredentialResult {
         id
@@ -22,12 +19,12 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type SetDeelCredentialsResult = SetDeelCredentialsMutation['setDeelCredentials'];
+type SetDeelCredentialsResult = UseSetDeelCredentialsMutation['response']['setDeelCredentials'];
 
 type UseSetDeelCredentials = {
   fetching: boolean;
   setCredentials: (
-    variables: SetDeelCredentialsMutationVariables,
+    variables: UseSetDeelCredentialsMutation['variables'],
   ) => Promise<SetDeelCredentialsResult | void>;
 };
 
@@ -35,7 +32,7 @@ const NOTIFICATION_ID = 'set-deel-credentials';
 
 export const useSetDeelCredentials = (): UseSetDeelCredentials => {
   const { fetching, execute } = useApiMutation({
-    document: SetDeelCredentialsDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Saving Deel credentials'),
     errorMessage: t('Failed to save Deel credentials'),

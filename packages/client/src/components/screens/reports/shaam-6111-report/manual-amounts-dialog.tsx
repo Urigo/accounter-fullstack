@@ -32,7 +32,7 @@ export function ManualAmountsDialog({
   year: number;
   /** The lines that take a manual amount */
   lines: Line[];
-  overrides: { code: number; amount: number }[];
+  overrides: readonly { code: number; amount: number }[];
   onSaved?: () => void;
 }): ReactElement {
   const toValues = () =>

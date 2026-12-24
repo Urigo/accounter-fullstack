@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useQuery, type CombinedError } from 'urql';
-import {
-  Form1214ReportScreenDocument,
-  Form1214SupportedYearsDocument,
-} from '../../../../gql/graphql.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import {
   askToDiscardChanges,
   useUnsavedChangesGuard,
 } from '../../../../hooks/use-unsaved-changes-guard.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { Form1214ReportQuery } from '../../../../relay/__generated__/Form1214ReportQuery.graphql.js';
+import type { Form1214ReportSupportedYearsQuery } from '../../../../relay/__generated__/Form1214ReportSupportedYearsQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Card, CardHeader } from '../../../ui/card.js';
@@ -35,16 +35,14 @@ import {
   sortForm1214Years,
 } from './years.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form1214SupportedYears {
+const form1214ReportSupportedYearsQuery = graphql`
+  query Form1214ReportSupportedYearsQuery {
     report1214SupportedYears
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form1214ReportScreen($year: Int!) {
+const form1214ReportQuery = graphql`
+  query Form1214ReportQuery($year: Int!) {
     report1214(year: $year) {
       id
       year
@@ -54,36 +52,35 @@ import {
       }
       validation {
         isValid
-        ...Form1214ValidationPanel
+        ...ValidationPanel_validation
       }
-      ...Form1214ReportSections
+      ...ReportSections_report
     }
   }
 `;
-
-// The page shows its own errors inline: skip the client-wide error toast, so one failure is not
-// reported twice. Module-level, so the queries' context keeps its identity across renders.
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
-
-/** The error's message, without urql's "[GraphQL] " / "[Network] " prefix. */
-function errorMessage(error: CombinedError): string {
-  return error.graphQLErrors[0]?.message ?? error.networkError?.message ?? error.message;
-}
 
 /**
  * The annual company report (form 1214) of the active business: its validation, the data it is
  * built from and the file to upload to SHAAM. The year lives in the URL (`?year=`), so the annual
  * audit can link straight to the year it closes, and to a section (`#shareholders`).
  */
-export function Form1214Report(): ReactElement {
+export const Form1214Report = (): ReactElement => (
+  <RelayProvider>
+    <Form1214ReportScreen />
+  </RelayProvider>
+);
+
+function Form1214ReportScreen(): ReactElement {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [{ data: yearsData, fetching: yearsFetching, error: yearsError }] = useQuery({
-    query: Form1214SupportedYearsDocument,
-    context: QUERY_CONTEXT,
-  });
+  const [{ data: yearsData, fetching: yearsFetching, error: yearsError }] =
+    useSectionQuery<Form1214ReportSupportedYearsQuery>(
+      form1214ReportSupportedYearsQuery,
+      {},
+      { keepPreviousData: true, quiet: true },
+    );
   const supportedYears = useMemo(
     () => sortForm1214Years(yearsData?.report1214SupportedYears ?? []),
     [yearsData],
@@ -158,14 +155,13 @@ export function Form1214Report(): ReactElement {
 
   // The report omits `ownerId`: the server reports on the active business, the only one whose 1214
   // data can be edited
-  const [{ data, fetching, error }, reexecute] = useQuery({
-    query: Form1214ReportScreenDocument,
-    variables: { year: selectedYear ?? 0 },
-    pause: selectedYear === undefined,
-    context: QUERY_CONTEXT,
-  });
-  const refresh = useCallback(() => reexecute({ requestPolicy: 'network-only' }), [reexecute]);
-  // urql keeps the previous result while another year loads: never show one year as another
+  const [{ data, fetching, error }, reexecute] = useSectionQuery<Form1214ReportQuery>(
+    form1214ReportQuery,
+    { year: selectedYear ?? 0 },
+    { pause: selectedYear === undefined, keepPreviousData: true, quiet: true },
+  );
+  const refresh = useCallback(() => reexecute(), [reexecute]);
+  // The previous result stays while another year loads: never show one year as another
   const report = data?.report1214.year === selectedYear ? data?.report1214 : undefined;
 
   // The sections render only once the report loads, after the browser looked for the hash's
@@ -233,7 +229,7 @@ export function Form1214Report(): ReactElement {
       {loadError && (
         <Alert variant="destructive">
           <AlertTitle>{t('Failed to load the 1214 report')}</AlertTitle>
-          <AlertDescription>{errorMessage(loadError)}</AlertDescription>
+          <AlertDescription>{requestErrorMessage(loadError)}</AlertDescription>
         </Alert>
       )}
       {unsupportedYear && unsupportedYear.shown === selectedYear && (

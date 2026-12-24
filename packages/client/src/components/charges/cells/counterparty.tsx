@@ -2,12 +2,12 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { Landmark, Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
+import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
 import { t } from '../../../i18n/index.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
-import { useChargeHooks } from '../charge-hooks.js';
 import { useBookAsGeneralFees } from '../general-fees-suggestion-button.js';
 import { shouldHaveCounterparty } from '../utils.js';
 
@@ -207,7 +207,6 @@ const AcceptSuggestionButton = ({
   suggestion: CounterpartySuggestion;
   onChange?: () => void;
 }): ReactElement => {
-  const { useUpdateTransactions } = useChargeHooks();
   const { updateTransactions, fetching } = useUpdateTransactions();
   const accept = useCallback(async () => {
     const updated = await updateTransactions({

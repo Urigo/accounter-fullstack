@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildForm973View,
   displayDateToIso,
@@ -17,8 +17,8 @@ import {
   selectableForm973Years,
   sourceNote,
   toOverrideInput,
-  withOverride,
   withoutOverride,
+  withOverride,
   type CellView,
   type PartFColumn,
   type PartFRow,
@@ -26,11 +26,16 @@ import {
 import {
   DISTRIBUTED_ROWS,
   PFE_AREA_A_ROWS,
-  PTE_ROWS,
   pfeAreaACells,
+  PTE_ROWS,
   sheetData,
   type ReportOptions,
 } from './fixtures.js';
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 const TODAY = new Date('2025-03-01T00:00:00Z');
 
@@ -43,7 +48,9 @@ describe('years', () => {
   });
 
   it("starts at the business's first year, never before the form's", () => {
-    expect(selectableForm973Years(TODAY, { firstYear: 2021 })).toEqual([2025, 2024, 2023, 2022, 2021]);
+    expect(selectableForm973Years(TODAY, { firstYear: 2021 })).toEqual([
+      2025, 2024, 2023, 2022, 2021,
+    ]);
     expect(selectableForm973Years(TODAY, { firstYear: 2012 }).at(-1)).toBe(2017);
     expect(selectableForm973Years(TODAY, { firstYear: 2030 })).toEqual([2025]);
   });
@@ -192,9 +199,12 @@ describe('crossed-out Part F cells', () => {
   });
 
   it('follows the matrix the report sends for a row', () => {
-    expect(crossed({ ...PFE_AREA_A_ROWS, 36: { status: 'AVAILABLE', allowed: ['CORP'], form: ['CORP'] } })[36]).toEqual(
-      ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16'],
-    );
+    expect(
+      crossed({
+        ...PFE_AREA_A_ROWS,
+        36: { status: 'AVAILABLE', allowed: ['CORP'], form: ['CORP'] },
+      })[36],
+    ).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
   });
 
   it('marks an open cell the company’s regime cannot fill, which is never one that is crossed', () => {
@@ -367,7 +377,10 @@ describe('cell overrides', () => {
       ok: true,
       value: { numberValue: 1234.5 },
     });
-    expect(parseOverrideDraft('PERCENT', '12.5')).toEqual({ ok: true, value: { numberValue: 12.5 } });
+    expect(parseOverrideDraft('PERCENT', '12.5')).toEqual({
+      ok: true,
+      value: { numberValue: 12.5 },
+    });
     expect(parseOverrideDraft('NUMBER', '0')).toEqual({ ok: true, value: { numberValue: 0 } });
     expect(parseOverrideDraft('NUMBER', '')).toMatchObject({ ok: false });
     expect(parseOverrideDraft('NUMBER', '12,5')).toMatchObject({ ok: false });
@@ -377,7 +390,10 @@ describe('cell overrides', () => {
       value: { textValue: '2025-06-30' },
     });
     expect(parseOverrideDraft('DATE', '30/06/2025')).toMatchObject({ ok: false });
-    expect(parseOverrideDraft('CHECKBOX', 'true')).toEqual({ ok: true, value: { textValue: 'true' } });
+    expect(parseOverrideDraft('CHECKBOX', 'true')).toEqual({
+      ok: true,
+      value: { textValue: 'true' },
+    });
     expect(parseOverrideDraft('CHECKBOX', 'maybe')).toMatchObject({ ok: false });
     expect(parseOverrideDraft('TEXT', '  שם ')).toEqual({ ok: true, value: { textValue: 'שם' } });
     expect(parseOverrideDraft('CHOICE', '')).toMatchObject({ ok: false });

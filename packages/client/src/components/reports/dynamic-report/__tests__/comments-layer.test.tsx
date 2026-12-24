@@ -1,19 +1,11 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
-import {
-  Client,
-  CombinedError,
-  Provider,
-  useQuery,
-  type Exchange,
-  type Operation,
-  type OperationResult,
-} from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fromPromise, fromValue, mergeMap, pipe } from 'wonka';
-import { DynamicReportTemplateDocument } from '../../../../gql/graphql.js';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
+import dynamicReportTemplateQuery from '../../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
+import { createTestEnvironment } from '../../../../relay/testing-environment.js';
 import {
   useCommentsLayer,
   type CommentsLayer,
@@ -21,6 +13,14 @@ import {
   type ThreadData,
 } from '../hooks/use-comments-layer.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -83,14 +83,14 @@ function thread(nodeId: string, extra: Partial<ThreadData> = {}): ThreadData {
     nodeId,
     nodeKind: 'LEAF',
     nodeLabel: `Label ${nodeId}`,
-    createdAt: new Date('2026-09-01T10:00:00Z'),
+    createdAt: '2026-09-01T10:00:00Z',
     resolvedAt: null,
     resolvedBy: null,
     messages: [
       {
         id: `m-${nodeId}`,
         content: 'Hello',
-        createdAt: new Date('2026-09-01T10:00:00Z'),
+        createdAt: '2026-09-01T10:00:00Z',
         editedAt: null,
         deletedAt: null,
         author: 'Dana',
@@ -106,7 +106,7 @@ function thread(nodeId: string, extra: Partial<ThreadData> = {}): ThreadData {
 
 // ── mock client ───────────────────────────────────────────────────────────────────
 
-type Recorded = { name: string; kind: string; policy: string; variables: Record<string, unknown> };
+type Recorded = { name: string; kind: 'query' | 'mutation'; variables: Record<string, unknown> };
 
 type MockServer = {
   threads: Record<string, ThreadData[]>;
@@ -116,106 +116,58 @@ type MockServer = {
   postGate?: Promise<void>;
 };
 
-function operationName(operation: Operation): string {
-  const definition = operation.query.definitions[0];
-  return definition?.kind === 'OperationDefinition' ? (definition.name?.value ?? '') : '';
+/** One server, and one log, for the reads and the saves. */
+function serve(server: MockServer, log: Recorded[]): void {
+  current.environment = createTestEnvironment(async (name, variables) => {
+    log.push({ name, kind: name.endsWith('Mutation') ? 'mutation' : 'query', variables });
+    if (name === 'UseCommentsLayerQuery') {
+      return {
+        data: { dynamicReportThreads: server.threads[variables['templateName'] as string] ?? [] },
+      };
+    }
+    if (name === 'DynamicReportTemplateQuery') {
+      return {
+        data: {
+          dynamicReport: {
+            id: 'owner-1-T',
+            name: 'T',
+            isLocked: false,
+            updated: '2026-07-01T00:00:00Z',
+            fromDate: FROM,
+            toDate: TO,
+            snapshots: [],
+            template: [],
+          },
+        },
+      };
+    }
+    if (name === 'UseSetDynamicReportThreadResolvedMutation') {
+      return {
+        data: {
+          setDynamicReportThreadResolved: {
+            id: variables['threadId'],
+            resolvedAt: variables['resolved'] ? '2026-07-02T00:00:00Z' : null,
+          },
+        },
+      };
+    }
+    // A gated post answers only once the test opens the gate.
+    await server.postGate;
+    if (server.failNextPost) {
+      const message = server.failNextPost;
+      server.failNextPost = undefined;
+      return { data: null, errors: [{ message, extensions: { code: 'NOT_FOUND' } }] };
+    }
+    const { nodeId } = variables['input'] as { nodeId: string };
+    return { data: { addDynamicReportComment: { id: `t-${nodeId}`, nodeId, resolvedAt: null } } };
+  });
 }
 
-function mockClient(server: MockServer, log: Recorded[]): Client {
-  function respond(operation: Operation): OperationResult {
-    const name = operationName(operation);
-    const variables = (operation.variables ?? {}) as Record<string, unknown>;
-    // Teardowns aren't requests.
-    if (operation.kind === 'query' || operation.kind === 'mutation')
-      log.push({
-        name,
-        kind: operation.kind,
-        policy: operation.context.requestPolicy,
-        variables,
-      });
-    const base = { operation, extensions: undefined, hasNext: false, stale: false };
-    switch (name) {
-      case 'DynamicReportThreads':
-        return {
-          ...base,
-          data: {
-            dynamicReportThreads: server.threads[variables['templateName'] as string] ?? [],
-          },
-          error: undefined,
-        };
-      case 'DynamicReportTemplate':
-        return {
-          ...base,
-          data: {
-            dynamicReport: {
-              id: 'owner-1-T',
-              name: 'T',
-              isLocked: false,
-              updated: new Date('2026-07-01T00:00:00Z'),
-              fromDate: FROM,
-              toDate: TO,
-              snapshots: [],
-              template: [],
-            },
-          },
-          error: undefined,
-        };
-      case 'AddDynamicReportComment': {
-        if (server.failNextPost) {
-          const message = server.failNextPost;
-          server.failNextPost = undefined;
-          return {
-            ...base,
-            data: undefined,
-            error: new CombinedError({
-              graphQLErrors: [{ message, extensions: { code: 'NOT_FOUND' } }],
-            }),
-          };
-        }
-        const input = variables['input'] as { nodeId: string };
-        return {
-          ...base,
-          data: {
-            addDynamicReportComment: {
-              id: `t-${input.nodeId}`,
-              nodeId: input.nodeId,
-              resolvedAt: null,
-            },
-          },
-          error: undefined,
-        };
-      }
-      case 'SetDynamicReportThreadResolved':
-        return {
-          ...base,
-          data: {
-            setDynamicReportThreadResolved: {
-              id: variables['threadId'],
-              resolvedAt: variables['resolved'] ? new Date() : null,
-            },
-          },
-          error: undefined,
-        };
-      default:
-        return {
-          ...base,
-          data: undefined,
-          error: new CombinedError({ networkError: new Error(name) }),
-        };
-    }
+/** Lets the test's server answer what was asked, and what that answer made the code ask. */
+async function answers(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
   }
-  const exchange: Exchange = () => operations$ =>
-    pipe(
-      operations$,
-      mergeMap(operation => {
-        const result = respond(operation);
-        // A gated post answers only once the test opens the gate.
-        return server.postGate && operationName(operation) === 'AddDynamicReportComment'
-          ? fromPromise(server.postGate.then(() => result))
-          : fromValue(result);
-      }),
-    );
-  return new Client({ url: '/graphql', exchanges: [exchange] });
 }
 
 // ── harness ─────────────────────────────────────────────────────────────────────
@@ -251,49 +203,44 @@ const baseInput: CommentsLayerInput = {
  * Mounts useCommentsLayer next to the template query, as DynamicReport mounts them, so a test can
  * tell whether anything the layer does re-runs the template query.
  */
-function renderLayer(client: Client) {
+function renderLayer(server: MockServer, log: Recorded[]) {
+  serve(server, log);
   const result = {} as { current: CommentsLayer };
   function Probe({ input }: { input: CommentsLayerInput }): null {
-    useQuery({ query: DynamicReportTemplateDocument, variables: { name: 'T' } });
+    useSectionQuery(dynamicReportTemplateQuery, { name: 'T' });
     result.current = useCommentsLayer(input);
     return null;
   }
-  const render = (input: Partial<CommentsLayerInput> = {}): void =>
-    act(() =>
-      root.render(
-        <Provider value={client}>
-          <Probe input={{ ...baseInput, ...input }} />
-        </Provider>,
-      ),
-    );
+  const render = (input: Partial<CommentsLayerInput> = {}): Promise<void> => {
+    act(() => root.render(<Probe input={{ ...baseInput, ...input }} />));
+    return answers();
+  };
   return { result, render };
 }
 
 const templateRuns = (log: Recorded[]): number =>
-  log.filter(entry => entry.name === 'DynamicReportTemplate').length;
+  log.filter(entry => entry.name === 'DynamicReportTemplateQuery').length;
 
 // ── tests ───────────────────────────────────────────────────────────────────────
 
 describe('useCommentsLayer: the threads query', () => {
-  it('stays paused until a saved template is loaded, and comments are disabled meanwhile', () => {
+  it('stays paused until a saved template is loaded, and comments are disabled meanwhile', async () => {
     const log: Recorded[] = [];
-    const { result, render } = renderLayer(mockClient({ threads: {} }, log));
-    render({ templateName: null });
-    expect(log.filter(entry => entry.name === 'DynamicReportThreads')).toEqual([]);
+    const { result, render } = renderLayer({ threads: {} }, log);
+    await render({ templateName: null });
+    expect(log.filter(entry => entry.name === 'UseCommentsLayerQuery')).toEqual([]);
     expect(result.current.disabledReason).toBe('Save the template to start a discussion');
     expect(result.current.rowComments(reportTree[0]!, false)).toBeUndefined();
 
-    render();
-    expect(log.some(entry => entry.name === 'DynamicReportThreads')).toBe(true);
+    await render();
+    expect(log.some(entry => entry.name === 'UseCommentsLayerQuery')).toBe(true);
     expect(result.current.disabledReason).toBeNull();
     expect(result.current.rowComments(reportTree[0]!, false)).toBeDefined();
   });
 
-  it('indexes the template’s threads and rolls them up to the rows', () => {
-    const { result, render } = renderLayer(
-      mockClient({ threads: { T: [thread('a1'), thread('h')] } }, []),
-    );
-    render();
+  it('indexes the template’s threads and rolls them up to the rows', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1'), thread('h')] } }, []);
+    await render();
     expect(result.current.openCount).toBe(2);
     expect(result.current.commentStats.get('A')?.openBelow).toBe(1);
     expect(result.current.rowComments(reportTree[0]!, false)?.openBelow).toBe(1);
@@ -301,10 +248,10 @@ describe('useCommentsLayer: the threads query', () => {
     expect(result.current.groups.open.map(t => t.nodeId)).toEqual(['a1']);
   });
 
-  it('gives a ghost row its thread read-only, and an empty annotation without one', () => {
+  it('gives a ghost row its thread read-only, and an empty annotation without one', async () => {
     const ghost = leaf('g', 'B');
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('g')] } }, []));
-    render({ ghosts: [ghost] });
+    const { result, render } = renderLayer({ threads: { T: [thread('g')] } }, []);
+    await render({ ghosts: [ghost] });
     expect(result.current.rowComments(ghost, true)).toMatchObject({
       own: { threadId: 't-g' },
       readOnly: true,
@@ -321,8 +268,8 @@ describe('useCommentsLayer: posting', () => {
   it('posts with the view on screen, refetches only the threads, and never the template', async () => {
     const log: Recorded[] = [];
     const server: MockServer = { threads: { T: [] } };
-    const { result, render } = renderLayer(mockClient(server, log));
-    render();
+    const { result, render } = renderLayer(server, log);
+    await render();
     const templateRunsBefore = templateRuns(log);
 
     act(() => result.current.openThread('A1'));
@@ -333,12 +280,13 @@ describe('useCommentsLayer: posting', () => {
     await act(async () => {
       posted = await result.current.postComment();
     });
+    await answers();
     {
       expect(posted).toBe(true);
       const after = log.slice(logBefore);
       expect(after.map(entry => [entry.name, entry.kind])).toEqual([
-        ['AddDynamicReportComment', 'mutation'],
-        ['DynamicReportThreads', 'query'],
+        ['UseAddDynamicReportCommentMutation', 'mutation'],
+        ['UseCommentsLayerQuery', 'query'],
       ]);
       expect(after[0]?.variables).toEqual({
         input: {
@@ -352,7 +300,6 @@ describe('useCommentsLayer: posting', () => {
           scopeOwnerId: OWNER,
         },
       });
-      expect(after[1]?.policy).toBe('network-only');
       expect(templateRuns(log)).toBe(templateRunsBefore);
       expect(result.current.draft).toBe('');
       expect(result.current.activeNode?.thread?.id).toBe('t-A1');
@@ -364,29 +311,29 @@ describe('useCommentsLayer: posting', () => {
   it('keeps the draft and reports the failure when a post fails', async () => {
     const log: Recorded[] = [];
     const server: MockServer = { threads: { T: [] }, failNextPost: 'Template not found' };
-    const { result, render } = renderLayer(mockClient(server, log));
-    render();
+    const { result, render } = renderLayer(server, log);
+    await render();
     act(() => result.current.openThread('a1'));
     act(() => result.current.setDraft('Hello'));
     let posted = true;
     await act(async () => {
       posted = await result.current.postComment();
     });
+    await answers();
     expect(posted).toBe(false);
     expect(result.current.draft).toBe('Hello');
     expect(result.current.sendError).toMatch(/wasn’t sent/);
     expect(vi.mocked(toast.error).mock.calls[0]?.[1]).toMatchObject({
       description: 'Template not found',
     });
-    expect(
-      log.filter(entry => entry.name === 'DynamicReportThreads' && entry.policy === 'network-only'),
-    ).toEqual([]);
+    // Only the first load: nothing was posted, so nothing is read again.
+    expect(log.filter(entry => entry.name === 'UseCommentsLayerQuery')).toHaveLength(1);
   });
 
   it('sends nothing for a whitespace-only draft', async () => {
     const log: Recorded[] = [];
-    const { result, render } = renderLayer(mockClient({ threads: {} }, log));
-    render();
+    const { result, render } = renderLayer({ threads: {} }, log);
+    await render();
     act(() => result.current.openThread('a1'));
     act(() => result.current.setDraft('   \n '));
     await act(async () => {
@@ -397,8 +344,8 @@ describe('useCommentsLayer: posting', () => {
 
   it('makes a thread whose node left the report read-only', async () => {
     const log: Recorded[] = [];
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('gone')] } }, log));
-    render();
+    const { result, render } = renderLayer({ threads: { T: [thread('gone')] } }, log);
+    await render();
     act(() => result.current.openThread('gone'));
     expect(result.current.activeNode).toMatchObject({
       label: 'Label gone',
@@ -412,9 +359,9 @@ describe('useCommentsLayer: posting', () => {
     expect(log.some(entry => entry.kind === 'mutation')).toBe(false);
   });
 
-  it('lets a hidden leaf be posted to, flagged as hidden in the period', () => {
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('h')] } }, []));
-    render();
+  it('lets a hidden leaf be posted to, flagged as hidden in the period', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('h')] } }, []);
+    await render();
     act(() => result.current.openThread('h'));
     expect(result.current.activeNode).toMatchObject({
       detachedReason: 'hidden-in-period',
@@ -424,22 +371,23 @@ describe('useCommentsLayer: posting', () => {
 
   it('resolves the thread in the sheet and refetches the threads', async () => {
     const log: Recorded[] = [];
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('a1')] } }, log));
-    render();
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, log);
+    await render();
     act(() => result.current.openThread('a1'));
     await act(async () => {
       expect(await result.current.setResolved(true)).toBe(true);
     });
-    const mutation = log.find(entry => entry.name === 'SetDynamicReportThreadResolved');
+    await answers();
+    const mutation = log.find(entry => entry.name === 'UseSetDynamicReportThreadResolvedMutation');
     expect(mutation?.variables).toEqual({ threadId: 't-a1', resolved: true });
-    expect(log.at(-1)).toMatchObject({ name: 'DynamicReportThreads', policy: 'network-only' });
+    expect(log.at(-1)).toMatchObject({ name: 'UseCommentsLayerQuery' });
   });
 });
 
 describe('useCommentsLayer: reveal', () => {
-  it('opens the ancestors of a revealed row and keeps every row shown with Needs review off', () => {
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('a1')] } }, []));
-    render();
+  it('opens the ancestors of a revealed row and keeps every row shown with Needs review off', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, []);
+    await render();
     expect(result.current.visibility).toBeNull();
     act(() => result.current.selectThread('a1'));
     expect(result.current.revealNodeId).toBe('a1');
@@ -450,34 +398,34 @@ describe('useCommentsLayer: reveal', () => {
     expect(reportTree.find(node => node.id === 'A')?.data.isOpen).toBe(false);
   });
 
-  it('adds the revealed row to what Needs review shows', () => {
+  it('adds the revealed row to what Needs review shows', async () => {
     const review = { visibleIds: new Set(['B', 'b1']), forceOpenIds: new Set(['B']) };
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('a1')] } }, []));
-    render({ reviewVisibility: review });
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, []);
+    await render({ reviewVisibility: review });
     expect(result.current.visibility).toBe(review);
     act(() => result.current.selectThread('a1'));
     expect(result.current.visibility?.visibleIds).toEqual(new Set(['B', 'b1', 'a1', 'A1', 'A']));
     expect(result.current.visibility?.forceOpenIds).toEqual(new Set(['B', 'A1', 'A']));
   });
 
-  it('reveals a ghost row through its ghost ancestors', () => {
+  it('reveals a ghost row through its ghost ancestors', async () => {
     const ghosts = [branch('G', 'B'), leaf('g1', 'G')];
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('g1')] } }, []));
-    render({ ghosts });
+    const { result, render } = renderLayer({ threads: { T: [thread('g1')] } }, []);
+    await render({ ghosts });
     act(() => result.current.selectThread('g1'));
     expect(result.current.visibility?.forceOpenIds).toEqual(new Set(['G', 'B']));
   });
 
-  it('opens the thread without a reveal for a row that can’t be shown', () => {
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('h')] } }, []));
-    render();
+  it('opens the thread without a reveal for a row that can’t be shown', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('h')] } }, []);
+    await render();
     act(() => result.current.selectThread('h'));
     expect(result.current.revealNodeId).toBeNull();
     expect(result.current.visibility).toBeNull();
     expect(result.current.sheet).toEqual({ mode: 'node', nodeId: 'h' });
   });
 
-  it('scrolls the revealed row into view', () => {
+  it('scrolls the revealed row into view', async () => {
     const row = document.createElement('div');
     row.dataset['nodeId'] = 'a1';
     row.dataset['treeId'] = 'report';
@@ -485,8 +433,8 @@ describe('useCommentsLayer: reveal', () => {
     row.scrollIntoView = scrollIntoView;
     document.body.append(row);
     try {
-      const { result, render } = renderLayer(mockClient({ threads: { T: [thread('a1')] } }, []));
-      render();
+      const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, []);
+      await render();
       act(() => result.current.selectThread('a1'));
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       act(() => result.current.selectThread('a1'));
@@ -496,9 +444,9 @@ describe('useCommentsLayer: reveal', () => {
     }
   });
 
-  it('keeps the revealed row on screen after the sheet closes', () => {
-    const { result, render } = renderLayer(mockClient({ threads: { T: [thread('a1')] } }, []));
-    render();
+  it('keeps the revealed row on screen after the sheet closes', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, []);
+    await render();
     act(() => result.current.selectThread('a1'));
     act(() => result.current.closeSheet());
     expect(result.current.sheet).toBeNull();
@@ -507,9 +455,9 @@ describe('useCommentsLayer: reveal', () => {
 });
 
 describe('useCommentsLayer: drafts and the sheet', () => {
-  it('keeps a draft per node', () => {
-    const { result, render } = renderLayer(mockClient({ threads: {} }, []));
-    render();
+  it('keeps a draft per node', async () => {
+    const { result, render } = renderLayer({ threads: {} }, []);
+    await render();
     act(() => result.current.openThread('a1'));
     act(() => result.current.setDraft('about a1'));
     act(() => result.current.openThread('b1'));
@@ -519,16 +467,14 @@ describe('useCommentsLayer: drafts and the sheet', () => {
     expect(result.current.draft).toBe('about a1');
   });
 
-  it('clears drafts, the sheet and the reveal on a template switch', () => {
-    const { result, render } = renderLayer(
-      mockClient({ threads: { T: [thread('a1')], U: [] } }, []),
-    );
-    render();
+  it('clears drafts, the sheet and the reveal on a template switch', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')], U: [] } }, []);
+    await render();
     act(() => result.current.selectThread('a1'));
     act(() => result.current.setDraft('unsent'));
     expect(result.current.draft).toBe('unsent');
 
-    render({ templateName: 'U' });
+    await render({ templateName: 'U' });
     expect(result.current.sheet).toBeNull();
     expect(result.current.revealNodeId).toBeNull();
     expect(result.current.visibility).toBeNull();
@@ -538,14 +484,14 @@ describe('useCommentsLayer: drafts and the sheet', () => {
     expect(result.current.draft).toBe('');
 
     // Coming back doesn't bring the old draft back either.
-    render({ templateName: 'T' });
+    await render({ templateName: 'T' });
     act(() => result.current.openThread('a1'));
     expect(result.current.draft).toBe('');
   });
 
-  it('switches between one node’s thread and every discussion', () => {
-    const { result, render } = renderLayer(mockClient({ threads: {} }, []));
-    render();
+  it('switches between one node’s thread and every discussion', async () => {
+    const { result, render } = renderLayer({ threads: {} }, []);
+    await render();
     act(() => result.current.openDiscussions());
     expect(result.current.sheet).toEqual({ mode: 'all' });
     expect(result.current.activeNode).toBeNull();
@@ -563,11 +509,12 @@ describe('useCommentsLayer: drafts and the sheet', () => {
 });
 
 describe('useCommentsLayer: review fixes', () => {
-  it('drops a previous reveal when the next thread has no row to reveal', () => {
+  it('drops a previous reveal when the next thread has no row to reveal', async () => {
     const { result, render } = renderLayer(
-      mockClient({ threads: { T: [thread('a1'), thread('gone'), thread('h')] } }, []),
+      { threads: { T: [thread('a1'), thread('gone'), thread('h')] } },
+      [],
     );
-    render();
+    await render();
     act(() => result.current.selectThread('a1'));
     expect(result.current.visibility?.forceOpenIds).toEqual(new Set(['A1', 'A']));
 
@@ -592,8 +539,8 @@ describe('useCommentsLayer: review fixes', () => {
       openGate = resolve;
     });
     const log: Recorded[] = [];
-    const { result, render } = renderLayer(mockClient(server, log));
-    render();
+    const { result, render } = renderLayer(server, log);
+    await render();
     act(() => result.current.openThread('a1'));
     act(() => result.current.setDraft('Hello'));
     let posted: Promise<boolean> = Promise.resolve(false);
@@ -602,7 +549,7 @@ describe('useCommentsLayer: review fixes', () => {
     });
     expect(result.current.isSending).toBe(true);
 
-    render({ templateName: 'U' });
+    await render({ templateName: 'U' });
     act(() => result.current.openThread('a1'));
     act(() => result.current.setDraft('Draft on U'));
     const logBefore = log.length;
@@ -611,6 +558,7 @@ describe('useCommentsLayer: review fixes', () => {
       openGate();
       await posted;
     });
+    await answers();
     return { result, after: log.slice(logBefore), posted };
   }
 
@@ -621,7 +569,7 @@ describe('useCommentsLayer: review fixes', () => {
     expect(result.current.sendError).toBeNull();
     expect(result.current.isSending).toBe(false);
     // Only the mutation's own response landed: no refetch, of the old template or the new one.
-    expect(after.filter(entry => entry.name === 'DynamicReportThreads')).toEqual([]);
+    expect(after.filter(entry => entry.name === 'UseCommentsLayerQuery')).toEqual([]);
   });
 
   it('shows no send error on the next template when a post fails after a switch', async () => {
@@ -633,6 +581,6 @@ describe('useCommentsLayer: review fixes', () => {
     expect(result.current.draft).toBe('Draft on U');
     expect(result.current.sendError).toBeNull();
     expect(result.current.isSending).toBe(false);
-    expect(after.filter(entry => entry.name === 'DynamicReportThreads')).toEqual([]);
+    expect(after.filter(entry => entry.name === 'UseCommentsLayerQuery')).toEqual([]);
   });
 });

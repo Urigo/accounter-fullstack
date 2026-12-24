@@ -97,7 +97,8 @@ export const profitAndLossReport: ResolverFn<
   }
 
   return {
-    id: `profit-and-loss-${reportYear}`,
+    // The reference years are part of what the report holds.
+    id: ['profit-and-loss', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
   };

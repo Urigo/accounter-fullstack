@@ -1,14 +1,11 @@
-import {
-  DeleteTaxIncentiveRegimeDocument,
-  type DeleteTaxIncentiveRegimeMutation,
-  type DeleteTaxIncentiveRegimeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteTaxIncentiveRegimeMutation } from '../relay/__generated__/UseDeleteTaxIncentiveRegimeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteTaxIncentiveRegime($ownerId: UUID, $id: UUID!) {
+const mutation: MutationNode<UseDeleteTaxIncentiveRegimeMutation> = graphql`
+  mutation UseDeleteTaxIncentiveRegimeMutation($ownerId: UUID, $id: UUID!) {
     deleteTaxIncentiveRegime(ownerId: $ownerId, id: $id)
   }
 `;
@@ -16,13 +13,13 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteTaxIncentiveRegime = {
   fetching: boolean;
   deleteTaxIncentiveRegime: (
-    variables: DeleteTaxIncentiveRegimeMutationVariables,
-  ) => Promise<DeleteTaxIncentiveRegimeMutation['deleteTaxIncentiveRegime'] | void>;
+    variables: UseDeleteTaxIncentiveRegimeMutation['variables'],
+  ) => Promise<UseDeleteTaxIncentiveRegimeMutation['response']['deleteTaxIncentiveRegime'] | void>;
 };
 
 export const useDeleteTaxIncentiveRegime = (): UseDeleteTaxIncentiveRegime => {
   const { fetching, execute } = useApiMutation({
-    document: DeleteTaxIncentiveRegimeDocument,
+    mutation,
     notificationId: 'deleteTaxIncentiveRegime',
     loadingMessage: t('Deleting tax incentive regime'),
     errorMessage: t('Error deleting the tax incentive regime'),

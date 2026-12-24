@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import type { UpdateChargeInput } from '../../../gql/graphql.js';
+import type { UpdateChargeInput } from '../../../gql/schema-types.js';
 import {
   CHARGE_TYPE_NAME,
   EMPTY_UUID,
@@ -11,10 +11,10 @@ import {
 } from '../../../helpers/index.js';
 import { useGetBusinessTrips } from '../../../hooks/use-get-business-trips.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
+import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import type { EditChargeModalQuery } from '../../../relay/__generated__/EditChargeModalQuery.graphql.js';
-import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -40,7 +40,6 @@ type Props = {
 };
 
 export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => {
-  const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching: isChargeLoading } = useUpdateCharge();
   const offerSimilarCharges = useOfferSimilarCharges();
 

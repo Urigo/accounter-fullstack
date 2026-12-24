@@ -84,13 +84,15 @@ function handleLedgerSingleSide(
   }
 }
 
+/** A rule's result for one year. The year is in the id: the same rule has another result each year. */
 function validateCorporateTaxRule(
+  year: number,
   ruleDescription: string,
   percentage: number,
   validationFunc: (input: number) => boolean,
 ): CorporateTaxRule {
   return {
-    id: `corporate-tax-rule-${hashStringToInt(ruleDescription)}`,
+    id: `corporate-tax-rule-${year}-${hashStringToInt(ruleDescription)}`,
     rule: ruleDescription,
     isCompliant: validationFunc(percentage),
     percentage: {
@@ -101,10 +103,12 @@ function validateCorporateTaxRule(
 }
 
 function validateForeignDevelopmentOfRnd(
+  year: number,
   percentage: number,
   isSuggestion = false,
 ): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'Foreign development expenses should be less than 10% of R&D expenses' +
       (isSuggestion ? ' (suggestion)' : ''),
     percentage,
@@ -112,8 +116,13 @@ function validateForeignDevelopmentOfRnd(
   );
 }
 
-function validateLocalDevelopmentOfRnd(percentage: number, isSuggestion = false): CorporateTaxRule {
+function validateLocalDevelopmentOfRnd(
+  year: number,
+  percentage: number,
+  isSuggestion = false,
+): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'Local development expenses should be less than 10% of R&D expenses' +
       (isSuggestion ? ' (suggestion)' : ''),
     percentage,
@@ -121,8 +130,13 @@ function validateLocalDevelopmentOfRnd(percentage: number, isSuggestion = false)
   );
 }
 
-function validateRndOfIncome(percentage: number, isSuggestion = false): CorporateTaxRule {
+function validateRndOfIncome(
+  year: number,
+  percentage: number,
+  isSuggestion = false,
+): CorporateTaxRule {
   return validateCorporateTaxRule(
+    year,
     'R&D expenses should be at least 7% of total incomes' + (isSuggestion ? ' (suggestion)' : ''),
     percentage,
     value => value * 100 >= 7,
@@ -240,6 +254,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       foreignDevelopmentRelativeToRnd: validateForeignDevelopmentOfRnd(
+        year,
         reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
       localDevelopmentExpenses: formatFinancialAmount(
@@ -247,6 +262,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       localDevelopmentRelativeToRnd: validateLocalDevelopmentOfRnd(
+        year,
         reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
       researchAndDevelopmentExpenses: formatFinancialAmount(
@@ -254,6 +270,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         defaultLocalCurrency,
       ),
       rndRelativeToIncome: validateRndOfIncome(
+        year,
         reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome,
       ),
       chargeIds: reportAmounts.chargeIds,
@@ -422,18 +439,23 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
     foreignDevelopmentRelativeToRnd: ruleDifferences(
       foreignDevelopmentRelativeToRnd,
       validateForeignDevelopmentOfRnd(
+        year,
         reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
     ),
     localDevelopmentRelativeToRnd: ruleDifferences(
       localDevelopmentRelativeToRnd,
       validateLocalDevelopmentOfRnd(
+        year,
         reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
       ),
     ),
     rndRelativeToIncome: ruleDifferences(
       rndRelativeToIncome,
-      validateRndOfIncome(reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome),
+      validateRndOfIncome(
+        year,
+        reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome,
+      ),
     ),
   };
 
@@ -448,7 +470,8 @@ function ruleDifferences(
     originalRule.isCompliant !== diffRule.isCompliant ||
     originalRule.percentage.value !== diffRule.percentage.value
   ) {
-    return diffRule;
+    // An id of its own: it is shown beside the rule it differs from.
+    return { ...diffRule, id: `${diffRule.id}-suggestion` };
   }
 
   return null;

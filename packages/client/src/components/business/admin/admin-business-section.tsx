@@ -38,8 +38,8 @@ import {
   AccountingSystem,
   BusinessType,
   ReportingMethod,
-  type UpdateAdminBusinessInput,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
+import type { UpdateAdminBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
   formatTimelessDateString,

@@ -32,7 +32,8 @@ import {
 import { Separator } from '@/components/ui/separator.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
-import { EmailAttachmentType, Pcn874RecordType, type UpdateBusinessInput } from '@/gql/graphql.js';
+import { EmailAttachmentType, Pcn874RecordType } from '@/gql/graphql.js';
+import type { UpdateBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
   pcn874RecordEnum,

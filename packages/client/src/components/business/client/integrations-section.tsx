@@ -14,7 +14,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
-import type { ClientIntegrationsInput } from '@/gql/graphql.js';
+import type { ClientIntegrationsInput } from '@/gql/schema-types.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
 import { t } from '../../../i18n/index.js';
 import type { IntegrationsSection_business$key } from '../../../relay/__generated__/IntegrationsSection_business.graphql.js';

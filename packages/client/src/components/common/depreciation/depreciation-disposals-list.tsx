@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Edit, Trash } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import { DepreciationDisposalType } from '../../../gql/graphql.js';
+import { DepreciationDisposalType } from '../../../gql/schema-types.js';
 import { formatTimelessDate } from '../../../helpers/dates.js';
 import { formatStringifyAmount } from '../../../helpers/numbers.js';
 import { useDeleteDepreciationDisposal } from '../../../hooks/use-delete-depreciation-disposal.js';

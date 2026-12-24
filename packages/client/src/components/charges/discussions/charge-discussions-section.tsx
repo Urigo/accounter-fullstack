@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
-import { type StartDiscussionInput } from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import { t } from '../../../i18n/index.js';
 import type { ChargeDiscussionsSectionQuery } from '../../../relay/__generated__/ChargeDiscussionsSectionQuery.graphql.js';

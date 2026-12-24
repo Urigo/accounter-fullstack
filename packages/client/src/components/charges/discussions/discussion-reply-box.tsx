@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { ReplyToDiscussionInput } from '../../../gql/graphql.js';
+import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 

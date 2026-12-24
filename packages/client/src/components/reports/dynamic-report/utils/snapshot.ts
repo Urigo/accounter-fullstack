@@ -1,7 +1,7 @@
 import type {
   DynamicReportLeafApprovalInput,
   DynamicReportSnapshotInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
 
 /** The shape `businessTransactionsSumFromLedgerRecords` returns, narrowed to what a snapshot needs. */
@@ -27,7 +27,7 @@ type BusinessSumLike = {
  * leave it out: a new template starts with no reviewed history (spec R14).
  */
 export function buildSnapshotInput(params: {
-  businessSums: BusinessSumLike[];
+  businessSums: readonly BusinessSumLike[];
   fromDate: TimelessDateString;
   toDate: TimelessDateString;
   scopeOwnerId: string;

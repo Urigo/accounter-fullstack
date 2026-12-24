@@ -21,8 +21,8 @@ const { toastMock, useMutationMock, useQueryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
+vi.mock('../../../relay/use-mutation.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useMutation: useMutationMock,
 }));
 vi.mock('../../../relay/form-query.js', async importOriginal => ({

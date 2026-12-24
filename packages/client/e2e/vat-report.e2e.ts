@@ -148,7 +148,7 @@ test.describe('VAT monthly report', () => {
     // The new status goes into the store: neither the row nor the report is read again. (In the
     // seed the charge is in "To fix before filing"; an edit in a group of other charges also
     // re-reads the open groups and their counts, see misc-table.test.tsx.)
-    expect(ofTheEdit).toEqual(['UpdateChargeAccountantApprovalMutation']);
+    expect(ofTheEdit).toEqual(['UseUpdateChargeAccountantApprovalMutation']);
   });
 
   test('reads the previous month only when asked to', async ({ page }) => {

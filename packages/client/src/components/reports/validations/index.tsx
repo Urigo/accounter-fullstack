@@ -1,10 +1,10 @@
 import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format, subYears } from 'date-fns';
-import type { ValidatePcn874ReportsQueryVariables } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { Pcn874MonthsQuery$variables } from '../../../relay/__generated__/Pcn874MonthsQuery.graphql.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import {
   Accordion,
@@ -33,7 +33,7 @@ export const ValidateReportsScreen = (): ReactElement => {
       toMonthDate: format(new Date(), 'yyyy-MM-15') as TimelessDateString,
     };
   }, [get]);
-  const [filter, setFilter] = useState<ValidatePcn874ReportsQueryVariables>(initialFilter);
+  const [filter, setFilter] = useState<Pcn874MonthsQuery$variables>(initialFilter);
 
   useEffect(() => {
     setFiltersContext(

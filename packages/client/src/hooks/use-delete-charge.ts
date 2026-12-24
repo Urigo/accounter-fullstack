@@ -1,16 +1,17 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { notifyDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
-import { DeleteChargeDocument, type DeleteChargeMutationVariables } from '../gql/graphql.js';
 import {
   discussionsToDeleteMismatch,
   type DiscussionsChanged,
 } from '../helpers/discussions-to-delete.js';
 import { t } from '../i18n/index.js';
+import type { UseDeleteChargeMutation } from '../relay/__generated__/UseDeleteChargeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteCharge($chargeId: UUID!, $discussionsToDelete: Int) {
+const mutation: MutationNode<UseDeleteChargeMutation> = graphql`
+  mutation UseDeleteChargeMutation($chargeId: UUID!, $discussionsToDelete: Int) {
     deleteCharge(chargeId: $chargeId, discussionsToDelete: $discussionsToDelete)
   }
 `;
@@ -22,7 +23,9 @@ type UseDeleteCharge = {
    * reported). When the charge's own discussions are not `discussionsToDelete`, nothing is deleted
    * and nothing reported: it resolves to the actual number, for the dialog to show and ask again.
    */
-  deleteCharge: (variables: DeleteChargeMutationVariables) => Promise<boolean | DiscussionsChanged>;
+  deleteCharge: (
+    variables: UseDeleteChargeMutation['variables'],
+  ) => Promise<boolean | DiscussionsChanged>;
 };
 
 const NOTIFICATION_ID = 'deleteCharge';
@@ -32,7 +35,7 @@ export const useDeleteCharge = (): UseDeleteCharge => {
   // TODO: add local data delete method after change
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteChargeDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Deleting charge'),
     errorMessage: variables =>
@@ -51,7 +54,7 @@ export const useDeleteCharge = (): UseDeleteCharge => {
   });
 
   const deleteCharge = useCallback(
-    async (variables: DeleteChargeMutationVariables) => {
+    async (variables: UseDeleteChargeMutation['variables']) => {
       const result = (await execute(variables)) ?? false;
       if (result === true && (variables.discussionsToDelete ?? 0) > 0) {
         // The charge's discussions went with it: the open-issues counts read again. A charge with

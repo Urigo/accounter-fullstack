@@ -2,11 +2,11 @@ import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateSortCode } from '../../../hooks/use-update-sort-code.js';
 import { t } from '../../../i18n/index.js';
 import type { EditSortCodeQuery } from '../../../relay/__generated__/EditSortCodeQuery.graphql.js';
+import type { UseAddSortCodeMutation } from '../../../relay/__generated__/UseAddSortCodeMutation.graphql.js';
 import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
@@ -97,8 +97,8 @@ function ModalContent({ sortCodeKey, ownerId, close, onAdd }: ModalContentProps)
   return <EditSortCodeForm sortCode={sortCode} close={close} onAdd={onAdd} />;
 }
 
-export type EditSortCodeVariables = Partial<Omit<AddSortCodeMutationVariables, 'key'>> &
-  Pick<AddSortCodeMutationVariables, 'key'>;
+export type EditSortCodeVariables = Partial<Omit<UseAddSortCodeMutation['variables'], 'key'>> &
+  Pick<UseAddSortCodeMutation['variables'], 'key'>;
 
 type EditSortCodeFormProps = {
   close: () => void;

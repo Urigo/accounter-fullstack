@@ -1,13 +1,12 @@
 import type { ReactElement } from 'react';
-import { Form1214ShareholdersSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../../../i18n/index.js';
+import type { ShareholdersSection_report$key } from '../../../../../relay/__generated__/ShareholdersSection_report.graphql.js';
 import { ShareholdersEditor } from '../shareholders-editor.js';
 import { Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214ShareholdersSection on Report1214 {
+const reportFragment = graphql`
+  fragment ShareholdersSection_report on Report1214 {
     id
     owner {
       id
@@ -30,12 +29,12 @@ import { Section } from './section-layout.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214ShareholdersSectionFragmentDoc>;
+  data: ShareholdersSection_report$key;
 };
 
 /** The shareholders of the year (records 1020), editable. */
 export function Form1214ShareholdersSection({ data }: Props): ReactElement {
-  const { owner, shareholders } = getFragmentData(Form1214ShareholdersSectionFragmentDoc, data);
+  const { owner, shareholders } = useFragment(reportFragment, data);
   return (
     <Section id="shareholders" title={t('Shareholders')}>
       <ShareholdersEditor ownerId={owner.id} shareholders={shareholders} />

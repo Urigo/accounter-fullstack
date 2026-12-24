@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useState, type ReactElement } from 'react';
 import { PackageMinus } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { DepreciationType } from '../../../gql/graphql.js';
+import { DepreciationType } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import type { DepreciationQuery } from '../../../relay/__generated__/DepreciationQuery.graphql.js';
 import { RelayProvider } from '../../../relay/relay-provider.js';

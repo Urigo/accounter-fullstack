@@ -131,7 +131,8 @@ export const taxReport: ResolverFn<
   }
 
   return {
-    id: `tax-report-${reportYear}`,
+    // The reference years are part of what the report holds.
+    id: ['tax-report', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
   };
