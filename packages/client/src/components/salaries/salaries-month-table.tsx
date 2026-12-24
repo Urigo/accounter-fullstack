@@ -3,10 +3,10 @@ import { Pencil, Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import type { SalaryScreenRecordsQuery } from '../../gql/graphql.js';
 import { formatIls, formatMonth } from '../../helpers/payroll.js';
 import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
+import type { SalariesQuery } from '../../relay/__generated__/SalariesQuery.graphql.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import {
@@ -19,7 +19,7 @@ import {
   TableRow,
 } from '../ui/table.js';
 
-export type SalaryRecord = SalaryScreenRecordsQuery['salaryRecordsByDates'][number];
+export type SalaryRecord = SalariesQuery['response']['salaryRecordsByDates'][number];
 
 const raw = (amount: { raw: number } | null | undefined): number => amount?.raw ?? 0;
 
@@ -93,7 +93,7 @@ const SUMMED: (keyof Figures)[] = [
   'employerCost',
 ];
 
-export function sumFigures(records: SalaryRecord[]): Figures {
+export function sumFigures(records: readonly SalaryRecord[]): Figures {
   const total = Object.fromEntries(SUMMED.map(key => [key, 0])) as Figures;
   for (const record of records) {
     const figures = salaryFigures(record);
@@ -175,18 +175,19 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       money('base', t('Base')),
       money('overtime', t('Global OT')),
       money('otherPay', t('Other'), {
-        title: row =>
-          [
+        title: row => {
+          const parts: [string, SalaryRecord['bonus']][] = [
             [t('Bonus'), row.bonus],
             [t('Gift'), row.gift],
             [t('Recovery'), row.recovery],
             [t('Vacation pay-out'), row.vacationTakeout],
             [t('Reserve duty'), row.reserveDutyPay],
             [t('Travel'), row.travelAndSubsistence],
-          ]
-            .filter(([, amount]) => (amount as { raw: number } | null)?.raw)
-            .map(([label, amount]) => `${label}: ${(amount as { formatted: string }).formatted}`)
-            .join('\n'),
+          ];
+          return parts
+            .flatMap(([label, amount]) => (amount?.raw ? `${label}: ${amount.formatted}` : []))
+            .join('\n');
+        },
       }),
       money('gross', t('Gross'), { strong: true }),
       money('incomeTax', t('Income tax')),

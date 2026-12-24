@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/schema-types.js';
 import { FIAT_CURRENCIES } from '../../../helpers/currency.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
@@ -10,6 +11,10 @@ import {
 import { useUpdateWorker } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { t, tc } from '../../../i18n/index.js';
+import type {
+  ProfileTab_worker$data,
+  ProfileTab_worker$key,
+} from '../../../relay/__generated__/ProfileTab_worker.graphql.js';
 import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -17,7 +22,35 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
 import { PROVIDER_LABELS } from '../workers/create-worker-dialog.js';
-import type { WorkerDetails } from './types.js';
+
+const workerFragment = graphql`
+  fragment ProfileTab_worker on Worker {
+    id
+    firstName
+    lastName
+    employmentType
+    nationalId
+    birthDate
+    gender
+    email
+    phone
+    address
+    israelResident
+    controllingShareholder
+    rndEmployee
+    startDate
+    endDate
+    provider
+    deelContractId
+    currency
+    notes
+    bankAccount {
+      bankNumber
+      branchNumber
+      accountNumber
+    }
+  }
+`;
 
 type RndEmployeeChoice = 'unset' | 'yes' | 'no';
 
@@ -56,7 +89,7 @@ type FormState = {
   accountNumber: string;
 };
 
-function toForm(worker: WorkerDetails): FormState {
+function toForm(worker: ProfileTab_worker$data): FormState {
   return {
     employmentType: worker.employmentType,
     firstName: worker.firstName ?? '',
@@ -83,17 +116,20 @@ function toForm(worker: WorkerDetails): FormState {
 }
 
 type Props = {
-  worker: WorkerDetails;
+  worker: ProfileTab_worker$key;
   canEdit: boolean;
-  onChange: () => void;
+  /** reads the worker again, after a save */
+  onChange: () => Promise<void>;
 };
 
 /** Personal and employment details; the owner edits them in place. */
-export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
+export function ProfileTab({ worker: workerKey, canEdit, onChange }: Props): ReactElement {
+  const worker = useFragment(workerFragment, workerKey);
   const [form, setForm] = useState<FormState>(() => toForm(worker));
-  const [savedFrom, setSavedFrom] = useState(worker);
+  // The worker the form was filled from; null when it is to be filled again.
+  const [savedFrom, setSavedFrom] = useState<ProfileTab_worker$data | null>(worker);
   if (savedFrom !== worker) {
-    // The worker was read again (after a save elsewhere): start from what the server has.
+    // The worker changed (after a save here or elsewhere): start from what the server has.
     setSavedFrom(worker);
     setForm(toForm(worker));
   }
@@ -140,7 +176,10 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
       },
     });
     if (saved) {
-      onChange();
+      await onChange();
+      // Also when the server kept none of what was typed (a space at the end): the worker is then
+      // the one the form was filled from.
+      setSavedFrom(null);
     }
   };
 

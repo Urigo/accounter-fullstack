@@ -1,19 +1,19 @@
 import type { ReactElement } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
 import {
   ChargePayrollSource,
   ChargePayrollStatus,
   PayrollReconciliationKind,
-  SalaryChargePayrollDocument,
-  type SalaryChargePayrollQuery,
-} from '../../../gql/graphql.js';
+} from '../../../gql/schema-types.js';
 import { formatIls, formatMonth } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
-import { getFinancialEntityHref, ROUTES } from '../../../router/routes.js';
+import type { PayrollReconciliationQuery } from '../../../relay/__generated__/PayrollReconciliationQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { getFinancialEntityHref, ROUTES, type FinancialEntityRef } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
 import { RunStatusBadge } from '../../payroll/status-badges.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -21,18 +21,15 @@ import { Badge } from '../../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SalaryChargePayroll($chargeId: UUID!) {
+const payrollQuery = graphql`
+  query PayrollReconciliationQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
-      id
       __typename
       ... on SalaryCharge {
         payrollRun {
           id
           month
           status
-          finalizedAt
           totals {
             workerCount
             net
@@ -91,7 +88,10 @@ const KIND_LABELS: Record<PayrollReconciliationKind, string> = {
   [PayrollReconciliationKind.Unexpected]: t('Unexpected payment'),
 };
 
-type SalaryChargeData = Extract<SalaryChargePayrollQuery['charge'], { __typename: 'SalaryCharge' }>;
+type SalaryChargeData = Extract<
+  PayrollReconciliationQuery['response']['charge'],
+  { __typename: 'SalaryCharge' }
+>;
 type Reconciliation = NonNullable<SalaryChargeData['payrollReconciliation']>;
 
 /** What the salary records say each counterparty gets, against what the transactions paid. */
@@ -164,7 +164,7 @@ export function ReconciliationTable({
                     {line.counterparty ? (
                       <Link
                         className="text-blue-700 hover:underline"
-                        to={getFinancialEntityHref(line.counterparty)}
+                        to={getFinancialEntityHref(line.counterparty as FinancialEntityRef)}
                       >
                         {line.counterparty.name}
                       </Link>
@@ -210,10 +210,11 @@ export function ReconciliationTable({
 
 /** The payroll run behind a salary charge, and the reconciliation of its payments. */
 export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactElement | null {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: SalaryChargePayrollDocument,
-    variables: { chargeId },
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<PayrollReconciliationQuery>(
+    payrollQuery,
+    { chargeId },
+    { quiet: true },
+  );
 
   if (fetching && !data) {
     return <AccounterBarSpinner />;
@@ -263,10 +264,7 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
       ) : (
         <CalculatedPayroll calculated={calculated} />
       )}
-      <SalaryChargeReimbursements
-        chargeId={chargeId}
-        onChanged={() => refetch({ requestPolicy: 'network-only' })}
-      />
+      <SalaryChargeReimbursements chargeId={chargeId} onChanged={refetch} />
     </div>
   );
 }

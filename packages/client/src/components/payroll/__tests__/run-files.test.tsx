@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PayrollRunFileKind } from '../../../gql/graphql.js';
+import { PayrollRunFileKind } from '../../../gql/schema-types.js';
 import type { GeneratedRunFiles } from '../../../hooks/use-payroll-run-mutations.js';
 import { EmployerSettingsForm, validateEmployerSettings } from '../employer-settings.js';
 import { defaultPaymentDate, GenerateFilesDialog } from '../payroll-run/generate-files-dialog.js';
@@ -10,8 +10,6 @@ const { generateMock, saveMock } = vi.hoisted(() => ({
   generateMock: vi.fn<(variables: { month: string; paymentDate?: string | null }) => Promise<unknown>>(),
   saveMock: vi.fn<(variables: { input: Record<string, unknown> }) => Promise<boolean>>(),
 }));
-
-vi.mock('urql', () => ({ useQuery: vi.fn(), useClient: () => ({ query: vi.fn() }) }));
 
 vi.mock('../../../hooks/use-payroll-run-mutations.js', () => ({
   useGeneratePayrollRunFiles: () => ({ fetching: false, execute: generateMock }),
