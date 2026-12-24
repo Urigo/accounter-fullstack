@@ -48,6 +48,16 @@ export function LandingPage(): ReactElement {
     };
   }, []);
 
+  // Arriving at a section (`/en#get-started`, from the login screen or a shared link): the page is
+  // drawn after the document has loaded, when the browser's own jump to the anchor has already
+  // found nothing. Once, on arrival: links inside the page are the browser's to follow.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id) {
+      document.getElementById(id)?.scrollIntoView();
+    }
+  }, []);
+
   return (
     <LandingLangProvider lang={lang}>
       <LandingDocument />
