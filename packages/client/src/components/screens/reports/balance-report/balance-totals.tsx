@@ -6,7 +6,8 @@ import { getCurrencyFormatter } from '../../../../helpers/currency.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import type { BalanceTotals_totals$key } from '../../../../relay/__generated__/BalanceTotals_totals.graphql.js';
-import { SERIES, SeriesMark, usd, wholeUsd, type SeriesKey } from './series.js';
+import type { Figures } from './balance-report-year-before.js';
+import { compactPercent, SERIES, SeriesMark, usd, wholeUsd, type SeriesKey } from './series.js';
 import type { BalanceReportPeriodLength } from './utils.js';
 
 type Figure = Exclude<SeriesKey, 'cumulativeNet' | 'bankBalance'>;
@@ -27,6 +28,31 @@ function averageText(value: number, length: BalanceReportPeriodLength): string {
     case 'ANNUALLY':
       return t('{amount} a year on average', { amount });
   }
+}
+
+/** A figure of the year before, and how far this year's is from it. */
+export function ChangeSince({
+  value,
+  before,
+  withPart,
+}: {
+  value: number;
+  before: number;
+  /** Not for a net: it may cross zero, and a smaller loss would read as a fall. */
+  withPart: boolean;
+}): ReactElement {
+  const part = Math.abs(value) / Math.abs(before) - 1;
+  const amount = `\u2066${wholeUsd.format(before)}\u2069`;
+  return (
+    <p className="text-xs text-muted-foreground tabular-nums">
+      {withPart && before !== 0
+        ? t('{amount} the year before ({change})', {
+            amount,
+            change: `\u2066${part > 0 ? '+' : ''}${compactPercent.format(part)}\u2069`,
+          })
+        : t('{amount} the year before', { amount })}
+    </p>
+  );
 }
 
 /** A figure in its original currencies. */
@@ -84,11 +110,14 @@ export function FigureTile({
 export function BalanceTotals({
   totals,
   average,
+  before,
   children,
 }: {
   totals: BalanceTotals_totals$key;
   /** How many periods the figures cover, for the average one. */
   average?: { count: number; length: BalanceReportPeriodLength };
+  /** The same figures a year earlier, when the two are compared. */
+  before?: Figures;
   /** A tile to show after these three. */
   children?: ReactNode;
 }): ReactElement {
@@ -128,6 +157,13 @@ export function BalanceTotals({
       >
         {FIGURES.map(figure => (
           <FigureTile key={figure} series={figure} value={data[figure].raw}>
+            {before && (
+              <ChangeSince
+                value={data[figure].raw}
+                before={before[figure]}
+                withPart={figure !== 'net'}
+              />
+            )}
             {average && average.count > 1 && (
               <p className="text-xs text-muted-foreground tabular-nums">
                 {averageText(data[figure].raw / average.count, average.length)}

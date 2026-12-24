@@ -20,11 +20,17 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
+import { PeriodDetails } from './balance-report-details.js';
+import { yearBeforeKey, type YearBefore } from './balance-report-year-before.js';
 import { BalanceTotals } from './balance-totals.js';
-import { BankAccountsTable, BankBalanceChange, BankBalanceTile } from './bank-balance.js';
-import { PeriodPanel } from './period-panel.js';
-import { SERIES, SERIES_KEYS, SeriesMark, usd, type BankAccount } from './series.js';
-import { balancePeriodLabel, partialPeriodDates, type BalanceReportPeriodLength } from './utils.js';
+import { BankAccountsTable, BankBalanceTile } from './bank-balance.js';
+import { SERIES, SERIES_KEYS, SeriesMark, usd, wholeUsd, type BankAccount } from './series.js';
+import {
+  balancePeriodLabel,
+  partialPeriodDates,
+  type BalanceReportPeriodLength,
+  type ReportNarrowing,
+} from './utils.js';
 
 export const periodRowId = (key: string): string => `balance-period-${key}`;
 
@@ -59,9 +65,35 @@ export function periodsCsv(periods: readonly Period[]): string {
     .join('\n');
 }
 
-const Amount = ({ value, muted }: { value?: number; muted?: boolean }): ReactElement => (
-  <TableCell className={cn('text-end tabular-nums', muted && 'text-muted-foreground')}>
-    {value == null ? '–' : <span dir="ltr">{usd.format(value)}</span>}
+/** What a phone has no room for as columns. The open period and the file have all of it. */
+const WIDE_ONLY = 'hidden sm:table-cell';
+
+const Amount = ({
+  value,
+  before,
+  muted,
+  className,
+}: {
+  value?: number;
+  /** The same figure a year earlier, when the two are compared. */
+  before?: number;
+  muted?: boolean;
+  className?: string;
+}): ReactElement => (
+  <TableCell className={cn('text-end tabular-nums', muted && 'text-muted-foreground', className)}>
+    {value == null ? (
+      '–'
+    ) : (
+      <span dir="ltr">
+        <span className="sm:hidden">{wholeUsd.format(value)}</span>
+        <span className="hidden sm:inline">{usd.format(value)}</span>
+      </span>
+    )}
+    {before != null && (
+      <span className="block text-xs font-normal text-muted-foreground">
+        <span dir="ltr">{wholeUsd.format(before)}</span>
+      </span>
+    )}
   </TableCell>
 );
 
@@ -72,12 +104,11 @@ type Props = {
   openPeriod: string | null;
   onTogglePeriod: (key: string) => void;
   onAimPeriod: (key: string | null) => void;
-  /**
-   * Whether the net counts every counterparty and tag. Under a filter of those it is a part of the
-   * money that moved, and cannot explain how the bank balance changed.
-   */
-  explainsBankBalance: boolean;
   bankAccounts: readonly BankAccount[];
+  yearBefore: YearBefore | null;
+  onNarrow: (narrowing: ReportNarrowing) => void;
+  /** Something under an open period was edited. */
+  onChange: () => void;
 };
 
 /**
@@ -91,8 +122,10 @@ export function PeriodsTable({
   openPeriod,
   onTogglePeriod,
   onAimPeriod,
-  explainsBankBalance,
   bankAccounts,
+  yearBefore,
+  onNarrow,
+  onChange,
 }: Props): ReactElement {
   const { periods, total, openingBankBalance } = useFragment(
     graphql`
@@ -164,20 +197,20 @@ export function PeriodsTable({
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="w-10">
+          <TableHead className="w-7 px-0 sm:w-10 sm:px-2">
             <span className="sr-only">{t('Details')}</span>
           </TableHead>
           <TableHead>{t('Period')}</TableHead>
           {columns.map(series => (
-            <TableHead key={series} className="text-end">
-              <span className="inline-flex items-center gap-2">
+            <TableHead key={series} className={cn('text-end', series !== 'net' && WIDE_ONLY)}>
+              <span className="inline-flex items-center gap-2 align-middle">
                 <SeriesMark series={series} />
                 {SERIES[series].label}
               </span>
             </TableHead>
           ))}
-          <TableHead className="text-end">{t('Transactions')}</TableHead>
-          <TableHead className="w-12 text-end">
+          <TableHead className={cn('text-end', WIDE_ONLY)}>{t('Transactions')}</TableHead>
+          <TableHead className={cn('w-12 text-end', WIDE_ONLY)}>
             <DownloadCSVButton
               createFileVariables={createCsv}
               label={t('Download the periods as CSV')}
@@ -192,6 +225,7 @@ export function PeriodsTable({
           const isEmpty = totals.transactionsCount === 0;
           const label = balancePeriodLabel(key, period, 'long');
           const opening = index === 0 ? openingBankBalance : periods[index - 1].bankBalance;
+          const before = yearBefore?.periods.get(key);
           const partial = partialPeriodDates({ key, fromDate, toDate }, period);
           return (
             <Fragment key={key}>
@@ -207,14 +241,14 @@ export function PeriodsTable({
                 onPointerEnter={() => onAimPeriod(isEmpty ? null : key)}
                 onPointerLeave={() => onAimPeriod(null)}
               >
-                <TableCell>
+                <TableCell className="px-0 sm:px-2">
                   {!isEmpty && (
                     <Button
                       variant="ghost"
                       size="icon"
                       className="size-7"
                       aria-expanded={isOpen}
-                      aria-label={t('Transactions of {period}', { period: label })}
+                      aria-label={t('Details of {period}', { period: label })}
                       onClick={() => onTogglePeriod(key)}
                       onFocus={() => onAimPeriod(key)}
                     >
@@ -229,46 +263,71 @@ export function PeriodsTable({
                 <TableCell className="font-medium">
                   {label}
                   {partial && (
-                    <span className="ms-2 text-xs font-normal text-muted-foreground" dir="ltr">
-                      {partial}
+                    <span className="block text-xs font-normal text-muted-foreground sm:ms-2 sm:inline">
+                      <span dir="ltr">{partial}</span>
+                    </span>
+                  )}
+                  {!isEmpty && (
+                    <span className="block text-xs font-normal text-muted-foreground tabular-nums sm:hidden">
+                      <span dir="ltr">{wholeUsd.format(totals.income.raw)}</span> /{' '}
+                      <span dir="ltr">{wholeUsd.format(totals.expense.raw)}</span>
+                    </span>
+                  )}
+                  {before && (
+                    <span className="hidden text-xs font-normal text-muted-foreground sm:block">
+                      {balancePeriodLabel(yearBeforeKey(key), period, 'long')}
                     </span>
                   )}
                 </TableCell>
-                <Amount value={totals.income.raw} muted={isEmpty} />
-                <Amount value={totals.expense.raw} muted={isEmpty} />
-                <Amount value={totals.net.raw} muted={isEmpty} />
+                <Amount
+                  value={totals.income.raw}
+                  before={before?.income}
+                  muted={isEmpty}
+                  className={WIDE_ONLY}
+                />
+                <Amount
+                  value={totals.expense.raw}
+                  before={before?.expense}
+                  muted={isEmpty}
+                  className={WIDE_ONLY}
+                />
+                <Amount value={totals.net.raw} before={before?.net} muted={isEmpty} />
                 <Amount
                   value={hasBankBalance ? bankBalance?.total.raw : cumulativeNet.raw}
-                  muted={isEmpty}
+                  muted={isEmpty && !hasBankBalance}
+                  className={WIDE_ONLY}
                 />
-                <TableCell className="text-end tabular-nums">{totals.transactionsCount}</TableCell>
-                <TableCell />
+                <TableCell className={cn('text-end tabular-nums', WIDE_ONLY)}>
+                  {totals.transactionsCount}
+                </TableCell>
+                <TableCell className={WIDE_ONLY} />
               </TableRow>
               {isOpen && !isEmpty && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={8} className="whitespace-normal p-4">
+                  <TableCell colSpan={8} className="whitespace-normal px-0 py-4 sm:px-4">
                     {/* The transactions scroll in here: their width must not stretch the periods. */}
-                    <div className="space-y-4 contain-inline-size">
-                      <BalanceTotals totals={totals}>
+                    <div className="space-y-6 contain-inline-size">
+                      <BalanceTotals totals={totals} before={before}>
                         {bankBalance && (
                           <BankBalanceTile balance={bankBalance} bankAccounts={bankAccounts} />
                         )}
                       </BalanceTotals>
-                      {explainsBankBalance && opening && bankBalance && (
-                        <BankBalanceChange
-                          opening={opening.total.raw}
-                          net={totals.net.raw}
-                          closing={bankBalance.total.raw}
-                        />
-                      )}
-                      {bankBalance && bankAccounts.length > 1 && (
-                        <BankAccountsTable
-                          opening={opening}
-                          closing={bankBalance}
-                          bankAccounts={bankAccounts}
-                        />
-                      )}
-                      <PeriodPanel filters={{ ...filters, fromDate, toDate }} label={label} />
+                      <PeriodDetails
+                        filters={{ ...filters, fromDate, toDate }}
+                        label={label}
+                        accounts={
+                          bankBalance &&
+                          bankAccounts.length > 1 && (
+                            <BankAccountsTable
+                              opening={opening}
+                              closing={bankBalance}
+                              bankAccounts={bankAccounts}
+                            />
+                          )
+                        }
+                        onNarrow={onNarrow}
+                        onChange={onChange}
+                      />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -280,13 +339,30 @@ export function PeriodsTable({
       <TableFooter>
         <TableRow>
           <TableCell />
-          <TableCell>{t('Total')}</TableCell>
-          <Amount value={total.income.raw} />
-          <Amount value={total.expense.raw} />
-          <Amount value={total.net.raw} />
-          <TableCell />
-          <TableCell className="text-end tabular-nums">{total.transactionsCount}</TableCell>
-          <TableCell />
+          <TableCell>
+            {t('Total')}
+            {yearBefore && (
+              <span className="block text-xs font-normal text-muted-foreground">
+                {t('The year before')}
+              </span>
+            )}
+          </TableCell>
+          <Amount
+            value={total.income.raw}
+            before={yearBefore?.total.income}
+            className={WIDE_ONLY}
+          />
+          <Amount
+            value={total.expense.raw}
+            before={yearBefore?.total.expense}
+            className={WIDE_ONLY}
+          />
+          <Amount value={total.net.raw} before={yearBefore?.total.net} />
+          <TableCell className={WIDE_ONLY} />
+          <TableCell className={cn('text-end tabular-nums', WIDE_ONLY)}>
+            {total.transactionsCount}
+          </TableCell>
+          <TableCell className={WIDE_ONLY} />
         </TableRow>
       </TableFooter>
     </Table>

@@ -31,7 +31,10 @@ function balancesOn({ accountIds, asOfDates }: { accountIds: string[] | null; as
 const providers = new Map<unknown, unknown>([
   [ScopeProvider, { getReadScope: async () => [OWNER] }],
   [AdminContextProvider, { adminContextByOwnerIdLoader: { load: async () => null } }],
-  [BalanceReportProvider, { getNormalizedBalanceTransactions: async () => [] }],
+  [
+    BalanceReportProvider,
+    { getNormalizedBalanceTransactions: async () => [], getBankMovements: async () => [] },
+  ],
   [FinancialAccountsProvider, { getAccountBalancesAtDates }],
   [
     FiatExchangeProvider,
@@ -87,5 +90,19 @@ describe('the bank balance of a balance report', () => {
 
   it('is unknown when the accounts report none, such as cards', async () => {
     expect(await usdOf(await report({ includedAccounts: ['card'] }))).toEqual([null, null, null]);
+  });
+
+  it('explains its change from the opening day to the newest balance', async () => {
+    const change = await (await report()).bankBalanceChange();
+    expect(change).toMatchObject({ opening: 1100, net: 0, other: 0, closing: 1100 });
+  });
+
+  it('does not explain its change by a part of the money, or before the report has begun', async () => {
+    const change = async (filters: Partial<BalanceReportFilters>) =>
+      (await report(filters)).bankBalanceChange();
+    expect(await change({ includedTags: ['tag'] })).toBeNull();
+    expect(await change({ excludedCounterparties: ['someone'] })).toBeNull();
+    expect(await change({ fromDate: '2026-04-01', toDate: '2026-04-30' })).toBeNull();
+    expect(await change({ includedAccounts: ['card'] })).toBeNull();
   });
 });

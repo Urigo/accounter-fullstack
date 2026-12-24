@@ -1,10 +1,27 @@
 import { useMemo, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
-import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from 'recharts';
+import {
+  Bar,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { t } from '../../../../i18n/index.js';
 import type { bankAccountsChart_report$key } from '../../../../relay/__generated__/bankAccountsChart_report.graphql.js';
 import { ChartContainer, ChartTooltip } from '../../../ui/chart.js';
-import { AccountMark, compactUsd, usd, type BankAccount } from './series.js';
+import {
+  AccountMark,
+  CHARTS_SYNC_ID,
+  compactUsd,
+  SERIES,
+  SeriesMark,
+  usd,
+  type BankAccount,
+} from './series.js';
 import { usePeriodPointer } from './use-period-pointer.js';
 import { balancePeriodLabel, type BalanceReportPeriodLength } from './utils.js';
 
@@ -22,7 +39,8 @@ type Props = {
 
 /**
  * The bank balance at each period's end, split into the accounts that hold it: one bar a period,
- * the accounts stacked in it, so its height is all of them together.
+ * the accounts stacked in it, and a line for all of them together, which an overdrawn account pulls
+ * below the top of the bar.
  */
 export function BankAccountsChart({
   report,
@@ -72,7 +90,9 @@ export function BankAccountsChart({
   return (
     <figure className="space-y-3">
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="font-medium">{t('Bank balance by account')}</span>
+        <span className="font-medium">
+          {bankAccounts.length > 1 ? t('Bank balance by account') : t('Bank balance')}
+        </span>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {bankAccounts.map(({ id, name, color }) => (
             <li key={id} className="inline-flex items-center gap-2">
@@ -80,11 +100,18 @@ export function BankAccountsChart({
               {name}
             </li>
           ))}
+          {bankAccounts.length > 1 && (
+            <li className="inline-flex items-center gap-2">
+              <SeriesMark series="bankBalance" />
+              {t('Total')}
+            </li>
+          )}
         </ul>
       </figcaption>
       <ChartContainer config={{}} className="aspect-auto h-64 w-full" dir="ltr">
-        <BarChart
+        <ComposedChart
           accessibilityLayer
+          syncId={CHARTS_SYNC_ID}
           data={rows}
           // An overdrawn account hangs below zero instead of cutting into the others.
           stackOffset="sign"
@@ -138,7 +165,17 @@ export function BankAccountsChart({
               ))}
             </Bar>
           ))}
-        </BarChart>
+          {bankAccounts.length > 1 && (
+            <Line
+              dataKey="total"
+              name={t('Total')}
+              stroke={SERIES.bankBalance.color}
+              strokeWidth={2}
+              dot={{ r: 3, fill: SERIES.bankBalance.color, strokeWidth: 0 }}
+              isAnimationActive={false}
+            />
+          )}
+        </ComposedChart>
       </ChartContainer>
     </figure>
   );

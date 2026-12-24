@@ -2,12 +2,13 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The balance report: cash in, cash out, the net and the running net of one business per month, quarter or year, in USD. Counts bank and card transactions by their debit date, leaving out moves between the business's own accounts. Works on transactions, not on the ledger. The transactions behind one period: balanceReportTransactions with the same filters and the period's own dates "
+    " The balance report: cash in, cash out, the net and the running net of one business per month, quarter or year, in USD. Counts bank and card transactions by their debit date, leaving out moves between the business's own accounts. Works on transactions, not on the ledger. To look into one period (its counterparties, tags and transactions), ask again with the same filters and the period's own dates "
     balanceReport(filters: BalanceReportFilters!): BalanceReport!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
     " The transactions a balance report counts under the same filters, largest USD amount first (in or out). For one period, pass its fromDate and toDate. Not paginated "
     balanceReportTransactions(filters: BalanceReportFilters!): [Transaction!]!
+      @deprecated(reason: "use balanceReport.transactions, which also has each amount in USD")
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
     " The rows behind the balance report (cash flow by month): every bank and card transaction of one business whose debit date falls in the range, with its amount also converted to USD so that currencies can be summed. Returns all matching rows at once (no pagination), ordered by amount ascending, so the largest outflows come first. Works on transactions, not on the ledger: for balances per counterparty from ledger records use businessTransactionsSumFromLedgerRecords "
@@ -31,7 +32,7 @@ export default gql`
     toDate: TimelessDate!
     " the business to report on, which must be within your read scope; the request's business when omitted "
     ownerId: UUID
-    " the length of one period; a month when omitted. Has no effect on balanceReportTransactions "
+    " the length of one period; a month when omitted. Has no effect on what is counted "
     period: BalanceReportPeriodLength
     " count moves between the business's own accounts too (default false). Their fee lines are always counted "
     includeInternalTransfers: Boolean
@@ -73,6 +74,88 @@ export default gql`
     total: BalanceReportTotals!
     " what the bank accounts held when the report's first day began. Null when no bank had reported a balance by then "
     openingBankBalance: BalanceReportBankBalance
+    " why the bank balance changed from the start of the report to its end. Null when a balance is missing at either end, and under a counterparty or tag filter, where the net is only a part of the money that moved "
+    bankBalanceChange: BalanceReportBankBalanceChange
+    " one side of the report split by counterparty or by tag, largest first. The amounts add up to that side's total "
+    shares(by: BalanceReportShareBy!, side: BalanceReportSide!): [BalanceReportShare!]!
+    " the transactions the report counts, largest USD amount first (in or out). Not paginated: narrow the dates to one period "
+    transactions: [BalanceReportTransaction!]!
+  }
+
+  " what a side of the balance report is split by "
+  enum BalanceReportShareBy {
+    " the other party of each transaction "
+    COUNTERPARTY
+    " the tags of each transaction's charge. A transaction whose charge has several tags is split evenly between them "
+    TAG
+  }
+
+  " a side of the balance report "
+  enum BalanceReportSide {
+    " money in "
+    INCOME
+    " money out "
+    EXPENSE
+  }
+
+  " the part of one counterparty or tag in the report's income or expense "
+  type BalanceReportShare {
+    " the counterparty, when split by counterparty; null for the transactions that have none "
+    counterparty: FinancialEntity
+    " the tag, when split by tag; null for the transactions whose charge has none "
+    tag: Tag
+    " its sum in USD; zero or negative on the expense side "
+    amount: FinancialAmount!
+    " how many transactions it has a part in "
+    transactionsCount: Int!
+  }
+
+  " a transaction the balance report counts "
+  type BalanceReportTransaction {
+    transaction: Transaction!
+    " its amount in USD, as the report counts it; null when no exchange rate was found and it counts as 0 "
+    amountUsd: FinancialAmount
+  }
+
+  " why the bank balance changed over some days, in USD: opening + net + moves + otherAccounts + timing + other = closing "
+  type BalanceReportBankBalanceChange {
+    " the balance when the first day began "
+    opening: FinancialAmount!
+    " the report's net "
+    net: FinancialAmount!
+    " money moved to (negative) or from the business's securities and deposits, which the report does not count as income or expense "
+    moves: [BalanceReportOwnAccountMoves!]!
+    " money moved to or from its cards, wallets and other bank accounts, less what the net counts on those: close to zero when what was spent on the cards was also paid by the bank "
+    otherAccounts: FinancialAmount!
+    " transactions the bank booked on another day than their debit date, so that they are in the net and the balance of different days "
+    timing: FinancialAmount!
+    " what is left: the change in the dollar value of the other currencies, and anything the imported transactions do not explain "
+    other: FinancialAmount!
+    " the balance at the end of the last day, or the newest one when that day is still to come "
+    closing: FinancialAmount!
+  }
+
+  " an own account whose moves explain a change of the bank balance "
+  enum BalanceReportOwnAccountKind {
+    " funds, bonds and shares: bought, sold, redeemed, and what they paid out "
+    SECURITIES
+    " bank deposits, with their interest "
+    DEPOSITS
+  }
+
+  " money moved to or from the business's own accounts of one kind, in USD "
+  type BalanceReportOwnAccountMoves {
+    kind: BalanceReportOwnAccountKind!
+    " all of them together: negative when more was moved out of the bank accounts than back "
+    amount: FinancialAmount!
+    " the same per counterparty (a fund, a deposit), the largest first "
+    counterparties: [BalanceReportOwnAccountMove!]!
+  }
+
+  " money moved to or from one of the business's own accounts, in USD "
+  type BalanceReportOwnAccountMove {
+    counterparty: FinancialEntity!
+    amount: FinancialAmount!
   }
 
   " one period of the balance report "

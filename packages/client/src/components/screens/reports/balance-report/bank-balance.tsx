@@ -1,10 +1,14 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
 import { t } from '../../../../i18n/index.js';
+import { cn } from '../../../../lib/utils.js';
 import type { bankBalance_accounts$key } from '../../../../relay/__generated__/bankBalance_accounts.graphql.js';
 import type { bankBalance_balance$key } from '../../../../relay/__generated__/bankBalance_balance.graphql.js';
+import type { bankBalance_change$key } from '../../../../relay/__generated__/bankBalance_change.graphql.js';
+import type { FinancialEntityRef } from '../../../../router/routes.js';
+import { FinancialEntityLink } from '../../../common/financial-entity-link.js';
 import {
   Table,
   TableBody,
@@ -15,7 +19,7 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { CurrencyLines, FigureTile } from './balance-totals.js';
-import { AccountMark, usd, type BankAccount } from './series.js';
+import { AccountMark, usd, wholeUsd, type BankAccount } from './series.js';
 
 /** What the bank accounts held at the end of a period, next to the period's income and expense. */
 export function BankBalanceTile({
@@ -85,42 +89,154 @@ export function BankBalanceTile({
   );
 }
 
+/** How many of the funds or deposits behind a line are named under it. */
+const NAMED_MOVES = 3;
+
 /**
  * How the balance got from the start of some days to their end. The report's net is only a part of
- * it: moves to a deposit or a fund are not an expense, yet they leave the bank account.
+ * it: money put in a deposit or a fund is not an expense, yet it leaves the bank account. Nothing
+ * under a filter of counterparties or tags: a part of the money cannot explain the balance.
  */
 export function BankBalanceChange({
-  opening,
-  net,
-  closing,
+  report,
 }: {
-  opening: number;
-  net: number;
-  closing: number;
-}): ReactElement {
-  const steps = [
-    { label: t('Opening bank balance'), value: opening },
-    { label: t('Net'), value: net },
-    { label: t('Other changes'), value: closing - opening - net },
-    { label: t('Closing bank balance'), value: closing },
-  ];
+  report: bankBalance_change$key;
+}): ReactElement | null {
+  const { bankBalanceChange: change } = useFragment(
+    graphql`
+      fragment bankBalance_change on BalanceReport {
+        bankBalanceChange {
+          opening {
+            raw
+          }
+          net {
+            raw
+          }
+          moves {
+            kind
+            amount {
+              raw
+            }
+            counterparties {
+              counterparty {
+                __typename
+                id
+                name
+              }
+              amount {
+                raw
+              }
+            }
+          }
+          otherAccounts {
+            raw
+          }
+          timing {
+            raw
+          }
+          other {
+            raw
+          }
+          closing {
+            raw
+          }
+        }
+      }
+    `,
+    report,
+  );
+  if (!change) {
+    return null;
+  }
+  const rest = [
+    {
+      label: t('Cards, wallets and other own accounts'),
+      hint: t('Paid to them by the bank, less what the net counts on them'),
+      value: change.otherAccounts.raw,
+    },
+    {
+      label: t('Booked on another day'),
+      hint: t('In the net of one period and in the balance of another'),
+      value: change.timing.raw,
+    },
+    {
+      label: t('Exchange rates and the rest'),
+      hint: t('Mostly the change in the dollar value of other currencies'),
+      value: change.other.raw,
+    },
+  ].filter(({ value }) => Math.abs(value) >= 1);
   return (
-    <div className="space-y-1 text-sm">
-      <dl className="flex flex-wrap gap-x-6 gap-y-1">
-        {steps.map(({ label, value }) => (
-          <div key={label} className="flex items-baseline gap-2">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-medium tabular-nums" dir="ltr">
-              {usd.format(value)}
-            </dd>
-          </div>
+    <section className="max-w-2xl space-y-2 text-sm">
+      <h2 className="font-medium">{t('Why the bank balance changed')}</h2>
+      <dl>
+        <ChangeLine label={t('Opening bank balance')} value={change.opening.raw} strong />
+        <ChangeLine
+          label={t('Net')}
+          hint={t('Income less expense, as above')}
+          value={change.net.raw}
+        />
+        {change.moves.map(({ kind, amount, counterparties }) => (
+          <ChangeLine
+            key={kind}
+            label={kind === 'SECURITIES' ? t('To and from securities') : t('To and from deposits')}
+            value={amount.raw}
+          >
+            {counterparties.length > 1 && (
+              <ul className="text-xs text-muted-foreground">
+                {counterparties.slice(0, NAMED_MOVES).map(({ counterparty, amount: moved }) => (
+                  <li key={counterparty.id} className="flex gap-3">
+                    <FinancialEntityLink
+                      entity={counterparty as FinancialEntityRef}
+                      className="min-w-0 truncate font-normal"
+                    >
+                      <bdi>{counterparty.name}</bdi>
+                    </FinancialEntityLink>
+                    <span className="tabular-nums" dir="ltr">
+                      {wholeUsd.format(moved.raw)}
+                    </span>
+                  </li>
+                ))}
+                {counterparties.length > NAMED_MOVES && (
+                  <li>{t('and {count} more', { count: counterparties.length - NAMED_MOVES })}</li>
+                )}
+              </ul>
+            )}
+          </ChangeLine>
         ))}
+        {rest.map(line => (
+          <ChangeLine key={line.label} {...line} />
+        ))}
+        <ChangeLine label={t('Closing bank balance')} value={change.closing.raw} strong />
       </dl>
-      <p className="text-xs text-muted-foreground">
-        {t(
-          'Other changes are money moved to or from deposits, securities, cards and wallets, payments the bank booked on another day, and changes in exchange rates.',
-        )}
-      </p>
+    </section>
+  );
+}
+
+function ChangeLine({
+  label,
+  hint,
+  value,
+  strong,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  /** A balance, not a change of it. */
+  strong?: boolean;
+  children?: ReactNode;
+}): ReactElement {
+  return (
+    <div className="flex items-start justify-between gap-6 border-b py-1.5 last:border-b-0">
+      <dt className={cn('min-w-0', strong && 'font-medium')}>
+        {label}
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {children}
+      </dt>
+      <dd className={cn('shrink-0 tabular-nums', strong && 'font-medium')} dir="ltr">
+        {!strong && value > 0 && '+'}
+        {usd.format(value)}
+      </dd>
     </div>
   );
 }
@@ -169,49 +285,49 @@ export function BankAccountsTable({
   const change = (from: number | undefined, to: number | undefined) =>
     from == null || to == null ? undefined : to - from;
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t('Bank account')}</TableHead>
-          <TableHead>{t('In its currencies')}</TableHead>
-          <TableHead className="text-end">{t('Opening bank balance')}</TableHead>
-          <TableHead className="text-end">{t('Change')}</TableHead>
-          <TableHead className="text-end">{t('Closing bank balance')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {bankAccounts.map(({ id, name, color }) => {
-          const from = held(before, id)?.total.raw;
-          const to = held(after, id);
-          // An account that starts later has no part in this period yet.
-          return (
-            to && (
-              <TableRow key={id}>
-                <TableCell>
-                  <span className="inline-flex items-center gap-2">
-                    <AccountMark color={color} />
-                    {name}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <CurrencyLines amounts={to.byCurrency} />
-                </TableCell>
-                <Usd value={from} />
-                <Usd value={change(from, to.total.raw)} />
-                <Usd value={to.total.raw} />
-              </TableRow>
-            )
-          );
-        })}
-      </TableBody>
-      <TableFooter>
-        <TableRow>
-          <TableCell colSpan={2}>{t('Total')}</TableCell>
-          <Usd value={before?.total.raw} />
-          <Usd value={change(before?.total.raw, after.total.raw)} />
-          <Usd value={after.total.raw} />
-        </TableRow>
-      </TableFooter>
-    </Table>
+    <section className="space-y-2">
+      <h2 className="text-sm font-medium">{t('The same by account')}</h2>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('Bank account')}</TableHead>
+            <TableHead className="text-end">{t('Opening')}</TableHead>
+            <TableHead className="text-end">{t('Change')}</TableHead>
+            <TableHead className="text-end">{t('Closing')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {bankAccounts.map(({ id, name, color }) => {
+            const from = held(before, id)?.total.raw;
+            const to = held(after, id);
+            // An account that starts later has no part in this period yet.
+            return (
+              to && (
+                <TableRow key={id}>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-2">
+                      <AccountMark color={color} />
+                      {name}
+                    </span>
+                    <CurrencyLines amounts={to.byCurrency} />
+                  </TableCell>
+                  <Usd value={from} />
+                  <Usd value={change(from, to.total.raw)} />
+                  <Usd value={to.total.raw} />
+                </TableRow>
+              )
+            );
+          })}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell>{t('Total')}</TableCell>
+            <Usd value={before?.total.raw} />
+            <Usd value={change(before?.total.raw, after.total.raw)} />
+            <Usd value={after.total.raw} />
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </section>
   );
 }

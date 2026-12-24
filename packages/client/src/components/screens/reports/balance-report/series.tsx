@@ -61,6 +61,9 @@ export function AccountMark({ color }: { color: string }): ReactElement {
   );
 }
 
+/** The charts of the page point at the same period together. */
+export const CHARTS_SYNC_ID = 'balance-report';
+
 /** The figure's mark: a block for a bar of the chart, a stroke for a line. */
 export function SeriesMark({ series }: { series: SeriesKey }): ReactElement {
   const isBar = series === 'income' || series === 'expense';
@@ -75,7 +78,15 @@ export function SeriesMark({ series }: { series: SeriesKey }): ReactElement {
 
 export const usd = getCurrencyFormatter(Currency.Usd);
 export const wholeUsd = getCurrencyFormatter(Currency.Usd, { maximumFractionDigits: 0 });
+/** A part of a whole: `42%`, and `0.4%` for one that would round to nothing. */
+export const compactPercent = {
+  format: (part: number): string =>
+    new Intl.NumberFormat('en-US', {
+      style: 'percent',
+      maximumFractionDigits: Math.abs(part) < 0.01 ? 1 : 0,
+    }).format(part),
+};
 export const compactUsd = getCurrencyFormatter(Currency.Usd, {
   notation: 'compact',
-  maximumFractionDigits: 1,
+  maximumFractionDigits: 2,
 });

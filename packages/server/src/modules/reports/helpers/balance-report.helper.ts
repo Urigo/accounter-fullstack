@@ -1,8 +1,13 @@
 import { endOfMonth, format } from 'date-fns';
-import type { BalanceReportPeriodLength } from '../../../__generated__/types.js';
+import type {
+  BalanceReportOwnAccountKind,
+  BalanceReportPeriodLength,
+  BalanceReportSide,
+} from '../../../__generated__/types.js';
 import { Currency } from '../../../shared/enums.js';
 import { formatAmount, formatCurrency } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import {
   ExchangeRateNotAvailableError,
   getRateForCurrency,
@@ -12,9 +17,12 @@ import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.
 import type { IGetAccountBalancesAtDatesResult } from '../../financial-accounts/types.js';
 import type {
   BalanceReportAccountBalanceProto,
+  BalanceReportBankBalanceChangeProto,
   BalanceReportBankBalanceProto,
   BalanceReportPeriodSums,
+  BalanceReportShareProto,
   BalanceReportTotalsProto,
+  IGetBankMovementsResult,
   IGetNormalizedBalanceTransactionsResult,
 } from '../types.js';
 
@@ -239,5 +247,147 @@ export function sumBankBalances(
     byCurrency,
     asOfDate,
     unconvertedCurrencies: [...unconvertedCurrencies],
+  };
+}
+
+type ShareRow = Pick<
+  IGetNormalizedBalanceTransactionsResult,
+  'amount' | 'amount_usd' | 'business_id' | 'charge_id'
+>;
+
+/**
+ * Splits one side of the report by counterparty, or by the tags of the charges (`tagIdsOf`), the
+ * largest first. A charge with several tags is split evenly between them, so the shares add up to
+ * the side's total.
+ */
+export function balanceReportShares(
+  rows: readonly ShareRow[],
+  side: BalanceReportSide,
+  split: { by: 'COUNTERPARTY' } | { by: 'TAG'; tagIdsOf: (chargeId: string) => readonly string[] },
+): BalanceReportShareProto[] {
+  const shares = new Map<string | null, BalanceReportShareProto>();
+  for (const row of rows) {
+    const amount = formatAmount(row.amount);
+    if (side === 'INCOME' ? amount <= 0 : amount >= 0) {
+      continue;
+    }
+    const tagIds = split.by === 'TAG' && row.charge_id ? split.tagIdsOf(row.charge_id) : [];
+    const ids = split.by === 'TAG' ? (tagIds.length > 0 ? tagIds : [null]) : [row.business_id];
+    for (const id of ids) {
+      const share = shares.get(id) ?? { by: split.by, id, usd: 0, transactionsCount: 0 };
+      share.usd += formatAmount(row.amount_usd) / ids.length;
+      share.transactionsCount += 1;
+      shares.set(id, share);
+    }
+  }
+  return [...shares.values()].sort((a, b) => Math.abs(b.usd) - Math.abs(a.usd));
+}
+
+/**
+ * Which of the business's own accounts are its securities and deposits, by the counterparty that
+ * stands for each. The rest are its cards, wallets and bank accounts, or were chosen by hand.
+ */
+export function ownAccountKinds({
+  financialAccounts,
+  bankDeposits: { bankDepositBusinessId },
+}: Pick<AdminContext, 'financialAccounts' | 'bankDeposits'>): Map<
+  string,
+  BalanceReportOwnAccountKind
+> {
+  const others = new Set([
+    ...financialAccounts.bankAccountIds,
+    ...financialAccounts.creditCardIds,
+    financialAccounts.etanaBusinessId,
+    financialAccounts.payoneerBusinessId,
+    financialAccounts.krakenBusinessId,
+    financialAccounts.etherScanBusinessId,
+  ]);
+  const kinds = new Map<string, BalanceReportOwnAccountKind>(
+    financialAccounts.internalWalletsIds
+      .filter(id => !others.has(id))
+      .map(id => [id, 'SECURITIES']),
+  );
+  if (bankDepositBusinessId) {
+    kinds.set(bankDepositBusinessId, 'DEPOSITS');
+  }
+  return kinds;
+}
+
+const OWN_ACCOUNT_KINDS = [
+  'SECURITIES',
+  'DEPOSITS',
+] as const satisfies readonly BalanceReportOwnAccountKind[];
+
+export type BankMovementRow = Pick<
+  IGetBankMovementsResult,
+  'event_date' | 'currency' | 'own_account_business_id' | 'amount'
+>;
+
+/**
+ * Explains a change of the bank balance by the report's net and by what the net leaves out or has
+ * on other days. What no movement explains is the change in exchange rates.
+ */
+export function explainBankBalanceChange({
+  opening,
+  closing,
+  transactions,
+  movements,
+  kinds,
+  ratesOf,
+}: {
+  opening: number;
+  closing: number;
+  /** What the report counts, by debit date */
+  transactions: readonly Pick<
+    IGetNormalizedBalanceTransactionsResult,
+    'amount_usd' | 'is_bank_account'
+  >[];
+  /** What moved on the bank accounts, by the day the bank booked it */
+  movements: readonly BankMovementRow[];
+  kinds: ReadonlyMap<string, BalanceReportOwnAccountKind>;
+  ratesOf: (date: TimelessDateString) => IGetExchangeRatesByDatesResult | null;
+}): BalanceReportBankBalanceChangeProto {
+  let net = 0;
+  let netOnBankAccounts = 0;
+  for (const { amount_usd, is_bank_account } of transactions) {
+    net += formatAmount(amount_usd);
+    netOnBankAccounts += is_bank_account ? formatAmount(amount_usd) : 0;
+  }
+
+  let booked = 0;
+  let otherOwnAccounts = 0;
+  const usdByBusiness = new Map<string, number>();
+  for (const { event_date, currency, own_account_business_id: businessId, amount } of movements) {
+    // With no rate, it stays in what nothing explains.
+    const usd =
+      formatAmount(amount) * (usdRate(formatCurrency(currency), ratesOf(event_date)) ?? 0);
+    if (!businessId) {
+      booked += usd;
+    } else if (kinds.has(businessId)) {
+      usdByBusiness.set(businessId, (usdByBusiness.get(businessId) ?? 0) + usd);
+    } else {
+      otherOwnAccounts += usd;
+    }
+  }
+  const moves = OWN_ACCOUNT_KINDS.map(kind => {
+    const counterparties = [...usdByBusiness]
+      .filter(([businessId, usd]) => kinds.get(businessId) === kind && Math.abs(usd) >= 0.005)
+      .map(([businessId, usd]) => ({ businessId, usd }))
+      .sort((a, b) => Math.abs(b.usd) - Math.abs(a.usd));
+    return { kind, counterparties, usd: counterparties.reduce((sum, { usd }) => sum + usd, 0) };
+  }).filter(({ counterparties }) => counterparties.length > 0);
+
+  const otherAccounts = otherOwnAccounts - (net - netOnBankAccounts);
+  const timing = booked - netOnBankAccounts;
+  const explained =
+    opening + net + moves.reduce((sum, { usd }) => sum + usd, 0) + otherAccounts + timing;
+  return {
+    opening,
+    net,
+    moves,
+    otherAccounts,
+    timing,
+    other: closing - explained,
+    closing,
   };
 }

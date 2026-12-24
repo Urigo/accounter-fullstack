@@ -88,6 +88,15 @@ const config: CodegenConfig = {
           BalanceReport: '../modules/reports/types.js#BalanceReportProto',
           BalanceReportAccountBalance:
             '../modules/reports/types.js#BalanceReportAccountBalanceProto',
+          BalanceReportBankBalanceChange:
+            '../modules/reports/types.js#BalanceReportBankBalanceChangeProto',
+          BalanceReportOwnAccountMove:
+            '../modules/reports/types.js#BalanceReportOwnAccountMoveProto',
+          BalanceReportOwnAccountMoves:
+            '../modules/reports/types.js#BalanceReportOwnAccountMovesProto',
+          BalanceReportShare: '../modules/reports/types.js#BalanceReportShareProto',
+          BalanceReportTransaction:
+            '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BalanceReportBankBalance: '../modules/reports/types.js#BalanceReportBankBalanceProto',
           BalanceReportPeriod: '../modules/reports/types.js#BalanceReportPeriodProto',
           BalanceReportTotals: '../modules/reports/types.js#BalanceReportTotalsProto',

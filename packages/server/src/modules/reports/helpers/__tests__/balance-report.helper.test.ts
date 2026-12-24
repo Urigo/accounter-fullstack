@@ -3,10 +3,14 @@ import { Currency } from '../../../../shared/enums.js';
 import {
   balancePeriodKey,
   balancePeriodsBetween,
+  balanceReportShares,
+  explainBankBalanceChange,
+  ownAccountKinds,
   sumBankBalances,
   summarizeBalanceReport,
   type AccountBalanceRow,
   type BalanceReportRow,
+  type BankMovementRow,
 } from '../balance-report.helper.js';
 
 const row = (
@@ -151,5 +155,139 @@ describe('sumBankBalances', () => {
   it('tells no reported balance from a balance of zero', () => {
     expect(sumBankBalances([], rates)).toBeNull();
     expect(sumBankBalances([held(Currency.Usd, '0', '2026-01-02')], rates)).toMatchObject({ usd: 0 });
+  });
+});
+
+describe('balanceReportShares', () => {
+  const rows = [
+    { amount: '100', amount_usd: '100', business_id: 'client', charge_id: 'c1' },
+    { amount: '-370', amount_usd: '-90', business_id: 'landlord', charge_id: 'c2' },
+    { amount: '-20', amount_usd: '-20', business_id: 'cafe', charge_id: 'c3' },
+    { amount: '-15', amount_usd: '-15', business_id: 'landlord', charge_id: 'c4' },
+    // No exchange rate: it counts as a transaction, with no dollars.
+    { amount: '-5', amount_usd: null, business_id: null, charge_id: null },
+  ];
+  const listed = (shares: ReturnType<typeof balanceReportShares>) =>
+    shares.map(({ id, usd, transactionsCount }) => [id, usd, transactionsCount]);
+
+  it('sums a side by counterparty, the largest first', () => {
+    expect(listed(balanceReportShares(rows, 'EXPENSE', { by: 'COUNTERPARTY' }))).toEqual([
+      ['landlord', -105, 2],
+      ['cafe', -20, 1],
+      [null, 0, 1],
+    ]);
+    expect(listed(balanceReportShares(rows, 'INCOME', { by: 'COUNTERPARTY' }))).toEqual([
+      ['client', 100, 1],
+    ]);
+  });
+
+  it('splits a charge evenly between its tags, so the shares add up to the side', () => {
+    const tags: Record<string, string[]> = { c2: ['office', 'fixed'], c3: ['fixed'] };
+    const shares = balanceReportShares(rows, 'EXPENSE', {
+      by: 'TAG',
+      tagIdsOf: chargeId => tags[chargeId] ?? [],
+    });
+    expect(listed(shares)).toEqual([
+      ['fixed', -65, 2],
+      ['office', -45, 1],
+      [null, -15, 2],
+    ]);
+    expect(shares.reduce((sum, { usd }) => sum + usd, 0)).toBe(-125);
+  });
+});
+
+describe('why the bank balance changed', () => {
+  const kinds = ownAccountKinds({
+    financialAccounts: {
+      internalWalletsIds: ['bank', 'card', 'wallet', 'fund', 'bond', 'deposit'],
+      bankAccountIds: ['bank'],
+      creditCardIds: ['card'],
+      krakenBusinessId: 'wallet',
+    },
+    bankDeposits: { bankDepositBusinessId: 'deposit' },
+  } as unknown as Parameters<typeof ownAccountKinds>[0]);
+  const moved = (
+    amount: string,
+    own_account_business_id: string | null = null,
+    currency: Currency = Currency.Usd,
+  ): BankMovementRow => ({
+    event_date: '2026-01-10',
+    currency,
+    own_account_business_id,
+    amount,
+  });
+  const explain = (
+    change: Partial<Parameters<typeof explainBankBalanceChange>[0]>,
+  ): ReturnType<typeof explainBankBalanceChange> =>
+    explainBankBalanceChange({
+      opening: 0,
+      closing: 0,
+      transactions: [],
+      movements: [],
+      kinds,
+      ratesOf: () => null,
+      ...change,
+    });
+
+  it('tells the securities and the deposits from the other own accounts', () => {
+    expect([...kinds]).toEqual([
+      ['fund', 'SECURITIES'],
+      ['bond', 'SECURITIES'],
+      ['deposit', 'DEPOSITS'],
+    ]);
+  });
+
+  it('names what the net leaves out', () => {
+    const change = explain({
+      opening: 1000,
+      closing: 600,
+      transactions: [{ amount_usd: '-50', is_bank_account: true }],
+      movements: [moved('-50'), moved('-500', 'fund'), moved('100', 'bond'), moved('50', 'deposit')],
+    });
+    expect(change).toEqual({
+      opening: 1000,
+      net: -50,
+      moves: [
+        {
+          kind: 'SECURITIES',
+          usd: -400,
+          counterparties: [
+            { businessId: 'fund', usd: -500 },
+            { businessId: 'bond', usd: 100 },
+          ],
+        },
+        { kind: 'DEPOSITS', usd: 50, counterparties: [{ businessId: 'deposit', usd: 50 }] },
+      ],
+      otherAccounts: 0,
+      timing: 0,
+      other: 0,
+      closing: 600,
+    });
+  });
+
+  it('sets what the bank paid the card against what the card spent', () => {
+    const change = explain({
+      opening: 100,
+      closing: 70,
+      transactions: [{ amount_usd: '-25', is_bank_account: false }],
+      movements: [moved('-30', 'card')],
+    });
+    expect([change.net, change.otherAccounts, change.other]).toEqual([-25, -5, 0]);
+  });
+
+  it('keeps apart what the bank booked on another day', () => {
+    // Paid for on the last day of the period, and in the account only after it.
+    const change = explain({
+      opening: 100,
+      closing: 100,
+      transactions: [{ amount_usd: '480', is_bank_account: true }],
+    });
+    expect([change.net, change.timing, change.other]).toEqual([480, -480, 0]);
+  });
+
+  it('leaves the rest to exchange rates, and always adds up', () => {
+    const change = explain({ opening: 100, closing: 90, movements: [moved('-7', null, Currency.Ils)] });
+    // With no rate for it, the movement cannot be named.
+    expect([change.timing, change.other]).toEqual([0, -10]);
   });
 });

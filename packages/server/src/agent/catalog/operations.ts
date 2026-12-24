@@ -1156,6 +1156,42 @@ query balanceReport($filters: BalanceReportFilters!) {
   {
     document: `
 """
+What is behind the balance report of some dates: who the income came from and who the expense went
+to, what it was for (by tag), and why the bank balance changed: the net, money moved to and from
+securities, deposits and other own accounts, bookings on another day. The largest first, in USD.
+"""
+query balanceReportBreakdown($filters: BalanceReportFilters!) {
+  balanceReport(filters: $filters) {
+    incomeByCounterparty: shares(by: COUNTERPARTY, side: INCOME) {
+      counterparty { id name }
+      amount { raw currency }
+      transactionsCount
+    }
+    expenseByCounterparty: shares(by: COUNTERPARTY, side: EXPENSE) {
+      counterparty { id name }
+      amount { raw currency }
+      transactionsCount
+    }
+    expenseByTag: shares(by: TAG, side: EXPENSE) {
+      tag { id name }
+      amount { raw currency }
+      transactionsCount
+    }
+    bankBalanceChange {
+      opening { raw currency }
+      net { raw currency }
+      moves { kind amount { raw currency } }
+      otherAccounts { raw currency }
+      timing { raw currency }
+      other { raw currency }
+      closing { raw currency }
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
 The rows behind the balance report (cash flow by month): every bank and card transaction of the
 reporting business whose debit date is between $fromDate and $toDate, its amount also converted
 to USD so that currencies can be summed, with the other party and the account. It works on bank

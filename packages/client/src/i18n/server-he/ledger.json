@@ -303,6 +303,7 @@
   "Revaluation charge must include user description with designated date": "חיוב הערכה מחדש חייב לכלול תיאור משתמש עם התאריך המיועד",
   "Revaluation charge description must include designated date in yyyy-mm-dd format": "התיאור של חיוב הערכה מחדש חייב לכלול את התאריך המיועד בתבנית yyyy-mm-dd",
   "No foreign accounts or tax categories to revalue found": "לא נמצאו חשבונות במטבע חוץ או קטגוריות מס להערכה מחדש",
+  "Failed to get bank movements": "טעינת התנועות בחשבונות הבנק נכשלה",
   "Failed to get accounts transaction-based balance": "חישוב יתרת החשבונות לפי התנועות נכשל",
   "No exchange rate found for date {0}, currency \"{1}\"": "לא נמצא שער חליפין לתאריך {0}, מטבע \"{1}\"",
   "No exchange rate found for date {0}, currencies {1}: \"{2}\" not revalued": "לא נמצא שער חליפין לתאריך {0}, מטבעות {1}: \"{2}\" לא הוערך מחדש",

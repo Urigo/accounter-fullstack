@@ -25,6 +25,10 @@ export function balanceReportLoader({
     );
   }
 
+  // The charts bring a large library with them. The page shows its figures without waiting for it,
+  // so nothing here waits for it either: this only has it on its way sooner.
+  void import('../../components/screens/reports/balance-report/charts.js').catch(() => {});
+
   const code = Promise.all([
     utils,
     import('../../relay/__generated__/BalanceReportQuery.graphql.js'),
