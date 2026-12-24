@@ -1,8 +1,12 @@
 import { Page } from 'playwright';
 import { $ZodIssue } from 'zod/v4/core';
+import { readBankJson, type InPageResponse } from '../../utils/fetch.js';
 import { sleep } from '../../utils/sleep.js';
 import { OtsarHahayalOptions } from './index.js';
 import { CreditCardsResponse, creditCardsResponseSchema } from './schemas.js';
+
+const CREDIT_CARDS_URL =
+  'https://online.bankotsar.co.il/appsng/bff-portal-creditcards/api/v1/CreditCards';
 
 export async function getCreditCards(
   page: Page,
@@ -18,10 +22,9 @@ export async function getCreditCards(
   // stale for random 0.5-1 second
   await sleep(Math.random() * 500 + 500);
 
-  const apiData = await page.evaluate(async headers => {
-    const response = await fetch(
-      'https://online.bankotsar.co.il/appsng/bff-portal-creditcards/api/v1/CreditCards',
-      {
+  const response = await page.evaluate(
+    async ({ url, headers }): Promise<InPageResponse> => {
+      const response = await fetch(url, {
         headers: {
           accept: 'application/json, text/plain, */*',
           'accept-language': 'en-US,en;q=0.9',
@@ -38,10 +41,12 @@ export async function getCreditCards(
         },
         body: null,
         method: 'GET',
-      },
-    );
-    return response.json();
-  }, headers);
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    { url: CREDIT_CARDS_URL, headers },
+  );
+  const apiData = readBankJson<CreditCardsResponse>('GET', CREDIT_CARDS_URL, response);
 
   if (options.validateSchema) {
     const validation = creditCardsResponseSchema.safeParse(apiData);

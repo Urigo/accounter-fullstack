@@ -1,5 +1,6 @@
 import { format } from 'date-fns';
 import { type Page } from 'playwright';
+import { readBankJson, type InPageResponse } from '../../utils/fetch.js';
 import { OtsarHahayalOptions } from './index.js';
 import { drillDownDataSchema, ilsTransactionsResponseSchema } from './schemas.js';
 import type {
@@ -9,6 +10,9 @@ import type {
   IlsTransaction,
   IlsTransactionsRequest,
 } from './types.js';
+
+const ILS_TRANSACTIONS_URL =
+  'https://online.bankotsar.co.il/appsng/bff-balancetransactions/api/v1/transactions/list';
 
 function extractT10C1523Reference(
   data: DrillDown523Data,
@@ -123,8 +127,8 @@ export async function getIlsTransactions(
     'yyyy-MM-dd',
   );
   const endDate = format(options.toDate ? new Date(options.toDate) : new Date(), 'yyyy-MM-dd');
-  const apiData = await page.evaluate(
-    async ({ headers, account, startDate, endDate }) => {
+  const response = await page.evaluate(
+    async ({ url, headers, account, startDate, endDate }): Promise<InPageResponse> => {
       const body: IlsTransactionsRequest = {
         initialRequest: {
           accountNumber: account.accountNumber,
@@ -136,30 +140,31 @@ export async function getIlsTransactions(
           language: 'HEB',
         },
       };
-      const response = await fetch(
-        'https://online.bankotsar.co.il/appsng/bff-balancetransactions/api/v1/transactions/list',
-        {
-          method: 'POST',
-          body: JSON.stringify(body),
-          headers: {
-            accept: 'application/json, text/plain, */*',
-            'accept-language': 'en-US,en;q=0.9',
-            'content-type': 'application/json',
-            priority: 'u=1, i',
-            'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"macOS"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-origin',
-            ...headers,
-          },
+      const response = await fetch(url, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: {
+          accept: 'application/json, text/plain, */*',
+          'accept-language': 'en-US,en;q=0.9',
+          'content-type': 'application/json',
+          priority: 'u=1, i',
+          'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
+          'sec-ch-ua-mobile': '?0',
+          'sec-ch-ua-platform': '"macOS"',
+          'sec-fetch-dest': 'empty',
+          'sec-fetch-mode': 'cors',
+          'sec-fetch-site': 'same-origin',
+          ...headers,
         },
-      );
-      return response.json();
+      });
+      return { status: response.status, text: await response.text() };
     },
-    { headers, account, startDate, endDate },
+    { url: ILS_TRANSACTIONS_URL, headers, account, startDate, endDate },
   );
+  // `any`, as the bank sent it: without `validateSchema` nothing has checked that it is the
+  // schema's shape, and callers do meet values the schema does not list.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const apiData = readBankJson<any>('POST', ILS_TRANSACTIONS_URL, response);
 
   if (options.validateSchema) {
     const validation = ilsTransactionsResponseSchema.safeParse(apiData);
