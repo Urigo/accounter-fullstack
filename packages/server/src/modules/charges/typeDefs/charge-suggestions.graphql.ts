@@ -31,7 +31,7 @@ export default gql`
   extend interface Charge {
     " suggested description and tags for a charge that lacks tags or a description, taken from its counterparty's suggestion data or from built-in rules. Null when the charge has both, or when nothing can be suggested "
     missingInfoSuggestions: ChargeSuggestions
-    " a counterparty for the charge's transactions that have none (fees aside). Null when there are none, or when the per-transaction suggestions do not agree on one business "
+    " a counterparty for the charge's transactions that have none. Fees are left out, unless the charge holds only fees: then it is for the fee transactions. Null when there are none, or when the per-transaction suggestions do not agree on one business "
     counterpartySuggestion: ChargeCounterpartySuggestion
     " a quick fix for a charge whose transactions are all bank fees (a fee charged and refunded, a lone fee): book it as a COMMON charge on the general fees tax category, which needs no counterparty, documents or VAT. Null unless the charge has transactions, every one of them a fee, and either has no stored type and does not already carry the general fees tax category, or is stored as FINANCIAL, a type meant for charges with no bank transactions "
     generalFeesSuggestion: ChargeGeneralFeesSuggestion

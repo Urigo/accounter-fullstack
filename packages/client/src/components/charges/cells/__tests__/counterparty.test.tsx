@@ -97,10 +97,10 @@ describe('charges table counterparty cell', () => {
         generalFees={{ id: 'tc-fees', name: 'General Fee' }}
       />,
     );
-    const [pill, book] = container.querySelectorAll('button');
-    expect(pill.textContent).toBe('Fees only');
-    expect(container.textContent).not.toContain('Set counterparty');
-    expect(book.getAttribute('aria-label')).toBe('Book as General Fee');
+    const buttons = container.querySelectorAll('button');
+    expect(buttons).toHaveLength(1);
+    const [book] = buttons;
+    expect(book.textContent).toBe('Book as General Fee');
     await act(async () => {
       book.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
@@ -111,6 +111,33 @@ describe('charges table counterparty cell', () => {
     expect(regenerateLedgerRecords).toHaveBeenCalledWith(['c-1']);
     expect(updateTransactions).not.toHaveBeenCalled();
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('suggests the counterparty of the fees first, when the fees have none yet', async () => {
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        suggestion={{
+          counterparty: { id: 'b-swift', __typename: 'LtdFinancialEntity', name: 'Swift' },
+          transactionIds: ['t-fee'],
+        }}
+        generalFees={{ id: 'tc-fees', name: 'General Fee' }}
+      />,
+    );
+    const [pill, accept] = container.querySelectorAll('button');
+    expect(pill.textContent).toBe('Swift');
+    expect(container.textContent).not.toContain('Book as General Fee');
+    updateTransactions.mockClear();
+    await act(async () => {
+      accept.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateTransactions).toHaveBeenCalledWith({
+      transactionIds: ['t-fee'],
+      fields: { counterpartyId: 'b-swift' },
+    });
   });
 
   it('lists the securities of a multi-security charge as business links', async () => {
