@@ -2,6 +2,8 @@
 
 - [Local copy of the production database](prod-db-local-copy.md): `yarn db:fetch-prod` copies
   production into a new, timestamped local database for testing.
+- [Container images](container-images.md): building, running and checking the images of the API
+  server and the MCP server.
 
 ## Migration Conflict Guard
 
