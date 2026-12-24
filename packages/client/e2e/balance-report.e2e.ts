@@ -141,11 +141,27 @@ test.describe('Balance report', () => {
     await expect(page.getByText('The year before', { exact: true })).toBeHidden();
   });
 
+  test('the bank balance of every day is read when it is asked for', async ({ page }) => {
+    const operations = await openReport(page);
+    const everyDay = page.getByRole('button', { name: 'Every day' });
+    expect(sent(operations, 'BalanceReportDailyQuery')).toBe(0);
+    await everyDay.click();
+    await expect(page).toHaveURL(/balances=daily/);
+    await expect(everyDay).toHaveAttribute('aria-pressed', 'true');
+    await settle(page);
+    // The pointer nearing the button and the click share one request, and the sums stay.
+    expect(sent(operations, 'BalanceReportDailyQuery')).toBe(1);
+    expect(sent(operations, 'BalanceReportQuery')).toBe(1);
+
+    await page.getByRole('button', { name: 'End of each period' }).click();
+    await expect(page).not.toHaveURL(/balances=/);
+  });
+
   test('the page scrolls back to its top after the chart brought a period into view', async ({
     page,
   }) => {
-    // The whole chart is in view, and the periods are below the fold.
-    await page.setViewportSize({ width: 1200, height: 920 });
+    // The four tiles in one row and the whole chart are in view; the periods are below the fold.
+    await page.setViewportSize({ width: 1300, height: 1000 });
     await openReport(page);
     const title = page.getByRole('heading', { name: 'Balance Report' });
     const top = (await title.boundingBox())?.y;
@@ -167,7 +183,7 @@ test.describe('Balance report', () => {
     test.use({ hasTouch: true });
 
     test('a tap on the chart opens the period under it', async ({ page }) => {
-      await page.setViewportSize({ width: 1200, height: 920 });
+      await page.setViewportSize({ width: 1300, height: 1000 });
       await openReport(page);
       const box = await page.getByText(monthLabel, { exact: true }).first().boundingBox();
       await page.touchscreen.tap(box!.x + box!.width / 2, box!.y - 60);

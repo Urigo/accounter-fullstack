@@ -160,6 +160,10 @@ const BalanceReportContent = (): ReactElement => {
     (narrowing: ReportNarrowing) => setFilter(narrowReport(filter, narrowing)),
     [filter, setFilter],
   );
+  const showDailyBalance = useCallback(
+    (dailyBankBalance: boolean) => setFilter({ ...filter, dailyBankBalance }),
+    [filter, setFilter],
+  );
   // After an edit the figures are read again behind the open charge, with nothing drawn over it.
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refresh = useCallback(() => {
@@ -220,8 +224,11 @@ const BalanceReportContent = (): ReactElement => {
                 {charts ? (
                   <charts.BankAccountsChart
                     report={report}
+                    filters={filters}
                     bankAccounts={bankAccounts}
                     period={filter.period}
+                    daily={filter.dailyBankBalance}
+                    onDailyChange={showDailyBalance}
                     openPeriod={shownPeriod}
                     onSelectPeriod={selectInChart}
                     onAimPeriod={aimPeriod}

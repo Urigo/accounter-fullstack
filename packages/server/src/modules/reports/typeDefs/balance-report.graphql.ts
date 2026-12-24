@@ -74,6 +74,8 @@ export default gql`
     total: BalanceReportTotals!
     " what the bank accounts held when the report's first day began. Null when no bank had reported a balance by then "
     openingBankBalance: BalanceReportBankBalance
+    " what the bank accounts held at the end of each day of the report, in order, up to today. The days before any bank had reported a balance are left out. One entry a day: for a long range, the balance of each period is enough "
+    dailyBankBalances: [BalanceReportDay!]!
     " why the bank balance changed from the start of the report to its end. Null when a balance is missing at either end, and under a counterparty or tag filter, where the net is only a part of the money that moved "
     bankBalanceChange: BalanceReportBankBalanceChange
     " one side of the report split by counterparty or by tag, largest first. The amounts add up to that side's total "
@@ -172,6 +174,13 @@ export default gql`
     cumulativeNet: FinancialAmount!
     " what the bank accounts held at the end of the period, as the banks reported it. Null for a period that has not begun, and when no bank had reported a balance by then "
     bankBalance: BalanceReportBankBalance
+  }
+
+  " one day of the balance report "
+  type BalanceReportDay {
+    date: TimelessDate!
+    " what the bank accounts held at the end of the day. A day on which no bank reported anything keeps the balance before it, at its own exchange rate "
+    bankBalance: BalanceReportBankBalance!
   }
 
   " what the report's bank accounts held at the end of a day, as the banks reported it. Follows the report's owner and account filters, not its counterparty and tag filters. Cards, crypto wallets, deposits and securities are not in it, so it also moves when money goes to or comes from those, and when exchange rates change "

@@ -195,6 +195,13 @@ describe('the balance report’s address', () => {
     ).toEqual({ ...none, includedCounterparties: ['b'] });
   });
 
+  it('keeps the daily bank balance in the address, and out of what is counted', () => {
+    const filter = read('balances=daily');
+    expect(filter.dailyBankBalance).toBe(true);
+    expect(balanceReportHref(filter)).toBe('/reports/balance?balances=daily');
+    expect(balanceReportVariables(filter, 'me')).toEqual(balanceReportVariables(read(''), 'me'));
+  });
+
   it('keeps the comparison in the address, outside what the server is asked', () => {
     const filter = read('compare=year-before');
     expect(filter.compareYearBefore).toBe(true);

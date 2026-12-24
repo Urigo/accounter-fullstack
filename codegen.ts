@@ -90,6 +90,7 @@ const config: CodegenConfig = {
             '../modules/reports/types.js#BalanceReportAccountBalanceProto',
           BalanceReportBankBalanceChange:
             '../modules/reports/types.js#BalanceReportBankBalanceChangeProto',
+          BalanceReportDay: '../modules/reports/types.js#BalanceReportDayProto',
           BalanceReportOwnAccountMove:
             '../modules/reports/types.js#BalanceReportOwnAccountMoveProto',
           BalanceReportOwnAccountMoves:

@@ -80,6 +80,29 @@ describe('the bank balance of a balance report', () => {
     ]);
   });
 
+  it('has one entry a day up to today, read in one pass and only when asked for', async () => {
+    const answer = await report({ fromDate: '2026-02-07' });
+    expect(getAccountBalancesAtDates).not.toHaveBeenCalled();
+    const days = await answer.dailyBankBalances();
+    expect(days.map(({ date, bankBalance }) => [date, bankBalance.usd])).toEqual([
+      ['2026-02-07', 1100],
+      ['2026-02-08', 1100],
+      ['2026-02-09', 1100],
+      ['2026-02-10', 1100],
+    ]);
+    expect(getAccountBalancesAtDates).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out the days before a bank reported a balance, and a range still to come', async () => {
+    getAccountBalancesAtDates.mockImplementation(async params =>
+      balancesOn(params).filter(({ as_of }) => as_of >= '2026-02-09'),
+    );
+    const days = await (await report()).dailyBankBalances();
+    expect(days.map(({ date }) => date)).toEqual(['2026-02-09', '2026-02-10']);
+    const later = await report({ fromDate: '2026-04-01', toDate: '2026-04-30' });
+    expect(await later.dailyBankBalances()).toEqual([]);
+  });
+
   it('follows the account filters', async () => {
     expect(await usdOf(await report({ excludedAccounts: ['loans'] }))).toEqual([100, 100, null]);
     expect(await usdOf(await report({ includedAccounts: ['loans'] }))).toEqual([1000, 1000, null]);

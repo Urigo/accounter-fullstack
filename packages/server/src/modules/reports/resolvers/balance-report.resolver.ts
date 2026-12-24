@@ -4,6 +4,7 @@ import type { BalanceReportFilters } from '../../../__generated__/types.js';
 import { Currency } from '../../../shared/enums.js';
 import {
   addDaysToTimelessDate,
+  differenceInTimelessDays,
   formatAmount,
   formatCurrency,
   formatFinancialAmount,
@@ -201,6 +202,12 @@ async function getBankBalances(
   );
 }
 
+/** Every day from the first to the last, both included; none when the last comes first. */
+function daysBetween(first: TimelessDateString, last: TimelessDateString): TimelessDateString[] {
+  const length = Math.max(0, differenceInTimelessDays(last, first) + 1);
+  return Array.from({ length }, (_, index) => addDaysToTimelessDate(first, index));
+}
+
 const usd = (amount: number) => formatFinancialAmount(amount, Currency.Usd);
 
 /** Balances of several currencies, each in its own, by currency code. */
@@ -258,6 +265,17 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
           });
         },
         openingBankBalance: () => bankBalanceAt(dayBefore),
+        dailyBankBalances: async () => {
+          const days = daysBetween(
+            filters.fromDate,
+            filters.toDate < today ? filters.toDate : today,
+          );
+          const byDay = await getBankBalances(injector, filters, scope, days);
+          return Array.from(
+            byDay,
+            ([date, bankBalance]) => bankBalance && { date, bankBalance },
+          ).filter(day => day != null);
+        },
         periods: periods.map(period => ({
           ...period,
           bankBalance: async () => (period.fromDate > today ? null : bankBalanceAt(period.toDate)),
@@ -285,6 +303,7 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
   },
   BalanceReport: {
     openingBankBalance: ({ openingBankBalance }) => openingBankBalance(),
+    dailyBankBalances: ({ dailyBankBalances }) => dailyBankBalances(),
     bankBalanceChange: ({ bankBalanceChange }) => bankBalanceChange(),
     transactions: ({ transactions }) => largestFirst(transactions),
     shares: async ({ transactions }, { by, side }, { injector }) => {

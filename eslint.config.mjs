@@ -122,6 +122,7 @@ export default [
               'BalanceReportBankBalance',
               'BalanceReportBankBalanceChange',
               'BalanceReportCurrencyTotals',
+              'BalanceReportDay',
               'BalanceReportOwnAccountMove',
               'BalanceReportOwnAccountMoves',
               'BalanceReportPeriod',

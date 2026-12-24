@@ -115,6 +115,7 @@ function BalanceReportFiltersForm({
     setFilter({
       ...values,
       compareYearBefore: filter.compareYearBefore,
+      dailyBankBalance: filter.dailyBankBalance,
       fromDate: values.fromDate as TimelessDateString,
       toDate: values.toDate as TimelessDateString,
       businessId: businessId === adminBusinessId ? undefined : businessId,
@@ -130,6 +131,7 @@ function BalanceReportFiltersForm({
     setFilter({
       ...defaultBalanceReportFilter(),
       compareYearBefore: filter.compareYearBefore,
+      dailyBankBalance: filter.dailyBankBalance,
     });
     closeModal();
   };

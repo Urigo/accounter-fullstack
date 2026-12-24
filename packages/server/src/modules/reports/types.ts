@@ -94,6 +94,12 @@ export type BalanceReportBankBalanceProto = {
   unconvertedCurrencies: string[];
 };
 
+/** `BalanceReportDay` */
+export type BalanceReportDayProto = {
+  date: TimelessDateString;
+  bankBalance: BalanceReportBankBalanceProto;
+};
+
 export type BalanceReportPeriodProto = BalanceReportPeriodSums & {
   /** The balance at the period's end. Read once for the whole report, when first asked for. */
   bankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
@@ -134,6 +140,7 @@ export type BalanceReportProto = {
   /** What the report counts */
   transactions: IGetNormalizedBalanceTransactionsResult[];
   openingBankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
+  dailyBankBalances: () => Promise<BalanceReportDayProto[]>;
   bankBalanceChange: () => Promise<BalanceReportBankBalanceChangeProto | null>;
 };
 

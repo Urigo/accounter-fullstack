@@ -45,6 +45,8 @@ export type BalanceReportFilter = Record<ListFilter, string[]> & {
   internalBusinessIds?: string[];
   /** Show the same days a year earlier next to these. It changes nothing in what is counted. */
   compareYearBefore: boolean;
+  /** Draw the bank balance of every day, not of each period's end. It changes no figure. */
+  dailyBankBalance: boolean;
 };
 
 /** One counterparty or tag to narrow the report to, or to leave out of it. */
@@ -90,6 +92,7 @@ export function defaultBalanceReportFilter(today = new Date()): BalanceReportFil
     period: 'MONTHLY',
     includeInternalTransfers: false,
     compareYearBefore: false,
+    dailyBankBalance: false,
     includedCounterparties: [],
     excludedCounterparties: [],
     includedAccounts: [],
@@ -116,6 +119,7 @@ export function readBalanceReportFilter(searchParams: URLSearchParams): BalanceR
   filter.period = PERIOD_LENGTHS.find(length => length === period) ?? filter.period;
   filter.businessId = searchParams.get('business') ?? undefined;
   filter.compareYearBefore = searchParams.get('compare') === 'year-before';
+  filter.dailyBankBalance = searchParams.get('balances') === 'daily';
   filter.includeInternalTransfers = searchParams.get('ownTransfers') === 'show';
   if (searchParams.has('ownAccounts')) {
     filter.internalBusinessIds = readIds(searchParams.get('ownAccounts'));
@@ -157,6 +161,9 @@ export function balanceReportHref(filter: BalanceReportFilter, openPeriod?: stri
   }
   if (filter.compareYearBefore) {
     add('compare', 'year-before');
+  }
+  if (filter.dailyBankBalance) {
+    add('balances', 'daily');
   }
   if (openPeriod) {
     add(OPEN_PERIOD_PARAM, openPeriod);
