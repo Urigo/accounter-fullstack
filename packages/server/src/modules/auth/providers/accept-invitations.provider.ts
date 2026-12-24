@@ -27,11 +27,15 @@ import type {
   IGetUserIdByAuth0UserIdQuery,
   IHasPendingInvitationForEmailQuery,
   IInsertAcceptedBusinessUserQuery,
-  IUpdateBusinessUserAuth0IdQuery,
+  ILinkAccountAuth0IdQuery,
+  ILockAuth0SubjectQuery,
   IUpdateInvitationAcceptanceQuery,
 } from '../types.js';
 import { Auth0ManagementProvider } from './auth0-management.provider.js';
-import { isAuth0UserReferenced } from './auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from './auth0-user-references.provider.js';
 
 const updateInvitationAcceptance = sql<IUpdateInvitationAcceptanceQuery>`
   UPDATE accounter_schema.invitations
@@ -63,23 +67,28 @@ const getInvitationByIdForAcceptance = sql<IGetInvitationByIdForAcceptanceQuery>
   FOR UPDATE;
 `;
 
+// Serializes acceptances by one Auth0 subject, so two invitations accepted at once by a new user
+// end with one account: the second waits, then finds the account the first linked.
+const lockAuth0Subject = sql<ILockAuth0SubjectQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended('accept-invitation:' || $auth0UserId!, 0));
+`;
+
+// An Auth0 subject has at most one account (unique). It may have no membership left.
 const getUserIdByAuth0UserId = sql<IGetUserIdByAuth0UserIdQuery>`
-  SELECT user_id
-  FROM accounter_schema.business_users
-  WHERE auth0_user_id = $auth0UserId
-  LIMIT 1;
+  SELECT id AS user_id
+  FROM accounter_schema.user_accounts
+  WHERE auth0_user_id = $auth0UserId;
 `;
 
 const insertAcceptedBusinessUser = sql<IInsertAcceptedBusinessUserQuery>`
-  INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-  VALUES ($userId, $auth0UserId, $ownerId!, $roleId!);
+  INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+  VALUES ($userId, $ownerId!, $roleId!);
 `;
 
-const updateBusinessUserAuth0Id = sql<IUpdateBusinessUserAuth0IdQuery>`
-  UPDATE accounter_schema.business_users
-  SET auth0_user_id = $auth0UserId, updated_at = NOW()
-  WHERE user_id = $userId
-    AND business_id = $ownerId;
+const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
+  UPDATE accounter_schema.user_accounts
+  SET auth0_user_id = $auth0UserId
+  WHERE id = $userId;
 `;
 
 const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
@@ -94,12 +103,14 @@ const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
 
 // Removes the pending placeholder membership created alongside the invitation, once
 // the invitation has been accepted by a user who already had a membership elsewhere.
-// Guarded by `auth0_user_id IS NULL` so an accepted member is never deleted.
+// Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
 const deleteInvitationPlaceholderUser = sql<IDeleteInvitationPlaceholderUserQuery>`
   DELETE FROM accounter_schema.business_users
   WHERE user_id = $userId
     AND business_id = $ownerId
-    AND auth0_user_id IS NULL;
+    AND user_id IN (
+      SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
+    );
 `;
 
 /**
@@ -300,19 +311,9 @@ export class AcceptInvitationsProvider {
     auth0UserId: string,
     method: InvitationAcceptanceMethod,
   ) {
-    const assignAuth0UserToInvitedUser = async () => {
-      await updateBusinessUserAuth0Id.run(
-        {
-          auth0UserId,
-          userId: invitation.user_id,
-          ownerId: invitation.business_id,
-        },
-        client,
-      );
-    };
-
     let userId: string;
 
+    await lockAuth0Subject.run({ auth0UserId }, client);
     const existingUserResult = await getUserIdByAuth0UserId.run({ auth0UserId }, client);
 
     if (existingUserResult.length > 0) {
@@ -321,15 +322,15 @@ export class AcceptInvitationsProvider {
       await insertAcceptedBusinessUser.run(
         {
           userId,
-          auth0UserId,
           ownerId: invitation.business_id,
           roleId: invitation.role_id,
         },
         client,
       );
     } else {
+      // The invitation's placeholder account becomes the caller's.
       userId = invitation.user_id;
-      await assignAuth0UserToInvitedUser();
+      await linkAccountAuth0Id.run({ auth0UserId, userId }, client);
     }
 
     // Only an invitation placeholder is ours to unblock or delete: an Auth0 user this
@@ -367,6 +368,7 @@ export class AcceptInvitationsProvider {
         { userId: invitation.user_id, ownerId: invitation.business_id },
         client,
       );
+      await deletePlaceholderAccountIfUnused(client, invitation.user_id);
     }
 
     await this.auditLogsProvider.log(

@@ -149,6 +149,7 @@ beforeAll(async () => {
   await ensureRlsRole(pool, {
     grants: [
       'business_users',
+      'user_accounts',
       'invitations',
       'businesses_admin',
       'financial_entities',

@@ -19,7 +19,10 @@ import type {
   IListInvitationsQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
-import { isAuth0UserReferenced } from './auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from './auth0-user-references.provider.js';
 import { BusinessUsersProvider } from './business-users.provider.js';
 
 const INVITATION_EXPIRATION_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -71,12 +74,14 @@ const deleteInvitation = sql<IDeleteInvitationQuery>`
 `;
 
 // Removes the pending placeholder membership created alongside an invitation.
-// Guarded by `auth0_user_id IS NULL` so an accepted member is never deleted.
+// Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
 const deletePendingInvitationPlaceholder = sql<IDeletePendingInvitationPlaceholderQuery>`
   DELETE FROM accounter_schema.business_users
   WHERE user_id = $userId
     AND business_id = $ownerId
-    AND auth0_user_id IS NULL;
+    AND user_id IN (
+      SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
+    );
 `;
 
 const insertInvitation = sql<IInsertInvitationQuery>`
@@ -260,6 +265,7 @@ export class InvitationsProvider {
       }
 
       await deletePendingInvitationPlaceholder.run({ userId: invitation.user_id, ownerId }, client);
+      await deletePlaceholderAccountIfUnused(client, invitation.user_id);
 
       await this.auditLogsProvider.log(
         {

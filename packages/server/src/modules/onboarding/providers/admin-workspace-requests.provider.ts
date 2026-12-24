@@ -63,8 +63,8 @@ const approveWorkspaceRequest = sql<IApproveWorkspaceRequestQuery>`
 /** Who asked, for the transaction that creates the tenant they asked for. */
 export type OpenWorkspaceRequest = {
   id: string;
-  /** The login that sent the request: the invitation is addressed to it. */
-  auth0UserId: string;
+  /** The Auth0 login that sent the request, when that is how they signed in. */
+  auth0UserId: string | null;
   /** That login's verified email, in lower case. */
   email: string;
 };

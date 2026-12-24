@@ -138,6 +138,10 @@ async function cleanup() {
   await pool.query('DELETE FROM accounter_schema.super_admins WHERE auth0_user_id = $1', [
     SUPER_ADMIN_AUTH0,
   ]);
+  // An account outlives its memberships, so a second run would find these linked already.
+  await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = ANY($1)', [
+    [SUPER_ADMIN_USER, MEMBER_USER, INVITED_USER],
+  ]);
 }
 
 async function rowsOf(identity: Identity) {
@@ -386,7 +390,10 @@ describe('an approved request, to the end', () => {
 
     expect(accepted).toEqual({ success: true, businessId: NEW_TENANT, roleId: 'business_owner' });
     const { rows: members } = await pool.query<{ user_id: string; auth0_user_id: string | null }>(
-      'SELECT user_id, auth0_user_id FROM accounter_schema.business_users WHERE business_id = $1',
+      `SELECT bu.user_id, ua.auth0_user_id
+       FROM accounter_schema.business_users bu
+       JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
+       WHERE bu.business_id = $1`,
       [NEW_TENANT],
     );
     expect(members).toEqual([{ user_id: INVITED_USER, auth0_user_id: BOB.auth0UserId }]);

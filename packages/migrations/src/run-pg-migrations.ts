@@ -288,6 +288,11 @@ import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/
 import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
 import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
 import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
+import migration_2026_12_24T14_00_00_user_accounts_merge_split_identities from './actions/2026-12-24T14-00-00.user-accounts-merge-split-identities.js';
+import migration_2026_12_24T15_00_00_own_sign_in from './actions/2026-12-24T15-00-00.own-sign-in.js';
+import migration_2026_12_24T15_10_00_access_tokens from './actions/2026-12-24T15-10-00.access-tokens.js';
+import migration_2026_12_24T15_20_00_oauth_server from './actions/2026-12-24T15-20-00.oauth-server.js';
+import migration_2026_12_24T15_30_00_people_by_account from './actions/2026-12-24T15-30-00.people-by-account.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -580,6 +585,11 @@ export const MIGRATIONS = [
   migration_2026_12_23T10_00_00_swift_fee_per_transfer,
   migration_2026_12_24T10_00_00_saved_report_views,
   migration_2026_12_24T12_00_00_workspace_requests,
+  migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
+  migration_2026_12_24T15_00_00_own_sign_in,
+  migration_2026_12_24T15_10_00_access_tokens,
+  migration_2026_12_24T15_20_00_oauth_server,
+  migration_2026_12_24T15_30_00_people_by_account,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

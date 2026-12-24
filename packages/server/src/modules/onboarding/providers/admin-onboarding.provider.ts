@@ -358,7 +358,7 @@ export class AdminOnboardingProvider {
       // Someone who sent a workspace request did it signed in, so their login exists and is the
       // one to invite: nothing is looked up in Auth0 by email, and no blocked placeholder user is
       // created beside the login they already use.
-      const { userId: auth0UserId, created: auth0UserCreated } = workspaceRequest
+      const { userId: auth0UserId, created: auth0UserCreated } = workspaceRequest?.auth0UserId
         ? { userId: workspaceRequest.auth0UserId, created: false }
         : await this.auth0Management.createBlockedUser(ownerEmail);
 

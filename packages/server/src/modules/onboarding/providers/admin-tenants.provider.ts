@@ -46,8 +46,9 @@ const listAdminTenants = sql<IListAdminTenantsQuery>`
     (
       SELECT count(*)::int
       FROM accounter_schema.business_users bu
+      JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
       WHERE bu.business_id = ba.id
-        AND bu.auth0_user_id IS NOT NULL
+        AND NOT ua.is_placeholder
     ) AS "member_count!",
     (
       SELECT count(*)::int
@@ -60,7 +61,7 @@ const listAdminTenants = sql<IListAdminTenantsQuery>`
       SELECT 1
       FROM accounter_schema.business_users bu
       WHERE bu.business_id = ba.id
-        AND bu.auth0_user_id = $viewerAuth0UserId!
+        AND bu.user_id = $viewerUserId!
     ) AS "viewer_is_member!",
     latest.id AS "invitation_id?",
     latest.email AS "invitation_email?",
@@ -99,12 +100,12 @@ export class AdminTenantsProvider {
   ) {}
 
   async listTenants(): Promise<AdminTenantRow[]> {
-    const { auth0UserId } = await this.superAdminProvider.requireSuperAdmin();
+    const { userId } = await this.superAdminProvider.requireSuperAdmin();
 
     return this.db.transaction(async client => {
       const [previous] = await getCurrentReadScope.run(undefined, client);
       await widenReadScopeToAllTenants.run(undefined, client);
-      const tenants = await listAdminTenants.run({ viewerAuth0UserId: auth0UserId }, client);
+      const tenants = await listAdminTenants.run({ viewerUserId: userId }, client);
       // The outermost transaction() commits right after this, which drops the setting anyway.
       // Inside a caller's transaction it is a savepoint, and releasing a savepoint keeps the
       // setting, so the caller's scope is put back explicitly. On an error there is nothing to
