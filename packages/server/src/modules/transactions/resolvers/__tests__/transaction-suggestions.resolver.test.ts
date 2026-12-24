@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
@@ -22,6 +23,7 @@ type TransferOrderStub = {
 
 type TransactionStub = {
   id?: string;
+  charge_id?: string | null;
   business_id?: string | null;
   is_fee?: boolean;
   source_description?: string | null;
@@ -41,13 +43,22 @@ type SuggestionSources = {
   /** The counterparty from the other side of a transfer between own accounts */
   transferCounterparty?: string | null;
   invoices?: InvoiceStub[];
+  /** The stored type of the transaction's charge */
+  chargeType?: string | null;
+  /** Businesses with suggestion phrases */
+  suggestionData?: Array<{ id: string; suggestion_data: unknown }>;
 };
 
 function createContext(
   transaction: TransactionStub,
   securityKeyOwner: string | null,
   transferOrder: TransferOrderStub | null = null,
-  { transferCounterparty = null, invoices = [] }: SuggestionSources = {},
+  {
+    transferCounterparty = null,
+    invoices = [],
+    chargeType = null,
+    suggestionData = [],
+  }: SuggestionSources = {},
 ) {
   const securityLookup = vi.fn().mockResolvedValue(
     securityKeyOwner ? { id: securityKeyOwner } : null,
@@ -70,6 +81,7 @@ function createContext(
           load: () =>
             Promise.resolve({
               id: 't1',
+              charge_id: 'c1',
               business_id: null,
               is_fee: false,
               source_origin: 'POALIM',
@@ -79,6 +91,10 @@ function createContext(
             }),
         },
       },
+    ],
+    [
+      ChargesProvider,
+      { getChargeByIdLoader: { load: () => Promise.resolve({ id: 'c1', type: chargeType }) } },
     ],
     [SecurityBusinessesProvider, { getSecurityBusinessByIdentifierLoader: { load: securityLookup } }],
     [
@@ -108,11 +124,11 @@ function createContext(
         },
       },
     ],
-    // No business carries suggestion phrases in these cases.
+    // No business carries suggestion phrases, unless the case passes some.
     [
       BusinessesProvider,
       {
-        getBusinessSuggestionData: () => Promise.resolve([]),
+        getBusinessSuggestionData: () => Promise.resolve(suggestionData),
         getAllBusinesses: () =>
           Promise.resolve([
             {
@@ -304,5 +320,35 @@ describe('transaction business suggestion — payments that name an invoice', ()
     });
 
     expect(result).toBeNull();
+  });
+});
+
+describe('transaction business suggestion — conversions', () => {
+  // The memo of a conversion names what it was made for, and that business has the word as a phrase.
+  const suggestionData = [{ id: SUPPLIER_BUSINESS_ID, suggestion_data: { phrases: ['supplier'] } }];
+  const conversion = { source_description: 'קונברסיה supplier dec 2' };
+
+  it('suggests the bank for a transaction of a conversion charge, before any phrase', async () => {
+    const { business } = await suggest(conversion, null, null, {
+      chargeType: 'CONVERSION',
+      suggestionData,
+    });
+
+    expect(business).toEqual({ id: POALIM_BUSINESS_ID });
+  });
+
+  it('leaves the phrases to decide when the charge is not a conversion', async () => {
+    const { business } = await suggest(conversion, null, null, { suggestionData });
+
+    expect(business).toEqual({ id: SUPPLIER_BUSINESS_ID });
+  });
+
+  it('does not take the bank of another origin for a conversion', async () => {
+    const { business } = await suggest({ ...conversion, source_origin: 'PAYONEER' }, null, null, {
+      chargeType: 'CONVERSION',
+      suggestionData,
+    });
+
+    expect(business).toEqual({ id: SUPPLIER_BUSINESS_ID });
   });
 });

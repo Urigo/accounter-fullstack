@@ -579,9 +579,12 @@ const missingInfoSuggestions: Resolver<
 };
 
 /**
- * The counterparty suggested for the charge's main transactions that have none: the one business
- * the transaction suggestions agree on, or null. Fees are left out, as the charge's counterparty
- * comes from its main transactions.
+ * The counterparty suggested for the charge's transactions that have none: the one business the
+ * transaction suggestions agree on, or null.
+ *
+ * Fees are left out of a charge that has main transactions, as its counterparty comes from those.
+ * A charge of fees alone has only the fees to complete, so there the suggestion is for them: the
+ * bank or the network that charged the fee.
  */
 const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggestion'] = async (
   DbCharge,
@@ -592,17 +595,22 @@ const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggest
     const transactions = await injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(DbCharge.id);
-    const withoutCounterparty = transactions.filter(
-      transaction => !transaction.business_id && !transaction.is_fee,
+    const mainTransactions = transactions.filter(transaction => !transaction.is_fee);
+    const feesOnly = mainTransactions.length === 0;
+    const withoutCounterparty = (feesOnly ? transactions : mainTransactions).filter(
+      transaction => !transaction.business_id,
     );
     if (withoutCounterparty.length === 0) {
       return null;
     }
     const businessIds = new Set(
       await Promise.all(
-        withoutCounterparty.map(transaction =>
-          suggestTransactionBusinessId(injector, transaction.id),
-        ),
+        withoutCounterparty.map(transaction => {
+          const suggestion = suggestTransactionBusinessId(injector, transaction.id);
+          // A fee's suggestion throws where the tenant has not set the fee's business (Swift, the
+          // bank). On the row that is no suggestion, not an error.
+          return feesOnly ? suggestion.catch(() => null) : suggestion;
+        }),
       ),
     );
     const [businessId] = businessIds;
