@@ -18,8 +18,8 @@ loads it. Its dates are fixed: the books end on 16 December 2026.
 
 **The seed resets a whole database.** It starts with `TRUNCATE ... CASCADE` over the domain tables
 (`DEMO_SEED_TABLES` in `scripts/demo-seed-guard.ts`), which ignores row-level security and removes
-every tenant's rows. Its guard refuses a database whose name looks like production, and that is the
-only reason it cannot be pointed at one. It cannot reset a single tenant.
+every tenant's rows. Its guard refuses a database whose name looks like production. It cannot reset
+a single tenant.
 
 **The seed writes no ledger.** The server writes a charge's ledger the first time the charge is
 opened (`ledger(generateIfMissing: true)`, a query that writes). `generateDemoLedger()` asks a
@@ -27,17 +27,16 @@ running server to do it for every charge, as an owner.
 
 **Signing in.** A deployed server accepts an Auth0 token or an API key. A person becomes a member of
 a business through an invitation that an owner creates. API keys carry the `scraper` or
-`gmail_listener` role only. Dev auth (`X-Dev-Auth`) makes the caller whichever user the header
-names, and nothing but the `ALLOW_DEV_AUTH` setting gates it, so a demo must not be built on it.
+`gmail_listener` role only. Dev auth (`X-Dev-Auth`) is for local development: it makes the caller
+whichever user the header names, so a demo must not be built on it.
 
 **Roles.** `business_owner`, `accountant`, `employee`, `scraper`, `gmail_listener`. A role is
-checked by a directive on each schema field (`@requiresAuth`, `@requiresRole`, `@requiresAnyRole`).
-The check is opt-in: a field without a directive is open. Of about 240 mutations nearly all name the
-owner or the accountant; a handful need only a signed-in user (the payroll self-service ones and
-agent feedback), which is why `employee`, read-only by intent, is not read-only in fact. No role
-means "may read, may not write".
+checked by a directive on each schema field (`@requiresAuth`, `@requiresRole`, `@requiresAnyRole`),
+and almost every mutation names the owner or the accountant. None of the five is meant for a
+visitor: the demo needs a role that may read and may not write.
 
-**Reads that write or call out.** A read-only caller still reaches these through a query:
+**Reads that write or call out.** A read-only role has to account for the queries that do more than
+read:
 
 | Query                                                | What it does besides reading                     |
 | ---------------------------------------------------- | ------------------------------------------------ |
@@ -52,12 +51,12 @@ means "may read, may not write".
 mutation is closed to an agent until its field is marked `@agent`, and the MCP server limits each
 user to 60 calls a minute.
 
-**Limits.** The GraphQL server has no request rate limit. Every operation is held to a depth of 16,
-30 aliases, 20 root fields and 1,500 fields, a statement may run for 120 seconds, and a request body
-may be 50 MB. The schema search endpoint (`/graphql/schema`) answers without credentials.
+**Limits.** Every operation is held to a depth of 16, 30 aliases, 20 root fields and 1,500 fields,
+and a statement may run for 120 seconds. These are sized for signed-in members; a public door needs
+limits of its own (section 5).
 
-**Isolation.** Tenants are kept apart by row-level security on `owner_id`. The policies know which
-business a request is for. They do not know the caller's role.
+**Isolation.** Tenants are kept apart by row-level security on `owner_id`: the policies decide by
+the business a request is for. Roles are checked above the database, in the schema.
 
 ## The decisions, one at a time
 
@@ -80,8 +79,8 @@ may do what. Its first version should not be able to hurt a customer.
 
 ### 2. Read-only, and where writes are refused
 
-One layer is not enough here, because the role check is opt-in per field and some queries write. The
-proposal is a new role, `demo_viewer`, refused in two places and kept away from a third.
+One layer is not enough for a public door: roles are declared field by field, and some queries
+write. The proposal is a new role, `demo_viewer`, refused in two places and kept away from a third.
 
 **a. At the schema: refuse every mutation in one place.** A plugin that runs before execution and
 refuses any operation of type `mutation` from a `demo_viewer`, with its own error code. The agent
@@ -111,9 +110,9 @@ gateway. The code paths that would call them fail closed. In option A each of th
 its own role check, including the ones reached from a query.
 
 **d. Agents.** The mutation rule in (a) is keyed on the role, not on the agent header, so it covers
-an assistant connected with a viewer's credentials, including the feedback mutation that needs only
-a signed-in user. The simplest first version runs no MCP server beside the demo at all. A read-only
-assistant over the demo books would be a good showcase later, and nothing here prevents it.
+an assistant connected with a viewer's credentials. The simplest first version runs no MCP server
+beside the demo at all. A read-only assistant over the demo books would be a good showcase later,
+and nothing here prevents it.
 
 **e. The client.** The server is what enforces. The client adds a banner that says this is a demo
 company with invented books and that nothing can be changed, turns a refusal into one plain
@@ -137,8 +136,8 @@ larger job and can follow use: start with the banner and the refusal.
 - **3. An API key for the viewer role, shipped in the demo's client build.** It reuses a credential
   the server already verifies. But an API key is not a user, so screens that ask who is signed in
   need work, and the key is public by design, so visitors cannot be told apart.
-- **4. Dev auth on the demo server.** It works today, and it grants whichever user the header names,
-  the owner included. Rejected.
+- **4. Dev auth on the demo server.** It is a local development tool, and it grants whichever user
+  the header names, the owner included. Rejected.
 
 **Recommended: 2.** Guard it the way the seed is guarded: the server refuses to start in demo mode
 unless its database's name passes the demo-name check, the token can only ever name the one seeded
@@ -176,7 +175,8 @@ from the production database.
 ### 5. Abuse limits
 
 A door with no invitation will be found by crawlers, by scripts in a loop, and by someone curious
-about what a year of joined reports costs to compute. The server has no request rate limit today.
+about what a year of joined reports costs to compute. The demo needs limits of its own, in front of
+the server and inside it.
 
 | Limit                                                                                                       | Stops                                              | Cost                                                                                              |
 | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -195,7 +195,7 @@ one seeded read-only user, and refuse writes twice: every mutation at the schema
 the database. In order:
 
 1. **The read-only role** (2a, 2b), with the tests that walk the schema. It is useful on its own: it
-   is also what a truly read-only `employee`, an auditor or an investor would need.
+   is also what an auditor or an investor would need.
 2. **The demo deployment** (1B): server, client and a database with `demo` in its name, with no
    integration keys and no MCP server, seeded on each deploy with the ledger generated.
 3. **The door** (3, option 2) and the client's banner, behind a demo-mode setting the server refuses
@@ -216,7 +216,7 @@ Until then, the pictures on the landing page are the demo that cannot be abused.
   address.
 - **Whether the authentication code may learn a third credential** (the demo session), or the door
   should go through Auth0 instead.
-- **Whether `employee` should become read-only in fact** as part of this, or stay as it is.
+- **Whether the demo's read-only role is a new role**, or a change to an existing one.
 - **The reset**: on each deploy or nightly, by which mechanism, and who puts the seed's opt-in
   variables in that job's command.
 - **Fixed or moving dates.** Fixed is free and ages after December 2026. Moving is real work.
