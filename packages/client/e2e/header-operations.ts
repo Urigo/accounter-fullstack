@@ -11,4 +11,12 @@ export const HEADER_OPERATIONS: ReadonlySet<string> = new Set([
   'UseOpenIssuesCountQuery',
   'UseAgentFeedbackCountQuery',
   'UseMyMembershipsQuery',
+  // The same reads as sent through urql, by builds from before they moved to Relay. The benchmark
+  // compares such a build with a newer one, and must leave the header out of both.
+  'HeaderAttentionCount',
+  'HeaderSyncStatus',
+  'HeaderReceiptsToIssueCount',
+  'DiscussionOpenIssues',
+  'NewAgentFeedbackCount',
+  'MyMemberships',
 ]);
