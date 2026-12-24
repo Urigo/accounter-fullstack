@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { failedAnswer, inPageResponse, webPageAnswer } from '../../__tests__/helpers/in-page-response.js';
 import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 const readline = vi.hoisted(() => ({ createInterface: vi.fn() }));
@@ -100,7 +101,7 @@ function fakeTab({
       if (evaluateError) {
         throw evaluateError;
       }
-      return respond ? respond((arg as { url: string }).url) : response;
+      return inPageResponse(respond ? respond((arg as { url: string }).url) : response);
     }),
     close: vi.fn(async () => {
       closeNow();
@@ -272,7 +273,7 @@ function fakePage({
         return fn();
       }
       calls.push(`fetch ${typeof arg === 'string' ? arg : (arg as { url: string }).url}`);
-      return dataResponse;
+      return inPageResponse(dataResponse);
     }),
     context: () => context,
   };
@@ -958,6 +959,66 @@ describe('hapoalim: two-tier REST getters', () => {
 
     await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual(unreachable);
     await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('still reports the unreachable error body when it comes with a failed status', async () => {
+    const scraper = await login(failedAnswer(500, { messageCode: 0, severity: 'E' }));
+    const unreachable = {
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    };
+
+    await expect(scraper.getILSTransactions(account)).resolves.toEqual(unreachable);
+    await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('rejects any other failure, naming the request and its status', async () => {
+    const failed = await login(failedAnswer(500, { message: 'Internal error' }));
+    await expect(failed.getAccountsData()).rejects.toThrow(
+      'GET /ServerServices/general/accounts failed with status 500',
+    );
+    await expect(failed.getILSTransactions(account)).rejects.toThrow(
+      'POST /ServerServices/current-account/transactions failed with status 500',
+    );
+
+    const expired = await login(webPageAnswer());
+    await expect(expired.getForeignTransactions(account, false)).rejects.toThrow(
+      'the session may have expired',
+    );
+  });
+
+  it('gives no data for the one transfer order the bank fails to show, so the others are kept', async () => {
+    const scraper = await login(failedAnswer(500, { message: 'Internal error' }));
+
+    await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['GET /ServerServices/foreign-trade/v3/orders/101 failed with status 500'],
+    });
+  });
+
+  it('keeps the transfer orders already read when a later page fails', async () => {
+    const { page, mock } = fakePage();
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    const order = { orderNumber: 101 };
+    mock.evaluate
+      .mockResolvedValueOnce(
+        inPageResponse({
+          metadata: { links: { next: '/transfersStatus?offset=50&limit=50' } },
+          transfersStatus: [order],
+        }),
+      )
+      .mockResolvedValueOnce(inPageResponse(failedAnswer(500, { message: 'Internal error' })));
+
+    const result = await scraper.getForeignTransferOrders(account);
+
+    expect(result.data?.transfersStatus).toEqual([order]);
+    expect(result.truncated).toContain('later orders were not fetched');
   });
 
   it('returns no data for a foreign statement with no content, saying so', async () => {

@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { inPageResponse } from '../../__tests__/helpers/in-page-response.js';
 import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 vi.mock('../../utils/sleep.js', () => ({ sleep: vi.fn(async () => undefined) }));
@@ -128,7 +129,9 @@ function fakePage({
     }),
     evaluate: vi.fn(async (_fn: unknown, url: string) => {
       calls.push(`fetch ${url.replace(API, '')}`);
-      return url.includes('bsUserAccountsData') ? accountResponse : transactionsResponse;
+      return inPageResponse(
+        url.includes('bsUserAccountsData') ? accountResponse : transactionsResponse,
+      );
     }),
   };
   return {

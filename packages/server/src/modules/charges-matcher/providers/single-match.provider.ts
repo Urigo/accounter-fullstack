@@ -12,7 +12,10 @@ import {
   minTimelessDate,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { isWithinDateWindow } from '../helpers/candidate-filter.helper.js';
+import {
+  isValidTransactionForMatching,
+  isWithinDateWindow,
+} from '../helpers/candidate-filter.helper.js';
 import type { Document, DocumentCharge, Transaction, TransactionCharge } from '../types.js';
 import { aggregateDocuments } from './document-aggregator.js';
 import { scoreMatch } from './match-scorer.provider.js';
@@ -185,9 +188,14 @@ export async function findMatches(
     return isWithinDateWindow(sourceDate, candidateDate, dateWindowMonths);
   });
 
-  // Step 6: Filter candidates using candidate filter logic
-  // Note: Additional filtering (is_fee, null checks) is handled by aggregators
-  // which will throw errors for invalid data
+  // Step 6: Leave out charges that hold only fees. Fees are never matched to a
+  // document, so such a charge is an ordinary one to skip, not a failed scoring.
+  // Other checks (currencies, null values) are handled by the aggregators, which
+  // throw for invalid data.
+  const matchableCandidates = windowFilteredCandidates.filter(
+    candidate =>
+      !isTransactionCharge(candidate) || candidate.transactions.some(isValidTransactionForMatching),
+  );
 
   // Step 7: Exclude candidates with same chargeId
   const sameChargeCandidate = windowFilteredCandidates.find(
@@ -210,7 +218,7 @@ export async function findMatches(
   };
 
   const scoredResults = await Promise.all(
-    windowFilteredCandidates.map(async (candidate): Promise<ScoredCandidate | null> => {
+    matchableCandidates.map(async (candidate): Promise<ScoredCandidate | null> => {
       try {
         const txCharge = isSourceTransaction
           ? (sourceCharge as TransactionCharge)

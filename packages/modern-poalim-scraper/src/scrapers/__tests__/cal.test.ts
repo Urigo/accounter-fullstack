@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { inPageResponse, webPageAnswer } from '../../__tests__/helpers/in-page-response.js';
 import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 const mocks = vi.hoisted(() => ({
@@ -242,7 +243,7 @@ function fakePage({
         return stored ? JSON.stringify(stored) : null;
       }
       calls.push('fetch');
-      return respond(arg.data);
+      return inPageResponse(respond(arg.data));
     }),
   };
   locatorOf('frame:button[type="submit"]').click.mockImplementation(async () => {
@@ -780,13 +781,33 @@ describe('cal: data calls', () => {
 });
 
 describe('cal: data call failures', () => {
-  it('returns no transactions, and logs, when the bank answers with a failure status', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it("rejects with the bank's reason when it answers with a failure status", async () => {
     const { page } = fakePage({ respond: () => monthResponse(2) });
     const scraper = await cal(page, credentials);
 
-    await expect(scraper.getMonthTransactions('1234', new Date())).resolves.toEqual([]);
-    expect(error).toHaveBeenCalledWith('Failed to fetch completed transactions: Denied');
+    await expect(scraper.getMonthTransactions('1234', new Date())).rejects.toThrow(
+      'Cal refused the request (status 2): Denied',
+    );
+  });
+
+  it('says so when the failure has no result, instead of blaming the schema', async () => {
+    const { page } = fakePage({
+      respond: () => ({ statusCode: 5, statusDescription: null, result: null }),
+    });
+    const scraper = await cal(page, credentials);
+
+    await expect(scraper.getMonthTransactions('1234', new Date())).rejects.toThrow(
+      'Cal refused the request (status 5): no reason given',
+    );
+  });
+
+  it('rejects when an expired session is sent to a web page', async () => {
+    const { page } = fakePage({ respond: () => webPageAnswer() });
+    const scraper = await cal(page, credentials);
+
+    await expect(scraper.getMonthTransactions('1234', new Date())).rejects.toThrow(
+      'answered with a web page instead of data; the session may have expired',
+    );
   });
 
   it('throws "Failed to parse response" when the response does not match the schema', async () => {
@@ -817,8 +838,7 @@ describe('cal: data call failures', () => {
     );
   });
 
-  it('skips a card whose fetch fails and still returns the others', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('fails, naming the card, when one of the cards cannot be read', async () => {
     const { page } = fakePage({
       init: {
         result: {
@@ -837,11 +857,8 @@ describe('cal: data call failures', () => {
     });
     const scraper = await cal(page, credentials, { startDate: new Date() });
 
-    const transactions = await scraper.getTransactions();
-
-    expect(transactions.map(t => t.trnIntId)).toEqual(['regular', 'immediate']);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('Failed to fetch completed transactions: 1111'),
+    await expect(scraper.getTransactions()).rejects.toThrow(
+      'Failed to fetch the transactions of card 1111: Failed to fetch',
     );
   });
 });
