@@ -292,14 +292,15 @@ Integration and demo-seed tests require:
 1. **PostgreSQL running locally**: Start with
    `docker compose -f docker/docker-compose.dev.yml up -d db`
 2. **Demo seed only**: Set `ALLOW_DEMO_SEED=1` for the command; without it the demo-seed test is
-   skipped. The test resets the test database, so it never sets the variable itself and refuses any
-   server that is not local.
+   skipped. The test empties the database it reaches, so it never sets the variable itself and
+   refuses any server that is not local.
 
 There is nothing to create or migrate by hand. The tests have a database of their own,
 `accounter_test`, on the server that `POSTGRES_HOST` and `POSTGRES_PORT` name. The test setup
 creates it there when it is missing and brings it to the latest migration before any test runs.
-Tests never use the database `POSTGRES_DB` names: a test run does not change your dev data, and the
-demo seed test resets `accounter_test`, not your dev database.
+Tests never use the database `POSTGRES_DB` names, so a test run does not change your dev data. The
+demo seed test has another one, `accounter_demo_seed_test`, created the same way: it empties the
+domain tables and leaves a demo company behind.
 
 If the test database cannot be brought to the latest migration, the setup prints why, and the
 demo-seed test fails with that pointer instead of starting the seed.
@@ -350,7 +351,7 @@ The tooling also checks its target, as a second line of defence. The checks are 
 or blank.
 
 DB-backed tests take only the server and the credentials from `POSTGRES_*`. The database they use is
-always their own, `accounter_test` (see [Testing](#testing)), whatever `POSTGRES_DB` names.
+always their own (see [Testing](#testing)), whatever `POSTGRES_DB` names.
 
 `yarn seed:staging-demo` truncates the domain tables before it inserts, so being allowed to reach a
 host is not enough for it. It also decides by the name of the database it is about to reset
