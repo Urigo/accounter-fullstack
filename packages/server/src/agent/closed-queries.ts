@@ -3,6 +3,9 @@
  * agents: what a caller may read is decided by authentication and row-level security, the same
  * for an agent as for the user it acts for. The exception is text that other agents wrote, which
  * would reach this one as if it were instructions.
+ *
+ * `documentFilePages` is open although a document's file is written by whoever sent it: reading
+ * the invoice is the task. Its description and the MCP server both say that a page is data.
  */
 export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
   'agentFeedback',

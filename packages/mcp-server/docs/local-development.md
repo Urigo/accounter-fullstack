@@ -118,27 +118,27 @@ curl -s http://localhost:3100/metrics # after a tool call
 ```
 
 `resource` must equal the origin exactly — not `.../mcp`. A healthy connector shows entries under
-`requestsTotal` (e.g. `accounter_search_charges|success`) and nothing new in `authFailuresTotal`.
+`requestsTotal` (e.g. `accounter_query|success`) and nothing new in `authFailuresTotal`.
 
 ### End-to-end business scoping
 
 Worth checking once from a real client, because a broken scope still returns plausible-looking data
 — it is just the wrong (wider) set. Ask Claude to run the three steps below and inspect the replies.
 
-1. **Discover** — "list the businesses I have access to". Should return one row per business with
-   `memberBusinessId`, `name`, and your role.
-2. **Scope a call** — "list tags for `<memberBusinessId>`". In the structured reply,
-   `scope.memberBusinessIds` must equal exactly the id you asked for, and every row's `ownerId` must
-   match it. If `scope` contains more ids than you asked for, narrowing is not reaching the server.
+1. **Discover** — "which businesses do I have in Accounter?". Claude answers from the server's
+   instructions, which name each business you act for; no tool call is needed.
+2. **Scope a call** — "list the tags of Acme Ltd" (one of those names). The call should carry
+   `business` with that name or its id. With several businesses and no `business`, the tool must
+   refuse and list them rather than pick one.
 3. **Negative check** — ask for a business id you do not belong to (any random UUID). It must come
-   back as an error with code `AUTHORIZATION_ERROR`. A successful reply, or an empty-but-successful
-   one, means ids are being silently dropped instead of rejected — the failure mode scope validation
-   exists to prevent.
+   back as an error that starts `VALIDATION_ERROR` and lists the businesses you do act for. A
+   successful reply, or an empty-but-successful one, means the id was silently dropped instead of
+   refused — the failure mode scope validation exists to prevent.
 
-To confirm the header itself is doing the work rather than the MCP-side filter, tail the GraphQL
+To confirm the header itself is doing the work rather than the MCP-side check, tail the GraphQL
 server and check `app.current_business_scope` is set per request. Note that
 `parseBusinessScopeHeader` requires strict UUIDs upstream, so a dev database seeded with non-UUID
-business ids will fail every scoped tool call with an `UPSTREAM_ERROR`.
+business ids will fail every scoped call with an `UPSTREAM_ERROR`.
 
 ## 7. Shutting down
 

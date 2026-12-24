@@ -4,10 +4,26 @@ import type {
   TransactionCounterparty,
 } from './merge-charges-by-reference.helper.js';
 import { toCents } from './merge-deel-payments.helper.js';
+import {
+  pairEqualTransfers,
+  type FeeMove,
+  type TransferCharge,
+} from './pair-equal-transfers.helper.js';
+
+/** Equal transfers that are merged in the order of their references */
+export type EqualTransferPlans = {
+  /** Fees to move before the merges: without them, the plans must not run */
+  feeMoves: FeeMove[];
+  plans: MergeChargePlan[];
+  /** Say in the run's report how they were paired */
+  notes: string[];
+};
 
 type OwnTransferPlans = {
   /** One plan per transfer whose two sides fit each other only */
   plans: MergeChargePlan[];
+  /** Transfers that fit each other equally, where any pairing gives the same books */
+  equalTransfers: EqualTransferPlans[];
   /** Counterparties of transactions that are not in a plan: merged already, or with several fits */
   counterparties: TransactionCounterparty[];
   /** Transfers left for a person to pair, described for the run's report */
@@ -21,12 +37,18 @@ type OwnTransferPlans = {
  * - the amounts agree to the cent: what arrived is what was withdrawn, or that less the fees on the
  *   deposit's charge. A deposit whose fee has not come in yet, or landed elsewhere, waits
  * - neither charge has a document
- * - to be merged, each side fits the other only. When several fit (two withdrawals of one amount in
- *   one week), every one of them still gets its counterparty, which is the same whichever it is
+ * - to be merged, each side fits the other only, or the transfers are equal in everything the books
+ *   record, so that it does not matter which is which (see `pairEqualTransfers`). When several fit
+ *   otherwise (two withdrawals of one amount on two days of a week), every one of them still gets
+ *   its counterparty, which is the same whichever it is
  *
  * Two sides that are in one charge already only get the counterparties they lack.
  */
-export function buildOwnTransferPlans(transfers: readonly OwnTransfer[]): OwnTransferPlans {
+export function buildOwnTransferPlans(
+  transfers: readonly OwnTransfer[],
+  /** What the charges of the transfers hold. Equal transfers are only paired when it is known */
+  chargeById: ReadonlyMap<string, TransferCharge> = new Map(),
+): OwnTransferPlans {
   const merged = transfers.filter(transfer => isMerged(transfer));
   const certain = transfers.filter(
     transfer => !isMerged(transfer) && !transfer.candidate.has_documents && amountsAgree(transfer),
@@ -34,34 +56,71 @@ export function buildOwnTransferPlans(transfers: readonly OwnTransfer[]): OwnTra
   const depositsByWithdrawal = countBy(certain, transfer => transfer.withdrawalId);
   const withdrawalsByDeposit = countBy(certain, transfer => transfer.depositId);
 
-  const plans: MergeChargePlan[] = [];
-  const unplanned = [...merged];
-  const skippedWithdrawals = new Map<string, string>();
-  for (const transfer of certain) {
-    const deposits = depositsByWithdrawal.get(transfer.withdrawalId) ?? 0;
-    const withdrawals = withdrawalsByDeposit.get(transfer.depositId) ?? 0;
-    if (deposits === 1 && withdrawals === 1) {
-      plans.push({
-        reference: referenceOf(transfer),
-        baseChargeId: transfer.withdrawalChargeId,
-        chargeIdsToMerge: [transfer.depositChargeId],
-        counterparties: missingCounterparties([transfer]),
-      });
-      continue;
-    }
-    unplanned.push(transfer);
-    const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
-    skippedWithdrawals.set(
-      transfer.withdrawalId,
-      `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: more than one transfer of this amount fits`,
-    );
-  }
+  const fitsOnlyEachOther = (transfer: OwnTransfer) =>
+    depositsByWithdrawal.get(transfer.withdrawalId) === 1 &&
+    withdrawalsByDeposit.get(transfer.depositId) === 1;
+  const single = certain.filter(fitsOnlyEachOther);
+
+  const planned = transactionIdsOf(single);
+  const equalGroups = pairEqualTransfers(
+    transfers.filter(transfer => !isMerged(transfer) && !involves(transfer, planned)),
+    chargeById,
+  );
+  const paired = transactionIdsOf(equalGroups.flatMap(group => group.pairs));
+
+  const ambiguous = certain.filter(
+    transfer => !fitsOnlyEachOther(transfer) && !involves(transfer, paired),
+  );
+  const skippedWithdrawals = new Map(
+    ambiguous.map(transfer => {
+      const { withdrawal_date, withdrawal_amount, currency } = transfer.candidate;
+      return [
+        transfer.withdrawalId,
+        `Left the withdrawal "${referenceOf(transfer)}" of ${withdrawal_date} (${withdrawal_amount} ${currency}) for you to merge: more than one transfer of this amount fits`,
+      ];
+    }),
+  );
 
   return {
-    plans,
-    counterparties: missingCounterparties(unplanned),
+    plans: single.map(toMergePlan),
+    equalTransfers: equalGroups.map(({ pairs, feeMoves }) => ({
+      feeMoves,
+      plans: pairs.map(toMergePlan),
+      notes: [describePairing(pairs), ...(feeMoves.length > 0 ? [describeSpreadFees(pairs)] : [])],
+    })),
+    counterparties: missingCounterparties([...merged, ...ambiguous]),
     skipped: [...skippedWithdrawals.values()],
   };
+}
+
+function toMergePlan(transfer: OwnTransfer): MergeChargePlan {
+  return {
+    reference: referenceOf(transfer),
+    baseChargeId: transfer.withdrawalChargeId,
+    chargeIdsToMerge: [transfer.depositChargeId],
+    counterparties: missingCounterparties([transfer]),
+  };
+}
+
+function describePairing(pairs: readonly OwnTransfer[]): string {
+  const { withdrawal_date, withdrawal_amount, currency } = pairs[0].candidate;
+  return `Paired the withdrawals ${referencesOf(pairs)} of ${withdrawal_date} (${withdrawal_amount} ${currency} each) with their deposits in the order of their references: nothing tells them apart, and the books are the same whichever is which`;
+}
+
+function describeSpreadFees(pairs: readonly OwnTransfer[]): string {
+  return `Spread out the bank fees of the withdrawals ${referencesOf(pairs)}, so that each deposit has one`;
+}
+
+function referencesOf(pairs: readonly OwnTransfer[]): string {
+  return pairs.map(pair => `"${referenceOf(pair)}"`).join(', ');
+}
+
+function transactionIdsOf(transfers: readonly OwnTransfer[]): Set<string> {
+  return new Set(transfers.flatMap(({ withdrawalId, depositId }) => [withdrawalId, depositId]));
+}
+
+function involves(transfer: OwnTransfer, transactionIds: ReadonlySet<string>): boolean {
+  return transactionIds.has(transfer.withdrawalId) || transactionIds.has(transfer.depositId);
 }
 
 function isMerged(transfer: OwnTransfer): boolean {

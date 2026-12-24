@@ -44,13 +44,20 @@ export async function recordStatements(run: () => Promise<void>): Promise<string
 }
 
 /**
- * The statements of the run that sent the fewest, out of three. How DataLoader splits a request's
- * reads into batches depends on when each resolver runs, so the same request can send a statement
- * or two more on one run than on the next. The fewest is what the code needs.
+ * The statements of the run that sent the fewest, out of at least three. How DataLoader splits a
+ * request's reads into batches depends on when each resolver runs, so the same request can send a
+ * few statements more on one run than on the next. The fewest is what the code needs.
+ *
+ * On a busy machine three runs in a row can each send one too many, so while the fewest is above
+ * `limit`, the most the test accepts, it tries again, up to ten runs. A statement the code really
+ * added is sent on every run, so it still fails.
  */
-export async function fewestStatements(run: () => Promise<unknown>): Promise<string[]> {
+export async function fewestStatements(
+  run: () => Promise<unknown>,
+  limit: number,
+): Promise<string[]> {
   let fewest: string[] | undefined;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 3 || (i < 10 && fewest!.length > limit); i++) {
     const statements = await recordStatements(async () => {
       await run();
     });

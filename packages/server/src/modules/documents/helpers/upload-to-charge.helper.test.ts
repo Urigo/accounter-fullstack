@@ -193,6 +193,29 @@ describe('uploadDocumentsToCharge', () => {
       expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
     });
 
+    it('records a file already in storage under its URL instead of storing it again', async () => {
+      const { injector } = setup();
+      const storedFileUrl = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+
+      const results = await uploadDocumentsToCharge(injector, {
+        sources: [{ ...source('one'), storedFileUrl }],
+        chargeId: EXISTING_CHARGE_ID,
+        isSensitive: false,
+      });
+
+      expect(getDocumentFromFileMock).toHaveBeenCalledWith(
+        injector,
+        expect.anything(),
+        EXISTING_CHARGE_ID,
+        false,
+        undefined,
+        undefined,
+        storedFileUrl,
+      );
+      expect(results).toEqual([{ document: { id: 'doc-one', charge_id: EXISTING_CHARGE_ID } }]);
+      expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
+    });
+
     it('reports an insert failure on every processed position', async () => {
       const { injector } = setup({ insertFails: true });
 

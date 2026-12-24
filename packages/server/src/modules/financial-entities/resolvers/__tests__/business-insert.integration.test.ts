@@ -9,7 +9,9 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import type { BusinessesOperationProvider } from '../../providers/businesses-operation.provider.js';
 import { BusinessesProvider } from '../../providers/businesses.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
 
@@ -49,12 +51,20 @@ function createInjector(): Injector {
     getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+db,
+adminContextProvider,
+new AuditLogsProvider(db),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     db,
     businessesProvider,
     {} as BusinessesOperationProvider,
     taxCategoriesProvider,
+    adminContextProvider,
+    new AuditLogsProvider(db),
+    new LockedPeriodUseProvider(adminContextProvider),
   );
   const providers = new Map<unknown, unknown>([
     [TenantAwareDBClient, db],

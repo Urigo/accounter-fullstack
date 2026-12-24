@@ -119,11 +119,12 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     );
   }
 
-  public deleteBusinessTripTravelAndSubsistenceExpense(
+  public async deleteBusinessTripTravelAndSubsistenceExpense(
     params: IDeleteBusinessTripTravelAndSubsistenceExpenseParams,
   ) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripTravelAndSubsistenceExpense.run(params, this.db);
   }

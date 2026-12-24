@@ -73,6 +73,12 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
       }
       transactionIds
     }
+    generalFeesSuggestion {
+      taxCategory {
+        id
+        name
+      }
+    }
   }
 `;
 
@@ -204,6 +210,7 @@ export function convertChargeFragmentToTableRow(
   const suggestionFields = fieldsOf(ChargesTableSuggestionsFieldsFragmentDoc, fragmentData);
   const missingInfoSuggestions = suggestionFields?.missingInfoSuggestions;
   const counterpartySuggestion = suggestionFields?.counterpartySuggestion;
+  const generalFeesSuggestion = suggestionFields?.generalFeesSuggestion;
   return {
     id: fragmentData.id,
     onChange: () => {},
@@ -265,6 +272,12 @@ export function convertChargeFragmentToTableRow(
                   name: counterpartySuggestion.counterparty.name,
                 },
                 transactionIds: [...counterpartySuggestion.transactionIds],
+              }
+            : undefined,
+          generalFees: generalFeesSuggestion
+            ? {
+                id: generalFeesSuggestion.taxCategory.id,
+                name: generalFeesSuggestion.taxCategory.name,
               }
             : undefined,
         }

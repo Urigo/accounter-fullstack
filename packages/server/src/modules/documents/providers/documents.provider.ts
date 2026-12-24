@@ -251,13 +251,24 @@ const insertDocuments = sql<IInsertDocumentsQuery>`
     )
     RETURNING *;`;
 
+// With includeWithoutVatDate, a document that has neither a date nor a VAT report date override
+// passes the VAT date filters too. Such a document belongs to no month, so the VAT report lists it
+// in every month until it is given a date, where it used to appear in none (#4978).
 const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
     ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
-    AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
-    AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
+    AND (
+      $fromVatDate ::TEXT IS NULL
+      OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE
+      OR ($includeWithoutVatDate::BOOLEAN IS TRUE AND COALESCE(vat_report_date_override ,date) IS NULL)
+    )
+    AND (
+      $toVatDate ::TEXT IS NULL
+      OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE
+      OR ($includeWithoutVatDate::BOOLEAN IS TRUE AND COALESCE(vat_report_date_override ,date) IS NULL)
+    )
     AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
     AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY created_at DESC;
@@ -441,6 +452,7 @@ export class DocumentsProvider {
     const fullParams: IGetDocumentsByFiltersParams = {
       fromVatDate: null,
       toVatDate: null,
+      includeWithoutVatDate: false,
       ...params,
       IDs: isIDs ? params.IDs! : null,
       businessIDs: isBusinessIDs ? params.businessIDs! : null,

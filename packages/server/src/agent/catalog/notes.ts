@@ -54,14 +54,15 @@ export const notes: readonly Note[] = [
     id: 'charge-types',
     title: 'Charge types: common, conversion, payroll, internal transfer, dividend, financial',
     body:
-      'The type of a charge decides how its ledger is generated and which info it needs. Read it ' +
-      'from __typename (CommonCharge, ConversionCharge, SalaryCharge, InternalTransferCharge, ' +
-      'MonthlyVatCharge, FinancialCharge, ...): a charge has no type field. COMMON is the ' +
-      'ordinary income or expense with documents and payments. A charge with no stored type gets ' +
-      'one derived on every read: INTERNAL when its transactions are on more than one account, ' +
-      'and VAT, DIVIDEND, CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from well-known ' +
-      'businesses of the admin context. CONVERSION, PAYROLL and FINANCIAL are never derived: set ' +
-      'them with updateCharge fields.type. Filter by type with ChargeFilter.byChargeTypes.',
+      'The type of a charge decides how its ledger is generated and which info it needs. Read ' +
+      'it from __typename (CommonCharge, FinancialCharge, ...): a charge has no type field. ' +
+      'COMMON is ordinary income or expense. Without a stored type one is derived per read: ' +
+      'INTERNAL when its transactions are on more than one account, and VAT, DIVIDEND, ' +
+      'CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from well-known businesses. ' +
+      'CONVERSION and PAYROLL are never derived: set them with updateCharge fields.type. ' +
+      'FINANCIAL is accounting-only, with no bank transactions, made by the generate mutations:' +
+      ' it is refused on a charge with transactions. Bank fees alone are COMMON on the general ' +
+      'fees category.',
   },
   {
     id: 'business-scope',
@@ -133,15 +134,14 @@ export const notes: readonly Note[] = [
     id: 'ledger-regeneration',
     title: 'Ledger regeneration and validity: VALID, DIFF, INVALID and the ledger lock',
     body:
-      'Ledger records are generated from a charge and stored. Changing the charge (its ' +
-      'transactions, documents, misc expenses, type or tax category) does not update the stored ' +
-      'records: run regenerateLedger. The ledger status of a charge compares the stored records ' +
-      'with a fresh generation: VALID when they match, DIFF when they differ (regenerate), ' +
-      'INVALID when the generation fails, reports errors or does not balance (fix the charge ' +
-      'first; the errors say what is wrong). Read it with chargesLedgerStatus; a regenerate that ' +
-      'returned a Ledger proves it only when isBalanced is true and validate.errors is empty. A ' +
-      'charge on or before the ledger lock date is locked: it reads VALID and cannot be ' +
-      'regenerated.',
+      'Ledger records are generated from a charge and stored. Changing the charge does not update ' +
+      'them: run regenerateLedger. chargesLedgerStatus compares the stored records with a fresh ' +
+      'generation: VALID when they match, DIFF when they differ (regenerate), INVALID when the ' +
+      'generation fails, reports errors or does not balance (fix the charge first; the errors say ' +
+      'what is wrong). NOT_CHECKED says nothing: the request read several businesses, so read the ' +
+      'charge again with only its own in scope. A regenerate that returned a Ledger proves it only ' +
+      'when isBalanced is true and validate.errors is empty. Records up to the ledger lock ' +
+      'date never change: regenerating posts changes after it.',
   },
   {
     id: 'vat-report',
@@ -165,8 +165,8 @@ export const notes: readonly Note[] = [
       'in the type, date, amounts and parties. Pass isSensitive false to get OCR: true or ' +
       'omitted stores the file UNPROCESSED with no data. With a chargeId the documents join that ' +
       'charge; without one a single new charge is created for the batch. Results come one per ' +
-      'URL, in order. Sending the file bytes needs a multipart request ' +
-      '(Mutation.batchUploadDocuments), which a plain JSON GraphQL call cannot carry. ' +
+      'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
+      'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
       'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
   },
   {

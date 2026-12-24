@@ -209,7 +209,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge duplicate businesses into one. Everything that references a merged business (bank transactions, documents, ledger records, misc expenses, salaries, business trips, dividends, its client record) is re-pointed to the target, the merged businesses' suggestion phrases are added to the target, and the merged businesses are deleted. Cannot be undone, and the steps are not one transaction. An owner business cannot be merged into another one. Returns the target business after the merge. "
+    " Merge duplicate businesses into one. Everything that references a merged business (bank transactions, documents, ledger records, misc expenses, salaries, business trips, dividends, its client record) is re-pointed to the target, the merged businesses' suggestion phrases are added to the target, and the merged businesses are deleted. Cannot be undone. Refused with code LEDGER_LOCK_ERROR when a merged business has locked ledger records (dated on or before the ledger lock date, or flagged as locked), because the merge would rewrite them: keep that business as the target instead; the records of the target are not touched. The merge is one transaction: when it fails or is refused, nothing is changed. An owner business cannot be merged into another one. Returns the target business after the merge. "
     mergeBusinesses(
       " the business that is kept and receives the records "
       targetBusinessId: UUID!
@@ -224,7 +224,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. Returns the updated businesses in the order of businessIds. "
+    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. The one exception is a sort code or IRS code change that the ledger lock refuses (see fields.sortCode and fields.irsCode): it refuses the whole batch before anything is written, and names every business in the way. Returns the updated businesses in the order of businessIds. "
     batchUpdateBusinesses(
       " the businesses to update "
       businessIds: [UUID!]!
@@ -245,7 +245,7 @@ export default gql`
   " input for updateBusiness. Every field is optional; an omitted or null field keeps its stored value "
   input UpdateBusinessInput {
     name: String
-    " key of the sort code (chart-of-accounts group) the business is reported under "
+    " key of the sort code (chart-of-accounts group) the business is reported under. Moving the business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
 
     " country the business is located in "
@@ -279,7 +279,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D; DEFAULT clears the recorded role, omitted keeps it "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
@@ -353,11 +353,11 @@ export default gql`
     country: CountryCode
     city: String
     zipCode: String
-    " key of the sort code (chart-of-accounts group) the businesses are reported under "
+    " key of the sort code (chart-of-accounts group) the businesses are reported under. Moving a business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when it has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " PCN874 record type to force for these businesses in the VAT report "
     pcn874RecordType: Pcn874RecordType

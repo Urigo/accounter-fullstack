@@ -432,5 +432,4 @@ packages/scraper-app/
 - **Multi-user vault**: vault is single-user by design; if multiple team members need to run
   scrapes, each has their own instance.
 - **Vault backup/export**: no mechanism today; user must manage the `.enc` file manually.
-- **`scraper-local-app` deprecation**: once `scraper-app` is in production use, open a PR to remove
-  `scraper-local-app` from the monorepo.
+- **`scraper-local-app` deprecation**: done, removed from the monorepo in December 2026.

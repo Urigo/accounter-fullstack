@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from 'sonner';
 import type { OperationContext } from 'urql';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
-import { useClassifyEntities } from '../../../hooks/use-classify-entities.js';
+import { useClassifyEntities, type ClassifyResult } from '../../../hooks/use-classify-entities.js';
 import { t } from '../../../i18n/index.js';
 import { applyOverrides, entitiesToMove } from './utils/placement.js';
 import { sortCodeItemKey } from './utils/sort-code-items.js';
@@ -144,7 +144,7 @@ export function useClassificationMoves({
       toMove: readonly ClassificationEntity[],
       field: Field,
       code: number,
-    ): Promise<{ failedIds: string[]; error?: string }> => {
+    ): Promise<ClassifyResult> => {
       const token = ++tokenRef.current;
       setEntries(prev => {
         const next = new Map(prev);
@@ -215,7 +215,7 @@ export function useClassificationMoves({
         return { movedIds: [] };
       }
 
-      const { failedIds, error } = await write(toMove, field, targetCode);
+      const { failedIds, error, lockRefused } = await write(toMove, field, targetCode);
       // Whatever happened, the server decides: a failed call may have written part of its chunk.
       refetchFresh();
       const failed = new Set(failedIds);
@@ -229,10 +229,11 @@ export function useClassificationMoves({
             total: toMove.length,
             what: nouns(itemsMoved),
           }),
-          {
-            description: error,
-            duration: 10_000,
-          },
+          // The ledger lock's refusal says what to do about it (which entities, the date to reopen
+          // the ledger to): it stays until the user closes it.
+          lockRefused
+            ? { description: error, duration: Infinity, closeButton: true }
+            : { description: error, duration: 10_000 },
         );
       }
       if (moved.length === 0) return { movedIds: [] };
@@ -266,10 +267,12 @@ export function useClassificationMoves({
       const undo = async (): Promise<void> => {
         let failedCount = 0;
         let firstError: string | undefined;
+        let lockRefusedUndo = false;
         for (const [value, group] of previous) {
           const result = await write(group, field, value);
           failedCount += result.failedIds.length;
           firstError ??= result.error;
+          lockRefusedUndo ||= result.lockRefused === true;
         }
         refetchFresh();
         if (failedCount > 0) {
@@ -279,10 +282,9 @@ export function useClassificationMoves({
               total: moved.length,
               what: nouns(itemsMoved),
             }),
-            {
-              description: firstError,
-              duration: 10_000,
-            },
+            lockRefusedUndo
+              ? { description: firstError, duration: Infinity, closeButton: true }
+              : { description: firstError, duration: 10_000 },
           );
         } else {
           toast.success(t('Moved {what} back', { what: plural(moved.length, itemsMoved) }));

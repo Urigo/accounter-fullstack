@@ -29,6 +29,7 @@ import {
   fetchChargesConnection,
   fetchFilteredCharges,
 } from '../helpers/filtered-charges.helper.js';
+import { refuseFinancialTypeForChargesWithTransactions } from '../helpers/financial-type-guard.helper.js';
 import { getChargeLedgerValidationStatus } from '../helpers/ledger-validation-status.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
 import { loadNode } from '../helpers/node.helper.js';
@@ -237,6 +238,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeId,
       };
       try {
+        await refuseFinancialTypeForChargesWithTransactions(injector, [
+          { chargeId, type: fields.type },
+        ]);
         const updatedCharge = await injector
           .get(ChargesProvider)
           .updateCharge({ ...adjustedFields })
@@ -381,6 +385,10 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeIds,
       };
       try {
+        await refuseFinancialTypeForChargesWithTransactions(
+          injector,
+          chargeIds.map(chargeId => ({ chargeId, type: fields.type })),
+        );
         const res = await injector
           .get(ChargesProvider)
           .batchUpdateCharges({ ...adjustedFields })
@@ -499,6 +507,8 @@ export const chargesResolvers: ChargesModule.Resolvers &
           throw new GraphQLError(`Charges not found: "${missing.join('", "')}"`);
         }
 
+        await refuseFinancialTypeForChargesWithTransactions(injector, updates);
+
         const updated = await injector
           .get(ChargesProvider)
           .updateChargesDescriptionAndType({
@@ -547,6 +557,10 @@ export const chargesResolvers: ChargesModule.Resolvers &
         if (!charge) {
           throw new Error(`Charge not found`);
         }
+
+        await refuseFinancialTypeForChargesWithTransactions(injector, [
+          { chargeId: baseChargeID, type: fields?.type, mergedChargeIds: chargeIdsToMerge },
+        ]);
 
         // The base charge's own changes and the merge are one transaction: a merge that fails
         // leaves the base charge as it was, too.

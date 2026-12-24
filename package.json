@@ -5,10 +5,7 @@
   "private": true,
   "workspaces": {
     "packages": [
-      "packages/*",
-      "!packages/old-accounter",
-      "!packages/hashavshevet-mesh",
-      "!packages/payper-mesh"
+      "packages/*"
     ]
   },
   "packageManager": "yarn@4.19.0",
@@ -18,7 +15,7 @@
   "scripts": {
     "build": "yarn generate && yarn build:tools && yarn build:main",
     "build:main": "yarn workspaces foreach --all --parallel --include @accounter/client --include @accounter/server --include @accounter/scraper-app --include @accounter/mcp-server --include @accounter/email-ingestion-gateway run build",
-    "build:tools": "yarn workspaces foreach --all --parallel --include @accounter/etana-scraper --include @accounter/etherscan-scraper --include @accounter/green-invoice-graphql --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include @accounter/israeli-vat-scraper --include @accounter/kraken-scraper --include @accounter/masav-generator --include @accounter/modern-poalim-scraper --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator --include @accounter/yoga-plugin-agent-api run build",
+    "build:tools": "yarn workspaces foreach --all --parallel --include @accounter/etana-scraper --include @accounter/etherscan-scraper --include @accounter/green-invoice-graphql --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include @accounter/kraken-scraper --include @accounter/masav-generator --include @accounter/modern-poalim-scraper --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator --include @accounter/yoga-plugin-agent-api run build",
     "changeset:publish": "node scripts/changeset-publish.mjs",
     "check:client": "tsx scripts/check/cli.ts client",
     "check:server": "tsx scripts/check/cli.ts server",
@@ -27,7 +24,7 @@
     "generate": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql\" \"yarn generate:sql\"",
     "generate:all": "yarn generate",
     "generate:graphql": "yarn generate:graphql:clear; graphql-codegen && yarn generate:relay",
-    "generate:graphql:clear": "rimraf schema.graphql packages/server/**/__generated__/types.ts packages/client/src/gql/ packages/client/src/relay/__generated__/ packages/gmail-listener/src/gql/ packages/scraper-app/src/server/gql/ packages/email-ingestion-gateway/src/gql/ packages/mcp-server/src/gql/",
+    "generate:graphql:clear": "rimraf schema.graphql packages/server/**/__generated__/types.ts packages/client/src/gql/ packages/client/src/relay/__generated__/ packages/scraper-app/src/server/gql/ packages/email-ingestion-gateway/src/gql/ packages/mcp-server/src/gql/",
     "generate:relay": "yarn workspace @accounter/client relay",
     "generate:watch": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql:clear; graphql-codegen --watch\" \"yarn generate:sql:watch\"",
     "graphql:coverage": "yarn graphql-inspector coverage './packages/client/src/!(relay)/**/*.{ts,tsx}' './schema.graphql' --require \"$PWD/scripts/graphql-inspector-urql-only.mjs\"",
@@ -44,7 +41,6 @@
     "prettier:check": "prettier --cache --check .",
     "prettier:fix": "prettier --cache --write --list-different .",
     "release": "yarn build && changeset publish",
-    "scrape": "yarn workspace @accounter-helper/scraper-local-app start",
     "seed:admin-context": "yarn workspace @accounter/server seed:admin",
     "seed:production": "tsx scripts/seed.ts",
     "seed:reset-staging": "echo \"DESTRUCTIVE: Implement seed reset script as needed\"",
@@ -82,7 +78,6 @@
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
-    "bob-the-bundler": "7.0.1",
     "concurrently": "10.1.0",
     "eslint": "10.17.0",
     "eslint-config-flat-gitignore": "2.4.0",

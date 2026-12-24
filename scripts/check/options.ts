@@ -126,20 +126,9 @@ export function parseCheckArgs(argv: readonly string[]): CheckOptions {
 
 const LINTABLE = /\.(?:[cm]?[jt]sx?|graphql|gql)$/;
 
-/** What ESLint has a config for. It ignores generated and frozen paths on its own. */
+/** What ESLint has a config for. It ignores generated paths on its own. */
 export function lintableFiles(files: readonly string[]): string[] {
   return files.filter(file => LINTABLE.test(file));
-}
-
-/** Frozen packages are never linted or formatted by the repo's own scripts either. */
-const FROZEN_PREFIXES = [
-  'packages/old-accounter/',
-  'packages/hashavshevet-mesh/',
-  'packages/payper-mesh/',
-];
-
-export function withoutFrozenPackages(files: readonly string[]): string[] {
-  return files.filter(file => !FROZEN_PREFIXES.some(prefix => file.startsWith(prefix)));
 }
 
 /** Splits `git ... -z` output. */

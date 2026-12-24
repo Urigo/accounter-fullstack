@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { RequestAbandonedError } from '../../observability/abandoned-request.js';
 import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../shared/types/auth.js';
@@ -300,6 +301,7 @@ export class TenantAwareDBClient {
   private transactionDepth = 0;
   private isDisposed = false;
   private disposalRequested = false;
+  private lateReadLogged = false;
   private authContext: AuthContext | null = null;
   private authContextInitialized = false;
   private clientErrorListener: ((error: Error) => void) | null = null;
@@ -442,7 +444,7 @@ export class TenantAwareDBClient {
     text: string,
     params?: unknown[],
   ): Promise<QueryResult<T> & { rowCount: number }> {
-    this.ensureNotDisposed();
+    this.ensureNotDisposed(text);
     await this.ensureAuthContext();
 
     if (!this.authContext) {
@@ -488,7 +490,7 @@ export class TenantAwareDBClient {
       return this.readOnSession<T>(text, params);
     }
     return this.mutex.runExclusive(async () => {
-      this.ensureNotDisposed();
+      this.ensureNotDisposed(text);
       const client = await this.ensureSession();
       try {
         this.markActivity(text);
@@ -533,7 +535,7 @@ export class TenantAwareDBClient {
     let generation: number | null = null;
     let failure: unknown;
     try {
-      this.ensureNotDisposed();
+      this.ensureNotDisposed(text);
       const client = await this.ensureSessionShared();
       generation = this.sessionGeneration;
       this.markActivity(text);
@@ -1018,10 +1020,23 @@ export class TenantAwareDBClient {
     connectionHolders.delete(this);
   }
 
-  private ensureNotDisposed() {
-    if (this.isDisposed) {
-      throw new Error('TenantAwareDBClient is already disposed');
+  /**
+   * @param text the statement about to run, when there is one. A read whose caller has left is
+   * expected here, and logged once per request; anything else is a fault. See
+   * {@link RequestAbandonedError}.
+   */
+  private ensureNotDisposed(text?: string) {
+    if (!this.isDisposed) {
+      return;
     }
+    if (this.request?.abandoned && text !== undefined && !isDataModifyingQuery(text)) {
+      if (!this.lateReadLogged) {
+        this.lateReadLogged = true;
+        log('info', 'db-read-after-caller-left', { query: firstLine(text), ...this.logFields });
+      }
+      throw new RequestAbandonedError();
+    }
+    throw new Error('TenantAwareDBClient is already disposed');
   }
 
   /**

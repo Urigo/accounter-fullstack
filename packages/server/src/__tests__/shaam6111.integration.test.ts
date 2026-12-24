@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -18,9 +17,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * with a sale, salaries, non-deductible gifts and the year's tax expense. The bank account has no
  * IRS code of its own, so its sort code's default IRS code must be used.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
@@ -64,7 +60,10 @@ const ENTITIES = {
 } as const;
 type EntityName = keyof typeof ENTITIES | 'gifts';
 
-/** Test-only sort codes; 810 / 940 are the revenue / G&A sort codes the tax report reads */
+/** The revenue and G&A sort codes, which the tax report reads by number */
+const SHARED_SORT_CODES = [810, 940];
+
+/** This suite's own sort codes, and the shared ones */
 const SORT_CODES: Array<{ key: number; name: string; defaultIrsCode: number | null }> = [
   { key: 9101, name: '6111 test banks', defaultIrsCode: 7110 },
   { key: 9102, name: '6111 test customers', defaultIrsCode: null },
@@ -258,13 +257,12 @@ async function removeFixture() {
         [giftsEntityId, originalGiftsCodes.sort_code, originalGiftsCodes.irs_code],
       );
     }
+    // The shared ones stay: the admin business is shared with suites running in parallel, which
+    // have entities on them too. Deleting them only when no entity uses them is not enough, as an
+    // entity in another suite's open transaction cannot be seen and then fails the delete.
     await client.query(
-      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)
-         AND NOT EXISTS (
-           SELECT 1 FROM ${qualifyTable('financial_entities')} fe
-           WHERE fe.owner_id = $1 AND fe.sort_code = ${qualifyTable('sort_codes')}.key
-         )`,
-      [ADMIN_ID, SORT_CODES.map(({ key }) => key)],
+      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)`,
+      [ADMIN_ID, SORT_CODES.map(({ key }) => key).filter(key => !SHARED_SORT_CODES.includes(key))],
     );
   });
 }
@@ -523,6 +521,42 @@ describe('SHAAM 6111 report', () => {
     expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(
       Math.round(taxReport.report.taxableIncome.raw),
     );
+  });
+
+  // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax
+  // report (and the tax expense charge, which reads the same computation) keeps the taxable income
+  // without it: the report is invalid and the file is refused until the two agree
+  it('blocks the file when manual amounts move 500 away from the tax report', async () => {
+    // 160 (increase in the net severance reserve): 5,000 added back by hand
+    await withAdminClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('shaam6111_settings')}
+         SET tax_adjustment_overrides = $2
+         WHERE owner_id = $1 AND year = 2025`,
+        [ADMIN_ID, JSON.stringify({ '160': 5000 })],
+      ),
+    );
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(45_000);
+    // the tax report is computed without the manual amount
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(40_000);
+    expect(shaam6111.validation.isValid).toBe(false);
+    expect(
+      shaam6111.validation.issues
+        .filter(issue => issue.severity === 'ERROR')
+        .map(issue => issue.path),
+    ).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+
+    const fileResponse = await executeRaw(SHAAM_6111_FILE_QUERY, {
+      year: 2025,
+      businessId: ADMIN_ID,
+    });
+    expect(fileResponse.errors?.[0]?.message).toMatch(/does not pass SHAAM validation/);
   });
 
   it('returns the file to upload: one framed record, Windows-1255 encoded', async () => {

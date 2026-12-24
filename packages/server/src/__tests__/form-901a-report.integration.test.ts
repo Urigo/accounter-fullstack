@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { createYoga } from 'graphql-yoga';
@@ -24,9 +23,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * - a customer recorded as Israeli (the country default) but invoiced 2,000 in USD
  * Total 87,000. An unattributed 500 (a bank account opposite the revenue) is added by one test.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

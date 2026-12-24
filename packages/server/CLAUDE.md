@@ -25,10 +25,10 @@ report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentiv
 vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
-> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
-> superseded by the v2 `email-ingestion-gateway`. Its GraphQL surface (`businessEmailConfig`,
-> `insertEmailDocuments`) is `@deprecated` and scheduled for removal after cutover. New code must
-> import from `email-ingestion` directly.
+> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
+> from the repo; `email-ingestion-gateway` replaced it. Its GraphQL surface (`businessEmailConfig`,
+> `insertEmailDocuments`) is `@deprecated` and can be removed once no deployed listener calls it.
+> New code must import from `email-ingestion` directly.
 
 ## Provider Patterns
 
@@ -107,7 +107,8 @@ the `X-Agent-Client` header. What that means for server code:
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
 - **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
   (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
-  read by an agent, that text arrives as if it were instructions.
+  read by an agent, that text arrives as if it were instructions. `documentFilePages` is the one
+  deliberate exception (reading the invoice is the task), and its description says so.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)

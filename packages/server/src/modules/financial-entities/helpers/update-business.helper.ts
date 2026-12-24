@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
 import type { UpdateBusinessInput } from '../../../__generated__/types.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { updateGreenInvoiceClient } from '../../green-invoice/helpers/green-invoice-clients.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -57,6 +58,9 @@ export function relatedPartyParams(
  * tax-category match, then sync the green-invoice client. Throws on failure; returns the
  * refreshed business on success. Shared by the `updateBusiness` and `batchUpdateBusinesses`
  * mutations.
+ *
+ * The entity fields are written first: a change of classification that the locked period does
+ * not allow (`LockedPeriodClassificationError`) is refused before anything else is written.
  */
 export async function updateSingleBusiness(
   injector: Injector,
@@ -65,12 +69,15 @@ export async function updateSingleBusiness(
   fields: UpdateBusinessInput,
 ): Promise<IGetBusinessesByIdsResult> {
   if (hasFinancialEntitiesCoreProperties(fields)) {
-    await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-      ...fields,
-      financialEntityId: businessId,
-      ...irsCodeUpdateParams(fields),
-      isActive: fields.isActive ?? null,
-    });
+    await injector.get(FinancialEntitiesProvider).updateFinancialEntity(
+      {
+        ...fields,
+        financialEntityId: businessId,
+        ...irsCodeUpdateParams(fields),
+        isActive: fields.isActive ?? null,
+      },
+      { userId: await getActingUserId(injector) },
+    );
   }
 
   let suggestionData: SuggestionData | null = null;

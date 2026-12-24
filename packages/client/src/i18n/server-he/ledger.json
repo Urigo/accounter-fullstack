@@ -194,7 +194,6 @@
   "An exchange loss tax category is required to book the rate PnL of \"{0}\"": "נדרשת קטגוריית מס של הפסד שער כדי לרשום את רווח/הפסד השער של \"{0}\"",
   "The stock distribution of {0} on {1} reports no value for the shares received": "בחלוקת המניות של {0} ב-{1} לא דווח שווי למניות שהתקבלו",
   "Cannot book \"{0}\" through the securities clearing account: its bank leg was not found": "לא ניתן לרשום את \"{0}\" דרך חשבון המעבר לניירות ערך: רגל הבנק שלו לא נמצאה",
-  "Error loading ledger records for charge ID=\"{0}\"": "שגיאה בטעינת פקודות היומן של החיוב עם מזהה \"{0}\"",
   "Unknown charge type: {0}": "סוג חיוב לא מוכר: {0}",
   "Ledger record must have at least one main credit or debit entity": "בפקודת יומן חייבת להיות לפחות ישות ראשית אחת בחובה או בזכות",
   "Ledger record must have an invoice date": "בפקודת יומן חייב להיות תאריך חשבונית",
@@ -304,6 +303,7 @@
   "Revaluation charge must include user description with designated date": "חיוב הערכה מחדש חייב לכלול תיאור משתמש עם התאריך המיועד",
   "Revaluation charge description must include designated date in yyyy-mm-dd format": "התיאור של חיוב הערכה מחדש חייב לכלול את התאריך המיועד בתבנית yyyy-mm-dd",
   "No foreign accounts or tax categories to revalue found": "לא נמצאו חשבונות במטבע חוץ או קטגוריות מס להערכה מחדש",
+  "Failed to get bank movements": "טעינת התנועות בחשבונות הבנק נכשלה",
   "Failed to get accounts transaction-based balance": "חישוב יתרת החשבונות לפי התנועות נכשל",
   "No exchange rate found for date {0}, currency \"{1}\"": "לא נמצא שער חליפין לתאריך {0}, מטבע \"{1}\"",
   "No exchange rate found for date {0}, currencies {1}: \"{2}\" not revalued": "לא נמצא שער חליפין לתאריך {0}, מטבעות {1}: \"{2}\" לא הוערך מחדש",
@@ -324,7 +324,6 @@
   "Vacation reserves charge must include user description with designated year": "חיוב עתודת חופשה חייב לכלול תיאור משתמש עם השנה המיועדת",
   "Vacation reserves charge description must include full year": "התיאור של חיוב עתודת חופשה חייב לכלול שנה מלאה",
   "Vacation reserves charge description must include valid year (2000 - current year)": "התיאור של חיוב עתודת חופשה חייב לכלול שנה תקינה (2000 - השנה הנוכחית)",
-  "Charge ID=\"{0}\" is locked for ledger generation": "החיוב עם מזהה \"{0}\" נעול ליצירת פקודות יומן",
   "Financial charge must include tax category": "חיוב פיננסי חייב לכלול קטגוריית מס",
   "Unsupported tax category for financial charge": "קטגוריית המס אינה נתמכת בחיוב פיננסי",
   "Missing securities tax category \"{0}\" — set it from the charge's ledger errors to book securities income, sales and redemptions": "חסרה קטגוריית מס של ניירות ערך \"{0}\" — הגדירו אותה מתוך שגיאות הנהלת החשבונות של החיוב כדי לרשום הכנסות, מכירות ופדיונות של ניירות ערך",
@@ -380,7 +379,6 @@
   "Business ID=\"{0}\" is not supported as batched ID": "העסק עם מזהה \"{0}\" אינו נתמך כעסק מרוכז",
   "Batched business ID=\"{0}\" cannot be unbatched as it is not balanced": "לא ניתן לפצל את העסק המרוכז עם מזהה \"{0}\" כי הוא אינו מאוזן",
   "{0} \"from\" date must be before or equal to the \"to\" date": "תאריך ההתחלה (\"from\") בטווח {0} חייב להיות זהה לתאריך הסיום (\"to\") או מוקדם ממנו",
-  "Charge with id {0} is locked": "החיוב עם מזהה {0} נעול",
   "generation error": "שגיאה ביצירת פקודות היומן",
   "Failed to update ledger records for charge ID=\"{0}\"": "עדכון פקודות היומן של החיוב עם מזהה \"{0}\" נכשל",
   "fromDate must be before or equal to toDate": "fromDate חייב להיות זהה ל-toDate או מוקדם ממנו",
@@ -394,5 +392,6 @@
   "Error fetching misc expense debtor": "שגיאה בטעינת החייב של ההוצאה השונה",
   "rate of {0}": "שער מ-{0}",
   "(cost rates of {0})": "(שערי עלות מ-{0})",
-  "(cost rate of {0})": "(שער עלות מ-{0})"
+  "(cost rate of {0})": "(שער עלות מ-{0})",
+  "The ledger cannot be locked until {0}: {1} charge(s) dated up to it are not ready ({2} with no ledger, {3} whose ledger differs from what the charge would generate now, {4} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.": "לא ניתן לנעול את הנהלת החשבונות עד {0}: {1} חיובים עם תאריך עד למועד זה אינם מוכנים ({2} ללא פקודות יומן, {3} שפקודות היומן שלהם שונות ממה שהחיוב היה מפיק כעת, {4} שהפקת פקודות היומן שלהם נכשלת). הפיקו אותם מחדש או תקנו אותם ונעלו שוב; מסך הביקורת השנתית, בשלב 8 (נעילת הנהלת חשבונות), מפרט אותם. כדי לנעול בכל זאת, ציינו סיבה בכתב (overrideReason), שתתועד ביומן."
 }

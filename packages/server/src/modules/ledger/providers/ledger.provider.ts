@@ -25,6 +25,7 @@ import type {
   IGetLedgerRecordsByFinancialEntityIdsQuery,
   IGetLedgerRecordsByIdsQuery,
   IGetLedgerRecordsOfChargeForUpdateQuery,
+  IGetLockedLedgerRecordsOfEntitiesQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
   ILockChargeForLedgerWriteQuery,
@@ -41,11 +42,13 @@ FROM accounter_schema.ledger_records
 WHERE id IN $$ids
 AND owner_id = $ownerId;`;
 
+// The records of a charge, whichever business it belongs to: row-level security keeps the read
+// inside the request's scope. Filtering by the one business the request works in would make every
+// other charge in scope look as if it had no ledger.
 const getLedgerRecordsByChargesIds = sql<IGetLedgerRecordsByChargesIdsQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE charge_id IN $$chargeIds
-    AND owner_id = $ownerId;`;
+    WHERE charge_id IN $$chargeIds;`;
 
 const getLedgerRecordsByFinancialEntityIds = sql<IGetLedgerRecordsByFinancialEntityIdsQuery>`
     SELECT *
@@ -279,11 +282,25 @@ const deleteLedgerRecords = sql<IDeleteLedgerRecordsQuery>`
 `;
 
 const lockLedgerRecordsOfCharges = sql<ILockLedgerRecordsOfChargesQuery>`
-  SELECT id, locked, owner_id, invoice_date, value_date
+  SELECT id, charge_id, locked, owner_id, invoice_date, value_date
   FROM accounter_schema.ledger_records
   WHERE charge_id IN $$chargeIds
   AND owner_id = $ownerId
   FOR UPDATE;
+`;
+
+// The locked records that name one of the entities: flagged as locked, whoever owns them, or of
+// this owner and dated on or before its ledger lock date (a null date matches no record).
+const getLockedLedgerRecordsOfEntities = sql<IGetLockedLedgerRecordsOfEntitiesQuery>`
+  SELECT id, debit_entity1, debit_entity2, credit_entity1, credit_entity2
+  FROM accounter_schema.ledger_records
+  WHERE (debit_entity1 = ANY ($entityIds::UUID[])
+      OR debit_entity2 = ANY ($entityIds::UUID[])
+      OR credit_entity1 = ANY ($entityIds::UUID[])
+      OR credit_entity2 = ANY ($entityIds::UUID[]))
+    AND (locked IS TRUE
+      OR (owner_id = $ownerId
+        AND (invoice_date <= $ledgerLock::DATE OR value_date <= $ledgerLock::DATE)));
 `;
 
 const deleteLedgerRecordsByChargeIds = sql<IDeleteLedgerRecordsByChargeIdsQuery>`
@@ -384,14 +401,7 @@ export class LedgerProvider {
   );
 
   private async batchLedgerRecordsByChargesIds(ids: readonly string[]) {
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    const ledgerRecords = await getLedgerRecordsByChargesIds.run(
-      {
-        chargeIds: ids,
-        ownerId,
-      },
-      this.db,
-    );
+    const ledgerRecords = await getLedgerRecordsByChargesIds.run({ chargeIds: ids }, this.db);
     return filterByKeys(ids, ledgerRecords, record => record.charge_id);
   }
 
@@ -742,6 +752,78 @@ export class LedgerProvider {
       await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
     };
     await (client ? run(client) : this.db.transaction(run));
+  }
+
+  /**
+   * Refuses (`LedgerLockError`) a merge of charges that would change a locked ledger record. A
+   * record is locked when it carries the `locked` flag or is dated (invoice or value date) on or
+   * before the owner's ledger lock date. A merge moves the records of the merged charges to the
+   * base charge, which changes them, so a merged charge may hold no locked record.
+   * Open records may move into a base charge that has locked records: those stay as they are, and
+   * a regeneration of the base charge posts what it changes in the open period.
+   *
+   * Runs on the merge's transaction `client`: the lock date is read under the admin-context row
+   * lock `moveLedgerLock` takes, and the records are read `FOR UPDATE`, so neither the lock nor
+   * the records can change between this check and the move.
+   */
+  public async assertMergeOfChargesLeavesLockedRecords(
+    baseChargeId: string,
+    chargeIdsToMerge: readonly string[],
+    client: PoolClient,
+  ) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const ledgerLock = await this.adminContextProvider.getLedgerLockForUpdate(client);
+    const chargeIds = [baseChargeId, ...chargeIdsToMerge];
+    const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, client);
+
+    const withLockedRecords = new Set<string>();
+    for (const record of records) {
+      if (
+        record.charge_id &&
+        (record.locked || isLedgerDateLocked(ledgerLock, record.invoice_date, record.value_date))
+      ) {
+        withLockedRecords.add(record.charge_id);
+      }
+    }
+
+    const lockedChargeId = chargeIdsToMerge.find(id => withLockedRecords.has(id));
+    if (lockedChargeId) {
+      // The other way round works when no other charge has a locked record.
+      const reversible = withLockedRecords.size === 1;
+      throw new LedgerLockError(
+        reversible
+          ? `Charge ID="${lockedChargeId}" has locked ledger records, which a merge would move to another charge, so it cannot be merged into another charge. Make it the base charge and merge the other charge into it instead.`
+          : `Charge ID="${lockedChargeId}" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.`,
+        { chargeIds: [...withLockedRecords], ledgerLock },
+      );
+    }
+  }
+
+  /**
+   * Which of the entities are named (in any debit or credit slot) by a locked ledger record:
+   * one that carries the `locked` flag, or one of the request's owner dated on or before
+   * `ledgerLock`. Pass the lock date read with `AdminContextProvider.getLedgerLockForUpdate` on
+   * the same transaction `client`, so that it cannot move before the caller writes.
+   */
+  public async getEntitiesWithLockedRecords(
+    entityIds: readonly string[],
+    ledgerLock: TimelessDateString | null,
+    client: PoolClient,
+  ): Promise<Set<string>> {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const records = await getLockedLedgerRecordsOfEntities.run(
+      { entityIds: [...entityIds], ownerId, ledgerLock },
+      client,
+    );
+    const named = new Set(
+      records.flatMap(record => [
+        record.debit_entity1,
+        record.debit_entity2,
+        record.credit_entity1,
+        record.credit_entity2,
+      ]),
+    );
+    return new Set(entityIds.filter(id => named.has(id)));
   }
 
   public replaceLedgerRecordsChargeId(
