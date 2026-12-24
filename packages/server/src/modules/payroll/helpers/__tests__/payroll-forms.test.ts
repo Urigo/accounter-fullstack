@@ -166,6 +166,48 @@ describe('form101FormData', () => {
     });
     expect(data.employee).toMatchObject({ maritalStatus: 'married', gender: 'male' });
   });
+
+  it('ticks the sole parent, child costs, alimony and combat reservist items when they apply', () => {
+    const exemptions = (profile: Parameters<typeof taxProfile>[0], year = 2026) => {
+      const data = form101FormData({
+        employer: employer(),
+        worker: formWorker(),
+        year,
+        taxProfile: taxProfile(profile),
+      });
+      expect(() => validateForm101(data)).not.toThrow();
+      return data.exemptions;
+    };
+    const home = {
+      birthDate: '2015-05-01',
+      inCustody: true,
+      receivesChildAllowance: true,
+      disabled: false,
+    };
+    const away = { ...home, inCustody: false, receivesChildAllowance: false };
+
+    expect(exemptions({ soleParent: true, children: [home] })).toMatchObject({ soleParent: true });
+    expect(exemptions({ soleParent: true, children: [away] })).not.toHaveProperty('soleParent');
+
+    expect(exemptions({ childMaintenancePercent: 40, children: [away] })).toMatchObject({
+      supportingChildrenNotInCustody: true,
+    });
+    expect(exemptions({ childMaintenancePercent: 40, children: [home] })).not.toHaveProperty(
+      'supportingChildrenNotInCustody',
+    );
+
+    expect(exemptions({ paysAlimony: true })).toMatchObject({ alimonyToFormerSpouse: true });
+    expect(exemptions({ paysAlimony: true, maritalStatus: 'DIVORCED' })).not.toHaveProperty(
+      'alimonyToFormerSpouse',
+    );
+
+    expect(exemptions({ combatReserveDaysPreviousYear: 62 })).toMatchObject({
+      reserveCombatant: { reserveDaysPreviousYear: 62 },
+    });
+    expect(exemptions({ combatReserveDaysPreviousYear: 62 }, 2025)).not.toHaveProperty(
+      'reserveCombatant',
+    );
+  });
 });
 
 describe('form106FormData and form126FormData', () => {

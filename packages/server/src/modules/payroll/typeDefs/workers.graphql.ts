@@ -300,7 +300,14 @@ export default gql`
     effectiveFrom: String!
     maritalStatus: MaritalStatus
     spouseHasIncome: Boolean
+    " a parent in a single-parent family (Hebrew: הורה במשפחה חד-הורית): one more credit point when a child lives with them "
     singleParent: Boolean!
+    " the other parent died or is not registered (Hebrew: הורה יחיד): the credit points of both parents "
+    soleParent: Boolean!
+    " the worker's share, in percent, in the cost of children who live with the other parent; up to one credit point. Null when they take no part "
+    childMaintenancePercent: Float
+    " days of reserve duty (Hebrew: מילואים) as a combat soldier in the year before taxYear, by the army certificate; credit points from 2026. Null when not stated "
+    combatReserveDaysPreviousYear: Int
     children: [TaxProfileChild!]!
     " the worker is disabled or blind (income tax exemption) "
     disabled: Boolean!
@@ -313,7 +320,7 @@ export default gql`
     " eligible town (Hebrew: יישוב מזכה) "
     eligibleTown: String
     eligibleTownSince: TimelessDate
-    " pays alimony to a former spouse "
+    " pays alimony to a former spouse, not child support; one credit point when the worker is married now "
     paysAlimony: Boolean!
     " this is the worker's main job, where credit points are used "
     mainEmployer: Boolean!
@@ -520,6 +527,12 @@ export default gql`
     maritalStatus: MaritalStatus
     spouseHasIncome: Boolean
     singleParent: Boolean
+    " the other parent died or is not registered "
+    soleParent: Boolean
+    " share, in percent, in the cost of children who live with the other parent "
+    childMaintenancePercent: Float
+    " days of reserve duty as a combat soldier in the year before taxYear "
+    combatReserveDaysPreviousYear: Int
     children: [TaxProfileChildInput!]
     disabled: Boolean
     newImmigrantSince: TimelessDate
@@ -529,6 +542,7 @@ export default gql`
     degrees: [TaxProfileDegreeInput!]
     eligibleTown: String
     eligibleTownSince: TimelessDate
+    " alimony to a former spouse, not child support "
     paysAlimony: Boolean
     " defaults to true "
     mainEmployer: Boolean

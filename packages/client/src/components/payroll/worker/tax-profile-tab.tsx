@@ -188,6 +188,9 @@ export function TaxProfileTab({ workerId, profiles, canEdit, onChange }: Props):
   );
 }
 
+/** The first tax year whose credit points count the combat reserve duty of the year before. */
+const FIRST_COMBAT_RESERVE_YEAR = 2026;
+
 function yesNo(value: boolean | null | undefined): string {
   if (value == null) {
     return '—';
@@ -206,6 +209,13 @@ function TaxProfileCard({
     [t('Marital status'), profile.maritalStatus ? MARITAL_LABELS[profile.maritalStatus] : '—'],
     [t('Spouse has income'), yesNo(profile.spouseHasIncome)],
     [t('Single parent'), yesNo(profile.singleParent)],
+    [t('Sole parent (other died or not registered)'), yesNo(profile.soleParent)],
+    [
+      t('Share in the cost of children with the other parent'),
+      profile.childMaintenancePercent == null
+        ? '—'
+        : formatPercent(profile.childMaintenancePercent),
+    ],
     [t('Disabled'), yesNo(profile.disabled)],
     [t('Main employer'), yesNo(profile.mainEmployer)],
     [
@@ -230,8 +240,16 @@ function TaxProfileCard({
         ? `${profile.eligibleTown}${profile.eligibleTownSince ? ` ${t('since {date}', { date: profile.eligibleTownSince })}` : ''}`
         : '—',
     ],
-    [t('Pays alimony'), yesNo(profile.paysAlimony)],
+    [t('Pays alimony to a former spouse'), yesNo(profile.paysAlimony)],
   ];
+  if (profile.taxYear >= FIRST_COMBAT_RESERVE_YEAR) {
+    facts.push([
+      t('Combat reserve days in {year}', { year: profile.taxYear - 1 }),
+      profile.combatReserveDaysPreviousYear == null
+        ? '—'
+        : String(profile.combatReserveDaysPreviousYear),
+    ]);
+  }
 
   return (
     <Card data-testid="tax-profile-version">
@@ -324,6 +342,9 @@ type FormState = {
   maritalStatus: MaritalStatus | '';
   spouseHasIncome: boolean;
   singleParent: boolean;
+  soleParent: boolean;
+  childMaintenancePercent: string;
+  combatReserveDaysPreviousYear: string;
   children: Child[];
   disabled: boolean;
   newImmigrantSince: string;
@@ -349,6 +370,14 @@ function fromProfile(year: number, profile: TaxProfileVersion | undefined): Form
     maritalStatus: profile?.maritalStatus ?? '',
     spouseHasIncome: profile?.spouseHasIncome ?? false,
     singleParent: profile?.singleParent ?? false,
+    soleParent: profile?.soleParent ?? false,
+    childMaintenancePercent:
+      profile?.childMaintenancePercent == null ? '' : String(profile.childMaintenancePercent),
+    // Reserve days are per year: never carried over.
+    combatReserveDaysPreviousYear:
+      profile?.taxYear === year && profile.combatReserveDaysPreviousYear != null
+        ? String(profile.combatReserveDaysPreviousYear)
+        : '',
     children:
       profile?.children.map(child => ({
         birthDate: child.birthDate,
@@ -416,6 +445,7 @@ function TaxProfileForm({
   const { fetching, execute } = useAddEmployeeTaxProfile();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
+  const childElsewhere = form.children.some(child => !child.inCustody);
   const valid = isPayrollMonth(form.effectiveFrom) && form.effectiveFrom.startsWith(String(year));
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
@@ -431,6 +461,11 @@ function TaxProfileForm({
         maritalStatus: form.maritalStatus || null,
         spouseHasIncome: form.spouseHasIncome,
         singleParent: form.singleParent,
+        soleParent: form.soleParent,
+        childMaintenancePercent: childElsewhere
+          ? parseOptionalNumber(form.childMaintenancePercent)
+          : null,
+        combatReserveDaysPreviousYear: parseOptionalNumber(form.combatReserveDaysPreviousYear),
         children: form.children
           .filter(child => child.birthDate)
           .map(child => ({
@@ -545,8 +580,9 @@ function TaxProfileForm({
           <div className="grid gap-3 md:grid-cols-4">
             {toggle('spouseHasIncome', t('Spouse has income'))}
             {toggle('singleParent', t('Single parent'))}
+            {toggle('soleParent', t('Sole parent (other died or not registered)'))}
             {toggle('disabled', t('Disabled (or blind)'))}
-            {toggle('paysAlimony', t('Pays alimony'))}
+            {toggle('paysAlimony', t('Pays alimony to a former spouse'))}
             {toggle('mainEmployer', t('This is the main employer'))}
             {toggle('hasOtherIncome', t('Has other income'))}
             {form.hasOtherIncome && (
@@ -574,6 +610,12 @@ function TaxProfileForm({
             {input('militaryServiceMonths', t('Months of service'), { type: 'number' })}
             {input('eligibleTown', t('Eligible town'))}
             {input('eligibleTownSince', t('Living there since'), { type: 'date' })}
+            {year >= FIRST_COMBAT_RESERVE_YEAR &&
+              input(
+                'combatReserveDaysPreviousYear',
+                t('Combat reserve days in {year}', { year: year - 1 }),
+                { type: 'number', min: 0, max: 366, step: 1 },
+              )}
           </div>
 
           <ListEditor
@@ -621,6 +663,13 @@ function TaxProfileForm({
               </>
             )}
           />
+
+          {childElsewhere &&
+            input(
+              'childMaintenancePercent',
+              t('Share in the cost of children with the other parent (%)'),
+              { type: 'number', min: 0, max: 100, step: '0.01', className: 'w-32' },
+            )}
 
           <ListEditor
             label={t('Academic degrees')}

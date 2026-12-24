@@ -3,6 +3,7 @@ import {
   annualCreditPoints,
   calculateMonths,
   catchUpCreditPoints,
+  combatReservistPoints,
   creditPointsFromForm101,
   degreePoints,
   dischargedSoldierPoints,
@@ -112,6 +113,39 @@ describe('single parents (section 40(ב))', () => {
     expect(points({ ...facts, childMaintenanceShare: 0.5 }, '2026-06')).toBe(7.25);
   });
 
+  it('a single or sole parent gets the extra point only for a child who lives with them', () => {
+    const away: Form101Facts = {
+      gender: 'male',
+      singleParent: true,
+      children: [{ birthYear: 2020, livesWithEmployee: false }],
+    };
+    expect(points(away, '2026-06')).toBe(2.25 + 1);
+    expect(points({ ...away, childMaintenanceShare: 1 }, '2026-06')).toBe(2.25 + 1 + 1);
+  });
+
+  it('maintenance needs a child who lives elsewhere, and does not add to the single-parent point', () => {
+    const home: Form101Facts = {
+      gender: 'male',
+      childMaintenanceShare: 1,
+      children: [{ birthYear: 2020 }],
+    };
+    expect(points(home, '2026-06')).toBe(2.25 + 1);
+    expect(
+      points(
+        {
+          ...home,
+          singleParent: true,
+          children: [{ birthYear: 2020 }, { birthYear: 2018, livesWithEmployee: false }],
+        },
+        '2026-06',
+      ),
+    ).toBe(2.25 + 2 + 1 + 1);
+    // a child who has grown up gives no maintenance point
+    expect(
+      points({ ...home, children: [{ birthYear: 2007, livesWithEmployee: false }] }, '2026-06'),
+    ).toBe(2.25);
+  });
+
   it('remarried and paying alimony: 1 point', () => {
     expect(points({ gender: 'male', paysAlimonyRemarried: true }, '2026-06')).toBe(3.25);
   });
@@ -200,6 +234,27 @@ describe('discharged soldiers (section 39א) and new immigrants (section 35)', (
       ].map(m => newImmigrantPoints(f, m)),
     ).toEqual([0, 1, 1, 3, 3, 2, 2, 1, 1, 0]);
     expect(points(f, '2025-01')).toBe(5.75);
+  });
+
+  it('combat reservists in 2026-2027: from 30 days, and a quarter point for every 5 days after 50', () => {
+    const days = [0, 29, 30, 39, 40, 49, 50, 54, 55, 59, 60, 109, 110, 300];
+    const expected = [0, 0, 0.5, 0.5, 0.75, 0.75, 1, 1, 1.25, 1.25, 1.5, 3.75, 4, 4];
+    expect(days.map(d => combatReservistPoints(d, 2026))).toEqual(expected);
+    expect(days.map(d => combatReservistPoints(d, 2027))).toEqual(expected);
+    expect(combatReservistPoints(110, 2025)).toBe(0);
+  });
+
+  it('combat reservists from 2028: from 20 days, up to 4 points', () => {
+    expect([19, 20, 24, 25, 30, 84, 85, 200].map(d => combatReservistPoints(d, 2028))).toEqual([
+      0, 0.75, 0.75, 1, 1.25, 3.75, 4, 4,
+    ]);
+  });
+
+  it('the days of the previous year give the month its reservist points', () => {
+    const facts: Form101Facts = { gender: 'male', combatReserveDaysPreviousYear: 62 };
+    expect(points(facts, '2025-06')).toBe(2.25);
+    expect(points(facts, '2026-06')).toBe(2.25 + 1.5);
+    expect(points({ ...facts, reservistPoints: 1 }, '2026-06')).toBe(3.25);
   });
 
   it('combat reservist points count from 2026 only', () => {

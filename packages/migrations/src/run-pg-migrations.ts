@@ -288,6 +288,7 @@ import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/
 import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
 import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
 import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
+import migration_2026_12_24T18_00_00_tax_profile_credit_point_facts from './actions/2026-12-24T18-00-00.tax-profile-credit-point-facts.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -580,6 +581,7 @@ export const MIGRATIONS = [
   migration_2026_12_23T10_00_00_swift_fee_per_transfer,
   migration_2026_12_24T10_00_00_saved_report_views,
   migration_2026_12_24T12_00_00_workspace_requests,
+  migration_2026_12_24T18_00_00_tax_profile_credit_point_facts,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

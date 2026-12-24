@@ -161,13 +161,14 @@ shares. `bituachLeumi.totalContributions` is the month's total, of both reports.
   - the 2021, 2022–2023 and 2024+ parent tables;
   - the birth-year point that can be moved to the next year;
   - a disabled child;
-  - single and sole parents;
-  - maintenance;
-  - remarried with alimony.
+  - single and sole parents, for the children who live with them;
+  - a share in the maintenance of children who live with the other parent.
+- Alimony to a former spouse, for an employee who has remarried.
 - Degrees, under both the pre-2023 and the current rules.
 - Discharged soldiers.
 - New immigrants, under the pre-2022 and post-2022 (amendment 262) schedules.
-- Combat reservists from 2026.
+- Combat reservists from 2026, by their days of combat reserve duty in the previous year: the
+  temporary table of 2026–2027, and the permanent one from 2028.
 - With Form 101 facts, the month applies whatever brings the year's points up to the entitlement to
   date. A late claim therefore becomes a one-month catch-up (`creditPointsCatchUp`).
 

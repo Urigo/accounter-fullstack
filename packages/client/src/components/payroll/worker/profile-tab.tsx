@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/graphql.js';
 import { FIAT_CURRENCIES } from '../../../helpers/currency.js';
+import { isValidIsraeliId } from '../../../helpers/israeli-id.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
@@ -16,6 +17,7 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
+import { InvalidNationalId } from '../invalid-national-id.js';
 import { PROVIDER_LABELS } from '../workers/create-worker-dialog.js';
 import type { WorkerDetails } from './types.js';
 
@@ -106,9 +108,19 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
   const isIsraeli = form.employmentType === WorkerEmploymentType.IsraeliEmployee;
+  const nationalId = form.nationalId.trim();
+  // an ID saved before this check must not block a change of another detail
+  const invalidId =
+    isIsraeli &&
+    !!nationalId &&
+    nationalId !== (worker.nationalId ?? '') &&
+    !isValidIsraeliId(nationalId);
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    if (invalidId) {
+      return;
+    }
     const saved = await execute({
       id: worker.id,
       input: {
@@ -172,7 +184,15 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
         {field('email', t('Email'), { type: 'email' })}
         {field('phone', t('Phone'))}
         {field('address', t('Address'))}
-        {isIsraeli && field('nationalId', t('National ID'), { inputMode: 'numeric' })}
+        {isIsraeli && (
+          <div className="flex flex-col gap-1.5">
+            {field('nationalId', t('National ID'), {
+              inputMode: 'numeric',
+              'aria-invalid': invalidId,
+            })}
+            {invalidId && <InvalidNationalId />}
+          </div>
+        )}
         {isIsraeli && field('birthDate', t('Birth date'), { type: 'date' })}
         {isIsraeli && field('gender', t('Gender'))}
       </section>
@@ -323,7 +343,7 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
           <Button type="button" variant="outline" onClick={() => setForm(toForm(worker))}>
             {t('Reset')}
           </Button>
-          <Button type="submit" disabled={fetching}>
+          <Button type="submit" disabled={fetching || invalidId}>
             {t('Save profile')}
           </Button>
         </div>

@@ -125,6 +125,9 @@ import { WorkerActions } from './worker-actions.js';
         maritalStatus
         spouseHasIncome
         singleParent
+        soleParent
+        childMaintenancePercent
+        combatReserveDaysPreviousYear
         children {
           birthDate
           inCustody

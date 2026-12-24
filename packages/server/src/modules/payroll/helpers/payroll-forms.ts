@@ -46,6 +46,7 @@ import {
 import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
 import {
+  alimonyGivesPoint,
   engineGender,
   form102Of,
   REIMBURSEMENT_CODE,
@@ -488,6 +489,10 @@ export function form101FormData(params: {
     if (profile.singleParent) exemptions.singleParentFamily = true;
     const inCustody = profile.children.filter(child => child.inCustody);
     const notInCustody = profile.children.filter(child => !child.inCustody);
+    if (profile.soleParent && inCustody.length) exemptions.soleParent = true;
+    if (profile.childMaintenancePercent && notInCustody.length) {
+      exemptions.supportingChildrenNotInCustody = true;
+    }
     if (inCustody.length) {
       exemptions.childrenInCustody = childCounts(
         inCustody.map(child => child.birthDate),
@@ -502,7 +507,13 @@ export function form101FormData(params: {
     }
     const disabledChildren = profile.children.filter(child => child.disabled).length;
     if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
-    if (profile.paysAlimony) exemptions.alimonyToFormerSpouse = true;
+    if (alimonyGivesPoint(profile)) exemptions.alimonyToFormerSpouse = true;
+    // item 16 is on the form from 2026
+    if (profile.combatReserveDaysPreviousYear && year >= 2026) {
+      exemptions.reserveCombatant = {
+        reserveDaysPreviousYear: profile.combatReserveDaysPreviousYear,
+      };
+    }
     if (profile.dischargedSoldierRelease) {
       exemptions.dischargedSoldier = {
         serviceStart: serviceStart(

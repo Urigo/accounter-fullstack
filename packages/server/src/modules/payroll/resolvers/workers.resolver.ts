@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { isValidIsraeliId } from '@accounter/israeli-payroll-forms';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { createInvitationForCurrentBusiness } from '../../auth/helpers/create-invitation.helper.js';
 import { findMemberUserIdByEmail } from '../../auth/helpers/member-by-email.helper.js';
@@ -82,6 +83,34 @@ function assertRate(value: number | null | undefined, name: string) {
       extensions: { code: 'BAD_USER_INPUT' },
     });
   }
+}
+
+/**
+ * The ID number (Hebrew: תעודת זהות) as it is stored. An Israeli employee's must pass the check
+ * digit, since Forms 101, 106 and 126 are refused without a valid one. Spaces and dashes are
+ * dropped. Other workers may have a foreign ID, which is kept as typed.
+ */
+function checkedNationalId(
+  nationalId: string | null | undefined,
+  employmentType: string,
+  stored?: string | null,
+): string | null {
+  const typed = blankToNull(nationalId);
+  if (!typed || employmentType !== 'ISRAELI_EMPLOYEE') {
+    return typed;
+  }
+  // an ID saved before this check must not block a change of another detail
+  if (typed === stored) {
+    return typed;
+  }
+  const digits = typed.replaceAll(/[\s-]/g, '');
+  if (!isValidIsraeliId(digits)) {
+    throw new GraphQLError(
+      'This is not a valid Israeli ID number: check for a missing or mistyped digit',
+      { extensions: { code: 'BAD_USER_INPUT' } },
+    );
+  }
+  return digits;
 }
 
 const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
@@ -212,6 +241,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
+      const nationalId = checkedNationalId(input.nationalId, input.employmentType);
       if (input.businessId) {
         const business = await injector
           .get(BusinessesProvider)
@@ -274,7 +304,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
             employmentType: input.employmentType,
             firstName: blankToNull(input.firstName),
             lastName: blankToNull(input.lastName),
-            nationalId: blankToNull(input.nationalId),
+            nationalId,
             birthDate: input.birthDate ?? null,
             gender: blankToNull(input.gender),
             email: blankToNull(input.email),
@@ -300,13 +330,18 @@ export const workersResolvers: PayrollModule.Resolvers = {
     },
     updateWorker: async (_, { id, input }, { injector }) => {
       const { ownerId } = await ownerOnly(injector);
+      const stored = await requireWorker(injector, id);
       const updated = await injector.get(PayrollWorkersProvider).updateWorker({
         workerId: id,
         ownerId,
         employmentType: input.employmentType ?? null,
         firstName: blankToNull(input.firstName),
         lastName: blankToNull(input.lastName),
-        nationalId: blankToNull(input.nationalId),
+        nationalId: checkedNationalId(
+          input.nationalId,
+          input.employmentType ?? stored.employment_type,
+          stored.national_id,
+        ),
         birthDate: input.birthDate ?? null,
         gender: blankToNull(input.gender),
         email: blankToNull(input.email),
@@ -423,6 +458,13 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
+      assertRate(input.childMaintenancePercent, 'childMaintenancePercent');
+      const reserveDays = input.combatReserveDaysPreviousYear ?? null;
+      if (reserveDays != null && (reserveDays < 0 || reserveDays > 366)) {
+        throw new GraphQLError('combatReserveDaysPreviousYear must be between 0 and 366 days', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
       return injector.get(EmployeeFactsProvider).upsertTaxProfile({
         ownerId,
         workerId,
@@ -431,6 +473,9 @@ export const workersResolvers: PayrollModule.Resolvers = {
         maritalStatus: input.maritalStatus ?? null,
         spouseHasIncome: input.spouseHasIncome ?? null,
         singleParent: input.singleParent ?? false,
+        soleParent: input.soleParent ?? false,
+        childMaintenancePercent: input.childMaintenancePercent ?? null,
+        combatReserveDaysPreviousYear: reserveDays,
         children: JSON.stringify(
           (input.children ?? []).map(child => ({
             birthDate: child.birthDate,
@@ -673,6 +718,9 @@ export const workersResolvers: PayrollModule.Resolvers = {
     maritalStatus: row => row.marital_status as never,
     spouseHasIncome: row => row.spouse_has_income,
     singleParent: row => row.single_parent,
+    soleParent: row => row.sole_parent,
+    childMaintenancePercent: row => numberOrNull(row.child_maintenance_percent),
+    combatReserveDaysPreviousYear: row => row.combat_reserve_days_previous_year,
     children: row => jsonArray(row.children),
     newImmigrantSince: row => row.new_immigrant_since,
     returningResidentSince: row => row.returning_resident_since,
