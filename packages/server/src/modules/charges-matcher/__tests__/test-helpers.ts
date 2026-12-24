@@ -88,6 +88,8 @@ export function createMockAggregatedTransaction(
     date: '2024-01-15',
     debitDate: '2024-01-16',
     description: 'Test transaction',
+    grossAmount: null,
+    referenceText: 'Test transaction',
   };
 
   return { ...defaultAggregated, ...overrides };
@@ -105,6 +107,7 @@ export function createMockAggregatedDocument(
     businessId: 'business-a',
     date: '2024-01-14',
     description: 'INV-001',
+    serialNumbers: ['INV-001'],
     type: 'INVOICE' as document_type,
     businessIsCreditor: false,
   };

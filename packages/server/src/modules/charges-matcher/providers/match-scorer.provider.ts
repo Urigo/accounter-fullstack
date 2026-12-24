@@ -9,6 +9,10 @@ import { calculateBusinessConfidence } from '../helpers/business-confidence.help
 import { calculateCurrencyConfidence } from '../helpers/currency-confidence.helper.js';
 import { calculateDateConfidence } from '../helpers/date-confidence.helper.js';
 import { calculateOverallConfidence } from '../helpers/overall-confidence.helper.js';
+import {
+  applyReferenceMatch,
+  findReferencedSerialNumber,
+} from '../helpers/reference-match.helper.js';
 import type {
   AggregatedDocument,
   AggregatedTransaction,
@@ -197,7 +201,14 @@ async function calculateScoreWithDate(
   }
 
   // Calculate individual confidence scores
-  const amountScore = calculateAmountConfidence(transaction.amount, document.amount);
+  // The document may state what the payer sent, not what arrived after the transfer's fees, so
+  // the amount is scored both ways and the better one counts
+  const amountScore = Math.max(
+    calculateAmountConfidence(transaction.amount, document.amount),
+    transaction.grossAmount == null
+      ? 0
+      : calculateAmountConfidence(transaction.grossAmount, document.amount),
+  );
   const currencyScore = calculateCurrencyConfidence(transaction.currency, document.currency);
   const businessScore = calculateBusinessConfidence(transaction.businessId, document.businessId);
   // Use gentle eligibility to compute date confidence
@@ -211,13 +222,22 @@ async function calculateScoreWithDate(
     date: dateScore,
   };
 
+  // A transaction whose text (description, SWIFT remittance information) names the document's
+  // serial number
+  const referenceMatch =
+    findReferencedSerialNumber(transaction.referenceText, document.serialNumbers) !== null;
+
   // Calculate overall confidence
-  const confidenceScore = calculateOverallConfidence(components);
+  const weightedConfidence = calculateOverallConfidence(components);
+  const confidenceScore = referenceMatch
+    ? applyReferenceMatch(weightedConfidence)
+    : weightedConfidence;
 
   return {
     chargeId,
     confidenceScore,
     components,
+    referenceMatch,
     // Expose gentle flag for tie-breaker handling upstream
     // (optional property tolerated by consumer types)
     gentleMode: isGentleEligible,

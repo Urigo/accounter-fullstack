@@ -186,6 +186,20 @@ The date confidence uses "gentle scoring" for eligible client invoices:
 
 This ensures recurring client payments match to the earliest eligible open invoice.
 
+**Transfer details (SWIFT):**
+
+An incoming foreign transfer keeps its SWIFT details on its fee transaction: the fee is the amount
+the payer sent minus the amount the account received, and the description holds the transfer's
+remittance information. Fee transactions stay out of the aggregated amount, and feed two signals:
+
+- **Gross amount:** the amount is scored against both the amount received and the amount sent
+  (received plus fees), and the better score counts. An invoice for 5,000 matches a transfer that
+  arrived as 4,985 with a 15 fee.
+- **Reference match:** when the transactions' text names a document's serial number, the overall
+  score moves half of the way to 1.0 (`helpers/reference-match.helper.ts`). A serial number counts
+  when it has at least 4 significant characters and stands on its own in the text, not inside a
+  longer number or a date.
+
 ### Auto-Match Threshold
 
 Charges are automatically matched only when:

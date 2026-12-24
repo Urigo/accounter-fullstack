@@ -5,6 +5,7 @@ import {
   selectTransactionDate,
 } from '../providers/match-scorer.provider.js';
 import { createMockTransaction, createMockDocument } from './test-helpers.js';
+import { applyReferenceMatch } from '../helpers/reference-match.helper.js';
 import { Injector } from 'graphql-modules';
 import { DocumentType } from '../../../shared/enums.js';
 
@@ -75,6 +76,8 @@ describe('Match Scorer', () => {
       date: '2024-01-15', // event_date
       debitDate: '2024-01-20', // debit_date
       description: 'Test',
+      grossAmount: null,
+      referenceText: 'Test',
     };
 
     it('should use event_date for INVOICE', () => {
@@ -1120,6 +1123,110 @@ describe('Match Scorer', () => {
         const result = await scoreMatch(txCharge, docCharge, USER_ID, createMockInjector());
 
         expect(result.components.amount).toBe(1.0);
+      });
+    });
+
+    describe('SWIFT transfer details', () => {
+      // An incoming SWIFT transfer: the customer sent 5,000, the account received 4,985, and
+      // the transfer's fee transaction holds the 15 difference and the remittance information
+      const swiftCharge = (remittanceInformation: string): TransactionCharge => ({
+        chargeId: 'charge-tx-swift',
+        transactions: [
+          createMockTransaction({
+            amount: '4985.00',
+            source_description: 'Transfer from abroad/ACME INC',
+          }),
+          createMockTransaction({
+            amount: '-15.00',
+            is_fee: true,
+            business_id: null,
+            source_description: `Swift Fee: ACME INC 1234500678AB ${remittanceInformation}`,
+          }),
+        ],
+      });
+
+      const invoiceCharge = (
+        overrides: Parameters<typeof createMockDocument>[0] = {},
+      ): DocumentCharge => ({
+        chargeId: 'charge-doc-swift',
+        documents: [
+          createMockDocument({
+            type: DocumentType.Invoice,
+            total_amount: 5000,
+            serial_number: '10010',
+            creditor_id: USER_ID,
+            debtor_id: 'business-a',
+            ...overrides,
+          }),
+        ],
+      });
+
+      it('matches the invoice amount against the amount sent, before the transfer fee', async () => {
+        const result = await scoreMatch(
+          swiftCharge('/RFB/PAYMENT OF 26/12/22'),
+          invoiceCharge(),
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.components.amount).toBe(1.0);
+        expect(result.referenceMatch).toBe(false);
+      });
+
+      it('still matches an invoice for the amount received', async () => {
+        const result = await scoreMatch(
+          swiftCharge('/RFB/PAYMENT OF 26/12/22'),
+          invoiceCharge({ total_amount: 4985 }),
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(result.components.amount).toBe(1.0);
+      });
+
+      it('raises the score when the remittance information names the invoice', async () => {
+        const injector = createMockInjector();
+        const partialPayment = { total_amount: 5600 };
+
+        const unnamed = await scoreMatch(
+          swiftCharge('PAYMENT FOR SERVICES'),
+          invoiceCharge(partialPayment),
+          USER_ID,
+          injector,
+        );
+        const named = await scoreMatch(
+          swiftCharge('INV 10010 NOV LICENSE'),
+          invoiceCharge(partialPayment),
+          USER_ID,
+          injector,
+        );
+
+        expect(unnamed.referenceMatch).toBe(false);
+        expect(named.referenceMatch).toBe(true);
+        expect(named.components).toEqual(unnamed.components);
+        expect(named.confidenceScore).toBe(applyReferenceMatch(unnamed.confidenceScore));
+        expect(named.confidenceScore).toBeGreaterThan(unnamed.confidenceScore);
+        expect(named.confidenceScore).toBeLessThanOrEqual(1);
+      });
+
+      it('ranks the named invoice above an unnamed one of the same amount', async () => {
+        const injector = createMockInjector();
+        const txCharge = swiftCharge('INVOICE 10011');
+
+        const named = await scoreMatch(
+          txCharge,
+          invoiceCharge({ serial_number: '10011', date: '2023-11-01' }),
+          USER_ID,
+          injector,
+        );
+        const unnamed = await scoreMatch(
+          txCharge,
+          invoiceCharge({ serial_number: '10010', date: '2023-11-01' }),
+          USER_ID,
+          injector,
+        );
+
+        expect(named.confidenceScore).toBeGreaterThan(unnamed.confidenceScore);
       });
     });
   });
