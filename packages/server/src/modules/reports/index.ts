@@ -12,6 +12,7 @@ import { depreciationReportResolvers } from './resolvers/depreciation-report.res
 import { dynamicReportCommentsResolver } from './resolvers/dynamic-report-comments.resolver.js';
 import { dynamicReportResolver } from './resolvers/dynamic-report.resolver.js';
 import { pcn874Resolvers } from './resolvers/pcn874.resolver.js';
+import { reportXlsxResolvers } from './resolvers/report-xlsx.resolver.js';
 import { reportsResolvers } from './resolvers/reports.resolver.js';
 import { savedReportViewsResolver } from './resolvers/saved-report-views.resolver.js';
 import { securitiesSemiAnnualReportResolvers } from './resolvers/securities-semi-annual-report.resolver.js';
@@ -25,6 +26,7 @@ import dynamicReport from './typeDefs/dynamic-report.graphql.js';
 import irsCodesReport from './typeDefs/irs-codes-report.graphql.js';
 import pcn from './typeDefs/pcn.graphql.js';
 import profitAndLoss from './typeDefs/profit-and-loss.graphql.js';
+import reportXlsx from './typeDefs/report-xlsx.graphql.js';
 import savedReportViews from './typeDefs/saved-report-views.graphql.js';
 import securitiesSemiAnnualReport from './typeDefs/securities-semi-annual-report.graphql.js';
 import shaam6111Report from './typeDefs/shaam6111-report.graphql.js';
@@ -55,6 +57,7 @@ export const reportsModule = createModule({
     annualRevenue,
     securitiesSemiAnnualReport,
     irsCodesReport,
+    reportXlsx,
   ],
   resolvers: [
     reportsResolvers,
@@ -67,6 +70,7 @@ export const reportsModule = createModule({
     shaam6111Resolvers,
     annualRevenueResolvers,
     securitiesSemiAnnualReportResolvers,
+    reportXlsxResolvers,
   ],
   providers: () => [
     DynamicReportProvider,

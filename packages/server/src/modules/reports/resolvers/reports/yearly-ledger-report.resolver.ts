@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import type {
   FinancialAmount,
   QueryYearlyLedgerReportArgs,
@@ -33,6 +34,9 @@ const MIN_OPENING_BALANCE = 0.01;
 
 type CardRecord = Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
   counterParty?: IGetAllFinancialEntitiesResult;
+  /** The ledger record the movement is one side of, and which of its slots; not in the schema */
+  ledgerRecord: IGetLedgerRecordsByDatesResult;
+  slot: LedgerSlot;
 };
 
 interface Card {
@@ -41,14 +45,19 @@ interface Card {
   records: CardRecord[];
 }
 
-type Slot = 'debit1' | 'debit2' | 'credit1' | 'credit2';
+export type LedgerSlot = 'debit1' | 'debit2' | 'credit1' | 'credit2';
+
+export type YearlyLedger = Awaited<ReturnType<typeof getYearlyLedger>>;
 
 export const yearlyLedgerReport: ResolverFn<
   ResolversTypes['YearlyLedgerReport'],
   ResolversParentTypes['Query'],
   GraphQLModules.Context,
   RequireFields<QueryYearlyLedgerReportArgs, 'year'>
-> = async (_, { year }, { injector }) => {
+> = async (_, { year }, { injector }) => getYearlyLedger(injector, year);
+
+/** The ledger cards of a year, behind both the report on screen and its Excel file. */
+export async function getYearlyLedger(injector: Injector, year: number) {
   const { ownerId, defaultLocalCurrency } = await injector
     .get(AdminContextProvider)
     .getVerifiedAdminContext();
@@ -129,7 +138,7 @@ export const yearlyLedgerReport: ResolverFn<
 
     const addMovement = (
       entityId: string | null,
-      slot: Slot,
+      slot: LedgerSlot,
       amount: number,
       counterParty: IGetAllFinancialEntitiesResult | undefined,
     ) => {
@@ -144,6 +153,8 @@ export const yearlyLedgerReport: ResolverFn<
         reference: record.reference1,
         amount: formatFinancialAmount(amount, defaultLocalCurrency),
         counterParty,
+        ledgerRecord: record,
+        slot,
       });
     };
 
@@ -210,7 +221,7 @@ export const yearlyLedgerReport: ResolverFn<
         return diff;
       }),
   };
-};
+}
 
 function assertRecordShape(record: IGetLedgerRecordsByDatesResult): void {
   const imbalance = Math.abs(

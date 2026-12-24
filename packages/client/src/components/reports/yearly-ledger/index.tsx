@@ -21,6 +21,7 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import { YearlyLedgerXlsxButton } from '../shared/report-xlsx-button.js';
 import { DownloadCSV, unclassifiedAccountsWithOpening } from './download-csv.js';
 
 const yearlyLedgerQuery = graphql`
@@ -239,6 +240,7 @@ export const YearlyLedgerReport = (): ReactElement => {
             maxDate={maxDate}
           />
           <DownloadCSV data={reportData} year={year} />
+          <YearlyLedgerXlsxButton year={year} />
         </div>
       </div>,
     );

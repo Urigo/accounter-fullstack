@@ -420,5 +420,13 @@
   "Document {serial}": "מסמך {serial}",
   "A document of {date}": "מסמך מתאריך {date}",
   "A document of the charge \"{description}\"": "מסמך של החיוב \"{description}\"",
-  "A document with no number or date": "מסמך ללא מספר וללא תאריך"
+  "A document with no number or date": "מסמך ללא מספר וללא תאריך",
+  "Download Excel": "הורדת Excel",
+  "The Excel file could not be created. Please try again.": "לא ניתן היה ליצור את קובץ ה-Excel. נסו שוב.",
+  "Every movement with its account IDs and all counter accounts, the account balances, and the entries of the financial charges": "כל תנועה עם מזהי החשבון וכל החשבונות הנגדיים, יתרות החשבונות, ופקודות היומן של החיובים הפיננסיים",
+  "The report, and the accounts behind each line": "הדו\"ח, והחשבונות שמאחורי כל שורה",
+  "Salary cost {year} (Excel)": "עלות שכר {year} (Excel)",
+  "What each employee cost in the whole year, by component and by month": "העלות של כל עובד בכל השנה, לפי רכיב ולפי חודש",
+  "Save the report first: the Excel file is made from the saved report": "יש לשמור קודם את הדו\"ח: קובץ ה-Excel נוצר מהדו\"ח השמור",
+  "Every line with its accounts, their IDs and codes, and the accounts with a balance that the report leaves out": "כל שורה עם החשבונות שלה, המזהים והקודים שלהם, והחשבונות עם יתרה שאינם בדו\"ח"
 }
