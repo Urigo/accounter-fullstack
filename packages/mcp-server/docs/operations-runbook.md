@@ -14,7 +14,8 @@ the mutation fields of every operation.
 - **Endpoints**:
   - `GET /health` — liveness/readiness (no auth).
   - `GET /metrics` — in-process telemetry snapshot (JSON, no auth).
-  - `GET /.well-known/oauth-protected-resource` — RFC 9728 discovery (no auth).
+  - `GET /.well-known/oauth-protected-resource` (and the path-suffixed alias
+    `/.well-known/oauth-protected-resource/mcp`) — RFC 9728 discovery (no auth).
   - `GET|POST /mcp` — MCP transport (JSON-RPC 2.0), bearer-authenticated.
 - **Kill-switch**: `MCP_ENABLED=0` disables only the MCP transport (`/mcp`) and its OAuth metadata
   route (both return `404`); `/health` and `/metrics` stay available.

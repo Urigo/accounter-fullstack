@@ -1,6 +1,9 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROTECTED_RESOURCE_METADATA_PATH } from '../oauth/metadata.js';
+import {
+  PROTECTED_RESOURCE_MCP_METADATA_PATH,
+  PROTECTED_RESOURCE_METADATA_PATH,
+} from '../oauth/metadata.js';
 
 // Silence structured log output during server tests.
 vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -73,7 +76,10 @@ describe('GET /health', () => {
 });
 
 describe('GET /.well-known/oauth-protected-resource', () => {
-  it('returns 200 with the config-driven metadata document', async () => {
+  it.each([
+    ['canonical', PROTECTED_RESOURCE_METADATA_PATH],
+    ['path-suffixed alias', PROTECTED_RESOURCE_MCP_METADATA_PATH],
+  ])('returns 200 with the config-driven metadata document at the %s path', async (_name, url) => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
     vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
     vi.stubEnv('AUTH0_AUDIENCE', 'aud');
@@ -81,17 +87,19 @@ describe('GET /.well-known/oauth-protected-resource', () => {
     const { resetEnvCache } = await import('../config/env.js');
     resetEnvCache();
 
-    const res = mockRes();
-    await requestHandler(mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }), res);
+    try {
+      const res = mockRes();
+      await requestHandler(mockReq({ method: 'GET', url }), res);
 
-    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
-    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
-    expect(body.resource).toBe('https://mcp.example.com');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-    expect(body.bearer_methods_supported).toEqual(['header']);
-
-    vi.unstubAllEnvs();
-    resetEnvCache();
+      expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+      const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
+      expect(body.resource).toBe('https://mcp.example.com');
+      expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
+      expect(body.bearer_methods_supported).toEqual(['header']);
+    } finally {
+      vi.unstubAllEnvs();
+      resetEnvCache();
+    }
   });
 });
 
@@ -131,7 +139,18 @@ describe('MCP kill-switch (MCP_ENABLED=0)', () => {
         mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }),
         meta,
       );
-      expect(meta.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
+      expect(meta.writeHead).toHaveBeenCalledWith(404, {
+        'Content-Type': 'application/json',
+      });
+
+      const metaAlias = mockRes();
+      await requestHandler(
+        mockReq({ method: 'GET', url: PROTECTED_RESOURCE_MCP_METADATA_PATH }),
+        metaAlias,
+      );
+      expect(metaAlias.writeHead).toHaveBeenCalledWith(404, {
+        'Content-Type': 'application/json',
+      });
     });
   });
 });

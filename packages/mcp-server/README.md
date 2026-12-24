@@ -147,7 +147,8 @@ Two deliberate exceptions:
 
 ## OAuth discovery
 
-`GET /.well-known/oauth-protected-resource` serves an
+`GET /.well-known/oauth-protected-resource` (and its path-suffixed alias
+`/.well-known/oauth-protected-resource/mcp` for clients that append the resource path) serves an
 [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected-resource metadata document so Claude
 clients can discover the authorization server:
 

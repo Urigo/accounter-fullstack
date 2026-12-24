@@ -11,6 +11,7 @@ import { completionFields, createRequestLogger, log } from './logger.js';
 import { mcpHttpHandler } from './mcp/handler.js';
 import {
   buildProtectedResourceMetadata,
+  PROTECTED_RESOURCE_MCP_METADATA_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
 } from './oauth/metadata.js';
 import { getMetrics } from './observability/metrics.js';
@@ -58,6 +59,14 @@ export function normalizeRoutePath(route: string): string {
   return route.length > 1 ? route.replace(/\/+$/, '') || '/' : route;
 }
 
+const sendProtectedResourceMetadata: RouteHandler = (_req, res) => {
+  const body = buildProtectedResourceMetadata({
+    resource: env.server.publicBaseUrl,
+    authorizationServers: [env.auth0.issuerUrl],
+  });
+  sendJson(res, 200, body);
+};
+
 export const routes: Record<string, Record<string, RouteHandler>> = {
   GET: {
     '/health': (_req, res) => {
@@ -74,14 +83,10 @@ export const routes: Record<string, Record<string, RouteHandler>> = {
       sendJson(res, 200, getMetrics().snapshot());
     },
     // OAuth 2.0 Protected Resource Metadata (RFC 9728) — lets Claude clients
-    // discover the Auth0 authorization server for this resource.
-    [PROTECTED_RESOURCE_METADATA_PATH]: (_req, res) => {
-      const body = buildProtectedResourceMetadata({
-        resource: env.server.publicBaseUrl,
-        authorizationServers: [env.auth0.issuerUrl],
-      });
-      sendJson(res, 200, body);
-    },
+    // discover the Auth0 authorization server for this resource. Also served at
+    // the path-suffixed alias for clients that append the `/mcp` resource path.
+    [PROTECTED_RESOURCE_METADATA_PATH]: sendProtectedResourceMetadata,
+    [PROTECTED_RESOURCE_MCP_METADATA_PATH]: sendProtectedResourceMetadata,
     // Streamable HTTP's optional GET (server-initiated SSE stream) is not
     // supported in this phase — respond deterministically.
     [MCP_ROUTE_PATH]: (_req, res) => {
@@ -169,7 +174,10 @@ export async function requestHandler(req: IncomingMessage, res: ServerResponse):
     // Kill-switch: when MCP is disabled the server serves health only, so the
     // MCP transport and its OAuth resource-metadata discovery route are treated
     // as absent (404) rather than being advertised/served.
-    const isMcpRoute = route === MCP_ROUTE_PATH || route === PROTECTED_RESOURCE_METADATA_PATH;
+    const isMcpRoute =
+      route === MCP_ROUTE_PATH ||
+      route === PROTECTED_RESOURCE_METADATA_PATH ||
+      route === PROTECTED_RESOURCE_MCP_METADATA_PATH;
     const handler = isMcpRoute && !env.server.enabled ? undefined : routes[context.method]?.[route];
     if (handler) {
       await handler(req, res);

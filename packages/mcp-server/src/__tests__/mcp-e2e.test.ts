@@ -211,6 +211,14 @@ describe('discovery and the 401 challenge', () => {
     expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
   });
 
+  it('serves the path-suffixed OAuth protected-resource metadata alias', async () => {
+    const res = await getPath('/.well-known/oauth-protected-resource/mcp');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as JsonRecord;
+    expect(body.resource).toBe('https://mcp.example.com');
+    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
+  });
+
   it('challenges an unauthenticated POST /mcp with 401 + resource_metadata pointer', async () => {
     const res = await rpc('tools/list');
     expect(res.status).toBe(401);
