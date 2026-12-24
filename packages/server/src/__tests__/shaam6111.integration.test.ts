@@ -60,7 +60,10 @@ const ENTITIES = {
 } as const;
 type EntityName = keyof typeof ENTITIES | 'gifts';
 
-/** Test-only sort codes; 810 / 940 are the revenue / G&A sort codes the tax report reads */
+/** The revenue and G&A sort codes, which the tax report reads by number */
+const SHARED_SORT_CODES = [810, 940];
+
+/** This suite's own sort codes, and the shared ones */
 const SORT_CODES: Array<{ key: number; name: string; defaultIrsCode: number | null }> = [
   { key: 9101, name: '6111 test banks', defaultIrsCode: 7110 },
   { key: 9102, name: '6111 test customers', defaultIrsCode: null },
@@ -254,13 +257,12 @@ async function removeFixture() {
         [giftsEntityId, originalGiftsCodes.sort_code, originalGiftsCodes.irs_code],
       );
     }
+    // The shared ones stay: the admin business is shared with suites running in parallel, which
+    // have entities on them too. Deleting them only when no entity uses them is not enough, as an
+    // entity in another suite's open transaction cannot be seen and then fails the delete.
     await client.query(
-      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)
-         AND NOT EXISTS (
-           SELECT 1 FROM ${qualifyTable('financial_entities')} fe
-           WHERE fe.owner_id = $1 AND fe.sort_code = ${qualifyTable('sort_codes')}.key
-         )`,
-      [ADMIN_ID, SORT_CODES.map(({ key }) => key)],
+      `DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = $1 AND key = ANY($2)`,
+      [ADMIN_ID, SORT_CODES.map(({ key }) => key).filter(key => !SHARED_SORT_CODES.includes(key))],
     );
   });
 }
