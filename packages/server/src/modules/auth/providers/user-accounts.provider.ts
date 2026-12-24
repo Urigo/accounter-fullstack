@@ -68,7 +68,7 @@ const findAccountByAuth0Id = sql<IFindAccountByAuth0IdQuery>`
 `;
 
 const listMemberships = sql<IListMembershipsQuery>`
-  SELECT user_id, business_id, role_id
+  SELECT business_id, role_id
   FROM accounter_schema.business_users
   WHERE user_id = $userId!
   ORDER BY updated_at DESC;
@@ -345,13 +345,10 @@ function toLogin(proven: ProvenLogin): Login {
   return { ...proven, email, displayName, auth0UserId };
 }
 
-type Membership = BusinessMembership & { userId: string };
-
-const toMembership = (row: {
-  user_id: string;
-  business_id: string;
-  role_id: string;
-}): Membership => ({ businessId: row.business_id, roleId: row.role_id, userId: row.user_id });
+const toMembership = (row: { business_id: string; role_id: string }): BusinessMembership => ({
+  businessId: row.business_id,
+  roleId: row.role_id,
+});
 
 export type OpenedAccount = {
   userId: string;
@@ -382,15 +379,17 @@ export class UserAccountsProvider {
   }
 
   /** The businesses the person belongs to, the last one that changed first. */
-  public async listMemberships(userId: string): Promise<Membership[]> {
+  public async listMemberships(userId: string): Promise<BusinessMembership[]> {
     return (await listMemberships.run({ userId }, this.db)).map(toMembership);
   }
 
-  /** The same for whoever has this Auth0 login. Empty when nobody does. */
-  public async listMembershipsByAuth0Login(auth0UserId: string): Promise<Membership[]> {
+  /** Whose Auth0 login this is, with their businesses. Null for whoever belongs to none. */
+  public async findMemberByAuth0Login(
+    auth0UserId: string,
+  ): Promise<{ userId: string; memberships: BusinessMembership[] } | null> {
     const { provider, subject } = toLogin({ provider: 'AUTH0', subject: auth0UserId, email: null });
     const rows = await listMembershipsByLogin.run({ provider, subject, auth0UserId }, this.db);
-    return rows.map(toMembership);
+    return rows.length ? { userId: rows[0].user_id, memberships: rows.map(toMembership) } : null;
   }
 
   /**

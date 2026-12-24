@@ -92,8 +92,8 @@ describe('an Auth0 token', () => {
       },
       tenant: { businessId: 'b-1', roleId: 'business_owner' },
       memberships: [
-        { businessId: 'b-1', roleId: 'business_owner', userId: 'u-1' },
-        { businessId: 'b-2', roleId: 'accountant', userId: 'u-1' },
+        { businessId: 'b-1', roleId: 'business_owner' },
+        { businessId: 'b-2', roleId: 'accountant' },
       ],
       activeReadScope: { businessIds: ['b-1', 'b-2'] },
     });
@@ -242,32 +242,29 @@ describe('AuthContextProvider read-scope resolution', () => {
     expect(result?.tenant.roleId).toBe('accountant');
   });
 
-  it('re-points the user to their membership in the scoped business', async () => {
-    // One Auth0 subject, a different local user id in each business.
+  it('gives the user the role they have in the scoped business', async () => {
     const rows = [
       { user_id: 'u-1', business_id: 'b-1', role_id: 'accountant' },
-      { user_id: 'u-2', business_id: 'b-2', role_id: 'business_owner' },
+      { user_id: 'u-1', business_id: 'b-2', role_id: 'business_owner' },
     ];
     const result = await makeJwtProvider(rows, {
       kind: 'valid',
       businessIds: ['b-2'],
     }).getAuthContext();
     expect(result?.tenant.businessId).toBe('b-2');
-    expect(result?.user?.userId).toBe('u-2');
     expect(result?.user?.roleId).toBe('business_owner');
   });
 
-  it('keeps the primary user when the tenant is not re-pointed', async () => {
+  it('keeps the primary role when the tenant is not re-pointed', async () => {
     const rows = [
       { user_id: 'u-1', business_id: 'b-1', role_id: 'business_owner' },
-      { user_id: 'u-2', business_id: 'b-2', role_id: 'accountant' },
+      { user_id: 'u-1', business_id: 'b-2', role_id: 'accountant' },
     ];
     const result = await makeJwtProvider(rows, {
       kind: 'valid',
       businessIds: ['b-1', 'b-2'],
     }).getAuthContext();
     expect(result?.tenant.businessId).toBe('b-1');
-    expect(result?.user?.userId).toBe('u-1');
     expect(result?.user?.roleId).toBe('business_owner');
   });
 
@@ -383,7 +380,7 @@ describe('handleDevBypassAuth', () => {
         businessId: 'biz-456',
         roleId: 'business_owner',
       },
-      memberships: [{ businessId: 'biz-456', roleId: 'business_owner', userId: 'user-123' }],
+      memberships: [{ businessId: 'biz-456', roleId: 'business_owner' }],
       activeReadScope: { businessIds: ['biz-456'] },
     });
   });
@@ -423,8 +420,8 @@ describe('handleDevBypassAuth', () => {
     expect(query).toHaveBeenCalledWith(expect.not.stringContaining('LIMIT 1'), ['user-1']);
     expect(result?.tenant.businessId).toBe('biz-1');
     expect(result?.memberships).toEqual([
-      { businessId: 'biz-1', roleId: 'business_owner', userId: 'user-1' },
-      { businessId: 'biz-2', roleId: 'accountant', userId: 'user-1' },
+      { businessId: 'biz-1', roleId: 'business_owner' },
+      { businessId: 'biz-2', roleId: 'accountant' },
     ]);
   });
 });

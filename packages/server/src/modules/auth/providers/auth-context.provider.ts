@@ -78,7 +78,6 @@ export async function handleDevBypassAuth(
   const memberships: BusinessMembership[] = rows.map(row => ({
     businessId: row.business_id,
     roleId: row.role_id,
-    userId: row.user_id,
   }));
 
   return {
@@ -342,9 +341,9 @@ export class AuthContextProvider {
     const emailVerified = claims['email_verified'] === true;
     const identity = { auth0UserId, email, emailVerified, session: null };
 
-    const memberships = await this.accounts.listMembershipsByAuth0Login(auth0UserId);
-    if (memberships.length) {
-      return { ...identity, userId: memberships[0].userId, memberships };
+    const member = await this.accounts.findMemberByAuth0Login(auth0UserId);
+    if (member) {
+      return { ...identity, ...member };
     }
     // Nobody has used this login here yet, or its account has no workspace. The same verified
     // address leads to the person's account, and connects the login to it.
@@ -442,17 +441,11 @@ export class AuthContextProvider {
       businessName: targetMembership?.businessName,
     };
 
-    // The user acts through their membership in the write-target business too. Its role is what
-    // authorization checks must see, and its local user id is the one `business_users` holds for
-    // that business: one Auth0 subject can map to a different user id per business, and the audit
-    // log and invitation foreign keys reference the (user, business) pair.
-    const user = context.user
-      ? {
-          ...context.user,
-          userId: targetMembership?.userId ?? context.user.userId,
-          roleId: targetMembership?.roleId ?? context.user.roleId,
-        }
-      : context.user;
+    // The role the user has in that business is the one authorization checks must see.
+    const user = context.user && {
+      ...context.user,
+      roleId: targetMembership?.roleId ?? context.user.roleId,
+    };
 
     return { ...context, user, tenant, activeReadScope: narrowed };
   }

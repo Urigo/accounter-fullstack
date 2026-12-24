@@ -20,10 +20,8 @@ import type { AuthModule } from '../types.js';
  *
  * An authenticated user with no memberships returns an empty list, not an error.
  *
- * Each membership's `id` is a composite of the membership's local user id and the
- * business id, since a membership has no single-column identity of its own. One
- * Auth0 subject can have a different user id in each business, so the request's
- * user id (which follows the scoped business) is only the fallback.
+ * Each membership's `id` is a composite of the user id and the business id, since a
+ * membership has no single-column identity of its own.
  */
 export const membershipsResolvers: AuthModule.Resolvers = {
   Query: {
@@ -35,7 +33,7 @@ export const membershipsResolvers: AuthModule.Resolvers = {
         const businessNames = await resolveMembershipBusinessNames(injector, memberships);
 
         return memberships.map(membership => ({
-          id: `${membership.userId ?? userId}:${membership.businessId}`,
+          id: `${userId}:${membership.businessId}`,
           businessId: membership.businessId,
           roleId: membership.roleId,
           businessName: membership.businessName ?? businessNames.get(membership.businessId) ?? null,
