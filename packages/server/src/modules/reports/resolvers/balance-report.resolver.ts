@@ -11,15 +11,14 @@ import {
   todayTimelessDate,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
+import { resolveReportScope, type ReportScope } from '../helpers/balance-report-scope.helper.js';
 import {
   balanceReportShares,
   explainBankBalanceChange,
@@ -35,48 +34,9 @@ import type {
   ReportsModule,
 } from '../types.js';
 
-/**
- * The business a report is about. An explicit owner is validated against the read scope (throws if
- * out of scope); blank or omitted defaults to the primary business.
- */
-async function resolveReportOwner(
-  injector: Injector,
-  ownerId: string | null | undefined,
-): Promise<string> {
-  const trimmedOwnerId = ownerId?.trim();
-  if (trimmedOwnerId) {
-    await injector.get(ScopeProvider).getReadScope([trimmedOwnerId]);
-    return trimmedOwnerId;
-  }
-  return (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
-}
-
 /** An empty list filters nothing, as a list left out does. */
 function listFilter(ids: readonly string[] | null | undefined): string[] | null {
   return ids?.length ? [...ids] : null;
-}
-
-/** The business a report is about, and the counterparties whose transactions it leaves out. */
-type ReportScope = { ownerId: string; internalBusinessIds: string[] | null };
-
-async function resolveReportScope(
-  injector: Injector,
-  filters: BalanceReportFilters,
-): Promise<ReportScope> {
-  const ownerId = await resolveReportOwner(injector, filters.ownerId);
-  if (filters.includeInternalTransfers) {
-    return { ownerId, internalBusinessIds: null };
-  }
-  if (filters.internalBusinessIds) {
-    return { ownerId, internalBusinessIds: [...filters.internalBusinessIds] };
-  }
-  const context = await injector
-    .get(AdminContextProvider)
-    .adminContextByOwnerIdLoader.load(ownerId);
-  return {
-    ownerId,
-    internalBusinessIds: context ? getFinancialAccountsBusinessesIds(context) : null,
-  };
 }
 
 /** The transactions a balance report counts under its filters. */

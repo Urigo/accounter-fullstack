@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { BalanceReportProvider } from '../../../reports/providers/balance-report.provider.js';
 import type { MonthDataProto } from '../../types.js';
@@ -20,14 +21,16 @@ const providers = new Map<unknown, unknown>([
   [
     AdminContextProvider,
     {
-      getVerifiedAdminContext: async () => ({
-        ownerId: 'owner',
-        defaultCryptoConversionFiatCurrency: Currency.Usd,
-        financialAccounts: { internalWalletsIds: ['bank', 'card'] },
-        bankDeposits: { bankDepositBusinessId: 'deposit' },
-      }),
+      getVerifiedAdminContext: async () => ({ ownerId: 'owner' }),
+      adminContextByOwnerIdLoader: {
+        load: async () => ({
+          financialAccounts: { internalWalletsIds: ['bank', 'card'] },
+          bankDeposits: { bankDepositBusinessId: 'deposit' },
+        }),
+      },
     },
   ],
+  [ScopeProvider, { getBusinessPreference: async () => Currency.Usd }],
   [BalanceReportProvider, { getNormalizedBalanceTransactions }],
   [ExchangeProvider, { getExchangeRates }],
 ]);

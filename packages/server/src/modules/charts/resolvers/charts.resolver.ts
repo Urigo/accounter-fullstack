@@ -6,9 +6,9 @@ import {
   startOfTimelessMonth,
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
-import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
+import { resolveReportScope } from '../../reports/helpers/balance-report-scope.helper.js';
 import { BalanceReportProvider } from '../../reports/providers/balance-report.provider.js';
 import type { ChartsModule, MonthDataProto } from '../types.js';
 
@@ -16,18 +16,22 @@ export const chartsResolvers: ChartsModule.Resolvers = {
   Query: {
     incomeExpenseChart: async (_, { filters }, { injector }) => {
       try {
-        const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-        const currency = filters.currency ?? adminContext.defaultCryptoConversionFiatCurrency;
-        // The balance report's rows, so both count the same transactions on the same days.
-        const transactions = await injector
-          .get(BalanceReportProvider)
-          .getNormalizedBalanceTransactions({
+        // The balance report's scope and rows, so both count the same transactions on the same days.
+        const scope = await resolveReportScope(injector);
+        const [preferredCurrency, transactions] = await Promise.all([
+          filters.currency ??
+            injector
+              .get(ScopeProvider)
+              .getBusinessPreference(scope.ownerId, 'defaultCryptoConversionFiatCurrency'),
+          injector.get(BalanceReportProvider).getNormalizedBalanceTransactions({
             fromDate: filters.fromDate,
             toDate: filters.toDate,
-            ownerId: adminContext.ownerId,
-            internalBusinessIds: getFinancialAccountsBusinessesIds(adminContext),
-          });
+            ...scope,
+          }),
+        ]);
 
+        // The rows are in USD already.
+        const currency = preferredCurrency ?? Currency.Usd;
         const dates = [...new Set(transactions.map(({ debit_date }) => debit_date!))];
         const usdRates = new Map(
           await Promise.all(
