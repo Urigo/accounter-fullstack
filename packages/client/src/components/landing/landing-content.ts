@@ -151,8 +151,9 @@ export type LandingContent = {
     heading: SectionHeadingContent;
     company: TitledText & {
       steps: string[];
+      /** Opens the sign-up form: the request itself is sent after signing in. */
       action: string;
-      /** Before the address, for a visitor whose browser opens no mail program. */
+      /** Before the address, for a visitor who would rather write than create a login first. */
       orWrite: string;
       copy: string;
       copied: string;
@@ -614,15 +615,15 @@ const EN: LandingContent = {
     },
     company: {
       title: 'You want Accounter for your company',
-      description: 'Send us a request and we open a workspace for the company.',
+      description: 'Create a login and send us a request. We open a workspace for the company.',
       steps: [
-        'Write to us with the company’s name and number, and the email address you will sign in with.',
-        'We answer by email and open a workspace for the company.',
-        'You receive an invitation link. Sign in with that address and accept it. The link is good for seven days.',
+        'Create a login, then send the request from the screen you land on: the company’s name and number, and the banks and cards it uses.',
+        'We read the request and open a workspace for the company.',
+        'Your invitation appears on that same screen. Accept it there: it stays open for seven days.',
         'Connect your banks and cards, forward your invoices to the workspace’s inbox and invite your accountant.',
       ],
-      action: 'Write the request',
-      orWrite: 'Or write to',
+      action: 'Create a login',
+      orWrite: 'Or send the request by email to',
       copy: 'Copy the address',
       copied: 'Copied',
     },
@@ -1062,15 +1063,15 @@ const HE: LandingContent = {
     },
     company: {
       title: 'רוצים את Accounter לחברה שלכם',
-      description: 'שלחו לנו בקשה ונפתח סביבת עבודה לחברה.',
+      description: 'צרו משתמש ושלחו לנו בקשה. אנחנו פותחים סביבת עבודה לחברה.',
       steps: [
-        'כתבו לנו את שם החברה ומספר הח.פ., ואת כתובת המייל שאיתה תתחברו.',
-        'אנחנו עונים במייל ופותחים סביבת עבודה לחברה.',
-        'אתם מקבלים קישור הזמנה. מתחברים עם אותה כתובת ומאשרים. הקישור תקף לשבעה ימים.',
+        'צרו משתמש ושלחו את הבקשה מהמסך שאליו תגיעו: שם החברה ומספר הח.פ., והבנקים והכרטיסים שלה.',
+        'אנחנו קוראים את הבקשה ופותחים סביבת עבודה לחברה.',
+        'ההזמנה מופיעה באותו מסך. מאשרים אותה שם: היא תקפה לשבעה ימים.',
         'מחברים את הבנקים והכרטיסים, מעבירים חשבוניות לתיבת המייל של סביבת העבודה ומזמינים את רואה החשבון.',
       ],
-      action: 'כתיבת הבקשה',
-      orWrite: 'או כתבו אל',
+      action: 'יצירת משתמש',
+      orWrite: 'או שלחו את הבקשה במייל אל',
       copy: 'העתקת הכתובת',
       copied: 'הועתק',
     },

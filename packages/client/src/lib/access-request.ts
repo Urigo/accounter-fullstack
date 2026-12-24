@@ -1,10 +1,11 @@
 /**
- * The request a company sends to get a workspace.
+ * The request a company sends to get a workspace, by email.
  *
- * Accounter's hosted service is opened by invitation, and a request is an email to the address
- * below. The landing page and the screen a signed-in person without a workspace lands on both link
- * to it, with the same questions already written into the message: what the answer needs is what
- * creating a workspace needs.
+ * Accounter's hosted service is opened by invitation. A request is sent from the app, by a
+ * signed-in person on the screen they land on with no workspace (`WorkspaceRequestSection`), and
+ * stored there. The email below is the other way: the landing page links to it for a visitor who
+ * has not signed in, with the same questions already written into the message, and the screen with
+ * the form names the address. What the answer needs is what creating a workspace needs.
  *
  * `accounter.tax` runs Cloudflare Email Routing for the per-business inboxes, so an alias on the
  * same zone is the cheapest destination to keep working.

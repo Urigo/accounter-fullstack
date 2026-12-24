@@ -1,15 +1,15 @@
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useClaimInvitation } from '../../hooks/use-claim-invitation.js';
 import { useLogout } from '../../hooks/use-logout.js';
 import { useViewer } from '../../hooks/use-viewer.js';
-import { language, t } from '../../i18n/index.js';
-import { ACCESS_REQUEST_EMAIL, accessRequestMailto } from '../../lib/access-request.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 import { Button } from '../ui/button.js';
+import { WorkspaceRequestSection, type WorkspaceRequestView } from './workspace-request.js';
 
 /**
  * Terminal screen for an authenticated identity that cannot use the app yet.
@@ -23,8 +23,10 @@ import { Button } from '../ui/button.js';
  * where they accept it: the invitation link is no longer the only way in.
  *
  * Someone with no invitation at all is either waiting for one or wants a workspace
- * for a company of their own. The screen says what each of them does next, and the
- * second gets the request already addressed and carrying the email they signed in with.
+ * for a company of their own. The screen says what each of them does next. The second
+ * sends the request from here (`WorkspaceRequestSection`): it is stored with the login
+ * they signed in with, shows as received, and its approval is an invitation to that
+ * login, which then appears on this same screen.
  */
 export function WelcomePage(): ReactElement {
   const { isAuthenticated, isLoading } = useAuth0();
@@ -38,6 +40,9 @@ export function WelcomePage(): ReactElement {
   const { fetching: claiming, claimInvitation } = useClaimInvitation();
   const handleLogout = useLogout();
   const navigate = useNavigate();
+  // The request as the server stored it when it was sent from here, so "Request received" shows
+  // without asking for `viewer` again. Checking again drops it: the server's answer is newer.
+  const [sentRequest, setSentRequest] = useState<WorkspaceRequestView | null>(null);
 
   // Provisioning can complete out-of-band (an admin adds the membership), so
   // send an already-active viewer back to the app rather than stranding them.
@@ -94,6 +99,18 @@ export function WelcomePage(): ReactElement {
   const hasPendingInvitation = !canClaim && viewer?.hasPendingInvitation === true;
   const isEmailUnverified = viewer?.status === 'EMAIL_UNVERIFIED';
   const hasNoInvitation = !canClaim && !hasPendingInvitation && !isEmailUnverified;
+  const workspaceRequest: WorkspaceRequestView | null =
+    sentRequest ?? viewer?.workspaceRequest ?? null;
+  // An approved request is answered by an invitation to the business created for it.
+  const approvedInvitation =
+    workspaceRequest?.status === 'APPROVED'
+      ? pendingInvitations.find(invitation => invitation.businessId === workspaceRequest.businessId)
+      : undefined;
+
+  const handleCheckAgain = () => {
+    setSentRequest(null);
+    refreshViewer();
+  };
 
   const handleClaim = async (invitationId: string) => {
     const result = await claimInvitation(invitationId);
@@ -118,7 +135,7 @@ export function WelcomePage(): ReactElement {
         : t('No workspace yet');
 
   return (
-    <div className="flex items-center justify-center h-screen px-4">
+    <div className="flex items-center justify-center min-h-screen px-4 py-10">
       <div className="text-center max-w-md space-y-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold">{title}</h1>
@@ -131,6 +148,13 @@ export function WelcomePage(): ReactElement {
 
         {canClaim ? (
           <>
+            {approvedInvitation && workspaceRequest ? (
+              <p className="font-medium" data-testid="workspace-request-approved-invitation">
+                {t('Your request for {company} was approved.', {
+                  company: workspaceRequest.companyName,
+                })}
+              </p>
+            ) : null}
             <p className="text-muted-foreground">
               {pendingInvitations.length === 1
                 ? t('An invitation is waiting for your email address. Accept it to get started.')
@@ -191,21 +215,11 @@ export function WelcomePage(): ReactElement {
               </section>
               <section className="space-y-2 rounded-md border p-4">
                 <h2 className="font-medium">{t('You want Accounter for your company')}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    "We open a workspace for each company ourselves. Send us the company's details and we will invite this address.",
-                  )}
-                </p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
-                  <Button asChild>
-                    <a href={accessRequestMailto(language, viewer?.email ?? undefined)}>
-                      {t('Request a workspace')}
-                    </a>
-                  </Button>
-                  <span className="text-sm text-muted-foreground">
-                    {t('Or write to {email}', { email: ACCESS_REQUEST_EMAIL })}
-                  </span>
-                </div>
+                <WorkspaceRequestSection
+                  request={workspaceRequest}
+                  email={viewer?.email}
+                  onSent={setSentRequest}
+                />
               </section>
             </div>
           </>
@@ -214,7 +228,7 @@ export function WelcomePage(): ReactElement {
         <div className="flex gap-2 justify-center">
           <Button
             variant={canClaim || hasNoInvitation ? 'outline' : 'default'}
-            onClick={refreshViewer}
+            onClick={handleCheckAgain}
           >
             {t('Check again')}
           </Button>

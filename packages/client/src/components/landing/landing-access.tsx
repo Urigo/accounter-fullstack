@@ -12,6 +12,10 @@ import { buttonClass, ButtonLink, Ltr, Section, SectionHeading } from './landing
  * access", with nothing saying which was theirs: signing in without an invitation ends on a screen
  * with no workspace, and the request was a blank email. Each of the three people who arrive here
  * gets their own way in, and the one that takes days says what the days are for.
+ *
+ * A company's request is sent from the app, by the person who will own the workspace: they create
+ * a login, and the screen they land on has the form. The email is still here, for someone who
+ * would rather write first.
  */
 export function LandingAccess(): ReactElement {
   const login = useLogin();
@@ -40,14 +44,23 @@ export function LandingAccess(): ReactElement {
           </ol>
 
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <ButtonLink href={accessRequestMailto(lang)} size="lg">
+            <button
+              type="button"
+              className={buttonClass('primary', 'lg')}
+              onClick={() => void login({ signUp: true })}
+            >
               {access.company.action}
               <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
-            </ButtonLink>
-            {/* The button needs a mail program. The address works for everyone else. */}
+            </button>
+            {/* The link needs a mail program. The address can be copied by everyone else. */}
             <p className="hc-body-dense flex flex-wrap items-center gap-x-2 gap-y-1 text-hc-fg-2">
               {access.company.orWrite}
-              <Ltr className="hc-code text-hc-fg">{ACCESS_REQUEST_EMAIL}</Ltr>
+              <a
+                href={accessRequestMailto(lang)}
+                className="hc-focus rounded-hc-sm underline underline-offset-4"
+              >
+                <Ltr className="hc-code text-hc-fg">{ACCESS_REQUEST_EMAIL}</Ltr>
+              </a>
               <CopyAddress copy={access.company.copy} copied={access.company.copied} />
             </p>
           </div>

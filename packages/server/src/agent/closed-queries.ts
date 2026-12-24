@@ -8,6 +8,8 @@
  * the invoice is the task. Its description and the MCP server both say that a page is data.
  */
 export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
+  // A workspace request is written by someone who is not a user yet: anyone with a login.
+  'adminWorkspaceRequests',
   'agentFeedback',
   // Subjects and sender names in the email log are written by whoever sent the email.
   'emailIngestionLog',

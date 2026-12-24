@@ -9,7 +9,9 @@ import { CONTENT } from '../landing-content.js';
 import { LANDING_SEO, landingLangOfPath, type LandingLang } from '../landing-seo.js';
 
 const { loginWithRedirectMock, setThemeMock, themeMock } = vi.hoisted(() => ({
-  loginWithRedirectMock: vi.fn(() => Promise.resolve()),
+  loginWithRedirectMock: vi.fn((_options?: { authorizationParams?: { screen_hint?: string } }) =>
+    Promise.resolve(),
+  ),
   setThemeMock: vi.fn(),
   themeMock: { resolvedTheme: 'light' },
 }));
@@ -104,23 +106,42 @@ describe.each(['he', 'en'] as const)('LandingPage in %s', lang => {
     }
   });
 
-  it('says how to get in: a request that is already addressed, and the way in for the invited', () => {
+  it('says how to get in: a login to send the request from, and the way in for the invited', () => {
     const container = open(lang);
     const access = container.querySelector('#get-started')!;
-    const request = access.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
 
-    expect(request?.getAttribute('href')).toContain(`mailto:${ACCESS_REQUEST_EMAIL}?subject=`);
-    // The address is on the page too, for a visitor whose browser opens no mail program.
-    expect(access.textContent).toContain(ACCESS_REQUEST_EMAIL);
     expect(access.textContent).toContain(CONTENT[lang].access.company.title);
     expect(access.textContent).toContain(CONTENT[lang].access.invited.title);
     expect(access.textContent).toContain(CONTENT[lang].access.selfHost.title);
 
+    // A company's request is sent from the app, so its way in starts with a login of their own.
+    const createLogin = [...access.querySelectorAll('button')].find(
+      button => button.textContent === CONTENT[lang].access.company.action,
+    );
+    act(() => createLogin?.click());
+    expect(loginWithRedirectMock).toHaveBeenCalledTimes(1);
+    expect(loginWithRedirectMock.mock.calls[0][0]?.authorizationParams?.screen_hint).toBe('signup');
+
+    // Someone invited already has a login, or makes one on the way: no sign-up form for them.
     const login = [...access.querySelectorAll('button')].find(
       button => button.textContent === CONTENT[lang].access.invited.action,
     );
     act(() => login?.click());
-    expect(loginWithRedirectMock).toHaveBeenCalledTimes(1);
+    expect(loginWithRedirectMock).toHaveBeenCalledTimes(2);
+    expect(
+      loginWithRedirectMock.mock.calls[1][0]?.authorizationParams?.screen_hint,
+    ).toBeUndefined();
+  });
+
+  it('keeps the request by email for a visitor who has not signed in', () => {
+    const container = open(lang);
+    const access = container.querySelector('#get-started')!;
+    const request = access.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
+
+    // Already addressed, with the questions written in.
+    expect(request?.getAttribute('href')).toContain(`mailto:${ACCESS_REQUEST_EMAIL}?subject=`);
+    // The address is on the page too, for a visitor whose browser opens no mail program.
+    expect(access.textContent).toContain(ACCESS_REQUEST_EMAIL);
   });
 
   it('links to the other language as a page of its own', () => {
