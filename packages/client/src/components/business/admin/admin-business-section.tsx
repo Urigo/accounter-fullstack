@@ -38,7 +38,7 @@ import {
   AccountingSystem,
   BusinessType,
   ReportingMethod,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
 import type { UpdateAdminBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,

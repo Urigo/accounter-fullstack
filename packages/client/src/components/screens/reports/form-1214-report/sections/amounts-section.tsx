@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  Form1214AmountsSectionFragmentDoc,
-  type Form1214AmountsSectionFragment,
-} from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
 import { t } from '../../../../../i18n/index.js';
+import type {
+  AmountsSection_report$data,
+  AmountsSection_report$key,
+} from '../../../../../relay/__generated__/AmountsSection_report.graphql.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { Form } from '../../../../ui/form.js';
@@ -38,9 +38,8 @@ import { EditorActions } from '../profile-editor-parts.js';
 import { useForm1214Report } from '../report-context.js';
 import { Empty, formatNumber, Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214AmountsSection on Report1214 {
+const reportFragment = graphql`
+  fragment AmountsSection_report on Report1214 {
     id
     profile {
       id
@@ -60,17 +59,17 @@ import { Empty, formatNumber, Section } from './section-layout.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214AmountsSectionFragmentDoc>;
+  data: AmountsSection_report$key;
 };
 
-type Report = Form1214AmountsSectionFragment;
+type Report = AmountsSection_report$data;
 
 /**
  * The record 1000 amounts: what Accounter computes, and the overrides entered by hand. The
  * overrides are edited here and saved as one list; code 165 always follows the R&D investments.
  */
 export function Form1214AmountsSection({ data }: Props): ReactElement {
-  const { profile, amounts } = getFragmentData(Form1214AmountsSectionFragmentDoc, data);
+  const { profile, amounts } = useFragment(reportFragment, data);
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (

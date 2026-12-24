@@ -1,8 +1,8 @@
 import type { ReactElement } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceDot, XAxis, YAxis } from 'recharts';
-import type { PriceIndexCalculatorSeriesQuery } from '../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import type { PriceIndexCalculatorSeriesQuery$data } from '../../../relay/__generated__/PriceIndexCalculatorSeriesQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card.js';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../../ui/chart.js';
 import { formatPeriod, formatSignedPercent } from './helpers.js';
 
-type SeriesValue = PriceIndexCalculatorSeriesQuery['priceIndexValues'][number];
+type SeriesValue = PriceIndexCalculatorSeriesQuery$data['priceIndexValues'][number];
 
 const chartConfig = {
   valueInLatestBase: {

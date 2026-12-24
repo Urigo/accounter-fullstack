@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
 import type { SortCodes } from '../../../../hooks/use-get-sort-codes.js';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
 import { BANK_ROOT, buildInitialBankTree } from '../utils/bank-tree.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
 
 type SortCode = SortCodes[number];
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 

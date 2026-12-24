@@ -1,10 +1,10 @@
 import { useMemo, type ReactElement } from 'react';
 import type { Control } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Form1214OtherDetailsSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
 import type { Report1214ProfileInput } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
+import type { OtherDetailsSection_report$key } from '../../../../../relay/__generated__/OtherDetailsSection_report.graphql.js';
 import { Checkbox } from '../../../../ui/checkbox.js';
 import {
   Form,
@@ -32,9 +32,8 @@ import type { TriState } from '../profile-forms.js';
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214OtherDetailsSection on Report1214 {
+const reportFragment = graphql`
+  fragment OtherDetailsSection_report on Report1214 {
     id
     profile {
       id
@@ -75,12 +74,12 @@ import { Section } from './section-layout.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214OtherDetailsSectionFragmentDoc>;
+  data: OtherDetailsSection_report$key;
 };
 
 /** The smaller profile blocks, each a form with its own Save. */
 export function Form1214OtherDetailsSection({ data }: Props): ReactElement {
-  const { profile } = getFragmentData(Form1214OtherDetailsSectionFragmentDoc, data);
+  const { profile } = useFragment(reportFragment, data);
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (

@@ -136,9 +136,15 @@ describe('profitAndLossReport', () => {
 
   it('returns the report year and the reference years in the order they were asked', async () => {
     const { result } = await run(2024, [2025, 2023]);
-    expect(result.id).toBe('profit-and-loss-2024');
     expect(result.report.year).toBe(2024);
     expect(result.reference.map(year => year.year)).toEqual([2025, 2023]);
+  });
+
+  it('has another id with other reference years, which are part of its content', async () => {
+    const alone = await run(2024, []);
+    const compared = await run(2024, [2023]);
+    expect(alone.result.id).toBe('profit-and-loss-2024');
+    expect(compared.result.id).toBe('profit-and-loss-2024-2023');
   });
 
   it('computes every line of a year from its own ledger records', async () => {
