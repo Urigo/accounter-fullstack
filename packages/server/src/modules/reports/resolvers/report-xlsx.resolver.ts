@@ -1,6 +1,8 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
@@ -23,6 +25,12 @@ import type { ReportsModule } from '../types.js';
 import { profitAndLossReport } from './reports/profit-and-loss-report.resolver.js';
 import { taxReport } from './reports/tax-report.js';
 import { getYearlyLedger } from './reports/yearly-ledger-report.resolver.js';
+
+/** Who may export a business's dynamic report: the roles in the typeDefs' `@requiresAnyRole`. */
+const DYNAMIC_REPORT_ACCESS = {
+  allowedRoles: ['business_owner', 'accountant'],
+  subject: 'dynamic reports',
+};
 
 async function statementContext(injector: Injector): Promise<StatementContext> {
   const { ownerId, defaultLocalCurrency } = await injector
@@ -102,15 +110,23 @@ export const reportXlsxResolvers: ReportsModule.Resolvers = {
     },
     dynamicReportXlsx: async (_, { name, fromDate, toDate, ownerId }, context, info) => {
       const { injector } = context;
-      const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      const report = await injector
-        .get(DynamicReportProvider)
-        .getTemplate({ name, ownerId: adminContext.ownerId });
+      // Templates belong to the request's business; the ledger may be another business's.
+      const [{ ownerId: templateOwnerId, defaultLocalCurrency: sumsCurrency }, ledgerOwnerId] =
+        await Promise.all([
+          injector.get(AdminContextProvider).getVerifiedAdminContext(),
+          resolveReportOwner(injector, ownerId, 'read', DYNAMIC_REPORT_ACCESS),
+        ]);
+      const [report, currency] = await Promise.all([
+        injector.get(DynamicReportProvider).getTemplate({ name, ownerId: templateOwnerId }),
+        injector.get(ScopeProvider).getBusinessPreference(ledgerOwnerId, 'defaultLocalCurrency'),
+      ]);
       if (!report) {
         throw new GraphQLError(`Report template "${name}" not found`);
       }
+      if (!currency) {
+        throw new GraphQLError(`No admin context is set for business ${ledgerOwnerId}`);
+      }
 
-      const ledgerOwnerId = ownerId ?? adminContext.ownerId;
       const [template, sums, entities, sortCodes] = await Promise.all([
         templateNodes(injector, report),
         // the same figures as the report on screen
@@ -135,11 +151,12 @@ export const reportXlsxResolvers: ReportsModule.Resolvers = {
           template,
           balances: businessSums.map(sum => ({
             id: sum.businessId,
-            balance: sum[adminContext.defaultLocalCurrency].total,
+            // the sums keep the ledger's local amounts under the request's own currency
+            balance: sum[sumsCurrency].total,
           })),
           entities,
           sortCodes,
-          currency: adminContext.defaultLocalCurrency,
+          currency,
         }),
       );
     },
