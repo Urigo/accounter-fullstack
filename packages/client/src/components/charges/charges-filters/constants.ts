@@ -39,6 +39,7 @@ export const missingInfoOptions: Array<{ label: string; value: MissingChargeInfo
   { label: t('Tags'), value: MissingChargeInfo.Tags },
   { label: t('VAT'), value: MissingChargeInfo.Vat },
   { label: t('Tax Category'), value: MissingChargeInfo.TaxCategory },
+  { label: t('Bank Deposit'), value: MissingChargeInfo.BankDeposit },
 ];
 
 export const sortFieldOptions: Array<{ label: string; value: ChargeSortByField }> = [

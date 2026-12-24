@@ -31,6 +31,7 @@ const EXEMPT_DEALER = randomUUID(); // VAT-less
 const SETTLES_WITH_RECEIPT = randomUUID();
 const NO_INVOICES = randomUUID(); // no invoices required
 const VAT_AUTHORITY = randomUUID(); // the admin context's VAT business
+const BANK_DEPOSITS = randomUUID(); // the admin context's bank deposit business
 const TAX_CATEGORY = randomUUID(); // every tax category of the admin context but one
 const GENERAL_FEES = randomUUID(); // the admin context's general fee tax category
 const ACCOUNT_A = randomUUID();
@@ -39,8 +40,16 @@ const TAG = randomUUID();
 const FUND_ALPHA = randomUUID(); // a traded security
 const FUND_BETA = randomUUID(); // another one
 
-const { Counterparty, Description, Documents, Tags, TaxCategory, Transactions, Vat } =
-  MissingChargeInfo;
+const {
+  BankDeposit,
+  Counterparty,
+  Description,
+  Documents,
+  Tags,
+  TaxCategory,
+  Transactions,
+  Vat,
+} = MissingChargeInfo;
 
 type DocumentSpec = {
   type: 'INVOICE' | 'CREDIT_INVOICE' | 'RECEIPT' | 'UNPROCESSED';
@@ -56,7 +65,7 @@ type ChargeSpec = {
   /** What `validateCharge` reports, in its order. */
   expected: MissingChargeInfo[];
   description?: string | null;
-  type?: 'COMMON' | 'PAYROLL' | 'FINANCIAL' | 'FOREIGN_SECURITIES';
+  type?: 'COMMON' | 'PAYROLL' | 'FINANCIAL' | 'FOREIGN_SECURITIES' | 'BANK_DEPOSIT';
   taxCategoryId?: string | null;
   tagged?: boolean;
   optionalVat?: boolean;
@@ -69,6 +78,11 @@ type ChargeSpec = {
   miscExpense?: boolean;
   /** Stored ledger records, in local currency: [debit entity, credit entity, amount]. */
   ledger?: [string, string, number][];
+  /**
+   * A `charges_bank_deposits` row: `assigned` to a deposit, or `withoutDeposit` (a row whose
+   * deposit is not set).
+   */
+  deposit?: 'assigned' | 'withoutDeposit';
 };
 
 const invoice = (overrides: Partial<DocumentSpec> = {}): DocumentSpec => ({
@@ -315,6 +329,26 @@ const CHARGES = {
     documents: [],
     bookedExecution: true,
   }),
+  // a bank deposit charge needs a deposit, and no documents
+  depositAssigned: complete({ type: 'BANK_DEPOSIT', documents: [], deposit: 'assigned' }),
+  depositUnassigned: complete({ expected: [BankDeposit], type: 'BANK_DEPOSIT', documents: [] }),
+  depositRowWithoutDeposit: complete({
+    expected: [BankDeposit],
+    type: 'BANK_DEPOSIT',
+    documents: [],
+    deposit: 'withoutDeposit',
+  }),
+  // a bank deposit charge by its counterparty, with no type of its own
+  depositByCounterparty: complete({
+    expected: [BankDeposit],
+    transactions: [{ businessId: BANK_DEPOSITS }],
+    documents: [],
+  }),
+  depositByCounterpartyAssigned: complete({
+    transactions: [{ businessId: BANK_DEPOSITS }],
+    documents: [],
+    deposit: 'assigned',
+  }),
 } satisfies Record<string, ChargeSpec>;
 
 type ChargeName = keyof typeof CHARGES;
@@ -383,6 +417,7 @@ async function seed() {
     [SETTLES_WITH_RECEIPT, 'Receipt Settler', { can_settle_with_receipt: true }],
     [NO_INVOICES, 'No Invoices', { no_invoices_required: true }],
     [VAT_AUTHORITY, 'VAT Authority', {}],
+    [BANK_DEPOSITS, 'Bank Deposits', {}],
   ] as const) {
     await insertEntity(id, name, 'business');
     const flags = columns as Record<string, string | boolean>;
@@ -434,10 +469,10 @@ async function seed() {
        balance_cancellation_tax_category_id, development_foreign_tax_category_id,
        development_local_tax_category_id, expenses_to_pay_tax_category_id,
        expenses_in_advance_tax_category_id, income_to_collect_tax_category_id,
-       salary_excess_expenses_tax_category_id
+       salary_excess_expenses_tax_category_id, bank_deposit_business_id
      )
-     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4)`,
-    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY],
+     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $5)`,
+    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY, BANK_DEPOSITS],
   );
   for (const id of [ACCOUNT_A, ACCOUNT_B]) {
     await pool.query(
@@ -558,6 +593,23 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
     );
   }
 
+  if (spec.deposit) {
+    let depositId: string | null = null;
+    if (spec.deposit === 'assigned') {
+      depositId = randomUUID();
+      await pool.query(
+        `INSERT INTO accounter_schema.bank_deposits (id, name, owner_id, account_id)
+         VALUES ($1, $2, $3, $4)`,
+        [depositId, `mi-deposit-${depositId.slice(0, 8)}`, OWNER, ACCOUNT_A],
+      );
+    }
+    await pool.query(
+      `INSERT INTO accounter_schema.charges_bank_deposits (id, new_deposit_id, owner_id, account_id)
+       VALUES ($1, $2, $3, $4)`,
+      [chargeId, depositId, OWNER, ACCOUNT_A],
+    );
+  }
+
   if (spec.bookedExecution) {
     const executionId = randomUUID();
     await pool.query(
@@ -585,6 +637,8 @@ async function cleanUp() {
     'transactions',
     'misc_expenses',
     'ledger_records',
+    'charges_bank_deposits',
+    'bank_deposits',
     'charges',
     'tags',
     'financial_accounts',
@@ -691,6 +745,11 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   it('keeps the charges missing any of the reasons asked for', async () => {
     expect(await matching([Vat])).toEqual(['bare', 'zeroVat']);
     expect(await matching([Description, Tags])).toEqual(['bare', 'blankDescription', 'untagged']);
+    expect(await matching([BankDeposit])).toEqual([
+      'depositByCounterparty',
+      'depositRowWithoutDeposit',
+      'depositUnassigned',
+    ]);
   });
 
   it('works nothing out without the filter', async () => {

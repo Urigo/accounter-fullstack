@@ -170,13 +170,14 @@ query searchCharges($filters: ChargeFilter, $first: Int = 50, $after: String) {
     document: `
 """
 Incomplete charges that still need attention, for closing a month or any period: charges
-(expenses, income) with no invoice or receipt attached, or other required info missing.
+with no invoice or receipt attached, or other required info missing.
 validationData.missingInfo says what: counterparty, description, documents, tags, tax category,
-transactions or VAT. $missing narrows it; $fromDate and $toDate bound the main date. Next:
-pageInfo.endCursor as $after.
+transactions, VAT or bank deposit. $missing narrows it; $fromDate and $toDate bound the main
+date. Next: pageInfo.endCursor as $after.
 """
 query chargesMissingInfo(
   $missing: [MissingChargeInfo!] = [
+    BANK_DEPOSIT
     COUNTERPARTY
     DESCRIPTION
     DOCUMENTS

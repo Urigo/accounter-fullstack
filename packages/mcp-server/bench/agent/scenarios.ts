@@ -50,6 +50,7 @@ const REASONS = [
   'TRANSACTIONS',
   'VAT',
   'TAX_CATEGORY',
+  'BANK_DEPOSIT',
 ] as const;
 const STATUSES = ['APPROVED', 'PENDING', 'UNAPPROVED'] as const;
 

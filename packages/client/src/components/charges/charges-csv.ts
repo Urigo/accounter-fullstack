@@ -82,6 +82,7 @@ function missingInfoColumns(): ColumnDef[] {
     ['Missing Transactions', MissingChargeInfo.Transactions],
     ['Missing VAT', MissingChargeInfo.Vat],
     ['Missing Tax Category', MissingChargeInfo.TaxCategory],
+    ['Missing Bank Deposit', MissingChargeInfo.BankDeposit],
   ];
   return entries.map(([key, info]) => ({
     key,
