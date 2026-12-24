@@ -1,6 +1,6 @@
 import { Inject, Injectable, Scope } from 'graphql-modules';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { isBadTokenError, verifyAuth0Token } from '../../../auth/auth0-token.js';
+import { auth0AppOf, isBadTokenError, verifyAuth0Token } from '../../../auth/auth0-token.js';
 import type { ClientInfo } from '../../../auth/client-info.js';
 import {
   addEmailAddressEmail,
@@ -87,7 +87,7 @@ export class SignInProvider {
       google: this.google.isConfigured,
       email: this.email.isConfigured,
       passkey: !!this.env.signIn,
-      auth0: !!this.env.auth0,
+      auth0: !!this.env.auth0?.webClientId,
     };
   }
 
@@ -242,18 +242,22 @@ export class SignInProvider {
     this.announce(userId, 'added', { kind: 'PASSKEY', label: name });
   }
 
-  /** Trades an Auth0 access token for a session here, while people still sign in with Auth0. */
+  /**
+   * Trades an Auth0 access token for a session here, while people still have logins there. Only one
+   * of the web app: an AI assistant has a token of its owner too, and must not become them.
+   */
   public async exchangeAuth0Token(params: {
     token: string;
     returnTo: string;
     browser: Browser;
   }): Promise<SignInOutcome> {
-    if (!this.env.auth0) {
+    const { auth0 } = this.env;
+    if (!auth0?.webClientId) {
       throw new SignInError('METHOD_UNAVAILABLE');
     }
     let claims;
     try {
-      claims = await verifyAuth0Token(params.token, this.env.auth0);
+      claims = await verifyAuth0Token(params.token, auth0);
     } catch (error) {
       if (isBadTokenError(error)) {
         throw new SignInError('UNAUTHENTICATED');
@@ -261,7 +265,7 @@ export class SignInProvider {
       throw error;
     }
     const auth0UserId = claims.sub;
-    if (!auth0UserId) {
+    if (!auth0UserId || auth0AppOf(claims) !== auth0.webClientId) {
       throw new SignInError('UNAUTHENTICATED');
     }
     const { email, emailVerified } = await resolveCallerEmail(this.auth0Management, {

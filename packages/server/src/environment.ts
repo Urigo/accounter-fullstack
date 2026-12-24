@@ -390,6 +390,7 @@ const Auth0Model = zod.union([
     AUTH0_CLIENT_ID: zod.string().min(1),
     AUTH0_CLIENT_SECRET: zod.string().min(1),
     AUTH0_MANAGEMENT_AUDIENCE: zod.string().min(1),
+    AUTH0_FRONTEND_CLIENT_ID: emptyString(zod.string().trim().min(1).optional()),
   }),
   // If no Auth0 variables are provided, validation passes (optional configuration)
   // We use a looser object check here because process.env is always an object
@@ -624,6 +625,8 @@ export const env = {
         clientId: auth0.AUTH0_CLIENT_ID,
         clientSecret: auth0.AUTH0_CLIENT_SECRET,
         managementAudience: auth0.AUTH0_MANAGEMENT_AUDIENCE,
+        /** The web app's client ID, which tells its tokens from those of AI assistants. */
+        webClientId: auth0.AUTH0_FRONTEND_CLIENT_ID,
       }
     : undefined,
   general: {

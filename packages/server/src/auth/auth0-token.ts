@@ -39,3 +39,11 @@ export async function verifyAuth0Token(token: string, auth0: Auth0Config): Promi
   });
   return payload;
 }
+
+/**
+ * The client ID of the app that Auth0 gave the token to. Which claim has it depends on the token
+ * profile of the API.
+ */
+export function auth0AppOf(claims: JWTPayload): unknown {
+  return claims['azp'] ?? claims['client_id'];
+}

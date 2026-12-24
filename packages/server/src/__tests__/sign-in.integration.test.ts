@@ -9,6 +9,7 @@ import {
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
 import {
+  API_URL,
   ageSessions,
   APP_URL,
   createSignInApp,
@@ -492,9 +493,16 @@ describe('a token of Auth0', () => {
     clientId: 'client',
     clientSecret: 'secret',
     managementAudience: 'https://accounter.auth0.test/api/v2/',
+    webClientId: 'web-app',
   };
   let withAuth0: SignInApp;
-  let sign: (claims: { sub: string; aud?: string; expiresAt?: string }) => Promise<string>;
+  let sign: (claims: {
+    sub: string;
+    aud?: string;
+    /** The app it was given to. */
+    azp?: string;
+    expiresAt?: string;
+  }) => Promise<string>;
   const fetchKeys = vi.fn<() => Promise<Response>>();
 
   beforeAll(async () => {
@@ -503,8 +511,8 @@ describe('a token of Auth0', () => {
     const key = { ...(await exportJWK(publicKey)), kid: 'test', alg: 'RS256' };
     fetchKeys.mockImplementation(async () => Response.json({ keys: [key] }));
     vi.stubGlobal('fetch', fetchKeys);
-    sign = ({ sub, aud = auth0.audience, expiresAt = '1h' }) =>
-      new SignJWT({})
+    sign = ({ sub, aud = auth0.audience, azp = auth0.webClientId, expiresAt = '1h' }) =>
+      new SignJWT({ azp })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' })
         .setIssuer(`https://${auth0.domain}/`)
         .setAudience(aud)
@@ -586,11 +594,71 @@ describe('a token of Auth0', () => {
     }
   });
 
-  it('does not count where Auth0 is not used', async () => {
+  it('does not count where Auth0 is not used, or the web app is not known', async () => {
     const token = await sign({ sub: 'auth0|someone' });
-    expect(await app.openBrowser().post('/auth/auth0', { token })).toMatchObject({
-      status: 404,
-      body: { error: { code: 'METHOD_UNAVAILABLE' } },
+    const unnamed = await createSignInApp(pool(), { auth0: { ...auth0, webClientId: undefined } });
+    for (const { openBrowser } of [app, unnamed]) {
+      expect(await openBrowser().post('/auth/auth0', { token })).toMatchObject({
+        status: 404,
+        body: { error: { code: 'METHOD_UNAVAILABLE' } },
+      });
+    }
+  });
+
+  describe('that an AI assistant has', () => {
+    const AS_AGENT = { 'x-agent-client': 'vitest' };
+    let token: string;
+    let email: string;
+
+    beforeAll(async () => {
+      email = newEmail();
+      const sub = `auth0|${email}`;
+      profileIs(email);
+      const browser = withAuth0.openBrowser();
+      await browser.post('/auth/auth0', { token: await sign({ sub }) });
+      await pool().query(
+        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+         VALUES ($1, $2, 'business_owner')`,
+        [await userIdOf(pool(), email), BUSINESS_ID],
+      );
+      token = await sign({ sub, azp: 'an-assistant' });
+    });
+
+    const ask = async (query: string, headers: Record<string, string> = AS_AGENT) => {
+      const response = await withAuth0.fetch(`${API_URL}/graphql`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+          ...headers,
+        },
+        body: JSON.stringify({ query }),
+      });
+      return response.json();
+    };
+
+    it('cannot be traded for a session', async () => {
+      const browser = withAuth0.openBrowser();
+      expect((await browser.post('/auth/auth0', { token })).status).toBe(401);
+      expect(await viewerOf(browser)).toBeNull();
+    });
+
+    it('works in the books, and is not the person themself', async () => {
+      expect(await ask('{ myMemberships { businessId } }')).toEqual({
+        data: { myMemberships: [{ businessId: BUSINESS_ID }] },
+      });
+      for (const operation of [
+        '{ myAccount { id } }',
+        'mutation { generateApiKey(name: "Key", roleId: "scraper") { apiKey } }',
+      ]) {
+        const { errors } = await ask(operation);
+        expect(errors[0].message).toContain('Only a person who is signed in can do this.');
+      }
+    });
+
+    it('opens nothing without the header that marks an agent', async () => {
+      const { errors } = await ask('{ myMemberships { businessId } }', {});
+      expect(errors[0].extensions.code).toBe('UNAUTHENTICATED');
     });
   });
 });

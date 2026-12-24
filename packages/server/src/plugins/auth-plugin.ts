@@ -1,7 +1,8 @@
 import { useExtendContext, YogaInitialContext } from 'graphql-yoga';
-import { decodeJwt } from 'jose';
+import { decodeJwt, type JWTPayload } from 'jose';
 import type { Plugin } from '@envelop/core';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
+import { auth0AppOf } from '../auth/auth0-token.js';
 import type { SignInConfig } from '../auth/config.js';
 import { readCookie, sessionCookieName } from '../auth/cookies.js';
 import { ACCESS_TOKEN_PREFIX, isSameSecret } from '../auth/secrets.js';
@@ -36,7 +37,7 @@ type QueryablePool = {
  * 1. `X-Dev-Auth: <user-id>`: local development only, behind `ALLOW_DEV_AUTH=1`.
  * 2. `X-Gateway-CP-Token: <token>`: the email gateway.
  * 3. `Authorization: Bearer <token>`: an access token that someone made, one of an AI assistant, or
- *    one of Auth0.
+ *    one that Auth0 gave the web app or an assistant.
  * 4. `X-API-Key: <key>`: an API key.
  * 5. The session cookie: someone signed in to the web app.
  *
@@ -45,10 +46,13 @@ type QueryablePool = {
  */
 export const authPlugin = ({
   allowDevAuth = false,
+  auth0,
   signIn = null,
 }: {
   /** Honour `X-Dev-Auth`. Comes from `ALLOW_DEV_AUTH` (`env.devAuth.enabled`); local dev only. */
   allowDevAuth?: boolean;
+  /** `env.auth0`. */
+  auth0?: { webClientId?: string };
   /** `env.signIn`. Without it there are no sessions, and the cookie is ignored. */
   signIn?: Pick<SignInConfig, 'allowedOrigins' | 'mcp' | 'publicUrl' | 'secureCookies'> | null;
 } = {}): Plugin<{ rawAuth: RawAuth }> => {
@@ -122,7 +126,7 @@ export const authPlugin = ({
         const token = authHeader.substring(7).trim();
         if (token.length > 0) {
           return {
-            rawAuth: { ...bearerAuth(token, request, signIn), ...scopeFields },
+            rawAuth: { ...bearerAuth(token, request, { auth0, signIn }), ...scopeFields },
           };
         }
       }
@@ -164,27 +168,40 @@ export const authPlugin = ({
 function bearerAuth(
   token: string,
   request: Request,
-  signIn: Pick<SignInConfig, 'mcp' | 'publicUrl'> | null,
+  {
+    auth0,
+    signIn,
+  }: {
+    auth0: { webClientId?: string } | undefined;
+    signIn: Pick<SignInConfig, 'mcp' | 'publicUrl'> | null;
+  },
 ): Pick<RawAuth, 'authType' | 'token'> {
   if (token.startsWith(ACCESS_TOKEN_PREFIX)) {
     return { authType: 'accessToken', token };
   }
-  if (!signIn?.mcp || issuerOf(token) !== signIn.publicUrl) {
-    return { authType: 'jwt', token };
+  const nobody = { authType: null, token: null };
+  // An assistant's token always comes with the header that makes the rules for agents apply.
+  const assistant = (authType: 'mcp' | 'auth0App') =>
+    agentClientOf(request) ? { authType, token } : nobody;
+
+  const claims = claimsOf(token);
+  if (signIn?.mcp && claims?.iss === signIn.publicUrl) {
+    // It is for the MCP server, which passes it on. By itself it opens nothing here.
+    const secret = request.headers.get(MCP_SERVER_SECRET_HEADER);
+    const isFromMcpServer = !!secret && isSameSecret(secret, signIn.mcp.serverSecret);
+    return isFromMcpServer ? assistant('mcp') : nobody;
   }
-  // An assistant's token is for the MCP server, which passes it on. By itself it opens nothing here,
-  // and it always comes with the header that makes the rules for agents apply.
-  const secret = request.headers.get(MCP_SERVER_SECRET_HEADER);
-  const isFromMcpServer = !!secret && isSameSecret(secret, signIn.mcp.serverSecret);
-  return isFromMcpServer && agentClientOf(request)
-    ? { authType: 'mcp', token }
-    : { authType: null, token: null };
+  // Auth0 gives the web app and the assistants tokens for one and the same audience.
+  if (claims && auth0?.webClientId && auth0AppOf(claims) !== auth0.webClientId) {
+    return assistant('auth0App');
+  }
+  return { authType: 'jwt', token };
 }
 
-function issuerOf(token: string): string | undefined {
+function claimsOf(token: string): JWTPayload | null {
   try {
-    return decodeJwt(token).iss;
+    return decodeJwt(token);
   } catch {
-    return undefined;
+    return null;
   }
 }

@@ -17,6 +17,7 @@ const auth0 = {
   clientSecret: 'test-client-secret',
   audience: 'test-audience',
   managementAudience: 'test-management-audience',
+  webClientId: 'web-app',
 };
 
 const createProvider = (env: Partial<Environment> = { auth0 }) =>

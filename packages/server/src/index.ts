@@ -135,6 +135,12 @@ async function main() {
 
   if (env.auth0) {
     log('info', 'auth0-configured', { domain: env.auth0.domain });
+    if (!env.auth0.webClientId) {
+      log('warn', 'auth0-web-app-not-named', {
+        detail:
+          'a token that Auth0 gave an AI assistant counts as its owner in person, until AUTH0_FRONTEND_CLIENT_ID says which app is the web app',
+      });
+    }
   } else {
     log('info', 'auth0-not-configured');
   }
@@ -362,7 +368,7 @@ async function main() {
       ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
       ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
-      authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
+      authPlugin({ allowDevAuth: env.devAuth.enabled, auth0: env.auth0, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
       useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.

@@ -31,6 +31,19 @@ type Person = CallerIdentity & {
   session: UserSession | null;
 };
 
+function tokenEnded(): GraphQLError {
+  // As an HTTP status too: that is how a program learns that it needs another token.
+  return new GraphQLError('This access token does not work. It expired or was revoked.', {
+    extensions: { code: 'UNAUTHENTICATED', http: { status: 401 } },
+  });
+}
+
+function tokenReachesNothing(): GraphQLError {
+  return new GraphQLError('This access token does not reach any business of its owner.', {
+    extensions: { code: 'FORBIDDEN' },
+  });
+}
+
 export async function handleDevBypassAuth(
   db: QueryableDB,
   userId: string,
@@ -180,6 +193,8 @@ export class AuthContextProvider {
         return this.resolveTokenContext(await this.accessTokens.find(token));
       case 'mcp':
         return this.resolveTokenContext((await this.mcpTokens?.find(token)) ?? null);
+      case 'auth0App':
+        return this.resolveAuth0AppContext(token);
       case 'jwt':
       case 'session': {
         const person = await this.getPerson();
@@ -218,10 +233,7 @@ export class AuthContextProvider {
    */
   private async resolveTokenContext(use: AccessTokenUse | null): Promise<AuthContext> {
     if (!use) {
-      // As an HTTP status too: that is how a program learns that it needs another token.
-      throw new GraphQLError('This access token does not work. It expired or was revoked.', {
-        extensions: { code: 'UNAUTHENTICATED', http: { status: 401 } },
-      });
+      throw tokenEnded();
     }
     const { userId, email, access, businessIds } = use;
     const memberships = await this.accounts.listMemberships(userId);
@@ -235,11 +247,22 @@ export class AuthContextProvider {
       ),
     });
     if (!context) {
-      throw new GraphQLError('This access token does not reach any business of its owner.', {
-        extensions: { code: 'FORBIDDEN' },
-      });
+      throw tokenReachesNothing();
     }
     return { ...context, readOnly: access === 'READ' };
+  }
+
+  /** The same for an assistant that someone connected with Auth0, which knows no lesser access. */
+  private async resolveAuth0AppContext(token: string): Promise<AuthContext> {
+    const person = await this.resolveAuth0Person(token);
+    if (!person) {
+      throw tokenEnded();
+    }
+    const context = this.toContext(person);
+    if (!context) {
+      throw tokenReachesNothing();
+    }
+    return context;
   }
 
   private getPerson(): Promise<Person | null> {

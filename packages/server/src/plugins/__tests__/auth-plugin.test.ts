@@ -275,8 +275,8 @@ describe('authPlugin', () => {
       secureCookies: true,
       mcp: { resourceUrl: 'https://mcp.accounter.test/mcp', serverSecret: 's'.repeat(32) },
     };
-    const jwtFrom = (iss: string) =>
-      [{ alg: 'RS256' }, { iss }]
+    const jwtFrom = (iss: string, claims: object = {}) =>
+      [{ alg: 'RS256' }, { iss, ...claims }]
         .map(part => Buffer.from(JSON.stringify(part)).toString('base64url'))
         .join('.') + '.signature';
     const OURS = jwtFrom(signIn.publicUrl);
@@ -314,6 +314,28 @@ describe('authPlugin', () => {
       expect(await rawAuthOf(token)).toEqual({ authType: 'jwt', token });
       expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual({ authType: 'jwt', token });
       expect(await rawAuthOf('not a token')).toEqual({ authType: 'jwt', token: 'not a token' });
+    });
+
+    it('a token that Auth0 gave an assistant, once the web app is known', async () => {
+      const auth0 = { webClientId: 'web-app' };
+      const issuer = 'https://accounter.auth0.test/';
+      // The claim with the app's name depends on the token profile that the API has at Auth0.
+      for (const claim of ['azp', 'client_id']) {
+        const ofWebApp = jwtFrom(issuer, { [claim]: 'web-app' });
+        expect(await rawAuthOf(ofWebApp, {}, { auth0 })).toEqual({
+          authType: 'jwt',
+          token: ofWebApp,
+        });
+
+        const token = jwtFrom(issuer, { [claim]: 'an-assistant' });
+        expect(await rawAuthOf(token, { 'X-Agent-Client': 'Claude' }, { auth0 })).toEqual({
+          authType: 'auth0App',
+          token,
+        });
+        expect(await rawAuthOf(token, {}, { auth0 })).toEqual({ authType: null, token: null });
+      }
+      const ofUnknownApp = jwtFrom(issuer);
+      expect(await rawAuthOf(ofUnknownApp, {}, { auth0 })).toEqual({ authType: null, token: null });
     });
 
     it("an assistant's token, only from the MCP server and only as an agent", async () => {

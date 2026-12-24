@@ -140,7 +140,7 @@ export async function createSignInApp(
       signInPlugin(appEnv.signIn!, application.injector),
       ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
-      authPlugin({ signIn: appEnv.signIn }),
+      authPlugin({ auth0: appEnv.auth0, signIn: appEnv.signIn }),
       ...(agents ? agentPlugins(transformedSchema, { confirmationSecret: 'test' }) : []),
       useGraphQLModules(application),
       useSchema(transformedSchema),

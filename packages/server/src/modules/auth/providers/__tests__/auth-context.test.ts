@@ -132,6 +132,31 @@ describe('an Auth0 token', () => {
   });
 });
 
+describe('an Auth0 token of an AI assistant', () => {
+  const rawAuth = { authType: 'auth0App' } as const;
+
+  it('acts for the person, who is not there themself', async () => {
+    const provider = createProvider({ rawAuth, memberships: MEMBERSHIPS });
+    expect(await provider.getAuthContext()).toMatchObject({
+      authType: 'auth0App',
+      user: { userId: 'u-1', roleId: 'business_owner' },
+      memberships: [{ businessId: 'b-1' }, { businessId: 'b-2' }],
+    });
+    expect(await provider.getCallerIdentity()).toBeNull();
+  });
+
+  it('says why it reaches nothing', async () => {
+    await expect(createProvider({ rawAuth }).getAuthContext()).rejects.toMatchObject({
+      extensions: { code: 'FORBIDDEN' },
+    });
+
+    vi.mocked(jwtVerify).mockRejectedValue(new errors.JWTExpired('expired', {}));
+    await expect(createProvider({ rawAuth }).getAuthContext()).rejects.toMatchObject({
+      extensions: { code: 'UNAUTHENTICATED', http: { status: 401 } },
+    });
+  });
+});
+
 describe('a bad Auth0 token', () => {
   // These errors carry the token's claims under `payload`, and again under `cause`.
   const payload = { sub: 'auth0|log-marker', azp: 'client-marker' };
