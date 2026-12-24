@@ -1,6 +1,6 @@
 import { redirect, type LoaderFunctionArgs, type ShouldRevalidateFunction } from 'react-router';
 import { readLoaderUserContext, rememberedUserContext } from './root-loader.js';
-import { startQuery, startQueryForUser } from './start-query.js';
+import { startReportQuery } from './start-query.js';
 
 /**
  * Balance report route loader: starts the report's query as soon as the router matches the URL
@@ -34,17 +34,15 @@ export function balanceReportLoader({
     import('../../relay/__generated__/BalanceReportQuery.graphql.js'),
     import('../../relay/section-query.js'),
   ]);
-  const start = (
-    [utils, { default: query }, { prefetchSectionQuery }]: Awaited<typeof code>,
-    adminBusinessId?: string,
-  ) =>
-    prefetchSectionQuery(
-      query,
-      utils.balanceReportVariables(utils.readBalanceReportFilter(searchParams), adminBusinessId),
-    );
-  return searchParams.has('business')
-    ? startQuery(code, loaded => start(loaded))
-    : startQueryForUser(code, (loaded, user) => start(loaded, user.adminBusinessId));
+  return startReportQuery(
+    code,
+    searchParams,
+    ([utils, { default: query }, { prefetchSectionQuery }], adminBusinessId) =>
+      prefetchSectionQuery(
+        query,
+        utils.balanceReportVariables(utils.readBalanceReportFilter(searchParams), adminBusinessId),
+      ),
+  );
 }
 
 /** The screen reads the URL itself and asks for each report as its filters change. */

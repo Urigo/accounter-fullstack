@@ -1,63 +1,63 @@
 import { GraphQLError } from 'graphql';
 import { Currency } from '../../../shared/enums.js';
 import {
-  dateToTimelessDateString,
+  formatAmount,
   formatFinancialAmount,
   startOfTimelessMonth,
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
+import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
-import { getTransactionDebitDate } from '../../transactions/helpers/debit-date.helper.js';
-import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { BalanceReportProvider } from '../../reports/providers/balance-report.provider.js';
 import type { ChartsModule, MonthDataProto } from '../types.js';
 
 export const chartsResolvers: ChartsModule.Resolvers = {
   Query: {
     incomeExpenseChart: async (_, { filters }, { injector }) => {
       try {
-        const { ownerId, defaultCryptoConversionFiatCurrency } = await injector
-          .get(AdminContextProvider)
-          .getVerifiedAdminContext();
-        const transactions = await injector.get(TransactionsProvider).getTransactionsByFilters({
-          fromDebitDate: filters.fromDate,
-          toDebitDate: filters.toDate,
-          ownerIDs: [ownerId],
-        });
+        const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+        const currency = filters.currency ?? adminContext.defaultCryptoConversionFiatCurrency;
+        // The balance report's rows, so both count the same transactions on the same days.
+        const transactions = await injector
+          .get(BalanceReportProvider)
+          .getNormalizedBalanceTransactions({
+            fromDate: filters.fromDate,
+            toDate: filters.toDate,
+            ownerId: adminContext.ownerId,
+            internalBusinessIds: getFinancialAccountsBusinessesIds(adminContext),
+          });
 
-        const currency = filters.currency ?? defaultCryptoConversionFiatCurrency;
+        const dates = [...new Set(transactions.map(({ debit_date }) => debit_date!))];
+        const usdRates = new Map(
+          await Promise.all(
+            dates.map(
+              async date =>
+                [
+                  date,
+                  await injector
+                    .get(ExchangeProvider)
+                    .getExchangeRates(Currency.Usd, currency, date),
+                ] as const,
+            ),
+          ),
+        );
 
         const monthDataMap = new Map<
           TimelessDateString,
           Omit<MonthDataProto, 'date' | 'currency'>
         >();
-
-        await Promise.all(
-          transactions.map(async transaction => {
-            const date = getTransactionDebitDate(transaction);
-
-            // convert amount to chart currency
-            const exchangeRate = await injector
-              .get(ExchangeProvider)
-              .getExchangeRates(transaction.currency as Currency, currency, date);
-
-            // add amount to relevant month
-            const monthTag = startOfTimelessMonth(
-              typeof date === 'string' ? date : dateToTimelessDateString(date),
-            );
-            if (!monthDataMap.has(monthTag)) {
-              monthDataMap.set(monthTag, { income: 0, expense: 0, balance: 0 });
-            }
-
-            const monthData = monthDataMap.get(monthTag)!;
-            const amount = Number(transaction.amount);
-            if (amount > 0) {
-              monthData.income += Math.abs(amount) * exchangeRate;
-            } else {
-              monthData.expense += Math.abs(amount) * exchangeRate;
-            }
-          }),
-        );
+        for (const { debit_date, amount_usd } of transactions) {
+          const month = startOfTimelessMonth(debit_date!);
+          const monthData = monthDataMap.get(month) ?? { income: 0, expense: 0, balance: 0 };
+          const amount = formatAmount(amount_usd) * usdRates.get(debit_date!)!;
+          if (amount > 0) {
+            monthData.income += amount;
+          } else {
+            monthData.expense -= amount;
+          }
+          monthDataMap.set(month, monthData);
+        }
 
         const INITIAL_BALANCE = 0;
         let balance = INITIAL_BALANCE;

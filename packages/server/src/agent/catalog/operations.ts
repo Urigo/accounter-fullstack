@@ -1192,25 +1192,27 @@ query balanceReportBreakdown($filters: BalanceReportFilters!) {
   {
     document: `
 """
-The rows behind the balance report (cash flow by month): every bank and card transaction of the
-reporting business whose debit date is between $fromDate and $toDate, its amount also converted
-to USD so that currencies can be summed, with the other party and the account. It works on bank
-transactions, not on the books. Not paginated: largest outflows first, so keep to the months
-needed.
+The transactions behind the balance report of some dates, under the same filters: each with its
+amount in USD as the report counts it, the other party and the account. Transfers between the
+business's own accounts are left out unless $filters.includeInternalTransfers is true. Bank and card
+transactions, not the books. Not paginated: the largest first, so keep to the months needed.
 """
-query balanceReportTransactions($fromDate: TimelessDate!, $toDate: TimelessDate!, $ownerId: UUID) {
-  transactionsForBalanceReport(fromDate: $fromDate, toDate: $toDate, ownerId: $ownerId) {
-    id
-    chargeId
-    date
-    year
-    month
-    isFee
-    description
-    amount { raw currency }
-    amountUsd { raw currency }
-    counterparty { id name }
-    account { id name }
+query balanceReportTransactions($filters: BalanceReportFilters!) {
+  balanceReport(filters: $filters) {
+    transactions {
+      amountUsd { raw currency }
+      transaction {
+        id
+        chargeId
+        eventDate
+        effectiveDate
+        isFee
+        sourceDescription
+        amount { raw currency }
+        counterparty { id name }
+        account { id name }
+      }
+    }
   }
 }`,
   },

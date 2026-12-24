@@ -71,7 +71,10 @@ export const MonthlyIncomeExpenseChart = (): ReactElement => {
     : t('Total Income and Expense per Month');
 
   return (
-    <PageLayout title={t('Monthly Income / Expense Chart')} description={description}>
+    <PageLayout
+      title={t('Monthly Income / Expense Chart')}
+      description={`${description} · ${t('without transfers between own accounts')}`}
+    >
       {fetching || !data ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
