@@ -395,13 +395,14 @@ describe('business page statements per request', () => {
     // Once first, so caches that live past a request (the admin context) are warm for both.
     await execute(query.name, query.variables(SMALL));
 
-    const sent: Record<string, string[]> = {};
-    for (const supplier of SUPPLIERS) {
-      sent[supplier.name] = await fewestStatements(() =>
-        execute(query.name, query.variables(supplier)),
-      );
-    }
-    const [small, large] = [sent[SMALL.name], sent[LARGE.name]];
+    const small = await fewestStatements(
+      () => execute(query.name, query.variables(SMALL)),
+      query.budget,
+    );
+    const large = await fewestStatements(
+      () => execute(query.name, query.variables(LARGE)),
+      small.length,
+    );
 
     // More rows may not cost more statements. The reverse is allowed: with two rows a loader's
     // reads can still land in two batches on every run, which costs a statement or two and grows

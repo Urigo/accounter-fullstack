@@ -48,6 +48,8 @@
   "Validating…": "בודק…",
   "Suggested: {name}. Click to choose another": "הצעה: {name}. לחצו כדי לבחור אחר",
   "Set counterparty": "הגדרת צד נגדי",
+  "Fees only": "עמלות בלבד",
+  "Only fee transactions, so no counterparty. Click to edit the charge": "תנועות עמלה בלבד, ולכן אין צד נגדי. לחצו לעריכת החיוב",
   "Set {name} as the counterparty": "הגדרת {name} כצד הנגדי",
   "{count} securities": "{count} ניירות ערך",
   "Securities": "ניירות ערך",

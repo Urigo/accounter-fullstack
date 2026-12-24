@@ -8,6 +8,7 @@ import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 import { useChargeHooks } from '../charge-hooks.js';
+import { useBookAsGeneralFees } from '../general-fees-suggestion-button.js';
 import { shouldHaveCounterparty } from '../utils.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -48,7 +49,14 @@ export type CounterpartyProps = {
   onChange?: () => void;
   /** A counterparty for the charge's transactions that have none, shown while it is missing. */
   suggestion?: CounterpartySuggestion;
+  /**
+   * The general fees tax category, for a charge made only of fee transactions. Such a charge has
+   * no counterparty to set: the cell offers to book it on this tax category instead.
+   */
+  generalFees?: GeneralFeesTaxCategory;
 };
+
+export type GeneralFeesTaxCategory = { id: string; name: string };
 
 export type CounterpartySuggestion = {
   counterparty: NamedFinancialEntityRef;
@@ -64,6 +72,7 @@ export const Counterparty = ({
   chargeId,
   onChange,
   suggestion,
+  generalFees,
 }: CounterpartyProps): ReactElement => {
   const isError = shouldHaveCounterparty(type) && !!isMissing;
 
@@ -73,7 +82,12 @@ export const Counterparty = ({
 
   if (isError && chargeId) {
     return (
-      <SetCounterpartyButton chargeId={chargeId} onChange={onChange} suggestion={suggestion} />
+      <SetCounterpartyButton
+        chargeId={chargeId}
+        onChange={onChange}
+        suggestion={suggestion}
+        generalFees={generalFees}
+      />
     );
   }
 
@@ -97,18 +111,35 @@ const SetCounterpartyButton = ({
   chargeId,
   onChange,
   suggestion,
+  generalFees,
 }: {
   chargeId: string;
   onChange?: () => void;
   suggestion?: CounterpartySuggestion;
+  generalFees?: GeneralFeesTaxCategory;
 }): ReactElement => {
   const [editing, setEditing] = useState(false);
+  const suggestionClassName =
+    'max-w-48 truncate rounded-full border border-dashed border-yellow-500 bg-yellow-100 px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900 hover:bg-yellow-200';
 
   return (
     <>
       <div className="flex items-center">
         <Indicator inline size={12} color="red">
-          {suggestion ? (
+          {generalFees ? (
+            // Fees alone have no counterparty: asking for one would lead nowhere.
+            <button
+              type="button"
+              title={t('Only fee transactions, so no counterparty. Click to edit the charge')}
+              onClick={event => {
+                event.stopPropagation();
+                setEditing(true);
+              }}
+              className={suggestionClassName}
+            >
+              {t('Fees only')}
+            </button>
+          ) : suggestion ? (
             // Like a suggested tag (`tags.tsx`). It opens the edit dialog, to pick another one.
             <button
               type="button"
@@ -119,7 +150,7 @@ const SetCounterpartyButton = ({
                 event.stopPropagation();
                 setEditing(true);
               }}
-              className="max-w-48 truncate rounded-full border border-dashed border-yellow-500 bg-yellow-100 px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900 hover:bg-yellow-200"
+              className={suggestionClassName}
             >
               {suggestion.counterparty.name}
             </button>
@@ -137,13 +168,46 @@ const SetCounterpartyButton = ({
             </button>
           )}
         </Indicator>
-        {suggestion && <AcceptSuggestionButton suggestion={suggestion} onChange={onChange} />}
+        {generalFees && (
+          <BookAsGeneralFeesButton
+            chargeId={chargeId}
+            taxCategory={generalFees}
+            onChange={onChange}
+          />
+        )}
+        {!generalFees && suggestion && (
+          <AcceptSuggestionButton suggestion={suggestion} onChange={onChange} />
+        )}
       </div>
       {/* Mounted only while open: a modal per row with a missing counterparty would be wasted. */}
       {editing && (
         <EditChargeModal chargeId={chargeId} close={() => setEditing(false)} onChange={onChange} />
       )}
     </>
+  );
+};
+
+/** Books a charge of fees alone on the general fees tax category, and regenerates its ledger. */
+const BookAsGeneralFeesButton = ({
+  chargeId,
+  taxCategory,
+  onChange,
+}: {
+  chargeId: string;
+  taxCategory: GeneralFeesTaxCategory;
+  onChange?: () => void;
+}): ReactElement => {
+  const { apply, fetching } = useBookAsGeneralFees({ chargeId, taxCategory, onDone: onChange });
+  return (
+    <ConfirmMiniButton
+      aria-label={t('Book as {name}', { name: taxCategory.name })}
+      title={t('Book as {name}', { name: taxCategory.name })}
+      onClick={event => {
+        event.stopPropagation();
+        void apply();
+      }}
+      disabled={fetching}
+    />
   );
 };
 

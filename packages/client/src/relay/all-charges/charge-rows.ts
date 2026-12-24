@@ -111,6 +111,12 @@ export const chargeRowDeferredFragment = graphql`
       }
       transactionIds
     }
+    generalFeesSuggestion {
+      taxCategory {
+        id
+        name
+      }
+    }
   }
 `;
 
@@ -267,6 +273,12 @@ export function toChargeRow(
             ? {
                 counterparty: toEntity(deferred.counterpartySuggestion.counterparty),
                 transactionIds: [...deferred.counterpartySuggestion.transactionIds],
+              }
+            : undefined,
+          generalFees: deferred?.generalFeesSuggestion
+            ? {
+                id: deferred.generalFeesSuggestion.taxCategory.id,
+                name: deferred.generalFeesSuggestion.taxCategory.name,
               }
             : undefined,
         }

@@ -1,10 +1,9 @@
 import type { ReactElement } from 'react';
 import { Landmark } from 'lucide-react';
 import { ChargeType } from '../../gql/graphql.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
-import { useUpdateCharge } from '../../hooks/use-update-charge.js';
 import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
+import { useChargeHooks } from './charge-hooks.js';
 
 type Props = {
   chargeId: string;
@@ -15,14 +14,14 @@ type Props = {
 };
 
 /**
- * One click for a charge made only of fee transactions: make it a COMMON charge on the general
- * fees tax category, which needs no counterparty or documents, and regenerate its ledger.
+ * The fix for a charge made only of fee transactions: make it a COMMON charge on the general fees
+ * tax category, which needs no counterparty or documents, and regenerate its ledger.
  */
-export function GeneralFeesSuggestionButton({
-  chargeId,
-  taxCategory,
-  onDone,
-}: Props): ReactElement {
+export function useBookAsGeneralFees({ chargeId, taxCategory, onDone }: Props): {
+  apply: () => Promise<void>;
+  fetching: boolean;
+} {
+  const { useUpdateCharge, useRegenerateLedgerRecords } = useChargeHooks();
   const { updateCharge, fetching: updating } = useUpdateCharge();
   const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
 
@@ -40,11 +39,19 @@ export function GeneralFeesSuggestionButton({
     onDone?.();
   }
 
+  return { apply, fetching: updating || regenerating };
+}
+
+/** The one-click fix of `useBookAsGeneralFees`, as a button that names the tax category. */
+export function GeneralFeesSuggestionButton(props: Props): ReactElement {
+  const { apply, fetching } = useBookAsGeneralFees(props);
+  const { taxCategory } = props;
+
   return (
     <Button
       size="sm"
       variant="outline"
-      disabled={updating || regenerating}
+      disabled={fetching}
       onClick={event => {
         event.stopPropagation();
         void apply();
