@@ -1,5 +1,9 @@
 # Auth0 Operations Runbook
 
+For people and assistants that sign in with Auth0. Accounter can also sign them in itself, beside
+Auth0 or instead of it: see [Authentication Architecture](../architecture/authentication.md) and the
+[sign-in runbook](sign-in-runbook.md).
+
 The production Auth0 tenant is shared by the web app and the MCP connectors. Record each value
 before you change it, and keep a before/after log of every change.
 
@@ -14,37 +18,22 @@ TOKEN=<Management API token>
 
 ### Invite New User
 
-What the code does today (`createInvitation`, `acceptInvitation`):
+1.  A business owner invites the address under **Access Management → Invitations**.
+2.  The server emails the link, `https://<frontend>/accept-invitation/<token>`, if it has an email
+    provider (`EMAIL_PROVIDER`). If it has none, or sending failed, the page shows the link once, to
+    pass on. The server keeps only a hash of it, so a lost link means revoking the invitation and
+    inviting again. The invitation expires after 7 days.
+3.  The invitee signs in with the invited address: with Google, or by signing up with a password and
+    opening the verification email of Auth0. The address has to be verified.
+4.  They accept. Whoever signed in without the link finds the invitation on `/welcome`.
 
-1.  A business owner calls the `createInvitation` mutation.
-2.  The server creates a local placeholder user and calls `createBlockedUser`. That reuses an
-    existing Auth0 user for the email, or else creates a `Username-Password-Authentication` user
-    that is **blocked**, has an **unverified** email, and has a random temporary password that is
-    discarded.
-3.  The mutation returns a one-time `token`. **No email is sent.** Someone has to deliver the link
-    `https://<frontend>/accept-invitation/<token>` to the invitee out of band. The invitation
-    expires after 7 days.
-4.  The invitee opens the link and signs in. `acceptInvitation` requires a signed-in user whose
-    verified email matches the invitation email (case-insensitive).
-5.  On acceptance the membership is bound to the signed-in Auth0 user. An unused invitation
-    placeholder is unblocked (if it is the signed-in user) or deleted (if the invitee signed in with
-    a different Auth0 user).
+Nothing is created in Auth0 for an invitation. Signing up with a password works only while sign-ups
+are allowed: Authentication → Database → `Username-Password-Authentication` → "Disable Sign Ups" is
+off.
 
-**How invitees sign in today:** with Google, using the invited email. Per the code, acceptance then
-attaches the invitation to the Google user and removes the unused placeholder. _This is per code,
-not yet verified end to end._
-
-**Known gaps:**
-
-- **Email/password invitees have no working path.** The placeholder is blocked and its password was
-  discarded, so it cannot sign in. Signing up again with the same email collides with it.
-  `sendPasswordResetEmail`
-  (`packages/server/src/modules/auth/providers/auth0-management.provider.ts`) issues a
-  password-change ticket but has no callers. Open gap, to be filed as a follow-up issue under #4611.
-- **Nothing emails the link.** The web UI (Settings → Invitations, and a payroll worker's "Invite to
-  self-service") shows the link once after creating the invitation; copy it and send it yourself.
-  The server keeps only a hash of the token, so a lost link means revoking the invitation and
-  inviting again.
+**"The user already exists" when an invitee signs up.** Invitations used to create a blocked Auth0
+user with the address, which its owner then collided with. Revoke the invitation and invite them
+again: that deletes the blocked user, unless someone has signed in with it.
 
 ### Reset User Password
 
@@ -60,36 +49,37 @@ no error; this is by design. To give such a user a password, follow
 
 ### Revoke User Access
 
-1.  Admin removes user from business via GraphQL mutation
-2.  User record marked as inactive in local database
-3.  RLS policies prevent data access
-4.  Optional: Block user in Auth0 to prevent login
+1.  An owner removes the person under **Access Management → Users**. That deletes their membership,
+    and they do not reach the business from the next request on. What they did stays in the audit
+    log.
+2.  Revoke the API keys that they made: see
+    [Ending someone's access](sign-in-runbook.md#ending-someones-access).
+3.  To keep them from signing in at all, also block them in Auth0: User Management → Users → the
+    person → Block. Where people can sign in at Accounter too, that alone does not keep them out.
 
 ## Sign-in Methods
 
 ### Identity model
 
-- A local user maps to exactly **one** Auth0 user ID (the token's `sub`). It is stored once, in
-  `accounter_schema.user_accounts.auth0_user_id` (unique), and every membership of that user in
-  `accounter_schema.business_users` references the account's `id`. Super-admins are listed by Auth0
-  user ID in `accounter_schema.super_admins.auth0_user_id`.
-- Auth0 [account linking](https://auth0.com/docs/manage-users/user-accounts/user-account-linking)
-  attaches extra identities (Google, email/password, …) to one **primary** user. Every linked
-  sign-in method then yields the primary's `user_id` as `sub`, so several sign-in methods need no
-  change in Accounter.
-- **Email relink fallback** (`mapAuth0UserToLocal` in
-  `packages/server/src/modules/auth/providers/auth-context.provider.ts`): when no `business_users`
-  row matches the `sub`, and the access token carries a verified email that matches an **accepted
-  invitation**, the server rewrites `auth0_user_id` on **all** of that local user's rows to the new
-  `sub`. It never touches `super_admins`. An unlinked identity that signs in can therefore take over
-  the mapping from the existing one.
+- A person is one account in `accounter_schema.user_accounts`, with one `user_id` in every business.
+  The server finds it by the token's `sub`: in `user_identities`, which has every login that was
+  used here, or else in `user_accounts.auth0_user_id`, the Auth0 login that the account had first.
+- An Auth0 login that nobody has used here is connected to the account with the same address, if the
+  access token says that the address is verified. It is added beside the logins that the account has
+  and takes nothing from them. The audit log has an entry, `SIGN_IN_METHOD_ADDED`.
+- Auth0's tokens for our API often carry no address. A second login of the same person then finds no
+  account, and they land on `/welcome`. Auth0
+  [account linking](https://auth0.com/docs/manage-users/user-accounts/user-account-linking) solves
+  that. It attaches identities (Google, email/password, …) to one **primary** user, and each of them
+  then yields the `sub` of the primary.
+- Super-admins are accounts as well (`super_admins.user_id`), so nothing that happens to a login
+  changes who is one.
 
 ### Add an email/password login to a social-only user
 
 Placeholders: `<email>`; `<primary>`, the existing user's ID (for example
-`google-oauth2|<Google account ID>`); `<local user id>`, the user's `business_users.user_id`. The
-Management API token needs `read:users`, `create:users`, `update:users`, `read:connections` and
-`create:user_tickets`.
+`google-oauth2|<Google account ID>`). The Management API token needs `read:users`, `create:users`,
+`update:users`, `read:connections` and `create:user_tickets`.
 
 1.  **Confirm the current mapping.**
 
@@ -99,18 +89,18 @@ Management API token needs `read:users`, `create:users`, `update:users`, `read:c
     ```
 
     Expect exactly one user, `<primary>`. If a `Username-Password-Authentication` user already
-    exists for this email (for example, an invitation placeholder), stop and resolve it first.
+    exists for this email (for example, a blocked one that an old invitation left), stop and resolve
+    it first.
 
     ```sql
-    SELECT business_id, auth0_user_id
-    FROM accounter_schema.business_users
-    WHERE user_id = '<local user id>';
-
-    SELECT auth0_user_id FROM accounter_schema.super_admins WHERE auth0_user_id = '<primary>';
+    SELECT ua.id, ua.auth0_user_id, COUNT(bu.business_id) AS businesses
+    FROM accounter_schema.user_accounts ua
+    LEFT JOIN accounter_schema.business_users bu ON bu.user_id = ua.id
+    WHERE ua.auth0_user_id = '<primary>'
+    GROUP BY ua.id;
     ```
 
-    Every `business_users` row must hold `<primary>`. The second query tells you whether the user is
-    a super-admin.
+    Expect one account, with the businesses that the person belongs to.
 
 2.  **Create the database user** with the same email, already verified, and a random password that
     you discard.
@@ -124,9 +114,8 @@ Management API token needs `read:users`, `create:users`, `update:users`, `read:c
 
     Note the returned `auth0|<id>`.
 
-3.  **Link it immediately** as a secondary identity under `<primary>`, before anyone signs in with
-    it. Until it is linked, a first sign-in with the new identity can make the email relink fallback
-    overwrite `auth0_user_id` with `auth0|<id>`.
+3.  **Link it** as a secondary identity under `<primary>`, before anyone signs in with it. Until
+    then it is a login of its own, which may find no business.
 
     ```bash
     curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -151,8 +140,8 @@ Management API token needs `read:users`, `create:users`, `update:users`, `read:c
     as a credential: send it to the user privately and don't paste it into tickets or chat history.
 
 5.  **Verify.** After the user sets a password, they sign in once with email/password and once with
-    Google. In Auth0 Logs, both `s` events show the same `user_id`, `<primary>`. Both sessions show
-    the same businesses, and the step 1 query still returns `<primary>` on every row.
+    Google. In Auth0 Logs, both `s` events show the same `user_id`, `<primary>`, and both times they
+    see the same businesses.
 
 6.  **Rollback.** Unlink the identity, then delete the database user:
 
@@ -163,7 +152,7 @@ Management API token needs `read:users`, `create:users`, `update:users`, `read:c
       "https://$DOMAIN/api/v2/users/auth0%7C<id>"
     ```
 
-    Expect `204` from the delete. Re-run the step 1 queries.
+    Expect `204` from the delete.
 
 ### Unlink an identity
 
@@ -172,42 +161,26 @@ curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \
   "https://$DOMAIN/api/v2/users/<primary>/identities/<provider>/<id>" | jq .
 ```
 
-- The primary keeps its `user_id`, so `business_users` and `super_admins` are unchanged.
-- The unlinked identity becomes a separate Auth0 user, `<provider>|<id>`, with no local mapping. If
-  it signs in and the email relink fallback applies, it **takes over** every `business_users` row of
-  the local user, and the primary sign-in method stops resolving. Unless that is the intent, delete
-  or block the unlinked user right after unlinking.
+- The primary keeps its `user_id`, so it goes on opening the account.
+- The unlinked identity becomes an Auth0 user of its own, `<provider>|<id>`, that Accounter does not
+  know. If someone signs in with it, and its token carries the same verified address, it is
+  connected to the account again. To take a login away for good, delete or block that Auth0 user
+  right after unlinking.
 
-### Change a user's primary login
+### When a person's `sub` changes
 
-Auth0 has no "swap primary" call. Unlink the secondary, then link the old primary under it. The
-user's `sub` becomes the new primary's `user_id`, so the database has to follow:
+Linking the other way around, with the old primary under a new one, gives the person another `sub`.
+Point their account at it, as the role that runs the migrations:
 
-1.  Record the current state (step 1 of the procedure above).
-2.  Unlink `<new primary>` from `<old primary>`, then link `<old primary>` under `<new primary>`
-    with `POST /api/v2/users/<new primary>/identities`. If the old primary has other linked
-    identities, unlink each one first and link it under the new primary too.
-3.  Immediately update the mapping, as a role that can write `super_admins` (the app role can only
-    read it):
+```sql
+UPDATE accounter_schema.user_accounts
+SET auth0_user_id = '<new primary>'
+WHERE auth0_user_id = '<old primary>';
+```
 
-    ```sql
-    BEGIN;
-    UPDATE accounter_schema.business_users
-      SET auth0_user_id = '<new primary>', updated_at = NOW()
-      WHERE user_id = '<local user id>';
-    UPDATE accounter_schema.super_admins
-      SET auth0_user_id = '<new primary>'
-      WHERE auth0_user_id = '<old primary>';
-    COMMIT;
-    ```
-
-    Leave `audit_logs.auth0_user_id` alone; it records history.
-
-4.  Verify as in step 5 of the procedure above, expecting `<new primary>`.
-5.  Rollback: reverse the link and the `UPDATE`s.
-
-Between steps 2 and 3, the email relink fallback may already rewrite `business_users` on its own,
-but not `super_admins`, so don't skip step 3.
+If someone had already signed in with the new one by itself, it belongs to an account of its own,
+and the update is refused because of that. Have the person sign in to the account they want to keep
+and add the login on their account page instead, or link under the old primary.
 
 ### Optional: Universal Login hint for social users
 
@@ -220,14 +193,14 @@ Google? Use _Continue with Google_." Record it here if it is configured.
 #### User Cannot Log In
 
 - Check Auth0 dashboard: User → View → Blocked status
-- Check local database: a `user_accounts` row with the user's Auth0 `sub`, and its `business_users`
-  memberships
+- Check the local database: [find the person](sign-in-runbook.md#find-a-person), their logins and
+  their businesses
 - Check Auth0 logs: Dashboard → Monitoring → Logs
 - Verify email verified in Auth0
 - "Forgot Password" does nothing: the user is social-only (see
   [Reset User Password](#reset-user-password))
-- Signed in, but sees no businesses: the `sub` in Auth0 Logs doesn't match `auth0_user_id` (see
-  [Identity model](#identity-model))
+- Signed in, but sees no businesses: the `sub` in Auth0 Logs is another login than the one their
+  account has (see [Identity model](#identity-model))
 
 #### JWT Verification Failing
 

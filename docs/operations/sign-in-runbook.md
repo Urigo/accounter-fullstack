@@ -1,0 +1,286 @@
+# Sign-in Runbook
+
+For a deployment where people sign in at Accounter itself. How that works, how to turn it on and how
+to go back is in [Authentication Architecture](../architecture/authentication.md). For logins at
+Auth0, see the [Auth0 runbook](auth0-runbook.md).
+
+Run the SQL here with the database role that runs the migrations.
+
+## Find a person
+
+```sql
+SELECT ua.id AS user_id, ua.email, ua.auth0_user_id, ua.created_at
+FROM accounter_schema.user_accounts ua
+WHERE ua.email = LOWER('<address>')
+   OR EXISTS (
+     SELECT 1 FROM accounter_schema.user_identities ui
+     WHERE ui.user_id = ua.id AND ui.email = LOWER('<address>')
+   );
+```
+
+Nobody found means that they have not signed in here yet, or did it with another address. With the
+`user_id`:
+
+```sql
+-- Their businesses
+SELECT business_id, role_id, created_at
+FROM accounter_schema.business_users
+WHERE user_id = '<user id>';
+
+-- Their ways to sign in. One with a removed_at no longer opens the account
+SELECT provider, email, created_at, last_used_at, removed_at
+FROM accounter_schema.user_identities
+WHERE user_id = '<user id>'
+UNION ALL
+SELECT 'PASSKEY', name, created_at, last_used_at, NULL
+FROM accounter_schema.user_passkeys
+WHERE user_id = '<user id>';
+```
+
+## Ending someone's access
+
+### They leave a business
+
+An owner removes them under **Access Management → Users**. From then on their sessions, access
+tokens and assistants do not reach that business. Nothing else has to be ended, except **API keys**:
+those belong to the business and go on working, and whoever made one may have a copy. These are the
+keys that they made:
+
+```sql
+SELECT k.id, k.name, k.business_id, k.last_used_at
+FROM accounter_schema.audit_logs a
+JOIN accounter_schema.api_keys k ON k.id::text = a.entity_id
+WHERE a.action = 'API_KEY_CREATED'
+  AND a.user_id = '<user id>'
+  AND k.revoked_at IS NULL;
+```
+
+An owner revokes them under **Access Management → API Keys** and makes new ones for the programs
+that used them.
+
+### Someone else is in their account
+
+For a lost laptop or a mailbox that someone broke into. The person does this on their account page,
+with a way to sign in that is still only theirs:
+
+1. **Ways to sign in:** remove the one that the other person has. That ends every other session too.
+2. **Access tokens** and **Connected apps:** end the ones that they do not know. Removing a way to
+   sign in leaves these as they are.
+
+If they cannot get in, end everything for them:
+
+```sql
+BEGIN;
+
+UPDATE accounter_schema.user_sessions
+SET revoked_at = NOW()
+WHERE user_id = '<user id>' AND revoked_at IS NULL;
+
+UPDATE accounter_schema.personal_access_tokens
+SET revoked_at = NOW()
+WHERE user_id = '<user id>' AND revoked_at IS NULL;
+
+DELETE FROM accounter_schema.oauth_records
+WHERE user_id = '<user id>';
+
+COMMIT;
+```
+
+It works at once, but keeps nobody from signing in again. If someone else can read their email, also
+close that way in. Links to the address are then refused:
+
+```sql
+INSERT INTO accounter_schema.user_identities (user_id, provider, subject, email, removed_at)
+VALUES ('<user id>', 'EMAIL', LOWER('<address>'), LOWER('<address>'), NOW())
+ON CONFLICT (provider, subject) DO UPDATE
+SET removed_at = NOW();
+```
+
+While Auth0 is in use, block them there as well: User Management → Users → the person → Block.
+
+## Someone cannot sign in
+
+| What they see                                                | What it means                                                                                 | What to do                                                                                                                                        |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No email arrives                                             | It is in their spam folder, or the provider did not deliver it                                | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                            |
+| "This link was already used or has expired"                  | A link works once, for 15 minutes                                                             | They ask for a new one                                                                                                                            |
+| "Too many attempts"                                          | 5 links to one address, or 20 from one network, in 15 minutes                                 | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                             |
+| "This way to sign in was removed from the account"           | They removed it on their account page                                                         | They sign in another way and add it back there                                                                                                    |
+| "This passkey belongs to no Accounter account"               | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless             | They sign in another way and add a new one                                                                                                        |
+| After Google, a page asks them to open a link in their email | Google does not run the mailbox of that address, so its word is not enough the first time     | They open the link once. After that, Google alone will do                                                                                         |
+| They are signed in, but see no business                      | They signed in with another address than the one that was invited. The page names the address | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in" |
+| They are asked to sign in again on every page                | The browser leaves the cookie out                                                             | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                               |
+
+## Someone lost every way in
+
+Their mailbox is gone, and so are their Google account and their passkeys.
+
+**If another owner can invite them:** invite the new address, with the same role, and remove the old
+member. They get a new account. What they did before stays under the old one.
+
+**If not**, for example because they are the only owner, give their account the new address. First
+make sure who is asking, in a way that does not depend on what they wrote to you: this hands the
+account over.
+
+```sql
+BEGIN;
+
+-- No earlier way in opens the account any more
+UPDATE accounter_schema.user_identities
+SET removed_at = NOW()
+WHERE user_id = '<user id>' AND removed_at IS NULL;
+
+DELETE FROM accounter_schema.user_passkeys
+WHERE user_id = '<user id>';
+
+UPDATE accounter_schema.user_accounts
+SET email = LOWER('<new address>'), auth0_user_id = NULL
+WHERE id = '<user id>';
+
+INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
+VALUES (
+  '<user id>', 'SIGN_IN_METHOD_ADDED', 'UserAccount', '<user id>',
+  '{"method": "EMAIL", "reason": "address_changed_by_operator"}'
+);
+
+COMMIT;
+```
+
+Then end their sessions, tokens and connected apps with the SQL in
+[Someone else is in their account](#someone-else-is-in-their-account). They ask for a sign-in link
+to the new address.
+
+## Emails are not sent
+
+The server's log says why: `sign-in-refused` with the code `EMAIL_NOT_SENT`, or
+`invitation-email-failed`, with the status that the provider answered.
+
+People who are signed in notice nothing. People with a passkey or Google can still sign in.
+Invitations are made all the same: **Access Management → Invitations** marks them "Not emailed" and
+shows the link once, to pass on.
+
+To change providers, set `EMAIL_PROVIDER`, `EMAIL_API_KEY` and `EMAIL_FROM`, and restart.
+
+`invitation-email-limit-reached` means that a business sent 50 invitations in a day. The next ones
+are made without an email.
+
+## Too many attempts
+
+The limits are in the database, so all instances of the server count together. A count ends with its
+window: 5 or 15 minutes, an hour for apps that register, a day for invitations. To let everyone try
+again now:
+
+```sql
+DELETE FROM accounter_schema.auth_rate_limits;
+```
+
+If people who share one network hit the limit in ordinary use, raise it in
+`packages/server/src/modules/auth/providers/sign-in.provider.ts` (links) or
+`packages/server/src/auth/http.ts` (calls). If everyone hits it at once, the server does not see
+their own addresses: it reads them from `CF-Connecting-IP`, then from `X-Forwarded-For`.
+
+## Changing secrets
+
+| Secret                            | How to change it                                                   | What people notice                                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_API_KEY`                   | Set the new value, restart, then delete the old key                | Nothing                                                                                                                                                                   |
+| `GOOGLE_SIGN_IN_CLIENT_SECRET`    | Add a second secret at Google, set it, restart, delete the old one | Nothing                                                                                                                                                                   |
+| `MCP_SERVER_SECRET`               | Set the new value on both servers                                  | Assistants fail until both servers have it                                                                                                                                |
+| Keys that sign assistants' tokens | The SQL below, then restart every instance                         | Nothing. Assistants renew their tokens by themselves                                                                                                                      |
+| `CREDENTIALS_ENCRYPTION_KEY`      | Set the new value, restart                                         | Assistants renew their tokens. The credentials of connected services, such as Green Invoice and Deel, cannot be read any more: **every business has to enter them again** |
+
+```sql
+DELETE FROM accounter_schema.oauth_signing_keys;
+```
+
+None of these signs anyone out of the web app: a session is a row in the database, not something
+signed. This signs everyone out:
+
+```sql
+UPDATE accounter_schema.user_sessions
+SET revoked_at = NOW()
+WHERE revoked_at IS NULL;
+```
+
+## Who still uses Auth0
+
+Before you remove the `AUTH0_*` variables:
+
+1. **People.** Whoever signed in with "Use the login you had before" in the last 90 days:
+
+   ```sql
+   SELECT ua.email, MAX(a.created_at) AS last_sign_in
+   FROM accounter_schema.audit_logs a
+   JOIN accounter_schema.user_accounts ua ON ua.id = a.user_id
+   WHERE a.action = 'USER_LOGIN'
+     AND a.details ->> 'method' = 'AUTH0'
+     AND a.created_at > NOW() - INTERVAL '90 days'
+   GROUP BY ua.email
+   ORDER BY last_sign_in DESC;
+   ```
+
+   They lose nothing: a link to the same address opens the same account.
+
+2. **Accounts without an address.** Nobody signed in to them here yet, and only their Auth0 login
+   leads to them:
+
+   ```sql
+   SELECT ua.id, ua.auth0_user_id
+   FROM accounter_schema.user_accounts ua
+   WHERE ua.email IS NULL
+     AND NOT ua.is_placeholder
+     AND EXISTS (SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id)
+     AND NOT EXISTS (
+       SELECT 1 FROM accounter_schema.invitations i
+       WHERE i.user_id = ua.id AND i.accepted_at IS NOT NULL
+     );
+   ```
+
+   One whose `auth0_user_id` starts with `google-oauth2|` opens with "Continue with Google" too. For
+   any other, find the address in Auth0 and set it as `user_accounts.email`, or have the person sign
+   in here once.
+
+3. **Assistants.** See
+   [Moving over from Auth0](../../packages/mcp-server/docs/connecting-clients.md#moving-over-from-auth0).
+
+## What happened to an account
+
+```sql
+SELECT created_at, action, details, ip_address, business_id
+FROM accounter_schema.audit_logs
+WHERE user_id = '<user id>'
+ORDER BY created_at DESC
+LIMIT 50;
+```
+
+In `SIGN_IN_METHOD_ADDED`, `reason` says how the login got there: `added_while_signed_in` by the
+person, or `same_verified_email` when someone signed in with it and proved the account's address. A
+`previous_user_id` is the unused account that had the login before.
+
+Who let whom into a business, or changed what they may do there:
+
+```sql
+SELECT created_at, user_id, action, entity_id, details
+FROM accounter_schema.audit_logs
+WHERE business_id = '<business id>'
+  AND action IN (
+    'INVITATION_CREATED', 'INVITATION_ACCEPTED', 'INVITATION_REVOKED',
+    'USER_ROLE_CHANGED', 'BUSINESS_USER_REMOVED', 'API_KEY_CREATED', 'API_KEY_REVOKED'
+  )
+ORDER BY created_at DESC
+LIMIT 50;
+```
+
+## What the server's log says
+
+| Message                                                   | What it means                                                                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sign-in-configured`, `sign-in-not-configured`            | At startup: whether people can sign in here, and with what                                                          |
+| `sign-in-across-sites`                                    | At startup: the API and the web app are not on one site, so nobody stays signed in                                  |
+| `auth0-web-app-not-named`                                 | At startup: set `AUTH0_FRONTEND_CLIENT_ID`. Until then an Auth0 token that an assistant has counts as its person    |
+| `sign-in-refused`                                         | Google, a passkey or the email provider failed, with the reason                                                     |
+| `sign-in-failed`, `auth-check-failed`                     | Something of ours is down, usually the database. People were told to try again, and stay signed in                  |
+| `invitation-email-failed`, `sign-in-change-notice-failed` | An email was not sent. The invitation, or the change to the account, was made                                       |
+| `oauth-request-refused`                                   | An assistant asked for something it may not have. `invalid_grant` is normal when a connection ended or was replaced |
+| `oauth-request-failed`, `oauth-server-failed`             | Connecting assistants fails because of us                                                                           |
+| `oauth-signing-key-unreadable`                            | `CREDENTIALS_ENCRYPTION_KEY` was changed. A new key was made if no other could be read                              |

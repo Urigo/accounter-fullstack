@@ -53,7 +53,8 @@ for incident handling see [`operations-runbook.md`](./operations-runbook.md).
 
 3. Open <http://localhost:3001>, enter your address and open the sign-in link. With
    `EMAIL_PROVIDER=console` nothing is sent: the email is in the log of the server. An address with
-   no membership opens the onboarding page; `yarn local:tenant` creates a business with an owner.
+   no membership opens the onboarding page: `yarn local:tenant --owner-email you@example.com`
+   creates a business that it owns.
 4. Add the connector. In Claude Code:
 
    ```bash

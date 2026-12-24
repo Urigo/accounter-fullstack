@@ -92,7 +92,24 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 ## Auth
 
-Modules under `src/modules/auth/` handle authentication and authorization.
+The design is in `docs/architecture/authentication.md`. The sign-in endpoints and the OAuth server
+for assistants are plain HTTP handlers in `src/auth/`; who the caller is, members, invitations,
+sessions, tokens and keys are the `auth` module. What that means for server code:
+
+- **A field without a directive asks nothing of its caller.** Use `@requiresAuth` with
+  `@requiresRole` or `@requiresAnyRole` for a business's data. What a person in no business may do
+  (`viewer`, `requestWorkspace`) checks `AuthContextProvider.getCallerIdentity()` itself.
+- **Whatever changes who has access takes `@requiresSignIn`** in place of `@requiresAuth`: members,
+  invitations, API keys, access tokens. Only a person who is signed in passes it. An access token or
+  an assistant would otherwise make itself a way in that outlives it. Add the mutation to the list
+  in `src/__tests__/access-tokens.integration.test.ts`.
+- **A person is a `user_accounts` row, and `user_id` its id.** Their logins at Google and Auth0 are
+  in `user_identities`. `UserAccountsProvider` alone decides whose account a login opens.
+- **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
+- **"Not signed in" and "cannot tell" are two answers.** When the database or a key server is down,
+  throw `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
+- **Secrets come from `src/auth/secrets.ts`**: `newSecret` makes one, `hashSecret` is what is
+  stored. Give a new kind of token a prefix there.
 
 ## Agent surface
 

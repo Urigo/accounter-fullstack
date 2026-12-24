@@ -10,6 +10,7 @@ import {
   LOCAL_TENANT_REFUSAL_REASON,
   parseLocalTenantArgs,
   resolveLocalConnection,
+  signInCommands,
   startCommands,
 } from '../local-tenant-options.js';
 
@@ -29,6 +30,7 @@ describe('parseLocalTenantArgs', () => {
     expect(parseLocalTenantArgs([])).toEqual({
       help: false,
       name: DEFAULT_BUSINESS_NAME,
+      ownerEmail: null,
       governmentId: DEFAULT_GOVERNMENT_ID,
       registrationDate: `${new Date().getFullYear()}-01-01`,
       rotateApiKey: false,
@@ -36,11 +38,13 @@ describe('parseLocalTenantArgs', () => {
     });
   });
 
-  it('takes --name (trimmed), --rotate-api-key and -h', () => {
+  it('takes --name (trimmed), --owner-email, --rotate-api-key and -h', () => {
     expect(
       parseLocalTenantArgs([
         '--name',
         '  Acme Ltd ',
+        '--owner-email',
+        ' Owner@Example.com ',
         '--government-id',
         ' 515555555 ',
         '--registration-date',
@@ -50,6 +54,7 @@ describe('parseLocalTenantArgs', () => {
     ).toEqual({
       help: false,
       name: 'Acme Ltd',
+      ownerEmail: 'owner@example.com',
       governmentId: '515555555',
       registrationDate: '2024-03-01',
       rotateApiKey: true,
@@ -62,6 +67,9 @@ describe('parseLocalTenantArgs', () => {
 
   it('refuses an empty name, unknown options and stray arguments', () => {
     expect(() => parseLocalTenantArgs(['--name', '  '])).toThrow('--name cannot be empty');
+    expect(() => parseLocalTenantArgs(['--owner-email', 'owner'])).toThrow(
+      '--owner-email must be an email address, got: owner',
+    );
     expect(() => parseLocalTenantArgs(['--government-id', ' '])).toThrow(
       '--government-id cannot be empty',
     );
@@ -156,6 +164,19 @@ describe('startCommands', () => {
 
     expect(commands.server).not.toContain('hunter2');
     expect(commands.server).toContain('POSTGRES_PASSWORD="$POSTGRES_PASSWORD"');
+  });
+});
+
+describe('signInCommands', () => {
+  it('pins the server to the checked database and signs people in on both sides', () => {
+    const commands = signInCommands(resolveLocalConnection({}));
+
+    expect(commands.server).toContain('POSTGRES_HOST=localhost');
+    expect(commands.server).toMatch(
+      /AUTH_PUBLIC_URL=http:\/\/localhost:4000 FRONTEND_URL=http:\/\/localhost:3001 EMAIL_PROVIDER=console yarn workspace @accounter\/server dev$/,
+    );
+    expect(commands.client).toBe('AUTH_SESSIONS=1 yarn workspace @accounter/client dev');
+    expect(`${commands.server} ${commands.client}`).not.toContain('DEV_AUTH');
   });
 });
 
