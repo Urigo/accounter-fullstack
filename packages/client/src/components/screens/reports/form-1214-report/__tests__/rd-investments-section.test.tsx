@@ -1,7 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Form1214RdInvestmentsSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import type { FragmentType } from '../../../../../gql/index.js';
+import type { RdInvestmentsSection_report$key } from '../../../../../relay/__generated__/RdInvestmentsSection_report.graphql.js';
 import { Form1214ReportProvider } from '../report-context.js';
 import { Form1214RdInvestmentsSection } from '../sections/rd-investments-section.js';
 import {
@@ -29,6 +28,11 @@ const { updateMock, hookState } = vi.hoisted(() => ({
   hookState: { fetching: false },
 }));
 
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../../../../../hooks/use-update-report-1214-profile.js', () => ({
   useUpdateReport1214Profile: () => ({
     updateReport1214Profile: updateMock,
@@ -44,13 +48,11 @@ type Investment = {
   investmentAmount: number;
 };
 
-function report(
-  investments: Investment[],
-): FragmentType<typeof Form1214RdInvestmentsSectionFragmentDoc> {
+function report(investments: Investment[]): RdInvestmentsSection_report$key {
   return {
     id: 'report',
     profile: { id: 'profile', rdInvestments: investments },
-  } as unknown as FragmentType<typeof Form1214RdInvestmentsSectionFragmentDoc>;
+  } as unknown as RdInvestmentsSection_report$key;
 }
 
 const SAVED: Investment[] = [

@@ -1,4 +1,5 @@
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import type { FinancialEntityTypename } from '../../../../router/routes.js';
 import type { CustomData, FlatNode } from './types.js';
 
 export const REPORT_ROOT = 'report';
@@ -20,19 +21,19 @@ type TemplateNode = {
   data: {
     nodeType: string;
     isOpen: boolean;
-    hebrewText?: string;
+    hebrewText?: string | null;
     sortCode?: number | null;
   };
 };
 
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
 export function buildReportTree(
-  templateNodes: TemplateNode[],
-  businessSums: BusinessSum[],
+  templateNodes: readonly TemplateNode[],
+  businessSums: readonly BusinessSum[],
 ): { reportTree: FlatNode<CustomData>[]; placedEntityIds: Set<string> } {
   const sumById = new Map<string, BusinessSum>();
   for (const b of businessSums) {
@@ -95,7 +96,7 @@ export function buildReportTree(
           isOpen: node.data.isOpen,
           value: bizSum.total.raw * -1,
           fingerprint: bizSum.ledgerFingerprint,
-          entityTypename: bizSum.business.__typename,
+          entityTypename: bizSum.business.__typename as FinancialEntityTypename,
           ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
         },
       });

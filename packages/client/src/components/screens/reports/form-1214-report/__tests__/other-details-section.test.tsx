@@ -1,7 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Form1214OtherDetailsSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import type { FragmentType } from '../../../../../gql/index.js';
+import type { OtherDetailsSection_report$key } from '../../../../../relay/__generated__/OtherDetailsSection_report.graphql.js';
 import { Form1214ReportProvider } from '../report-context.js';
 import { Form1214OtherDetailsSection } from '../sections/other-details-section.js';
 import {
@@ -21,6 +20,11 @@ const { updateMock } = vi.hoisted(() => ({
   updateMock: vi.fn<(variables: UpdateVariables, blockName: string) => Promise<boolean>>(),
 }));
 
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../../../../../hooks/use-update-report-1214-profile.js', () => ({
   useUpdateReport1214Profile: () => ({ updateReport1214Profile: updateMock, fetching: false }),
 }));
@@ -35,7 +39,7 @@ type Profile = {
   qualifyingCompany?: object | null;
 };
 
-function report(profile: Profile): FragmentType<typeof Form1214OtherDetailsSectionFragmentDoc> {
+function report(profile: Profile): OtherDetailsSection_report$key {
   return {
     id: 'report',
     profile: {
@@ -47,7 +51,7 @@ function report(profile: Profile): FragmentType<typeof Form1214OtherDetailsSecti
       qualifyingCompany: null,
       ...profile,
     },
-  } as unknown as FragmentType<typeof Form1214OtherDetailsSectionFragmentDoc>;
+  } as unknown as OtherDetailsSection_report$key;
 }
 
 let mounted: ReturnType<typeof mountRoot>;

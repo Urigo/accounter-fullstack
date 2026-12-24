@@ -1,13 +1,11 @@
 import { useMemo, useRef, type ReactElement } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  Form1214RelatedCompaniesSectionFragmentDoc,
-  type Report1214RelatedCompanyRelationType,
-} from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { type Report1214RelatedCompanyRelationType } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
+import type { RelatedCompaniesSection_report$key } from '../../../../../relay/__generated__/RelatedCompaniesSection_report.graphql.js';
 import { Button } from '../../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../../ui/form.js';
 import {
@@ -41,9 +39,8 @@ import { EditorActions } from '../profile-editor-parts.js';
 import { useForm1214Report } from '../report-context.js';
 import { Empty, Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214RelatedCompaniesSection on Report1214 {
+const reportFragment = graphql`
+  fragment RelatedCompaniesSection_report on Report1214 {
     id
     profile {
       id
@@ -58,14 +55,14 @@ import { Empty, Section } from './section-layout.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214RelatedCompaniesSectionFragmentDoc>;
+  data: RelatedCompaniesSection_report$key;
 };
 
 type StoredRelatedCompanies = Parameters<typeof relatedCompanyRowsFromProfile>[0];
 
 /** Related companies (records 1010): edited as a list and saved whole. */
 export function Form1214RelatedCompaniesSection({ data }: Props): ReactElement {
-  const { profile } = getFragmentData(Form1214RelatedCompaniesSectionFragmentDoc, data);
+  const { profile } = useFragment(reportFragment, data);
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (

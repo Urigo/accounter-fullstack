@@ -1,10 +1,8 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  SecuritiesIncomeKind,
-  SecuritiesSemiAnnualIncomeFragmentDoc,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { SecuritiesIncomeKind } from '../../../../gql/schema-types.js';
+import type { IncomeAppendix_report$key } from '../../../../relay/__generated__/IncomeAppendix_report.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Amount, BilingualLabel, SectionHeading } from './declaration-line.js';
 import {
@@ -14,9 +12,8 @@ import {
   INCOME_LOCALITY_LABELS,
 } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SecuritiesSemiAnnualIncome on SecuritiesSemiAnnualReport {
+const reportFragment = graphql`
+  fragment IncomeAppendix_report on SecuritiesSemiAnnualReport {
     id
     incomeItems {
       id
@@ -49,12 +46,12 @@ const COLUMNS: { he: string; en: string; numeric?: boolean }[] = [
 ];
 
 type Props = {
-  data: FragmentType<typeof SecuritiesSemiAnnualIncomeFragmentDoc>;
+  data: IncomeAppendix_report$key;
 };
 
 /** Appendix B: the half's dividend and interest ledger records, by kind */
 export function IncomeAppendix({ data }: Props): ReactElement {
-  const { incomeItems } = getFragmentData(SecuritiesSemiAnnualIncomeFragmentDoc, data);
+  const { incomeItems } = useFragment(reportFragment, data);
 
   return (
     <section

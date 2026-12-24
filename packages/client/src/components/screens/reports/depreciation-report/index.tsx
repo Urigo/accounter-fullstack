@@ -1,15 +1,15 @@
 import { Fragment, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Printer } from 'lucide-react';
-import { useQuery } from 'urql';
-import {
-  DepreciationReportScreenDocument,
-  type DepreciationReportFilter,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type DepreciationReportFilter } from '../../../../gql/schema-types.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-context.js';
+import type { DepreciationReportQuery } from '../../../../relay/__generated__/DepreciationReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { Button } from '../../../ui/button.js';
@@ -34,29 +34,8 @@ import { Ltr } from './ltr.js';
 import { ReportLangToggle } from './report-lang-toggle.js';
 import { useReportLang } from './use-report-lang.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationReportRecordCore on DepreciationCoreRecord {
-    id
-    originalCost
-    reportYearDelta
-    reportYearDisposedCost
-    reportYearRefundedCost
-    totalDepreciableCosts
-    reportYearClaimedDepreciation
-    pastYearsAccumulatedDepreciation
-    reportYearDisposedDepreciation
-    reportYearDepreciationCorrection
-    totalDepreciation
-    netValue
-    reportYearDisposalProceeds
-    reportYearDisposalGainLoss
-  }
-`;
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationReportScreen($filters: DepreciationReportFilter!) {
+const depreciationReportQuery = graphql`
+  query DepreciationReportQuery($filters: DepreciationReportFilter!) {
     depreciationReport(filters: $filters) {
       id
       year
@@ -69,34 +48,34 @@ import { useReportLang } from './use-report-lang.js';
         }
         records {
           id
-          chargeId
-          description
           purchaseDate
-          activationDate
-          statutoryDepreciationRate
-          claimedDepreciationRate
-          disposalDate
-          ...DepreciationReportRecordCore
-          ...DepreciationReportDisposals
-          ...DepreciationReportCostRefunds
+          ...DepreciationRecordRow_record
+          ...DepreciationDisposalsTable_records
+          ...DepreciationCostRefundsTable_records
         }
         summary {
           id
-          ...DepreciationReportRecordCore
+          ...DepreciationSummaryRow_summary
         }
       }
       summary {
         id
-        ...DepreciationReportRecordCore
+        ...DepreciationSummaryRow_summary
       }
       form1342 {
-        ...DepreciationForm1342Print
+        ...Form1342_form
       }
     }
   }
 `;
 
-export const DepreciationReport = (): ReactElement => {
+export const DepreciationReport = (): ReactElement => (
+  <RelayProvider>
+    <DepreciationReportScreen />
+  </RelayProvider>
+);
+
+const DepreciationReportScreen = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const { userContext } = useContext(UserContext);
   const { get } = useUrlQuery();
@@ -119,12 +98,13 @@ export const DepreciationReport = (): ReactElement => {
   }, [userContext?.context.adminBusinessId, get]);
   const [filter, setFilter] = useState<DepreciationReportFilter>(initialFilters);
 
-  const [{ data, fetching }] = useQuery({
-    query: DepreciationReportScreenDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<DepreciationReportQuery>(
+    depreciationReportQuery,
+    {
       filters: filter,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const report = data?.depreciationReport;
 
@@ -217,7 +197,7 @@ export const DepreciationReport = (): ReactElement => {
                         <TableCell className="print:hidden" />
                       </TableRow>
                       {category.records
-                        .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
+                        .toSorted((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
                         .map(record => (
                           <DepreciationRecordRow key={record.id} record={record} t={t} />
                         ))}

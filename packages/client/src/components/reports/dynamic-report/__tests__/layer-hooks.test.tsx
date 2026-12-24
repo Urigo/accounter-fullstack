@@ -1,11 +1,11 @@
 import { act, useState, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
-import { Client, Provider, type Exchange, type OperationResult } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { map, pipe } from 'wonka';
-import { AccountantStatus, type DynamicReportTemplateQuery } from '../../../../gql/graphql.js';
+import { AccountantStatus } from '../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
+import type { DynamicReportTemplateQuery$data } from '../../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
+import { createTestEnvironment } from '../../../../relay/testing-environment.js';
 import {
   useApprovalLayer,
   type ApprovalLayer,
@@ -18,6 +18,14 @@ import {
 } from '../hooks/use-baseline-diff.js';
 import type { ApprovalOverrides } from '../utils/approvals.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
@@ -56,7 +64,7 @@ function snapshot(
 ): BaselineSnapshot {
   return {
     id,
-    createdAt: new Date('2026-07-01T00:00:00Z'),
+    createdAt: '2026-07-01T00:00:00Z',
     fromDate: scope.fromDate ?? FROM,
     toDate: scope.toDate ?? TO,
     scopeOwnerId: OWNER,
@@ -78,7 +86,7 @@ function snapshot(
     ],
     approvals: approvals.map(approval => ({
       ...approval,
-      setAt: new Date('2026-07-01T00:00:00Z'),
+      setAt: '2026-07-01T00:00:00Z',
       setBy: 'Dana',
       isSystem: false,
     })),
@@ -88,18 +96,18 @@ function snapshot(
 /** The template query's snapshot list, newest first, as the hooks read it. */
 function templateData(
   snapshots: { id: string; fromDate?: TimelessDateString }[],
-): DynamicReportTemplateQuery {
+): DynamicReportTemplateQuery$data {
   return {
     dynamicReport: {
       id: 'owner-1-T',
       name: 'T',
       isLocked: false,
-      updated: new Date('2026-07-01T00:00:00Z'),
+      updated: '2026-07-01T00:00:00Z',
       fromDate: FROM,
       toDate: TO,
       snapshots: snapshots.map(s => ({
         id: s.id,
-        createdAt: new Date('2026-07-01T00:00:00Z'),
+        createdAt: '2026-07-01T00:00:00Z',
         fromDate: s.fromDate ?? FROM,
         toDate: TO,
         scopeOwnerId: OWNER,
@@ -109,26 +117,20 @@ function templateData(
   };
 }
 
-/** Answers DynamicReportSnapshot from `snapshots` by id, synchronously; records the ids asked. */
-function mockClient(snapshots: Record<string, BaselineSnapshot>, asked: string[]): Client {
-  const exchange: Exchange = () => operations$ =>
-    pipe(
-      operations$,
-      map((operation): OperationResult => {
-        const id = (operation.variables as { id: string }).id;
-        // urql may execute one query more than once while mounting; record each id once.
-        if (operation.kind === 'query' && !asked.includes(id)) asked.push(id);
-        return {
-          operation,
-          data: { dynamicReportSnapshot: snapshots[id] ?? null },
-          error: undefined,
-          extensions: undefined,
-          hasNext: false,
-          stale: false,
-        };
-      }),
-    );
-  return new Client({ url: '/graphql', exchanges: [exchange] });
+/** Answers a baseline from `snapshots` by id, and records the ids asked. */
+function serve(snapshots: Record<string, BaselineSnapshot>, asked: string[] = []): void {
+  current.environment = createTestEnvironment((_name, variables) => {
+    const id = variables['id'] as string;
+    asked.push(id);
+    return { data: { dynamicReportSnapshot: snapshots[id] ?? null } };
+  });
+}
+
+/** Lets the test's server answer what was asked, and what that answer made the code ask. */
+async function answers(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  }
 }
 
 let container: HTMLDivElement;
@@ -148,10 +150,9 @@ afterEach(() => {
 
 // ── useBaselineDiff ─────────────────────────────────────────────────────────────
 
-function renderBaselineDiff(
-  client: Client,
+async function renderBaselineDiff(
   input: Partial<Parameters<typeof useBaselineDiff>[0]>,
-): { current: BaselineDiff } {
+): Promise<{ current: BaselineDiff }> {
   const result = {} as { current: BaselineDiff };
   function Probe(): null {
     result.current = useBaselineDiff({
@@ -170,21 +171,16 @@ function renderBaselineDiff(
     });
     return null;
   }
-  act(() =>
-    root.render(
-      <Provider value={client}>
-        <Probe />
-      </Provider>,
-    ),
-  );
+  act(() => root.render(<Probe />));
+  await answers();
   return result;
 }
 
 describe('useBaselineDiff', () => {
-  it('compares against the newest snapshot for the scope on screen', () => {
+  it('compares against the newest snapshot for the scope on screen', async () => {
     const asked: string[] = [];
-    const client = mockClient({ s2: snapshot('s2', []) }, asked);
-    const result = renderBaselineDiff(client, {
+    serve({ s2: snapshot('s2', []) }, asked);
+    const result = await renderBaselineDiff({
       templateNodesData: templateData([
         { id: 'other', fromDate: '2025-01-01' as TimelessDateString },
         { id: 's2' },
@@ -200,21 +196,18 @@ describe('useBaselineDiff', () => {
     expect(result.current.newEntityIds).toEqual(new Set(['n']));
   });
 
-  it('falls back to the latest baseline when the pinned id is not in the list', () => {
-    const client = mockClient({ s2: snapshot('s2', []) }, []);
-    const result = renderBaselineDiff(client, {
+  it('falls back to the latest baseline when the pinned id is not in the list', async () => {
+    serve({ s2: snapshot('s2', []) });
+    const result = await renderBaselineDiff({
       templateNodesData: templateData([{ id: 's2' }]),
       selectedBaselineId: 'gone',
     });
     expect(result.current.activeBaselineId).toBe('s2');
   });
 
-  it('suspends the diff against a snapshot for another period', () => {
-    const client = mockClient(
-      { s1: snapshot('s1', [], { fromDate: '2025-01-01' as TimelessDateString }) },
-      [],
-    );
-    const result = renderBaselineDiff(client, {
+  it('suspends the diff against a snapshot for another period', async () => {
+    serve({ s1: snapshot('s1', [], { fromDate: '2025-01-01' as TimelessDateString }) }, []);
+    const result = await renderBaselineDiff({
       templateNodesData: templateData([{ id: 's1', fromDate: '2025-01-01' as TimelessDateString }]),
     });
     // No comparable snapshot, so the head stands in and is read, but not compared against.
@@ -226,9 +219,10 @@ describe('useBaselineDiff', () => {
     expect(result.current.newEntityIds).toBeUndefined();
   });
 
-  it('queries nothing without a template', () => {
+  it('queries nothing without a template', async () => {
     const asked: string[] = [];
-    const result = renderBaselineDiff(mockClient({}, asked), {});
+    serve({}, asked);
+    const result = await renderBaselineDiff({});
     expect(result.current.snapshots).toEqual([]);
     expect(result.current.activeBaselineId).toBeNull();
     expect(asked).toEqual([]);
@@ -243,17 +237,14 @@ type Probed = { layer: ApprovalLayer; overrides: ApprovalOverrides };
  * Runs useBaselineDiff and useApprovalLayer together, wired as DynamicReport wires them, with the
  * overrides state held by the probe.
  */
-function renderApprovalLayer(
-  client: Client,
-  {
-    templateNodesData,
-    selectedBaselineId = null,
-    ...input
-  }: Partial<ApprovalLayerInput> & {
-    templateNodesData?: DynamicReportTemplateQuery;
-    selectedBaselineId?: string | null;
-  },
-): { current: Probed } {
+async function renderApprovalLayer({
+  templateNodesData,
+  selectedBaselineId = null,
+  ...input
+}: Partial<ApprovalLayerInput> & {
+  templateNodesData?: DynamicReportTemplateQuery$data;
+  selectedBaselineId?: string | null;
+}): Promise<{ current: Probed }> {
   const result = {} as { current: Probed };
   function Probe(): ReactElement | null {
     const [approvalOverrides, setApprovalOverrides] = useState<ApprovalOverrides>(() => new Map());
@@ -290,13 +281,8 @@ function renderApprovalLayer(
     result.current = { layer, overrides: approvalOverrides };
     return null;
   }
-  act(() =>
-    root.render(
-      <Provider value={client}>
-        <Probe />
-      </Provider>,
-    ),
-  );
+  act(() => root.render(<Probe />));
+  await answers();
   return result;
 }
 
@@ -310,8 +296,9 @@ describe('useApprovalLayer', () => {
   };
   const bothSaves = templateData([{ id: 'new' }, { id: 'old' }]);
 
-  it('derives statuses from the baseline and rolls them up', () => {
-    const result = renderApprovalLayer(mockClient(snapshots, []), { templateNodesData: bothSaves });
+  it('derives statuses from the baseline and rolls them up', async () => {
+    serve(snapshots);
+    const result = await renderApprovalLayer({ templateNodesData: bothSaves });
     const { layer } = result.current;
     expect(layer.isApprovalDataLoading).toBe(false);
     expect(layer.approvalsDisabledReason).toBeNull();
@@ -321,8 +308,9 @@ describe('useApprovalLayer', () => {
     expect(layer.approvalSummary).toEqual({ approved: 1, pending: 1, unapproved: 0, total: 2 });
   });
 
-  it('stages leaf and branch changes into the overrides', () => {
-    const result = renderApprovalLayer(mockClient(snapshots, []), { templateNodesData: bothSaves });
+  it('stages leaf and branch changes into the overrides', async () => {
+    serve(snapshots);
+    const result = await renderApprovalLayer({ templateNodesData: bothSaves });
     act(() => result.current.layer.handleLeafApprovalChange('c', AccountantStatus.Approved));
     expect(result.current.overrides).toEqual(new Map([['c', AccountantStatus.Approved]]));
     expect(result.current.layer.effectiveStatuses.get('c')).toEqual({
@@ -340,7 +328,8 @@ describe('useApprovalLayer', () => {
   });
 
   it('refuses to resolve save statuses while the report is loading', async () => {
-    const result = renderApprovalLayer(mockClient(snapshots, []), {
+    serve(snapshots);
+    const result = await renderApprovalLayer({
       templateNodesData: bothSaves,
       businessSumsFetching: true,
     });
@@ -349,8 +338,9 @@ describe('useApprovalLayer', () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
-  it('reads as loading until the selected template’s data is the one loaded', () => {
-    const result = renderApprovalLayer(mockClient(snapshots, []), {
+  it('reads as loading until the selected template’s data is the one loaded', async () => {
+    serve(snapshots);
+    const result = await renderApprovalLayer({
       templateNodesData: bothSaves,
       loadedTemplateName: undefined,
       selectedTemplateName: null,
@@ -360,7 +350,8 @@ describe('useApprovalLayer', () => {
 
   it('sends the statuses on screen, staged ones included, when the latest baseline is shown', async () => {
     const asked: string[] = [];
-    const result = renderApprovalLayer(mockClient(snapshots, asked), {
+    serve(snapshots, asked);
+    const result = await renderApprovalLayer({
       templateNodesData: bothSaves,
     });
     act(() => result.current.layer.handleLeafApprovalChange('c', AccountantStatus.Approved));
@@ -373,7 +364,8 @@ describe('useApprovalLayer', () => {
 
   it('sends the latest save’s statuses, not the pinned one’s, while an older baseline is pinned', async () => {
     const asked: string[] = [];
-    const result = renderApprovalLayer(mockClient(snapshots, asked), {
+    serve(snapshots, asked);
+    const result = await renderApprovalLayer({
       templateNodesData: bothSaves,
       selectedBaselineId: 'old',
     });
@@ -389,12 +381,12 @@ describe('useApprovalLayer', () => {
     expect(asked).toEqual(['old', 'new']);
   });
 
-  it('applies the Needs review filter only with a template loaded', () => {
-    const client = mockClient(snapshots, []);
-    const on = renderApprovalLayer(client, { templateNodesData: bothSaves, reviewOnly: true });
+  it('applies the Needs review filter only with a template loaded', async () => {
+    serve(snapshots);
+    const on = await renderApprovalLayer({ templateNodesData: bothSaves, reviewOnly: true });
     expect(on.current.layer.reviewVisibility?.visibleIds).toEqual(new Set(['c', 'b']));
 
-    const noTemplate = renderApprovalLayer(client, {
+    const noTemplate = await renderApprovalLayer({
       templateNodesData: bothSaves,
       reviewOnly: true,
       hasTemplate: false,

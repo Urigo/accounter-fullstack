@@ -76,8 +76,10 @@ export type SectionQueryResult<Data> = {
   data: Data | undefined;
   /** Whether a request for it is under way. */
   fetching: boolean;
-  /** The failure of the last request, when it left nothing to show. */
+  /** The failure of the last request, when it left nothing to show; with `quiet`, always. */
   error: Error | undefined;
+  /** Whether parts of its answer (`@defer`, `@stream`) are still to come. */
+  hasNext: boolean;
 };
 
 type Plan = {
@@ -105,8 +107,16 @@ function resultOf(previous: OwnResult | null, operation: OperationDescriptor): O
   };
 }
 
-function plan(environment: Environment, query: GraphQLTaggedNode, variables: object): Plan {
+function plan(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  variables: object,
+  asAnswered: boolean,
+): Plan {
   const operation = createOperationDescriptor(getRequest(query), variables);
+  if (asAnswered) {
+    return { operation, stored: undefined, fresh: false };
+  }
   const available = environment.check(operation).status === 'available';
   const stored = available ? environment.lookup(operation.fragment).data : undefined;
   const fresh = available && wasSentRecently(query, variables);
@@ -128,6 +138,10 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * for a section whose own controls change the variables (a year, an account). `quiet` leaves
  * failures to the caller: they show in `error`, with no toast. `unscoped` sends the request
  * without the business scope, for what is about the user rather than one business's books.
+ *
+ * `asAnswered` returns each answer as the server gave it and does not follow the store, neither for
+ * what it had before nor for later changes: for a screen that copies the data into a draft the user
+ * edits, where a change to an object it shows (a renamed business) must not start the draft over.
  */
 export function useSectionQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
@@ -137,11 +151,13 @@ export function useSectionQuery<TQuery extends OperationType>(
     keepPreviousData = false,
     quiet = false,
     unscoped = false,
+    asAnswered = false,
   }: {
     pause?: boolean;
     keepPreviousData?: boolean;
     quiet?: boolean;
     unscoped?: boolean;
+    asAnswered?: boolean;
   } = {},
 ): [SectionQueryResult<TQuery['response']>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
@@ -152,8 +168,8 @@ export function useSectionQuery<TQuery extends OperationType>(
   const variablesKey = JSON.stringify(stableCopy(variables));
   // The value, not the object, decides when this is a new read.
   const current = useMemo(
-    () => plan(environment, query, JSON.parse(variablesKey) as object),
-    [environment, query, variablesKey],
+    () => plan(environment, query, JSON.parse(variablesKey) as object, asAnswered),
+    [environment, query, variablesKey, asAnswered],
   );
   const [own, setOwn] = useState<OwnResult | null>(null);
 
@@ -163,18 +179,25 @@ export function useSectionQuery<TQuery extends OperationType>(
     }
     const { operation, fresh } = current;
     const hold = environment.retain(operation);
-    const updates = environment.subscribe(environment.lookup(operation.fragment), snapshot => {
-      if (!snapshot.isMissingData) {
-        setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
-      }
-    });
+    const updates = asAnswered
+      ? null
+      : environment.subscribe(environment.lookup(operation.fragment), snapshot => {
+          if (!snapshot.isMissingData) {
+            setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
+          }
+        });
     const request = fresh
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
           fetchPolicy: 'network-only',
           networkCacheConfig,
         }).subscribe({
-          start: () => setOwn(previous => ({ ...resultOf(previous, operation), fetching: true })),
+          start: () =>
+            setOwn(previous => ({
+              ...resultOf(previous, operation),
+              fetching: true,
+              hasNext: true,
+            })),
           next: () => {
             const { data } = environment.lookup(operation.fragment);
             setOwn(previous => ({
@@ -184,15 +207,22 @@ export function useSectionQuery<TQuery extends OperationType>(
               error: undefined,
             }));
           },
+          complete: () =>
+            setOwn(previous => ({ ...resultOf(previous, operation), hasNext: false })),
           error: (error: Error) =>
-            setOwn(previous => ({ ...resultOf(previous, operation), error, fetching: false })),
+            setOwn(previous => ({
+              ...resultOf(previous, operation),
+              error,
+              fetching: false,
+              hasNext: false,
+            })),
         });
     return () => {
       request?.unsubscribe();
-      updates.dispose();
+      updates?.dispose();
       hold.dispose();
     };
-  }, [environment, query, current, pause, networkCacheConfig]);
+  }, [environment, query, current, pause, networkCacheConfig, asAnswered]);
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
@@ -220,13 +250,16 @@ export function useSectionQuery<TQuery extends OperationType>(
 
   // A result of an earlier read (other variables, another environment) is not this one's.
   const mine = own?.operation === current.operation ? own : null;
-  const earlier = keepPreviousData ? resultOf(own, current.operation).previousData : undefined;
+  // Once this read has failed, the last one's data would pass for its answer.
+  const earlier =
+    keepPreviousData && !mine?.error ? resultOf(own, current.operation).previousData : undefined;
   const data = (mine && 'data' in mine ? mine.data : (current.stored ?? earlier)) as
     TQuery['response'] | undefined;
   const result: SectionQueryResult<TQuery['response']> = {
     data,
     fetching: pause ? false : (mine?.fetching ?? !current.fresh),
-    error: data === undefined ? mine?.error : undefined,
+    error: data === undefined || quiet ? mine?.error : undefined,
+    hasNext: !pause && (mine?.hasNext ?? !current.fresh),
   };
   return [result, refetch];
 }

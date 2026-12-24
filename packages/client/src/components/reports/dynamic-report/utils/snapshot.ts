@@ -27,7 +27,7 @@ type BusinessSumLike = {
  * leave it out: a new template starts with no reviewed history (spec R14).
  */
 export function buildSnapshotInput(params: {
-  businessSums: BusinessSumLike[];
+  businessSums: readonly BusinessSumLike[];
   fromDate: TimelessDateString;
   toDate: TimelessDateString;
   scopeOwnerId: string;

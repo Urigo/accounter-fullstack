@@ -1,11 +1,10 @@
 import type { ReactElement } from 'react';
-import { getFragmentData, type FragmentType } from '../../../gql/fragment-masking.js';
-import { CorporateTaxRulingReportRuleCellFieldsFragmentDoc } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import type { RuleCell_rule$key } from '../../../relay/__generated__/RuleCell_rule.graphql.js';
 import { TableCell } from '../../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment CorporateTaxRulingReportRuleCellFields on CorporateTaxRule {
+const ruleFragment = graphql`
+  fragment RuleCell_rule on CorporateTaxRule {
     id
     rule
     percentage {
@@ -16,16 +15,13 @@ import { TableCell } from '../../ui/table.js';
 `;
 
 type Props = {
-  originalRuleData: FragmentType<typeof CorporateTaxRulingReportRuleCellFieldsFragmentDoc>;
-  diffRuleData?: FragmentType<typeof CorporateTaxRulingReportRuleCellFieldsFragmentDoc>;
+  originalRuleData: RuleCell_rule$key;
+  diffRuleData?: RuleCell_rule$key;
 };
 
 export const RuleCell = ({ originalRuleData, diffRuleData }: Props): ReactElement => {
-  const originalRule = getFragmentData(
-    CorporateTaxRulingReportRuleCellFieldsFragmentDoc,
-    originalRuleData,
-  );
-  const diffRule = getFragmentData(CorporateTaxRulingReportRuleCellFieldsFragmentDoc, diffRuleData);
+  const originalRule = useFragment(ruleFragment, originalRuleData);
+  const diffRule = useFragment(ruleFragment, diffRuleData);
   const isDiff =
     diffRule?.isCompliant !== originalRule.isCompliant ||
     diffRule?.percentage.formatted !== originalRule.percentage.formatted;
