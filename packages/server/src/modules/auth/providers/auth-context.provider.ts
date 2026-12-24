@@ -190,6 +190,17 @@ export class AuthContextProvider {
     return null;
   }
 
+  /** Like {@link getAuthContext}, but throws `UNAUTHENTICATED` when there is no caller. */
+  public async requireAuthContext(): Promise<AuthContext> {
+    const authContext = await this.getAuthContext();
+    if (!authContext) {
+      throw new GraphQLError('Authentication required', {
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    return authContext;
+  }
+
   /**
    * Records who the operation runs as on the request log (`requestLogPlugin`), once auth resolves.
    * Internal IDs only: never the email or the token.

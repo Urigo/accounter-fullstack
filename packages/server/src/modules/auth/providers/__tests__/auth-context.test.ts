@@ -50,6 +50,23 @@ describe('AuthContextProvider', () => {
     expect(result).toBeNull();
   });
 
+  it('requireAuthContext throws UNAUTHENTICATED when there is no auth context', async () => {
+    provider = new AuthContextProvider(mockEnv, { authType: null, token: null }, mockDBProvider);
+    await expect(provider.requireAuthContext()).rejects.toMatchObject({
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  });
+
+  it('requireAuthContext returns the resolved auth context', async () => {
+    const context = {
+      authType: 'apiKey',
+      tenant: { businessId: 'b-1' },
+      memberships: [{ businessId: 'b-1', roleId: 'owner' }],
+    };
+    vi.spyOn(provider, 'getAuthContext').mockResolvedValueOnce(context as never);
+    await expect(provider.requireAuthContext()).resolves.toBe(context);
+  });
+
   it('should return null for invalid apiKey', async () => {
     provider = new AuthContextProvider(mockEnv, { authType: 'apiKey', token: 'key' }, mockDBProvider);
     mockDBProvider.query.mockResolvedValueOnce({ rows: [] });
