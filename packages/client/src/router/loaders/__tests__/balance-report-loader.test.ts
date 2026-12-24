@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   balancePeriodLabel,
   balanceReportHref,
-  describeBalanceReportFilter,
+  balanceReportVariables,
+  filterConditions,
+  narrowReport,
   partialPeriodDates,
   readBalanceReportFilter,
 } from '../../../components/screens/reports/balance-report/utils.js';
@@ -141,11 +143,72 @@ describe('the balance report’s address', () => {
     expect(read('').internalBusinessIds).toBeUndefined();
   });
 
-  it('says in words what the filter leaves out', () => {
-    expect(describeBalanceReportFilter(read(''))).toEqual([]);
+  it('says in words what the filter leaves out, by name once the names are known', () => {
+    const labels = (search: string, names?: Map<string, string>) =>
+      filterConditions(read(search), names).map(({ label }) => label);
+    expect(labels('')).toEqual([]);
+    const search = 'ownTransfers=show&notAccounts=a&tags=t,u&notTags=v';
+    expect(labels(search)).toEqual([
+      'Counting transfers between own accounts',
+      'Without 1 account',
+      'Only 2 tags',
+    ]);
+    const names = new Map([
+      ['a', 'Main'],
+      ['t', 'Office'],
+      ['u', 'Travel'],
+    ]);
+    expect(labels(search, names).slice(1)).toEqual(['Without Main', 'Only Office, Travel']);
+    expect(labels('tags=t,u,w', new Map([...names, ['w', 'Food']]))).toEqual(['Only 3 tags']);
+  });
+
+  it('takes off one condition and keeps the others', () => {
+    const conditions = filterConditions(read('from=2025-05-01&notAccounts=a&tags=t'));
+    expect(conditions.map(({ without }) => balanceReportHref(without))).toEqual([
+      expect.stringMatching(/from=2025-05-01.*tags=t$/),
+      expect.stringMatching(/from=2025-05-01.*notAccounts=a$/),
+    ]);
+  });
+
+  it('narrows the report to one counterparty or tag, or leaves it out', () => {
+    const narrowed = (search: string, ...args: Parameters<typeof narrowReport> extends [unknown, ...infer R] ? R : never) => {
+      const { includedCounterparties, excludedCounterparties, includedTags, excludedTags } =
+        narrowReport(read(search), ...args);
+      return { includedCounterparties, excludedCounterparties, includedTags, excludedTags };
+    };
+    const none = {
+      includedCounterparties: [],
+      excludedCounterparties: [],
+      includedTags: [],
+      excludedTags: [],
+    };
     expect(
-      describeBalanceReportFilter(read('ownTransfers=show&notAccounts=a&tags=t,u&notTags=v')),
-    ).toEqual(['Counting transfers between own accounts', 'Without 1 account', 'Only 2 tags']);
+      narrowed('notCounterparties=x&tags=t', { by: 'counterparty', id: 'a', mode: 'only' }),
+    ).toEqual({ ...none, includedCounterparties: ['a'], includedTags: ['t'] });
+    expect(narrowed('notTags=t', { by: 'tag', id: 'u', mode: 'without' })).toEqual({
+      ...none,
+      excludedTags: ['t', 'u'],
+    });
+    // One of several that were asked for by name: the others stay.
+    expect(
+      narrowed('counterparties=a,b', { by: 'counterparty', id: 'a', mode: 'without' }),
+    ).toEqual({ ...none, includedCounterparties: ['b'] });
+  });
+
+  it('keeps the daily bank balance in the address, and out of what is counted', () => {
+    const filter = read('balances=daily');
+    expect(filter.dailyBankBalance).toBe(true);
+    expect(balanceReportHref(filter)).toBe('/reports/balance?balances=daily');
+    expect(balanceReportVariables(filter, 'me')).toEqual(balanceReportVariables(read(''), 'me'));
+  });
+
+  it('keeps the comparison in the address, outside what the server is asked', () => {
+    const filter = read('compare=year-before');
+    expect(filter.compareYearBefore).toBe(true);
+    expect(balanceReportHref(filter)).toBe('/reports/balance?compare=year-before');
+    expect(Object.keys(balanceReportVariables(filter, 'me').filters)).not.toContain(
+      'compareYearBefore',
+    );
   });
 });
 

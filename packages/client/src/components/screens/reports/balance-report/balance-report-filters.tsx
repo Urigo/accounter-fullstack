@@ -1,15 +1,12 @@
-import { useContext, useMemo, useState, type ReactElement } from 'react';
+import { useContext, useState, type ReactElement } from 'react';
 import { format, startOfMonth, startOfYear, subMonths, subYears } from 'date-fns';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { graphql } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-provider.js';
-import type { BalanceReportFiltersQuery } from '../../../../relay/__generated__/BalanceReportFiltersQuery.graphql.js';
-import { useSectionQuery } from '../../../../relay/section-query.js';
 import {
   ComboBox,
   DatePickerInput,
@@ -35,9 +32,10 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { Switch } from '../../../ui/switch.js';
+import { useFilterOptions } from './filter-options.js';
 import {
   defaultBalanceReportFilter,
-  describeBalanceReportFilter,
+  filterConditions,
   PERIOD_LENGTHS,
   sameIds,
   type BalanceReportFilter,
@@ -51,40 +49,6 @@ const PERIOD_LABELS: Record<BalanceReportPeriodLength, string> = {
   SEMI_ANNUALLY: t('Semi-Annually'),
   ANNUALLY: t('Annually'),
 };
-
-/** What the form's pickers offer, in one request, sent when the form opens. */
-const filterOptionsQuery = graphql`
-  query BalanceReportFiltersQuery {
-    allAdminBusinesses {
-      id
-      name
-    }
-    allFinancialEntities {
-      nodes {
-        id
-        name
-      }
-    }
-    allFinancialAccounts {
-      id
-      name
-    }
-    allTags {
-      id
-      name
-      namePath
-    }
-  }
-`;
-
-type Option = { value: string; label: string };
-
-/** Options by name, whatever its case. */
-function toOptions(items: readonly { id: string; name: string }[] | null | undefined): Option[] {
-  return (items ?? [])
-    .map(({ id, name }) => ({ value: id, label: name }))
-    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
-}
 
 const dateField = z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd'));
 
@@ -134,28 +98,13 @@ function BalanceReportFiltersForm({
     },
   });
 
-  // A failure is reported by the network layer.
-  const [{ data: options, fetching }] = useSectionQuery<BalanceReportFiltersQuery>(
-    filterOptionsQuery,
-    {},
-  );
-  const optionsFetching = fetching && !options;
-  const adminBusinesses = useMemo(() => toOptions(options?.allAdminBusinesses), [options]);
-  const financialEntities = useMemo(
-    () => toOptions(options?.allFinancialEntities?.nodes),
-    [options],
-  );
-  const financialAccounts = useMemo(() => toOptions(options?.allFinancialAccounts), [options]);
-  const allTags = useMemo(
-    () =>
-      toOptions(
-        options?.allTags.map(({ id, name, namePath }) => ({
-          id,
-          name: [...(namePath ?? []), name].join(' / '),
-        })),
-      ),
-    [options],
-  );
+  const {
+    loading: optionsFetching,
+    adminBusinesses,
+    financialEntities,
+    financialAccounts,
+    tags: allTags,
+  } = useFilterOptions();
 
   const onSubmit: SubmitHandler<FormValues> = ({
     businessId,
@@ -165,6 +114,8 @@ function BalanceReportFiltersForm({
   }) => {
     setFilter({
       ...values,
+      compareYearBefore: filter.compareYearBefore,
+      dailyBankBalance: filter.dailyBankBalance,
       fromDate: values.fromDate as TimelessDateString,
       toDate: values.toDate as TimelessDateString,
       businessId: businessId === adminBusinessId ? undefined : businessId,
@@ -177,7 +128,11 @@ function BalanceReportFiltersForm({
     closeModal();
   };
   const clearFilter = (): void => {
-    setFilter(defaultBalanceReportFilter());
+    setFilter({
+      ...defaultBalanceReportFilter(),
+      compareYearBefore: filter.compareYearBefore,
+      dailyBankBalance: filter.dailyBankBalance,
+    });
     closeModal();
   };
 
@@ -504,7 +459,7 @@ export function BalanceReportFilters({
           closeModal={(): void => setOpened(false)}
         />
       </PopUpModal>
-      <div role="group" aria-label={t('Dates')} className="hidden items-center gap-1 sm:flex">
+      <div role="group" aria-label={t('Dates')} className="flex flex-wrap items-center gap-1">
         {rangePresets().map(({ label, range: { fromDate, toDate } }) => {
           const next = { ...filter, fromDate, toDate };
           const isCurrent = filter.fromDate === fromDate && filter.toDate === toDate;
@@ -540,7 +495,15 @@ export function BalanceReportFilters({
           ))}
         </SelectContent>
       </Select>
-      <Indicator inline size={16} disabled={describeBalanceReportFilter(filter).length === 0}>
+      <Button
+        variant={filter.compareYearBefore ? 'default' : 'outline'}
+        size="sm"
+        aria-pressed={filter.compareYearBefore}
+        onClick={() => setFilter({ ...filter, compareYearBefore: !filter.compareYearBefore })}
+      >
+        {t('Compare with the year before')}
+      </Button>
+      <Indicator inline size={16} disabled={filterConditions(filter).length === 0}>
         <Button
           variant="outline"
           size="icon"

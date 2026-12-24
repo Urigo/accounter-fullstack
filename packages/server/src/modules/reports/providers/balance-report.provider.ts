@@ -2,6 +2,8 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
+  IGetBankMovementsParams,
+  IGetBankMovementsQuery,
   IGetNormalizedBalanceTransactionsParams,
   IGetNormalizedBalanceTransactionsQuery,
 } from '../types.js';
@@ -18,6 +20,7 @@ with transactions AS (SELECT
     t.owner_id,
     t.business_id,
     t.account_id,
+    a.type = 'BANK_ACCOUNT' AS is_bank_account,
     t.is_fee,
     date_part('month', COALESCE(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)) as month,
     date_part('year', COALESCE(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)) as year,
@@ -34,6 +37,7 @@ with transactions AS (SELECT
         ELSE NULL
     END AS amount_usd
 FROM accounter_schema.transactions t
+LEFT JOIN accounter_schema.financial_accounts a ON a.id = t.account_id
 LEFT JOIN LATERAL (
     SELECT er.usd, er.eur, er.gbp, er.cad, er.jpy, er.aud, er.sek
     FROM accounter_schema.exchange_rates er
@@ -58,6 +62,7 @@ SELECT t.id,
        t.month,
        t.year,
        t.business_id,
+       t.is_bank_account,
        t.is_fee,
        t.source_description,
        t.amount_usd
@@ -83,6 +88,22 @@ AND ($excludedTags::uuid[] IS NULL OR NOT EXISTS (
   SELECT 1 FROM accounter_schema.charge_tags ct
   WHERE ct.charge_id = t.charge_id AND ct.tag_id = ANY($excludedTags::uuid[])))
 ORDER BY t.amount, t.id;`;
+
+const getBankMovements = sql<IGetBankMovementsQuery>`
+SELECT t.event_date,
+       t.currency,
+       -- the report counts fees as an expense, whoever took them
+       CASE WHEN t.is_fee IS NOT TRUE AND t.business_id = ANY($internalBusinessIds!::uuid[])
+         THEN t.business_id END AS own_account_business_id,
+       SUM(t.amount) AS "amount!"
+FROM accounter_schema.transactions t
+JOIN accounter_schema.financial_accounts a ON a.id = t.account_id AND a.type = 'BANK_ACCOUNT'
+WHERE t.owner_id = $ownerId!
+AND t.event_date BETWEEN $fromDate! AND $toDate!
+AND ($includedAccounts::uuid[] IS NULL OR t.account_id = ANY($includedAccounts::uuid[]))
+AND ($excludedAccounts::uuid[] IS NULL OR t.account_id <> ALL($excludedAccounts::uuid[]))
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3;`;
 
 /** Which transactions to read. A list that is left out, or null, does not filter. */
 export type BalanceTransactionsParams = Pick<
@@ -119,6 +140,20 @@ export class BalanceReportProvider {
       );
     } catch (error) {
       const message = 'Failed to get balance transactions';
+      console.error(`${message}: ${error}`);
+      throw new Error(message, { cause: error });
+    }
+  }
+
+  /**
+   * What moved on the bank accounts, by the day the bank booked it: the day that counts for a
+   * balance. Moves to or from the business's own accounts are kept apart, by counterparty.
+   */
+  public async getBankMovements(params: IGetBankMovementsParams) {
+    try {
+      return await getBankMovements.run(params, this.db);
+    } catch (error) {
+      const message = 'Failed to get bank movements';
       console.error(`${message}: ${error}`);
       throw new Error(message, { cause: error });
     }

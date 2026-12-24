@@ -11,11 +11,14 @@ export function usePeriodPointer({
   periods,
   onSelectPeriod,
   onAimPeriod,
+  periodAt = label => label,
 }: {
   periods: readonly { key: string; totals: { transactionsCount: number } }[];
   onSelectPeriod: (key: string) => void;
   /** The period under the pointer, or null when it leaves. */
   onAimPeriod: (key: string | null) => void;
+  /** The period a point of the chart belongs to, when the chart is not drawn by period. */
+  periodAt?: (label: string) => string | null;
 }): Pointer {
   const pointed = useRef<string | null>(null);
   const aim = (key: string | null): void => {
@@ -33,7 +36,8 @@ export function usePeriodPointer({
     // The chart works out which period the pointer is on in the next frame. A tap moves the pointer
     // and clicks within one frame, so the click has to wait for it, or it gets the previous period.
     onClick: () => void requestAnimationFrame(selectPointed),
-    onMouseMove: ({ activeLabel }) => aim(activeLabel == null ? null : String(activeLabel)),
+    onMouseMove: ({ activeLabel }) =>
+      aim(activeLabel == null ? null : periodAt(String(activeLabel))),
     onMouseLeave: () => aim(null),
   };
 }

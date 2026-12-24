@@ -1,6 +1,7 @@
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { YearBefore } from '../balance-report-year-before.js';
 import { BalanceTotals } from '../balance-totals.js';
 import { BankBalanceTile } from '../bank-balance.js';
 import { periodsCsv, PeriodsTable } from '../periods-table.js';
@@ -11,10 +12,14 @@ vi.mock('react-relay', async importOriginal => ({
   ...(await importOriginal<typeof import('react-relay')>()),
   useFragment: (_fragment: unknown, key: unknown) => key,
 }));
-vi.mock('../period-panel.js', () => ({
-  PeriodPanel: ({ filters }: { filters: { fromDate: string; toDate: string } }) => (
-    <div data-panel={`${filters.fromDate}/${filters.toDate}`} />
-  ),
+vi.mock('../balance-report-details.js', () => ({
+  PeriodDetails: ({
+    filters,
+    accounts,
+  }: {
+    filters: { fromDate: string; toDate: string };
+    accounts: ReactNode;
+  }) => <div data-panel={`${filters.fromDate}/${filters.toDate}`}>{accounts}</div>,
 }));
 vi.mock('../../../../common/buttons/download-csv-button.js', () => ({
   DownloadCSVButton: () => null,
@@ -101,16 +106,18 @@ afterEach(() => {
   container.remove();
 });
 
-type RenderOptions = { shown?: object; explainsBankBalance?: boolean };
+type RenderOptions = { shown?: object; yearBefore?: YearBefore | null };
 const render = (
   openPeriod: string | null,
-  { shown = report, explainsBankBalance = true }: RenderOptions = {},
+  { shown = report, yearBefore = null }: RenderOptions = {},
 ): void =>
   act(() =>
     root.render(
       <PeriodsTable
         report={shown as never}
-        explainsBankBalance={explainsBankBalance}
+        yearBefore={yearBefore}
+        onNarrow={vi.fn()}
+        onChange={vi.fn()}
         bankAccounts={bankAccountsOf(
           (shown as typeof withBalances).periods.map(({ bankBalance }) => bankBalance),
         )}
@@ -122,14 +129,22 @@ const render = (
       />,
     ),
   );
+/** The text of a wide screen: what only a phone shows is left out. */
+const shownText = (element: Element): string => {
+  const copy = element.cloneNode(true) as Element;
+  for (const phoneOnly of copy.querySelectorAll('[class~="sm:hidden"]')) {
+    phoneOnly.remove();
+  }
+  return copy.textContent;
+};
 const row = (key: string): HTMLElement => container.querySelector(`#balance-period-${key}`)!;
 
 describe('the balance report’s periods', () => {
   it('shows a row a period and the total, with the dates of a period cut short', () => {
     render(null);
-    expect(row('2026-01').textContent).toBe('January 2026$100.00-$60.00$40.00$40.003');
+    expect(shownText(row('2026-01'))).toBe('January 2026$100.00-$60.00$40.00$40.003');
     expect(row('2026-02').textContent).toContain('01/02/26 – 10/02/26');
-    expect(container.querySelector('tfoot')!.textContent).toBe('Total$100.00-$60.00$40.003');
+    expect(shownText(container.querySelector('tfoot')!)).toBe('Total$100.00-$60.00$40.003');
     expect(container.querySelector('[data-panel]')).toBeNull();
   });
 
@@ -157,26 +172,30 @@ describe('the balance report’s periods', () => {
     render(null, { shown: withBalances });
     expect(container.querySelector('thead')!.textContent).toContain('Bank balance');
     expect(container.querySelector('thead')!.textContent).not.toContain('Running net');
-    expect(row('2026-01').textContent).toBe('January 2026$100.00-$60.00$40.00$300.003');
+    expect(shownText(row('2026-01'))).toBe('January 2026$100.00-$60.00$40.00$300.003');
     expect(row('2026-02').querySelectorAll('td')[5]!.textContent).toBe('–');
   });
 
-  it('explains how the balance of an open period changed', () => {
-    render('2026-01', { shown: withBalances });
-    const steps = [...container.querySelectorAll('dl:not(.grid) > div')].map(step => step.textContent);
-    expect(steps).toEqual([
-      'Opening bank balance$500.00',
-      'Net$40.00',
-      'Other changes-$240.00',
-      'Closing bank balance$300.00',
+  it('shows the year before under each figure, and names it', () => {
+    const figures = { income: 50, expense: -20, net: 30 };
+    const yearBefore = {
+      total: figures,
+      periods: new Map([['2026-01', figures]]),
+    } as unknown as YearBefore;
+    render('2026-01', { yearBefore });
+    expect([...row('2026-01').querySelectorAll('td')].slice(1, 5).map(shownText)).toEqual([
+      'January 2026January 2025',
+      '$100.00$50',
+      '-$60.00-$20',
+      '$40.00$30',
     ]);
-  });
-
-  it('does not explain the balance by a net that counts only some of the money', () => {
-    render('2026-01', { shown: withBalances, explainsBankBalance: false });
-    expect(container.textContent).not.toContain('Other changes');
-    // The balance itself is still there.
-    expect(container.textContent).toContain('Last reported on 30/01/2026');
+    // A period with nothing a year before it stays as it is.
+    expect(shownText(row('2026-02').querySelectorAll('td')[2]!)).toBe('$0.00');
+    // A net has no percentage: it may cross zero.
+    const tiles = [...container.querySelectorAll('dl dd')].map(tile => tile.textContent);
+    expect(tiles[0]).toContain('the year before (\u2066+100%\u2069)');
+    expect(tiles[2]).toContain('$30\u2069 the year before');
+    expect(tiles[2]).not.toContain('%');
   });
 
   it('splits the balance of an open period into its accounts, when it has several', () => {
@@ -197,10 +216,10 @@ describe('the balance report’s periods', () => {
       ],
     };
     render('2026-01', { shown: split });
-    // Accounts in dollars only do not repeat the amount in the currencies' column.
+    // Accounts in dollars only do not repeat the amount in their currencies.
     expect(accountRows().slice(1)).toEqual([
-      ['Account a', '', '$500.00', '-$120.00', '$380.00'],
-      ['Account b', '', '–', '–', '-$80.00'],
+      ['Account a', '$500.00', '-$120.00', '$380.00'],
+      ['Account b', '–', '–', '-$80.00'],
       ['Total', '$500.00', '-$200.00', '$300.00'],
     ]);
   });

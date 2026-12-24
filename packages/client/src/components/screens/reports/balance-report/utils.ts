@@ -43,16 +43,37 @@ export type BalanceReportFilter = Record<ListFilter, string[]> & {
   includeInternalTransfers: boolean;
   /** The counterparties that stand for its own accounts; left out, the ones of its settings. */
   internalBusinessIds?: string[];
+  /** Show the same days a year earlier next to these. It changes nothing in what is counted. */
+  compareYearBefore: boolean;
+  /** Draw the bank balance of every day, not of each period's end. It changes no figure. */
+  dailyBankBalance: boolean;
 };
 
-/** Whether the report counts only some counterparties or tags. */
-export const hasPartyFilter = (filter: BalanceReportFilter): boolean =>
-  [
-    filter.includedCounterparties,
-    filter.excludedCounterparties,
-    filter.includedTags,
-    filter.excludedTags,
-  ].some(ids => ids.length > 0);
+/** One counterparty or tag to narrow the report to, or to leave out of it. */
+export type ReportNarrowing = {
+  by: 'counterparty' | 'tag';
+  id: string;
+  mode: 'only' | 'without';
+};
+
+/** The filter with one counterparty or tag alone, or without it. */
+export function narrowReport(
+  filter: BalanceReportFilter,
+  { by, id, mode }: ReportNarrowing,
+): BalanceReportFilter {
+  const [included, excluded] =
+    by === 'counterparty'
+      ? (['includedCounterparties', 'excludedCounterparties'] as const)
+      : (['includedTags', 'excludedTags'] as const);
+  if (mode === 'only') {
+    return { ...filter, [included]: [id], [excluded]: [] };
+  }
+  const rest = filter[included].filter(other => other !== id);
+  // The server ignores what is left out while some are asked for by name.
+  return rest.length > 0
+    ? { ...filter, [included]: rest }
+    : { ...filter, [included]: [], [excluded]: [...new Set([...filter[excluded], id])] };
+}
 
 /** The parameter that names the open period. It is not part of the filter. */
 export const OPEN_PERIOD_PARAM = 'open';
@@ -70,6 +91,8 @@ export function defaultBalanceReportFilter(today = new Date()): BalanceReportFil
     toDate: format(today, 'yyyy-MM-dd') as TimelessDateString,
     period: 'MONTHLY',
     includeInternalTransfers: false,
+    compareYearBefore: false,
+    dailyBankBalance: false,
     includedCounterparties: [],
     excludedCounterparties: [],
     includedAccounts: [],
@@ -95,6 +118,8 @@ export function readBalanceReportFilter(searchParams: URLSearchParams): BalanceR
   const period = searchParams.get('period')?.toUpperCase().replace('-', '_');
   filter.period = PERIOD_LENGTHS.find(length => length === period) ?? filter.period;
   filter.businessId = searchParams.get('business') ?? undefined;
+  filter.compareYearBefore = searchParams.get('compare') === 'year-before';
+  filter.dailyBankBalance = searchParams.get('balances') === 'daily';
   filter.includeInternalTransfers = searchParams.get('ownTransfers') === 'show';
   if (searchParams.has('ownAccounts')) {
     filter.internalBusinessIds = readIds(searchParams.get('ownAccounts'));
@@ -133,6 +158,12 @@ export function balanceReportHref(filter: BalanceReportFilter, openPeriod?: stri
     if (filter[list].length > 0) {
       add(LIST_PARAMS[list], filter[list].join(','));
     }
+  }
+  if (filter.compareYearBefore) {
+    add('compare', 'year-before');
+  }
+  if (filter.dailyBankBalance) {
+    add('balances', 'daily');
   }
   if (openPeriod) {
     add(OPEN_PERIOD_PARAM, openPeriod);
@@ -224,39 +255,99 @@ export function balanceReportVariables(
   return { filters };
 }
 
-/** What the filter leaves out or narrows to, in words, for the line above the report. */
-export function describeBalanceReportFilter(filter: BalanceReportFilter): string[] {
-  const count = (list: ListFilter, one: string, many: (count: number) => string): string[] => {
-    const { length } = filter[list];
-    return length === 0 ? [] : [length === 1 ? one : many(length)];
-  };
-  return [
-    ...(filter.includeInternalTransfers
-      ? [t('Counting transfers between own accounts')]
-      : filter.internalBusinessIds
-        ? [t('Own accounts chosen by hand')]
-        : []),
-    ...count('includedCounterparties', t('Only 1 counterparty'), count =>
-      t('Only {count} counterparties', { count }),
-    ),
-    ...(filter.includedCounterparties.length > 0
-      ? []
-      : count('excludedCounterparties', t('Without 1 counterparty'), count =>
-          t('Without {count} counterparties', { count }),
-        )),
-    ...count('includedAccounts', t('Only 1 account'), count =>
-      t('Only {count} accounts', { count }),
-    ),
-    ...(filter.includedAccounts.length > 0
-      ? []
-      : count('excludedAccounts', t('Without 1 account'), count =>
-          t('Without {count} accounts', { count }),
-        )),
-    ...count('includedTags', t('Only 1 tag'), count => t('Only {count} tags', { count })),
-    ...(filter.includedTags.length > 0
-      ? []
-      : count('excludedTags', t('Without 1 tag'), count => t('Without {count} tags', { count }))),
-  ];
+/** The names of what the filters hold by id. Empty until they are known. */
+export type FilterNames = ReadonlyMap<string, string>;
+
+/** One thing the filter narrows the report by, in words, and the filter without it. */
+export type FilterCondition = { key: string; label: string; without: BalanceReportFilter };
+
+type ListWords = {
+  named: (name: string) => string;
+  one: string;
+  many: (count: number) => string;
+};
+const only = (name: string) => t('Only {name}', { name });
+const allBut = (name: string) => t('Without {name}', { name });
+const LIST_WORDS: Record<ListFilter, ListWords> = {
+  includedCounterparties: {
+    named: only,
+    one: t('Only 1 counterparty'),
+    many: count => t('Only {count} counterparties', { count }),
+  },
+  excludedCounterparties: {
+    named: allBut,
+    one: t('Without 1 counterparty'),
+    many: count => t('Without {count} counterparties', { count }),
+  },
+  includedAccounts: {
+    named: only,
+    one: t('Only 1 account'),
+    many: count => t('Only {count} accounts', { count }),
+  },
+  excludedAccounts: {
+    named: allBut,
+    one: t('Without 1 account'),
+    many: count => t('Without {count} accounts', { count }),
+  },
+  includedTags: {
+    named: only,
+    one: t('Only 1 tag'),
+    many: count => t('Only {count} tags', { count }),
+  },
+  excludedTags: {
+    named: allBut,
+    one: t('Without 1 tag'),
+    many: count => t('Without {count} tags', { count }),
+  },
+};
+/** Ignored by the server while the other list has something in it. */
+const OVERRULED_BY: Partial<Record<ListFilter, ListFilter>> = {
+  excludedCounterparties: 'includedCounterparties',
+  excludedAccounts: 'includedAccounts',
+  excludedTags: 'includedTags',
+};
+/** Up to this many of a list are named; a longer one is counted. */
+const NAMED = 2;
+
+/** What the filter leaves out or narrows to, for the line above the report. */
+export function filterConditions(
+  filter: BalanceReportFilter,
+  names: FilterNames = new Map(),
+): FilterCondition[] {
+  const conditions: FilterCondition[] = [];
+  if (filter.includeInternalTransfers) {
+    conditions.push({
+      key: 'includeInternalTransfers',
+      label: t('Counting transfers between own accounts'),
+      without: { ...filter, includeInternalTransfers: false },
+    });
+  } else if (filter.internalBusinessIds) {
+    conditions.push({
+      key: 'internalBusinessIds',
+      label: t('Own accounts chosen by hand'),
+      without: { ...filter, internalBusinessIds: undefined },
+    });
+  }
+  for (const list of LIST_FILTERS) {
+    const ids = filter[list];
+    const overruledBy = OVERRULED_BY[list];
+    if (ids.length === 0 || (overruledBy && filter[overruledBy].length > 0)) {
+      continue;
+    }
+    const known = ids.map(id => names.get(id)).filter(name => name !== undefined);
+    const words = LIST_WORDS[list];
+    conditions.push({
+      key: list,
+      label:
+        ids.length <= NAMED && known.length === ids.length
+          ? words.named(known.join(', '))
+          : ids.length === 1
+            ? words.one
+            : words.many(ids.length),
+      without: { ...filter, [list]: [] },
+    });
+  }
+  return conditions;
 }
 
 /** A period's name from its key: `Jul 2026`, `Jul – Aug 2026`, `Q3 2026`, `H2 2026` or `2026`. */

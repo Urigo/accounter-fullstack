@@ -254,9 +254,20 @@ const PAGE_QUERIES: PageQuery[] = [
     variables: s => ({ filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] } }),
     budget: 11,
   },
-  // The balance report, narrowed to the supplier: its figures, then an open period's transactions.
+  // The balance report, narrowed to the supplier: its figures, what is behind them, and the same
+  // for an open period, with its transactions.
   { name: 'BalanceReportQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 9 },
-  { name: 'PeriodPanelQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 16 },
+  { name: 'BalanceReportDailyQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 9 },
+  {
+    name: 'BalanceReportDetailsRangeQuery',
+    variables: s => ({ filters: balanceFilters(s) }),
+    budget: 11,
+  },
+  {
+    name: 'BalanceReportDetailsPeriodQuery',
+    variables: s => ({ filters: balanceFilters(s) }),
+    budget: 16,
+  },
 ];
 
 function balanceFilters(supplier: Supplier): Record<string, unknown> {
@@ -422,6 +433,15 @@ type BalanceReportAnswer = {
   };
 };
 
+type Share = { amount: { raw: number }; transactionsCount: number };
+type BalanceReportDetailsAnswer = {
+  balanceReport: {
+    transactions: { transaction: { id: string } }[];
+    expenseByCounterparty: (Share & { counterparty: { id: string } | null })[];
+    expenseByTag: (Share & { tag: { id: string } | null })[];
+  };
+};
+
 describe('balance report filters', () => {
   const total = async (filters: Record<string, unknown>) => {
     const data = (await execute('BalanceReportQuery', {
@@ -465,13 +485,31 @@ describe('balance report filters', () => {
   });
 
   it('lists the transactions its figures count', async () => {
-    const data = (await execute('PeriodPanelQuery', { filters: balanceFilters(SMALL) })) as {
-      balanceReportTransactions: { id: string }[];
-    };
-    expect(data.balanceReportTransactions.map(({ id }) => id).sort()).toEqual(
+    const { balanceReport } = (await execute('BalanceReportDetailsPeriodQuery', {
+      filters: balanceFilters(SMALL),
+    })) as BalanceReportDetailsAnswer;
+    expect(balanceReport.transactions.map(({ transaction }) => transaction.id).sort()).toEqual(
       Array.from({ length: SMALL.charges }, (_, i) =>
         makeUUID('transaction', `${SMALL.name}-${i}`),
       ).sort(),
     );
+  });
+
+  it('splits its expense by counterparty and by tag', async () => {
+    const { balanceReport } = (await execute('BalanceReportDetailsRangeQuery', {
+      filters: { ...balanceFilters(SMALL), includedCounterparties: suppliers },
+    })) as BalanceReportDetailsAnswer;
+    expect(
+      balanceReport.expenseByCounterparty.map(share => [
+        share.counterparty?.id,
+        share.transactionsCount,
+      ]),
+    ).toEqual([
+      [LARGE.id, LARGE.charges],
+      [SMALL.id, SMALL.charges],
+    ]);
+    expect(
+      balanceReport.expenseByTag.map(share => [share.tag?.id, share.transactionsCount]),
+    ).toEqual([[TAG_ID, LARGE.charges + SMALL.charges]]);
   });
 });

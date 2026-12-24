@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, type ReactElement } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
@@ -12,26 +12,27 @@ import { rememberedUserContext } from '../../../../router/loaders/root-loader.js
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
-import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent } from '../../../ui/card.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
-import { BalanceChart } from './balance-chart.js';
+import { RangeDetails } from './balance-report-details.js';
 import { BalanceReportFilters } from './balance-report-filters.js';
+import { useYearBefore } from './balance-report-year-before.js';
 import { BalanceTotals } from './balance-totals.js';
-import { BankAccountsChart } from './bank-accounts-chart.js';
 import { BankBalanceTile } from './bank-balance.js';
-import { prefetchPeriodPanel } from './period-panel.js';
+import { FilterChips } from './filter-chips.js';
 import { periodRowId, PeriodsTable } from './periods-table.js';
 import { bankAccountsOf } from './series.js';
+import { useCharts } from './use-charts.js';
+import { usePrefetchPeriod } from './use-prefetch-period.js';
 import {
   balanceReportHref,
   balanceReportVariables,
-  describeBalanceReportFilter,
-  hasPartyFilter,
+  narrowReport,
   OPEN_PERIOD_PARAM,
   readBalanceReportFilter,
   type BalanceReportFilter,
+  type ReportNarrowing,
 } from './utils.js';
 
 /**
@@ -67,9 +68,6 @@ const balanceReportQuery = graphql`
   }
 `;
 
-/** How long the pointer rests on a period before its transactions are fetched. */
-const AIM_REST_MS = 80;
-
 export const BalanceReport = (): ReactElement => (
   <RelayProvider>
     <BalanceReportContent />
@@ -99,8 +97,17 @@ const BalanceReportContent = (): ReactElement => {
   const report = data?.balanceReport;
 
   const setFilter = useCallback(
-    (next: BalanceReportFilter) => void navigate(balanceReportHref(next)),
-    [navigate],
+    (next: BalanceReportFilter) => {
+      // The same periods: an open one stays open, and the page stays where it is.
+      const samePeriods =
+        next.fromDate === filter.fromDate &&
+        next.toDate === filter.toDate &&
+        next.period === filter.period;
+      void navigate(balanceReportHref(next, samePeriods ? openPeriod : null), {
+        preventScrollReset: samePeriods,
+      });
+    },
+    [navigate, filter, openPeriod],
   );
   const prefetchReport = useCallback(
     (next: BalanceReportFilter) => {
@@ -132,6 +139,8 @@ const BalanceReportContent = (): ReactElement => {
     [navigate, filter, openPeriod],
   );
   const periods = report?.periods;
+  // A period of another length, or outside the dates, is open in the address only.
+  const shownPeriod = periods?.some(({ key }) => key === openPeriod) ? openPeriod : null;
   const selectInChart = useCallback(
     (key: string) => {
       if (key !== openPeriod) {
@@ -144,29 +153,24 @@ const BalanceReportContent = (): ReactElement => {
     [openPeriod, togglePeriod],
   );
 
-  const aimTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const aimed = useRef<string | null>(null);
-  const aimPeriod = useCallback(
-    (key: string | null) => {
-      if (key === aimed.current) {
-        return;
-      }
-      aimed.current = key;
-      clearTimeout(aimTimer.current);
-      const period = periods?.find(candidate => candidate.key === key);
-      if (period) {
-        aimTimer.current = setTimeout(
-          () =>
-            prefetchPeriodPanel({ ...filters, fromDate: period.fromDate, toDate: period.toDate }),
-          AIM_REST_MS,
-        );
-      }
-    },
-    [periods, filters],
+  const aimPeriod = usePrefetchPeriod(periods, filters);
+  const charts = useCharts();
+  const yearBefore = useYearBefore(filters, filter.compareYearBefore);
+  const narrow = useCallback(
+    (narrowing: ReportNarrowing) => setFilter(narrowReport(filter, narrowing)),
+    [filter, setFilter],
   );
-  useEffect(() => () => clearTimeout(aimTimer.current), []);
+  const showDailyBalance = useCallback(
+    (dailyBankBalance: boolean) => setFilter({ ...filter, dailyBankBalance }),
+    [filter, setFilter],
+  );
+  // After an edit the figures are read again behind the open charge, with nothing drawn over it.
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refresh = useCallback(() => {
+    setIsRefreshing(true);
+    void refetch().finally(() => setIsRefreshing(false));
+  }, [refetch]);
 
-  const conditions = describeBalanceReportFilter(filter);
   const bankAccounts = useMemo(
     () => bankAccountsOf(periods?.map(({ bankBalance }) => bankBalance) ?? []),
     [periods],
@@ -184,18 +188,15 @@ const BalanceReportContent = (): ReactElement => {
           {formatTimelessDate(filter.fromDate, 'dd/MM/yyyy')} –{' '}
           {formatTimelessDate(filter.toDate, 'dd/MM/yyyy')}
         </span>
-        {conditions.map(condition => (
-          <Badge key={condition} variant="outline">
-            {condition}
-          </Badge>
-        ))}
+        <FilterChips filter={filter} setFilter={setFilter} />
       </div>
       {report ? (
         <div className="relative space-y-5">
-          <LoadingOverlay visible={fetching} blur={1} />
+          <LoadingOverlay visible={fetching && !isRefreshing} blur={1} />
           <BalanceTotals
             totals={report.total}
             average={{ count: report.periods.length, length: filter.period }}
+            before={yearBefore?.total}
           >
             {closingBalance && (
               <BankBalanceTile balance={closingBalance} bankAccounts={bankAccounts} />
@@ -203,26 +204,38 @@ const BalanceReportContent = (): ReactElement => {
           </BalanceTotals>
           <Card>
             <CardContent className="pt-6">
-              <BalanceChart
-                report={report}
-                period={filter.period}
-                openPeriod={openPeriod}
-                onSelectPeriod={selectInChart}
-                onAimPeriod={aimPeriod}
-              />
-            </CardContent>
-          </Card>
-          {bankAccounts.length > 1 && (
-            <Card>
-              <CardContent className="pt-6">
-                <BankAccountsChart
+              {charts ? (
+                <charts.BalanceChart
                   report={report}
-                  bankAccounts={bankAccounts}
                   period={filter.period}
-                  openPeriod={openPeriod}
+                  yearBefore={yearBefore}
+                  openPeriod={shownPeriod}
                   onSelectPeriod={selectInChart}
                   onAimPeriod={aimPeriod}
                 />
+              ) : (
+                <div className="h-90" />
+              )}
+            </CardContent>
+          </Card>
+          {bankAccounts.length > 0 && (
+            <Card>
+              <CardContent className="pt-6">
+                {charts ? (
+                  <charts.BankAccountsChart
+                    report={report}
+                    filters={filters}
+                    bankAccounts={bankAccounts}
+                    period={filter.period}
+                    daily={filter.dailyBankBalance}
+                    onDailyChange={showDailyBalance}
+                    openPeriod={shownPeriod}
+                    onSelectPeriod={selectInChart}
+                    onAimPeriod={aimPeriod}
+                  />
+                ) : (
+                  <div className="h-73" />
+                )}
               </CardContent>
             </Card>
           )}
@@ -232,21 +245,24 @@ const BalanceReportContent = (): ReactElement => {
                 report={report}
                 filters={filters}
                 period={filter.period}
-                openPeriod={openPeriod}
+                openPeriod={shownPeriod}
                 onTogglePeriod={togglePeriod}
                 onAimPeriod={aimPeriod}
-                explainsBankBalance={!hasPartyFilter(filter)}
                 bankAccounts={bankAccounts}
+                yearBefore={yearBefore}
+                onNarrow={narrow}
+                onChange={refresh}
               />
             </CardContent>
           </Card>
-          <p className="text-xs text-muted-foreground">
-            {closingBalance &&
-              `${t('The bank balance is what the banks reported by the end of each period, in USD at the rate of that day. It covers bank accounts only: no cards, wallets, deposits or securities.')} `}
-            {t(
-              'The running net starts from zero at the first day shown. It is the sum of the nets so far, not the balance of the accounts.',
-            )}
-          </p>
+          <RangeDetails filters={filters} yearBefore={yearBefore} onNarrow={narrow} />
+          {closingBalance && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'The bank balance is what the banks reported by the end of each period, in USD at the rate of that day. It covers bank accounts only: no cards, wallets, deposits or securities.',
+              )}
+            </p>
+          )}
         </div>
       ) : error && !fetching ? (
         <Alert variant="destructive">

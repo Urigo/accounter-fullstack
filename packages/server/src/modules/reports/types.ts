@@ -1,11 +1,14 @@
 import type {
   AccountantStatus,
+  BalanceReportOwnAccountKind,
+  BalanceReportShareBy,
   Shaam6111Data,
   VatReportFilter,
 } from '../../__generated__/types.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
 import type { IGetChargesByIdsResult } from '../charges/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../ledger/types.js';
+import type { IGetNormalizedBalanceTransactionsResult } from './__generated__/balance-report.types.js';
 import type { DepreciationReportData } from './helpers/depreciation-report-data.helper.js';
 import type { Shaam6111Issue } from './helpers/shaam6111-computation.helper.js';
 import type {
@@ -91,15 +94,54 @@ export type BalanceReportBankBalanceProto = {
   unconvertedCurrencies: string[];
 };
 
+/** `BalanceReportDay` */
+export type BalanceReportDayProto = {
+  date: TimelessDateString;
+  bankBalance: BalanceReportBankBalanceProto;
+};
+
 export type BalanceReportPeriodProto = BalanceReportPeriodSums & {
   /** The balance at the period's end. Read once for the whole report, when first asked for. */
   bankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
 };
 
+/** `BalanceReportShare`: a counterparty or a tag, null for the transactions without one */
+export type BalanceReportShareProto = {
+  by: BalanceReportShareBy;
+  id: string | null;
+  usd: number;
+  transactionsCount: number;
+};
+
+/** `BalanceReportOwnAccountMove`: what went to (negative) or came from one own account */
+export type BalanceReportOwnAccountMoveProto = { businessId: string; usd: number };
+
+/** `BalanceReportOwnAccountMoves`: a sum in USD per counterparty of one kind, the largest first */
+export type BalanceReportOwnAccountMovesProto = {
+  kind: BalanceReportOwnAccountKind;
+  usd: number;
+  counterparties: BalanceReportOwnAccountMoveProto[];
+};
+
+/** `BalanceReportBankBalanceChange`, in USD: the closing balance is the sum of all the others */
+export type BalanceReportBankBalanceChangeProto = {
+  opening: number;
+  net: number;
+  moves: BalanceReportOwnAccountMovesProto[];
+  otherAccounts: number;
+  timing: number;
+  other: number;
+  closing: number;
+};
+
 export type BalanceReportProto = {
   periods: BalanceReportPeriodProto[];
   total: BalanceReportTotalsProto;
+  /** What the report counts */
+  transactions: IGetNormalizedBalanceTransactionsResult[];
   openingBankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
+  dailyBankBalances: () => Promise<BalanceReportDayProto[]>;
+  bankBalanceChange: () => Promise<BalanceReportBankBalanceChangeProto | null>;
 };
 
 /** `DepreciationReportResult`, as the `depreciationReport` query returns it (raw amounts) */
