@@ -12,5 +12,7 @@ export function safeReturnTo(returnTo: unknown, frontendUrl: string): string {
     return '/';
   }
   const url = new URL(returnTo, frontendUrl);
-  return url.origin === frontendUrl ? `${url.pathname}${url.search}${url.hash}` : '/';
+  // `/.//host` is a page of ours, but its path is `//host`: another site to whoever opens it next.
+  const isOurs = url.origin === frontendUrl && !url.pathname.startsWith('//');
+  return isOurs ? `${url.pathname}${url.search}${url.hash}` : '/';
 }
