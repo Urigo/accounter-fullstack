@@ -198,7 +198,7 @@ export default gql`
     OTHER
   }
 
-  " Some pages of a document's file, from documentFilePages " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a slice of one file; the document is the argument
+  " Some pages of a document's file, from documentFilePages "
   type DocumentFilePages {
     " The pages, in order. Empty when fromPage is past the end of the file "
     pages: [DocumentFilePage!]!
@@ -208,7 +208,7 @@ export default gql`
     totalPages: Int
   }
 
-  " One page of a document's file " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- identified by document and page; no single id
+  " One page of a document's file "
   type DocumentFilePage {
     " Page number, from 1 "
     page: Int!
@@ -564,7 +564,7 @@ export default gql`
   " result type for createDocumentUploadTarget "
   union CreateDocumentUploadTargetResult = DocumentUploadTarget | CommonError
 
-  " where and how to upload one local file directly to file storage; see createDocumentUploadTarget " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a one-off signed upload, not a stored record
+  " where and how to upload one local file directly to file storage; see createDocumentUploadTarget "
   type DocumentUploadTarget {
     " the address to POST the file to, as multipart/form-data "
     uploadUrl: String!
@@ -580,7 +580,7 @@ export default gql`
     curlCommand: String!
   }
 
-  " one form field of a direct upload " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a name-value pair
+  " one form field of a direct upload "
   type DocumentUploadField {
     name: String!
     value: String!

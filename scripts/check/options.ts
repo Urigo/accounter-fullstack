@@ -32,7 +32,7 @@ export type CheckOptions = {
   build: boolean;
   /** Run only the tests related to the files changed against `base`. */
   related: boolean;
-  /** What "changed" is measured against: ESLint, Prettier and `related` all use it. */
+  /** What "changed" is measured against: Oxlint, Prettier and `related` all use it. */
   base: string;
   help: boolean;
 };
@@ -46,8 +46,8 @@ export const CHECK_USAGE = (target: CheckTarget): string => {
       ? 'Runs what a client change needs before it is committed: GraphQL + Relay codegen, tsc,'
       : 'Runs what a server change needs before it is committed: GraphQL codegen, the typecheck,',
     isClient
-      ? 'the e2e typecheck, the client vitest project, then ESLint and Prettier on the changed files.'
-      : 'the unit tests related to the change, then ESLint and Prettier on the changed files.',
+      ? 'the e2e typecheck, the client vitest project, then Oxlint and Prettier on the changed files.'
+      : 'the unit tests related to the change, then Oxlint and Prettier on the changed files.',
     'Stops at the first failure. Each step prints one line; full output goes to a log file whose',
     'path is printed only for a failing step.',
     '',
@@ -64,7 +64,7 @@ export const CHECK_USAGE = (target: CheckTarget): string => {
         ]
       : ['  --full              Run every unit test, not just the ones related to the change.']),
     `  --changed <base>    Same as --related, measured against <base> (default ${DEFAULT_BASE}).`,
-    `  --base <ref>        What "changed" means for ESLint, Prettier and related tests (default ${DEFAULT_BASE}).`,
+    `  --base <ref>        What "changed" means for Oxlint, Prettier and related tests (default ${DEFAULT_BASE}).`,
     '  -h, --help          Show this help.',
   ].join('\n');
 };
@@ -124,9 +124,9 @@ export function parseCheckArgs(argv: readonly string[]): CheckOptions {
   };
 }
 
-const LINTABLE = /\.(?:[cm]?[jt]sx?|graphql|gql)$/;
+const LINTABLE = /\.[cm]?[jt]sx?$/;
 
-/** What ESLint has a config for. It ignores generated paths on its own. */
+/** What Oxlint has a config for. It ignores generated paths on its own. */
 export function lintableFiles(files: readonly string[]): string[] {
   return files.filter(file => LINTABLE.test(file));
 }
@@ -257,7 +257,7 @@ function matching(lines: readonly string[], pattern: RegExp, max: number): strin
 }
 
 /**
- * ESLint's stylish output is a file name followed by its indented problems. Keep the files that
+ * Oxlint's stylish output is a file name followed by its indented problems. Keep the files that
  * have an error (warnings do not fail a run), whole, since a problem line alone does not say where
  * it is, and end with the `✖ N problems` line.
  */

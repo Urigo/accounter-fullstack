@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "promise", "import", "vitest"],
+  "jsPlugins": ["@graphql-analyzer/oxlint-plugin"],
   "categories": {
     "correctness": "error"
   },
@@ -471,6 +472,98 @@
         "jsx-a11y/no-static-element-interactions": "off",
         "react/jsx-key": "off",
         "react/exhaustive-deps": "off"
+      }
+    },
+    {
+      "files": ["packages/server/src/modules/*/typeDefs/*.graphql.ts"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/known-directives": "error",
+        "graphql-analyzer/naming-convention": [
+          "error",
+          {
+            "types": "PascalCase",
+            "FieldDefinition": "camelCase",
+            "InputValueDefinition": "camelCase",
+            "Argument": "camelCase",
+            "DirectiveDefinition": "camelCase",
+            "EnumValueDefinition": "UPPER_CASE",
+            "FieldDefinition[parent.name.value=Query]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["query", "get"],
+              "forbiddenSuffixes": ["Query"]
+            },
+            "FieldDefinition[parent.name.value=Mutation]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["mutation"],
+              "forbiddenSuffixes": ["Mutation"]
+            },
+            "FieldDefinition[parent.name.value=Subscription]": {
+              "style": "camelCase",
+              "forbiddenPrefixes": ["subscription"],
+              "forbiddenSuffixes": ["Subscription"]
+            },
+            "EnumTypeDefinition,EnumTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Enum"],
+              "forbiddenSuffixes": ["Enum"]
+            },
+            "InterfaceTypeDefinition,InterfaceTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Interface"],
+              "forbiddenSuffixes": ["Interface"]
+            },
+            "UnionTypeDefinition,UnionTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Union"],
+              "forbiddenSuffixes": ["Union"]
+            },
+            "ObjectTypeDefinition,ObjectTypeExtension": {
+              "style": "PascalCase",
+              "forbiddenPrefixes": ["Type"],
+              "forbiddenSuffixes": ["Type"]
+            }
+          }
+        ],
+        "graphql-analyzer/no-hashtag-description": "error",
+        "graphql-analyzer/no-unreachable-types": "error",
+        "graphql-analyzer/require-deprecation-reason": "error",
+        "graphql-analyzer/require-description": [
+          "error",
+          {
+            "types": true,
+            "DirectiveDefinition": true,
+            "rootField": true
+          }
+        ],
+        "graphql-analyzer/unique-enum-value-names": "error"
+      }
+    },
+    {
+      "files": ["packages/client/src/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
+      "excludeFiles": ["**/__tests__/**", "**/tests/**", "**/*.test.{ts,tsx}"],
+      "rules": {
+        "graphql-analyzer/validation": "error",
+        "graphql-analyzer/known-directives": [
+          "error",
+          {
+            "ignoreClientDirectives": ["@defer", "@stream"]
+          }
+        ],
+        "graphql-analyzer/naming-convention": [
+          "error",
+          {
+            "VariableDefinition": "camelCase",
+            "OperationDefinition": "PascalCase",
+            "FragmentDefinition": "PascalCase"
+          }
+        ],
+        "graphql-analyzer/no-anonymous-operations": "error",
+        "graphql-analyzer/no-deprecated": "error",
+        "graphql-analyzer/no-duplicate-fields": "error",
+        "graphql-analyzer/no-unused-fragments": "error",
+        "graphql-analyzer/no-unused-variables": "error",
+        "graphql-analyzer/unique-names": "error"
       }
     }
   ]
