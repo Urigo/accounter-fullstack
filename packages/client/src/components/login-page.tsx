@@ -60,7 +60,9 @@ export function LoginPage(): ReactElement {
             <h1 className="text-3xl font-bold">Accounter</h1>
             <h2 className="text-3xl font-bold">{t('Sign In')}</h2>
             <p className="text-balance text-muted-foreground">
-              {t('Sign in with the email address of your workspace or of your invitation.')}
+              {t(
+                'Sign in with the email address you use for Accounter, or the one you were invited with.',
+              )}
             </p>
             {authError ? <p className="text-sm text-destructive">{authError}</p> : null}
           </div>
@@ -75,13 +77,23 @@ export function LoginPage(): ReactElement {
 
           {/* Someone whose session ran out has a workspace: nothing to tell them about getting one. */}
           {isReauthFlow ? null : (
-            <div className="border-t pt-6 text-center text-sm text-muted-foreground">
+            <div className="space-y-3 border-t pt-6 text-center text-sm text-muted-foreground">
               <p className="text-balance">
-                {t('No workspace yet? Workspaces are opened by invitation.')}
+                {t('New here? Create a login and request a workspace for your company.')}
               </p>
+              {/* The hosted sign-up form. A new login has no workspace, so it lands on the screen
+                  the request is sent from. */}
+              <Button
+                variant="outline"
+                onClick={() => login({ returnTo, signUp: true })}
+                className="w-full"
+                disabled={isLoading}
+              >
+                {t('Create a login')}
+              </Button>
               <Link
                 to={`${language === 'he' ? ROUTES.HOME : ROUTES.HOME_EN}#${LANDING_ACCESS_ANCHOR}`}
-                className="mt-1 inline-block font-medium text-foreground underline underline-offset-4"
+                className="inline-block font-medium text-foreground underline underline-offset-4"
               >
                 {t('See how to get access')}
               </Link>
