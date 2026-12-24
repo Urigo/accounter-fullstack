@@ -55,6 +55,9 @@ secret. The pre-registered-client workaround only covers developers and small tr
 >   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
 >   open question, tracked in #4616.
 
+> Update (2026-12-24): decided, see D2. The blocker clears for a deployment when its assistants sign
+> in at Accounter: [moving over from Auth0](./connecting-clients.md#moving-over-from-auth0).
+
 Source: gap 1, F6.
 
 ---
@@ -71,6 +74,10 @@ These need a human call, not implementation. Several gate work below.
 | D5  | **Third-party posture** — if a published connector is the goal, the reverted Auth0 tenant changes become permanent production requirements, not debugging artifacts.                                          | D1, D2, production tenant setup | tenant-changes section |
 
 D3 (`MCP_TOOL_ALLOWLIST`) and D6 (rate-limit keying) are settled — see the closed list.
+
+> Update (2026-12-24): D1, D2 and D5 are decided. Accounter has an authorization server of its own,
+> in place of Auth0 and not in front of it. Its tokens are for the MCP server alone (D1), clients
+> register with it by themselves (D2), and it needs nothing from the Auth0 tenant (D5).
 
 ---
 

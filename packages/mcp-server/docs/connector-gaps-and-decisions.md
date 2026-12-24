@@ -297,3 +297,8 @@ reasoning had turned up.
    match it exactly.
 4. **Third-party posture.** If a published connector is the goal, the tenant changes above become
    permanent production requirements, not debugging artifacts. Decide deliberately.
+
+> Update (2026-12-24): 1, 2 and 4 are decided. Accounter runs its own authorization server
+> ([design](../../../docs/architecture/authentication.md#ai-assistants-and-programs)), in place of
+> Auth0 and not in front of it. Its tokens are for the MCP server alone, any client registers with
+> it by itself, and it needs nothing from the Auth0 tenant. 3 stays open.
