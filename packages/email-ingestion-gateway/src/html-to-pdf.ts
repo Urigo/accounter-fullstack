@@ -98,7 +98,10 @@ export async function renderHtmlToPdf(rawHtml: string): Promise<ExtractedDocumen
       mimeType: 'application/pdf',
       content: pdf,
       size: pdf.length,
-      sha256: createHash('sha256').update(pdf).digest('hex'),
+      // Hash the source body, not the rendered PDF bytes: Chromium stamps the PDF's creation date
+      // with the render time, so two renders of the same email produced different hashes and
+      // bypassed document dedup on redelivery (#4350). The stored content is still the PDF bytes.
+      sha256: createHash('sha256').update(rawHtml).digest('hex'),
     };
   } finally {
     if (page) {
