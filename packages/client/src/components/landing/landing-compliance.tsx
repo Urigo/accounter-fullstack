@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
-import { NewTag, Section, SectionHeading } from './landing-ui.js';
+import { Section, SectionHeading } from './landing-ui.js';
 
 /**
  * A table, not cards: the reader is checking whether the form they file is on
@@ -37,10 +37,7 @@ export function LandingCompliance(): ReactElement {
                 </th>
                 <td className="px-5 py-3.5 align-baseline">
                   <div className="flex flex-col gap-x-6 gap-y-1 lg:flex-row lg:items-baseline">
-                    <span className="flex items-center gap-2 lg:w-72 lg:shrink-0">
-                      <span className="hc-heading text-hc-fg">{row.title}</span>
-                      {row.isNew ? <NewTag /> : null}
-                    </span>
+                    <span className="hc-heading text-hc-fg lg:w-72 lg:shrink-0">{row.title}</span>
                     <span className="hc-voice-body text-hc-fg-2">{row.description}</span>
                   </div>
                 </td>

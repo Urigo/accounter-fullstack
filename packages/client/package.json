@@ -27,6 +27,7 @@
     "generate": "yarn generate:graphql",
     "mirror:expansion": "node --import ../../scripts/register-esm.js mirror-charge-expansion.ts",
     "mirror:fragments": "node --import ../../scripts/register-esm.js mirror-shared-fragments.ts",
+    "og:images": "node --import ../../scripts/register-esm.js og-images.ts",
     "preview": "vite preview",
     "relay": "mkdir -p src/relay/__generated__ && relay-compiler",
     "storybook": "storybook dev -p 6006",
