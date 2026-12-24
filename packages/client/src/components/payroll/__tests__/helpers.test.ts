@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CombinedError } from 'urql';
 import { GraphQLError } from 'graphql';
-import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/graphql.js';
+import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/schema-types.js';
 import { addMonths, describePayrollError, isUnavailableError, relativeChange } from '../../../helpers/payroll.js';
 import { groupFindings } from '../audit/index.js';
 import { workerTabsFor } from '../worker/index.js';

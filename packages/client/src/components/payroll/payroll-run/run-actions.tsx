@@ -1,7 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { Calculator, CheckCircle2, Lock, Send } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import { PayrollRunStatus } from '../../../gql/graphql.js';
+import { PayrollRunStatus } from '../../../gql/schema-types.js';
 import type { PayrollMonth } from '../../../helpers/payroll.js';
 import {
   useApprovePayrollRun,
@@ -9,18 +10,24 @@ import {
   useSubmitPayrollRunForReview,
 } from '../../../hooks/use-payroll-run-mutations.js';
 import { t } from '../../../i18n/index.js';
+import type { RunActions_run$key } from '../../../relay/__generated__/RunActions_run.graphql.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Button } from '../../ui/button.js';
 import { FinalizeRunDialog } from './finalize-dialog.js';
 
-export type RunSummary = {
-  status: PayrollRunStatus;
-  charge?: { id: string } | null;
-};
+const runFragment = graphql`
+  fragment RunActions_run on PayrollRun {
+    status
+    charge {
+      id
+    }
+  }
+`;
 
 type Props = {
   month: PayrollMonth;
-  run: RunSummary | null;
+  /** the stored run of the month, if there is one */
+  run: RunActions_run$key | null;
   isOwner: boolean;
   canReview: boolean;
   /** whether the month could be calculated (the engine is installed) */
@@ -34,12 +41,13 @@ type Props = {
  */
 export function RunActions({
   month,
-  run,
+  run: runKey,
   isOwner,
   canReview,
   hasPreview,
   onChange,
 }: Props): ReactElement | null {
+  const run = useFragment(runFragment, runKey);
   const [finalizing, setFinalizing] = useState(false);
   const create = useCreatePayrollRun();
   const submit = useSubmitPayrollRunForReview();

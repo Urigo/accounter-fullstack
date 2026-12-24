@@ -1,9 +1,9 @@
-import type { CombinedError } from 'urql';
-import { Currency, PayrollRunFileKind, WorkerEmploymentType } from '../gql/graphql.js';
+import { Currency, PayrollRunFileKind, WorkerEmploymentType } from '../gql/schema-types.js';
 import { language, t } from '../i18n/index.js';
 import { formatAmountWithCurrency } from './currency.js';
 import type { TimelessDateString } from './dates.js';
 import { base64ToBytes } from './files.js';
+import { graphQLErrorsOf, type ResponseError } from './response-error.js';
 
 /** A payroll month as the API names it: `YYYY-MM`. */
 export type PayrollMonth = `${number}-${number}`;
@@ -24,9 +24,19 @@ export function defaultPayrollMonth(today = new Date()): PayrollMonth {
   return toPayrollMonth(new Date(today.getFullYear(), today.getMonth() - 1, 1));
 }
 
+/** The month an address names, or the one usually being prepared when it names none. */
+export function payrollMonthOf(value: string | null | undefined): PayrollMonth {
+  return isPayrollMonth(value) ? value : defaultPayrollMonth();
+}
+
 export function addMonths(month: PayrollMonth, count: number): PayrollMonth {
   const [year, monthIndex] = splitMonth(month);
   return toPayrollMonth(new Date(year, monthIndex - 1 + count, 1));
+}
+
+/** The first month whose days a worker's page lists: two years back. */
+export function monthInputsFrom(today = new Date()): PayrollMonth {
+  return addMonths(toPayrollMonth(today), -24);
 }
 
 /** Year and month number (1-12) of a `YYYY-MM` month. */
@@ -64,6 +74,23 @@ export function formatMonth(month: string | null | undefined, short = false): st
   }
   const name = MONTH_NAMES[monthNumber - 1];
   return `${short && language === 'en' ? name.slice(0, 3) : name} ${year}`;
+}
+
+/** The months an audit's address names (`?from=&to=`): the last twelve when it names none. */
+export function auditedMonths(searchParams: URLSearchParams): {
+  fromMonth: PayrollMonth;
+  toMonth: PayrollMonth;
+} {
+  const from = searchParams.get('from');
+  const to = searchParams.get('to');
+  const toMonth = payrollMonthOf(to);
+  return { fromMonth: isPayrollMonth(from) ? from : addMonths(toMonth, -11), toMonth };
+}
+
+/** The year an address names (`?year=`), or this one when it names none. */
+export function parsePayrollYear(value: string | null, today = new Date()): number {
+  const year = Number(value);
+  return Number.isInteger(year) && year > 1990 && year < 2100 ? year : today.getFullYear();
 }
 
 /** The twelve months of a year, January first. */
@@ -168,10 +195,16 @@ const PAYROLL_ERROR_EXPLANATIONS: Record<string, string> = {
 
 export type PayrollErrorInfo = { code: string | null; message: string };
 
+/** Whether a request failed without an answer: `fetch` itself rejects with a `TypeError`. */
+function isUnreachable(error: unknown): boolean {
+  return (
+    error instanceof TypeError || !!(error as Partial<ResponseError> | undefined)?.networkError
+  );
+}
+
 /** The code and a readable message of a failed payroll request. */
-export function describePayrollError(error: CombinedError | Error | unknown): PayrollErrorInfo {
-  const graphQLErrors =
-    (error as Partial<CombinedError> | undefined)?.graphQLErrors?.filter(Boolean) ?? [];
+export function describePayrollError(error: unknown): PayrollErrorInfo {
+  const graphQLErrors = graphQLErrorsOf(error);
   for (const graphQLError of graphQLErrors) {
     const code = graphQLError.extensions?.code;
     if (typeof code !== 'string') {
@@ -195,7 +228,7 @@ export function describePayrollError(error: CombinedError | Error | unknown): Pa
     const code = typeof first.extensions?.code === 'string' ? first.extensions.code : null;
     return { code, message: first.message };
   }
-  if ((error as Partial<CombinedError> | undefined)?.networkError) {
+  if (isUnreachable(error)) {
     return { code: null, message: t('The server could not be reached.') };
   }
   return { code: null, message: (error as Error | undefined)?.message ?? t('Unknown error') };

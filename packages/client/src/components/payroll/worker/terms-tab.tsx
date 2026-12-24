@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
-import { PayBasis } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PayBasis } from '../../../gql/schema-types.js';
 import {
   defaultPayrollMonth,
   formatIls,
@@ -13,6 +14,10 @@ import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type {
+  TermsTab_worker$data,
+  TermsTab_worker$key,
+} from '../../../relay/__generated__/TermsTab_worker.graphql.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -23,7 +28,38 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../../ui/switch.js';
 import { Textarea } from '../../ui/textarea.js';
 import { Cell, ListEditor } from './list-editor.js';
-import type { TermsVersion } from './types.js';
+
+const workerFragment = graphql`
+  fragment TermsTab_worker on Worker {
+    id
+    termsHistory {
+      id
+      effectiveFrom
+      payBasis
+      baseSalary
+      jobPercentage
+      workDaysPerWeek
+      globalOvertimeAmount
+      globalOvertimePensionable
+      allowances {
+        code
+        label
+        amount
+        pensionable
+        taxable
+      }
+      benefits {
+        code
+        label
+        value
+      }
+      notes
+      createdAt
+    }
+  }
+`;
+
+type TermsVersion = TermsTab_worker$data['termsHistory'][number];
 
 const PAY_BASIS_LABELS: Record<PayBasis, string> = {
   [PayBasis.Monthly]: t('Monthly'),
@@ -87,16 +123,16 @@ function fromVersion(version: TermsVersion | undefined): FormState {
 }
 
 type Props = {
-  workerId: string;
-  history: TermsVersion[];
+  worker: TermsTab_worker$key;
   canEdit: boolean;
   onChange: () => void;
 };
 
 /** Effective-dated employment terms: the newest version from its month on wins. */
-export function TermsTab({ workerId, history, canEdit, onChange }: Props): ReactElement {
+export function TermsTab({ worker, canEdit, onChange }: Props): ReactElement {
+  const { id: workerId, termsHistory: history } = useFragment(workerFragment, worker);
   const versions = useMemo(
-    () => [...history].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)),
+    () => history.toSorted((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)),
     [history],
   );
   const [adding, setAdding] = useState(false);

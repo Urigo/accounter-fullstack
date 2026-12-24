@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { useQuery } from 'urql';
-import { PayrollWorkerLeaveBalancesDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import {
   formatMonth,
   formatNumber,
@@ -13,6 +12,8 @@ import {
   useSetEmployeeLeaveBalance,
 } from '../../../hooks/use-employee-leave-balances.js';
 import { t } from '../../../i18n/index.js';
+import type { LeaveBalancesTabQuery } from '../../../relay/__generated__/LeaveBalancesTabQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -29,9 +30,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../../ui/textarea.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollWorkerLeaveBalances($employeeId: UUID!) {
+const leaveBalancesQuery = graphql`
+  query LeaveBalancesTabQuery($employeeId: UUID!) {
     employeeLeaveBalances(employeeId: $employeeId) {
       id
       asOfMonth
@@ -62,15 +62,15 @@ type Props = {
  */
 export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): ReactElement {
   const [editing, setEditing] = useState<Entry | null>(null);
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: PayrollWorkerLeaveBalancesDocument,
-    variables: { employeeId: workerId },
-  });
+  const [{ data, fetching, error }, reload] = useSectionQuery<LeaveBalancesTabQuery>(
+    leaveBalancesQuery,
+    { employeeId: workerId },
+    { quiet: true },
+  );
   const { fetching: deleting, execute: remove } = useDeleteEmployeeLeaveBalance();
-  const entries = [...(data?.employeeLeaveBalances ?? [])].sort((a, b) =>
+  const entries = (data?.employeeLeaveBalances ?? []).toSorted((a, b) =>
     b.asOfMonth.localeCompare(a.asOfMonth),
   );
-  const reload = (): void => refetch({ requestPolicy: 'network-only' });
 
   return (
     <div className="flex flex-col gap-4">

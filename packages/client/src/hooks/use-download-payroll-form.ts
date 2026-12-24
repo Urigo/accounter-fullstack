@@ -1,17 +1,19 @@
 import { useCallback, useState } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import {
-  PayrollForm126FileDocument,
-  PayrollFormDocument,
-  type PayrollFormQueryVariables,
-} from '../gql/graphql.js';
 import { describePayrollError, downloadEncodedFile } from '../helpers/payroll.js';
 import { t } from '../i18n/index.js';
+import type { UseDownloadPayrollForm126FileQuery } from '../relay/__generated__/UseDownloadPayrollForm126FileQuery.graphql.js';
+import type { UseDownloadPayrollFormQuery } from '../relay/__generated__/UseDownloadPayrollFormQuery.graphql.js';
+import { fetchCompleteAnswer } from '../relay/fetch-complete-answer.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollForm($workerId: UUID, $form: PayrollFormKind!, $year: Int!, $month: Int) {
+const payrollFormQuery = graphql`
+  query UseDownloadPayrollFormQuery(
+    $workerId: UUID
+    $form: PayrollFormKind!
+    $year: Int!
+    $month: Int
+  ) {
     payrollForm(workerId: $workerId, form: $form, year: $year, month: $month) {
       id
       fileName
@@ -27,46 +29,43 @@ import { t } from '../i18n/index.js';
  */
 export function useDownloadPayrollForm(): {
   downloading: boolean;
-  downloadForm: (variables: PayrollFormQueryVariables) => Promise<boolean>;
+  downloadForm: (variables: UseDownloadPayrollFormQuery['variables']) => Promise<boolean>;
 } {
-  const client = useClient();
   const [downloading, setDownloading] = useState(false);
 
   const downloadForm = useCallback(
-    async (variables: PayrollFormQueryVariables): Promise<boolean> => {
+    async (variables: UseDownloadPayrollFormQuery['variables']): Promise<boolean> => {
       const id = `payrollForm-${variables.form}-${variables.workerId ?? ''}-${variables.year}-${variables.month ?? ''}`;
       setDownloading(true);
       toast.loading(t('Preparing the form'), { id });
       try {
-        const result = await client
-          .query(PayrollFormDocument, variables, { requestPolicy: 'network-only' })
-          .toPromise();
-        if (result.error || !result.data) {
-          const { message } = describePayrollError(result.error);
-          toast.error(t('Could not download the form'), {
-            id,
-            description: message,
-            duration: 100_000,
-            closeButton: true,
-          });
-          return false;
-        }
-        downloadEncodedFile(result.data.payrollForm);
-        toast.success(t('Downloaded'), { id, description: result.data.payrollForm.fileName });
+        const { payrollForm } = await fetchCompleteAnswer<UseDownloadPayrollFormQuery>(
+          payrollFormQuery,
+          variables,
+        );
+        downloadEncodedFile(payrollForm);
+        toast.success(t('Downloaded'), { id, description: payrollForm.fileName });
         return true;
+      } catch (error) {
+        toast.error(t('Could not download the form'), {
+          id,
+          description: describePayrollError(error).message,
+          duration: 100_000,
+          closeButton: true,
+        });
+        return false;
       } finally {
         setDownloading(false);
       }
     },
-    [client],
+    [],
   );
 
   return { downloading, downloadForm };
 }
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollForm126File($year: Int!) {
+const payrollForm126FileQuery = graphql`
+  query UseDownloadPayrollForm126FileQuery($year: Int!) {
     payrollForm126File(year: $year) {
       id
       fileName
@@ -84,40 +83,32 @@ export function useDownloadForm126File(): {
   downloading: boolean;
   downloadForm126File: (year: number) => Promise<boolean>;
 } {
-  const client = useClient();
   const [downloading, setDownloading] = useState(false);
 
-  const downloadForm126File = useCallback(
-    async (year: number): Promise<boolean> => {
-      const id = `payrollForm126File-${year}`;
-      setDownloading(true);
-      toast.loading(t('Preparing the Form 126 file'), { id });
-      try {
-        const result = await client
-          .query(PayrollForm126FileDocument, { year }, { requestPolicy: 'network-only' })
-          .toPromise();
-        if (result.error || !result.data) {
-          const { message } = describePayrollError(result.error);
-          toast.error(t('Could not download the Form 126 file'), {
-            id,
-            description: message,
-            duration: 100_000,
-            closeButton: true,
-          });
-          return false;
-        }
-        downloadEncodedFile(result.data.payrollForm126File);
-        toast.success(t('Downloaded'), {
-          id,
-          description: result.data.payrollForm126File.fileName,
-        });
-        return true;
-      } finally {
-        setDownloading(false);
-      }
-    },
-    [client],
-  );
+  const downloadForm126File = useCallback(async (year: number): Promise<boolean> => {
+    const id = `payrollForm126File-${year}`;
+    setDownloading(true);
+    toast.loading(t('Preparing the Form 126 file'), { id });
+    try {
+      const { payrollForm126File } = await fetchCompleteAnswer<UseDownloadPayrollForm126FileQuery>(
+        payrollForm126FileQuery,
+        { year },
+      );
+      downloadEncodedFile(payrollForm126File);
+      toast.success(t('Downloaded'), { id, description: payrollForm126File.fileName });
+      return true;
+    } catch (error) {
+      toast.error(t('Could not download the Form 126 file'), {
+        id,
+        description: describePayrollError(error).message,
+        duration: 100_000,
+        closeButton: true,
+      });
+      return false;
+    } finally {
+      setDownloading(false);
+    }
+  }, []);
 
   return { downloading, downloadForm126File };
 }

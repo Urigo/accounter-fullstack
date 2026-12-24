@@ -1,11 +1,9 @@
 // @vitest-environment happy-dom
 
-import { describe, expect, it, vi } from 'vitest';
-import { PayrollReconciliationKind } from '../../../gql/graphql.js';
+import { describe, expect, it } from 'vitest';
+import { PayrollReconciliationKind } from '../../../gql/schema-types.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { ReconciliationTable } from '../../charges/extended-info/payroll-reconciliation.js';
-
-vi.mock('urql', () => ({ useQuery: vi.fn() }));
 
 const fund = { __typename: 'LtdFinancialEntity' as const, id: 'f1', name: 'Example Pension Fund' };
 const employee = { __typename: 'PersonalFinancialEntity' as const, id: 'w1', name: 'Noa Example' };

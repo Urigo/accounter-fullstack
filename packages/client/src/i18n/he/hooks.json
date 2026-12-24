@@ -231,6 +231,8 @@
   "Shareholders Credited": "בעלי המניות זוכו",
   "{chargesCount} Corresponding charges were successfully generated": "{chargesCount} חיובים תואמים נוצרו בהצלחה",
   "You have unsaved changes on this page. Discard them and leave?": "יש שינויים שלא נשמרו בעמוד זה. לבטל אותם ולצאת?",
+  "employees": "עובדים",
+  "pension and training funds": "קרנות פנסיה והשתלמות",
   "Unable to fetch {subject}": "לא ניתן לטעון: {subject}",
   "Deleting comment": "מוחק תגובה",
   "Error deleting comment": "שגיאה במחיקת התגובה",

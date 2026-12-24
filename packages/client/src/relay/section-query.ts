@@ -10,8 +10,9 @@ import {
   type OperationDescriptor,
   type OperationType,
 } from 'relay-runtime';
+import { answerError } from '../helpers/response-error.js';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
-import { wasSentRecently } from './network.js';
+import { errorsInAnswer, wasSentRecently } from './network.js';
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
@@ -76,7 +77,10 @@ export type SectionQueryResult<Data> = {
   data: Data | undefined;
   /** Whether a request for it is under way. */
   fetching: boolean;
-  /** The failure of the last request, when it left nothing to show; with `quiet`, always. */
+  /**
+   * The failure of the last request, when it left nothing to show; with `quiet`, always, errors
+   * beside data included.
+   */
   error: Error | undefined;
   /** Whether parts of its answer (`@defer`, `@stream`) are still to come. */
   hasNext: boolean;
@@ -89,6 +93,12 @@ type Plan = {
   /** Whether the stored data was fetched recently enough to show without asking again. */
   fresh: boolean;
 };
+
+/** What went wrong with a part of the query's answer, if anything. */
+function partialFailure(query: GraphQLTaggedNode, variables: object): Error | undefined {
+  const errors = errorsInAnswer(query, variables);
+  return errors.length > 0 ? answerError(errors) : undefined;
+}
 
 type OwnResult = {
   operation: OperationDescriptor;
@@ -119,7 +129,9 @@ function plan(
   }
   const available = environment.check(operation).status === 'available';
   const stored = available ? environment.lookup(operation.fragment).data : undefined;
-  const fresh = available && wasSentRecently(query, variables);
+  // An answer that brought errors is asked for again, so the section can report them, or recover.
+  const fresh =
+    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
   return { operation, stored, fresh };
 }
 
@@ -136,7 +148,8 @@ function plan(
  * memoized; a change in their value is a new read, which shows nothing of the last one, unless
  * `keepPreviousData` is set (as urql does): then the last read's data stays until the new one is in,
  * for a section whose own controls change the variables (a year, an account). `quiet` leaves
- * failures to the caller: they show in `error`, with no toast. `unscoped` sends the request
+ * failures to the caller: they show in `error`, with no toast, also when only a part of the answer
+ * failed (a field that is null for its error). `unscoped` sends the request
  * without the business scope, for what is about the user rather than one business's books.
  *
  * `asAnswered` returns each answer as the server gave it and does not follow the store, neither for
@@ -204,7 +217,7 @@ export function useSectionQuery<TQuery extends OperationType>(
               ...resultOf(previous, operation),
               data,
               fetching: false,
-              error: undefined,
+              error: partialFailure(query, operation.request.variables),
             }));
           },
           complete: () =>
@@ -237,7 +250,7 @@ export function useSectionQuery<TQuery extends OperationType>(
         ...resultOf(previous, operation),
         data,
         fetching: false,
-        error: undefined,
+        error: partialFailure(query, operation.request.variables),
       }));
     } catch (error) {
       setOwn(previous => ({
