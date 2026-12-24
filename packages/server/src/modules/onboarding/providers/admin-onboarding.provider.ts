@@ -6,9 +6,8 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { normalizeEmail } from '../../auth/helpers/caller-email.helper.js';
-import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
 import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
+import { InvitationDeliveryProvider } from '../../auth/providers/invitation-delivery.provider.js';
 import { InvitationsProvider } from '../../auth/providers/invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import { getCountryByCode, seedCountries } from '../../countries/helpers/seed-countries.helper.js';
@@ -51,6 +50,8 @@ export interface BootstrapClientInput {
 export interface BootstrapClientResult {
   adminEntityId: string;
   invitationToken: string;
+  /** Whether the owner was emailed the invitation. If not, its link has to be passed on. */
+  invitationEmailSent: boolean;
   business: IGetBootstrapBusinessResult;
   adminContext: AdminContext;
 }
@@ -111,8 +112,8 @@ export class AdminOnboardingProvider {
     private adminContextProvider: AdminContextProvider,
     private businessUsersProvider: BusinessUsersProvider,
     private adminBusinessesProvider: AdminBusinessesProvider,
-    private auth0Management: Auth0ManagementProvider,
     private invitationsProvider: InvitationsProvider,
+    private invitationDelivery: InvitationDeliveryProvider,
     private superAdminProvider: SuperAdminProvider,
     private workspaceRequestsProvider: AdminWorkspaceRequestsProvider,
   ) {}
@@ -120,7 +121,7 @@ export class AdminOnboardingProvider {
   async bootstrapNewClient(input: BootstrapClientInput): Promise<BootstrapClientResult> {
     const superAdmin = await this.superAdminProvider.requireSuperAdmin();
 
-    return this.db.transaction(async client => {
+    const { invitation, ...tenant } = await this.db.transaction(async client => {
       const {
         businessName,
         governmentId: rawGovernmentId,
@@ -152,6 +153,9 @@ export class AdminOnboardingProvider {
         );
       }
 
+      // The address the invitation is matched by when its owner accepts or claims it.
+      const invitedEmail = ownerEmail.trim().toLowerCase();
+
       // A tenant created for a workspace request is for the person who asked: the request is
       // locked until this transaction ends, so it cannot be approved twice or declined meanwhile,
       // and the owner has to be its requester, or the invitation would go to somebody else while
@@ -159,11 +163,9 @@ export class AdminOnboardingProvider {
       const workspaceRequest = workspaceRequestId
         ? await this.workspaceRequestsProvider.lockOpenRequest(workspaceRequestId, client)
         : null;
-      if (workspaceRequest && normalizeEmail(ownerEmail) !== workspaceRequest.email) {
+      if (workspaceRequest && invitedEmail !== workspaceRequest.email) {
         throw workspaceRequestOwnerMismatchError(workspaceRequest.email);
       }
-      // The address the invitation is matched by when the requester claims it.
-      const invitedEmail = workspaceRequest?.email ?? ownerEmail;
 
       // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
       // the tenant's own country: the table is what `businesses.country` references and what
@@ -351,29 +353,18 @@ export class AdminOnboardingProvider {
         [adminEntityId, ...Object.values(contextCols)],
       );
 
-      // 7. Create Auth0 user (blocked) + invitation
+      // 7. The super-admin's own membership, and the owner's invitation
       // Expire any standing invitations so insertInvitation can create a fresh one
       await expireActiveInvitations.run({ businessId: adminEntityId, email: invitedEmail }, client);
 
-      // Someone who sent a workspace request did it signed in, so their login exists and is the
-      // one to invite: nothing is looked up in Auth0 by email, and no blocked placeholder user is
-      // created beside the login they already use.
-      const { userId: auth0UserId, created: auth0UserCreated } = workspaceRequest?.auth0UserId
-        ? { userId: workspaceRequest.auth0UserId, created: false }
-        : await this.auth0Management.createBlockedUser(ownerEmail);
+      await this.businessUsersProvider.insertBusinessUser(
+        { userId: superAdmin.userId, roleId: ownerRole, ownerId: adminEntityId },
+        client,
+      );
 
-      await this.businessUsersProvider.insertBusinessUser({
-        userId: superAdmin.userId,
-        auth0UserId: superAdmin.auth0UserId,
-        roleId: ownerRole,
-        ownerId: adminEntityId,
-      });
-
-      const { token: invitationToken } = await this.invitationsProvider.insertInvitation({
+      const invitation = await this.invitationsProvider.insertInvitation({
         email: invitedEmail,
         roleId: ownerRole,
-        auth0UserId,
-        auth0UserCreated,
         invitedByUserId: superAdmin.userId,
         ownerId: adminEntityId,
       });
@@ -410,12 +401,13 @@ export class AdminOnboardingProvider {
 
       const adminContext = this.adminContextProvider.normalizeContext(rawContext);
 
-      return {
-        adminEntityId,
-        invitationToken,
-        business,
-        adminContext,
-      };
+      return { adminEntityId, invitation, business, adminContext };
     });
+
+    return {
+      ...tenant,
+      invitationToken: invitation.token,
+      invitationEmailSent: await this.invitationDelivery.deliver(invitation),
+    };
   }
 }

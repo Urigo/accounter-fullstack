@@ -8,85 +8,6 @@ export const ALLOWED_ROLES = new Set([
   'gmail_listener',
 ]);
 
-type Auth0ErrorLike = Error & {
-  status?: number;
-  statusCode?: number;
-  code?: number | string;
-  retryAfter?: number;
-  retry_after?: number;
-  headers?: Record<string, string | number | undefined>;
-  originalError?: {
-    status?: number;
-    statusCode?: number;
-    code?: number | string;
-    retryAfter?: number;
-    retry_after?: number;
-    headers?: Record<string, string | number | undefined>;
-  };
-};
-
-function extractStatus(error: Auth0ErrorLike): number | undefined {
-  return (
-    error.statusCode ??
-    error.status ??
-    (typeof error.code === 'number' ? error.code : undefined) ??
-    error.originalError?.statusCode ??
-    error.originalError?.status ??
-    (typeof error.originalError?.code === 'number' ? error.originalError.code : undefined)
-  );
-}
-
-function extractRetryAfter(error: Auth0ErrorLike): number | undefined {
-  const retryFromHeaders =
-    error.headers?.['retry-after'] ??
-    error.headers?.['Retry-After'] ??
-    error.originalError?.headers?.['retry-after'] ??
-    error.originalError?.headers?.['Retry-After'];
-
-  const numericHeader =
-    typeof retryFromHeaders === 'number'
-      ? retryFromHeaders
-      : retryFromHeaders
-        ? Number.parseInt(String(retryFromHeaders), 10)
-        : undefined;
-
-  return error.retryAfter ?? error.retry_after ?? error.originalError?.retryAfter ?? numericHeader;
-}
-
-export function mapAuth0Error(error: unknown): GraphQLError {
-  const auth0Error = error as Auth0ErrorLike;
-  const status = extractStatus(auth0Error);
-  const message = (auth0Error?.message ?? 'Auth0 error').toLowerCase();
-
-  if (status === 429 || /rate limit|too many requests|429/.test(message)) {
-    return new GraphQLError('Auth0 rate limit exceeded. Please retry shortly.', {
-      extensions: {
-        code: 'RATE_LIMITED',
-        retryAfter: extractRetryAfter(auth0Error),
-      },
-    });
-  }
-
-  if (status === 409 || /already exists|user exists|already in use/.test(message)) {
-    return new GraphQLError('User already exists in Auth0', {
-      extensions: {
-        code: 'USER_ALREADY_EXISTS',
-      },
-    });
-  }
-
-  console.error('Unexpected Auth0 error:', {
-    message: auth0Error?.message,
-    status,
-    stack: auth0Error?.stack,
-  });
-  return new GraphQLError('Failed to create user in identity provider.', {
-    extensions: {
-      code: 'AUTH0_ERROR',
-    },
-  });
-}
-
 export function invalidTokenError(): GraphQLError {
   return new GraphQLError('Invalid invitation token', {
     extensions: { code: 'TOKEN_INVALID' },
@@ -117,6 +38,20 @@ export function alreadyAcceptedError(): GraphQLError {
   return new GraphQLError(
     'This invitation has already been used or was replaced by a newer one. If you accepted it, sign in to continue; otherwise ask for a new invitation.',
     { extensions: { code: 'TOKEN_ALREADY_USED' } },
+  );
+}
+
+export function invitationPendingError(): GraphQLError {
+  return new GraphQLError('An active invitation already exists for this user', {
+    extensions: { code: 'INVITATION_ALREADY_PENDING' },
+  });
+}
+
+/** The person already belongs to the business, so an invitation to it has nothing to give them. */
+export function alreadyMemberError(): GraphQLError {
+  return new GraphQLError(
+    'This person already belongs to the business. An owner can change their role in the settings.',
+    { extensions: { code: 'ALREADY_A_MEMBER' } },
   );
 }
 

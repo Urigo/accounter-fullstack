@@ -1,10 +1,12 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports -- type-only: the transaction's client
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { UUID_REGEX } from '../../../shared/constants.js';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
-import type { AuthContext, BusinessMembership, TenantContext } from '../../../shared/types/auth.js';
+import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
@@ -13,9 +15,13 @@ import type {
   IGetBusinessMembersByBusinessIdsQuery,
   IGetBusinessUserIdentitiesQuery,
   IGetBusinessUsersByAuth0IdsQuery,
+  IGetMemberByEmailQuery,
   IInsertBusinessUserParams,
   IInsertBusinessUserQuery,
   IListBusinessUsersQuery,
+  ILockBusinessMembersQuery,
+  IUpdateBusinessUserRoleQuery,
+  IUpdatePendingInvitationRoleQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
 import { Auth0ManagementProvider } from './auth0-management.provider.js';
@@ -25,7 +31,10 @@ type ValidatedAuthContext = NoOptionalField<AuthContext, 'user'> & {
   tenant: NoOptionalField<TenantContext, 'businessId'>;
 };
 
-/** A user linked to a business, enriched with their Auth0 identity. */
+/** The roles a person can hold in a business. API keys have roles of their own. */
+export const MEMBER_ROLES = ['business_owner', 'accountant', 'employee'] as const;
+
+/** A user linked to a business, with who they are. */
 export type BusinessUserRecord = {
   id: string;
   email: string;
@@ -75,6 +84,8 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
     bu.user_id,
     bu.business_id,
     ua.auth0_user_id,
+    ua.email,
+    ua.display_name,
     (
       SELECT i.email
       FROM accounter_schema.invitations i
@@ -107,27 +118,67 @@ export type BusinessUserKey = { userId: string; businessId: string };
 export type BusinessMemberName = { name: string | null };
 
 // A membership belongs to an account: create the account with it when the user id is new (an
-// invitation's placeholder). An existing account keeps its Auth0 id.
+// invitation's placeholder).
 const insertBusinessUser = sql<IInsertBusinessUserQuery>`
   WITH account AS (
-    INSERT INTO accounter_schema.user_accounts (id, auth0_user_id)
-      VALUES ($userId, $auth0UserId)
+    INSERT INTO accounter_schema.user_accounts (id)
+      VALUES ($userId!)
       ON CONFLICT (id) DO NOTHING
   )
   INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
-    VALUES ($userId, $ownerId!, $roleId!)
+    VALUES ($userId!, $ownerId!, $roleId!)
     ON CONFLICT (user_id, business_id) DO NOTHING
     RETURNING *;
 `;
 
+const getMemberByEmail = sql<IGetMemberByEmailQuery>`
+  SELECT bu.user_id
+  FROM accounter_schema.business_users bu
+  JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
+  WHERE bu.business_id = $businessId!
+    AND (
+      ua.email = $email!
+      OR EXISTS (
+        SELECT 1 FROM accounter_schema.user_identities ui
+        WHERE ui.user_id = ua.id AND ui.email = $email! AND ui.removed_at IS NULL
+      )
+    )
+  LIMIT 1;
+`;
+
+// All of them, so that two owners who change each other at once take turns.
+const lockBusinessMembers = sql<ILockBusinessMembersQuery>`
+  SELECT user_id, role_id
+  FROM accounter_schema.business_users
+  WHERE business_id = $ownerId!
+  ORDER BY user_id
+  FOR UPDATE;
+`;
+
+const updateBusinessUserRole = sql<IUpdateBusinessUserRoleQuery>`
+  UPDATE accounter_schema.business_users
+  SET role_id = $roleId!
+  WHERE user_id = $userId!
+    AND business_id = $ownerId!;
+`;
+
+// Someone who did not accept yet gets the role of the invitation when they do.
+const updatePendingInvitationRole = sql<IUpdatePendingInvitationRoleQuery>`
+  UPDATE accounter_schema.invitations
+  SET role_id = $roleId!
+  WHERE user_id = $userId!
+    AND business_id = $ownerId!
+    AND accepted_at IS NULL;
+`;
+
 // Strictly tenant-scoped: only rows for the current business are returned.
-// `business_users` does not store email/name (identity lives in Auth0); the
-// linked invitation email is selected as a fallback for users that have not
-// yet completed Auth0 login.
+// The invitation's email is a fallback for users whose own is not known here yet.
 const listBusinessUsers = sql<IListBusinessUsersQuery>`
   SELECT
     bu.user_id,
     ua.auth0_user_id,
+    ua.email,
+    ua.display_name,
     bu.role_id,
     bu.created_at,
     (
@@ -210,16 +261,9 @@ export class BusinessUsersProvider {
 
     const members = new Map<string, BusinessMemberName>();
     await mapWithConcurrency(matches, AUTH0_LOOKUP_CONCURRENCY, async row => {
-      let profile: { email: string | null; name: string | null } | null = null;
-      if (row.auth0_user_id) {
-        try {
-          profile = await this.auth0ManagementProvider.getUserProfileById(row.auth0_user_id);
-        } catch {
-          // Auth0 unavailable or unconfigured: fall back to what the database knows.
-        }
-      }
+      const { name, email } = await this.identify(row);
       members.set(businessUserKey({ userId: row.user_id, businessId: row.business_id }), {
-        name: profile?.name || profile?.email || row.fallback_email || null,
+        name: name || email,
       });
     });
 
@@ -227,9 +271,9 @@ export class BusinessUsersProvider {
   }
 
   /**
-   * Whether a user is a member of a business now, and their display name there (Auth0 name, else
-   * email, else the invitation email). Resolves to null for a user who is not, or no longer, a
-   * member; to `{ name: null }` for a member with no known name.
+   * Whether a user is a member of a business now, and their display name there (else their email,
+   * else the invitation's). Resolves to null for a user who is not, or no longer, a member; to
+   * `{ name: null }` for a member with no known name.
    */
   public getMemberNamesLoader = new DataLoader(
     (keys: readonly BusinessUserKey[]) => this.batchMemberNames(keys),
@@ -261,7 +305,7 @@ export class BusinessUsersProvider {
   );
 
   /**
-   * Display name (Auth0 name, else email, else the invitation email) of a user within a business.
+   * Display name (else email, else the invitation's email) of a user within a business.
    * Resolves to null for a user who is not, or no longer, a member of that business, and for a
    * member with no known name. Shares its lookups with `getMemberNamesLoader`.
    */
@@ -273,28 +317,19 @@ export class BusinessUsersProvider {
     { cacheKeyFn: businessUserKey },
   );
 
-  /**
-   * Resolve every business membership for an authenticated Auth0 user.
-   * Reuses the batching loader; returns an empty array when the user has no
-   * memberships.
-   */
-  public async getMembershipsByAuth0UserId(auth0UserId: string): Promise<BusinessMembership[]> {
-    const rows = await this.getBusinessUsersByAuth0IdsLoader.load(auth0UserId);
-    return rows.map(row => ({
-      businessId: row.business_id,
-      roleId: row.role_id,
-    }));
+  public async insertBusinessUser(params: IInsertBusinessUserParams, client?: PoolClient) {
+    return insertBusinessUser.run(params, client ?? this.db);
   }
 
-  public async insertBusinessUser(params: IInsertBusinessUserParams) {
-    return insertBusinessUser.run(params, this.db);
+  /** The member of the business who signs in with this address, as far as is known here. */
+  public async getMemberIdByEmail(businessId: string, email: string): Promise<string | null> {
+    const [member] = await getMemberByEmail.run({ businessId, email }, this.db);
+    return member?.user_id ?? null;
   }
 
   /**
    * List all users linked to the current business.
    * Restricted to business owners and strictly scoped to the caller's tenant.
-   * Email/name are enriched from Auth0 (the identity system of record), with the
-   * linked invitation email used as a fallback when an Auth0 lookup is unavailable.
    */
   public async listBusinessUsers(): Promise<BusinessUserRecord[]> {
     const authContext = await this.requireBusinessOwner();
@@ -302,17 +337,7 @@ export class BusinessUsersProvider {
     const rows = await listBusinessUsers.run({ ownerId: authContext.tenant.businessId }, this.db);
 
     return mapWithConcurrency(rows, AUTH0_LOOKUP_CONCURRENCY, async row => {
-      let email = row.fallback_email ?? null;
-      let name: string | null = null;
-
-      if (row.auth0_user_id) {
-        const profile = await this.auth0ManagementProvider.getUserProfileById(row.auth0_user_id);
-        if (profile) {
-          email = profile.email ?? email;
-          name = profile.name ?? null;
-        }
-      }
-
+      const { name, email } = await this.identify(row);
       return {
         id: row.user_id,
         email: email ?? '',
@@ -324,10 +349,100 @@ export class BusinessUsersProvider {
   }
 
   /**
+   * Who a member is, as their account knows it. Auth0 fills in for someone who still signs in only
+   * with it, and the invitation for someone who never signed in.
+   */
+  private async identify(row: {
+    auth0_user_id: string | null;
+    email: string | null;
+    display_name: string | null;
+    fallback_email: string | null;
+  }): Promise<{ name: string | null; email: string | null }> {
+    const profile =
+      row.auth0_user_id && !(row.email && row.display_name)
+        ? await this.auth0ManagementProvider
+            .getUserProfileById(row.auth0_user_id)
+            // Auth0 is unavailable: make do with what is known here.
+            .catch(() => null)
+        : null;
+    return {
+      name: row.display_name || profile?.name || null,
+      email: row.email || profile?.email || row.fallback_email || null,
+    };
+  }
+
+  /**
+   * Gives a member of the current business another role. Only an owner can, and not to themself, so
+   * a business always keeps an owner. Null for a user who is not a member.
+   */
+  public async changeBusinessUserRole(
+    userId: string,
+    roleId: string,
+  ): Promise<BusinessUserRecord | null> {
+    const { user, tenant } = await this.requireBusinessOwner();
+    const ownerId = tenant.businessId;
+    if (!(MEMBER_ROLES as readonly string[]).includes(roleId)) {
+      throw new GraphQLError(`Invalid roleId: ${roleId}`, {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    if (userId === user.userId) {
+      throw new GraphQLError('You cannot change your own role. Another owner has to do it.', {
+        extensions: { code: 'CANNOT_CHANGE_OWN_ROLE' },
+      });
+    }
+
+    const changed = await this.db.transaction(async client => {
+      const member = await this.lockMember(client, { userId, ownerId, actingUserId: user.userId });
+      if (!member || member.role_id === roleId) {
+        return !!member;
+      }
+      await updateBusinessUserRole.run({ userId, ownerId, roleId }, client);
+      await updatePendingInvitationRole.run({ userId, ownerId, roleId }, client);
+      await this.auditLogsProvider.log(
+        {
+          ownerId,
+          userId: user.userId,
+          auth0UserId: user.auth0UserId ?? undefined,
+          action: 'USER_ROLE_CHANGED',
+          entity: 'BusinessUser',
+          entityId: userId,
+          details: { from: member.role_id, to: roleId },
+        },
+        client,
+      );
+      return true;
+    });
+    if (!changed) {
+      return null;
+    }
+    const members = await this.listBusinessUsers();
+    return members.find(member => member.id === userId) ?? null;
+  }
+
+  /**
+   * Locks the members of the business and returns one of them. Refuses an acting owner who stopped
+   * being one while waiting: two owners could otherwise remove each other at the same time.
+   */
+  private async lockMember(
+    client: PoolClient,
+    { userId, ownerId, actingUserId }: { userId: string; ownerId: string; actingUserId: string },
+  ) {
+    const members = await lockBusinessMembers.run({ ownerId }, client);
+    const roleOf = (id: string) => members.find(member => member.user_id === id);
+    if (roleOf(actingUserId)?.role_id !== 'business_owner') {
+      throw new GraphQLError('Requires role: business_owner', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return roleOf(userId);
+  }
+
+  /**
    * Remove a user's membership from the current business.
    * Restricted to business owners and strictly scoped to the caller's tenant, so
-   * a membership belonging to another business can never be removed. Deleting the
-   * relation does not touch the user's global Auth0 identity.
+   * a membership belonging to another business can never be removed. The person keeps
+   * their account and their other businesses.
    * Owners cannot remove themselves, which would cause an immediate self-lockout
    * (and orphan the tenant if they were the sole owner).
    * Returns false when no matching membership exists in the current business.
@@ -341,11 +456,10 @@ export class BusinessUsersProvider {
       });
     }
 
+    const ownerId = authContext.tenant.businessId;
     return this.db.transaction(async client => {
-      const rows = await deleteBusinessUser.run(
-        { userId, ownerId: authContext.tenant.businessId },
-        client,
-      );
+      await this.lockMember(client, { userId, ownerId, actingUserId: authContext.user.userId });
+      const rows = await deleteBusinessUser.run({ userId, ownerId }, client);
       const removed = rows.length > 0;
       if (!removed) {
         return false;

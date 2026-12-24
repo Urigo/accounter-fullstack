@@ -1,4 +1,5 @@
 import zod from 'zod';
+import { isLoopbackUrl, signInProblems, toSignInConfig } from './auth/config.js';
 import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 import { loadEnvFiles } from './shared/helpers/env-files.js';
 
@@ -403,6 +404,63 @@ const Auth0Model = zod.union([
     .transform(() => undefined),
 ]);
 
+const httpUrl = emptyString(zod.url({ protocol: /^https?$/ }).optional());
+const optionalString = emptyString(zod.string().trim().min(1).optional());
+
+// Signing in without Auth0. `AUTH_PUBLIC_URL` turns it on; how the values must fit together is
+// checked in `src/auth/config.ts`. See docs/architecture/authentication.md.
+const SignInModel = zod
+  .object({
+    AUTH_PUBLIC_URL: httpUrl,
+    AUTH_ALLOWED_ORIGINS: optionalString,
+    FRONTEND_URL: httpUrl,
+    GOOGLE_SIGN_IN_CLIENT_ID: optionalString,
+    GOOGLE_SIGN_IN_CLIENT_SECRET: optionalString,
+    PASSKEY_RP_ID: optionalString,
+    MCP_RESOURCE_URL: httpUrl,
+    MCP_SERVER_SECRET: emptyString(zod.string().trim().min(32).optional()),
+  })
+  .superRefine((data, ctx) => {
+    for (const { variable, message } of signInProblems(data)) {
+      ctx.addIssue({ code: 'custom', path: [variable], message });
+    }
+  });
+
+// Email the server sends: sign-in links, invitations and security notices.
+const EmailModel = zod
+  .object({
+    EMAIL_PROVIDER: emptyString(zod.enum(['postmark', 'resend', 'console']).optional()),
+    EMAIL_API_KEY: optionalString,
+    EMAIL_FROM: optionalString,
+    FRONTEND_URL: httpUrl,
+  })
+  .superRefine((data, ctx) => {
+    if (!data.EMAIL_PROVIDER) {
+      return;
+    }
+    if (data.EMAIL_PROVIDER === 'console') {
+      // The links it writes to the log sign people in.
+      if (!data.FRONTEND_URL || !isLoopbackUrl(data.FRONTEND_URL)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_PROVIDER'],
+          message:
+            'EMAIL_PROVIDER=console writes emails to the log instead of sending them, so it needs a FRONTEND_URL on localhost.',
+        });
+      }
+      return;
+    }
+    for (const variable of ['EMAIL_API_KEY', 'EMAIL_FROM'] as const) {
+      if (!data[variable]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [variable],
+          message: `${variable} is required when EMAIL_PROVIDER is "${data.EMAIL_PROVIDER}".`,
+        });
+      }
+    }
+  });
+
 const models = {
   postgres: PostgresModel,
   cloudinary: CloudinaryModel,
@@ -411,6 +469,8 @@ const models = {
   auth0: Auth0Model,
   credentials: CredentialsModel,
   general: GeneralModel,
+  signIn: SignInModel,
+  email: EmailModel,
   devAuth: DevAuthModel,
   otel: OtelModel,
   gatewayControlPlane: GatewayControlPlaneModel,
@@ -448,6 +508,8 @@ const configs = {
   auth0: models.auth0.safeParse(process.env),
   credentials: models.credentials.safeParse(process.env),
   general: models.general.safeParse(process.env),
+  signIn: models.signIn.safeParse(process.env),
+  email: models.email.safeParse(process.env),
   devAuth: models.devAuth.safeParse(process.env),
   otel: models.otel.safeParse(process.env),
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
@@ -495,6 +557,8 @@ const googleDrive = extractConfig(configs.googleDrive);
 const auth0 = extractConfig(configs.auth0);
 const credentials = extractConfig(configs.credentials);
 const general = extractConfig(configs.general);
+const signIn = extractConfig(configs.signIn);
+const email = extractConfig(configs.email);
 const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
@@ -566,6 +630,16 @@ export const env = {
     frontendUrl: general?.FRONTEND_URL,
     serverPort: general?.SERVER_PORT ?? 4000,
   },
+  /** Signing in without Auth0; null when it is off. */
+  signIn: toSignInConfig(signIn),
+  /** How the server sends email; null when it sends none. */
+  email: email.EMAIL_PROVIDER
+    ? {
+        provider: email.EMAIL_PROVIDER,
+        apiKey: email.EMAIL_API_KEY ?? '',
+        from: email.EMAIL_FROM ?? 'Accounter <accounter@localhost>',
+      }
+    : null,
   devAuth: {
     enabled: devAuth.ALLOW_DEV_AUTH === '1',
   },

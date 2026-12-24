@@ -6,13 +6,17 @@ loadEnvFiles(['.env', '../../.env']);
 const { Client } = pg;
 
 async function main() {
-  const auth0UserId = process.env['AUTH0_USER_ID'];
+  const email = process.env['SUPER_ADMIN_EMAIL']?.trim().toLowerCase() || null;
+  const auth0UserId = process.env['AUTH0_USER_ID']?.trim() || null;
   const note = process.env['NOTE'] ?? null;
 
-  if (!auth0UserId) {
-    console.error('❌ AUTH0_USER_ID env var is required');
+  if (!email && !auth0UserId) {
+    console.error('❌ Say who: the address they sign in with, or their Auth0 id');
     console.error(
-      '   Usage: AUTH0_USER_ID=auth0|xxx yarn workspace @accounter/server seed:super-admin',
+      '   Usage: SUPER_ADMIN_EMAIL=ops@example.com yarn workspace @accounter/server seed:super-admin',
+    );
+    console.error(
+      '          AUTH0_USER_ID=auth0|xxx yarn workspace @accounter/server seed:super-admin',
     );
     process.exit(1);
   }
@@ -29,13 +33,25 @@ async function main() {
   await client.connect();
 
   try {
-    await client.query(
-      `INSERT INTO accounter_schema.super_admins (auth0_user_id, note)
-       VALUES ($1, $2)
-       ON CONFLICT (auth0_user_id) DO NOTHING`,
-      [auth0UserId, note],
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id FROM accounter_schema.user_accounts
+       WHERE email = $1 OR auth0_user_id = $2`,
+      [email, auth0UserId],
     );
-    console.log(`✅ Super admin seeded: ${auth0UserId}`);
+    if (rows.length > 1) {
+      throw new Error('Two people match. Pass their Auth0 id only.');
+    }
+    const userId = rows[0]?.id ?? null;
+    if (!userId && !auth0UserId) {
+      throw new Error('Nobody has signed in with this address yet. They have to do that first.');
+    }
+    await client.query(
+      `INSERT INTO accounter_schema.super_admins (user_id, auth0_user_id, note)
+       VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [userId, auth0UserId, note],
+    );
+    console.log(`✅ Super admin seeded: ${email ?? auth0UserId}`);
   } finally {
     await client.end();
   }

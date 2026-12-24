@@ -1,11 +1,14 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   IGetInvitedBusinessNameQuery,
   IGetPendingInvitationsByEmailQuery,
   ISetInvitedBusinessContextQuery,
 } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 export type PendingInvitation = {
   id: string;
@@ -73,7 +76,7 @@ export class PendingInvitationsProvider {
       return [];
     }
 
-    const businessNames = await this.getInvitedBusinessNames([
+    const businessNames = await this.getBusinessNames([
       ...new Set(rows.map(row => row.business_id)),
     ]);
 
@@ -87,18 +90,18 @@ export class PendingInvitationsProvider {
   }
 
   /**
-   * The display names of the businesses that invited the caller.
+   * The display names of businesses that invited someone, to show them who did.
    *
    * A business's own `financial_entities` row (its `owner_id` is NULL) is visible only to a
    * request whose business context is that business (the `allow_bootstrap_root` policy). The
    * invitee has none, so each name is read with the context set to that one business, in a
    * read-only transaction whose settings are dropped at its end. The invitation is what
-   * entitles the caller to the name, and nothing else of the business is read.
+   * entitles them to the name, and nothing else of the business is read.
    *
-   * Best effort: a failure leaves the names null rather than failing the list, which is what
-   * lets the invitee in.
+   * Best effort: a name that could not be read is missing from the answer, rather than failing
+   * the list or the email that lets the invitee in.
    */
-  private async getInvitedBusinessNames(businessIds: string[]): Promise<Map<string, string>> {
+  public async getBusinessNames(businessIds: string[]): Promise<Map<string, string>> {
     const names = new Map<string, string>();
     let client;
     try {
@@ -117,7 +120,7 @@ export class PendingInvitationsProvider {
       }
       await client.query('ROLLBACK');
     } catch (error) {
-      console.error('Failed to read invited business names:', error);
+      log('error', 'invited-business-names-failed', { error: serializeError(error) });
       await client?.query('ROLLBACK').catch(() => null);
     } finally {
       client?.release();

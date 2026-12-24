@@ -1,10 +1,39 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import { getLogger, serializeError } from '../../../observability/log.js';
+import type { CallerIdentity } from '../helpers/caller-email.helper.js';
 import { createInvitationForCurrentBusiness } from '../helpers/create-invitation.helper.js';
 import { invalidTokenError } from '../helpers/invitations.helper.js';
 import { AcceptInvitationsProvider } from '../providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { InvitationsProvider } from '../providers/invitations.provider.js';
 import type { AuthModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
+
+/**
+ * Whoever is signed in: the person an invitation is accepted for. Not an auth context, which people
+ * with no business yet, whom this exists for, do not have.
+ */
+async function requireCaller(injector: Injector): Promise<CallerIdentity> {
+  const caller = await injector.get(AuthContextProvider).getCallerIdentity();
+  if (!caller) {
+    throw new GraphQLError('Authentication required', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+  return caller;
+}
+
+function toAcceptError(error: unknown): GraphQLError {
+  if (error instanceof GraphQLError) {
+    return error;
+  }
+  log('error', 'invitation-accept-failed', { error: serializeError(error) });
+  return new GraphQLError('Failed to accept invitation', {
+    extensions: { code: 'INVITATION_ACCEPT_FAILED' },
+  });
+}
 
 export const invitationsResolvers: AuthModule.Resolvers = {
   Query: {
@@ -27,74 +56,26 @@ export const invitationsResolvers: AuthModule.Resolvers = {
     createInvitation: (_, { email, roleId }, { injector }) =>
       createInvitationForCurrentBusiness(injector, email, roleId),
     acceptInvitation: async (_, { token }, { injector }) => {
-      const authContextProvider = injector.get(AuthContextProvider);
-      const authContext = await authContextProvider.getAuthContext();
-      const jwtIdentity = authContext ? null : await authContextProvider.getJwtIdentity();
-
-      const identity = authContext?.user ?? jwtIdentity;
-      const auth0UserId = identity?.auth0UserId ?? null;
-      // Pass the email only when the token marks it verified. Otherwise the provider
-      // resolves the verified email from the Auth0 profile instead.
-      const authenticatedUserEmail = (identity?.emailVerified && identity.email) || null;
-
-      // Only a signed-in end user can accept an invitation, for themselves. API keys and the
-      // gateway control-plane identity carry no Auth0 subject, and are rejected explicitly too.
-      if (
-        !auth0UserId ||
-        authContext?.authType === 'apiKey' ||
-        authContext?.authType === 'gatewayControlPlane'
-      ) {
-        throw new GraphQLError('Authentication required', {
-          extensions: { code: 'UNAUTHENTICATED' },
-        });
-      }
-
+      // Asked before the invitation is looked up, so that an anonymous caller learns nothing of it.
+      const caller = await requireCaller(injector);
       const normalizedToken = token.trim();
       if (!normalizedToken) {
         throw invalidTokenError();
       }
-
       try {
         return await injector
           .get(AcceptInvitationsProvider)
-          .acceptInvitation(normalizedToken, auth0UserId, authenticatedUserEmail);
+          .acceptInvitation(normalizedToken, caller);
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to accept invitation', {
-          extensions: { code: 'INVITATION_ACCEPT_FAILED' },
-        });
+        throw toAcceptError(error);
       }
     },
     claimInvitation: async (_, { invitationId }, { injector }) => {
-      const authContextProvider = injector.get(AuthContextProvider);
-
-      // Read the identity straight from the verified token rather than from an
-      // auth context: the callers this exists for have no membership, so they
-      // have no auth context at all. A caller who already has one still works —
-      // their token carries the same claims.
-      const identity = await authContextProvider.getJwtIdentity();
-
-      if (!identity) {
-        throw new GraphQLError('Authentication required', {
-          extensions: { code: 'UNAUTHENTICATED' },
-        });
-      }
-
+      const caller = await requireCaller(injector);
       try {
-        return await injector
-          .get(AcceptInvitationsProvider)
-          .claimInvitation(invitationId, identity);
+        return await injector.get(AcceptInvitationsProvider).claimInvitation(invitationId, caller);
       } catch (error) {
-        if (error instanceof GraphQLError) {
-          throw error;
-        }
-
-        throw new GraphQLError('Failed to accept invitation', {
-          extensions: { code: 'INVITATION_ACCEPT_FAILED' },
-        });
+        throw toAcceptError(error);
       }
     },
     revokeInvitation: async (_, { id }, { injector }) => {

@@ -1,291 +1,322 @@
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { hashSecret, newSecret } from '../../../../auth/secrets.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
-import type { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
-import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
+import type { CallerIdentity } from '../../helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../accept-invitations.provider.js';
 import type { Auth0ManagementProvider } from '../auth0-management.provider.js';
+import { UserAccountsProvider } from '../user-accounts.provider.js';
+
+const BUSINESS_IDS = [randomUUID(), randomUUID()];
+const [BUSINESS_ID, OTHER_BUSINESS_ID] = BUSINESS_IDS;
 
 let pool: Pool;
+let accounts: UserAccountsProvider;
 
-// The existing member belongs to FIRST_BUSINESS and is invited to SECOND_BUSINESS.
-const FIRST_BUSINESS_ID = '00000000-0000-0000-0000-0000000009a0';
-const SECOND_BUSINESS_ID = '00000000-0000-0000-0000-0000000009af';
-const THIRD_BUSINESS_ID = '00000000-0000-0000-0000-0000000009ae';
-const EXISTING_USER_ID = '00000000-0000-4000-8000-0000000009b1';
-const PLACEHOLDER_USER_ID = '00000000-0000-4000-8000-0000000009b2';
-// A second invitation's placeholder, in the third business.
-const OTHER_PLACEHOLDER_USER_ID = '00000000-0000-4000-8000-0000000009b3';
-// An account whose memberships were all removed.
-const FORMER_MEMBER_USER_ID = '00000000-0000-4000-8000-0000000009b4';
-const FORMER_MEMBER_AUTH0_USER_ID = 'auth0|accept-invitations-integration-former-member';
-const NEW_AUTH0_USER_ID = 'auth0|accept-invitations-integration-new-user';
-const EXISTING_AUTH0_USER_ID = 'auth0|accept-invitations-integration-existing';
-const PLACEHOLDER_AUTH0_USER_ID = 'auth0|accept-invitations-integration-placeholder';
-const INVITEE_EMAIL = 'accept-invitations-integration@example.com';
-const TOKEN = 'accept-invitations-integration-token';
-const OTHER_TOKEN = 'accept-invitations-integration-other-token';
+const auth0 = { deleteInvitationUser: vi.fn(), getUserEmailById: vi.fn() };
 
-const auth0 = {
-  unblockUser: vi.fn(),
-  deleteUser: vi.fn(),
-  isUnusedInvitationUser: vi.fn(),
-  getUserEmailById: vi.fn(),
-};
-
-function createProvider() {
-  return new AcceptInvitationsProvider(
+const createProvider = () =>
+  new AcceptInvitationsProvider(
     new DBProvider(pool),
     auth0 as unknown as Auth0ManagementProvider,
-    { log: vi.fn() } as unknown as AuditLogsProvider,
+    new AuditLogsProvider({} as never),
+    accounts,
   );
+
+const newEmail = () => `${randomUUID()}@acceptance.test`;
+
+type Signed = CallerIdentity & { userId: string; email: string };
+
+/** Someone with an account here, signed in without Auth0. */
+async function signedIn(email = newEmail()): Promise<Signed> {
+  const opened = await accounts.open({ provider: 'EMAIL', subject: email, email });
+  return { userId: opened!.userId, auth0UserId: null, email, emailVerified: true };
 }
 
-async function seedBusiness(id: string, name: string) {
-  await pool.query(
-    `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id)
-     VALUES ($1, $2, 'business', NULL)
-     ON CONFLICT (id) DO NOTHING`,
-    [id, name],
-  );
-  await pool.query(
-    `INSERT INTO accounter_schema.businesses (id, owner_id, country)
-     VALUES ($1, $1, 'ISR')
-     ON CONFLICT (id) DO NOTHING`,
-    [id],
-  );
-  await pool.query(
-    `INSERT INTO accounter_schema.businesses_admin (id, owner_id)
-     VALUES ($1, $1)
-     ON CONFLICT (id) DO NOTHING`,
-    [id],
-  );
-}
+/** Someone who signed in with Auth0 and was never here. */
+const newWithAuth0 = (email: string): CallerIdentity => ({
+  userId: null,
+  auth0UserId: `auth0|${randomUUID()}`,
+  email,
+  emailVerified: true,
+});
 
-/** Invite someone to a business, as `createInvitation` would: a placeholder account and member. */
-async function seedInvitation(
-  auth0UserId: string,
-  auth0UserCreated: boolean,
-  {
-    placeholderUserId = PLACEHOLDER_USER_ID,
-    businessId = SECOND_BUSINESS_ID,
-    token = TOKEN,
-  }: { placeholderUserId?: string; businessId?: string; token?: string } = {},
+/** Invites `email`, with the placeholder member that `InvitationsProvider` makes. */
+async function invite(
+  email: string,
+  options: { businessId?: string; auth0UserId?: string; expired?: boolean } = {},
 ) {
-  await ensureUserAccount(pool, placeholderUserId);
+  const { businessId = BUSINESS_ID, auth0UserId = null, expired = false } = options;
+  const placeholderId = randomUUID();
+  const token = newSecret();
+  await pool.query('INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)', [placeholderId]);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
      VALUES ($1, $2, 'accountant')`,
-    [placeholderUserId, businessId],
+    [placeholderId, businessId],
   );
-  const {
-    rows: [invitation],
-  } = await pool.query<{ id: string }>(
+  const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO accounter_schema.invitations
-       (user_id, business_id, email, role_id, token_hash, auth0_user_created, auth0_user_id, expires_at)
-     VALUES ($1, $2, $3, 'accountant', $4, $5, $6, now() + interval '1 day')
+       (user_id, business_id, email, role_id, token_hash, auth0_user_id, expires_at)
+     VALUES ($1, $2, $3, 'accountant', $4, $5, NOW() + $6::interval)
      RETURNING id`,
-    [
-      placeholderUserId,
-      businessId,
-      INVITEE_EMAIL,
-      createHash('sha256').update(token).digest('hex'),
-      auth0UserCreated,
-      auth0UserId,
-    ],
+    [placeholderId, businessId, email, hashSecret(token), auth0UserId, expired ? '-1 day' : '1 day'],
   );
-  return invitation.id;
+  return { id: rows[0].id, token, placeholderId };
 }
 
-async function getSecondBusinessMembers() {
-  const { rows } = await pool.query<{ user_id: string; auth0_user_id: string | null }>(
-    `SELECT bu.user_id, ua.auth0_user_id
-     FROM accounter_schema.business_users bu
-     JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
-     WHERE bu.business_id = $1
-     ORDER BY bu.user_id`,
-    [SECOND_BUSINESS_ID],
+async function membersOf(businessId = BUSINESS_ID): Promise<string[]> {
+  const { rows } = await pool.query<{ user_id: string }>(
+    'SELECT user_id FROM accounter_schema.business_users WHERE business_id = $1',
+    [businessId],
   );
-  return rows;
+  return rows.map(row => row.user_id);
 }
 
-async function getAccounts(ids: string[]) {
-  const { rows } = await pool.query<{ id: string; auth0_user_id: string | null }>(
-    `SELECT id, auth0_user_id FROM accounter_schema.user_accounts
-     WHERE id = ANY($1)
-     ORDER BY id`,
-    [ids],
+async function accountExists(userId: string): Promise<boolean> {
+  return (await accounts.get(userId)) !== null;
+}
+
+async function howAccepted(invitationId: string) {
+  const { rows } = await pool.query<{ user_id: string; method: string }>(
+    `SELECT user_id, details ->> 'method' AS method FROM accounter_schema.audit_logs
+     WHERE action = 'INVITATION_ACCEPTED' AND entity_id = $1`,
+    [invitationId],
   );
   return rows;
 }
 
-const TEST_ACCOUNT_IDS = [PLACEHOLDER_USER_ID, OTHER_PLACEHOLDER_USER_ID, FORMER_MEMBER_USER_ID];
+const codeOf = (promise: Promise<unknown>) =>
+  promise.then(
+    () => 'accepted',
+    error => error.extensions?.code ?? error,
+  );
 
 async function cleanup() {
-  // Invitations cascade with their business_users row.
-  await pool.query('DELETE FROM accounter_schema.business_users WHERE business_id = ANY($1)', [
-    [SECOND_BUSINESS_ID, THIRD_BUSINESS_ID],
+  await pool.query('DELETE FROM accounter_schema.audit_logs WHERE business_id = ANY($1)', [
+    BUSINESS_IDS,
   ]);
-  // Accounts outlive their memberships: drop the ones the tests create.
-  await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = ANY($1)', [
-    TEST_ACCOUNT_IDS,
+  await pool.query('DELETE FROM accounter_schema.business_users WHERE business_id = ANY($1)', [
+    BUSINESS_IDS,
   ]);
 }
 
 beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
-
-  await seedBusiness(FIRST_BUSINESS_ID, 'accept-invitations-integration-first');
-  await seedBusiness(SECOND_BUSINESS_ID, 'accept-invitations-integration-second');
-  await seedBusiness(THIRD_BUSINESS_ID, 'accept-invitations-integration-third');
-  await ensureUserAccount(pool, EXISTING_USER_ID, EXISTING_AUTH0_USER_ID);
-  await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
-     VALUES ($1, $2, 'accountant')
-     ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [EXISTING_USER_ID, FIRST_BUSINESS_ID],
-  );
+  accounts = new UserAccountsProvider(new DBProvider(pool));
+  for (const id of BUSINESS_IDS) {
+    await pool.query(
+      `INSERT INTO accounter_schema.financial_entities (id, name, type) VALUES ($1, $2, 'business')`,
+      [id, `acceptance ${id}`],
+    );
+    await pool.query(
+      `INSERT INTO accounter_schema.businesses (id, owner_id, country) VALUES ($1, $1, 'ISR')`,
+      [id],
+    );
+    await pool.query(
+      'INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($1, $1)',
+      [id],
+    );
+  }
 });
 
 afterAll(async () => {
   await cleanup();
-  for (const id of [FIRST_BUSINESS_ID, SECOND_BUSINESS_ID, THIRD_BUSINESS_ID]) {
-    // business_users rows cascade with businesses_admin.
-    await pool.query('DELETE FROM accounter_schema.businesses_admin WHERE id = $1', [id]);
-    await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [id]);
-    await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [id]);
+  for (const table of ['businesses_admin', 'businesses', 'financial_entities']) {
+    await pool.query(`DELETE FROM accounter_schema.${table} WHERE id = ANY($1)`, [BUSINESS_IDS]);
   }
-  await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = $1', [EXISTING_USER_ID]);
-  // Do NOT close the shared pool here — it is shared with other concurrently-running suites.
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM accounter_schema.user_accounts WHERE email LIKE '%@acceptance.test'`,
+  );
+  const ids = rows.map(({ id }) => id);
+  await pool.query('DELETE FROM accounter_schema.audit_logs WHERE user_id = ANY($1)', [ids]);
+  await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = ANY($1)', [ids]);
+  // The pool is shared with the suites that run at the same time, and stays open.
 });
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  auth0.isUnusedInvitationUser.mockResolvedValue(true);
   await cleanup();
 });
 
-describe('AcceptInvitationsProvider (integration): existing member invited to a second business', () => {
-  it('adds the membership, retires the placeholder and leaves the existing Auth0 user alone', async () => {
-    // A real account in use, not an invitation placeholder.
-    auth0.isUnusedInvitationUser.mockResolvedValue(false);
-    const invitationId = await seedInvitation(EXISTING_AUTH0_USER_ID, false);
+describe('accepting an invitation with its link', () => {
+  it('makes the person a member with the account they have', async () => {
+    const caller = await signedIn();
+    const invitation = await invite(caller.email);
 
-    const result = await createProvider().acceptInvitation(
-      TOKEN,
-      EXISTING_AUTH0_USER_ID,
-      INVITEE_EMAIL,
-    );
-
-    expect(result).toEqual({
+    await expect(createProvider().acceptInvitation(invitation.token, caller)).resolves.toEqual({
       success: true,
-      businessId: SECOND_BUSINESS_ID,
+      businessId: BUSINESS_ID,
       roleId: 'accountant',
     });
-    expect(await getSecondBusinessMembers()).toEqual([
-      { user_id: EXISTING_USER_ID, auth0_user_id: EXISTING_AUTH0_USER_ID },
+
+    expect(await membersOf()).toEqual([caller.userId]);
+    expect(await accountExists(invitation.placeholderId)).toBe(false);
+    expect(await howAccepted(invitation.id)).toEqual([
+      { user_id: caller.userId, method: 'token' },
     ]);
-
-    const {
-      rows: [invitation],
-    } = await pool.query<{ user_id: string; accepted_at: Date | null }>(
-      'SELECT user_id, accepted_at FROM accounter_schema.invitations WHERE id = $1',
-      [invitationId],
-    );
-    expect(invitation.user_id).toBe(EXISTING_USER_ID);
-    expect(invitation.accepted_at).not.toBeNull();
-    // The placeholder's account went with its membership.
-    expect(await getAccounts([PLACEHOLDER_USER_ID])).toEqual([]);
-
-    expect(auth0.unblockUser).not.toHaveBeenCalled();
-    expect(auth0.deleteUser).not.toHaveBeenCalled();
+    expect(auth0.deleteInvitationUser).not.toHaveBeenCalled();
   });
 
-  it('rejects a call without an authenticated user and changes nothing', async () => {
-    const invitationId = await seedInvitation(EXISTING_AUTH0_USER_ID, false);
-
-    await expect(
-      createProvider().acceptInvitation(TOKEN, null as unknown as string, null),
-    ).rejects.toMatchObject({ extensions: { code: 'TOKEN_INVALID' } });
-
-    expect(await getSecondBusinessMembers()).toEqual([
-      { user_id: PLACEHOLDER_USER_ID, auth0_user_id: null },
-    ]);
-    const {
-      rows: [invitation],
-    } = await pool.query<{ user_id: string; accepted_at: Date | null }>(
-      'SELECT user_id, accepted_at FROM accounter_schema.invitations WHERE id = $1',
-      [invitationId],
-    );
-    expect(invitation).toEqual({ user_id: PLACEHOLDER_USER_ID, accepted_at: null });
-    expect(auth0.unblockUser).not.toHaveBeenCalled();
-    expect(auth0.deleteUser).not.toHaveBeenCalled();
+  it('gives an account to someone who came with Auth0 for the first time', async () => {
+    const caller = newWithAuth0(newEmail());
+    const { token } = await invite(caller.email!);
+    await createProvider().acceptInvitation(token, caller);
+    const [userId] = await membersOf();
+    expect(await accounts.get(userId)).toMatchObject({
+      email: caller.email,
+      auth0_user_id: caller.auth0UserId,
+    });
   });
 
-  it('removes an unused placeholder Auth0 user the invitation created', async () => {
-    await seedInvitation(PLACEHOLDER_AUTH0_USER_ID, true);
+  it('finds the account of someone who was removed from every business', async () => {
+    const former = await signedIn();
+    const { token } = await invite(former.email);
+    await createProvider().acceptInvitation(token, newWithAuth0(former.email));
+    expect(await membersOf()).toEqual([former.userId]);
+  });
 
-    await createProvider().acceptInvitation(TOKEN, EXISTING_AUTH0_USER_ID, INVITEE_EMAIL);
+  it('reads the address from Auth0 when its token has none', async () => {
+    const email = newEmail();
+    const { token } = await invite(email);
+    auth0.getUserEmailById.mockResolvedValue({ email, emailVerified: true });
+    const caller = { ...newWithAuth0(email), email: null, emailVerified: false };
+    await createProvider().acceptInvitation(token, caller);
+    expect(await membersOf()).toHaveLength(1);
+  });
 
-    expect(await getSecondBusinessMembers()).toEqual([
-      { user_id: EXISTING_USER_ID, auth0_user_id: EXISTING_AUTH0_USER_ID },
-    ]);
-    expect(auth0.isUnusedInvitationUser).toHaveBeenCalledWith(PLACEHOLDER_AUTH0_USER_ID);
-    expect(auth0.deleteUser).toHaveBeenCalledWith(PLACEHOLDER_AUTH0_USER_ID);
-    expect(auth0.unblockUser).not.toHaveBeenCalled();
+  it('refuses another address than the invited one, and names both', async () => {
+    const [invited, caller] = [newEmail(), await signedIn()];
+    const { token, placeholderId } = await invite(invited);
+    await expect(createProvider().acceptInvitation(token, caller)).rejects.toMatchObject({
+      extensions: {
+        code: 'INVITATION_EMAIL_MISMATCH',
+        invitedEmail: invited,
+        signedInEmail: caller.email,
+      },
+    });
+    expect(await membersOf()).toEqual([placeholderId]);
+  });
+
+  it('refuses an address nobody verified', async () => {
+    const email = newEmail();
+    const { token, placeholderId } = await invite(email);
+    const caller = { ...newWithAuth0(email), emailVerified: false };
+    await expect(createProvider().acceptInvitation(token, caller)).rejects.toMatchObject({
+      extensions: { code: 'EMAIL_NOT_VERIFIED', signedInEmail: email },
+    });
+    expect(await membersOf()).toEqual([placeholderId]);
+  });
+
+  it('says what is wrong with a link that does not work', async () => {
+    const caller = await signedIn();
+    const { token } = await invite(caller.email);
+    const provider = createProvider();
+    await provider.acceptInvitation(token, caller);
+    expect(await codeOf(provider.acceptInvitation(token, caller))).toBe('TOKEN_ALREADY_USED');
+
+    const expired = await invite(caller.email, { businessId: OTHER_BUSINESS_ID, expired: true });
+    expect(await codeOf(provider.acceptInvitation(expired.token, caller))).toBe('TOKEN_EXPIRED');
+    expect(await codeOf(provider.acceptInvitation('unknown', caller))).toBe('TOKEN_INVALID');
+  });
+
+  it('leaves the invitation alone for someone who is already a member', async () => {
+    const caller = await signedIn();
+    const provider = createProvider();
+    await provider.acceptInvitation((await invite(caller.email)).token, caller);
+    const second = await invite(caller.email);
+    expect(await codeOf(provider.acceptInvitation(second.token, caller))).toBe('ALREADY_A_MEMBER');
+    expect((await membersOf()).sort()).toEqual([caller.userId, second.placeholderId].sort());
+  });
+
+  it('is accepted once when it is accepted twice at the same time', async () => {
+    const caller = await signedIn();
+    const { token } = await invite(caller.email);
+    const codes = await Promise.all(
+      [1, 2].map(() => codeOf(createProvider().acceptInvitation(token, caller))),
+    );
+    expect(codes.sort()).toEqual(['TOKEN_ALREADY_USED', 'accepted']);
+    expect(await membersOf()).toEqual([caller.userId]);
+  });
+
+  it('opens one account for a new person who accepts two invitations at once', async () => {
+    const caller = newWithAuth0(newEmail());
+    const invitations = [
+      await invite(caller.email!),
+      await invite(caller.email!, { businessId: OTHER_BUSINESS_ID }),
+    ];
+    await Promise.all(
+      invitations.map(({ token }) => createProvider().acceptInvitation(token, caller)),
+    );
+    const members = await membersOf();
+    expect(members).toHaveLength(1);
+    expect(await membersOf(OTHER_BUSINESS_ID)).toEqual(members);
+  });
+
+  it('cleans up in Auth0 only once the person is a member, whatever comes of it', async () => {
+    const caller = await signedIn();
+    const { token } = await invite(caller.email, { auth0UserId: 'auth0|invited' });
+    let membersMeanwhile: string[] = [];
+    auth0.deleteInvitationUser.mockImplementation(async () => {
+      membersMeanwhile = await membersOf();
+      throw new Error('Auth0 is down');
+    });
+    expect(await codeOf(createProvider().acceptInvitation(token, caller))).toBe('accepted');
+    expect(auth0.deleteInvitationUser).toHaveBeenCalledExactlyOnceWith('auth0|invited');
+    expect(membersMeanwhile).toEqual([caller.userId]);
   });
 });
 
-describe('AcceptInvitationsProvider (integration): one account per Auth0 user', () => {
-  it('keeps the id of someone removed from every business when they are invited back', async () => {
-    await ensureUserAccount(pool, FORMER_MEMBER_USER_ID, FORMER_MEMBER_AUTH0_USER_ID);
-    await seedInvitation(FORMER_MEMBER_AUTH0_USER_ID, false);
-
-    await createProvider().acceptInvitation(TOKEN, FORMER_MEMBER_AUTH0_USER_ID, INVITEE_EMAIL);
-
-    expect(await getSecondBusinessMembers()).toEqual([
-      { user_id: FORMER_MEMBER_USER_ID, auth0_user_id: FORMER_MEMBER_AUTH0_USER_ID },
-    ]);
-    expect(await getAccounts([PLACEHOLDER_USER_ID, FORMER_MEMBER_USER_ID])).toEqual([
-      { id: FORMER_MEMBER_USER_ID, auth0_user_id: FORMER_MEMBER_AUTH0_USER_ID },
-    ]);
+describe('claiming an invitation without its link', () => {
+  it('takes the verified address as proof, and records that', async () => {
+    const caller = await signedIn();
+    const { id } = await invite(caller.email.toUpperCase());
+    await createProvider().claimInvitation(id, caller);
+    expect(await membersOf()).toEqual([caller.userId]);
+    expect(await howAccepted(id)).toEqual([{ user_id: caller.userId, method: 'verified_email' }]);
   });
 
-  it('ends with one account when a new user accepts two invitations at once', async () => {
-    // Both invitations went to the same new Auth0 user, which has no account yet.
-    await seedInvitation(NEW_AUTH0_USER_ID, true);
-    await seedInvitation(NEW_AUTH0_USER_ID, false, {
-      placeholderUserId: OTHER_PLACEHOLDER_USER_ID,
-      businessId: THIRD_BUSINESS_ID,
-      token: OTHER_TOKEN,
-    });
+  it('refuses everything else in one way, so that nobody can probe for invitations', async () => {
+    const caller = await signedIn();
+    const provider = createProvider();
+    const accepted = await invite(caller.email);
+    await provider.claimInvitation(accepted.id, caller);
+    const expired = await invite(caller.email, { businessId: OTHER_BUSINESS_ID, expired: true });
+    const ofSomeoneElse = await invite(newEmail());
 
-    // Unblocking the Auth0 user happens inside the acceptance transaction, after the account
-    // lookup and link. Holding it there leaves the other acceptance time to look the account up
-    // before this one commits, which is the race the per-subject lock closes.
-    auth0.unblockUser.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 300)));
-
-    await Promise.all([
-      createProvider().acceptInvitation(TOKEN, NEW_AUTH0_USER_ID, INVITEE_EMAIL),
-      createProvider().acceptInvitation(OTHER_TOKEN, NEW_AUTH0_USER_ID, INVITEE_EMAIL),
-    ]);
-
-    // Whichever acceptance ran first linked its placeholder; the other joined that account.
-    const accounts = await getAccounts([PLACEHOLDER_USER_ID, OTHER_PLACEHOLDER_USER_ID]);
-    expect(accounts).toEqual([{ id: expect.any(String), auth0_user_id: NEW_AUTH0_USER_ID }]);
-    const { rows: memberships } = await pool.query<{ user_id: string; business_id: string }>(
-      `SELECT user_id, business_id FROM accounter_schema.business_users
-       WHERE business_id = ANY($1)
-       ORDER BY business_id`,
-      [[SECOND_BUSINESS_ID, THIRD_BUSINESS_ID]],
+    const refusals = await Promise.all(
+      [
+        provider.claimInvitation(accepted.id, caller),
+        provider.claimInvitation(expired.id, caller),
+        provider.claimInvitation(ofSomeoneElse.id, caller),
+        provider.claimInvitation(randomUUID(), caller),
+        provider.claimInvitation(ofSomeoneElse.id, { ...caller, emailVerified: false }),
+        provider.claimInvitation(ofSomeoneElse.id, { ...caller, email: null }),
+      ].map(claim => claim.catch(({ message, extensions }) => ({ message, extensions }))),
     );
-    expect(memberships).toEqual([
-      { user_id: accounts[0].id, business_id: THIRD_BUSINESS_ID },
-      { user_id: accounts[0].id, business_id: SECOND_BUSINESS_ID },
-    ]);
+    for (const refusal of refusals) {
+      expect(refusal).toEqual({
+        message: 'This invitation is not available for your account',
+        extensions: { code: 'TOKEN_INVALID' },
+      });
+    }
+  });
+});
+
+describe('whether an address has an open invitation', () => {
+  it('says so only while one is open', async () => {
+    const [open, expired] = [newEmail(), newEmail()];
+    await invite(open);
+    await invite(expired, { expired: true });
+    const provider = createProvider();
+    expect(await provider.hasPendingInvitationForEmail(open.toUpperCase())).toBe(true);
+    expect(await provider.hasPendingInvitationForEmail(expired)).toBe(false);
+    expect(await provider.hasPendingInvitationForEmail(newEmail())).toBe(false);
+    expect(await provider.hasPendingInvitationForEmail('  ')).toBe(false);
   });
 });

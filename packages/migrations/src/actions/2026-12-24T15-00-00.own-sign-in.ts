@@ -11,9 +11,10 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * - `user_accounts.is_placeholder`: nobody has signed in to the account yet, which is how the account
  *   of an invitation starts out. Computed, so there is one definition of it.
  * - `user_identities`: the ways a person can prove who they are. `subject` is Google's `sub` claim, the
- *   address itself for links sent by email, or an Auth0 id beyond the one in `user_accounts`. Unique,
- *   so one identity never opens two accounts. One the person removes stays, with `removed_at`: without
- *   it the next sign-in with the same address would add it back.
+ *   address itself for links sent by email, or an Auth0 id. Unique, so one identity never opens two
+ *   accounts. One the person removes stays, with `removed_at`: without it the next sign-in with the
+ *   same address would add it back. The Auth0 id in `user_accounts` gets its row here the first time
+ *   the person signs in, so a missing row means that nobody did yet.
  * - `user_passkeys`: WebAuthn credentials. Only public keys: nothing here can sign anyone in.
  * - `user_sessions`: one row per signed-in browser. The cookie holds a random token and the table its
  *   SHA-256, so reading the table gives nobody a session.

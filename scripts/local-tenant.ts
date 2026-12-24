@@ -24,8 +24,13 @@
  * active API key is reported, not replaced (its value cannot be shown again), unless
  * `--rotate-api-key` is passed.
  */
-import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
+import {
+  API_KEY_PREFIX,
+  hashSecret,
+  hintOf,
+  newSecret,
+} from '../packages/server/src/auth/secrets.js';
 import { makeUUID } from '../packages/server/src/shared/helpers/deterministic-uuid.js';
 import {
   API_KEY_NAME,
@@ -134,6 +139,7 @@ async function createTenant(
     const active = await client.query<{ id: string; created_at: Date }>(
       `SELECT id, created_at FROM accounter_schema.api_keys
        WHERE business_id = $1 AND name = $2 AND role_id = 'scraper' AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > NOW())
        ORDER BY created_at DESC LIMIT 1`,
       [businessId, API_KEY_NAME],
     );
@@ -142,14 +148,13 @@ async function createTenant(
     if (active.rows[0]) {
       apiKey = { id: active.rows[0].id, plaintext: null, createdAt: active.rows[0].created_at };
     } else {
-      // ApiKeysProvider.generateApiKey: 64 random bytes as hex, stored as its SHA-256.
-      const plaintext = randomBytes(64).toString('hex');
-      const keyHash = createHash('sha256').update(plaintext).digest('hex');
+      const plaintext = `${API_KEY_PREFIX}${newSecret()}`;
       const inserted = await client.query<{ id: string; created_at: Date }>(
-        `INSERT INTO accounter_schema.api_keys (business_id, role_id, key_hash, name)
-         VALUES ($1, 'scraper', $2, $3)
+        `INSERT INTO accounter_schema.api_keys
+           (business_id, role_id, key_hash, key_hint, name, expires_at)
+         VALUES ($1, 'scraper', $2, $3, $4, NOW() + INTERVAL '365 days')
          RETURNING id, created_at`,
-        [businessId, keyHash, API_KEY_NAME],
+        [businessId, hashSecret(plaintext), hintOf(plaintext), API_KEY_NAME],
       );
       const row = inserted.rows[0];
       await client.query(

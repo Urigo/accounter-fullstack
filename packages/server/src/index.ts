@@ -8,7 +8,10 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { useHive } from '@graphql-hive/yoga';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
 import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
+import { isSameSite } from './auth/config.js';
+import { signInPlugin } from './auth/sign-in-plugin.js';
 import { env } from './environment.js';
+import { cleanUpSignInData } from './jobs/clean-up-sign-in-data.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
 import { createGraphQLApp } from './modules-app.js';
@@ -42,7 +45,7 @@ import { startPoolMonitor } from './observability/pool-monitor.js';
 import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
-import { corsOptions } from './plugins/cors.js';
+import { corsOptionsFor } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
@@ -134,6 +137,25 @@ async function main() {
   } else {
     log('info', 'auth0-not-configured');
   }
+  if (env.signIn) {
+    const { publicUrl, frontendUrl, google, mcp } = env.signIn;
+    log('info', 'sign-in-configured', {
+      publicUrl,
+      google: !!google,
+      email: env.email?.provider ?? null,
+      mcp: !!mcp,
+    });
+    if (!isSameSite(publicUrl, frontendUrl)) {
+      log('warn', 'sign-in-across-sites', {
+        publicUrl,
+        frontendUrl,
+        detail:
+          'browsers keep the session cookie out of requests between two sites: nobody stays signed in until AUTH_PUBLIC_URL and FRONTEND_URL are on one domain',
+      });
+    }
+  } else {
+    log('info', 'sign-in-not-configured');
+  }
 
   const dbProvider = new DBProvider(pool);
 
@@ -207,29 +229,6 @@ async function main() {
     info: (message, meta) => jobsLog('info', message, metaFields(meta)),
     error: (message, meta) => jobsLog('error', message, metaFields(meta)),
   };
-
-  const cleanupSchedule = env.auth0
-    ? scheduleDailyAtUtc(
-        CLEANUP_SCHEDULE_HOUR_UTC,
-        CLEANUP_SCHEDULE_MINUTE_UTC,
-        DAY_IN_MS,
-        async () => {
-          try {
-            const result = await cleanupExpiredInvitations(dbProvider, auth0Provider, logger);
-            logger.info('Invitation cleanup complete', result);
-          } catch (error) {
-            logger.error('Scheduled invitation cleanup run failed', { error });
-          }
-        },
-      )
-    : null;
-
-  if (cleanupSchedule) {
-    logger.info('Scheduled invitation cleanup job', {
-      cron: `${CLEANUP_SCHEDULE_MINUTE_UTC} ${CLEANUP_SCHEDULE_HOUR_UTC} * * *`,
-      timezone: 'UTC',
-    });
-  }
 
   const priceIndexSync = new PriceIndexSyncProvider(dbProvider, new CbsPriceIndexClient());
   const runPriceIndexSync = async () => {
@@ -320,6 +319,30 @@ async function main() {
 
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
 
+  const cleanupSchedule = scheduleDailyAtUtc(
+    CLEANUP_SCHEDULE_HOUR_UTC,
+    CLEANUP_SCHEDULE_MINUTE_UTC,
+    DAY_IN_MS,
+    async () => {
+      try {
+        const result = await cleanupExpiredInvitations(dbProvider, auth0Provider, logger);
+        logger.info('Invitation cleanup complete', result);
+      } catch (error) {
+        logger.error('Scheduled invitation cleanup run failed', { error });
+      }
+      try {
+        await cleanUpSignInData(application.injector);
+        logger.info('Sign-in data cleanup complete');
+      } catch (error) {
+        logger.error('Scheduled sign-in data cleanup run failed', { error });
+      }
+    },
+  );
+  logger.info('Scheduled cleanup of invitations and sign-in data', {
+    cron: `${CLEANUP_SCHEDULE_MINUTE_UTC} ${CLEANUP_SCHEDULE_HOUR_UTC} * * *`,
+    timezone: 'UTC',
+  });
+
   const yoga = createYoga({
     // Single-line JSON at the level set above. `useHive` forwards its own logs to this logger, so
     // the one level covers Hive too.
@@ -328,13 +351,14 @@ async function main() {
     // to 20 MB of attachments (`MAX_EXTRACTED_BYTES`) base64-inlined in JSON, ~27 MB.
     maxRequestBodySize: 50_000_000,
     requestId: yogaRequestIdOptions,
-    cors: corsOptions,
+    cors: corsOptionsFor(env.signIn?.allowedOrigins ?? new Set()),
     plugins: [
       correlationIdPlugin(),
       // Before useGraphQLModules, and so before Yoga's error masking: it logs errors unmasked.
       requestLogPlugin(),
+      ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
       dbCleanupPlugin(),
-      authPlugin({ allowDevAuth: env.devAuth.enabled }),
+      authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
       useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
@@ -392,7 +416,7 @@ async function main() {
       server.close(() => resolve());
     });
 
-    cleanupSchedule?.cancel();
+    cleanupSchedule.cancel();
     priceIndexSchedule?.cancel();
     exchangeRatesSchedule?.cancel();
     securityEodPricesSchedule?.cancel();

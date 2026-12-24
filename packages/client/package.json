@@ -43,6 +43,7 @@
     "@fontsource-variable/frank-ruhl-libre": "5.3.1",
     "@fontsource-variable/noto-sans-hebrew": "5.3.1",
     "@hookform/resolvers": "7.0.24",
+    "@simplewebauthn/browser": "14.2.0",
     "@tanstack/react-table": "9.3.3",
     "@urql/exchange-auth": "3.0.0",
     "@urql/exchange-retry": "2.0.0",

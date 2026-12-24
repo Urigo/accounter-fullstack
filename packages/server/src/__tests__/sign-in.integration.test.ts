@@ -1,0 +1,477 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
+import {
+  GoogleSignInProvider,
+  type GoogleProfile,
+} from '../modules/auth/providers/google-sign-in.provider.js';
+import { TestDatabase } from './helpers/db-setup.js';
+import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
+import {
+  ageSessions,
+  APP_URL,
+  createSignInApp,
+  deleteTestAccounts,
+  newEmail,
+  readLink,
+  requestLink,
+  signInByEmail,
+  userIdOf,
+  type SignInApp,
+  type TestBrowser,
+} from './helpers/sign-in-app.js';
+import { qualifyTable } from './helpers/test-db-config.js';
+
+/**
+ * Signing in without Auth0, from the HTTP endpoints to the database: links by email, Google,
+ * passkeys, the session cookie, and changing the ways to sign in. Real apart from Google and the
+ * email provider.
+ */
+
+/** The business `db.seedAdmin()` creates. */
+const BUSINESS_ID = makeUUID('business', 'Admin Business');
+const VIEWER = '{ viewer { email emailVerified status } }';
+const METHODS = '{ myAccount { signInMethods { id kind label } } }';
+
+let db: TestDatabase;
+let app: SignInApp;
+
+const pool = () => db.getPool();
+
+async function addToBusiness(email: string, roleId = 'business_owner') {
+  await pool().query(
+    `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+     VALUES ($1, $2, $3)`,
+    [await userIdOf(pool(), email), BUSINESS_ID, roleId],
+  );
+}
+
+async function auditOf(email: string, action: string) {
+  const { rows } = await pool().query<{ details: Record<string, unknown>; ip_address: string }>(
+    `SELECT details, HOST(ip_address) AS ip_address FROM ${qualifyTable('audit_logs')}
+     WHERE user_id = $1 AND action = $2 ORDER BY created_at`,
+    [await userIdOf(pool(), email), action],
+  );
+  return rows;
+}
+
+const viewerOf = async (browser: TestBrowser) => (await browser.graphql(VIEWER)).data?.viewer;
+
+const methodsOf = async (browser: TestBrowser): Promise<{ id: string; kind: string }[]> =>
+  (await browser.graphql(METHODS)).data?.myAccount.signInMethods;
+
+/** Makes Google answer the next sign-in with this profile. */
+function googleSays(profile: Partial<GoogleProfile> & { subject: string; email: string }) {
+  vi.spyOn(GoogleSignInProvider.prototype, 'start').mockImplementation(async state => ({
+    url: `https://accounts.google.test/authorize?state=${state}`,
+    codeVerifier: 'verifier',
+    nonce: 'nonce',
+  }));
+  vi.spyOn(GoogleSignInProvider.prototype, 'finish').mockResolvedValue({
+    displayName: 'Dana Levi',
+    vouchesForEmail: true,
+    ...profile,
+  });
+}
+
+/** Signs in with Google in this browser, and returns the page it ends on. */
+async function throughGoogle(
+  browser: TestBrowser,
+  options: { returnTo?: string; add?: boolean } = {},
+): Promise<string> {
+  const { body } = await browser.post('/auth/google/start', options);
+  const state = new URL(body.url).searchParams.get('state');
+  const response = await browser.request(`/auth/google/callback?code=code&state=${state}`);
+  expect(response.status).toBe(303);
+  return response.headers.get('location')!.replace(APP_URL, '');
+}
+
+beforeAll(async () => {
+  db = new TestDatabase();
+  await db.connect();
+  await db.ensureLatestSchema();
+  await db.seedAdmin();
+  app = await createSignInApp(pool());
+});
+
+afterAll(async () => {
+  await deleteTestAccounts(pool());
+  await db.close();
+  vi.restoreAllMocks();
+});
+
+describe('a link by email', () => {
+  it('signs in, and to the same account the next time', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    const link = await requestLink(app, browser, email.toUpperCase().replace(/@.*/, '@sign-in.test'));
+    expect(link.email).toBe(email);
+
+    const response = await browser.request('/auth/email/finish', { method: 'POST', body: link });
+    expect(await response.json()).toEqual({ status: 'SIGNED_IN', returnTo: '/' });
+    const [cookie] = response.headers.getSetCookie();
+    expect(cookie).toMatch(/^accounter_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=/);
+    expect(await viewerOf(browser)).toEqual({ email, emailVerified: true, status: 'NO_WORKSPACE' });
+
+    const other = app.openBrowser();
+    await signInByEmail(app, other, email);
+    expect((await other.graphql('{ myAccount { id } }')).data).toEqual(
+      (await browser.graphql('{ myAccount { id } }')).data,
+    );
+  });
+
+  it('gives a member their business', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    await addToBusiness(email);
+    expect(await viewerOf(browser)).toMatchObject({ email, status: 'ACTIVE' });
+  });
+
+  it('works once', async () => {
+    const email = newEmail();
+    const link = await requestLink(app, app.openBrowser(), email);
+    expect((await app.openBrowser().post('/auth/email/finish', link)).body.status).toBe('SIGNED_IN');
+    expect(await app.openBrowser().post('/auth/email/finish', link)).toMatchObject({
+      status: 410,
+      body: { error: { code: 'LINK_EXPIRED' } },
+    });
+  });
+
+  it('does not work after its time, or with another address than the page showed', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    const { token } = await requestLink(app, browser, email);
+    expect((await browser.post('/auth/email/finish', { token, email: newEmail() })).status).toBe(410);
+
+    const link = await requestLink(app, browser, email);
+    await pool().query(
+      `UPDATE ${qualifyTable('auth_flows')} SET expires_at = NOW() - INTERVAL '1 second'
+       WHERE data ->> 'email' = $1`,
+      [email],
+    );
+    expect((await browser.post('/auth/email/finish', link)).status).toBe(410);
+    expect(browser.cookies.size).toBe(0);
+  });
+
+  it('goes back to the page that was open, and only on our own site', async () => {
+    const browser = app.openBrowser();
+    const email = newEmail();
+    const inApp = await requestLink(app, browser, email, { returnTo: '/charges?page=2' });
+    expect((await browser.post('/auth/email/finish', inApp)).body.returnTo).toBe('/charges?page=2');
+    const outside = await requestLink(app, browser, email, { returnTo: '//evil.example/charges' });
+    expect((await browser.post('/auth/email/finish', outside)).body.returnTo).toBe('/');
+  });
+
+  it('stops sending to one address after a few', async () => {
+    const email = newEmail();
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await app.openBrowser().post('/auth/email/start', { email })).status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  it('refuses what is not an address', async () => {
+    const answer = await app.openBrowser().post('/auth/email/start', { email: 'nobody' });
+    expect(answer).toMatchObject({ status: 400, body: { error: { code: 'BAD_REQUEST' } } });
+  });
+});
+
+describe('the session cookie', () => {
+  it('counts only in requests from our own pages', async () => {
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, newEmail());
+
+    for (const origin of ['https://evil.example', null]) {
+      const elsewhere = app.openBrowser(origin);
+      for (const [name, value] of browser.cookies) {
+        elsewhere.cookies.set(name, value);
+      }
+      expect(await viewerOf(elsewhere)).toBeNull();
+      expect(await elsewhere.post('/auth/sign-out')).toMatchObject({
+        status: 403,
+        body: { error: { code: 'FORBIDDEN_ORIGIN' } },
+      });
+    }
+    expect(await viewerOf(browser)).not.toBeNull();
+  });
+
+  it('stops working at once when the person signs out, also for whoever copied it', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    const thief = app.openBrowser();
+    for (const [name, value] of browser.cookies) {
+      thief.cookies.set(name, value);
+    }
+    expect(await viewerOf(thief)).not.toBeNull();
+
+    expect((await browser.post('/auth/sign-out')).body).toEqual({ status: 'SIGNED_OUT' });
+    expect(browser.cookies.size).toBe(0);
+    expect(await viewerOf(thief)).toBeNull();
+    expect(await auditOf(email, 'USER_LOGOUT')).toHaveLength(1);
+  });
+
+  it('ends after a week without use', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    await pool().query(
+      `UPDATE ${qualifyTable('user_sessions')} SET last_seen_at = NOW() - INTERVAL '8 days'
+       WHERE user_id = $1`,
+      [await userIdOf(pool(), email)],
+    );
+    expect(await viewerOf(browser)).toBeNull();
+  });
+});
+
+describe('the account page', () => {
+  it('lists the sessions and sign-ins, and ends the others at once', async () => {
+    const email = newEmail();
+    const [here, there] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, here, email);
+    await signInByEmail(app, there, email);
+
+    const { data } = await here.graphql(`{
+      myAccount {
+        email
+        sessions { method browser system ipAddress isCurrent }
+        recentSignIns { method browser system ipAddress }
+      }
+    }`);
+    const known = { method: 'EMAIL', browser: 'Chrome', system: 'macOS' };
+    expect(data?.myAccount).toMatchObject({
+      email,
+      sessions: expect.arrayContaining([
+        { ...known, ipAddress: here.ipAddress, isCurrent: true },
+        { ...known, ipAddress: there.ipAddress, isCurrent: false },
+      ]),
+      recentSignIns: [
+        { ...known, ipAddress: there.ipAddress },
+        { ...known, ipAddress: here.ipAddress },
+      ],
+    });
+
+    const ended = await here.graphql('mutation { endOtherSessions { sessions { isCurrent } } }');
+    expect(ended.data?.endOtherSessions.sessions).toEqual([{ isCurrent: true }]);
+    expect(await viewerOf(there)).toBeNull();
+    expect(await viewerOf(here)).not.toBeNull();
+    expect(await auditOf(email, 'USER_SESSIONS_ENDED')).toMatchObject([
+      { details: { count: 1 }, ip_address: here.ipAddress },
+    ]);
+  });
+
+  it('cannot end the session of someone else', async () => {
+    const [owner, other] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, owner, newEmail());
+    await signInByEmail(app, other, newEmail());
+    const { data } = await owner.graphql('{ myAccount { sessions { id } } }');
+    await other.graphql('mutation ($id: ID!) { endSession(id: $id) { id } }', {
+      id: data?.myAccount.sessions[0].id,
+    });
+    expect(await viewerOf(owner)).not.toBeNull();
+  });
+
+  it('is only for people', async () => {
+    const { errors } = await app.openBrowser().graphql('{ myAccount { id } }');
+    expect(errors?.[0].extensions?.code).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('Google', () => {
+  it('signs in, and remembers the account by its id when the address changes', async () => {
+    const [first, later] = [newEmail(), newEmail()];
+    const subject = `google-${first}`;
+    const browser = app.openBrowser();
+    googleSays({ subject, email: first });
+    expect(await throughGoogle(browser, { returnTo: '/charges' })).toBe('/charges');
+    const before = await browser.graphql('{ myAccount { id email name } }');
+    expect(before.data?.myAccount).toMatchObject({ email: first, name: 'Dana Levi' });
+
+    googleSays({ subject, email: later });
+    const other = app.openBrowser();
+    await throughGoogle(other);
+    expect((await other.graphql('{ myAccount { id } }')).data?.myAccount.id).toBe(
+      before.data?.myAccount.id,
+    );
+  });
+
+  it('leads to the account that already has the address, and tells its owner', async () => {
+    const email = newEmail();
+    const byEmail = app.openBrowser();
+    await signInByEmail(app, byEmail, email);
+    googleSays({ subject: `google-${email}`, email });
+    const byGoogle = app.openBrowser();
+    expect(await throughGoogle(byGoogle)).toBe('/');
+
+    expect((await methodsOf(byGoogle)).map(({ kind }) => kind)).toEqual(['EMAIL', 'GOOGLE']);
+    expect(await methodsOf(byEmail)).toEqual(await methodsOf(byGoogle));
+    expect(await auditOf(email, 'SIGN_IN_METHOD_ADDED')).toMatchObject([
+      { details: { method: 'GOOGLE', reason: 'same_verified_email' } },
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        app.outbox.some(({ to, subject }) => to === email && subject.startsWith('New way')),
+      ).toBe(true),
+    );
+  });
+
+  it('needs the mailbox to confirm an address Google does not run', async () => {
+    const email = newEmail();
+    const owner = app.openBrowser();
+    await signInByEmail(app, owner, email);
+
+    googleSays({ subject: `google-${email}`, email, vouchesForEmail: false });
+    const browser = app.openBrowser();
+    expect(await throughGoogle(browser)).toBe(`/login#confirm=${encodeURIComponent(email)}`);
+    expect(await viewerOf(browser)).toBeNull();
+    expect(await methodsOf(owner)).toHaveLength(1);
+
+    // Its owner opens the link, and from then on the Google account signs in.
+    await browser.post('/auth/email/finish', readLink(app, email));
+    expect(await viewerOf(browser)).toMatchObject({ email });
+    expect(await throughGoogle(app.openBrowser())).toBe('/');
+  });
+
+  it('cannot finish in a browser that did not start it', async () => {
+    googleSays({ subject: 'attacker', email: newEmail() });
+    const attacker = app.openBrowser();
+    const { body } = await attacker.post('/auth/google/start');
+    const state = new URL(body.url).searchParams.get('state');
+    const victim = app.openBrowser();
+    const response = await victim.request(`/auth/google/callback?code=code&state=${state}`);
+    expect(response.headers.get('location')).toBe(`${APP_URL}/login?error=GOOGLE_FAILED`);
+    expect(await viewerOf(victim)).toBeNull();
+  });
+});
+
+describe('a passkey', () => {
+  const newDevice = () => new PasskeyAuthenticator(APP_URL, 'localhost');
+
+  async function addPasskey(browser: TestBrowser, device: PasskeyAuthenticator) {
+    const { body: options } = await browser.post('/auth/passkey/options', { add: true });
+    return browser.post('/auth/passkey/add', {
+      name: 'Laptop',
+      response: device.create(options.challenge),
+    });
+  }
+
+  async function signInWith(device: PasskeyAuthenticator, browser = app.openBrowser()) {
+    const { body: options } = await browser.post('/auth/passkey/options');
+    const response = device.get(options.challenge);
+    return { browser, response, answer: await browser.post('/auth/passkey/sign-in', { response }) };
+  }
+
+  it('is added to an account and then signs in to it', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    const device = newDevice();
+    expect(await addPasskey(browser, device)).toEqual({ status: 200, body: { status: 'ADDED' } });
+
+    const { browser: other, response, answer } = await signInWith(device);
+    expect(answer.body).toEqual({ status: 'SIGNED_IN', returnTo: '/' });
+    expect(await viewerOf(other)).toMatchObject({ email });
+    expect(await auditOf(email, 'USER_LOGIN')).toMatchObject([
+      { details: { method: 'EMAIL' } },
+      { details: { method: 'PASSKEY' } },
+    ]);
+
+    // What the device answered once is worth nothing the second time.
+    expect((await app.openBrowser().post('/auth/passkey/sign-in', { response })).body).toMatchObject(
+      { error: { code: 'PASSKEY_FAILED' } },
+    );
+  });
+
+  it('is refused when it is unknown, or was made for another site', async () => {
+    expect((await signInWith(newDevice())).answer).toMatchObject({
+      status: 403,
+      body: { error: { code: 'PASSKEY_UNKNOWN' } },
+    });
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, newEmail());
+    const phished = new PasskeyAuthenticator('https://evil.example', 'localhost');
+    expect((await addPasskey(browser, phished)).body.error.code).toBe('PASSKEY_FAILED');
+  });
+
+  it('cannot be added long after signing in', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    await ageSessions(pool(), await userIdOf(pool(), email), 16);
+    expect(await browser.post('/auth/passkey/options', { add: true })).toMatchObject({
+      status: 403,
+      body: { error: { code: 'REAUTH_REQUIRED' } },
+    });
+  });
+});
+
+describe('changing the ways to sign in', () => {
+  const REMOVE = 'mutation ($id: ID!) { removeSignInMethod(id: $id) { signInMethods { kind } } }';
+
+  it('adds another address, only in the browser that asked', async () => {
+    const [email, second] = [newEmail(), newEmail()];
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    const link = await requestLink(app, browser, second, { add: true, returnTo: '/account' });
+    const stranger = app.openBrowser();
+    await signInByEmail(app, stranger, newEmail());
+    expect((await stranger.post('/auth/email/finish', link)).status).toBe(401);
+
+    const again = await requestLink(app, browser, second, { add: true, returnTo: '/account' });
+    expect((await browser.post('/auth/email/finish', again)).body).toEqual({
+      status: 'ADDED',
+      returnTo: '/account',
+    });
+    const other = app.openBrowser();
+    await signInByEmail(app, other, second);
+    expect(await viewerOf(other)).toMatchObject({ email });
+  });
+
+  it('removes one: it no longer signs in, and every other session ends', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    googleSays({ subject: `google-${email}`, email });
+    const byGoogle = app.openBrowser();
+    await throughGoogle(byGoogle);
+
+    const google = (await methodsOf(browser)).find(({ kind }) => kind === 'GOOGLE');
+    const { data } = await browser.graphql(REMOVE, { id: google?.id });
+    expect(data?.removeSignInMethod.signInMethods).toEqual([{ kind: 'EMAIL' }]);
+    expect(await viewerOf(byGoogle)).toBeNull();
+    expect(await viewerOf(browser)).not.toBeNull();
+    // Not even through the address, which is still one of the account's own.
+    expect(await throughGoogle(app.openBrowser())).toBe('/login?error=METHOD_REMOVED');
+    expect(await auditOf(email, 'SIGN_IN_METHOD_REMOVED')).toHaveLength(1);
+  });
+
+  it('keeps the last one', async () => {
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, newEmail());
+    const [method] = await methodsOf(browser);
+    const { errors } = await browser.graphql(REMOVE, { id: method.id });
+    expect(errors?.[0].extensions?.code).toBe('LAST_METHOD');
+    expect(await methodsOf(browser)).toEqual([method]);
+  });
+
+  it('asks for a recent sign-in', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    await ageSessions(pool(), await userIdOf(pool(), email), 16);
+    const [method] = await methodsOf(browser);
+    const { errors } = await browser.graphql(REMOVE, { id: method.id });
+    expect(errors?.[0].extensions?.code).toBe('REAUTH_REQUIRED');
+  });
+
+  it('leaves the methods of other people alone', async () => {
+    const [owner, other] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, owner, newEmail());
+    await signInByEmail(app, other, newEmail());
+    const [method] = await methodsOf(owner);
+    const { errors } = await other.graphql(REMOVE, { id: method.id });
+    expect(errors).toBeUndefined();
+    expect(await methodsOf(owner)).toEqual([method]);
+  });
+});

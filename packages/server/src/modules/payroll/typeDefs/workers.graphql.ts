@@ -49,14 +49,14 @@ export default gql`
       " when consent was given; defaults to now "
       consentedAt: DateTime
     ): Worker! @requiresAuth @requiresRole(role: "business_owner")
-    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. Nothing is emailed: the payload holds the link to give them "
+    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. When invitation.emailSent is false, give them the link /accept-invitation/<token> yourself "
     inviteEmployee(workerId: UUID!, email: String!): InviteEmployeePayload!
       @requiresAuth
       @requiresRole(role: "business_owner")
       @deprecated(
         reason: "Use setUpWorkerSelfService, which also links a worker whose email already signs in to this business"
       )
-    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise an invitation is made; nothing is emailed, the payload holds the link to give them "
+    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise they are invited by email "
     setUpWorkerSelfService(workerId: UUID!, email: String!): WorkerSelfServicePayload!
       @requiresAuth
       @requiresRole(role: "business_owner")
@@ -367,7 +367,7 @@ export default gql`
   " result of setUpWorkerSelfService " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
   type WorkerSelfServicePayload {
     worker: Worker!
-    " the invitation, with its one-time token for the link /accept-invitation/<token>. Accounter does not email it: give the link to the worker. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
+    " the invitation, with its one-time token for the link /accept-invitation/<token>. When its emailSent is false, give the link to the worker yourself. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
     invitation: InvitationPayload
   }
 

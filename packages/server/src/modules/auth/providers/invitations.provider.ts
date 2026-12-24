@@ -1,31 +1,31 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { hashSecret } from '../../../auth/secrets.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { invitationPendingError } from '../helpers/invitations.helper.js';
 import type {
+  IDeleteExpiredInvitationsQuery,
   IDeleteInvitationQuery,
-  IDeletePendingInvitationPlaceholderQuery,
   IGetActiveInvitationsByEmailsQuery,
-  IGetInvitationsByTokensQuery,
-  IInsertInvitationParams,
   IInsertInvitationQuery,
   IListInvitationsQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
-import {
-  deletePlaceholderAccountIfUnused,
-  isAuth0UserReferenced,
-} from './auth0-user-references.provider.js';
+import { Auth0ManagementProvider } from './auth0-management.provider.js';
 import { BusinessUsersProvider } from './business-users.provider.js';
+import { deletePlaceholder } from './placeholder-accounts.provider.js';
 
-const INVITATION_EXPIRATION_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const { log } = getLogger(import.meta.url);
+
+export const INVITATION_EXPIRATION_DAYS = 7;
 
 // Validated auth context: business owner with a resolved tenant business id.
 type ValidatedAuthContext = NoOptionalField<AuthContext, 'user'> & {
@@ -38,6 +38,7 @@ export type BusinessInvitationRecord = {
   email: string;
   roleId: string;
   expiresAt: Date;
+  emailSentAt: Date | null;
 };
 
 const getActiveInvitationsByEmails = sql<IGetActiveInvitationsByEmailsQuery>`
@@ -48,15 +49,10 @@ const getActiveInvitationsByEmails = sql<IGetActiveInvitationsByEmailsQuery>`
     AND accepted_at IS NULL
     AND expires_at > NOW();`;
 
-const getInvitationsByTokens = sql<IGetInvitationsByTokensQuery>`
-  SELECT id, business_id, role_id, auth0_user_id, accepted_at, expires_at, token_hash
-    FROM accounter_schema.invitations
-    WHERE token_hash IN $$tokenHashes;`;
-
 // Strictly tenant-scoped: only pending (not yet accepted) invitations for the
 // current business are listed. The one-time token is never selected.
 const listInvitations = sql<IListInvitationsQuery>`
-  SELECT id, email, role_id, expires_at
+  SELECT id, email, role_id, expires_at, email_sent_at
   FROM accounter_schema.invitations
   WHERE business_id = $ownerId
     AND accepted_at IS NULL
@@ -70,18 +66,17 @@ const deleteInvitation = sql<IDeleteInvitationQuery>`
   WHERE id = $invitationId
     AND business_id = $ownerId
     AND accepted_at IS NULL
-  RETURNING id, user_id;
+  RETURNING id, user_id, auth0_user_id;
 `;
 
-// Removes the pending placeholder membership created alongside an invitation.
-// Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
-const deletePendingInvitationPlaceholder = sql<IDeletePendingInvitationPlaceholderQuery>`
-  DELETE FROM accounter_schema.business_users
-  WHERE user_id = $userId
-    AND business_id = $ownerId
-    AND user_id IN (
-      SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
-    );
+// One that expired stays until the daily clean-up, and there is room for one per address.
+const deleteExpiredInvitations = sql<IDeleteExpiredInvitationsQuery>`
+  DELETE FROM accounter_schema.invitations
+  WHERE business_id = $ownerId!
+    AND email = $email!
+    AND accepted_at IS NULL
+    AND expires_at <= NOW()
+  RETURNING user_id;
 `;
 
 const insertInvitation = sql<IInsertInvitationQuery>`
@@ -91,13 +86,21 @@ const insertInvitation = sql<IInsertInvitationQuery>`
     email,
     role_id,
     token_hash,
-    auth0_user_created,
-    auth0_user_id,
     invited_by_user_id,
     invited_by_business_id,
     expires_at
   )
-  VALUES ($userId!, $ownerId!, $email!, $roleId!, $tokenHash!, $auth0UserCreated, $auth0UserId, $invitedByUserId, $invitedByBusinessId, $expiresAt!)
+  VALUES (
+    $userId!,
+    $ownerId!,
+    $email!,
+    $roleId!,
+    $tokenHash!,
+    $invitedByUserId!,
+    $ownerId!,
+    NOW() + $expiresInDays!::int * INTERVAL '1 day'
+  )
+  ON CONFLICT (business_id, email) WHERE accepted_at IS NULL DO NOTHING
   RETURNING id, email, business_id, role_id, expires_at;
 `;
 
@@ -112,6 +115,7 @@ export class InvitationsProvider {
     private businessUsersProvider: BusinessUsersProvider,
     private auditLogsProvider: AuditLogsProvider,
     private authContextProvider: AuthContextProvider,
+    private auth0ManagementProvider: Auth0ManagementProvider,
   ) {}
 
   private async batchInvitationsByEmails(emails: readonly string[]) {
@@ -135,83 +139,66 @@ export class InvitationsProvider {
     },
   );
 
-  private async batchInvitationsByTokens(tokenHashes: readonly string[]) {
-    const invitations = await getInvitationsByTokens.run(
-      {
-        tokenHashes: [...tokenHashes],
-      },
-      this.db,
-    );
-    return filterByKeys(tokenHashes, invitations, t => t.token_hash);
-  }
-
-  public getInvitationByTokensLoader = new DataLoader((tokenHashes: readonly string[]) =>
-    this.batchInvitationsByTokens(tokenHashes),
-  );
-
+  /**
+   * Stores an invitation and returns it with its token, which cannot be read back later. Nobody is
+   * told yet: that is `InvitationDeliveryProvider`, after the transaction this runs in.
+   */
   public async insertInvitation({
     email,
     roleId,
-    auth0UserId,
-    auth0UserCreated,
     invitedByUserId,
     ownerId,
   }: {
     email: string;
     roleId: string;
-    auth0UserId: string;
-    /** Whether the Auth0 user was created for this invitation (vs. an existing user). */
-    auth0UserCreated: boolean;
     invitedByUserId: string;
     ownerId: string;
   }) {
     return this.db.transaction(async client => {
-      const token = randomBytes(32).toString('hex');
-      const tokenHash = createHash('sha256').update(token).digest('hex');
-      const localUserId = randomUUID();
-
-      const invitationParams: IInsertInvitationParams = {
-        userId: localUserId,
-        email,
-        roleId,
-        tokenHash,
-        auth0UserCreated,
-        auth0UserId,
-        invitedByUserId,
-        invitedByBusinessId: ownerId,
-        ownerId,
-        expiresAt: new Date(Date.now() + INVITATION_EXPIRATION_PERIOD_MS),
-      };
-
-      await this.businessUsersProvider.insertBusinessUser({
-        userId: localUserId,
-        auth0UserId: null,
-        roleId,
-        ownerId,
-      });
-
-      const insertedInvitation = await insertInvitation.run(invitationParams, client);
-
-      const [invitation] = insertedInvitation;
-      if (!invitation) {
-        throw new GraphQLError('Invitation creation failed: no record returned from DB.', {
-          extensions: { code: 'INTERNAL_SERVER_ERROR' },
-        });
+      for (const expired of await deleteExpiredInvitations.run({ ownerId, email }, client)) {
+        await deletePlaceholder(client, { userId: expired.user_id, businessId: ownerId });
       }
 
-      await this.auditLogsProvider.insertAuditLog({
-        ownerId: invitation.business_id,
-        userId: invitedByUserId,
-        auth0UserId,
-        action: 'INVITATION_CREATED',
-        entity: 'Invitation',
-        entityId: invitation.id,
-        details: { email, roleId, auth0UserId },
-      });
+      const token = randomBytes(32).toString('hex');
+      // Whoever accepts takes the place of this user. Until then it keeps the invited role.
+      const placeholderUserId = randomUUID();
+      await this.businessUsersProvider.insertBusinessUser(
+        { userId: placeholderUserId, roleId, ownerId },
+        client,
+      );
+
+      const [invitation] = await insertInvitation.run(
+        {
+          userId: placeholderUserId,
+          ownerId,
+          email,
+          roleId,
+          tokenHash: hashSecret(token),
+          invitedByUserId,
+          expiresInDays: INVITATION_EXPIRATION_DAYS,
+        },
+        client,
+      );
+      if (!invitation) {
+        throw invitationPendingError();
+      }
+
+      await this.auditLogsProvider.log(
+        {
+          ownerId,
+          userId: invitedByUserId,
+          action: 'INVITATION_CREATED',
+          entity: 'Invitation',
+          entityId: invitation.id,
+          details: { email, roleId },
+        },
+        client,
+      );
 
       return {
         id: invitation.id,
         email: invitation.email,
+        businessId: invitation.business_id,
         roleId: invitation.role_id,
         expiresAt: invitation.expires_at,
         token,
@@ -234,6 +221,7 @@ export class InvitationsProvider {
       email: row.email,
       roleId: row.role_id,
       expiresAt: row.expires_at,
+      emailSentAt: row.email_sent_at,
     }));
   }
 
@@ -241,31 +229,21 @@ export class InvitationsProvider {
    * Revoke (hard-delete) a pending invitation.
    * Restricted to business owners and strictly scoped to the caller's tenant, so
    * an invitation belonging to another business can never be revoked. Already
-   * accepted invitations are not revocable. The pending placeholder membership
-   * created alongside the invitation is removed too, so it does not linger as a
-   * ghost user. The Auth0 user is intentionally left untouched: the same blocked
-   * user may be shared by invitations across businesses (and is reused on
-   * re-invite), so deleting it here could break unrelated tenants.
+   * accepted invitations are not revocable. The placeholder user created alongside
+   * the invitation is removed too, so it does not linger as a ghost user.
    * Returns false when no matching pending invitation exists in the current business.
    */
-  /** Whether any invitation or business membership references the Auth0 user. */
-  public isAuth0UserReferenced(auth0UserId: string): Promise<boolean> {
-    return isAuth0UserReferenced(this.db, auth0UserId);
-  }
-
   public async revokeInvitation(invitationId: string): Promise<boolean> {
     const authContext = await this.requireBusinessOwner();
     const ownerId = authContext.tenant.businessId;
 
-    return this.db.transaction(async client => {
-      const deleted = await deleteInvitation.run({ invitationId, ownerId }, client);
-      const [invitation] = deleted;
+    const revoked = await this.db.transaction(async client => {
+      const [invitation] = await deleteInvitation.run({ invitationId, ownerId }, client);
       if (!invitation) {
-        return false;
+        return null;
       }
 
-      await deletePendingInvitationPlaceholder.run({ userId: invitation.user_id, ownerId }, client);
-      await deletePlaceholderAccountIfUnused(client, invitation.user_id);
+      await deletePlaceholder(client, { userId: invitation.user_id, businessId: ownerId });
 
       await this.auditLogsProvider.log(
         {
@@ -280,8 +258,16 @@ export class InvitationsProvider {
         client,
       );
 
-      return true;
+      return invitation;
     });
+    if (revoked?.auth0_user_id) {
+      await this.auth0ManagementProvider
+        .deleteInvitationUser(revoked.auth0_user_id)
+        .catch(error =>
+          log('error', 'auth0-invitation-user-not-deleted', { error: serializeError(error) }),
+        );
+    }
+    return !!revoked;
   }
 
   private async requireBusinessOwner(): Promise<ValidatedAuthContext> {

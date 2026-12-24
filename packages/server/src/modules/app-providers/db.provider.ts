@@ -1,6 +1,6 @@
 /* oxlint-disable @typescript-eslint/no-explicit-any */
 import { Injectable, Scope } from 'graphql-modules';
-import { Pool, type QueryResultBase, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type QueryResultBase, type QueryResultRow } from 'pg';
 import 'reflect-metadata';
 
 type TypedQueryResult<Entity> = QueryResultBase & { rows: Entity[]; rowCount: number }; // NOTE: rowCount added to workaround pgTyped issue
@@ -74,6 +74,27 @@ export class DBProvider {
 
     const result = await this.pool.query(queryStatement, values);
     return { ...result, rowCount: result.rowCount ?? 0 };
+  }
+
+  /**
+   * Runs `run` in a transaction on a connection of its own, and undoes it all if it throws.
+   *
+   * **WARNING**: like `pool`, this bypasses Row-Level Security (RLS). For what belongs to a business,
+   * use `TenantAwareDBClient.transaction`.
+   */
+  public async transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await run(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => null);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**

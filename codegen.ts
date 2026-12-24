@@ -224,6 +224,7 @@ const config: CodegenConfig = {
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
+          MyAccount: '../modules/auth/types.js#MyAccountProto',
           MyPayroll: '../modules/payroll/types.js#MyPayrollProto',
           PayrollAudit: '../modules/payroll/types.js#PayrollAuditProto',
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',

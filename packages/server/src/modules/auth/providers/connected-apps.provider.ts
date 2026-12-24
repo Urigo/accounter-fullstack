@@ -1,0 +1,90 @@
+import { Injectable, Scope } from 'graphql-modules';
+import { sql } from '@pgtyped/runtime';
+import type { ClientInfo } from '../../../auth/client-info.js';
+import { isLoopbackUrl } from '../../../auth/config.js';
+import { DBProvider } from '../../app-providers/db.provider.js';
+import type { IDisconnectAppQuery, IListConnectedAppsQuery } from '../types.js';
+import { UserAccountsProvider } from './user-accounts.provider.js';
+
+// A grant is what a person allowed an app. Its refresh tokens carry its id, and each use makes one.
+const listConnectedApps = sql<IListConnectedAppsQuery>`
+  SELECT g.id, g.created_at, g.expires_at AS "expires_at!",
+    c.payload ->> 'client_name' AS client_name,
+    c.payload -> 'redirect_uris' AS redirect_uris,
+    (
+      SELECT MAX(t.created_at)
+      FROM accounter_schema.oauth_records t
+      WHERE t.grant_id = g.id
+        AND t.model = 'RefreshToken'
+    ) AS last_used_at
+  FROM accounter_schema.oauth_records g
+  LEFT JOIN accounter_schema.oauth_records c
+    ON c.model = 'Client'
+    AND c.id = ENCODE(SHA256(CONVERT_TO(g.payload ->> 'clientId', 'UTF8')), 'hex')
+  WHERE g.model = $grantModel!
+    AND g.user_id = $userId!
+    AND g.expires_at > NOW()
+  ORDER BY g.created_at DESC;
+`;
+
+const disconnectApp = sql<IDisconnectAppQuery>`
+  DELETE FROM accounter_schema.oauth_records
+  WHERE grant_id = $grantId!
+    AND user_id = $userId!
+  RETURNING model, payload ->> 'clientId' AS client_id;
+`;
+
+export type ConnectedApp = {
+  id: string;
+  name: string | null;
+  host: string | null;
+  connectedAt: Date;
+  lastUsedAt: Date | null;
+  expiresAt: Date;
+};
+
+/** The apps, such as AI assistants, that a person let act for them through the OAuth server. */
+@Injectable({
+  scope: Scope.Singleton,
+  global: true,
+})
+export class ConnectedAppsProvider {
+  constructor(
+    private db: DBProvider,
+    private accounts: UserAccountsProvider,
+  ) {}
+
+  public async list(userId: string): Promise<ConnectedApp[]> {
+    const rows = await listConnectedApps.run({ userId, grantModel: 'Grant' }, this.db.pool);
+    return rows.map(row => ({
+      id: row.id,
+      name: row.client_name,
+      host: webHostOf(row.redirect_uris as string[] | null),
+      connectedAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+      expiresAt: row.expires_at,
+    }));
+  }
+
+  /** Takes back what the person allowed the app, with every token it has. */
+  public async disconnect(userId: string, id: string, clientInfo: ClientInfo): Promise<void> {
+    await this.db.transaction(async client => {
+      const deleted = await disconnectApp.run({ userId, grantId: id }, client);
+      const grant = deleted.find(({ model }) => model === 'Grant');
+      if (grant) {
+        await this.accounts.recordForUser(
+          'APP_DISCONNECTED',
+          userId,
+          { client: clientInfo, entityId: id, details: { clientId: grant.client_id } },
+          client,
+        );
+      }
+    });
+  }
+}
+
+/** The website an app sends people back to; null when it is a program on their own computer. */
+export function webHostOf(redirectUris: readonly string[] | null): string | null {
+  const website = redirectUris?.map(uri => new URL(uri)).find(url => url.protocol === 'https:');
+  return website && !isLoopbackUrl(website.href) ? website.host : null;
+}

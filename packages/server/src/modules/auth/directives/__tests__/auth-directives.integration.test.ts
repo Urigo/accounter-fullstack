@@ -50,6 +50,7 @@ function createTestYoga(roleId: string | null) {
               },
             };
           },
+          getCallerIdentity: async () => null,
         }),
         scope: Scope.Operation,
       },
@@ -80,6 +81,7 @@ function createTestYoga(roleId: string | null) {
                 tenant: { businessId: 'biz-1' },
               };
             },
+            getCallerIdentity: async () => null,
           };
         },
       },

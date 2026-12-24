@@ -1,4 +1,12 @@
-export type AuthType = 'jwt' | 'apiKey' | 'system' | 'devBypass' | 'gatewayControlPlane';
+export type AuthType =
+  /** Someone signed in with Auth0, by its access token. */
+  | 'jwt'
+  /** Someone signed in here, by the session cookie of their browser. */
+  | 'session'
+  | 'apiKey'
+  | 'system'
+  | 'devBypass'
+  | 'gatewayControlPlane';
 
 export interface AuthUser {
   userId: string;
@@ -71,5 +79,4 @@ export interface AuthContext {
    * migration; populated once scope plumbing lands.
    */
   activeReadScope?: AuthorizedReadScope;
-  accessTokenExpiresAt?: number;
 }

@@ -57,6 +57,7 @@ function makeYoga(roleId: string | null) {
               tenant: { businessId: '' },
             };
           },
+          getCallerIdentity: async () => null,
         }),
         scope: Scope.Operation,
       },
@@ -82,6 +83,7 @@ function makeYoga(roleId: string | null) {
                 tenant: { businessId: '' },
               };
             },
+            getCallerIdentity: async () => null,
           };
         },
       },

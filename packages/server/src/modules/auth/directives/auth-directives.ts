@@ -1,181 +1,96 @@
-import { defaultFieldResolver, GraphQLError, GraphQLSchema } from 'graphql';
+import { defaultFieldResolver, GraphQLError, type GraphQLSchema } from 'graphql';
 import { getDirective, MapperKind, mapSchema } from '@graphql-tools/utils';
+import { operationInjectorOf } from '../../../agent/operation-injector.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 
-type RoleDirectiveArgs = {
-  role: string;
+const { log } = getLogger(import.meta.url);
+
+/** What a field asks of its caller, from its directives. Null for a field that asks nothing. */
+type Requirements = {
+  /** `@requiresSignIn`: a person, not a program with a key or a token. */
+  signIn: boolean;
+  /** `@requiresAuth` and the role directives: a member of a business. */
+  member: boolean;
+  /** `@requiresRole` and `@requiresAnyRole`: each list has a role the caller must hold. */
+  roles: string[][];
 };
 
-type AnyRoleDirectiveArgs = {
-  roles: string[];
-};
+function requirementsOf(
+  schema: GraphQLSchema,
+  field: Parameters<typeof getDirective>[1],
+): Requirements | null {
+  const argsOf = (name: string) => getDirective(schema, field, name)?.[0];
+  const role: string | undefined = argsOf('requiresRole')?.['role'];
+  const anyRole: string[] | undefined = argsOf('requiresAnyRole')?.['roles'];
+  const roles = [...(role ? [[role]] : []), ...(anyRole ? [anyRole] : [])];
+  const signIn = !!argsOf('requiresSignIn');
+  const member = !!argsOf('requiresAuth') || roles.length > 0;
+  return signIn || member ? { signIn, member, roles } : null;
+}
 
-/**
- * IMPORTANT MAINTENANCE NOTE:
- *
- * This file intentionally uses graphql-modules internals to resolve an operation injector
- * in schema-transformed field resolvers:
- * - resolver symbol metadata (to infer moduleId)
- * - context.ɵinjector
- * - context.ɵgetModuleContext(...)
- *
- * Rationale:
- * When resolvers are wrapped by `mapSchema`, `context.injector` is not always available at
- * this point in the execution flow. Without these fallbacks, auth directives may fail with
- * missing injector errors even for valid authenticated requests.
- *
- * Risk:
- * These are private implementation details and may break on graphql-modules upgrades.
- * If auth starts failing after dependency updates, inspect this code first.
- *
- * Preferred long-term direction:
- * Replace this with a stable/public graphql-modules API for module context/injector access
- * as soon as one is available.
- */
-type MaybeContext = {
-  injector?: { get: (token: unknown) => unknown };
-  ɵinjector?: { get: (token: unknown) => unknown };
-  ɵgetModuleContext?: (
-    moduleId: string,
-    context: unknown,
-  ) => { injector?: { get: (token: unknown) => unknown } };
-};
+function authProviderOf(context: unknown): AuthContextProvider {
+  try {
+    return operationInjectorOf(context).get(AuthContextProvider);
+  } catch (error) {
+    log('error', 'auth-directive-has-no-injector', { error: serializeError(error) });
+    throw new GraphQLError('Authentication subsystem unavailable', {
+      extensions: { code: 'INTERNAL_SERVER_ERROR' },
+    });
+  }
+}
 
-function extractModuleIdFromResolver(resolve: unknown): string | undefined {
-  if (typeof resolve !== 'function') {
-    return undefined;
+async function assertMeets(requirements: Requirements, auth: AuthContextProvider): Promise<void> {
+  const context = await auth.getAuthContext();
+
+  if (requirements.signIn && !(await auth.getCallerIdentity())) {
+    throw context?.user
+      ? new GraphQLError(
+          'Only a person who is signed in can do this. API keys, access tokens and AI assistants cannot.',
+          { extensions: { code: 'FORBIDDEN' } },
+        )
+      : new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
+  }
+  if (!requirements.member) {
+    return;
   }
 
-  const resolverWithSymbols = resolve as unknown as Record<symbol, unknown>;
-
-  for (const symbol of Object.getOwnPropertySymbols(resolve)) {
-    const metadata = resolverWithSymbols[symbol];
-    if (
-      metadata &&
-      typeof metadata === 'object' &&
-      'moduleId' in metadata &&
-      typeof (metadata as { moduleId?: unknown }).moduleId === 'string'
-    ) {
-      return (metadata as { moduleId: string }).moduleId;
+  if (!context?.user) {
+    // Someone who is signed in but belongs to no business is not an authentication failure, and
+    // signing in again can never fix it. Telling the two apart lets the web app open onboarding
+    // instead of the login page.
+    throw (await auth.getCallerIdentity())
+      ? new GraphQLError('No workspace is linked to this account', {
+          extensions: { code: 'ONBOARDING_REQUIRED' },
+        })
+      : new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
+  }
+  const { roleId } = context.user;
+  for (const allowed of requirements.roles) {
+    if (!allowed.includes(roleId)) {
+      throw new GraphQLError(
+        allowed.length === 1
+          ? `Requires role: ${allowed[0]}`
+          : `Requires one of roles: ${allowed.join(', ')}`,
+        { extensions: { code: 'FORBIDDEN' } },
+      );
     }
   }
-
-  return undefined;
 }
 
-function resolveInjector(context: MaybeContext, moduleId: string | undefined) {
-  if (context?.injector) {
-    return context.injector;
-  }
-
-  if (context?.ɵinjector) {
-    return context.ɵinjector;
-  }
-
-  if (typeof context?.ɵgetModuleContext !== 'function') {
-    return undefined;
-  }
-
-  const moduleCandidates = [moduleId, 'auth'].filter(
-    (candidate): candidate is string => !!candidate,
-  );
-
-  for (const candidate of moduleCandidates) {
-    try {
-      const moduleContext = context.ɵgetModuleContext(candidate, context);
-      if (moduleContext?.injector) {
-        return moduleContext.injector;
-      }
-    } catch {
-      // Ignore invalid module candidate and continue with the next fallback.
-    }
-  }
-
-  return undefined;
-}
-
-function throwAuthInfrastructureError(reason: string): never {
-  console.error(`[auth-directives] ${reason}`);
-  throw new GraphQLError('Authentication subsystem unavailable', {
-    extensions: { code: 'INTERNAL_SERVER_ERROR' },
-  });
-}
-
+/** Enforces `@requiresAuth`, `@requiresRole`, `@requiresAnyRole` and `@requiresSignIn`. */
 export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
   return mapSchema(schema, {
     [MapperKind.OBJECT_FIELD]: fieldConfig => {
-      const requiresAuthDirective = getDirective(schema, fieldConfig, 'requiresAuth')?.[0];
-      const requiresRoleDirective = getDirective(schema, fieldConfig, 'requiresRole')?.[0] as
-        RoleDirectiveArgs | undefined;
-      const requiresAnyRoleDirective = getDirective(schema, fieldConfig, 'requiresAnyRole')?.[0] as
-        AnyRoleDirectiveArgs | undefined;
-
-      if (!requiresAuthDirective && !requiresRoleDirective && !requiresAnyRoleDirective) {
+      const requirements = requirementsOf(schema, fieldConfig);
+      if (!requirements) {
         return fieldConfig;
       }
-
       const { resolve = defaultFieldResolver } = fieldConfig;
-      const moduleId = extractModuleIdFromResolver(resolve);
-
       return {
         ...fieldConfig,
-        resolve: async (source, args, context: MaybeContext, info) => {
-          const injector = resolveInjector(context, moduleId);
-
-          if (!injector) {
-            throwAuthInfrastructureError(
-              `Failed to resolve injector for auth directives (moduleId: ${moduleId ?? 'unknown'})`,
-            );
-          }
-
-          const authProvider = injector.get(AuthContextProvider) as AuthContextProvider | undefined;
-
-          if (!authProvider) {
-            throwAuthInfrastructureError(
-              `AuthContextProvider is not available in injector (moduleId: ${moduleId ?? 'unknown'})`,
-            );
-          }
-
-          const authContext = await authProvider.getAuthContext();
-
-          if (!authContext?.user) {
-            // A valid Auth0 identity that maps to no local membership is not an
-            // authentication failure — refreshing the token can never fix it.
-            // Report it distinctly so the client routes to onboarding instead of
-            // looping through a token refresh / re-login prompt.
-            // Optional call: the injector hands back whatever is registered for
-            // the token, and partial test doubles of this provider are common.
-            const identity = await authProvider.getJwtIdentity?.();
-
-            if (identity) {
-              throw new GraphQLError('No workspace is linked to this account', {
-                extensions: { code: 'ONBOARDING_REQUIRED' },
-              });
-            }
-
-            throw new GraphQLError('Authentication required', {
-              extensions: { code: 'UNAUTHENTICATED' },
-            });
-          }
-
-          if (requiresRoleDirective) {
-            const role = requiresRoleDirective.role;
-            if (authContext.user.roleId !== role) {
-              throw new GraphQLError(`Requires role: ${role}`, {
-                extensions: { code: 'FORBIDDEN' },
-              });
-            }
-          }
-
-          if (requiresAnyRoleDirective) {
-            const roles = requiresAnyRoleDirective.roles;
-            if (!roles.includes(authContext.user.roleId)) {
-              throw new GraphQLError(`Requires one of roles: ${roles.join(', ')}`, {
-                extensions: { code: 'FORBIDDEN' },
-              });
-            }
-          }
-
+        resolve: async (source, args, context, info) => {
+          await assertMeets(requirements, authProviderOf(context));
           return resolve(source, args, context, info);
         },
       };
