@@ -101,9 +101,9 @@ export function mutate<TMutation extends MutationParameters>(
   { updater, businessId }: MutateOptions<TMutation> = {},
 ): Promise<MutationResult<TMutation['response']>> {
   const { variables, uploadables } = toSentVariables(allVariables);
-  const cacheConfig: CacheConfig | undefined = businessId
-    ? { force: true, metadata: { businessId } }
-    : undefined;
+  // What the caller left out stays out of the request (see `sentVariables` in `network.ts`).
+  const given = Object.keys(variables).filter(name => variables[name] !== undefined);
+  const cacheConfig: CacheConfig = { force: true, metadata: { given, businessId } };
   return new Promise(resolve => {
     // The environment of the moment: it is another one after the user or the business changed.
     commitMutation<TMutation>(getRelayEnvironment(), {

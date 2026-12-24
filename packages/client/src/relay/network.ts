@@ -154,6 +154,17 @@ export const FAILURE_REPORTED_BY_CALLER = { metadata: { quietWithoutData: true }
 export type OnErrors = (errors: GraphQLError[]) => void;
 
 /**
+ * The variables that leave the browser. Relay fills in `null` for every variable a caller left out,
+ * and the server tells the two apart: `null` clears a field that a missing variable leaves as it
+ * is. So a mutation names the variables its caller gave (`metadata.given`), and only those are sent.
+ */
+function sentVariables(variables: Variables, given: readonly string[] | undefined): Variables {
+  return given
+    ? Object.fromEntries(Object.entries(variables).filter(([name]) => given.includes(name)))
+    : variables;
+}
+
+/**
  * The body of a request, and its type. With files it is a form (the GraphQL multipart request
  * specification): the operation, a map from each part to the variable it fills, and the files.
  * The browser sets a form's own type, with its boundary.
@@ -184,6 +195,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
     const unscoped = cacheConfig?.metadata?.unscoped === true;
     const businessId = cacheConfig?.metadata?.businessId as string | undefined;
     const onErrors = cacheConfig?.metadata?.onErrors as OnErrors | undefined;
+    const given = cacheConfig?.metadata?.given as readonly string[] | undefined;
     const abort = new AbortController();
     // Set once the whole response was handed over. Relay then ends its subscription, which must
     // not abort the request: the browser may still be reading the response's closing bytes, and
@@ -192,7 +204,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
     const isQuery = request.operationKind === 'query';
 
     const send = async (): Promise<Response> => {
-      const { body, headers } = requestBody(request, variables, uploadables);
+      const { body, headers } = requestBody(request, sentVariables(variables, given), uploadables);
       return trackGraphqlRequest(
         fetch(resolveGraphQLUrl(), {
           method: 'POST',

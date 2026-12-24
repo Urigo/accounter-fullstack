@@ -225,10 +225,8 @@ describe('mutate', () => {
     await mutate(updateCharge, variables, { businessId: 'business-9' });
     await mutate(updateCharge, variables);
 
-    expect(sent.map(({ metadata }) => metadata)).toEqual([
-      { businessId: 'business-9' },
-      undefined,
-    ]);
+    const businesses = sent.map(({ metadata }) => (metadata as { businessId?: string }).businessId);
+    expect(businesses).toEqual(['business-9', undefined]);
   });
 });
 
