@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DiscussionKind,
   DocumentType,
-  StartChargeDiscussionTargetsDocument,
 } from '../../../../gql/graphql.js';
 import { onDiscussionsChanged } from '../discussion-changes.js';
 import { StartChargeDiscussionDialog } from '../start-charge-discussion-dialog.js';
@@ -17,7 +16,6 @@ import { chooseOption, submit, writeText } from './discussion-helpers.js';
 type QueryOptions = {
   query: unknown;
   variables: Record<string, unknown>;
-  requestPolicy?: string;
 };
 
 const { useQueryMock, startMock } = vi.hoisted(() => ({
@@ -25,7 +23,14 @@ const { useQueryMock, startMock } = vi.hoisted(() => ({
   startMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
+}));
+vi.mock('../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 vi.mock('../../../../hooks/use-start-discussion.js', () => ({
   useStartDiscussion: () => ({ fetching: false, startDiscussion: startMock }),
 }));
@@ -59,7 +64,7 @@ const answer = ({ charge, fetching = false, error }: Answer): void => {
     {
       fetching,
       error,
-      data: query === StartChargeDiscussionTargetsDocument && charge ? { charge } : undefined,
+      data: query === 'StartChargeDiscussionDialogQuery' && charge ? { charge } : undefined,
     },
     vi.fn(),
   ]);
@@ -118,10 +123,9 @@ describe('StartChargeDiscussionDialog', () => {
 
     const asked = useQueryMock.mock.calls
       .map(([options]) => options)
-      .find(options => options.query === StartChargeDiscussionTargetsDocument);
+      .find(options => options.query === 'StartChargeDiscussionDialogQuery');
     expect(asked).toMatchObject({
       variables: { chargeId: 'charge-1' },
-      requestPolicy: 'network-only',
     });
 
     expect([...itemPicker().options].map(option => [option.value, option.textContent])).toEqual([

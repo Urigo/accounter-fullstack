@@ -1,19 +1,21 @@
 import {
   MissingChargeInfo,
-  TableDocumentsRowFieldsFragmentDoc,
-  TransactionForTransactionsTableFieldsFragmentDoc,
-  type ChargeForCsvExportFieldsFragment,
   type TableDocumentsRowFieldsFragment,
   type TransactionForTransactionsTableFieldsFragment,
 } from '../../gql/graphql.js';
-import { getFragmentData } from '../../gql/index.js';
 import { TIMELESS_DATE_REGEX } from '../../helpers/consts.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
+import type { DownloadChargesCsvQuery } from '../../relay/__generated__/DownloadChargesCsvQuery.graphql.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 
-// Pure CSV-building logic for the charges export, kept free of React/urql/barrel imports so it can
+// Pure CSV-building logic for the charges export, kept free of React/Relay/barrel imports so it can
 // be unit-tested in isolation (the component barrel drags heavy deps like pdfjs into the test env).
 
-type ColumnDef = { key: string; valueFn: (charge: ChargeForCsvExportFieldsFragment) => string };
+/** The charges as the export reads them. */
+export type ChargesForCsv = DownloadChargesCsvQuery['response']['chargesByIDs'];
+type ChargeForCsv = ChargesForCsv[number];
+
+type ColumnDef = { key: string; valueFn: (charge: ChargeForCsv) => string };
 
 const columns: ColumnDef[] = [
   { key: 'Charge ID', valueFn: charge => charge.id },
@@ -88,13 +90,11 @@ function missingInfoColumns(): ColumnDef[] {
   }));
 }
 
-function transactionsDetail(charge: ChargeForCsvExportFieldsFragment): string {
+function transactionsDetail(charge: ChargeForCsv): string {
   return (charge.transactions ?? [])
     .map(rawTransaction => {
-      const transaction: TransactionForTransactionsTableFieldsFragment = getFragmentData(
-        TransactionForTransactionsTableFieldsFragmentDoc,
-        rawTransaction,
-      );
+      const transaction =
+        asUrqlFragment<TransactionForTransactionsTableFieldsFragment>(rawTransaction);
       return [
         formatDate(transaction.eventDate),
         transaction.amount.formatted ?? formatNumber(transaction.amount.raw),
@@ -107,13 +107,10 @@ function transactionsDetail(charge: ChargeForCsvExportFieldsFragment): string {
     .join('\n');
 }
 
-function documentsDetail(charge: ChargeForCsvExportFieldsFragment): string {
+function documentsDetail(charge: ChargeForCsv): string {
   return (charge.additionalDocuments ?? [])
     .map(rawDocument => {
-      const document: TableDocumentsRowFieldsFragment = getFragmentData(
-        TableDocumentsRowFieldsFragmentDoc,
-        rawDocument,
-      );
+      const document = asUrqlFragment<TableDocumentsRowFieldsFragment>(rawDocument);
       const isFinancial = 'amount' in document;
       return [
         document.documentType ?? '',
@@ -129,7 +126,7 @@ function documentsDetail(charge: ChargeForCsvExportFieldsFragment): string {
     .join('\n');
 }
 
-export function convertChargesToCsv(charges: ChargeForCsvExportFieldsFragment[]): string {
+export function convertChargesToCsv(charges: ChargesForCsv): string {
   const header = columns.map(column => escapeCsvField(column.key)).join(',');
   const rows = charges.map(charge =>
     columns.map(column => escapeCsvField(column.valueFn(charge))).join(','),

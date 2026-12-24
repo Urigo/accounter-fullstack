@@ -1,19 +1,16 @@
 import { useCallback, useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import {
-  FetchMultipleBusinessesDocument,
-  type FetchMultipleBusinessesQuery,
-} from '../../../gql/graphql.js';
 import { useMergeBusinesses } from '../../../hooks/use-merge-businesses.js';
 import { t } from '../../../i18n/index.js';
+import type { MergeBusinessesSelectionFormQuery } from '../../../relay/__generated__/MergeBusinessesSelectionFormQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query FetchMultipleBusinesses($businessIds: [UUID!]!) {
+const mergeBusinessesSelectionFormQuery = graphql`
+  query MergeBusinessesSelectionFormQuery($businessIds: [UUID!]!) {
     businesses(ids: $businessIds) {
       id
       name
@@ -34,13 +31,13 @@ export function MergeBusinessesSelectionForm({
 }: Props): ReactElement {
   const { mergeBusinesses, fetching: merging } = useMergeBusinesses();
   const distinctBusinessIDs = Array.from(new Set(businessIds));
-  const [{ data, fetching }] = useQuery({
-    query: FetchMultipleBusinessesDocument,
-    variables: { businessIds: distinctBusinessIDs },
-  });
+  const { data, fetching } = useFormQuery<MergeBusinessesSelectionFormQuery>(
+    mergeBusinessesSelectionFormQuery,
+    { businessIds: distinctBusinessIDs },
+  );
 
   const [mainBusiness, setMainBusiness] = useState<
-    FetchMultipleBusinessesQuery['businesses'][number] | undefined
+    MergeBusinessesSelectionFormQuery['response']['businesses'][number] | undefined
   >(data?.businesses[0]);
 
   const errorMessage =

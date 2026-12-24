@@ -1,17 +1,19 @@
 import { useCallback, useEffect, type ReactElement } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { useQuery, type Client } from 'urql';
-import { SimilarChargesDocument } from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
 import { ChargeRefreshScope } from '../../../../providers/charge-refresh.js';
 import type { SimilarChargesFollowUp } from '../../../../providers/follow-ups.js';
+import type { SimilarChargesFollowUpDialogQuery } from '../../../../relay/__generated__/SimilarChargesFollowUpDialogQuery.graphql.js';
+import { useFormQuery } from '../../../../relay/form-query.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { fetchSectionQuery } from '../../../../relay/section-query.js';
 import { Dialog, DialogContent, DialogDescription } from '../../../ui/dialog.js';
 import { AccounterLoader } from '../../loaders/loader.js';
 import { SimilarChargesTable } from './similar-charges-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SimilarCharges(
+const query = graphql`
+  query SimilarChargesFollowUpDialogQuery(
     $chargeId: UUID!
     $withMissingTags: Boolean!
     $withMissingDescription: Boolean!
@@ -26,7 +28,7 @@ import { SimilarChargesTable } from './similar-charges-table.js';
       descriptionDifferentThan: $descriptionDifferentThan
     ) {
       id
-      ...SimilarChargesTable
+      ...SimilarChargesTable_charges
     }
   }
 `;
@@ -52,16 +54,13 @@ function similarChargesVariables({
 }
 
 /** How many charges are like this one and could take the same tags or description. */
-export async function countSimilarCharges(client: Client, criteria: Criteria): Promise<number> {
-  const result = await client
-    .query(
-      SimilarChargesDocument,
-      similarChargesVariables(criteria),
-      // The charge was mutated just now, so a cached answer is stale by definition.
-      { requestPolicy: 'network-only' },
-    )
-    .toPromise();
-  return result.data?.similarCharges.length ?? 0;
+export async function countSimilarCharges(criteria: Criteria): Promise<number> {
+  // The charge was changed just now: `fetchSectionQuery` always asks the server.
+  const data = await fetchSectionQuery<SimilarChargesFollowUpDialogQuery>(
+    query,
+    similarChargesVariables(criteria),
+  );
+  return data.similarCharges.length;
 }
 
 type Props = {
@@ -82,12 +81,11 @@ export function SimilarChargesFollowUpDialog({
   onResolved,
 }: Props): ReactElement {
   const { tagIds, description } = followUp;
-  const [{ data, fetching, error }] = useQuery({
-    query: SimilarChargesDocument,
-    variables: similarChargesVariables(followUp),
-    // Charges may have been edited since the offer was made.
-    requestPolicy: 'network-only',
-  });
+  // Asked each time it opens: charges may have been edited since the offer was made.
+  const { data, fetching, error } = useFormQuery<SimilarChargesFollowUpDialogQuery>(
+    query,
+    similarChargesVariables(followUp),
+  );
 
   // The table reports "close" both after an approval and when it has nothing to show; either way
   // the follow-up is done.
@@ -132,12 +130,14 @@ export function SimilarChargesFollowUpDialog({
             )
           ) : (
             <ChargeRefreshScope scope={followUp.refreshScope}>
-              <SimilarChargesTable
-                data={data.similarCharges}
-                tagIds={tagIds}
-                description={description}
-                onOpenChange={onTableOpenChange}
-              />
+              <RelayProvider>
+                <SimilarChargesTable
+                  data={data.similarCharges}
+                  tagIds={tagIds}
+                  description={description}
+                  onOpenChange={onTableOpenChange}
+                />
+              </RelayProvider>
               <p className="text-sm text-gray-600">
                 {t(
                   'Apply {summary} to the selected charges too. Closing this keeps it in Follow-ups (the bell).',

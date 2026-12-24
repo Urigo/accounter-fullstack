@@ -1,8 +1,11 @@
 import { Fragment, useCallback, useState, type ReactElement } from 'react';
 import { PackageMinus } from 'lucide-react';
-import { useQuery } from 'urql';
-import { ChargeDepreciationDocument, DepreciationType } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { DepreciationType } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
+import type { DepreciationQuery } from '../../../relay/__generated__/DepreciationQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
@@ -12,12 +15,11 @@ import { DepreciationDisposalModal } from './depreciation-disposal-modal.js';
 import { DepreciationDisposalsList } from './depreciation-disposals-list.js';
 import { DepreciationRow } from './depreciation-row.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeDepreciation($chargeId: UUID!) {
+const depreciationQuery = graphql`
+  query DepreciationQuery($chargeId: UUID!) {
     depreciationRecordsByCharge(chargeId: $chargeId) {
       id
-      ...DepreciationRecordRowFields
+      ...DepreciationRow_record
       amount {
         currency
       }
@@ -26,7 +28,7 @@ import { DepreciationRow } from './depreciation-row.js';
       }
       disposals {
         id
-        ...DepreciationDisposalFields
+        ...DepreciationDisposalsList_disposals
       }
     }
   }
@@ -38,16 +40,13 @@ interface Props {
 }
 
 export const Depreciation = ({ chargeId, onChange }: Props): ReactElement => {
-  const [{ data, fetching }, refetch] = useQuery({
-    query: ChargeDepreciationDocument,
-    variables: {
-      chargeId,
-    },
+  const [{ data, fetching }, refetch] = useSectionQuery<DepreciationQuery>(depreciationQuery, {
+    chargeId,
   });
 
   // There is no normalized cache, so the records list does not refresh on its own after a mutation.
   const onRecordsChange = useCallback(() => {
-    refetch({ requestPolicy: 'network-only' });
+    void refetch();
     onChange?.();
   }, [refetch, onChange]);
 
@@ -58,48 +57,50 @@ export const Depreciation = ({ chargeId, onChange }: Props): ReactElement => {
   return fetching ? (
     <AccounterBarSpinner className="self-center" />
   ) : (
-    <div className="flex flex-col gap-2 mt-5">
-      <Table className="border">
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('Amount')}</TableHead>
-            <TableHead>{t('Activation Date')}</TableHead>
-            <TableHead>{t('Category')}</TableHead>
-            <TableHead>{t('Type')}</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {data?.depreciationRecordsByCharge.map(depreciation => (
-            <Fragment key={depreciation.id}>
-              <DepreciationRow data={depreciation} onChange={onRecordsChange} />
-              <TableRow>
-                <TableCell colSpan={5} className="pt-0">
-                  <div className="flex flex-col gap-2 ps-4">
-                    <DepreciationDisposalsList
-                      disposals={depreciation.disposals}
-                      onChange={onRecordsChange}
-                    />
-                    {depreciation.remainingCost.raw > 0 && (
-                      <RecordDisposalButton
-                        depreciationRecordId={depreciation.id}
-                        assetCurrency={depreciation.amount.currency}
-                        onDone={onRecordsChange}
+    <RelayProvider>
+      <div className="flex flex-col gap-2 mt-5">
+        <Table className="border">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('Amount')}</TableHead>
+              <TableHead>{t('Activation Date')}</TableHead>
+              <TableHead>{t('Category')}</TableHead>
+              <TableHead>{t('Type')}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data?.depreciationRecordsByCharge.map(depreciation => (
+              <Fragment key={depreciation.id}>
+                <DepreciationRow data={depreciation} onChange={onRecordsChange} />
+                <TableRow>
+                  <TableCell colSpan={5} className="pt-0">
+                    <div className="flex flex-col gap-2 ps-4">
+                      <DepreciationDisposalsList
+                        disposals={depreciation.disposals}
+                        onChange={onRecordsChange}
                       />
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            </Fragment>
-          ))}
-          <TableRow>
-            <TableCell colSpan={5}>
-              <AddDepreciationRecord chargeId={chargeId} onAdd={onRecordsChange} />
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </div>
+                      {depreciation.remainingCost.raw > 0 && (
+                        <RecordDisposalButton
+                          depreciationRecordId={depreciation.id}
+                          assetCurrency={depreciation.amount.currency}
+                          onDone={onRecordsChange}
+                        />
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              </Fragment>
+            ))}
+            <TableRow>
+              <TableCell colSpan={5}>
+                <AddDepreciationRecord chargeId={chargeId} onAdd={onRecordsChange} />
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+    </RelayProvider>
   );
 };
 

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { AllDepositsDocument } from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { useAssignChargeToDeposit } from '../../hooks/use-assign-charge-to-deposit.js';
 import { t } from '../../i18n/index.js';
+import type { DepositReassignDialogQuery } from '../../relay/__generated__/DepositReassignDialogQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -15,6 +16,17 @@ import {
 import { Label } from '../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
+const query = graphql`
+  query DepositReassignDialogQuery {
+    allDeposits {
+      id
+      name
+      currency
+      isOpen
+    }
+  }
+`;
+
 type Props = {
   depositId: string;
   chargeId: string;
@@ -25,10 +37,11 @@ export function DepositReassignDialog({ depositId, chargeId, refetch }: Props): 
   const [reassignDialogOpen, setReassignDialogOpen] = useState(false);
   const [targetDepositId, setTargetDepositId] = useState<string | undefined>(undefined);
 
-  const [{ data: allDepositsData }] = useQuery({
-    query: AllDepositsDocument,
-    pause: !reassignDialogOpen,
-  });
+  const [{ data: allDepositsData }] = useSectionQuery<DepositReassignDialogQuery>(
+    query,
+    {},
+    { pause: !reassignDialogOpen },
+  );
 
   const { assigning, assignChargeToDeposit } = useAssignChargeToDeposit();
 

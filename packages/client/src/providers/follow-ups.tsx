@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
 import { t } from '../i18n/index.js';
 import { useChargeRefreshScope, type ChargeRefreshContextValue } from './charge-refresh.js';
 
@@ -95,7 +94,6 @@ function criteriaKey(item: {
 }
 
 export function FollowUpsProvider({ children }: { children: ReactNode }): ReactElement {
-  const client = useClient();
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
 
@@ -121,7 +119,7 @@ export function FollowUpsProvider({ children }: { children: ReactNode }): ReactE
       }
       const showExisting = input.showChargesWithExistingSuggestions ?? false;
       const { countSimilarCharges } = await loadFollowUpDialog();
-      const count = await countSimilarCharges(client, {
+      const count = await countSimilarCharges({
         chargeId: input.chargeId,
         tagIds: input.tagIds,
         description: input.description,
@@ -165,7 +163,7 @@ export function FollowUpsProvider({ children }: { children: ReactNode }): ReactE
         },
       );
     },
-    [client],
+    [],
   );
 
   const value = useMemo<FollowUpsContextValue>(

@@ -1,10 +1,11 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { BusinessPhrasesForDialogDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { phraseConflictError } from '../../../helpers/list-input-validation.js';
 import { useUpdateBusiness } from '../../../hooks/use-update-business.js';
 import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-context.js';
+import type { AddBusinessPhraseDialogQuery } from '../../../relay/__generated__/AddBusinessPhraseDialogQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -19,9 +20,8 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessPhrasesForDialog($businessId: UUID!) {
+const addBusinessPhraseDialogQuery = graphql`
+  query AddBusinessPhraseDialogQuery($businessId: UUID!) {
     business(id: $businessId) {
       __typename
       id
@@ -53,12 +53,11 @@ export function AddBusinessPhraseDialog({
   open,
   onOpenChange,
 }: Props): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: BusinessPhrasesForDialogDocument,
-    variables: { businessId },
-    pause: !open,
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<AddBusinessPhraseDialogQuery>(
+    addBusinessPhraseDialogQuery,
+    { businessId },
+    { pause: !open },
+  );
   const { updateBusiness, fetching: updating } = useUpdateBusiness();
   const { userContext } = useContext(UserContext);
 

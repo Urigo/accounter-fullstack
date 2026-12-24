@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { YearEndChargeInfoDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type { YearEndChargeInfoQuery } from '../../../relay/__generated__/YearEndChargeInfoQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '../../ui/accordion.js';
 import {
   CHARGE_EXPLANATIONS,
@@ -11,9 +12,8 @@ import {
   YEAR_END_CHARGE_LABELS,
 } from '../year-end-charge-explanations.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query YearEndChargeInfo($chargeId: UUID!) {
+const yearEndChargeInfoQuery = graphql`
+  query YearEndChargeInfoQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       ownerId
@@ -49,7 +49,7 @@ export function yearOfYearEndCharge(
  * works in the urql and the Relay expansions alike.
  */
 export function YearEndChargeInfo({ chargeId }: { chargeId: string }): ReactElement | null {
-  const [{ data }] = useQuery({ query: YearEndChargeInfoDocument, variables: { chargeId } });
+  const [{ data }] = useSectionQuery<YearEndChargeInfoQuery>(yearEndChargeInfoQuery, { chargeId });
   const charge = data?.charge;
   const { adminContext } = useYearEndChargesContext(charge?.ownerId);
 

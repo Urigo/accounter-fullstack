@@ -25,9 +25,8 @@ const { updateTransactions, similarTransactions } = vi.hoisted(() => ({
   ],
 }));
 
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
-  useQuery: () => [{ data: { similarTransactions }, fetching: false }, vi.fn()],
+vi.mock('../../../../relay/form-query.js', () => ({
+  useFormQuery: () => ({ data: { similarTransactions }, fetching: false }),
 }));
 
 vi.mock('../../../../hooks/use-update-transactions.js', () => ({
