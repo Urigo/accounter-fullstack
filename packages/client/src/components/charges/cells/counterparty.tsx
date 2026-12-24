@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactElement } from 'react';
-import { Layers, Plus } from 'lucide-react';
+import { Landmark, Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
@@ -51,7 +51,8 @@ export type CounterpartyProps = {
   suggestion?: CounterpartySuggestion;
   /**
    * The general fees tax category, for a charge made only of fee transactions. Such a charge has
-   * no counterparty to set: the cell offers to book it on this tax category instead.
+   * no counterparty to set: once its fees have theirs (`suggestion` comes first), the cell offers
+   * to book it on this tax category instead.
    */
   generalFees?: GeneralFeesTaxCategory;
 };
@@ -119,27 +120,12 @@ const SetCounterpartyButton = ({
   generalFees?: GeneralFeesTaxCategory;
 }): ReactElement => {
   const [editing, setEditing] = useState(false);
-  const suggestionClassName =
-    'max-w-48 truncate rounded-full border border-dashed border-yellow-500 bg-yellow-100 px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900 hover:bg-yellow-200';
 
   return (
     <>
       <div className="flex items-center">
         <Indicator inline size={12} color="red">
-          {generalFees ? (
-            // Fees alone have no counterparty: asking for one would lead nowhere.
-            <button
-              type="button"
-              title={t('Only fee transactions, so no counterparty. Click to edit the charge')}
-              onClick={event => {
-                event.stopPropagation();
-                setEditing(true);
-              }}
-              className={suggestionClassName}
-            >
-              {t('Fees only')}
-            </button>
-          ) : suggestion ? (
+          {suggestion ? (
             // Like a suggested tag (`tags.tsx`). It opens the edit dialog, to pick another one.
             <button
               type="button"
@@ -150,10 +136,17 @@ const SetCounterpartyButton = ({
                 event.stopPropagation();
                 setEditing(true);
               }}
-              className={suggestionClassName}
+              className="max-w-48 truncate rounded-full border border-dashed border-yellow-500 bg-yellow-100 px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900 hover:bg-yellow-200"
             >
               {suggestion.counterparty.name}
             </button>
+          ) : generalFees ? (
+            // Fees alone have no counterparty to set: asking for one would lead nowhere.
+            <BookAsGeneralFeesButton
+              chargeId={chargeId}
+              taxCategory={generalFees}
+              onChange={onChange}
+            />
           ) : (
             <button
               type="button"
@@ -168,16 +161,7 @@ const SetCounterpartyButton = ({
             </button>
           )}
         </Indicator>
-        {generalFees && (
-          <BookAsGeneralFeesButton
-            chargeId={chargeId}
-            taxCategory={generalFees}
-            onChange={onChange}
-          />
-        )}
-        {!generalFees && suggestion && (
-          <AcceptSuggestionButton suggestion={suggestion} onChange={onChange} />
-        )}
+        {suggestion && <AcceptSuggestionButton suggestion={suggestion} onChange={onChange} />}
       </div>
       {/* Mounted only while open: a modal per row with a missing counterparty would be wasted. */}
       {editing && (
@@ -199,15 +183,19 @@ const BookAsGeneralFeesButton = ({
 }): ReactElement => {
   const { apply, fetching } = useBookAsGeneralFees({ chargeId, taxCategory, onDone: onChange });
   return (
-    <ConfirmMiniButton
-      aria-label={t('Book as {name}', { name: taxCategory.name })}
-      title={t('Book as {name}', { name: taxCategory.name })}
+    <button
+      type="button"
+      title={t('Only fee transactions: a charge of fees alone has no counterparty or documents.')}
       onClick={event => {
         event.stopPropagation();
         void apply();
       }}
       disabled={fetching}
-    />
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+    >
+      <Landmark className="size-3.5" aria-hidden />
+      {t('Book as {name}', { name: taxCategory.name })}
+    </button>
   );
 };
 
