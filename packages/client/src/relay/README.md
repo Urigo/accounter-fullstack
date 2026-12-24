@@ -139,8 +139,8 @@ tax categories, businesses, countries, the user context. Each has one hook in `s
 - An answer that came with errors is shown, and never reused.
 - A route loader reads one with `readLookup`, or starts it with `prefetchLookup`.
 
-`e2e/relay-pages.e2e.ts` loads each Relay page and fails when anything on it, the header included,
-asks through urql.
+`e2e/relay-pages.e2e.ts` loads each Relay page, opens a charge and the dialogs of its actions menu,
+and fails when anything there, the header included, reads through urql.
 
 ## Sections that load on their own
 
@@ -181,13 +181,30 @@ sort code (`components/common/forms` and `components/common/modals`) load what t
   told with `onChange`. Edit Charge takes its hook from `useChargeHooks()`, so on the VAT report it
   saves through Relay. A save through either client makes the picker lists ask again.
 
+## Other dialogs
+
+A dialog that shows or confirms something reads it through Relay as well, on every screen:
+
+- **`useFormQuery` when the answer must be the current one**: how many discussions a delete takes
+  along, the similar charges to update, the draft of a document to issue. It asks on each opening. A
+  component that stays mounted while its dialog is closed passes `pause: !open`.
+- **`useSectionQuery` when the content follows the store**: a list of discussions that is written in
+  while it is open.
+- **`fetchSectionQuery` outside a component**: the charges of a CSV export. Relay hands over what
+  arrived when only a part of an answer failed; pass `metadata.onErrors` where a part is no use.
+- A component in it that reads a fragment needs a `<RelayProvider>`, which the dialog puts around
+  it: the dialog opens on urql screens too.
+
+In a unit test, `mockedSectionQuery` and `mockedFormQuery` (`testing.ts`) turn one mock into either
+hook.
+
 ## Components shared with urql screens
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
-transactions, documents and ledger tables, the security tables and the document drafts. A Relay
-query reads their fields through a copy of the urql fragment, spread with `@relay(mask: false)`, and
-hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a
-command:
+transactions, documents and ledger tables, the security tables, the document drafts and a
+discussion. A Relay query reads their fields through a copy of the urql fragment, spread with
+`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
+the copies, written by a command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments
@@ -232,8 +249,10 @@ and why.
 - **After an action in the details**, the charge is read again with its row in one request
   (`ChargeRowsRefetchQuery` with `withDetails`). The store takes the answer; the open details follow
   the store, with no spinner and no section collapsing while the new data arrives.
-- Four sections fetch their own data by charge id and still do so through urql: depreciation, asset
-  disposals, the bank deposit and the charge matches.
+- Sections that not every charge has fetch their own data by charge id, each with a query in its own
+  file: discussions, depreciation, asset disposals, the bank deposit, the charge matches and the
+  explanation of a year-end charge. The payroll part of a salary charge still reads through urql,
+  with the payroll screens.
 
 ### Fetched before the row is opened
 

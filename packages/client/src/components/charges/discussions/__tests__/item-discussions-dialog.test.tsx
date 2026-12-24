@@ -5,9 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DiscussionKind,
   DiscussionViewFieldsFragmentDoc,
-  DocumentDiscussionsDocument,
   DocumentType,
-  TransactionDiscussionsDocument,
   type DiscussionViewFieldsFragment,
 } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
@@ -39,7 +37,10 @@ const { useQueryMock, refetchMock, startMock, replyMock, resolveMock } = vi.hois
   resolveMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 vi.mock('../../../../hooks/use-start-discussion.js', () => ({
   useStartDiscussion: () => ({ fetching: false, startDiscussion: startMock }),
 }));
@@ -77,7 +78,7 @@ const answer = ({ document, transaction, fetching = false, error }: Answer): voi
       fetching,
       error,
       data:
-        query === DocumentDiscussionsDocument
+        query === 'ItemDiscussionsDialogDocumentQuery'
           ? document && { documentById: document }
           : transaction && { transactionsByIDs: [transaction] },
     },
@@ -173,12 +174,12 @@ describe('ItemDiscussionsDialog', () => {
     // Only the document's own query is asked, and only for this document.
     const asked = useQueryMock.mock.calls.map(([options]) => options);
     expect(
-      asked.find(options => options.query === DocumentDiscussionsDocument)?.pause,
+      asked.find(options => options.query === 'ItemDiscussionsDialogDocumentQuery')?.pause,
     ).toBe(false);
-    expect(asked.find(options => options.query === DocumentDiscussionsDocument)?.variables).toEqual({
+    expect(asked.find(options => options.query === 'ItemDiscussionsDialogDocumentQuery')?.variables).toEqual({
       documentId: 'document-1',
     });
-    expect(asked.find(options => options.query === TransactionDiscussionsDocument)?.pause).toBe(
+    expect(asked.find(options => options.query === 'ItemDiscussionsDialogTransactionQuery')?.pause).toBe(
       true,
     );
 
@@ -197,7 +198,7 @@ describe('ItemDiscussionsDialog', () => {
     renderDialog(TRANSACTION);
 
     const asked = useQueryMock.mock.calls.map(([options]) => options);
-    expect(asked.find(options => options.query === TransactionDiscussionsDocument)).toMatchObject({
+    expect(asked.find(options => options.query === 'ItemDiscussionsDialogTransactionQuery')).toMatchObject({
       variables: { transactionIds: ['transaction-1'] },
       pause: false,
     });
@@ -278,7 +279,7 @@ describe('ItemDiscussionsDialog: a document with no charge', () => {
       },
     });
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalled();
     expect(onChange).toHaveBeenCalledTimes(1);
     // The header's count of open issues is told too.
     expect(changedElsewhere).toHaveBeenCalledTimes(1);

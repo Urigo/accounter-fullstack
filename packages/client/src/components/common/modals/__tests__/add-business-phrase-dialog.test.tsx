@@ -14,7 +14,10 @@ const { useQueryMock, updateBusinessMock } = vi.hoisted(() => ({
   updateBusinessMock: vi.fn<(variables: UpdateBusinessMutationVariables) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
+}));
 
 vi.mock('@/hooks/use-update-business.js', () => ({
   useUpdateBusiness: () => ({ fetching: false, updateBusiness: updateBusinessMock }),

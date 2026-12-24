@@ -1,14 +1,25 @@
 import pg from 'pg';
 import { expect, test } from '@playwright/test';
-import { GLOBEX, TAGGABLE } from './data.js';
+import { DISCUSSED, GLOBEX, TAGGABLE } from './data.js';
 import { e2eDatabase } from './env.js';
 import { HEADER_OPERATIONS } from './header-operations.js';
-import { settle, trackChargesList, trackUrqlOperations } from './helpers.js';
+import {
+  chargeRow,
+  chargesUrl,
+  expectCharges,
+  groupFilter,
+  settle,
+  trackChargesList,
+  trackUrqlOperations,
+} from './helpers.js';
 
 /**
  * The pages that read the server through Relay send nothing through urql when they load: not for
  * themselves, not for the header around them, not for the lists their pickers offer. A query added
  * to one of them, or to the app's shell, belongs in Relay too (`src/relay/README.md`).
+ *
+ * Nor does what a charge opens into: its sections, and the dialogs of its actions menu. These only
+ * read; saving still goes through urql on most pages.
  */
 
 type PageIds = { ownerId: string; businessId: string; taxCategoryId: string };
@@ -70,3 +81,61 @@ for (const [name, url] of PAGES) {
     expect(sent.urql).toEqual([]);
   });
 }
+
+test('a charge’s details and dialogs load without a request through urql', async ({ page }) => {
+  // On the charge with an invoice, and discussions on it and on its invoice.
+  const [charge, another] = DISCUSSED.descriptions as [string, string];
+  trackChargesList(page);
+  const sent = trackUrqlOperations(page);
+  await page.goto(chargesUrl(groupFilter(DISCUSSED)));
+  await expectCharges(page, DISCUSSED.descriptions);
+  const row = chargeRow(page, charge).first();
+
+  /** Waits for the answer to a query, which `open` makes the page send. */
+  const reads = async (query: string, open: () => Promise<void>): Promise<void> => {
+    const answer = page.waitForResponse(
+      response => response.request().postDataJSON()?.operationName === query,
+    );
+    await open();
+    const { errors } = (await (await answer).json()) as { errors?: unknown };
+    expect(errors, query).toBeUndefined();
+  };
+  const choose = async (action: string): Promise<void> => {
+    await row.getByRole('button', { name: 'Charge actions' }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+  const closeDialog = async (): Promise<void> => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+
+  await reads('ChargeDiscussionsSectionQuery', () =>
+    row.getByRole('button', { name: 'Expand info' }).click(),
+  );
+  await expect(
+    page.locator('[data-charge-discussions] [data-discussion-id]').first(),
+  ).toBeVisible();
+  // The other charge has no document, so matches are offered for it.
+  await chargeRow(page, another).first().getByRole('button', { name: 'Expand info' }).click();
+  await reads('ChargeMatchesQuery', () =>
+    page.getByRole('button', { name: 'Charge Matches' }).click(),
+  );
+
+  await reads('StartChargeDiscussionDialogQuery', () => choose('Start Discussion'));
+  await closeDialog();
+  await reads('DepreciationQuery', () => choose('Depreciation'));
+  await closeDialog();
+  await reads('DeleteChargeButtonQuery', () => choose('Delete Charge'));
+  await expect(page.getByRole('dialog')).toContainText('will be deleted with it');
+  await closeDialog();
+
+  await row.getByRole('checkbox', { name: 'Select row' }).check();
+  await chargeRow(page, another).first().getByRole('checkbox', { name: 'Select row' }).check();
+  await reads('UseFetchMultipleChargesQuery', () =>
+    page.locator('[data-slot="dialog-trigger"]:has(svg.lucide-merge):enabled').click(),
+  );
+  await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeVisible();
+  await closeDialog();
+
+  expect(sent.urql).toEqual([]);
+});

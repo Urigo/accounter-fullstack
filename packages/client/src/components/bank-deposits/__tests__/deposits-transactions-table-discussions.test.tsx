@@ -1,8 +1,11 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
+import { getRequest } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Currency, SharedDepositTransactionsDocument } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
+import query from '../../../relay/__generated__/DepositsTransactionsTableQuery.graphql.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import { DepositsTransactionsTable } from '../deposits-transactions-table.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -11,7 +14,10 @@ const { useQueryMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn<(options: unknown) => unknown>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 const transaction = (
   id: string,
@@ -94,9 +100,7 @@ const counters = (): HTMLButtonElement[] => [
 describe('the deposit transactions table: discussions', () => {
   it('asks for the discussion counts of the transactions next to the rows', () => {
     render();
-    expect(JSON.stringify(SharedDepositTransactionsDocument)).toContain(
-      '"value":"discussionSummary"',
-    );
+    expect(getRequest(query).params.text).toContain('discussionSummary');
   });
 
   it('shows a counter on each transaction that has discussions, and none on the realized rows', () => {
@@ -125,5 +129,29 @@ describe('the deposit transactions table: discussions', () => {
 
     expect(counters()).toEqual([]);
     expect(container.textContent).not.toContain('Discussions');
+  });
+});
+
+describe('the deposit transactions table: amounts', () => {
+  it('shows the local amounts in shekels when several businesses are open', () => {
+    // No one local currency: the user context has an empty one.
+    const userContext = { context: { defaultLocalCurrency: '' } } as UserInfo;
+    useQueryMock.mockReturnValue([
+      { fetching: false, data: { deposit: { ...DEPOSIT, currency: Currency.Usd } } },
+      vi.fn(),
+    ]);
+
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() } as never}>
+          <MemoryRouter>
+            <DepositsTransactionsTable depositId="deposit-1" />
+          </MemoryRouter>
+        </UserContext.Provider>,
+      ),
+    );
+
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(4);
+    expect(container.textContent).toContain('₪');
   });
 });

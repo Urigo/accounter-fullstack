@@ -1,21 +1,18 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  AllDepreciationCategoriesDocument,
-  DepreciationRecordRowFieldsFragmentDoc,
-  type UpdateDepreciationRecordInput,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { type UpdateDepreciationRecordInput } from '../../../gql/graphql.js';
 import {
   formatTimelessDate,
   relevantDataPicker,
   TIMELESS_DATE_REGEX,
   type MakeBoolean,
 } from '../../../helpers/index.js';
+import { useDepreciationCategories } from '../../../hooks/use-depreciation-categories.js';
 import { useUpdateDepreciationRecord } from '../../../hooks/use-update-depreciation-record.js';
 import { t } from '../../../i18n/index.js';
+import type { DepreciationRow_record$key } from '../../../relay/__generated__/DepreciationRow_record.graphql.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { NumberInput } from '../../common/inputs/number-input.js';
 import { Button } from '../../ui/button.js';
@@ -27,9 +24,8 @@ import { DeleteDepreciationRecord } from './delete-depreciation-record.js';
 import { depreciationCategoryLabel } from './depreciation-category-label.js';
 import { depreciationTypes } from './index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationRecordRowFields on DepreciationRecord {
+const recordFragment = graphql`
+  fragment DepreciationRow_record on DepreciationRecord {
     id
     amount {
       currency
@@ -67,17 +63,16 @@ import { depreciationTypes } from './index.js';
 `;
 
 interface Props {
-  data: FragmentType<typeof DepreciationRecordRowFieldsFragmentDoc>;
+  data: DepreciationRow_record$key;
   onChange?: () => void;
 }
 
 export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
-  const depreciationRecord = getFragmentData(DepreciationRecordRowFieldsFragmentDoc, data);
+  const depreciationRecord = useFragment(recordFragment, data);
   const [isEditMode, setIsEditMode] = useState(false);
 
-  const [{ data: categoriesData, fetching: fetchingCategories }, fetchCategories] = useQuery({
-    query: AllDepreciationCategoriesDocument,
-    pause: true,
+  const { categories, fetching: fetchingCategories } = useDepreciationCategories({
+    pause: !isEditMode,
   });
 
   const form = useForm<UpdateDepreciationRecordInput>({
@@ -114,15 +109,6 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
       });
     }
   };
-
-  const categories = categoriesData?.depreciationCategories.map(category => ({
-    value: category.id,
-    label: depreciationCategoryLabel(category),
-  }));
-
-  useEffect(() => {
-    if (isEditMode && !categoriesData) fetchCategories();
-  }, [isEditMode, categoriesData, fetchCategories]);
 
   return (
     <Form {...form}>
@@ -258,7 +244,7 @@ export const DepreciationRow = ({ data, onChange }: Props): ReactElement => {
                       {...field}
                       form={`form ${depreciationRecord.id}`}
                       disabled={fetchingCategories}
-                      data={categories ?? []}
+                      data={categories}
                       placeholder={t('Scroll to see all options')}
                       formPart
                     />

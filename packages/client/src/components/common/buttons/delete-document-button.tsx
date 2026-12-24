@@ -1,7 +1,6 @@
 import type { Dispatch, ReactElement, SetStateAction } from 'react';
 import { Trash } from 'lucide-react';
-import { useQuery } from 'urql';
-import { DeleteDocumentDiscussionsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import {
   discussionsLabel,
   discussionsWithOpenLabel,
@@ -10,12 +9,13 @@ import {
 import { useDeleteConfirmationState } from '../../../hooks/use-delete-confirmation-state.js';
 import { useDeleteDocument } from '../../../hooks/use-delete-document.js';
 import { t } from '../../../i18n/index.js';
+import type { DeleteDocumentButtonQuery } from '../../../relay/__generated__/DeleteDocumentButtonQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DeleteDocumentDiscussions($documentId: UUID!) {
+const deleteDocumentButtonQuery = graphql`
+  query DeleteDocumentButtonQuery($documentId: UUID!) {
     documentById(documentId: $documentId) {
       id
       charge {
@@ -69,12 +69,11 @@ export function DeleteDocumentButton({
   );
 
   // Counted when the dialog opens, never from a cache: the number has to be the current one.
-  const [{ data, fetching, error }] = useQuery({
-    query: DeleteDocumentDiscussionsDocument,
-    variables: { documentId },
-    pause: !open,
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<DeleteDocumentButtonQuery>(
+    deleteDocumentButtonQuery,
+    { documentId },
+    { pause: !open },
+  );
   const doc = data?.documentById;
   const counting = changed === null && (fetching || (!data && !error));
   // The server ignores the number for a document on a charge, whose discussions move to it. None is

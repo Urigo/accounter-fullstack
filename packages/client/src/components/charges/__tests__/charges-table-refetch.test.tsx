@@ -4,9 +4,18 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { Client, Provider, fetchExchange } from 'urql';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FollowUpsProvider, useFollowUps } from '../../../providers/follow-ups.js';
 import { ChargesTable } from '../charges-table.js';
+import { createTestEnvironment } from '../../../relay/testing-environment.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,6 +58,11 @@ function makeClient(
   operations: string[],
   responses: Record<string, (variables: Record<string, unknown>) => unknown>,
 ): Client {
+  // The similar charges are read through Relay: the same script answers both.
+  current.environment = createTestEnvironment((operationName, variables) => {
+    operations.push(operationName);
+    return { data: (responses[operationName] ?? (() => ({})))(variables) };
+  });
   const mockFetch = (async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as {
       operationName: string;
@@ -147,7 +161,7 @@ describe('charges table row refetch', () => {
       UpdateCharge: () => ({
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       RefetchChargeForChargesTable: () => ({
         charge: makeCharge({ userDescription: 'Confirmed description' }),
       }),
@@ -179,7 +193,7 @@ describe('charges table row refetch', () => {
       UpdateCharge: () => ({
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       // The issue was resolved meanwhile: the charge keeps its discussions, with none open.
       RefetchChargeForChargesTable: () => ({
         charge: makeCharge({ discussionSummary: { total: 2, open: 0 } }),
@@ -219,7 +233,7 @@ describe('charges table row refetch', () => {
       UpdateCharge: () => ({
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
-      SimilarCharges: () => ({ similarCharges: [] }),
+      SimilarChargesFollowUpDialogQuery: () => ({ similarCharges: [] }),
       RefetchChargeForChargesTable: () => {
         refetchCount += 1;
         return refetchCount === 1
@@ -297,12 +311,12 @@ describe('charges table row refetch', () => {
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
       // `charge-2` is a row in the table *and* a similar charge — the case that used to go stale.
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-2',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,
@@ -388,12 +402,12 @@ describe('charges table row refetch', () => {
       UpdateCharge: () => ({
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-2',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,
@@ -446,12 +460,12 @@ describe('charges table row refetch', () => {
       UpdateCharge: () => ({
         updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
       }),
-      SimilarCharges: () => ({
+      SimilarChargesFollowUpDialogQuery: () => ({
         similarCharges: [
           {
             id: 'charge-elsewhere',
             __typename: 'CommonCharge',
-            counterparty: { name: 'Acme', id: 'business-1' },
+            counterparty: { __typename: 'LtdFinancialEntity', name: 'Acme', id: 'business-1' },
             minEventDate: '2024-01-02',
             minDebitDate: null,
             minDocumentsDate: null,

@@ -1,15 +1,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { useQuery } from 'urql';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Amount } from '../amount.js';
 
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
-  useQuery: vi.fn(),
-}));
+vi.mock('../../../../relay/section-query.js', () => ({ useSectionQuery: vi.fn() }));
 
-const query = vi.mocked(useQuery);
+const query = vi.mocked(useSectionQuery);
 let container: HTMLDivElement;
 let root: Root;
 
@@ -72,7 +69,7 @@ describe('SWIFT details of a transaction', () => {
 
     const text = open();
 
-    expect(query.mock.calls[0][0].variables).toEqual({ transactionIds: ['tx-1'] });
+    expect(query.mock.calls[0][1]).toEqual({ transactionIds: ['tx-1'] });
     for (const shown of [
       '1/EXAMPLE LTD\n2/1 EXAMPLE STREET',
       'USD 5,000.00',

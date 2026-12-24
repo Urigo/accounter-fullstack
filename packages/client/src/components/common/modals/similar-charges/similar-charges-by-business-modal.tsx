@@ -1,17 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { useQuery } from 'urql';
-import { SimilarChargesByBusinessDocument } from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
+import type { SimilarChargesByBusinessModalQuery } from '../../../../relay/__generated__/SimilarChargesByBusinessModalQuery.graphql.js';
+import { useFormQuery } from '../../../../relay/form-query.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { Dialog, DialogContent } from '../../../ui/dialog.js';
 import { AccounterLoader } from '../../index.js';
 import { SimilarChargesTable } from './similar-charges-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SimilarChargesByBusiness(
+const query = graphql`
+  query SimilarChargesByBusinessModalQuery(
     $businessId: UUID!
     $tagsDifferentThan: [String!]
     $descriptionDifferentThan: String
@@ -22,7 +23,7 @@ import { SimilarChargesTable } from './similar-charges-table.js';
       descriptionDifferentThan: $descriptionDifferentThan
     ) {
       id
-      ...SimilarChargesTable
+      ...SimilarChargesTable_charges
     }
   }
 `;
@@ -42,21 +43,15 @@ export function SimilarChargesByBusinessModal({
   onOpenChange: (open: boolean) => void;
   onClose?: () => void;
 }) {
-  const [{ data, fetching }, fetchSimilarCharges] = useQuery({
-    pause: true,
-    query: SimilarChargesByBusinessDocument,
-    variables: {
+  const { data, fetching } = useFormQuery<SimilarChargesByBusinessModalQuery>(
+    query,
+    {
       businessId,
       tagsDifferentThan: tagIds ? tagIds.map(t => t.id) : undefined,
       descriptionDifferentThan: description,
     },
-  });
-
-  useEffect(() => {
-    if (open && (tagIds || description) && !data) {
-      fetchSimilarCharges();
-    }
-  }, [open, tagIds, description, fetchSimilarCharges, data]);
+    { pause: !open || !(tagIds || description) },
+  );
 
   const onDialogChange = useCallback(
     (openState: boolean) => {
@@ -82,13 +77,15 @@ export function SimilarChargesByBusinessModal({
           {fetching ? (
             <AccounterLoader />
           ) : tagIds || description ? (
-            <SimilarChargesTable
-              data={data?.similarChargesByBusiness ?? []}
-              tagIds={tagIds}
-              description={description}
-              onOpenChange={onDialogChange}
-              title={t('Similar Charges by Business')}
-            />
+            <RelayProvider>
+              <SimilarChargesTable
+                data={data?.similarChargesByBusiness ?? []}
+                tagIds={tagIds}
+                description={description}
+                onOpenChange={onDialogChange}
+                title={t('Similar Charges by Business')}
+              />
+            </RelayProvider>
           ) : null}
         </ErrorBoundary>
       </DialogContent>

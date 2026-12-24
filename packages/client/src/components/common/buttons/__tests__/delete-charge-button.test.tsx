@@ -22,7 +22,10 @@ vi.mock('sonner', () => ({ toast: toastMock }));
 vi.mock('urql', async importOriginal => ({
   ...(await importOriginal<typeof import('urql')>()),
   useMutation: useMutationMock,
-  useQuery: useQueryMock,
+}));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =

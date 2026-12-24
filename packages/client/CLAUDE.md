@@ -69,8 +69,9 @@ picker lists read through Relay instead of urql, and the rest is moving there: s
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
 - The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
-  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
-  `src/relay/README.md`.
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen. So do the dialogs that
+  confirm or draft something (delete, similar charges, issue a document): see "Edit dialogs" and
+  "Other dialogs" in `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section

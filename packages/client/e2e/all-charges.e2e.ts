@@ -707,7 +707,9 @@ test.describe('edits in a row', () => {
     await expect(page.getByText('Reference#')).toBeVisible();
     await expect(page.getByText('Error fetching extended information')).toBeHidden();
     // The saved charge goes into the store: neither the row nor the list is read again.
-    const sent = ofTheEdit(operations.slice(before)).filter(name => name !== 'SimilarCharges');
+    const sent = ofTheEdit(operations.slice(before)).filter(
+      name => name !== 'SimilarChargesFollowUpDialogQuery',
+    );
     expect(sent).toEqual(['UpdateCharge']);
     expect(calls).toHaveLength(1);
   });
@@ -734,7 +736,7 @@ test.describe('edits in a row', () => {
     await expectCharges(page, [FIRST, SECOND]);
     expect(ofTheEdit(operations.slice(before))).toEqual([
       // The confirmation counts the charge's discussions before it asks.
-      'DeleteChargeDiscussions',
+      'DeleteChargeButtonQuery',
       'DeleteCharge',
       'UpdateChargeAccountantApproval',
     ]);

@@ -1,9 +1,9 @@
-import { useQuery } from 'urql';
-import { FetchMultipleChargesDocument, type FetchMultipleChargesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UseFetchMultipleChargesQuery } from '../relay/__generated__/UseFetchMultipleChargesQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query FetchMultipleCharges($chargeIds: [UUID!]!) {
+const query = graphql`
+  query UseFetchMultipleChargesQuery($chargeIds: [UUID!]!) {
     chargesByIDs(chargeIDs: $chargeIds) {
       id
       __typename
@@ -30,16 +30,13 @@ import { FetchMultipleChargesDocument, type FetchMultipleChargesQuery } from '..
   }
 `;
 
-export type UseFetchMultipleCharges = (chargeIds: string[]) => {
-  data: FetchMultipleChargesQuery | undefined;
-  fetching: boolean;
-};
+export type ChargeToMerge = UseFetchMultipleChargesQuery['response']['chargesByIDs'][number];
 
 /** The charges the merge form offers to merge, with the fields it lets the user pick from. */
-export const useFetchMultipleCharges: UseFetchMultipleCharges = chargeIds => {
-  const [{ data, fetching }] = useQuery({
-    query: FetchMultipleChargesDocument,
-    variables: { chargeIds },
-  });
+export function useFetchMultipleCharges(chargeIds: string[]): {
+  data: UseFetchMultipleChargesQuery['response'] | undefined;
+  fetching: boolean;
+} {
+  const [{ data, fetching }] = useSectionQuery<UseFetchMultipleChargesQuery>(query, { chargeIds });
   return { data, fetching };
-};
+}

@@ -3,12 +3,13 @@
 import React, { useCallback, useEffect, useMemo, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { ErrorBoundary } from 'react-error-boundary';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { SimilarTransactionsDocument } from '../../../gql/graphql.js';
 import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
 import { t } from '../../../i18n/index.js';
+import type { SimilarTransactionsModalQuery } from '../../../relay/__generated__/SimilarTransactionsModalQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { getAccountTypeLabel } from '../../financial-accounts/utils.js';
 import { Button } from '../../ui/button.js';
 import { Card } from '../../ui/card.js';
@@ -35,9 +36,8 @@ type Transaction = {
   accountName: string;
 };
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SimilarTransactions($transactionId: UUID!, $withMissingInfo: Boolean!) {
+const query = graphql`
+  query SimilarTransactionsModalQuery($transactionId: UUID!, $withMissingInfo: Boolean!) {
     similarTransactions(transactionId: $transactionId, withMissingInfo: $withMissingInfo) {
       id
       account {
@@ -148,20 +148,11 @@ export function SimilarTransactionsModal({
   onOpenChange: (open: boolean) => void;
   onClose?: () => void;
 }) {
-  const [{ data, fetching }, fetchSimilarTransactions] = useQuery({
-    pause: true,
-    query: SimilarTransactionsDocument,
-    variables: {
-      transactionId,
-      withMissingInfo: true,
-    },
-  });
-
-  useEffect(() => {
-    if (open && counterpartyId) {
-      fetchSimilarTransactions();
-    }
-  }, [open, counterpartyId, fetchSimilarTransactions, transactionId]);
+  const { data, fetching } = useFormQuery<SimilarTransactionsModalQuery>(
+    query,
+    { transactionId, withMissingInfo: true },
+    { pause: !open || !counterpartyId },
+  );
 
   const onDialogChange = useCallback(
     (openState: boolean) => {

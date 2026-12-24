@@ -64,10 +64,12 @@ function createEnvironment(): Environment {
   });
 }
 
-function Form({ id }: { id: string }): ReactElement {
-  const { data, fetching, error } = useFormQuery<TaxCategoryQuery>(taxCategoryQuery, {
-    taxCategoryId: id,
-  });
+function Form({ id, pause }: { id: string; pause?: boolean }): ReactElement {
+  const { data, fetching, error } = useFormQuery<TaxCategoryQuery>(
+    taxCategoryQuery,
+    { taxCategoryId: id },
+    { pause },
+  );
   if (fetching) return <span>loading</span>;
   return <span>{error?.message ?? data?.financialEntity.name}</span>;
 }
@@ -147,5 +149,28 @@ describe('useFormQuery', () => {
     await answer();
 
     expect(container.textContent).toBe('no answer');
+  });
+
+  // A confirmation that stays mounted while it is closed.
+  it('asks nothing while paused, and afresh each time the pause is lifted', async () => {
+    const show = (pause: boolean): Promise<void> =>
+      act(async () => root.render(<Form id="tc-1" pause={pause} />));
+    await show(true);
+    expect(requests).toHaveLength(0);
+    expect(container.textContent).toBe('');
+
+    await show(false);
+    expect(container.textContent).toBe('loading');
+    await answer();
+    expect(container.textContent).toBe('Office supplies');
+
+    await show(true);
+    expect(container.textContent).toBe('');
+    names['tc-1'] = 'Stationery';
+    await show(false);
+    expect(container.textContent).toBe('loading');
+    await answer();
+    expect(container.textContent).toBe('Stationery');
+    expect(requests).toHaveLength(2);
   });
 });
