@@ -72,6 +72,13 @@ export interface AggregatedTransaction {
   debitDate: TimelessDateString | null;
   /** Concatenated source_description values */
   description: string;
+  /**
+   * Amount the payer sent, before the fees taken out of an incoming payment (such as a SWIFT
+   * transfer's fee); null when no fee was taken out
+   */
+  grossAmount: number | null;
+  /** Descriptions of every transaction, fee transactions included (SWIFT remittance information) */
+  referenceText: string;
 }
 
 /**
@@ -88,6 +95,8 @@ export interface AggregatedDocument {
   date: TimelessDateString;
   /** Concatenated serial numbers and identifiers */
   description: string;
+  /** Serial numbers of the documents (those that have one) */
+  serialNumbers: string[];
   /** Document type (for date matching logic) */
   type: document_type;
   /** Whether the business is on the creditor side */
@@ -172,6 +181,8 @@ export interface MatchScore {
   components: ConfidenceScores;
   /** Whether client gentle scoring was applied (for tie-breakers) */
   gentleMode?: boolean;
+  /** Whether the transactions' text names one of the documents' serial numbers */
+  referenceMatch?: boolean;
 }
 
 /**

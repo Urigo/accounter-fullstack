@@ -199,6 +199,11 @@ export function aggregateDocuments(
 
   const description = descriptions.length > 0 ? descriptions.join('\n') : '';
 
+  // Serial numbers proper (no file-name fallbacks), for finding them in a transaction's text
+  const serialNumbers = filteredDocuments
+    .map(d => d.serial_number?.trim())
+    .filter((serial): serial is string => !!serial);
+
   // Determine document type (use first document after filtering)
   const type = filteredDocuments[0].type;
 
@@ -209,5 +214,6 @@ export function aggregateDocuments(
     date: latestDate,
     type,
     description,
+    serialNumbers,
   };
 }
