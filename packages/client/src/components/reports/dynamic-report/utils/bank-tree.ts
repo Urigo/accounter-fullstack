@@ -1,4 +1,5 @@
-import type { AllSortCodesQuery, DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { SortCodes } from '../../../../hooks/use-get-sort-codes.js';
 import type { CustomData, FlatNode } from './types.js';
 
 export const BANK_ROOT = 'bank';
@@ -29,7 +30,7 @@ function leafData(b: BusinessSum): CustomData {
  * - If includeZeroed is false, entities with total.raw === 0 are omitted.
  */
 export function buildInitialBankTree(
-  sortCodes: AllSortCodesQuery['allSortCodesByBusiness'],
+  sortCodes: SortCodes,
   businessSums: BusinessSum[],
   excludedIds: Set<string>,
   includeZeroed: boolean,

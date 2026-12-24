@@ -1,5 +1,5 @@
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
-import type { UserInfo } from '../../providers/user-provider.js';
+import type { UserInfo } from '../../providers/user-context.js';
 import { readLoaderUserContext, rememberedUserContext } from './root-loader.js';
 
 /**

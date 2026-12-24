@@ -54,7 +54,7 @@ import {
 import { useAllCountries } from '@/hooks/use-get-countries.js';
 import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import type { InsertNewBusinessInput, Pcn874RecordType } from '../../../gql/graphql.js';
 import { useInsertBusiness } from '../../../hooks/use-insert-business.js';
 import { t } from '../../../i18n/index.js';

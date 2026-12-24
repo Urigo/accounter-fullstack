@@ -13,7 +13,7 @@ import {
   type PayrollMonth,
 } from '../../helpers/payroll.js';
 import { t } from '../../i18n/index.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { decodeFilters, encodeFilters, normalizeFilter } from '../../router/routes.js';
 import { EditSalaryRecordModal, InsertSalaryRecordModal } from '../common/index.js';
 import { NegatableMultiSelect } from '../common/inputs/negatable-multi-select.js';

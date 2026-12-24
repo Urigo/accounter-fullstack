@@ -9,7 +9,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../../ui/form.js';
 import { ComboBox, CurrencyInput, DatePickerInput } from '../../index.js';
 

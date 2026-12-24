@@ -1,5 +1,4 @@
-import { useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { RelayEnvironmentProvider } from 'react-relay';
+import { useSyncExternalStore } from 'react';
 import {
   Environment,
   Network,
@@ -89,10 +88,4 @@ function subscribe(listener: () => void): () => void {
  */
 export function useCurrentRelayEnvironment(): Environment {
   return useSyncExternalStore(subscribe, getRelayEnvironment);
-}
-
-/** Gives a screen the current environment, and a new one when the user or scope changes. */
-export function RelayProvider({ children }: { children: ReactNode }): ReactElement {
-  const current = useCurrentRelayEnvironment();
-  return <RelayEnvironmentProvider environment={current}>{children}</RelayEnvironmentProvider>;
 }

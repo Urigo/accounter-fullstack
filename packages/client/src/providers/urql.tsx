@@ -15,8 +15,8 @@ import { devtoolsExchange } from '@urql/devtools';
 import { authExchange } from '@urql/exchange-auth';
 import { retryExchange } from '@urql/exchange-retry';
 import { graphqlUrlFor } from '../helpers/graphql-url.js';
-import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
+import { noteMutationAnswered } from '../helpers/mutation-generation.js';
 import { translateErrors, withServerText } from '../i18n/server-text.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
@@ -344,10 +344,14 @@ async function refreshBearerToken(): Promise<void> {
 /**
  * The credentials and business scope of a request, as urql's auth exchange adds them to its own
  * operations. For a client that does its own fetching (the Relay network layer), so both send the
- * same headers. Empty when there is no session.
+ * same headers. Empty when there is no session. `unscoped` leaves the business scope out, as
+ * `UNSCOPED_OPERATION_CONTEXT` does for a urql operation.
  */
-export async function getAuthHeaders(): Promise<Record<string, string>> {
-  const scope: Record<string, string> = businessScope ? { 'x-business-scope': businessScope } : {};
+export async function getAuthHeaders({ unscoped = false }: { unscoped?: boolean } = {}): Promise<
+  Record<string, string>
+> {
+  const scope: Record<string, string> =
+    businessScope && !unscoped ? { 'x-business-scope': businessScope } : {};
   if (isDevAuthEnabled) {
     return devAuthUserId ? { 'X-Dev-Auth': devAuthUserId, ...scope } : {};
   }
@@ -420,15 +424,18 @@ export function getUrqlClient(): Client {
       ...(import.meta.env.DEV ? [devtoolsExchange] : []),
       mapExchange({
         onResult(received) {
+          if (received.operation.kind === 'mutation') {
+            // What Relay has of the pickers' lists and the user context may be out of date.
+            noteMutationAnswered();
+          }
           const result = inInterfaceLanguage(received);
           handleUrqlError(result);
           return result;
         },
       }),
       // No document cache: an explicit `exchanges` array means urql installs none of its own, so
-      // a query goes to the network and a screen refetches after its own mutations. The exception
-      // is the user context and the lookup lists, which change only when someone edits them.
-      lookupCacheExchange(),
+      // a query goes to the network and a screen refetches after its own mutations. The user
+      // context and the pickers' lists are read through Relay (`relay/lookup-query.ts`).
       authExchange(async utils => {
         if (!isDevAuthEnabled) {
           const initialToken = await getAccessToken();

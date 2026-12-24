@@ -10,11 +10,11 @@ import { prefetchAllCountries } from '@/hooks/use-get-countries.js';
 import { prefetchSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { prefetchTags } from '@/hooks/use-get-tags.js';
 import { prefetchTaxCategories } from '@/hooks/use-get-tax-categories.js';
-import type { UserInfo } from '@/providers/user-provider.js';
+import type { UserInfo } from '@/providers/user-context.js';
 import { BUSINESS_DEFAULT_TAB } from '@/router/routes.js';
 import { t } from '../../../i18n/index.js';
 import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
-import { RelayProvider } from '../../../relay/environment.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { validateBusinessParams } from '../../../router/types.js';
 

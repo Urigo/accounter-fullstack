@@ -1,10 +1,23 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllBusinessTripsDocument, type AllBusinessTripsQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type {
+  UseGetBusinessTripsQuery,
+  UseGetBusinessTripsQuery$data,
+} from '../relay/__generated__/UseGetBusinessTripsQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-type BusinessTrips = Array<NonNullable<AllBusinessTripsQuery['allBusinessTrips']>[number]>;
+const query = graphql`
+  query UseGetBusinessTripsQuery {
+    allBusinessTrips {
+      id
+      name
+    }
+  }
+`;
+
+type BusinessTrips = Array<UseGetBusinessTripsQuery$data['allBusinessTrips'][number]>;
 
 type UseGetBusinessTrips = {
   fetching: boolean;
@@ -17,10 +30,11 @@ type UseGetBusinessTrips = {
 export const useGetBusinessTrips = ({
   pause = false,
 }: { pause?: boolean } = {}): UseGetBusinessTrips => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllBusinessTripsDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetBusinessTripsQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, t('business trips'));
 
@@ -37,7 +51,7 @@ export const useGetBusinessTrips = ({
 
   return {
     fetching,
-    refresh: () => fetch(),
+    refresh,
     businessTrips,
     selectableBusinessTrips,
   };

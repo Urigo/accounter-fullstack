@@ -1,12 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllSecurityBusinessesDocument, type AllSecurityBusinessesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type {
+  UseGetSecurityBusinessesQuery,
+  UseGetSecurityBusinessesQuery$data,
+} from '../relay/__generated__/UseGetSecurityBusinessesQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllSecurityBusinesses {
+const query = graphql`
+  query UseGetSecurityBusinessesQuery {
     allSecurityBusinesses {
       id
       name
@@ -19,7 +22,9 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-export type SecurityBusinesses = NonNullable<AllSecurityBusinessesQuery['allSecurityBusinesses']>;
+export type SecurityBusinesses = NonNullable<
+  UseGetSecurityBusinessesQuery$data['allSecurityBusinesses']
+>;
 
 type UseGetSecurityBusinesses = {
   fetching: boolean;
@@ -43,10 +48,11 @@ type UseGetSecurityBusinessesOptions = {
 export const useGetSecurityBusinesses = ({
   pause,
 }: UseGetSecurityBusinessesOptions = {}): UseGetSecurityBusinesses => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllSecurityBusinessesDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetSecurityBusinessesQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, t('security businesses'));
 
@@ -66,8 +72,7 @@ export const useGetSecurityBusinesses = ({
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     securityBusinesses,
     selectableSecurityBusinesses,
   };

@@ -4,7 +4,7 @@ import { BusinessPhrasesForDialogDocument } from '../../../gql/graphql.js';
 import { phraseConflictError } from '../../../helpers/list-input-validation.js';
 import { useUpdateBusiness } from '../../../hooks/use-update-business.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import {

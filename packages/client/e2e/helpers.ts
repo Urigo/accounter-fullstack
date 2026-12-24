@@ -145,6 +145,27 @@ export function trackOperations(page: Page): string[] {
   return names;
 }
 
+/**
+ * Records the name of every GraphQL operation the page sends from now on, the header's included,
+ * and apart from them those that urql sent. Only Relay's requests ask for incremental delivery in
+ * the format Relay reads (`INCREMENTAL_ACCEPT` in `src/relay/network.ts`).
+ */
+export function trackUrqlOperations(page: Page): { all: string[]; urql: string[] } {
+  const sent = { all: [] as string[], urql: [] as string[] };
+  page.on('request', request => {
+    const operation = graphqlOperation(request);
+    if (!operation) {
+      return;
+    }
+    const name = operation.operationName ?? 'an unnamed operation';
+    sent.all.push(name);
+    if (!request.headers().accept?.includes('incrementalSpec')) {
+      sent.urql.push(name);
+    }
+  });
+  return sent;
+}
+
 /** One GraphQL operation the page sent. */
 export type OperationCall = { name: string; variables: Record<string, unknown> };
 

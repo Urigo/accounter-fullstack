@@ -1,7 +1,8 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page and the VAT monthly report read through Relay instead of urql: see
+page, the tax category page, the VAT monthly report, the balance report, the app's header and the
+picker lists read through Relay instead of urql, and the rest is moving there: see
 [Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
 
 ## Directory Structure
@@ -36,7 +37,8 @@ page, the tax category page and the VAT monthly report read through Relay instea
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
   not rewritten and would put every document back in the entry chunk.
-- Queries: use `useQuery` from urql directly in components.
+- New queries go through Relay (below), not urql. On a screen that is still on urql, a query uses
+  `useQuery` directly in the component.
 - Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
   `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
 - Client cache: urql has none. A query always goes to the network, and a screen refetches after its
@@ -52,12 +54,17 @@ page, the tax category page and the VAT monthly report read through Relay instea
 
 ## Relay (All Charges, business, tax category and VAT report pages)
 
-- All Charges (`src/relay/all-charges`), the business page, the tax category page and the VAT
-  monthly report read the server through Relay. Every other screen uses urql as described above.
-  `src/relay/README.md` has the rules; read it before touching any of them.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page, the VAT monthly
+  report and the balance report read the server through Relay. Every other screen uses urql as
+  described above. `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.
+- The user context, the header's counts and the lists the pickers offer are read through Relay on
+  every screen. A list has one hook in `src/hooks` (`useGetTags`, …) over `useLookupQuery`, which
+  keeps one shared copy; do not query such a list yourself.
+- `src/relay` and `react-relay` stay out of the entry chunk: nothing the root layout or the router
+  imports statically may import them.
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
