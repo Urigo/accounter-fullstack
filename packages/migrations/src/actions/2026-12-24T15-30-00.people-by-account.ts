@@ -11,6 +11,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   in. The index on the Auth0 id stays for the server that runs while this one is being deployed.
  * - `invitations.email_sent_at`: when the invitation was emailed. NULL means it was not, and the link
  *   has to be passed on by hand.
+ * - `audit_logs.user_id` names an account and no longer refers to the membership. Removing someone from
+ *   a business cleared both the person and the business of every entry they had there.
  *
  * `super_admins` keeps its read-only policy: only a database administrator adds a super-admin.
  *
@@ -20,6 +22,10 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `ALTER TABLE accounter_schema.workspace_requests DROP COLUMN user_id;`
  * `ALTER TABLE accounter_schema.workspace_requests ALTER COLUMN auth0_user_id SET NOT NULL;`
  * `ALTER TABLE accounter_schema.invitations DROP COLUMN email_sent_at;`
+ * `ALTER TABLE accounter_schema.audit_logs ADD CONSTRAINT audit_logs_user_business_fkey
+ *    FOREIGN KEY (user_id, business_id)
+ *    REFERENCES accounter_schema.business_users (user_id, business_id)
+ *    ON UPDATE CASCADE ON DELETE SET NULL NOT VALID;`
  */
 export default {
   name: '2026-12-24T15-30-00.people-by-account.sql',
@@ -83,5 +89,10 @@ export default {
 
     COMMENT ON COLUMN accounter_schema.invitations.email_sent_at IS
       'When the invitation was emailed; NULL when its link has to be passed on by hand';
+
+    ALTER TABLE accounter_schema.audit_logs DROP CONSTRAINT audit_logs_user_business_fkey;
+
+    COMMENT ON COLUMN accounter_schema.audit_logs.user_id IS
+      'The account (user_accounts.id) of who did it. Not a foreign key: an entry outlives the membership and the account';
   `,
 } satisfies MigrationExecutor;

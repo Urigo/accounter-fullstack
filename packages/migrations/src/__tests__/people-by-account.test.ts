@@ -125,6 +125,39 @@ describe('people by account migration', () => {
     ).rejects.toThrow();
   });
 
+  it('keeps what someone did in a business after they leave it', async () => {
+    const [business, member] = [id(60), id(61)];
+    await testPool.transaction(async connection => {
+      // Skips the parents of a business, which play no part here.
+      await connection.query(sql.unsafe`SET LOCAL session_replication_role = replica`);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES (${business}, ${business})
+      `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.user_accounts (id, email) VALUES (${member}, 'erin@example.com')
+      `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+        VALUES (${member}, ${business}, 'accountant')
+      `);
+    });
+    await testPool.query(sql.unsafe`
+      INSERT INTO accounter_schema.audit_logs (user_id, business_id, action)
+      VALUES (${member}, ${business}, 'LEDGER_LOCKED')
+    `);
+
+    await testPool.query(sql.unsafe`
+      DELETE FROM accounter_schema.business_users WHERE user_id = ${member}
+    `);
+
+    const entry = await testPool.one(
+      sql.type(z.object({ user_id: z.string().nullable(), business_id: z.string().nullable() }))`
+        SELECT user_id, business_id FROM accounter_schema.audit_logs WHERE action = 'LEDGER_LOCKED'
+      `,
+    );
+    expect(entry).toEqual({ user_id: member, business_id: business });
+  });
+
   it('knows which accounts nobody has signed in to', async () => {
     const placeholders = await testPool.transaction(async connection => {
       await connection.query(sql.unsafe`
