@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql, useFragment } from 'react-relay';
-import { type UpdateDepreciationRecordInput } from '../../../gql/graphql.js';
+import type { UpdateDepreciationRecordInput } from '../../../gql/schema-types.js';
 import {
   formatTimelessDate,
   relevantDataPicker,

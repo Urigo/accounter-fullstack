@@ -1,14 +1,17 @@
 import { toast } from 'sonner';
-import type { OperationResult } from 'urql';
 import { t } from '../i18n/index.js';
 import { serverText } from '../i18n/server-text.js';
+import type { MutationResult } from './response-error.js';
 
 export type NonCommonError<T, K extends keyof T | undefined = undefined> = K extends keyof T
-  ? Omit<T, K> & { [K in keyof T]: Exclude<T[K], { __typename: 'CommonError' }> }
+  ? Omit<T, K> & {
+      // `%other` is Relay's stand-in for a type the selection does not name.
+      [K in keyof T]: Exclude<T[K], { __typename: 'CommonError' } | { __typename: '%other' }>;
+    }
   : T;
 
 export function handleCommonErrors<T extends object, K extends undefined | keyof T>(
-  res: OperationResult<T>,
+  res: MutationResult<T>,
   baseMessage: string,
   notificationId: string,
   commonErrorPath?: K,
@@ -17,13 +20,11 @@ export function handleCommonErrors<T extends object, K extends undefined | keyof
     if (res.error) {
       const { error } = res;
 
-      if (error.graphQLErrors?.[0]?.extensions?.code) {
+      if (error.graphQLErrors[0]?.extensions?.code) {
         const graphqlError = error.graphQLErrors[0];
-        const {
-          message,
-          extensions: { code },
-        } = graphqlError;
-        console.error(`Error ${code} - ${baseMessage}: ${graphqlError}`);
+        const { message, extensions } = graphqlError;
+        const code = String(extensions?.code);
+        console.error(`Error ${code} - ${baseMessage}: ${message}`);
 
         // TODO: handle specific known error codes
 
@@ -32,7 +33,7 @@ export function handleCommonErrors<T extends object, K extends undefined | keyof
 
       // A resolver's own GraphQLError often carries no code, but its message is the reason the
       // operation was rejected (the server masks unexpected errors, so no internals leak here).
-      const graphqlMessage = error.graphQLErrors?.[0]?.message;
+      const graphqlMessage = error.graphQLErrors[0]?.message;
       console.error(error);
       throw new Error(
         graphqlMessage

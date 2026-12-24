@@ -1,15 +1,12 @@
-import {
-  SetAnnualAuditWorkingTemplateDocument,
-  type SetAnnualAuditWorkingTemplateMutation,
-  type SetAnnualAuditWorkingTemplateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetAnnualAuditWorkingTemplateMutation } from '../relay/__generated__/UseSetAnnualAuditWorkingTemplateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAnnualAuditWorkingTemplate($input: SetAnnualAuditWorkingTemplateInput!) {
+const mutation: MutationNode<UseSetAnnualAuditWorkingTemplateMutation> = graphql`
+  mutation UseSetAnnualAuditWorkingTemplateMutation($input: SetAnnualAuditWorkingTemplateInput!) {
     setAnnualAuditWorkingTemplate(input: $input) {
       id
       ownerId
@@ -27,15 +24,17 @@ import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 type UseSetAnnualAuditWorkingTemplate = {
   fetching: boolean;
   setWorkingTemplate: (
-    variables: SetAnnualAuditWorkingTemplateMutationVariables,
-  ) => Promise<SetAnnualAuditWorkingTemplateMutation['setAnnualAuditWorkingTemplate'] | void>;
+    variables: UseSetAnnualAuditWorkingTemplateMutation['variables'],
+  ) => Promise<
+    UseSetAnnualAuditWorkingTemplateMutation['response']['setAnnualAuditWorkingTemplate'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'setAnnualAuditWorkingTemplate';
 
 export const useSetAnnualAuditWorkingTemplate = (): UseSetAnnualAuditWorkingTemplate => {
   const { fetching, execute } = useApiMutation({
-    document: SetAnnualAuditWorkingTemplateDocument,
+    mutation,
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.reportType ?? 'ALL'}`,
     loadingMessage: t('Saving working template...'),

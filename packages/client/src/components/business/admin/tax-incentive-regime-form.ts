@@ -1,10 +1,10 @@
+import type { DevelopmentArea } from '@/gql/graphql.js';
 import type {
-  DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeInput,
   TaxIncentiveRegimeType,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 

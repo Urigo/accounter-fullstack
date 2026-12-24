@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
 import { Landmark } from 'lucide-react';
 import { ChargeType } from '../../gql/graphql.js';
+import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
+import { useUpdateCharge } from '../../hooks/use-update-charge.js';
 import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
-import { useChargeHooks } from './charge-hooks.js';
 
 type Props = {
   chargeId: string;
@@ -21,7 +22,6 @@ export function useBookAsGeneralFees({ chargeId, taxCategory, onDone }: Props): 
   apply: () => Promise<void>;
   fetching: boolean;
 } {
-  const { useUpdateCharge, useRegenerateLedgerRecords } = useChargeHooks();
   const { updateCharge, fetching: updating } = useUpdateCharge();
   const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
 

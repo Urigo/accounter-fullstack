@@ -68,10 +68,10 @@ Errors: `<Alert variant="destructive">` with `AlertTitle` and `AlertDescription`
 - New queries go through Relay: a `graphql` tag in the component's file, read with `useFragment` or
   `useSectionQuery` (`packages/client/src/relay/README.md`). Screens still on urql read with
   `const [{ data, fetching, error }] = useQuery({ query: YourQueryDocument })`.
-- Mutations: wrap in a custom hook under `src/hooks/` (e.g. `useAcceptInvitation`). The hook handles
-  `useMutation`, error handling via `handleCommonErrors`, and toast notifications (loading →
-  success/error). Components consume the simplified `{ fetching, error, doAction }` return value —
-  never call `useMutation` directly in a component.
+- Mutations: wrap in a custom hook under `src/hooks/` (e.g. `useAcceptInvitation`), a Relay
+  `graphql` document over `useApiMutation`. It handles the errors, the server's refusals and the
+  toasts (loading → success/error). Components consume the simplified `{ fetching, doAction }`
+  return value — never call `useMutation` directly in a component.
 - Mutations that create records, reach an external service or cost money opt in to
   `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }` (from `src/helpers/mutation-dedupe.ts`);
   updates, toggles and deletes don't. See `packages/client/CLAUDE.md`.

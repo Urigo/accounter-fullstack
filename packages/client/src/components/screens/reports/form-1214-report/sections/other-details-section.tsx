@@ -1,11 +1,9 @@
 import { useMemo, type ReactElement } from 'react';
 import type { Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  Form1214OtherDetailsSectionFragmentDoc,
-  type Report1214ProfileInput,
-} from '../../../../../gql/graphql.js';
+import { Form1214OtherDetailsSectionFragmentDoc } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import type { Report1214ProfileInput } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
 import { Checkbox } from '../../../../ui/checkbox.js';
 import {

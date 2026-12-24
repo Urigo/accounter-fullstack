@@ -1,12 +1,12 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import {
-  type AdminContextInput,
-  type AdminContextTaxCategoryRole,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-} from '../../gql/graphql.js';
+import { type AdminContextTaxCategoryRole } from '../../gql/graphql.js';
+import type {
+  AdminContextInput,
+  InsertTaxCategoryInput,
+  UpdateTaxCategoryInput,
+} from '../../gql/schema-types.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
 import { useUpdateAdminContextTaxCategory } from '../../hooks/use-update-admin-context-tax-category.js';

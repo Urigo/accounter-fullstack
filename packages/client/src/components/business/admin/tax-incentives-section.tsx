@@ -41,12 +41,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
+import type { DevelopmentArea } from '@/gql/graphql.js';
 import type {
-  DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeType,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useDeleteTaxIncentiveRegime } from '@/hooks/use-delete-tax-incentive-regime.js';
 import { useInsertTaxIncentiveRegime } from '@/hooks/use-insert-tax-incentive-regime.js';

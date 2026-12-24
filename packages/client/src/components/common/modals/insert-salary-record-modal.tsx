@@ -1,5 +1,5 @@
 import { useCallback, type Dispatch, type ReactElement, type SetStateAction } from 'react';
-import type { SalaryRecordInput } from '../../../gql/graphql.js';
+import type { SalaryRecordInput } from '../../../gql/schema-types.js';
 import { useInsertSalaryRecord } from '../../../hooks/use-insert-salary-record.js';
 import { t } from '../../../i18n/index.js';
 import { FormPanel } from '../form-panel/index.js';

@@ -1,4 +1,4 @@
-import type { ShareholderInput } from '../../../../gql/graphql.js';
+import type { ShareholderInput } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 
 /** A shareholder as the report query returns it. */

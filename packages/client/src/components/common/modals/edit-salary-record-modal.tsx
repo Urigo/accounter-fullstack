@@ -1,7 +1,7 @@
 import { useCallback, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { graphql } from 'react-relay';
-import type { SalaryRecordInput } from '../../../gql/graphql.js';
+import type { SalaryRecordInput } from '../../../gql/schema-types.js';
 import { formatMonthYear } from '../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { useUpdateSalaryRecord } from '../../../hooks/use-update-salary-record.js';

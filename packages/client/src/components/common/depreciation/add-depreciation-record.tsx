@@ -1,7 +1,8 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import { Currency, type InsertDepreciationRecordInput } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
+import type { InsertDepreciationRecordInput } from '../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationRecord } from '../../../hooks/use-add-depreciation-record.js';
 import { useDepreciationCategories } from '../../../hooks/use-depreciation-categories.js';

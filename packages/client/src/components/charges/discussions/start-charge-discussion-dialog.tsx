@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import { type StartDiscussionInput } from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import { t } from '../../../i18n/index.js';
 import type { StartChargeDiscussionDialogQuery } from '../../../relay/__generated__/StartChargeDiscussionDialogQuery.graphql.js';

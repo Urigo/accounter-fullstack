@@ -1,7 +1,7 @@
+import type { UseUpdateTaxCategoryMutation } from '../../../relay/__generated__/UseUpdateTaxCategoryMutation.graphql.js';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpdateTaxCategoryMutationVariables } from '../../../gql/graphql.js';
 import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import type { DetailsSection_taxCategory$key } from '../../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
 import { fragmentKey } from '../../../relay/testing.js';
@@ -11,7 +11,7 @@ import { DetailsSection } from '../details-section.js';
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({
   updateTaxCategoryMock:
-    vi.fn<(variables: UpdateTaxCategoryMutationVariables) => Promise<unknown>>(),
+    vi.fn<(variables: UseUpdateTaxCategoryMutation['variables']) => Promise<unknown>>(),
 }));
 
 vi.mock('react-relay', async importOriginal => ({

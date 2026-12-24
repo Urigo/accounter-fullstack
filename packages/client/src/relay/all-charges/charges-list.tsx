@@ -69,8 +69,6 @@ import {
   chargeRowRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
-  writeAccountantApproval,
-  writeSavedCharge,
 } from './charge-rows.js';
 import { usePrefetchChargeDetails, usePrefetchOnApproach } from './prefetch-on-approach.js';
 import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
@@ -223,10 +221,14 @@ export function ChargesList({
           deferredById.get(charge.id),
           {
             onChange: refresh,
-            // An edit whose mutation handed the row back: it goes into the store, and the row
-            // follows the store. The mutation itself ran through urql, like every other.
-            onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
-            onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
+            // The save filed the charge it handed back; without one, read the row again.
+            onSaved: saved => {
+              if (!saved) {
+                refresh();
+              }
+            },
+            // The save set the status on the charge.
+            onApprovalSaved: () => undefined,
             // An action on the row that changes what its details show (a document dropped on it).
             // The open details are fetched again too.
             onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
@@ -235,7 +237,7 @@ export function ChargesList({
           discussionsById.get(charge.id),
         );
       }),
-    [rowsData, deferredById, discussionsById, environment, refreshCharge, removeRow],
+    [rowsData, deferredById, discussionsById, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is

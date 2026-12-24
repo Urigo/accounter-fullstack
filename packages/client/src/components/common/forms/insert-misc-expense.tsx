@@ -1,6 +1,6 @@
 import { useCallback, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import type { InsertMiscExpenseInput } from '../../../gql/graphql.js';
+import type { InsertMiscExpenseInput } from '../../../gql/schema-types.js';
 import { useInsertMiscExpense } from '../../../hooks/use-insert-misc-expense.js';
 import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';

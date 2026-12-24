@@ -1,14 +1,11 @@
-import {
-  UpdateBenefitedIntangibleAssetDocument,
-  type UpdateBenefitedIntangibleAssetMutation,
-  type UpdateBenefitedIntangibleAssetMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateBenefitedIntangibleAssetMutation } from '../relay/__generated__/UseUpdateBenefitedIntangibleAssetMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBenefitedIntangibleAsset(
+const mutation: MutationNode<UseUpdateBenefitedIntangibleAssetMutation> = graphql`
+  mutation UseUpdateBenefitedIntangibleAssetMutation(
     $ownerId: UUID
     $id: UUID!
     $input: BenefitedIntangibleAssetInput!
@@ -22,13 +19,15 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBenefitedIntangibleAsset = {
   fetching: boolean;
   updateBenefitedIntangibleAsset: (
-    variables: UpdateBenefitedIntangibleAssetMutationVariables,
-  ) => Promise<UpdateBenefitedIntangibleAssetMutation['updateBenefitedIntangibleAsset'] | void>;
+    variables: UseUpdateBenefitedIntangibleAssetMutation['variables'],
+  ) => Promise<
+    UseUpdateBenefitedIntangibleAssetMutation['response']['updateBenefitedIntangibleAsset'] | void
+  >;
 };
 
 export const useUpdateBenefitedIntangibleAsset = (): UseUpdateBenefitedIntangibleAsset => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateBenefitedIntangibleAssetDocument,
+    mutation,
     notificationId: 'updateBenefitedIntangibleAsset',
     loadingMessage: t('Saving intangible asset'),
     errorMessage: t('Error saving the intangible asset'),

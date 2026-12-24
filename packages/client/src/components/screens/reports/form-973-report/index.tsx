@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
-import {
-  Form973ProfileDocument,
-  Form973ReportScreenDocument,
-  type Report973ProfileInput,
-} from '../../../../gql/graphql.js';
+import { Form973ProfileDocument, Form973ReportScreenDocument } from '../../../../gql/graphql.js';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
 import { t } from '../../../../i18n/index.js';

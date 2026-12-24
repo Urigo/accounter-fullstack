@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import type { Report973ProfileInput } from '../../../../gql/graphql.js';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
 import { language } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {

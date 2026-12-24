@@ -1,25 +1,26 @@
 import { useCallback } from 'react';
-import { DeleteBusinessDocument, type DeleteBusinessMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteBusinessMutation } from '../relay/__generated__/UseDeleteBusinessMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteBusiness($businessId: UUID!) {
+const mutation: MutationNode<UseDeleteBusinessMutation> = graphql`
+  mutation UseDeleteBusinessMutation($businessId: UUID!) {
     deleteBusiness(businessId: $businessId)
   }
 `;
 
 type UseDeleteBusiness = {
   fetching: boolean;
-  deleteBusiness: (variables: DeleteBusinessMutationVariables) => Promise<boolean>;
+  deleteBusiness: (variables: UseDeleteBusinessMutation['variables']) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'deleteBusiness';
 
 export const useDeleteBusiness = (): UseDeleteBusiness => {
   const { fetching, execute } = useApiMutation({
-    document: DeleteBusinessDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
     loadingMessage: t('Deleting business'),
     errorMessage: variables =>
@@ -29,7 +30,8 @@ export const useDeleteBusiness = (): UseDeleteBusiness => {
   });
 
   const deleteBusiness = useCallback(
-    async (variables: DeleteBusinessMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: UseDeleteBusinessMutation['variables']) =>
+      (await execute(variables)) ?? false,
     [execute],
   );
 

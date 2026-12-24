@@ -1,7 +1,8 @@
 import { useEffect, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
-import { Currency, DocumentType, type InsertDocumentInput } from '../../../gql/graphql.js';
+import { Currency, DocumentType } from '../../../gql/graphql.js';
+import type { InsertDocumentInput } from '../../../gql/schema-types.js';
 import { useInsertDocument } from '../../../hooks/use-insert-document.js';
 import { t } from '../../../i18n/index.js';
 import { FormPanelForm } from '../form-panel/index.js';

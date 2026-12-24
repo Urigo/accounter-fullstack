@@ -1,4 +1,4 @@
-import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
+import type { GraphQLResponse, RequestParameters, UploadableMap } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import filteredChargesQuery from '../__generated__/FilteredChargesQuery.graphql.js';
 import taxCategoryQuery from '../__generated__/TaxCategoryQuery.graphql.js';
@@ -14,7 +14,7 @@ import {
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
   getAuthHeaders:
-    vi.fn<(options?: { unscoped?: boolean }) => Promise<Record<string, string>>>(),
+    vi.fn<(options?: { unscoped?: boolean; businessId?: string }) => Promise<Record<string, string>>>(),
   refreshAuth: vi.fn<() => Promise<void>>(),
   toastError: vi.fn<(title: string, options?: unknown) => void>(),
 }));
@@ -54,10 +54,14 @@ function multipart(parts: ResponsePart[]): Response {
 type Outcome = { responses: GraphQLResponse[]; error?: Error; completed: boolean };
 
 /** Runs an operation to its end and collects what Relay would receive. */
-function run(request: RequestParameters = QUERY, cacheConfig: object = {}): Promise<Outcome> {
+function run(
+  request: RequestParameters = QUERY,
+  cacheConfig: object = {},
+  uploadables?: UploadableMap,
+): Promise<Outcome> {
   return new Promise(resolve => {
     const outcome: Outcome = { responses: [], completed: false };
-    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig) as unknown as {
+    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig, uploadables) as unknown as {
       subscribe(observer: {
         next: (response: GraphQLResponse) => void;
         error: (error: Error) => void;
@@ -115,6 +119,32 @@ describe('fetchGraphQL', () => {
     await run(QUERY, { metadata: { unscoped: true } });
 
     expect(getAuthHeaders.mock.calls).toEqual([[{ unscoped: false }], [{ unscoped: true }]]);
+  });
+
+  it('sends a request marked for one business to that business', async () => {
+    fetchMock.mockImplementation(async () => json({ data: { save: true } }));
+
+    await run(MUTATION, { metadata: { businessId: 'business-9' } });
+
+    expect(getAuthHeaders).toHaveBeenLastCalledWith({ unscoped: false, businessId: 'business-9' });
+  });
+
+  it('sends files beside the operation, with a map to the variables they fill', async () => {
+    fetchMock.mockResolvedValue(json({ data: { save: true } }));
+    const file = new File(['%PDF'], 'invoice.pdf', { type: 'application/pdf' });
+
+    await run(MUTATION, {}, { 'variables.documents.0': file });
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    // The browser adds the form's own type, with its boundary.
+    expect(init.headers).not.toHaveProperty('content-type');
+    const form = init.body as FormData;
+    expect(JSON.parse(form.get('operations') as string)).toMatchObject({
+      operationName: 'SaveMutation',
+      query: MUTATION.text,
+    });
+    expect(JSON.parse(form.get('map') as string)).toEqual({ 0: ['variables.documents.0'] });
+    expect((form.get('0') as File).name).toBe('invoice.pdf');
   });
 
   it('tells the caller of the errors that came beside data', async () => {

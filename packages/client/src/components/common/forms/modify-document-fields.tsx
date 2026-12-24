@@ -1,12 +1,8 @@
 import type { ReactElement } from 'react';
 import { format } from 'date-fns';
 import { Controller, useWatch, type UseFormReturn } from 'react-hook-form';
-import {
-  Currency,
-  DocumentType,
-  type InsertDocumentInput,
-  type UpdateDocumentFieldsInput,
-} from '../../../gql/graphql.js';
+import { Currency, DocumentType } from '../../../gql/graphql.js';
+import type { InsertDocumentInput, UpdateDocumentFieldsInput } from '../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../i18n/index.js';

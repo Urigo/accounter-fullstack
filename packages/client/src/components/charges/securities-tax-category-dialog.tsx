@@ -1,11 +1,8 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import {
-  type InsertTaxCategoryInput,
-  type SecuritiesTaxCategoryKey,
-  type UpdateTaxCategoryInput,
-} from '../../gql/graphql.js';
+import { type SecuritiesTaxCategoryKey } from '../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../gql/schema-types.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
 import { useUpdateSecuritiesContext } from '../../hooks/use-update-securities-context.js';

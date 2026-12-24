@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
-import type { DynamicReportSnapshotInput } from '../../../../gql/graphql.js';
+import type { DynamicReportSnapshotInput } from '../../../../gql/schema-types.js';
 import { useInsertDynamicReportTemplate } from '../../../../hooks/use-insert-dynamic-report-template.js';
 import { t } from '../../../../i18n/index.js';
 import { serializeReportTree } from '../utils/template-serialization.js';

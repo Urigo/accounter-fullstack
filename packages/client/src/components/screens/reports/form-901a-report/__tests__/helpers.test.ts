@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DevelopmentArea,
-  Report901aForm908Status,
-  Report901aIssueSeverity,
-  Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+import { DevelopmentArea, Report901aForm908Status, Report901aIssueSeverity, Report901aRowKind } from '../../../../../gql/graphql.js';
 import {
   buildFormTable,
   checkbox,

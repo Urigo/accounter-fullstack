@@ -1,14 +1,11 @@
-import {
-  EditDynamicReportCommentDocument,
-  type EditDynamicReportCommentMutation,
-  type EditDynamicReportCommentMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseEditDynamicReportCommentMutation } from '../relay/__generated__/UseEditDynamicReportCommentMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation EditDynamicReportComment($id: UUID!, $content: String!) {
+const mutation: MutationNode<UseEditDynamicReportCommentMutation> = graphql`
+  mutation UseEditDynamicReportCommentMutation($id: UUID!, $content: String!) {
     editDynamicReportComment(id: $id, content: $content) {
       id
       content
@@ -17,12 +14,13 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type EditDynamicReportComment = EditDynamicReportCommentMutation['editDynamicReportComment'];
+type EditDynamicReportComment =
+  UseEditDynamicReportCommentMutation['response']['editDynamicReportComment'];
 
 type UseEditDynamicReportComment = {
   fetching: boolean;
   editDynamicReportComment: (
-    variables: EditDynamicReportCommentMutationVariables,
+    variables: UseEditDynamicReportCommentMutation['variables'],
   ) => Promise<EditDynamicReportComment | void>;
 };
 
@@ -30,7 +28,7 @@ const NOTIFICATION_ID = 'editDynamicReportComment';
 
 export const useEditDynamicReportComment = (): UseEditDynamicReportComment => {
   const { fetching, execute } = useApiMutation({
-    document: EditDynamicReportCommentDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
     loadingMessage: t('Saving comment'),
     errorMessage: t('Error saving comment'),

@@ -6,9 +6,12 @@ import { useFieldArray, useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
 import z from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Currency, type GenerateBalanceChargeMutationVariables } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../helpers/index.js';
-import { useGenerateBalanceCharge } from '../../../hooks/use-balance-charge.js';
+import {
+  useGenerateBalanceCharge,
+  type BalanceChargeVariables,
+} from '../../../hooks/use-balance-charge.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
@@ -96,7 +99,7 @@ function BalanceChargeForm({ onOpenChange }: { onOpenChange: (open: boolean) => 
   const onSubmit: SubmitHandler<z.infer<typeof formSchema>> = useCallback(
     async data => {
       try {
-        await generateBalanceCharge(data as GenerateBalanceChargeMutationVariables);
+        await generateBalanceCharge(data as BalanceChargeVariables);
         onOpenChange(false);
       } catch (error) {
         console.error(error);

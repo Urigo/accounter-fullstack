@@ -1,9 +1,6 @@
 import { Kind, type DocumentNode, type SelectionSetNode } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import {
-  LedgerRecordsTableFieldsFragmentDoc,
-  ProposedLedgerRecordFieldsFragmentDoc,
-} from '@/gql/graphql.js';
+import { LedgerRecordsTableFieldsFragmentDoc, ProposedLedgerRecordFieldsFragmentDoc } from '@/gql/graphql.js';
 import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { LedgerTable } from '../index.js';
 

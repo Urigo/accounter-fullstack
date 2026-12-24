@@ -1,14 +1,11 @@
-import {
-  DeleteBenefitedIntangibleAssetDocument,
-  type DeleteBenefitedIntangibleAssetMutation,
-  type DeleteBenefitedIntangibleAssetMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteBenefitedIntangibleAssetMutation } from '../relay/__generated__/UseDeleteBenefitedIntangibleAssetMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteBenefitedIntangibleAsset($ownerId: UUID, $id: UUID!) {
+const mutation: MutationNode<UseDeleteBenefitedIntangibleAssetMutation> = graphql`
+  mutation UseDeleteBenefitedIntangibleAssetMutation($ownerId: UUID, $id: UUID!) {
     deleteBenefitedIntangibleAsset(ownerId: $ownerId, id: $id)
   }
 `;
@@ -16,13 +13,15 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteBenefitedIntangibleAsset = {
   fetching: boolean;
   deleteBenefitedIntangibleAsset: (
-    variables: DeleteBenefitedIntangibleAssetMutationVariables,
-  ) => Promise<DeleteBenefitedIntangibleAssetMutation['deleteBenefitedIntangibleAsset'] | void>;
+    variables: UseDeleteBenefitedIntangibleAssetMutation['variables'],
+  ) => Promise<
+    UseDeleteBenefitedIntangibleAssetMutation['response']['deleteBenefitedIntangibleAsset'] | void
+  >;
 };
 
 export const useDeleteBenefitedIntangibleAsset = (): UseDeleteBenefitedIntangibleAsset => {
   const { fetching, execute } = useApiMutation({
-    document: DeleteBenefitedIntangibleAssetDocument,
+    mutation,
     notificationId: 'deleteBenefitedIntangibleAsset',
     loadingMessage: t('Deleting intangible asset'),
     errorMessage: t('Error deleting the intangible asset'),

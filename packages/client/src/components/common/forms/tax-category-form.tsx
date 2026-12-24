@@ -2,7 +2,7 @@ import { useContext, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
 import { UserContext } from '@/providers/index.js';
-import type { UpdateTaxCategoryInput } from '../../../gql/graphql.js';
+import type { UpdateTaxCategoryInput } from '../../../gql/schema-types.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateTaxCategory } from '../../../hooks/use-update-tax-category.js';
 import { t } from '../../../i18n/index.js';

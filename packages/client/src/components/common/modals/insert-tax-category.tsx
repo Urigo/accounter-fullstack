@@ -1,7 +1,7 @@
 import { useContext, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler, type UseFormReturn } from 'react-hook-form';
 import { UserContext } from '@/providers/index.js';
-import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/schema-types.js';
 import { useInsertTaxCategory } from '../../../hooks/use-insert-tax-category.js';
 import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';

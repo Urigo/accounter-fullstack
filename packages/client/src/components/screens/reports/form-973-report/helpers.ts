@@ -3,9 +3,9 @@ import {
   Form973PartsBcdFragmentDoc,
   Form973SheetFragmentDoc,
   type Form973PartsBcdFragment as BcdFragment,
-  type Report973CellOverrideInput,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { Report973CellOverrideInput } from '../../../../gql/schema-types.js';
 import {
   FALLBACK_MIN_YEAR,
   includeYears,
