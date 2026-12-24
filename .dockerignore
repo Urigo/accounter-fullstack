@@ -8,11 +8,21 @@
 **/__generated__
 **/gql
 schema.graphql
+**/*.tsbuildinfo
+.yarn/cache
+.yarn/unplugged
+.yarn/install-state.gz
+
+# Other checkouts of the repo, and the local database's data
+.claude
+docker/.*
 
 # Local env / secrets
 **/.env
 **/.env.*
 !**/.env.template
+**/.dev.vars
+**/accounter-gmail-service-key.json
 
 # Editor / OS noise
 **/.DS_Store
