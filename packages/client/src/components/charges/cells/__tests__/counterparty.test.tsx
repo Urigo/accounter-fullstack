@@ -3,8 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { Counterparty } from '../counterparty.js';
 
-const { updateTransactions } = vi.hoisted(() => ({
+const { updateTransactions, updateCharge, regenerateLedgerRecords } = vi.hoisted(() => ({
   updateTransactions: vi.fn(async (_variables: unknown): Promise<string[]> => ['t-1']),
+  updateCharge: vi.fn(async (_variables: unknown): Promise<unknown> => ({ id: 'c-1' })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]): Promise<void> => {}),
+}));
+vi.mock('../../../../hooks/use-update-charge.js', () => ({
+  useUpdateCharge: () => ({ updateCharge, fetching: false }),
+}));
+vi.mock('../../../../hooks/use-regenerate-ledger-records.js', () => ({
+  useRegenerateLedgerRecords: () => ({ regenerateLedgerRecords, fetching: false }),
 }));
 vi.mock('../../../../hooks/use-update-transactions.js', () => ({
   useUpdateTransactions: () => ({ updateTransactions, fetching: false }),
@@ -74,6 +82,34 @@ describe('charges table counterparty cell', () => {
       transactionIds: ['t-1', 't-2'],
       fields: { counterpartyId: 'b-1' },
     });
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('offers a charge of fees alone the general fees booking, not a counterparty', async () => {
+    const onChange = vi.fn();
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        onChange={onChange}
+        generalFees={{ id: 'tc-fees', name: 'General Fee' }}
+      />,
+    );
+    const [pill, book] = container.querySelectorAll('button');
+    expect(pill.textContent).toBe('Fees only');
+    expect(container.textContent).not.toContain('Set counterparty');
+    expect(book.getAttribute('aria-label')).toBe('Book as General Fee');
+    await act(async () => {
+      book.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateCharge).toHaveBeenCalledWith({
+      chargeId: 'c-1',
+      fields: { type: 'COMMON', defaultTaxCategoryID: 'tc-fees' },
+    });
+    expect(regenerateLedgerRecords).toHaveBeenCalledWith(['c-1']);
+    expect(updateTransactions).not.toHaveBeenCalled();
     expect(onChange).toHaveBeenCalled();
   });
 
