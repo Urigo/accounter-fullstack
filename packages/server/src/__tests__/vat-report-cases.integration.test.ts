@@ -1377,7 +1377,7 @@ describe('VAT report, schema fields', () => {
 
 describe('VAT report statements per request', () => {
   // The queries the report page sends on load, with the statements each sent when this test was
-  // written (the fewest of three runs, see statement-count.ts). A query that needs more has gained
+  // written (the fewest of several runs, see statement-count.ts). A query that needs more has gained
   // a round trip: lower the budget with a fix, and give a reason in the pull request to raise it.
   const PAGE_QUERIES = [
     // 16 since the records read their document's allocation check: one batched statement.
@@ -1388,10 +1388,12 @@ describe('VAT report statements per request', () => {
   ];
 
   it.each(PAGE_QUERIES)('$name stays within its budget', async ({ name, budget }) => {
-    const statements = await fewestStatements(() =>
-      execute(clientQuery(name), {
-        filters: { monthDate: MARCH_2019, financialEntityId: OWNER_ID },
-      }),
+    const statements = await fewestStatements(
+      () =>
+        execute(clientQuery(name), {
+          filters: { monthDate: MARCH_2019, financialEntityId: OWNER_ID },
+        }),
+      budget,
     );
     expect(statements.length, statements.join('\n')).toBeLessThanOrEqual(budget);
   });
