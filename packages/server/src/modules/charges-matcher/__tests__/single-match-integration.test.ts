@@ -5,7 +5,12 @@ vi.mock('../../charges/helpers/merge-charges.helper.js', () => ({
   mergeChargesExecutor: vi.fn(),
 }));
 
-import { createMockTransaction, createMockDocument } from './test-helpers.js';
+import { createMockTransaction, createMockDocument, withChargeCounts } from './test-helpers.js';
+
+// The resolved charge type follows from businesses and accounts these mocked rows do not carry
+vi.mock('../../charges/helpers/charge-type.js', () => ({
+  getChargeType: vi.fn(async () => 'CommonCharge'),
+}));
 
 // Mock the module imports to avoid dependency issues
 vi.mock('graphql-modules', () => ({
@@ -57,9 +62,9 @@ const createMockProvider = (mockChargesProvider?: {
     getVerifiedAdminContext: vi.fn(() => Promise.resolve({ ownerId: ADMIN_BUSINESS_ID })),
   } as any;
 
-  const mockCharges = mockChargesProvider ?? null;
   const mockTransactions = mockTransactionsProvider ?? null;
   const mockDocuments = mockDocumentsProvider ?? null;
+  const mockCharges = withChargeCounts(mockChargesProvider ?? null, mockTransactions, mockDocuments);
 
   const mockInjector = {
     get: vi.fn((token: {name: string}) => {
@@ -575,6 +580,9 @@ describe('ChargesMatcherProvider - Integration Tests', () => {
           total_amount: 500,
           currency_code: 'USD',
           date: '2024-01-15',
+          // A supplier's invoice, to go with the money that left the account
+          creditor_id: 'business-a',
+          debtor_id: ADMIN_BUSINESS_ID,
         }),
       ],
     };
@@ -602,7 +610,11 @@ describe('ChargesMatcherProvider - Integration Tests', () => {
     it('lists the charge with the other side of the transfer before the documents', async () => {
       const { matches } = await createProvider().findMatchesForCharge(withdrawalId);
 
-      expect(matches[0]).toEqual({ chargeId: depositId, confidenceScore: 0.95 });
+      expect(matches[0]).toEqual({
+        chargeId: depositId,
+        confidenceScore: 0.95,
+        reasons: ['OWN_ACCOUNT_TRANSFER'],
+      });
       expect(matches.map(match => match.chargeId)).toEqual([depositId, invoiceId]);
     });
 

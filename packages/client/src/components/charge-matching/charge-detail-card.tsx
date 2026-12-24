@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import type { ChargeMatchCardFieldsFragment } from '../../gql/graphql.js';
 import { t } from '../../i18n/index.js';
+import { MatchReasons } from '../charge-matches/match-reasons.js';
 import { Score } from '../common/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
@@ -10,6 +11,8 @@ type Props = {
   charge: ChargeMatchCardFieldsFragment;
   /** Match confidence (0..1). When provided, a score badge is rendered */
   confidenceScore?: number;
+  /** What the suggested charge has in common with the base charge, shown under the title */
+  reasons?: readonly string[];
   title: string;
 };
 
@@ -25,7 +28,12 @@ function Field({ label, value }: { label: string; value?: string | null }): Reac
   );
 }
 
-export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): ReactElement => {
+export const ChargeDetailCard = ({
+  charge,
+  confidenceScore,
+  reasons,
+  title,
+}: Props): ReactElement => {
   // Defensive fallbacks: keep the card robust even if a relation resolves empty/absent
   const additionalDocuments = charge.additionalDocuments ?? [];
   const transactions = charge.transactions ?? [];
@@ -53,6 +61,7 @@ export const ChargeDetailCard = ({ charge, confidenceScore, title }: Props): Rea
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {reasons && <MatchReasons reasons={reasons} />}
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('Date')} value={chargeDate(charge)} />
           {/* Exact server-formatted amount with its currency symbol, no conversion */}

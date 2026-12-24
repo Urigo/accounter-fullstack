@@ -3,9 +3,9 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import {
   BY_SCORE_EVALUATION_CAP,
-  chargeRequiresMatch,
   matchesQueueMode,
 } from '../helpers/awaiting-match-queue.helper.js';
+import { filterMatchableCharges } from '../helpers/matchable-charges.helper.js';
 import { QueueMatchEvaluatorProvider } from '../providers/queue-match-evaluator.provider.js';
 import type { ChargesMatcherModule } from '../types.js';
 
@@ -29,8 +29,10 @@ export const chargesAwaitingMatchQueueResolver: ChargesMatcherModule.Resolvers =
           toDate,
         });
 
-        const queue = charges.filter(
-          charge => chargeRequiresMatch(charge) && matchesQueueMode(charge, mode),
+        // Counts first (cheap), then the charge type, resolved for the few rows left
+        const queue = await filterMatchableCharges(
+          charges.filter(charge => matchesQueueMode(charge, mode)),
+          injector,
         );
 
         const safeLimit = Math.max(0, limit ?? 20);

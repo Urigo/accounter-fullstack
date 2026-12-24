@@ -199,8 +199,10 @@ export function aggregateDocuments(
 
   const description = descriptions.length > 0 ? descriptions.join('\n') : '';
 
-  // Serial numbers proper (no file-name fallbacks), for finding them in a transaction's text
-  const serialNumbers = filteredDocuments
+  // Serial numbers proper (no file-name fallbacks), for finding them in a transaction's text.
+  // Every accounting document counts, whatever the type priority above kept: a payer quotes the
+  // proforma they were sent, also when the charge holds the invoice issued for it by now.
+  const serialNumbers = accountingDocuments
     .map(d => d.serial_number?.trim())
     .filter((serial): serial is string => !!serial);
 

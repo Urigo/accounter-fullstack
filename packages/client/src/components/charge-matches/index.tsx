@@ -61,12 +61,14 @@ const matchesFragment = graphql`
       }
     }
     confidenceScore
+    reasons
   }
 `;
 
 export interface ChargeMatchRow {
   id: string;
   confidenceScore: number;
+  reasons: readonly string[];
   type: ChargeType;
   date?: TimelessDateString;
   amountRaw?: number;
@@ -99,6 +101,7 @@ function convertChargeMatchFragmentToTableRow(
   return {
     id: match.charge.id,
     confidenceScore: match.confidenceScore,
+    reasons: match.reasons,
     type: match.charge.__typename as ChargeType,
     date: rawDate,
     amountRaw: match.charge.totalAmount?.raw,
@@ -232,7 +235,7 @@ export const ChargeMatchesTable = ({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  {t('No results.')}
+                  {t('No charge looks like a match for this one.')}
                 </TableCell>
               </TableRow>
             )}

@@ -797,5 +797,15 @@
   "Set the {year} year-end prices": "הזנת מחירי סוף השנה של {year}",
   "Other holdings cannot be measured:": "אחזקות אחרות שלא ניתן למדוד:",
   "The year is locked, so the charge can no longer be regenerated. Unlock the ledger to bring it up to date.": "השנה נעולה, ולכן לא ניתן עוד לחולל את החיוב מחדש. יש לבטל את נעילת הנהלת החשבונות כדי לעדכן אותו.",
-  "Regenerate the charge": "חוללו מחדש את החיוב"
+  "Regenerate the charge": "חוללו מחדש את החיוב",
+  "Same amount": "אותו סכום",
+  "Same amount before bank fees": "אותו סכום לפני עמלות הבנק",
+  "Same amount at the exchange rate": "אותו סכום לפי שער החליפין",
+  "Same business": "אותו עסק",
+  "Document number in the payment details": "מספר המסמך מופיע בפרטי התשלום",
+  "Close dates": "תאריכים קרובים",
+  "Other side of a transfer between your accounts": "הצד השני של העברה בין החשבונות שלך",
+  "Why this match is suggested": "למה ההתאמה הזו מוצעת",
+  "In common": "במשותף",
+  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה."
 }

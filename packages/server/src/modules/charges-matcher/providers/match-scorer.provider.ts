@@ -1,10 +1,14 @@
 import type { Injector } from 'graphql-modules';
-import { DocumentType } from '../../../shared/enums.js';
+import { DocumentType, type Currency } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { IGetIssuedDocumentsStatusByChargeIdsResult } from '../../documents/__generated__/issued-documents.types.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
+import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
-import { calculateAmountConfidence } from '../helpers/amount-confidence.helper.js';
+import {
+  calculateAmountConfidence,
+  calculateConvertedAmountConfidence,
+} from '../helpers/amount-confidence.helper.js';
 import { calculateBusinessConfidence } from '../helpers/business-confidence.helper.js';
 import { calculateCurrencyConfidence } from '../helpers/currency-confidence.helper.js';
 import { calculateDateConfidence } from '../helpers/date-confidence.helper.js';
@@ -18,6 +22,7 @@ import type {
   AggregatedTransaction,
   ConfidenceScores,
   DocumentCharge,
+  MatchReason,
   MatchScore,
   TransactionCharge,
 } from '../types.js';
@@ -132,6 +137,37 @@ export async function scoreMatch(
   );
 }
 
+/** A date score from here up counts as "close": within three days of each other. */
+const CLOSE_DATE_SCORE = 0.9;
+
+/**
+ * Score the amount of a payment made in another currency than its document, by converting it at
+ * the transaction day's rate. 0 when both are in one currency, or when no rate is available.
+ */
+async function scoreConvertedAmount(
+  transaction: Pick<AggregatedTransaction, 'amount' | 'currency'>,
+  document: Pick<AggregatedDocument, 'amount' | 'currency'>,
+  transactionDate: TimelessDateString,
+  injector: Injector,
+): Promise<number> {
+  if (!transaction.currency || !document.currency || transaction.currency === document.currency) {
+    return 0;
+  }
+  try {
+    const rate = await injector
+      .get(ExchangeProvider)
+      .getExchangeRates(
+        transaction.currency as Currency,
+        document.currency as Currency,
+        transactionDate,
+      );
+    return calculateConvertedAmountConfidence(transaction.amount * rate, document.amount);
+  } catch {
+    // No rate for the day, or no provider: the amounts stay incomparable
+    return 0;
+  }
+}
+
 /**
  * Helper function to calculate match score with a specific transaction date
  * @param transaction - Aggregated transaction
@@ -203,12 +239,20 @@ async function calculateScoreWithDate(
   // Calculate individual confidence scores
   // The document may state what the payer sent, not what arrived after the transfer's fees, so
   // the amount is scored both ways and the better one counts
-  const amountScore = Math.max(
-    calculateAmountConfidence(transaction.amount, document.amount),
+  const receivedAmountScore = calculateAmountConfidence(transaction.amount, document.amount);
+  const grossAmountScore =
     transaction.grossAmount == null
       ? 0
-      : calculateAmountConfidence(transaction.grossAmount, document.amount),
+      : calculateAmountConfidence(transaction.grossAmount, document.amount);
+  // A document in one currency paid in another (a dollar invoice on a shekel card): compare at
+  // the day's rate
+  const convertedAmountScore = await scoreConvertedAmount(
+    transaction,
+    document,
+    transactionDate,
+    injector,
   );
+  const amountScore = Math.max(receivedAmountScore, grossAmountScore, convertedAmountScore);
   const currencyScore = calculateCurrencyConfidence(transaction.currency, document.currency);
   const businessScore = calculateBusinessConfidence(transaction.businessId, document.businessId);
   // Use gentle eligibility to compute date confidence
@@ -233,11 +277,38 @@ async function calculateScoreWithDate(
     ? applyReferenceMatch(weightedConfidence)
     : weightedConfidence;
 
+  // Money in against a supplier's invoice, or money out against one of our own: never a match
+  const directionMismatch =
+    transaction.amount !== 0 &&
+    document.amount !== 0 &&
+    Math.sign(transaction.amount) !== Math.sign(document.amount);
+
+  const reasons: MatchReason[] = [];
+  if (receivedAmountScore === 1) {
+    reasons.push('SAME_AMOUNT');
+  } else if (grossAmountScore === 1) {
+    reasons.push('AMOUNT_BEFORE_FEES');
+  } else if (convertedAmountScore > 0 && convertedAmountScore === amountScore) {
+    reasons.push('CONVERTED_AMOUNT');
+  }
+  if (businessesMatch) {
+    reasons.push('SAME_BUSINESS');
+  }
+  if (referenceMatch) {
+    reasons.push('DOCUMENT_NUMBER');
+  }
+  // Under gentle scoring the date always scores high, whatever the dates are
+  if (!isGentleEligible && dateScore >= CLOSE_DATE_SCORE) {
+    reasons.push('CLOSE_DATE');
+  }
+
   return {
     chargeId,
     confidenceScore,
     components,
     referenceMatch,
+    directionMismatch,
+    reasons,
     // Expose gentle flag for tie-breaker handling upstream
     // (optional property tolerated by consumer types)
     gentleMode: isGentleEligible,

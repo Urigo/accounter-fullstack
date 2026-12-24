@@ -1,11 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Injector } from 'graphql-modules';
+import { ChargeTypeEnum } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { BY_SCORE_EVALUATION_CAP } from '../helpers/awaiting-match-queue.helper.js';
 import { QueueMatchEvaluatorProvider } from '../providers/queue-match-evaluator.provider.js';
 import { chargesAwaitingMatchQueueResolver } from '../resolvers/charges-awaiting-match-queue.resolver.js';
 import type { ChargeMatchProto } from '../types.js';
+
+// The resolved type of a charge follows from its businesses and accounts, which these rows do not
+// carry: a row names its resolved type itself, and falls back to its stored type
+vi.mock('../../charges/helpers/charge-type.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../charges/helpers/charge-type.js')>();
+  return {
+    ...actual,
+    getChargeType: vi.fn(
+      async (charge: { type?: string | null; resolved_type?: ChargeTypeEnum }) =>
+        charge.resolved_type ??
+        (charge.type ? actual.normalizeDbType(charge.type as never) : ChargeTypeEnum.Common),
+    ),
+  };
+});
 
 const OWNER_ID = 'owner-1';
 
@@ -19,12 +34,20 @@ function makeCharge(
     transactions = 0,
     invoices = 0,
     receipts = 0,
+    proformas = 0,
     type = null,
+    resolvedType,
+    documentsOptional = false,
+    noInvoicesRequired = false,
   }: {
     transactions?: number;
     invoices?: number;
     receipts?: number;
+    proformas?: number;
     type?: string | null;
+    resolvedType?: ChargeTypeEnum;
+    documentsOptional?: boolean;
+    noInvoicesRequired?: boolean;
   } = {},
 ) {
   return {
@@ -34,7 +57,12 @@ function makeCharge(
     transactions_count: transactions ? String(transactions) : null,
     invoices_count: invoices ? String(invoices) : null,
     receipts_count: receipts ? String(receipts) : null,
-    documents_count: invoices + receipts ? String(invoices + receipts) : null,
+    documents_count:
+      invoices + receipts + proformas ? String(invoices + receipts + proformas) : null,
+    documents_proforma_amount: proformas ? 100 * proformas : null,
+    documents_optional_flag: documentsOptional,
+    no_invoices_required: noInvoicesRequired,
+    resolved_type: resolvedType,
   };
 }
 
@@ -186,14 +214,53 @@ describe('chargesAwaitingMatchQueue resolver', () => {
       expect(result.totalCount).toBe(3);
     });
 
-    it('should treat a transaction charge with invoice-only documents as unmatched', async () => {
+    it('should leave out untyped charges whose resolved type never needs a match', async () => {
       const { injector } = createTestContext({
-        charges: [makeCharge('tx-with-invoice', { transactions: 1, invoices: 1 })],
+        charges: [
+          makeCharge('card-debit', {
+            transactions: 1,
+            resolvedType: ChargeTypeEnum.CreditcardBankCharge,
+          }),
+          makeCharge('deposit', { transactions: 2, resolvedType: ChargeTypeEnum.BankDeposit }),
+          makeCharge('trade', { transactions: 1, resolvedType: ChargeTypeEnum.ForeignSecurities }),
+          makeCharge('transfer', { transactions: 2, resolvedType: ChargeTypeEnum.InternalTransfer }),
+          txCharge('tx-1'),
+        ],
       });
 
       const result = await resolve(null, baseArgs, { injector }, null);
 
-      expect(result.baseCharges.map(c => c.baseCharge.id)).toEqual(['tx-with-invoice']);
+      expect(result.baseCharges.map(c => c.baseCharge.id)).toEqual(['tx-1']);
+      expect(result.totalCount).toBe(1);
+    });
+
+    it('should not queue a transaction charge that already holds a document', async () => {
+      const { injector } = createTestContext({
+        charges: [
+          makeCharge('tx-with-invoice', { transactions: 1, invoices: 1 }),
+          makeCharge('tx-with-proforma', { transactions: 1, proformas: 1 }),
+          makeCharge('tx-with-receipt', { transactions: 1, receipts: 1 }),
+          txCharge('tx-bare'),
+        ],
+      });
+
+      const result = await resolve(null, baseArgs, { injector }, null);
+
+      expect(result.baseCharges.map(c => c.baseCharge.id)).toEqual(['tx-bare']);
+    });
+
+    it('should not queue a transaction charge that needs no documents', async () => {
+      const { injector } = createTestContext({
+        charges: [
+          makeCharge('optional', { transactions: 1, documentsOptional: true }),
+          makeCharge('no-invoices', { transactions: 1, noInvoicesRequired: true }),
+          txCharge('tx-bare'),
+        ],
+      });
+
+      const result = await resolve(null, baseArgs, { injector }, null);
+
+      expect(result.baseCharges.map(c => c.baseCharge.id)).toEqual(['tx-bare']);
     });
 
     it('should filter by DOC_BASE mode', async () => {
