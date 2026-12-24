@@ -123,7 +123,7 @@ __metadata:
     "@types/node": "npm:26.6.12"
     graphql: "npm:17.1.0"
     playwright: "npm:1.66.1"
-    postal-mime: "npm:4.2.1"
+    postal-mime: "npm:4.3.0"
     tsx: "npm:4.23.16"
     typescript: "npm:7.1.2"
     wrangler: "npm:4.176.0"
@@ -15488,10 +15488,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postal-mime@npm:4.2.1":
-  version: 4.2.1
-  resolution: "postal-mime@npm:4.2.1"
-  checksum: 10c0/1e4cfaafb1d1bc5a3719dd1c83b1e3013cd41bba98af33f7a1b82a011075e51d95043ace06d517e5a2e78b932ec6d781f0f35853a47a8b17c1447ac20fff2ef9
+"postal-mime@npm:4.3.0":
+  version: 4.3.0
+  resolution: "postal-mime@npm:4.3.0"
+  checksum: 10c0/a9460ebd1840f0b97860bdf344c9f4cdea0903afadcf74e44af83dda938c6f679822752f4220b26eaa59ec74520ad1c0e6802ece852b8f14a983659c8e03c30b
   languageName: node
   linkType: hard
 
