@@ -1,4 +1,4 @@
-import type { Report973PartDInputsInput } from '../../../../gql/graphql.js';
+import type { Report973PartDInputsInput } from '../../../../gql/schema-types.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import type { Message } from './i18n.js';
 import type { Tri } from './profile-forms.js';

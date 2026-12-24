@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button.js';
-import { PrivateOrBusinessType } from '@/gql/graphql.js';
+import { PrivateOrBusinessType } from '@/gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import type { FinancialAccountSectionQuery } from '../../../relay/__generated__/FinancialAccountSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';

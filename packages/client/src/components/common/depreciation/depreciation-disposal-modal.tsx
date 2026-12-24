@@ -1,11 +1,8 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { Controller, useForm, useWatch, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import {
-  DepreciationDisposalType,
-  DepreciationRefundMode,
-  type InsertDepreciationDisposalInput,
-} from '../../../gql/graphql.js';
+import { DepreciationDisposalType, DepreciationRefundMode } from '../../../gql/graphql.js';
+import type { InsertDepreciationDisposalInput } from '../../../gql/schema-types.js';
 import { formatStringifyAmount, TIMELESS_DATE_REGEX, UUID_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationDisposal } from '../../../hooks/use-add-depreciation-disposal.js';
 import { useUpdateDepreciationDisposal } from '../../../hooks/use-update-depreciation-disposal.js';

@@ -621,7 +621,9 @@ test.describe('edits in a row', () => {
 
     await settle(page);
     // The new status goes into the store: the row is not read again, nor is the list.
-    expect(ofTheEdit(operations.slice(before))).toEqual(['UpdateChargeAccountantApproval']);
+    expect(ofTheEdit(operations.slice(before))).toEqual([
+      'UseUpdateChargeAccountantApprovalMutation',
+    ]);
     expect(calls).toHaveLength(1);
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
     await expect(statusSegment(page, FIRST, 'Approved')).toHaveAttribute('aria-checked', 'true');
@@ -710,7 +712,7 @@ test.describe('edits in a row', () => {
     const sent = ofTheEdit(operations.slice(before)).filter(
       name => name !== 'SimilarChargesFollowUpDialogQuery',
     );
-    expect(sent).toEqual(['UpdateCharge']);
+    expect(sent).toEqual(['UseUpdateChargeMutation']);
     expect(calls).toHaveLength(1);
   });
 
@@ -737,8 +739,8 @@ test.describe('edits in a row', () => {
     expect(ofTheEdit(operations.slice(before))).toEqual([
       // The confirmation counts the charge's discussions before it asks.
       'DeleteChargeButtonQuery',
-      'DeleteCharge',
-      'UpdateChargeAccountantApproval',
+      'UseDeleteChargeMutation',
+      'UseUpdateChargeAccountantApprovalMutation',
     ]);
     expect(calls).toHaveLength(1);
   });

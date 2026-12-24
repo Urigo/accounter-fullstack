@@ -1,29 +1,34 @@
+import { graphql } from 'react-relay';
 import { NewDocumentsList } from '../components/common/new-documents-list.js';
-import {
-  SyncGreenInvoiceDocumentsDocument,
-  type SyncGreenInvoiceDocumentsMutation,
-  type SyncGreenInvoiceDocumentsMutationVariables,
-} from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseSyncGreenInvoiceDocumentsMutation } from '../relay/__generated__/UseSyncGreenInvoiceDocumentsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SyncGreenInvoiceDocuments($ownerId: UUID!) {
+const mutation: MutationNode<UseSyncGreenInvoiceDocumentsMutation> = graphql`
+  mutation UseSyncGreenInvoiceDocumentsMutation($ownerId: UUID!) {
     syncGreenInvoiceDocuments(ownerId: $ownerId) {
       id
-      ...NewFetchedDocumentFields
+      charge {
+        id
+        userDescription
+        counterparty {
+          id
+          name
+        }
+      }
     }
   }
 `;
 
-type SyncGreenInvoiceDocuments = SyncGreenInvoiceDocumentsMutation['syncGreenInvoiceDocuments'];
+type SyncGreenInvoiceDocuments =
+  UseSyncGreenInvoiceDocumentsMutation['response']['syncGreenInvoiceDocuments'];
 
 type UseSyncGreenInvoiceDocuments = {
   fetching: boolean;
   syncGreenInvoiceDocuments: (
-    variables: SyncGreenInvoiceDocumentsMutationVariables,
+    variables: UseSyncGreenInvoiceDocumentsMutation['variables'],
   ) => Promise<SyncGreenInvoiceDocuments | void>;
 };
 
@@ -34,7 +39,7 @@ export const useSyncGreenInvoiceDocuments = (): UseSyncGreenInvoiceDocuments => 
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: SyncGreenInvoiceDocumentsDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Syncing Documents'),

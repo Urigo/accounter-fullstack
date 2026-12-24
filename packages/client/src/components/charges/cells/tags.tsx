@@ -1,10 +1,10 @@
 import { useCallback, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
+import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
-import { useChargeHooks } from '../charge-hooks.js';
 import type { SavedCharge } from '../charges-table.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -38,7 +38,6 @@ export const Tags = ({
   isMissing,
   onChange,
 }: TagsProps): ReactElement => {
-  const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching } = useUpdateCharge();
 
   const offerSimilarCharges = useOfferSimilarCharges();

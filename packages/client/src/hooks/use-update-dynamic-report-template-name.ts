@@ -1,14 +1,11 @@
-import {
-  UpdateDynamicReportTemplateNameDocument,
-  type UpdateDynamicReportTemplateNameMutation,
-  type UpdateDynamicReportTemplateNameMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDynamicReportTemplateNameMutation } from '../relay/__generated__/UseUpdateDynamicReportTemplateNameMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDynamicReportTemplateName($name: String!, $newName: String!) {
+const mutation: MutationNode<UseUpdateDynamicReportTemplateNameMutation> = graphql`
+  mutation UseUpdateDynamicReportTemplateNameMutation($name: String!, $newName: String!) {
     updateDynamicReportTemplateName(name: $name, newName: $newName) {
       id
       name
@@ -17,12 +14,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type UpdateDynamicReportTemplateName =
-  UpdateDynamicReportTemplateNameMutation['updateDynamicReportTemplateName'];
+  UseUpdateDynamicReportTemplateNameMutation['response']['updateDynamicReportTemplateName'];
 
 type UseUpdateDynamicReportTemplateName = {
   fetching: boolean;
   updateDynamicReportTemplateName: (
-    variables: UpdateDynamicReportTemplateNameMutationVariables,
+    variables: UseUpdateDynamicReportTemplateNameMutation['variables'],
   ) => Promise<UpdateDynamicReportTemplateName | void>;
 };
 
@@ -33,7 +30,7 @@ export const useUpdateDynamicReportTemplateName = (): UseUpdateDynamicReportTemp
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateDynamicReportTemplateNameDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
     loadingMessage: t('Updating report template name'),
     errorMessage: variables =>

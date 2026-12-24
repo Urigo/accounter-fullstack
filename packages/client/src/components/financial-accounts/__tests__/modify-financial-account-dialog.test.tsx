@@ -1,12 +1,9 @@
+import type { UseCreateFinancialAccountMutation } from '../../../relay/__generated__/UseCreateFinancialAccountMutation.graphql.js';
 import { act, createRef, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  Currency,
-  FinancialAccountType,
-  PrivateOrBusinessType,
-  type CreateFinancialAccountMutationVariables,
-} from '@/gql/graphql.js';
+import { Currency, FinancialAccountType } from '@/gql/graphql.js';
+import { PrivateOrBusinessType } from '@/gql/schema-types.js';
 import {
   ModifyFinancialAccountModal,
   type ModifyFinancialAccountModalRef,
@@ -17,7 +14,7 @@ import {
 const TAX_CATEGORY_ID = '00000000-0000-4000-8000-0000000000c1';
 
 const { createFinancialAccountMock } = vi.hoisted(() => ({
-  createFinancialAccountMock: vi.fn<(variables: CreateFinancialAccountMutationVariables) => Promise<void>>(),
+  createFinancialAccountMock: vi.fn<(variables: UseCreateFinancialAccountMutation['variables']) => Promise<void>>(),
 }));
 
 vi.mock('@/hooks/use-create-financial-account.js', () => ({

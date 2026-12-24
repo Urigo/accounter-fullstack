@@ -11,7 +11,7 @@ import type {
   VatMonthlyReportQuery,
   VatReportFilter,
 } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
-import { RelayChargeHooksProvider } from '../../../relay/mutations/relay-charge-hooks.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import { rememberedUserContext } from '../../../router/loaders/root-loader.js';
 import { MergeChargesButton } from '../../common/index.js';
@@ -63,13 +63,12 @@ export const vatMonthlyReportQuery = graphql`
 
 /**
  * The VAT monthly report. It reads and saves through Relay alone: the report and its lists from the
- * store, and every edit its rows, its header and its batch actions make through the Relay charge
- * hooks (`RelayChargeHooksProvider`), whose payloads update the store.
+ * store, and every edit its rows, its header and its batch actions make updates the store.
  */
 export const VatMonthlyReport = (): ReactElement => (
-  <RelayChargeHooksProvider>
+  <RelayProvider>
     <VatMonthlyReportScreen />
-  </RelayChargeHooksProvider>
+  </RelayProvider>
 );
 
 const NO_ROW_FILTER: VatReportRowFilter = { search: '', onlyNotApproved: false };
@@ -135,25 +134,23 @@ const VatMonthlyReportScreen = (): ReactElement => {
 
   useEffect(() => {
     setFiltersContext(
-      <RelayChargeHooksProvider>
-        <div className="flex flex-row items-center gap-2">
-          <MonthSwitcher
-            filter={filter}
-            adminBusinessId={adminBusinessId}
-            prefetchReport={prefetchReport}
-          />
-          <VatMonthlyReportFilter filter={{ ...filter }} setFilter={setFilter} />
-          <MergeChargesButton
-            selected={selectedChargeIds.map(id => ({
-              id,
-              onChange: (): void => {
-                return;
-              },
-            }))}
-            resetMergeList={onResetMerge}
-          />
-        </div>
-      </RelayChargeHooksProvider>,
+      <div className="flex flex-row items-center gap-2">
+        <MonthSwitcher
+          filter={filter}
+          adminBusinessId={adminBusinessId}
+          prefetchReport={prefetchReport}
+        />
+        <VatMonthlyReportFilter filter={{ ...filter }} setFilter={setFilter} />
+        <MergeChargesButton
+          selected={selectedChargeIds.map(id => ({
+            id,
+            onChange: (): void => {
+              return;
+            },
+          }))}
+          resetMergeList={onResetMerge}
+        />
+      </div>,
     );
   }, [filter, adminBusinessId, setFiltersContext, setFilter, selectedChargeIds, onResetMerge]);
 

@@ -1,21 +1,18 @@
-import {
-  BatchUpdateChargesDocument,
-  type BatchUpdateChargesMutation,
-  type BatchUpdateChargesMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
 import { useRefreshCharges } from '../providers/charge-refresh.js';
+import type { UseBatchUpdateChargesMutation } from '../relay/__generated__/UseBatchUpdateChargesMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchUpdateCharges($chargeIds: [UUID!]!, $fields: UpdateChargeInput!) {
+const mutation: MutationNode<UseBatchUpdateChargesMutation> = graphql`
+  mutation UseBatchUpdateChargesMutation($chargeIds: [UUID!]!, $fields: UpdateChargeInput!) {
     batchUpdateCharges(chargeIds: $chargeIds, fields: $fields) {
       __typename
       ... on BatchUpdateChargesSuccessfulResult {
         charges {
           id
-          ...ChargeMutationResultFields
+          ...ChargeRows_charges
         }
       }
       ... on CommonError {
@@ -26,19 +23,18 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Charges = Extract<
-  BatchUpdateChargesMutation['batchUpdateCharges'],
+  UseBatchUpdateChargesMutation['response']['batchUpdateCharges'],
   { __typename: 'BatchUpdateChargesSuccessfulResult' }
 >['charges'];
 
 type UseBatchUpdateCharges = {
   fetching: boolean;
-  batchUpdateCharges: (variables: BatchUpdateChargesMutationVariables) => Promise<Charges | void>;
+  batchUpdateCharges: (
+    variables: UseBatchUpdateChargesMutation['variables'],
+  ) => Promise<Charges | void>;
 };
 
 const NOTIFICATION_ID = 'batchUpdateCharges';
-
-const toChargeIds = (chargeIds: BatchUpdateChargesMutationVariables['chargeIds']): string[] =>
-  Array.isArray(chargeIds) ? chargeIds : [chargeIds];
 
 export const useBatchUpdateCharges = (): UseBatchUpdateCharges => {
   // TODO: add authentication
@@ -51,15 +47,15 @@ export const useBatchUpdateCharges = (): UseBatchUpdateCharges => {
   const refreshCharges = useRefreshCharges();
 
   const { fetching, execute } = useApiMutation({
-    document: BatchUpdateChargesDocument,
-    notificationId: variables => `${NOTIFICATION_ID}-${toChargeIds(variables.chargeIds)[0]}`,
+    mutation,
+    notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeIds[0]}`,
     loadingMessage: t('Updating charge'),
     errorMessage: variables =>
-      t('Error updating charge IDs [{ids}]', { ids: toChargeIds(variables.chargeIds).join(', ') }),
+      t('Error updating charge IDs [{ids}]', { ids: variables.chargeIds.join(', ') }),
     commonErrorPath: 'batchUpdateCharges',
     select: data => data.batchUpdateCharges.charges,
     successToast: (_result, variables) => {
-      const count = toChargeIds(variables.chargeIds).length;
+      const count = variables.chargeIds.length;
       return {
         description:
           count > 1

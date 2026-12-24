@@ -2,11 +2,8 @@ import { useContext, useEffect, useMemo, useState, type ReactElement } from 'rea
 import { type Control } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
-import {
-  AttendeesByBusinessTripDocument,
-  Currency,
-  type AddBusinessTripTravelAndSubsistenceExpenseInput,
-} from '../../../../gql/graphql.js';
+import { AttendeesByBusinessTripDocument, Currency } from '../../../../gql/graphql.js';
+import type { AddBusinessTripTravelAndSubsistenceExpenseInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-context.js';

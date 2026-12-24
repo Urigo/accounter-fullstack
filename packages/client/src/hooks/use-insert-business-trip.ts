@@ -1,14 +1,11 @@
-import {
-  InsertBusinessTripDocument,
-  type InsertBusinessTripMutation,
-  type InsertBusinessTripMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseInsertBusinessTripMutation } from '../relay/__generated__/UseInsertBusinessTripMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertBusinessTrip($fields: InsertBusinessTripInput!) {
+const mutation: MutationNode<UseInsertBusinessTripMutation> = graphql`
+  mutation UseInsertBusinessTripMutation($fields: InsertBusinessTripInput!) {
     insertBusinessTrip(fields: $fields)
   }
 `;
@@ -16,8 +13,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseInsertBusinessTrip = {
   fetching: boolean;
   insertBusinessTrip: (
-    variables: InsertBusinessTripMutationVariables,
-  ) => Promise<InsertBusinessTripMutation['insertBusinessTrip'] | void>;
+    variables: UseInsertBusinessTripMutation['variables'],
+  ) => Promise<UseInsertBusinessTripMutation['response']['insertBusinessTrip'] | void>;
 };
 
 const NOTIFICATION_ID = 'insertBusinessTrip';
@@ -27,7 +24,7 @@ export const useInsertBusinessTrip = (): UseInsertBusinessTrip => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertBusinessTripDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Creating trip'),
     errorMessage: t('Error inserting business trip'),

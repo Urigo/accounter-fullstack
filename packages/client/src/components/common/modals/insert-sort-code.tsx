@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler, type UseFormReturn } from 'react-hook-form';
-import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { useAddSortCode } from '../../../hooks/use-add-sort-code.js';
 import { t } from '../../../i18n/index.js';
+import type { UseAddSortCodeMutation } from '../../../relay/__generated__/UseAddSortCodeMutation.graphql.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -39,12 +39,12 @@ type CreateSortCodeFormProps = {
 };
 
 function CreateSortCodeForm({ close, onAdd }: CreateSortCodeFormProps): ReactElement {
-  const formManager = useForm<AddSortCodeMutationVariables>({});
+  const formManager = useForm<UseAddSortCodeMutation['variables']>({});
   const { handleSubmit } = formManager;
 
   const { addSortCode, fetching: addingInProcess } = useAddSortCode();
 
-  const onSubmit: SubmitHandler<AddSortCodeMutationVariables> = data => {
+  const onSubmit: SubmitHandler<UseAddSortCodeMutation['variables']> = data => {
     data.key &&= parseInt(data.key.toString());
     data.defaultIrsCode &&= parseInt(data.defaultIrsCode.toString());
     addSortCode(data).then(() => {

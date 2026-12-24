@@ -1,14 +1,11 @@
-import {
-  SetAnnualAuditStep03StatusDocument,
-  type SetAnnualAuditStep03StatusMutation,
-  type SetAnnualAuditStep03StatusMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetAnnualAuditStep03StatusMutation } from '../relay/__generated__/UseSetAnnualAuditStep03StatusMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAnnualAuditStep03Status($input: SetAnnualAuditStep03StatusInput!) {
+const mutation: MutationNode<UseSetAnnualAuditStep03StatusMutation> = graphql`
+  mutation UseSetAnnualAuditStep03StatusMutation($input: SetAnnualAuditStep03StatusInput!) {
     setAnnualAuditStep03Status(input: $input) {
       id
       ownerId
@@ -25,15 +22,17 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseSetAnnualAuditStep03Status = {
   fetching: boolean;
   setStep03Status: (
-    variables: SetAnnualAuditStep03StatusMutationVariables,
-  ) => Promise<SetAnnualAuditStep03StatusMutation['setAnnualAuditStep03Status'] | void>;
+    variables: UseSetAnnualAuditStep03StatusMutation['variables'],
+  ) => Promise<
+    UseSetAnnualAuditStep03StatusMutation['response']['setAnnualAuditStep03Status'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'setAnnualAuditStep03Status';
 
 export const useSetAnnualAuditStep03Status = (): UseSetAnnualAuditStep03Status => {
   const { fetching, execute } = useApiMutation({
-    document: SetAnnualAuditStep03StatusDocument,
+    mutation,
     notificationId: ({ input }) => `${NOTIFICATION_ID}-${input.ownerId}-${input.year}`,
     loadingMessage: t('Saving approval...'),
     errorMessage: t('Error saving opening balance approval'),

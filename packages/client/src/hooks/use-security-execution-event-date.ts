@@ -1,18 +1,13 @@
 import { useCallback } from 'react';
-import {
-  ClearSecurityExecutionEventDateDocument,
-  SetSecurityExecutionEventDateDocument,
-  type ClearSecurityExecutionEventDateMutation,
-  type ClearSecurityExecutionEventDateMutationVariables,
-  type SetSecurityExecutionEventDateMutation,
-  type SetSecurityExecutionEventDateMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation } from '../relay/__generated__/UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation.graphql.js';
+import type { UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation } from '../relay/__generated__/UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetSecurityExecutionEventDate(
+const setSecurityExecutionEventDateMutation: MutationNode<UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation> = graphql`
+  mutation UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation(
     $executionId: UUID!
     $eventDate: TimelessDate!
     $note: String!
@@ -27,9 +22,10 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ClearSecurityExecutionEventDate($executionId: UUID!) {
+const clearSecurityExecutionEventDateMutation: MutationNode<UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation> = graphql`
+  mutation UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation(
+    $executionId: UUID!
+  ) {
     clearSecurityExecutionEventDate(executionId: $executionId) {
       id
       date
@@ -41,7 +37,7 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 export type SecurityEventDateResult =
-  SetSecurityExecutionEventDateMutation['setSecurityExecutionEventDate'];
+  UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation['response']['setSecurityExecutionEventDate'];
 
 const APPLY_HINT = t(
   'Regenerate the ledger of the charge that books it, and of later sales of its units, to apply it.',
@@ -50,17 +46,20 @@ const APPLY_HINT = t(
 type UseSecurityExecutionEventDate = {
   fetching: boolean;
   setEventDate: (
-    variables: SetSecurityExecutionEventDateMutationVariables,
+    variables: UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation['variables'],
   ) => Promise<SecurityEventDateResult | void>;
   clearEventDate: (
-    variables: ClearSecurityExecutionEventDateMutationVariables,
-  ) => Promise<ClearSecurityExecutionEventDateMutation['clearSecurityExecutionEventDate'] | void>;
+    variables: UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation['variables'],
+  ) => Promise<
+    | UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation['response']['clearSecurityExecutionEventDate']
+    | void
+  >;
 };
 
 /** Sets or removes the corrected event date of a securities execution. */
 export const useSecurityExecutionEventDate = (): UseSecurityExecutionEventDate => {
   const { fetching: setting, execute: executeSet } = useApiMutation({
-    document: SetSecurityExecutionEventDateDocument,
+    mutation: setSecurityExecutionEventDateMutation,
     notificationId: variables => `setSecurityExecutionEventDate-${variables.executionId}`,
     loadingMessage: t('Saving the event date'),
     errorMessage: () => t('Error saving the event date'),
@@ -68,7 +67,7 @@ export const useSecurityExecutionEventDate = (): UseSecurityExecutionEventDate =
     successToast: { description: `${t('Event date saved.')} ${APPLY_HINT}` },
   });
   const { fetching: clearing, execute: executeClear } = useApiMutation({
-    document: ClearSecurityExecutionEventDateDocument,
+    mutation: clearSecurityExecutionEventDateMutation,
     notificationId: variables => `clearSecurityExecutionEventDate-${variables.executionId}`,
     loadingMessage: t('Removing the corrected event date'),
     errorMessage: () => t('Error removing the corrected event date'),
@@ -77,11 +76,14 @@ export const useSecurityExecutionEventDate = (): UseSecurityExecutionEventDate =
   });
 
   const setEventDate = useCallback(
-    (variables: SetSecurityExecutionEventDateMutationVariables) => executeSet(variables),
+    (variables: UseSecurityExecutionEventDateSetSecurityExecutionEventDateMutation['variables']) =>
+      executeSet(variables),
     [executeSet],
   );
   const clearEventDate = useCallback(
-    (variables: ClearSecurityExecutionEventDateMutationVariables) => executeClear(variables),
+    (
+      variables: UseSecurityExecutionEventDateClearSecurityExecutionEventDateMutation['variables'],
+    ) => executeClear(variables),
     [executeClear],
   );
 

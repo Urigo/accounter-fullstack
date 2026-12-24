@@ -13,7 +13,8 @@ import {
   CardTitle,
 } from '@/components/ui/card.js';
 import { Separator } from '@/components/ui/separator.js';
-import type { SecuritiesContextInput, SecuritiesTaxCategoryKey } from '@/gql/graphql.js';
+import type { SecuritiesTaxCategoryKey } from '@/gql/graphql.js';
+import type { SecuritiesContextInput } from '@/gql/schema-types.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';

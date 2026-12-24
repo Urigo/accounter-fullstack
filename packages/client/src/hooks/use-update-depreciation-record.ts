@@ -1,14 +1,11 @@
-import {
-  UpdateDepreciationRecordDocument,
-  type UpdateDepreciationRecordMutation,
-  type UpdateDepreciationRecordMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDepreciationRecordMutation } from '../relay/__generated__/UseUpdateDepreciationRecordMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDepreciationRecord($fields: UpdateDepreciationRecordInput!) {
+const mutation: MutationNode<UseUpdateDepreciationRecordMutation> = graphql`
+  mutation UseUpdateDepreciationRecordMutation($fields: UpdateDepreciationRecordInput!) {
     updateDepreciationRecord(input: $fields) {
       __typename
       ... on CommonError {
@@ -24,8 +21,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateDepreciationRecord = {
   fetching: boolean;
   updateDepreciationRecord: (
-    variables: UpdateDepreciationRecordMutationVariables,
-  ) => Promise<UpdateDepreciationRecordMutation['updateDepreciationRecord'] | void>;
+    variables: UseUpdateDepreciationRecordMutation['variables'],
+  ) => Promise<UseUpdateDepreciationRecordMutation['response']['updateDepreciationRecord'] | void>;
 };
 
 const NOTIFICATION_ID = 'updateDepreciationRecord';
@@ -35,7 +32,7 @@ export const useUpdateDepreciationRecord = (): UseUpdateDepreciationRecord => {
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateDepreciationRecordDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Updating depreciation record'),
     errorMessage: t('Error updating depreciation record'),

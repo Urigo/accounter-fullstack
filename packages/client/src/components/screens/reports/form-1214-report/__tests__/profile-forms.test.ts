@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  Report1214ConsolidatedReport,
-  Report1214Form6111Obligation,
-} from '../../../../../gql/graphql.js';
+import { Report1214ConsolidatedReport, Report1214Form6111Obligation } from '../../../../../gql/graphql.js';
 import {
   booleanToTriState,
   companyFormSchema,

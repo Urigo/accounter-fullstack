@@ -1,15 +1,12 @@
-import {
-  AnnualAuditStepStatus,
-  SetAnnualAuditStepStatusDocument,
-  type SetAnnualAuditStepStatusMutation,
-  type SetAnnualAuditStepStatusMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { AnnualAuditStepStatus } from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import type { UseSetAnnualAuditStepStatusMutation } from '../relay/__generated__/UseSetAnnualAuditStepStatusMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAnnualAuditStepStatus($input: SetAnnualAuditStepStatusInput!) {
+const mutation: MutationNode<UseSetAnnualAuditStepStatusMutation> = graphql`
+  mutation UseSetAnnualAuditStepStatusMutation($input: SetAnnualAuditStepStatusInput!) {
     setAnnualAuditStepStatus(input: $input) {
       id
       ownerId
@@ -27,18 +24,18 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseSetAnnualAuditStepStatus = {
   fetching: boolean;
   setStepStatus: (
-    variables: SetAnnualAuditStepStatusMutationVariables,
-  ) => Promise<SetAnnualAuditStepStatusMutation['setAnnualAuditStepStatus'] | void>;
+    variables: UseSetAnnualAuditStepStatusMutation['variables'],
+  ) => Promise<UseSetAnnualAuditStepStatusMutation['response']['setAnnualAuditStepStatus'] | void>;
 };
 
 const NOTIFICATION_ID = 'setAnnualAuditStepStatus';
 
-const isCompleting = (variables: SetAnnualAuditStepStatusMutationVariables) =>
+const isCompleting = (variables: UseSetAnnualAuditStepStatusMutation['variables']) =>
   variables.input.status === AnnualAuditStepStatus.Completed;
 
 export const useSetAnnualAuditStepStatus = (): UseSetAnnualAuditStepStatus => {
   const { fetching, execute } = useApiMutation({
-    document: SetAnnualAuditStepStatusDocument,
+    mutation,
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.stepId}`,
     loadingMessage: variables =>

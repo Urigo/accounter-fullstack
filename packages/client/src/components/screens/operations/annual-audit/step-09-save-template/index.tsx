@@ -3,10 +3,10 @@ import { useQuery } from 'urql';
 import { useSetAnnualAuditStep09Status } from '@/hooks/use-set-annual-audit-step09-status.js';
 import {
   AllDynamicReportsDocument,
-  AnnualAuditReportType,
   AnnualAuditStepStatus,
   Step09SaveTemplateStatusDocument,
 } from '../../../../../gql/graphql.js';
+import { AnnualAuditReportType } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
 import { Button } from '../../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';

@@ -1,14 +1,11 @@
-import {
-  UpdateBusinessTripTravelAndSubsistenceExpenseDocument,
-  type UpdateBusinessTripTravelAndSubsistenceExpenseMutation,
-  type UpdateBusinessTripTravelAndSubsistenceExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation } from '../relay/__generated__/UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusinessTripTravelAndSubsistenceExpense(
+const mutation: MutationNode<UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation> = graphql`
+  mutation UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation(
     $fields: UpdateBusinessTripTravelAndSubsistenceExpenseInput!
   ) {
     updateBusinessTripTravelAndSubsistenceExpense(fields: $fields)
@@ -18,9 +15,9 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBusinessTripTravelAndSubsistenceExpense = {
   fetching: boolean;
   updateBusinessTripTravelAndSubsistenceExpense: (
-    variables: UpdateBusinessTripTravelAndSubsistenceExpenseMutationVariables,
+    variables: UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation['variables'],
   ) => Promise<
-    | UpdateBusinessTripTravelAndSubsistenceExpenseMutation['updateBusinessTripTravelAndSubsistenceExpense']
+    | UseUpdateBusinessTripTravelAndSubsistenceExpenseMutation['response']['updateBusinessTripTravelAndSubsistenceExpense']
     | void
   >;
 };
@@ -33,7 +30,7 @@ export const useUpdateBusinessTripTravelAndSubsistenceExpense =
     // TODO: add local data update method after update
 
     const { fetching, execute } = useApiMutation({
-      document: UpdateBusinessTripTravelAndSubsistenceExpenseDocument,
+      mutation,
       notificationId: NOTIFICATION_ID,
       loadingMessage: t('Updating trip travel&subsistence expense'),
       errorMessage: t('Error updating business trip travel&subsistence expense'),

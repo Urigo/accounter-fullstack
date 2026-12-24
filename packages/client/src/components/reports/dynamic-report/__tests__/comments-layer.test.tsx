@@ -11,7 +11,9 @@ import {
   type OperationResult,
 } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fromPromise, fromValue, mergeMap, pipe } from 'wonka';
+import type { Environment } from 'relay-runtime';
+import { map, pipe } from 'wonka';
+import { createTestEnvironment } from '../../../../relay/testing-environment.js';
 import { DynamicReportTemplateDocument } from '../../../../gql/graphql.js';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
 import {
@@ -21,6 +23,14 @@ import {
   type ThreadData,
 } from '../hooks/use-comments-layer.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -121,6 +131,32 @@ function operationName(operation: Operation): string {
   return definition?.kind === 'OperationDefinition' ? (definition.name?.value ?? '') : '';
 }
 
+/** The saves go through Relay, the reads through urql: one server and one log for both. */
+function mockRelay(server: MockServer, log: Recorded[]): Environment {
+  return createTestEnvironment(async (name, variables) => {
+    log.push({ name, kind: 'mutation', policy: '', variables });
+    if (name === 'UseSetDynamicReportThreadResolvedMutation') {
+      return {
+        data: {
+          setDynamicReportThreadResolved: {
+            id: variables['threadId'],
+            resolvedAt: variables['resolved'] ? '2026-07-02T00:00:00Z' : null,
+          },
+        },
+      };
+    }
+    // A gated post answers only once the test opens the gate.
+    await server.postGate;
+    if (server.failNextPost) {
+      const message = server.failNextPost;
+      server.failNextPost = undefined;
+      return { data: null, errors: [{ message, extensions: { code: 'NOT_FOUND' } }] };
+    }
+    const { nodeId } = variables['input'] as { nodeId: string };
+    return { data: { addDynamicReportComment: { id: `t-${nodeId}`, nodeId, resolvedAt: null } } };
+  });
+}
+
 function mockClient(server: MockServer, log: Recorded[]): Client {
   function respond(operation: Operation): OperationResult {
     const name = operationName(operation);
@@ -160,42 +196,6 @@ function mockClient(server: MockServer, log: Recorded[]): Client {
           },
           error: undefined,
         };
-      case 'AddDynamicReportComment': {
-        if (server.failNextPost) {
-          const message = server.failNextPost;
-          server.failNextPost = undefined;
-          return {
-            ...base,
-            data: undefined,
-            error: new CombinedError({
-              graphQLErrors: [{ message, extensions: { code: 'NOT_FOUND' } }],
-            }),
-          };
-        }
-        const input = variables['input'] as { nodeId: string };
-        return {
-          ...base,
-          data: {
-            addDynamicReportComment: {
-              id: `t-${input.nodeId}`,
-              nodeId: input.nodeId,
-              resolvedAt: null,
-            },
-          },
-          error: undefined,
-        };
-      }
-      case 'SetDynamicReportThreadResolved':
-        return {
-          ...base,
-          data: {
-            setDynamicReportThreadResolved: {
-              id: variables['threadId'],
-              resolvedAt: variables['resolved'] ? new Date() : null,
-            },
-          },
-          error: undefined,
-        };
       default:
         return {
           ...base,
@@ -204,17 +204,8 @@ function mockClient(server: MockServer, log: Recorded[]): Client {
         };
     }
   }
-  const exchange: Exchange = () => operations$ =>
-    pipe(
-      operations$,
-      mergeMap(operation => {
-        const result = respond(operation);
-        // A gated post answers only once the test opens the gate.
-        return server.postGate && operationName(operation) === 'AddDynamicReportComment'
-          ? fromPromise(server.postGate.then(() => result))
-          : fromValue(result);
-      }),
-    );
+  const exchange: Exchange = () => operations$ => pipe(operations$, map(respond));
+  current.environment = mockRelay(server, log);
   return new Client({ url: '/graphql', exchanges: [exchange] });
 }
 
@@ -337,7 +328,7 @@ describe('useCommentsLayer: posting', () => {
       expect(posted).toBe(true);
       const after = log.slice(logBefore);
       expect(after.map(entry => [entry.name, entry.kind])).toEqual([
-        ['AddDynamicReportComment', 'mutation'],
+        ['UseAddDynamicReportCommentMutation', 'mutation'],
         ['DynamicReportThreads', 'query'],
       ]);
       expect(after[0]?.variables).toEqual({
@@ -430,7 +421,7 @@ describe('useCommentsLayer: posting', () => {
     await act(async () => {
       expect(await result.current.setResolved(true)).toBe(true);
     });
-    const mutation = log.find(entry => entry.name === 'SetDynamicReportThreadResolved');
+    const mutation = log.find(entry => entry.name === 'UseSetDynamicReportThreadResolvedMutation');
     expect(mutation?.variables).toEqual({ threadId: 't-a1', resolved: true });
     expect(log.at(-1)).toMatchObject({ name: 'DynamicReportThreads', policy: 'network-only' });
   });

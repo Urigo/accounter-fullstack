@@ -12,6 +12,10 @@ Each run:
    `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
 4. runs `*.e2e.ts` in Chromium.
 
+Two of the files are there for changes that touch every screen, such as a shared hook or a
+dependency upgrade: `screens.e2e.ts` opens each address of the app and each tab on it, and
+`saves.e2e.ts` saves through the app's own forms. Add a new address to `SCREENS` in the first.
+
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
 variables or local defaults, it must be local (`assertLocalDatabaseOnly`: `ALLOW_REMOTE_DB` does not
 apply), and its name must end in `_e2e`, since the seed drops it.

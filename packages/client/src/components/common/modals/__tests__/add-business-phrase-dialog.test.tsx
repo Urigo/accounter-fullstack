@@ -1,7 +1,7 @@
+import type { UseUpdateBusinessMutation } from '../../../../relay/__generated__/UseUpdateBusinessMutation.graphql.js';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpdateBusinessMutationVariables } from '../../../../gql/graphql.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { AddBusinessPhraseDialog } from '../add-business-phrase-dialog.js';
 
@@ -11,7 +11,7 @@ import { AddBusinessPhraseDialog } from '../add-business-phrase-dialog.js';
 
 const { useQueryMock, updateBusinessMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
-  updateBusinessMock: vi.fn<(variables: UpdateBusinessMutationVariables) => Promise<unknown>>(),
+  updateBusinessMock: vi.fn<(variables: UseUpdateBusinessMutation['variables']) => Promise<unknown>>(),
 }));
 
 vi.mock('../../../../relay/form-query.js', async importOriginal => ({

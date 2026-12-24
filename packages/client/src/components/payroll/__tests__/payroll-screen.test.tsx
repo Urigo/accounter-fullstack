@@ -4,11 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  PayrollMonthPreviewDocument,
-  PayrollMonthRunDocument,
-  PayrollRunStatus,
-} from '../../../gql/graphql.js';
+import { PayrollMonthPreviewDocument, PayrollMonthRunDocument, PayrollRunStatus } from '../../../gql/graphql.js';
 import type { PayrollRole } from '../../../hooks/use-payroll-role.js';
 import { PayrollScreen } from '../payroll-run/index.js';
 import { payslipFixture, totalsFixture } from './fixtures.js';

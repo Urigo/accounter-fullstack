@@ -1,11 +1,8 @@
 import { useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { useClient } from 'urql';
-import {
-  DynamicReportSnapshotDocument,
-  type AccountantStatus,
-  type DynamicReportLeafApprovalInput,
-} from '../../../../gql/graphql.js';
+import { DynamicReportSnapshotDocument, type AccountantStatus } from '../../../../gql/graphql.js';
+import type { DynamicReportLeafApprovalInput } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import {
   applyBulk,

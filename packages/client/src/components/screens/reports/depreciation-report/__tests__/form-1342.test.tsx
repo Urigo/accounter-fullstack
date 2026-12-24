@@ -1,12 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  DepreciationForm1342PrintFragmentDoc,
-  DepreciationForm1342RowKind,
-  DepreciationForm1342SubColumnKey,
-  type DepreciationForm1342PrintFragment,
-} from '../../../../../gql/graphql.js';
+import { DepreciationForm1342PrintFragmentDoc, DepreciationForm1342RowKind, DepreciationForm1342SubColumnKey, type DepreciationForm1342PrintFragment } from '../../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../../gql/index.js';
 import { Form1342 } from '../form-1342.js';
 

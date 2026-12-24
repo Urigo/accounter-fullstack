@@ -1,36 +1,26 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
-import { NewFetchedDocumentFieldsFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { t } from '../../i18n/index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment NewFetchedDocumentFields on Document {
-    id
-    documentType
-    charge {
-      id
-      userDescription
-      counterparty {
-        id
-        name
-      }
-    }
-  }
-`;
+/** A document that was just added, as the mutations that add documents select it. */
+export type NewDocument = {
+  readonly id: string;
+  readonly charge?: {
+    readonly id: string;
+    readonly userDescription?: string | null;
+    readonly counterparty?: { readonly name: string } | null;
+  } | null;
+};
 
 export interface Props {
-  data: FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>[];
+  data: readonly NewDocument[];
 }
 
 export const NewDocumentsList = ({ data }: Props): ReactElement => {
-  const documents = data.map(doc => getFragmentData(NewFetchedDocumentFieldsFragmentDoc, doc));
-
   return (
     <div className="flex flex-col gap-4 mt-5">
-      {documents
+      {data
         .filter(({ charge }) => charge)
         .map(doc => (
           <Link

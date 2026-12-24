@@ -10,12 +10,12 @@ import {
   BillingCycle,
   MonthlyDocumentsDraftsDocument,
   NewDocumentDraftFragmentDoc,
-  type IssueMonthlyDocumentsMutationVariables,
 } from '../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { useGetOpenContracts } from '../../../../hooks/use-get-all-contracts.js';
 import { useIssueMonthlyDocuments } from '../../../../hooks/use-issue-monthly-documents.js';
 import { t } from '../../../../i18n/index.js';
+import type { UseIssueMonthlyDocumentsMutation } from '../../../../relay/__generated__/UseIssueMonthlyDocumentsMutation.graphql.js';
 import {
   ConfirmationModal,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
@@ -38,14 +38,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js'
 import { AddDocumentToIssue } from './add-document-to-issue.js';
 import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 
-export type IssueDocumentsVariables = Omit<
-  IssueMonthlyDocumentsMutationVariables,
-  'generateDocumentsInfo'
-> & {
-  generateDocumentsInfo: Extract<
-    IssueMonthlyDocumentsMutationVariables['generateDocumentsInfo'],
-    unknown[]
-  >;
+export type IssueDocumentsVariables = {
+  /** Mutable, as the form edits it. */
+  generateDocumentsInfo: UseIssueMonthlyDocumentsMutation['variables']['generateDocumentsInfo'][number][];
 };
 
 type IssueDocumentsTableProps = {

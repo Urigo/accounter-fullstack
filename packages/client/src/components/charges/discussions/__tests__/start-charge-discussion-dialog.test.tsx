@@ -2,10 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionKind,
-  DocumentType,
-} from '../../../../gql/graphql.js';
+import { DiscussionKind, DocumentType } from '../../../../gql/graphql.js';
 import { onDiscussionsChanged } from '../discussion-changes.js';
 import { StartChargeDiscussionDialog } from '../start-charge-discussion-dialog.js';
 import { BUSINESS_ID } from './discussion-fixtures.js';
