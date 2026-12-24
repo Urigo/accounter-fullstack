@@ -240,8 +240,6 @@
   "Failed to get balance transactions": "טעינת התנועות של דו\"ח היתרות נכשלה",
   "Template \"{0}\" is locked and cannot be modified. Unlock it first.": "התבנית \"{0}\" נעולה ולא ניתן לשנות אותה. בטלו תחילה את הנעילה.",
   "6111 settings can only be saved for the business you're working in; switch to it first": "ניתן לשמור הגדרות 6111 רק לעסק שבו אתם עובדים כעת; עברו אליו תחילה",
-  "Charge ID missing for transaction ID {0}": "חסר מזהה חיוב לתנועה עם מזהה {0}",
-  "Charge not found for ID {0}": "לא נמצא חיוב עם מזהה {0}",
   "Comments need a signed-in user": "כדי להוסיף תגובות יש להתחבר",
   "Comment \"{0}\" not found, or it is not yours to change": "התגובה \"{0}\" לא נמצאה, או שאינכם רשאים לשנות אותה",
   "Failed to get threads of dynamic report \"{0}\"": "טעינת השרשורים של הדו\"ח הדינמי \"{0}\" נכשלה",

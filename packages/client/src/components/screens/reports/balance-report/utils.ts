@@ -4,6 +4,12 @@ import {
   formatTimelessDate,
   type TimelessDateString,
 } from '../../../../helpers/dates.js';
+import {
+  readIdsParam,
+  readLegacyReportFilter,
+  REPORT_BUSINESS_PARAM,
+  reportHref,
+} from '../../../../helpers/report-address.js';
 import { t } from '../../../../i18n/index.js';
 import type {
   BalanceReportFilters,
@@ -102,8 +108,6 @@ export function defaultBalanceReportFilter(today = new Date()): BalanceReportFil
   };
 }
 
-const readIds = (value: string | null): string[] => value?.split(',').filter(Boolean) ?? [];
-
 /** The filter a URL asks for. Anything missing or broken in it falls back to the default. */
 export function readBalanceReportFilter(searchParams: URLSearchParams): BalanceReportFilter {
   const filter = defaultBalanceReportFilter();
@@ -117,15 +121,15 @@ export function readBalanceReportFilter(searchParams: URLSearchParams): BalanceR
   }
   const period = searchParams.get('period')?.toUpperCase().replace('-', '_');
   filter.period = PERIOD_LENGTHS.find(length => length === period) ?? filter.period;
-  filter.businessId = searchParams.get('business') ?? undefined;
+  filter.businessId = searchParams.get(REPORT_BUSINESS_PARAM) ?? undefined;
   filter.compareYearBefore = searchParams.get('compare') === 'year-before';
   filter.dailyBankBalance = searchParams.get('balances') === 'daily';
   filter.includeInternalTransfers = searchParams.get('ownTransfers') === 'show';
   if (searchParams.has('ownAccounts')) {
-    filter.internalBusinessIds = readIds(searchParams.get('ownAccounts'));
+    filter.internalBusinessIds = readIdsParam(searchParams, 'ownAccounts');
   }
   for (const list of LIST_FILTERS) {
-    filter[list] = readIds(searchParams.get(LIST_PARAMS[list]));
+    filter[list] = readIdsParam(searchParams, LIST_PARAMS[list]);
   }
   return filter;
 }
@@ -133,42 +137,19 @@ export function readBalanceReportFilter(searchParams: URLSearchParams): BalanceR
 /** The report's address: only what differs from the default report is in it. */
 export function balanceReportHref(filter: BalanceReportFilter, openPeriod?: string | null): string {
   const defaults = defaultBalanceReportFilter();
-  // Commas between ids stay as they are, which keeps the address readable.
-  const params: string[] = [];
-  const add = (name: string, value: string) =>
-    params.push(`${name}=${encodeURIComponent(value).replaceAll('%2C', ',')}`);
-  if (filter.businessId) {
-    add('business', filter.businessId);
-  }
-  if (filter.fromDate !== defaults.fromDate) {
-    add('from', filter.fromDate);
-  }
-  if (filter.toDate !== defaults.toDate) {
-    add('to', filter.toDate);
-  }
-  if (filter.period !== defaults.period) {
-    add('period', filter.period.toLowerCase().replace('_', '-'));
-  }
-  if (filter.includeInternalTransfers) {
-    add('ownTransfers', 'show');
-  } else if (filter.internalBusinessIds) {
-    add('ownAccounts', filter.internalBusinessIds.join(','));
-  }
-  for (const list of LIST_FILTERS) {
-    if (filter[list].length > 0) {
-      add(LIST_PARAMS[list], filter[list].join(','));
-    }
-  }
-  if (filter.compareYearBefore) {
-    add('compare', 'year-before');
-  }
-  if (filter.dailyBankBalance) {
-    add('balances', 'daily');
-  }
-  if (openPeriod) {
-    add(OPEN_PERIOD_PARAM, openPeriod);
-  }
-  return `/reports/balance${params.length > 0 ? `?${params.join('&')}` : ''}`;
+  return reportHref('/reports/balance', {
+    [REPORT_BUSINESS_PARAM]: filter.businessId || null,
+    from: filter.fromDate !== defaults.fromDate && filter.fromDate,
+    to: filter.toDate !== defaults.toDate && filter.toDate,
+    period: filter.period !== defaults.period && filter.period.toLowerCase().replace('_', '-'),
+    ownTransfers: filter.includeInternalTransfers && 'show',
+    // With none chosen it is still in the address: no list means the ones of the settings.
+    ownAccounts: filter.includeInternalTransfers ? null : filter.internalBusinessIds?.join(','),
+    ...Object.fromEntries(LIST_FILTERS.map(list => [LIST_PARAMS[list], filter[list]])),
+    compare: filter.compareYearBefore && 'year-before',
+    balances: filter.dailyBankBalance && 'daily',
+    [OPEN_PERIOD_PARAM]: openPeriod || null,
+  });
 }
 
 /** Whether two lists hold the same ids, in any order. */
@@ -199,10 +180,8 @@ export function legacyBalanceReportHref(
     return null;
   }
   const filter = defaultBalanceReportFilter();
-  let old: Record<string, unknown>;
-  try {
-    old = (JSON.parse(decodeURIComponent(param)) ?? {}) as Record<string, unknown>;
-  } catch {
+  const old = readLegacyReportFilter(param);
+  if (!old) {
     return balanceReportHref(filter);
   }
   const ids = (value: unknown): string[] =>

@@ -17,6 +17,7 @@
   "Cumulative Balance": "יתרה מצטברת",
   "Total Income and Expense, currency {currency}, {from} - {to}": "סה\"כ הכנסות והוצאות, מטבע {currency}, {from} - {to}",
   "Total Income and Expense per Month": "סה\"כ הכנסות והוצאות לפי חודש",
+  "without transfers between own accounts": "ללא העברות בין החשבונות של העסק",
   "Monthly Income / Expense Chart": "תרשים הכנסות / הוצאות חודשי",
   "Accountant Approvals Status": "סטטוס אישורי רואה חשבון",
   "Total charges: {count}": "סה\"כ חיובים: {count}",

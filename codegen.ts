@@ -101,8 +101,6 @@ const config: CodegenConfig = {
           BalanceReportBankBalance: '../modules/reports/types.js#BalanceReportBankBalanceProto',
           BalanceReportPeriod: '../modules/reports/types.js#BalanceReportPeriodProto',
           BalanceReportTotals: '../modules/reports/types.js#BalanceReportTotalsProto',
-          BalanceTransactions:
-            '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
           BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
           BankTransferOrder:
