@@ -34,7 +34,6 @@ describe('useClassificationMoves', () => {
   const refetch = vi.fn();
 
   function Harness({ entities, tab }: Args): ReactElement {
-    // oxlint-disable-next-line react-hooks/globals -- the test reads what the hook returned
     result = useClassificationMoves({ entities, tab, refetch });
     return <div />;
   }

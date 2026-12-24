@@ -128,13 +128,13 @@ export default gql`
     accountNumber: String
   }
 
-  " result of generatePayrollRunFiles " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation result
+  " result of generatePayrollRunFiles "
   type PayrollRunFilesResult {
     files: [PayrollRunFile!]!
     skipped: [PayrollRunFileSkipped!]!
   }
 
-  " a run file that was not produced, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollRunFilesResult
+  " a run file that was not produced, and why "
   type PayrollRunFileSkipped {
     kind: PayrollRunFileKind!
     fundId: UUID
@@ -283,7 +283,7 @@ export default gql`
     ytd: PayslipYtd!
   }
 
-  " one line of a payslip " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  " one line of a payslip "
   type PayslipLine {
     code: String!
     label: String!
@@ -292,7 +292,7 @@ export default gql`
     rate: Float
   }
 
-  " year-to-date figures " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  " year-to-date figures "
   type PayslipYtd {
     taxYear: Int!
     months: Int!
@@ -306,7 +306,7 @@ export default gql`
     imputedIncome: Float!
   }
 
-  " totals of a month's payroll " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  " totals of a month's payroll "
   type PayrollTotals {
     workerCount: Int!
     gross: Float!
@@ -326,7 +326,7 @@ export default gql`
     form102: Form102Totals
   }
 
-  " the figures of the monthly Form 102 " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of PayrollTotals
+  " the figures of the monthly Form 102 "
   type Form102Totals {
     employeeCount: Int!
     controllingShareholderCount: Int!
@@ -339,7 +339,7 @@ export default gql`
     totalContributions: Float!
   }
 
-  " a worker left out of a payroll calculation, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  " a worker left out of a payroll calculation, and why "
   type PayrollSkippedWorker {
     worker: Worker!
     reason: String!
@@ -393,7 +393,7 @@ export default gql`
     createdAt: DateTime!
   }
 
-  " a worker's change against the previous month " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of a run or preview
+  " a worker's change against the previous month "
   type PayrollWorkerDiff {
     workerId: UUID!
     worker: Worker!
@@ -473,7 +473,7 @@ export default gql`
     UNEXPECTED
   }
 
-  " one counterparty of a salary charge: what the salary records say and what was paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollReconciliation
+  " one counterparty of a salary charge: what the salary records say and what was paid "
   type PayrollReconciliationLine {
     kind: PayrollReconciliationKind!
     " the employee, fund or authority; null when unknown "
@@ -488,7 +488,7 @@ export default gql`
     deferred: Boolean!
   }
 
-  " the salary records of a charge against its transactions " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  " the salary records of a charge against its transactions "
   type PayrollReconciliation {
     balanced: Boolean!
     lines: [PayrollReconciliationLine!]!
@@ -523,7 +523,7 @@ export default gql`
     CALCULATED
   }
 
-  " the payroll of a salary charge's month against what the charge paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  " the payroll of a salary charge's month against what the charge paid "
   type ChargeCalculatedPayroll {
     " YYYY-MM: the month before the charge's earliest payment; null when it has none "
     month: String

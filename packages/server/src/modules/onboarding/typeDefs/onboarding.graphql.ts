@@ -9,6 +9,7 @@ export default gql`
   extend type Mutation {
     " Create a tenant with its reference data and invite its owner. Super-admin only "
     bootstrapNewClient(input: BootstrapClientInput!): BootstrapClientResult! @requiresSignIn
+    " Import the accounts of a uniform-format export (BKMVDATA, and optionally its INI file) into a business: each account becomes a business, and missing sort codes are added. Nothing is imported when the file is invalid "
     importShaamFile(ownerId: ID!, bkmvdata: FileScalar!, ini: FileScalar): ImportShaamFileResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

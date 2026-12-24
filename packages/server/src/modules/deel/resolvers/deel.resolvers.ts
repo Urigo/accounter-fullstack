@@ -1,8 +1,11 @@
 import { GraphQLError } from 'graphql';
+import { getLogger } from '../../../observability/log.js';
 import { backfillDeelBillingTypes } from '../helpers/backfill-billing-types.helper.js';
 import { syncDeelDocuments } from '../helpers/sync-deel-documents.helper.js';
 import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
 import type { DeelModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 export const deelResolvers: DeelModule.Resolvers = {
   Mutation: {
@@ -34,7 +37,7 @@ export const deelResolvers: DeelModule.Resolvers = {
           console.warn(`Deel sync: ${issue}`);
         }
         for (const note of notes) {
-          console.info(`Deel sync: ${note}`);
+          log('info', 'deel-sync-note', { note });
         }
         return charges.map(({ charge }) => charge);
       } catch (error) {

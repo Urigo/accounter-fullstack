@@ -1,10 +1,9 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { connectTestDb, closeTestDb } from '../../../../__tests__/helpers/db-connection.js';
+import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import type {
   PoalimDepositTaxEventInput,
-  IsracardTransactionInput,
   PoalimForeignTransactionInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,

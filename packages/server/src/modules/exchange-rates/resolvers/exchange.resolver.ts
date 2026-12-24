@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { getLogger } from '../../../observability/log.js';
 import { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
@@ -20,6 +21,8 @@ import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.prov
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * The base and quote transactions of a conversion charge, or null when its transactions don't
@@ -189,7 +192,7 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       }
 
       if (!rate) {
-        console.log(`Couldn't find any source conversion rate for charge ID="${dbCharge.id}"`);
+        log('info', 'conversion-rate-missing', { chargeId: dbCharge.id });
         return null;
       }
 

@@ -297,14 +297,12 @@ async function main(): Promise<void> {
     (sum, group) => sum + group.descriptions.length + (group.empty?.length ?? 0),
     0,
   );
-  // oxlint-disable-next-line no-console
   console.log(
     `[e2e] Seeded ${e2eDatabase.database} with ${charges} charges in ${Date.now() - started} ms`,
   );
 }
 
 main().catch(error => {
-  // oxlint-disable-next-line no-console
   console.error('[e2e] Seeding failed:', error);
   process.exit(1);
 });

@@ -530,6 +530,7 @@ describe('fetchRemoteDocument', () => {
     const fetchMock = vi.fn(async () => response());
     vi.stubGlobal('fetch', fetchMock);
 
+    // oxlint-disable-next-line vitest/valid-expect -- attached before the clock moves, awaited below
     const refused = expect(fetchRemoteDocument('https://stalled.example/a.pdf')).rejects.toThrow(
       /Timed out resolving host: stalled\.example/,
     );

@@ -26,7 +26,7 @@ export default gql`
     amount: FinancialAmount!
   }
 
-  " a charge that still owes an employee for an expense they paid, which a salary may refund " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  " a charge that still owes an employee for an expense they paid, which a salary may refund "
   type SalaryReimbursementSuggestion {
     employee: LtdFinancialEntity!
     charge: Charge!

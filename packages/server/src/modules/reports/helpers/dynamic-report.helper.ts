@@ -209,7 +209,6 @@ const legacyDynamicReportNodeData = z
   })
   .loose();
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-vars
 const legacyDynamicReportNode = z
   .object({
     id: z.union([z.string(), z.number()]),
