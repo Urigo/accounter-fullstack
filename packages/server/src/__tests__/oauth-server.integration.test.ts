@@ -104,7 +104,7 @@ async function callApi(
 }
 
 const connectedApps = async (browser: TestBrowser) =>
-  (await browser.graphql('{ myAccount { connectedApps { id name host lastUsedAt } } }')).data
+  (await browser.graphql('{ myAccount { connectedApps { id name host access lastUsedAt } } }')).data
     ?.myAccount.connectedApps;
 
 const register = (body: unknown, headers: Record<string, string> = {}) =>
@@ -219,6 +219,7 @@ describe('connecting an assistant', () => {
         id: expect.any(String),
         name: 'Assistant',
         host: APP_HOST,
+        access: 'READ_WRITE',
         lastUsedAt: expect.any(String),
       },
     ]);
@@ -332,6 +333,7 @@ describe('access to only read', () => {
   it('is what the person can choose, whatever the app asks for', async () => {
     const { browser } = await openMember();
     const tokens = await connect(browser, await registerAssistant(), { access: 'READ' });
+    expect(await connectedApps(browser)).toMatchObject([{ access: 'READ' }]);
     expect(tokens.scope).toBe('accounter:read');
     expect((await callApi(tokens.access_token)).body.data?.viewer.status).toBe('ACTIVE');
     const { errors } = (await callApi(tokens.access_token, MUTATION)).body;

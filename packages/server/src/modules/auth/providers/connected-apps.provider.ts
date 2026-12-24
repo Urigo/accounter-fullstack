@@ -2,13 +2,16 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type { ClientInfo } from '../../../auth/client-info.js';
 import { isLoopbackUrl } from '../../../auth/config.js';
+import { WRITE_SCOPE } from '../../../auth/oauth/scopes.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type { IDisconnectAppQuery, IListConnectedAppsQuery } from '../types.js';
+import type { AccessTokenAccess } from './access-tokens.provider.js';
 import { UserAccountsProvider } from './user-accounts.provider.js';
 
 // A grant is what a person allowed an app. Its refresh tokens carry its id, and each use makes one.
 const listConnectedApps = sql<IListConnectedAppsQuery>`
   SELECT g.id, g.created_at, g.expires_at AS "expires_at!",
+    g.payload -> 'resources' AS allowed_scopes,
     c.payload ->> 'client_name' AS client_name,
     c.payload -> 'redirect_uris' AS redirect_uris,
     (
@@ -38,6 +41,7 @@ export type ConnectedApp = {
   id: string;
   name: string | null;
   host: string | null;
+  access: AccessTokenAccess;
   connectedAt: Date;
   lastUsedAt: Date | null;
   expiresAt: Date;
@@ -60,6 +64,7 @@ export class ConnectedAppsProvider {
       id: row.id,
       name: row.client_name,
       host: webHostOf(row.redirect_uris as string[] | null),
+      access: accessOf(row.allowed_scopes as Record<string, string>),
       connectedAt: row.created_at,
       lastUsedAt: row.last_used_at,
       expiresAt: row.expires_at,
@@ -81,6 +86,12 @@ export class ConnectedAppsProvider {
       }
     });
   }
+}
+
+/** What a grant allows, from the scopes it has for each server that takes its tokens. */
+function accessOf(allowedScopes: Record<string, string>): AccessTokenAccess {
+  const scopes = Object.values(allowedScopes).flatMap(scope => scope.split(' '));
+  return scopes.includes(WRITE_SCOPE) ? 'READ_WRITE' : 'READ';
 }
 
 /** The website an app sends people back to; null when it is a program on their own computer. */

@@ -149,6 +149,8 @@ export default gql`
     name: String
     " Where the app takes the caller after they allow it, such as claude.ai; null when that is a program on their own computer "
     host: String
+    " What the caller allowed it to do "
+    access: AccessTokenAccess!
     connectedAt: DateTime!
     lastUsedAt: DateTime
     " When it has to ask the caller again "
