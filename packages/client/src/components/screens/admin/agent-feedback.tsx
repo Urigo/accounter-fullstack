@@ -9,7 +9,7 @@ import { useSetAgentFeedbackStatus } from '@/hooks/use-set-agent-feedback-status
 import { useSessionViewer } from '@/hooks/use-viewer.js';
 import { AgentFeedbackKind, AgentFeedbackStatus } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';

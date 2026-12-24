@@ -8,7 +8,7 @@ import {
 import { isObjectEmpty } from '../../helpers/form.js';
 import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { ChargesFilters, useChargesFilter } from '../charges/charges-filters/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';

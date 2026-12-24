@@ -1,11 +1,10 @@
 import { useEffect, useMemo } from 'react';
-import { useQuery } from 'urql';
-import { MyMembershipsDocument } from '../gql/graphql.js';
-import { UNSCOPED_OPERATION_CONTEXT } from '../providers/urql.js';
+import { graphql } from 'react-relay';
+import type { UseMyMembershipsQuery } from '../relay/__generated__/UseMyMembershipsQuery.graphql.js';
+import { useSectionQuery } from '../relay/section-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query MyMemberships {
+const query = graphql`
+  query UseMyMembershipsQuery {
     myMemberships {
       id
       businessId
@@ -31,7 +30,7 @@ type UseMyMemberships = {
  * Scoping this query would be circular: its result is the list a user picks
  * from to change the scope, so narrowing it by the current scope hides the
  * other businesses' names behind bare UUIDs and strands the user in whatever
- * scope they chose. `UNSCOPED_OPERATION_CONTEXT` is what exempts it.
+ * scope they chose. `unscoped` is what exempts it.
  *
  * Errors are logged, never toasted: this is background enrichment behind a
  * dropdown, and `myMemberships` is role-gated, so a caller outside the gate
@@ -39,11 +38,11 @@ type UseMyMemberships = {
  * an empty list and fall back.
  */
 export const useMyMemberships = ({ pause = false }: { pause?: boolean } = {}): UseMyMemberships => {
-  const [{ data, fetching, error }] = useQuery({
-    query: MyMembershipsDocument,
-    context: UNSCOPED_OPERATION_CONTEXT,
-    pause,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<UseMyMembershipsQuery>(
+    query,
+    {},
+    { pause, unscoped: true, quiet: true },
+  );
 
   useEffect(() => {
     if (error) {

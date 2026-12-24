@@ -6,8 +6,8 @@ import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { ChargeSortByField, type ChargeFilter } from '@/gql/graphql.js';
-import { UserContext } from '@/providers/user-provider.js';
-import { RelayProvider } from '@/relay/environment.js';
+import { UserContext } from '@/providers/user-context.js';
+import { RelayProvider } from '@/relay/relay-provider.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../../i18n/index.js';
 import {

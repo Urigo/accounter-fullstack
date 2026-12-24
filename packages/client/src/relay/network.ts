@@ -11,6 +11,7 @@ import {
 } from 'relay-runtime';
 import { toast } from 'sonner';
 import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
+import { mutationGeneration, noteMutationAnswered } from '../helpers/mutation-generation.js';
 import { t } from '../i18n/index.js';
 import { translateErrors, withServerText } from '../i18n/server-text.js';
 import {
@@ -79,7 +80,12 @@ async function* readParts(response: Response): AsyncGenerator<ResponsePart> {
   }
 }
 
-const sentTimes = new Map<string, number>();
+/** When each query was last sent, and how many mutations had been answered by then. */
+const sentTimes = new Map<string, { at: number; generation: number }>();
+
+const noteSent = (key: string): void => {
+  sentTimes.set(key, { at: Date.now(), generation: mutationGeneration() });
+};
 
 /**
  * The key a send is noted under: the operation's name and the variables in the form Relay sends
@@ -98,21 +104,18 @@ function sentKey(query: GraphQLTaggedNode, variables: Variables): string {
   return keyOf(request.node.params.name, request.variables);
 }
 
-/**
- * When the query was last sent with these variables, whoever sent it (a route loader, a prefetch, a
- * screen's own read). A screen that finds its data in the store uses this to decide whether the
- * data is recent enough to show without asking again.
- */
-export function lastSentAt(query: GraphQLTaggedNode, variables: Variables): number | undefined {
-  return sentTimes.get(sentKey(query, variables));
-}
-
 /** Data fetched less than this long ago is shown as it is, without asking the server again. */
 export const FRESH_MS = 30_000;
 
-/** Whether the query was sent with these variables less than `FRESH_MS` ago. */
+/**
+ * Whether the query was sent with these variables less than `FRESH_MS` ago, whoever sent it (a
+ * route loader, a prefetch, a screen's own read), and nothing was saved since. A screen that finds
+ * its data in the store uses this to decide whether to show it without asking again: a save through
+ * either client may have changed it.
+ */
 export function wasSentRecently(query: GraphQLTaggedNode, variables: Variables): boolean {
-  return Date.now() - (lastSentAt(query, variables) ?? 0) <= FRESH_MS;
+  const sent = sentTimes.get(sentKey(query, variables));
+  return !!sent && sent.generation === mutationGeneration() && Date.now() - sent.at <= FRESH_MS;
 }
 
 /**
@@ -125,7 +128,7 @@ export function forgetSent(query: GraphQLTaggedNode, variables: Variables): void
 
 /** Records that what the query returns for these variables has just been fetched another way. */
 export function noteFetched(query: GraphQLTaggedNode, variables: Variables): void {
-  sentTimes.set(sentKey(query, variables), Date.now());
+  noteSent(sentKey(query, variables));
 }
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
@@ -142,10 +145,18 @@ export const QUIET_REQUEST = { metadata: { quiet: true } } as const;
  */
 export const FAILURE_REPORTED_BY_CALLER = { metadata: { quietWithoutData: true } } as const;
 
+/**
+ * A request's `metadata.onErrors`: told of the GraphQL errors in its answer, which Relay itself
+ * keeps from the caller when there is data beside them.
+ */
+export type OnErrors = (errors: GraphQLError[]) => void;
+
 export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
   Observable.create<GraphQLResponse>(sink => {
     const quiet = cacheConfig?.metadata?.quiet === true;
     const quietWithoutData = quiet || cacheConfig?.metadata?.quietWithoutData === true;
+    const unscoped = cacheConfig?.metadata?.unscoped === true;
+    const onErrors = cacheConfig?.metadata?.onErrors as OnErrors | undefined;
     const abort = new AbortController();
     // Set once the whole response was handed over. Relay then ends its subscription, which must
     // not abort the request: the browser may still be reading the response's closing bytes, and
@@ -158,7 +169,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
         fetch(resolveGraphQLUrl(), {
           method: 'POST',
           headers: {
-            ...(await getAuthHeaders()),
+            ...(await getAuthHeaders({ unscoped })),
             'content-type': 'application/json',
             accept: INCREMENTAL_ACCEPT,
           },
@@ -169,7 +180,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
 
     const run = async (): Promise<void> => {
       // Relay hands the network its own form of the variables, the form `sentKey` puts others in.
-      sentTimes.set(keyOf(request.name, variables), Date.now());
+      noteSent(keyOf(request.name, variables));
       let reauthenticated = false;
       let networkFailures = 0;
       for (;;) {
@@ -193,6 +204,9 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
             if (!quiet && !(quietWithoutData && withoutData)) {
               reportGraphQLErrors(errors, request.operationKind === 'mutation');
             }
+            if (errors.length > 0) {
+              onErrors?.(errors);
+            }
             const responses = toRelayResponses(part);
             if (responses.length > 0) {
               emitted = true;
@@ -203,6 +217,9 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
             continue;
           }
           finished = true;
+          if (request.operationKind === 'mutation') {
+            noteMutationAnswered();
+          }
           sink.complete();
           return;
         } catch (error) {
@@ -214,6 +231,10 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
             networkFailures++;
             await sleep(RETRY_DELAY_MS * networkFailures);
             continue;
+          }
+          if (request.operationKind === 'mutation') {
+            // It may have run before the connection failed.
+            noteMutationAnswered();
           }
           if (!quietWithoutData) {
             reportNetworkError(error);

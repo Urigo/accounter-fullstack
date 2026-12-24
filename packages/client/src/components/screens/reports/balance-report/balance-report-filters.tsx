@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import {
   ComboBox,
   DatePickerInput,

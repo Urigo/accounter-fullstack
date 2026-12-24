@@ -8,7 +8,7 @@ import type {
   UpdateTaxCategoryMutationVariables,
 } from '../../../../gql/graphql.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { Form } from '../../../ui/form.js';
 import { ModifyTaxCategoryFields } from '../modify-tax-category-fields.js';
 import { TaxCategoryForm } from '../tax-category-form.js';
@@ -126,10 +126,7 @@ describe('TaxCategoryForm', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory, ...overrides }}
-            onSaved={onSaved}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, ...overrides }} onSaved={onSaved} />
         </UserContext.Provider>,
       ),
     );
@@ -197,7 +194,9 @@ describe('TaxCategoryForm', () => {
     updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
     render();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
     await submit();
 
     expect(updateTaxCategoryMock).toHaveBeenCalledWith({
@@ -478,10 +477,16 @@ describe('TaxCategoryForm', () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();
 
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!.click());
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!
+          .click(),
+      );
 
       expect(note()?.dataset.source).toBe('derived');
-      expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+      expect(note()?.textContent).toBe(
+        `Derived from sort code Travel (900): ${formatIrsCode(2500)}`,
+      );
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
@@ -511,10 +516,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory }}
-            readOnly={readOnly}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory }} readOnly={readOnly} />
         </UserContext.Provider>,
       ),
     );
@@ -570,10 +572,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory, irsCode: 2400 }}
-            readOnly
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, irsCode: 2400 }} readOnly />
         </UserContext.Provider>,
       ),
     );
@@ -626,7 +625,9 @@ describe('ModifyTaxCategoryFields', () => {
     act(() => root.render(<InsertFields />));
     expect(container.querySelector('[data-testid="irs-code-source"]')).toBeNull();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
 
     expect(
       container.querySelector<HTMLElement>('[data-testid="irs-code-source"]')?.textContent,

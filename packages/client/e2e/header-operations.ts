@@ -5,10 +5,10 @@
  * list.
  */
 export const HEADER_OPERATIONS: ReadonlySet<string> = new Set([
-  'HeaderAttentionCount',
-  'HeaderSyncStatus',
-  'HeaderReceiptsToIssueCount',
-  'DiscussionOpenIssues',
-  'NewAgentFeedbackCount',
-  'MyMemberships',
+  'AttentionBadgeQuery',
+  'SyncStatusQuery',
+  'ReceiptsToIssueBadgeQuery',
+  'UseOpenIssuesCountQuery',
+  'UseAgentFeedbackCountQuery',
+  'UseMyMembershipsQuery',
 ]);

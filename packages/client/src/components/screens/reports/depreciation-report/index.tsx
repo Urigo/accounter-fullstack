@@ -9,7 +9,7 @@ import { formatStringifyAmount } from '../../../../helpers/index.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { Button } from '../../../ui/button.js';

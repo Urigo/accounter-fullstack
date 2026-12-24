@@ -6,7 +6,7 @@ import { flexRender, useTable, type ColumnDef, type SortingState } from '@tansta
 import { getFragmentData } from '@/gql/fragment-masking.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import { ROUTES } from '@/router/routes.js';
 import {
   Currency,

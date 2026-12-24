@@ -1,15 +1,15 @@
 import type { ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
-import { useQuery } from 'urql';
-import { ChargeBankValueDateRestatementsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { useDismissBankValueDateRestatement } from '../../../hooks/use-dismiss-bank-value-date-restatement.js';
 import { t, tc } from '../../../i18n/index.js';
+import type { BankValueDateRestatementsQuery } from '../../../relay/__generated__/BankValueDateRestatementsQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeBankValueDateRestatements($chargeId: UUID!) {
+const query = graphql`
+  query BankValueDateRestatementsQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       metadata {
@@ -62,10 +62,7 @@ export function BankValueDateRestatementsNotice({
 }: {
   chargeId: string;
 }): ReactElement | null {
-  const [{ data }, refetch] = useQuery({
-    query: ChargeBankValueDateRestatementsDocument,
-    variables: { chargeId },
-  });
+  const [{ data }, refetch] = useSectionQuery<BankValueDateRestatementsQuery>(query, { chargeId });
   const { dismiss, fetching } = useDismissBankValueDateRestatement();
   const restatements = data?.charge?.metadata?.bankValueDateRestatements ?? [];
   if (restatements.length === 0) return null;
@@ -84,7 +81,7 @@ export function BankValueDateRestatementsNotice({
                 size="sm"
                 disabled={fetching}
                 onClick={async () => {
-                  if (await dismiss({ id: r.id })) refetch({ requestPolicy: 'network-only' });
+                  if (await dismiss({ id: r.id })) void refetch();
                 }}
               >
                 {tc('close', 'Dismiss')}

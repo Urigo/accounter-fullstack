@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { ChargeHooksContext, type ChargeHooks } from '../../components/charges/charge-hooks.js';
-import { RelayProvider } from '../environment.js';
+import { RelayProvider } from '../relay-provider.js';
 import { useBatchUpdateChargesAccountantApprovalRelay } from './batch-update-charges-accountant-approval.js';
 import { useBatchUpdateChargesTagsRelay } from './batch-update-charges-tags.js';
 import { useFetchMultipleChargesRelay } from './fetch-multiple-charges.js';

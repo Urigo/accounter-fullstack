@@ -1,11 +1,29 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllOpenContractsDocument, type AllOpenContractsQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type {
+  UseGetAllContractsQuery,
+  UseGetAllContractsQuery$data,
+} from '../relay/__generated__/UseGetAllContractsQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-export type AllOpenContracts = Array<
-  NonNullable<AllOpenContractsQuery['allOpenContracts']>[number]
->;
+const query = graphql`
+  query UseGetAllContractsQuery {
+    allOpenContracts {
+      id
+      client {
+        id
+        originalBusiness {
+          id
+          name
+        }
+      }
+      billingCycle
+    }
+  }
+`;
+
+export type AllOpenContracts = Array<UseGetAllContractsQuery$data['allOpenContracts'][number]>;
 
 type UseGetContracts = {
   fetching: boolean;
@@ -15,9 +33,7 @@ type UseGetContracts = {
 };
 
 export const useGetOpenContracts = (): UseGetContracts => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllOpenContractsDocument,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetAllContractsQuery>(query, {});
 
   useQueryErrorToast(error, 'contracts');
 
@@ -40,7 +56,7 @@ export const useGetOpenContracts = (): UseGetContracts => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    refresh,
     openContracts,
     selectableOpenContracts,
   };

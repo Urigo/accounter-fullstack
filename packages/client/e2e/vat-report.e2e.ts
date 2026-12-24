@@ -28,7 +28,7 @@ const [CHARGE] = TAGGABLE.descriptions as [string];
 const URQL_PAGE_OPERATIONS = [
   'VatMonthlyReport',
   'GeneratePCN',
-  'AllAdminBusinesses',
+  'UseGetAdminBusinessesQuery',
   'FetchMultipleCharges',
   'UpdateChargeAccountantApproval',
   'UpdateCharge',

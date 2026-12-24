@@ -6,7 +6,7 @@ import { ChargeFilterType } from '../../../gql/graphql.js';
 import { formatMonthYear } from '../../../helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import type {
   VatMonthlyReportQuery,
   VatReportFilter,
