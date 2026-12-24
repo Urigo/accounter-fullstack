@@ -5,7 +5,13 @@ import { hashStringToInt } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { AnthropicProvider } from '../../app-providers/anthropic.js';
-import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  settleWithUpload,
+  type CloudinaryUpload,
+  type CloudinaryUploadResult,
+} from '../../app-providers/cloudinary.js';
 import type {
   BusinessMatchData,
   OwnerMatchInfo,
@@ -25,13 +31,13 @@ export const uploadToCloudinary = async (
   injector: Injector,
   file: File | Blob,
   ownerId: string,
-) => {
+): Promise<CloudinaryUploadResult> => {
   const base64string = await toBase64(file).catch(err => {
     throw new Error(`Failed to convert file to base64: ${err.message}`);
   });
 
   try {
-    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string, ownerId);
+    return await injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string, ownerId);
   } catch (e) {
     const message = 'Error on uploading file to cloudinary';
     console.error(`${message}: ${e}`);
@@ -344,6 +350,23 @@ export function resolveOwnerSideFromUuids(ocrData: OcrData, ownerId: string): vo
   }
 }
 
+/**
+ * A document built from a file, and the upload made for it, to delete if the document is not
+ * stored. `upload` is `null` for a file that was already in storage (`storedFileUrl`): that file
+ * is the caller's, not this operation's, and is never deleted here.
+ */
+export type DocumentFromFile = {
+  document: IInsertDocumentsParams['documents'][number];
+  upload: CloudinaryUpload | null;
+};
+
+/**
+ * Upload a file to Cloudinary and OCR it, building the document to insert for it.
+ *
+ * The caller stores the document, and must delete `upload` (see `discardUploadsOnFailure`) when
+ * that fails. Up to here this function cleans up after itself: when anything fails once the upload
+ * succeeded, the uploaded file is deleted before the error is thrown.
+ */
 export async function getDocumentFromFile(
   injector: Injector,
   file: File | Blob,
@@ -356,7 +379,7 @@ export async function getDocumentFromFile(
    * `agent-upload.helper.ts`): it is read and recorded, not stored a second time.
    */
   storedFileUrl?: string,
-): Promise<IInsertDocumentsParams['documents'][number]> {
+): Promise<DocumentFromFile> {
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
@@ -369,34 +392,48 @@ export async function getDocumentFromFile(
     // connection open across it.
     await releaseDbConnectionForExternalWork(injector);
 
-    const [{ fileUrl, imageUrl }, ocrData, fileHash] = await Promise.all([
-      storedFileUrl
-        ? { fileUrl: storedFileUrl, imageUrl: imageUrlOf(storedFileUrl) }
-        : uploadToCloudinary(injector, multiReadableFile, ownerId),
+    const cloudinary = injector.get(CloudinaryProvider);
+    const uploading: Promise<CloudinaryUploadResult | null> = storedFileUrl
+      ? Promise.resolve(null)
+      : uploadToCloudinary(injector, multiReadableFile, ownerId);
+    const [upload, ocrData, fileHash] = await settleWithUpload(
+      cloudinary,
+      uploading,
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
-    ]);
-
-    if (!ocrData) {
-      throw new Error('No data returned from Green Invoice');
-    }
-
-    if (counterPartyId) {
-      ocrData.counterpartyId = counterPartyId;
-    }
-
-    // Resolve isOwnerIssuer and counterpartyId from UUID matches (primary path).
-    resolveOwnerSideFromUuids(ocrData, ownerId);
-
-    return getDocumentFromUrlsAndOcrData(
-      injector,
-      fileUrl,
-      imageUrl,
-      ocrData,
-      ownerId,
-      chargeId,
-      fileHash,
     );
+
+    return await discardUploadsOnFailure(cloudinary, [upload], async () => {
+      if (!ocrData) {
+        throw new Error('No data returned from Green Invoice');
+      }
+
+      if (counterPartyId) {
+        ocrData.counterpartyId = counterPartyId;
+      }
+
+      // Resolve isOwnerIssuer and counterpartyId from UUID matches (primary path).
+      resolveOwnerSideFromUuids(ocrData, ownerId);
+
+      // `upload` is null only when the file was already stored, under `storedFileUrl`
+      const { fileUrl, imageUrl } = upload ?? {
+        fileUrl: storedFileUrl as string,
+        imageUrl: imageUrlOf(storedFileUrl as string),
+      };
+      const document = await getDocumentFromUrlsAndOcrData(
+        injector,
+        fileUrl,
+        imageUrl,
+        ocrData,
+        ownerId,
+        chargeId,
+        fileHash,
+      );
+      return {
+        document,
+        upload: upload && { publicId: upload.publicId, resourceType: upload.resourceType },
+      };
+    });
   } catch (e) {
     const message = 'Error extracting document data from file';
     console.error(`${message}: ${e}`);

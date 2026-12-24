@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../../app-providers/cloudinary.js';
 import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -598,8 +599,12 @@ describe('insertDeelInvoiceRecord', () => {
       steps.push(`book ${miscExpenses.length} entries`);
       return [];
     });
+    const discardUploads = vi.fn(async (uploads: Array<{ publicId: string }>) => {
+      steps.push(`delete ${uploads.map(upload => upload.publicId).join(', ')}`);
+    });
     const providers = new Map<unknown, unknown>([
       [TenantAwareDBClient, { transaction }],
+      [CloudinaryProvider, { discardUploads }],
       [DeelClientProvider, { getSalaryInvoiceFile }],
       [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
       [ChargesProvider, { generateCharge }],
@@ -628,6 +633,7 @@ describe('insertDeelInvoiceRecord', () => {
       insertDeelInvoiceRecords,
       getExpensesByChargeIdWithChargeLock,
       insertExpenses,
+      discardUploads,
     };
   }
 
@@ -778,6 +784,8 @@ describe('insertDeelInvoiceRecord', () => {
     // the receipt's entries were booked in the transaction, which is not committed
     expect(insertExpenses).toHaveBeenCalledTimes(1);
     expect(steps).not.toContain('commit');
+    // and the uploaded file goes with them
+    expect(steps.at(-1)).toBe('delete invoice');
   });
 
   beforeEach(() => {
@@ -928,15 +936,37 @@ describe('insertDeelInvoiceRecord', () => {
   });
 
   it('fails without committing when the invoice record cannot be written', async () => {
-    const { injector, steps } = buildInjector({
+    const { injector, steps, discardUploads } = buildInjector({
       insertRecordError: new Error('duplicate key value violates unique constraint'),
     });
 
     await expect(
       insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
     ).rejects.toThrow('Error recording Deel invoice invoice-1');
-    // the document is rolled back with the transaction: no commit, and no compensating delete
+    // the document is rolled back with the transaction, and its uploaded file is deleted
     expect(steps).not.toContain('commit');
+    expect(steps.at(-1)).toBe('delete invoice');
+    expect(discardUploads).toHaveBeenCalledWith([{ publicId: 'invoice', resourceType: 'raw' }]);
+  });
+
+  it('deletes the uploaded file when building the document fails after the upload', async () => {
+    const { injector, steps, transaction, getSalaryInvoiceFile } = buildInjector();
+    // the file uploads, but reading it for its hash fails
+    getSalaryInvoiceFile.mockImplementationOnce(async () => {
+      steps.push('download');
+      const file = new Blob(['fictional invoice file']);
+      file.text = async () => {
+        throw new Error('unreadable file');
+      };
+      return file;
+    });
+
+    await expect(
+      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(steps).toEqual(['download', 'upload', 'delete invoice']);
   });
 });
 

@@ -2,6 +2,7 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
@@ -55,6 +56,7 @@ function setup({
   const generateCharge = vi.fn().mockResolvedValue({ id: NEW_CHARGE_ID });
   const insertChargeTag = vi.fn().mockResolvedValue([]);
   const transaction = vi.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(TX_CLIENT));
+  const discardUploads = vi.fn().mockResolvedValue(undefined);
   const loadMany = vi.fn(async (ids: string[]) =>
     ids.map(id => {
       if (knownTagIds.includes(id)) return { id, owner_id: OWNER_ID };
@@ -78,13 +80,22 @@ function setup({
           return { transaction };
         case AdminContextProvider:
           return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
+        case CloudinaryProvider:
+          return { discardUploads };
         default:
           throw new Error('unexpected provider requested');
       }
     },
   } as unknown as Injector;
 
-  return { injector, insertDocuments, generateCharge, insertChargeTag, transaction };
+  return {
+    injector,
+    insertDocuments,
+    generateCharge,
+    insertChargeTag,
+    transaction,
+    discardUploads,
+  };
 }
 
 /** A source named `<serial>.pdf`; a serial starting with `bad` fails processing. */
@@ -98,17 +109,23 @@ function source(serial: string): DocumentSource {
 beforeEach(() => {
   vi.clearAllMocks();
   // The blob's text is the serial; delays and failures are keyed on it.
-  getDocumentFromFileMock.mockImplementation(async (_injector, file, chargeId) => {
-    const serial = await (file as Blob).text();
-    if (serial.startsWith('bad')) {
-      throw new Error('Error extracting document data from file', {
-        cause: new Error('OCR refused'),
-      });
-    }
-    // later inputs finish first, to prove results are not in completion order
-    await new Promise(resolve => setTimeout(resolve, serial === 'one' ? 20 : 0));
-    return { serialNumber: serial, chargeId: chargeId ?? null } as never;
-  });
+  getDocumentFromFileMock.mockImplementation(
+    async (_injector, file, chargeId, _isSensitive, _counterPartyId, _hash, storedFileUrl) => {
+      const serial = await (file as Blob).text();
+      if (serial.startsWith('bad')) {
+        throw new Error('Error extracting document data from file', {
+          cause: new Error('OCR refused'),
+        });
+      }
+      // later inputs finish first, to prove results are not in completion order
+      await new Promise(resolve => setTimeout(resolve, serial === 'one' ? 20 : 0));
+      return {
+        document: { serialNumber: serial, chargeId: chargeId ?? null },
+        // a file already in storage has no upload of its own
+        upload: storedFileUrl ? null : { publicId: `upload-${serial}`, resourceType: 'raw' },
+      } as never;
+    },
+  );
 });
 
 describe('validateUploadTarget', () => {
@@ -173,7 +190,7 @@ describe('uploadDocumentsToCharge', () => {
 
   describe('existing charge', () => {
     it('keeps results in input order and reports a failure on its own position', async () => {
-      const { injector, insertDocuments, generateCharge } = setup();
+      const { injector, insertDocuments, generateCharge, transaction, discardUploads } = setup();
 
       const results = await uploadDocumentsToCharge(injector, {
         sources: [source('one'), source('bad-two'), source('three')],
@@ -188,9 +205,13 @@ describe('uploadDocumentsToCharge', () => {
         },
         { document: { id: 'doc-three', charge_id: EXISTING_CHARGE_ID } },
       ]);
+      expect(transaction).toHaveBeenCalledTimes(1);
       expect(insertDocuments).toHaveBeenCalledTimes(1);
+      expect(insertDocuments).toHaveBeenCalledWith(expect.anything(), TX_CLIENT);
       expect(generateCharge).not.toHaveBeenCalled();
       expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
+      // stored documents keep their files
+      expect(discardUploads).not.toHaveBeenCalled();
     });
 
     it('records a file already in storage under its URL instead of storing it again', async () => {
@@ -216,8 +237,32 @@ describe('uploadDocumentsToCharge', () => {
       expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
     });
 
-    it('reports an insert failure on every processed position', async () => {
-      const { injector } = setup({ insertFails: true });
+    it('keeps a file already in storage when the insert fails, and deletes only its own uploads', async () => {
+      const { injector, discardUploads } = setup({ insertFails: true });
+      const storedFileUrl = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+
+      const results = await uploadDocumentsToCharge(injector, {
+        sources: [{ ...source('one'), storedFileUrl }, source('two')],
+        chargeId: EXISTING_CHARGE_ID,
+      });
+
+      expect(results).toEqual([
+        {
+          __typename: 'CommonError',
+          message: 'one.pdf: failed storing the processed document: insert exploded',
+        },
+        {
+          __typename: 'CommonError',
+          message: 'two.pdf: failed storing the processed document: insert exploded',
+        },
+      ]);
+      expect(discardUploads).toHaveBeenCalledWith([
+        { publicId: 'upload-two', resourceType: 'raw' },
+      ]);
+    });
+
+    it('reports an insert failure on every processed position, and deletes their files', async () => {
+      const { injector, discardUploads } = setup({ insertFails: true });
 
       const results = await uploadDocumentsToCharge(injector, {
         sources: [source('one'), source('bad-two')],
@@ -235,6 +280,36 @@ describe('uploadDocumentsToCharge', () => {
         },
       ]);
       expect(degradeChargesAccountantApproval).not.toHaveBeenCalled();
+      expect(discardUploads).toHaveBeenCalledWith([
+        { publicId: 'upload-one', resourceType: 'raw' },
+      ]);
+    });
+
+    it('rolls the insert back and deletes the files when degrading the charge fails', async () => {
+      const { injector, discardUploads } = setup();
+      vi.mocked(degradeChargesAccountantApproval).mockRejectedValueOnce(
+        new Error('degrade failed'),
+      );
+
+      const results = await uploadDocumentsToCharge(injector, {
+        sources: [source('one'), source('two')],
+        chargeId: EXISTING_CHARGE_ID,
+      });
+
+      expect(results).toEqual([
+        {
+          __typename: 'CommonError',
+          message: 'one.pdf: failed storing the processed document: degrade failed',
+        },
+        {
+          __typename: 'CommonError',
+          message: 'two.pdf: failed storing the processed document: degrade failed',
+        },
+      ]);
+      expect(discardUploads).toHaveBeenCalledWith([
+        { publicId: 'upload-one', resourceType: 'raw' },
+        { publicId: 'upload-two', resourceType: 'raw' },
+      ]);
     });
   });
 
