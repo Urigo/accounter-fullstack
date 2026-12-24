@@ -1,5 +1,7 @@
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
+import { Auth0ManagementProvider } from '../modules/auth/providers/auth0-management.provider.js';
 import {
   GoogleSignInProvider,
   type GoogleProfile,
@@ -26,6 +28,13 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * passkeys, the session cookie, and changing the ways to sign in. Real apart from Google and the
  * email provider.
  */
+
+const unbuiltPackageStub = vi.hoisted(
+  () => () =>
+    new Proxy({}, { has: () => true, get: (_, key) => (key === 'then' ? undefined : vi.fn()) }),
+);
+vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
+vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
 /** The business `db.seedAdmin()` creates. */
 const BUSINESS_ID = makeUUID('business', 'Admin Business');
@@ -103,7 +112,7 @@ describe('a link by email', () => {
   it('signs in, and to the same account the next time', async () => {
     const email = newEmail();
     const browser = app.openBrowser();
-    const link = await requestLink(app, browser, email.toUpperCase().replace(/@.*/, '@sign-in.test'));
+    const link = await requestLink(app, browser, email.toUpperCase());
     expect(link.email).toBe(email);
 
     const response = await browser.request('/auth/email/finish', { method: 'POST', body: link });
@@ -184,8 +193,8 @@ describe('the session cookie', () => {
 
     for (const origin of ['https://evil.example', null]) {
       const elsewhere = app.openBrowser(origin);
-      for (const [name, value] of browser.cookies) {
-        elsewhere.cookies.set(name, value);
+      for (const [key, cookie] of browser.cookies) {
+        elsewhere.cookies.set(key, cookie);
       }
       expect(await viewerOf(elsewhere)).toBeNull();
       expect(await elsewhere.post('/auth/sign-out')).toMatchObject({
@@ -201,8 +210,8 @@ describe('the session cookie', () => {
     const browser = app.openBrowser();
     await signInByEmail(app, browser, email);
     const thief = app.openBrowser();
-    for (const [name, value] of browser.cookies) {
-      thief.cookies.set(name, value);
+    for (const [key, cookie] of browser.cookies) {
+      thief.cookies.set(key, cookie);
     }
     expect(await viewerOf(thief)).not.toBeNull();
 
@@ -473,5 +482,115 @@ describe('changing the ways to sign in', () => {
     const { errors } = await other.graphql(REMOVE, { id: method.id });
     expect(errors).toBeUndefined();
     expect(await methodsOf(owner)).toEqual([method]);
+  });
+});
+
+describe('a token of Auth0', () => {
+  const auth0 = {
+    domain: 'accounter.auth0.test',
+    audience: 'https://api.accounter.test',
+    clientId: 'client',
+    clientSecret: 'secret',
+    managementAudience: 'https://accounter.auth0.test/api/v2/',
+  };
+  let withAuth0: SignInApp;
+  let sign: (claims: { sub: string; aud?: string; expiresAt?: string }) => Promise<string>;
+  const fetchKeys = vi.fn<() => Promise<Response>>();
+
+  beforeAll(async () => {
+    withAuth0 = await createSignInApp(pool(), { auth0 });
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const key = { ...(await exportJWK(publicKey)), kid: 'test', alg: 'RS256' };
+    fetchKeys.mockImplementation(async () => Response.json({ keys: [key] }));
+    vi.stubGlobal('fetch', fetchKeys);
+    sign = ({ sub, aud = auth0.audience, expiresAt = '1h' }) =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+        .setIssuer(`https://${auth0.domain}/`)
+        .setAudience(aud)
+        .setSubject(sub)
+        .setIssuedAt()
+        .setExpirationTime(expiresAt)
+        .sign(privateKey);
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const profileIs = (email: string, emailVerified = true) =>
+    vi
+      .spyOn(Auth0ManagementProvider.prototype, 'getUserEmailById')
+      .mockResolvedValue({ email, emailVerified });
+
+  it('says that Auth0 is unreachable, instead of that the person is signed out', async () => {
+    fetchKeys.mockRejectedValueOnce(new Error('connect ETIMEDOUT'));
+    const answer = await withAuth0
+      .openBrowser()
+      .post('/auth/auth0', { token: await sign({ sub: 'auth0|down' }) });
+    expect(answer).toMatchObject({ status: 503, body: { error: { code: 'UNAVAILABLE' } } });
+  });
+
+  it('is traded for a session of the same account, with the businesses it had', async () => {
+    const email = newEmail();
+    const sub = `auth0|${email}`;
+    // An account from before, which knows only the id Auth0 gave it.
+    const { rows } = await pool().query<{ id: string }>(
+      `INSERT INTO ${qualifyTable('user_accounts')} (id, auth0_user_id)
+       VALUES (gen_random_uuid(), $1) RETURNING id`,
+      [sub],
+    );
+    await pool().query(
+      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+       VALUES ($1, $2, 'business_owner')`,
+      [rows[0].id, BUSINESS_ID],
+    );
+    profileIs(email);
+
+    const browser = withAuth0.openBrowser();
+    const token = await sign({ sub });
+    expect((await browser.post('/auth/auth0', { token, returnTo: '/charges' })).body).toEqual({
+      status: 'SIGNED_IN',
+      returnTo: '/charges',
+    });
+    expect(await viewerOf(browser)).toMatchObject({ email, status: 'ACTIVE' });
+    expect(await userIdOf(pool(), email)).toBe(rows[0].id);
+
+    // From now on the address alone is enough, with no Auth0.
+    const later = app.openBrowser();
+    await signInByEmail(app, later, email);
+    expect(await viewerOf(later)).toMatchObject({ email, status: 'ACTIVE' });
+  });
+
+  it('opens no account for an address that nobody verified', async () => {
+    const email = newEmail();
+    profileIs(email, false);
+    const browser = withAuth0.openBrowser();
+    const token = await sign({ sub: `auth0|${email}` });
+    expect(await browser.post('/auth/auth0', { token })).toMatchObject({
+      status: 403,
+      body: { error: { code: 'EMAIL_UNVERIFIED' } },
+    });
+    expect(await viewerOf(browser)).toBeNull();
+  });
+
+  it('is refused when it is expired, for something else, or made up', async () => {
+    const browser = withAuth0.openBrowser();
+    const sub = 'auth0|someone';
+    for (const token of [
+      await sign({ sub, expiresAt: '-1h' }),
+      await sign({ sub, aud: 'https://other.test' }),
+      'not.a.token',
+    ]) {
+      expect((await browser.post('/auth/auth0', { token })).status).toBe(401);
+    }
+  });
+
+  it('does not count where Auth0 is not used', async () => {
+    const token = await sign({ sub: 'auth0|someone' });
+    expect(await app.openBrowser().post('/auth/auth0', { token })).toMatchObject({
+      status: 404,
+      body: { error: { code: 'METHOD_UNAVAILABLE' } },
+    });
   });
 });

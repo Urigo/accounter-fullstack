@@ -15,10 +15,14 @@ const PERSON: CallerIdentity = {
 };
 
 /** A schema asked by a member with this role (null: no member), who is this person (null: none). */
-function createUnitYoga(roleId: string | null, person: CallerIdentity | null = null) {
+function createUnitYoga(
+  roleId: string | null,
+  person: CallerIdentity | null = null,
+  readOnly = false,
+) {
   const authProvider = {
     getAuthContext: async () =>
-      roleId ? { user: { roleId }, tenant: { businessId: 'biz-1' } } : null,
+      roleId ? { user: { roleId }, tenant: { businessId: 'biz-1' }, readOnly } : null,
     getCallerIdentity: async () => person,
   };
   const testModule = createModule({
@@ -39,6 +43,15 @@ function createUnitYoga(roleId: string | null, person: CallerIdentity | null = n
           personOnly: String! @requiresSignIn
           ownerInPerson: String! @requiresSignIn @requiresRole(role: "business_owner")
         }
+
+        type Mutation {
+          change: Changed! @requiresAuth
+          changeOpenly: Changed!
+        }
+
+        type Changed {
+          name: String!
+        }
       `,
     ],
     resolvers: {
@@ -49,6 +62,10 @@ function createUnitYoga(roleId: string | null, person: CallerIdentity | null = n
         secureOwnerOnly: () => 'stacked-ok',
         personOnly: () => 'person-ok',
         ownerInPerson: () => 'owner-in-person-ok',
+      },
+      Mutation: {
+        change: () => ({ name: 'changed' }),
+        changeOpenly: () => ({ name: 'changed' }),
       },
     },
     providers: [
@@ -172,5 +189,22 @@ describe('authDirectiveTransformer', () => {
     expect(await codeOf(createUnitYoga('business_owner'), 'ownerInPerson')).toBe('FORBIDDEN');
     expect(await codeOf(createUnitYoga(null, PERSON), 'ownerInPerson')).toBe('ONBOARDING_REQUIRED');
     expect(await codeOf(createUnitYoga(null), 'ownerInPerson')).toBe('UNAUTHENTICATED');
+  });
+
+  it('lets access that only reads run queries, and no mutation whatever its directives', async () => {
+    const reader = createUnitYoga('business_owner', null, true);
+    expect(await codeOf(reader, 'secureOwnerOnly')).toBe('ok');
+    for (const field of ['change', 'changeOpenly']) {
+      const mutation = `mutation { ${field} { name } }`;
+      expect((await execute(reader, mutation)).errors?.[0]).toMatchObject({
+        message: expect.stringContaining('only for reading'),
+        extensions: { code: 'FORBIDDEN' },
+      });
+      const writer = await execute(createUnitYoga('business_owner'), mutation);
+      expect(writer.data).toEqual({ [field]: { name: 'changed' } });
+    }
+    // Nobody at all is still a matter for the directives, or for the mutation itself.
+    const stranger = await execute(createUnitYoga(null), 'mutation { changeOpenly { name } }');
+    expect(stranger.data).toEqual({ changeOpenly: { name: 'changed' } });
   });
 });

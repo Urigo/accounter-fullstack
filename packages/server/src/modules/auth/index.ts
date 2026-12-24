@@ -12,7 +12,10 @@ import { EmailProvider } from './providers/email.provider.js';
 import { GoogleSignInProvider } from './providers/google-sign-in.provider.js';
 import { InvitationDeliveryProvider } from './providers/invitation-delivery.provider.js';
 import { InvitationsProvider } from './providers/invitations.provider.js';
+import { McpTokensProvider } from './providers/mcp-tokens.provider.js';
 import { MyAccountProvider } from './providers/my-account.provider.js';
+import { OAuthRecordsProvider } from './providers/oauth-records.provider.js';
+import { OAuthSigningKeysProvider } from './providers/oauth-signing-keys.provider.js';
 import { PasskeysProvider } from './providers/passkeys.provider.js';
 import { PendingInvitationsProvider } from './providers/pending-invitations.provider.js';
 import { ScopeProvider } from './providers/scope.provider.js';
@@ -56,7 +59,10 @@ export const authModule = createModule({
     GoogleSignInProvider,
     InvitationDeliveryProvider,
     InvitationsProvider,
+    McpTokensProvider,
     MyAccountProvider,
+    OAuthRecordsProvider,
+    OAuthSigningKeysProvider,
     PasskeysProvider,
     PendingInvitationsProvider,
     ScopeProvider,

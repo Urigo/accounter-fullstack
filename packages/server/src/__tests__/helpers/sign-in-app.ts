@@ -1,10 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createYoga } from 'graphql-yoga';
 import type { Pool } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { vi } from 'vitest';
+import type { SignInConfig } from '../../auth/config.js';
 import type { EmailMessage } from '../../auth/emails.js';
+import { createOAuthServer } from '../../auth/oauth/server.js';
 import { signInPlugin } from '../../auth/sign-in-plugin.js';
 import { env } from '../../environment.js';
 import { createGraphQLApp } from '../../modules-app.js';
@@ -34,35 +38,48 @@ export const signInEnv = {
   },
 } satisfies Environment;
 
-type GraphQLResult = {
+export const MCP_CONFIG = {
+  resourceUrl: 'https://mcp.example.com/mcp',
+  serverSecret: 'the-secret-of-the-mcp-server-in-tests',
+};
+
+export type GraphQLResult = {
   data?: Record<string, any> | null;
   errors?: { message: string; extensions?: { code?: string } }[];
 };
 
 type Fetch = (url: string, init: RequestInit) => Response | Promise<Response>;
 
+type Cookie = { name: string; value: string; path: string };
+
 /** A browser with the web app open: keeps cookies, and says which page its requests are from. */
 export class TestBrowser {
-  readonly cookies = new Map<string, string>();
+  readonly cookies = new Map<string, Cookie>();
   // One address each, so that tests do not share a rate limit.
   readonly ipAddress = [10, randomInt(256), randomInt(256), randomInt(1, 255)].join('.');
 
   constructor(
     private readonly fetch: Fetch,
     private readonly origin: string | null = APP_URL,
+    private readonly apiUrl = API_URL,
   ) {}
 
+  /** `path` may be a whole address too, as redirects have it. */
   async request(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
+    const url = new URL(path, this.apiUrl);
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
-    const response = await this.fetch(`${API_URL}${path}`, {
+    const cookies = [...this.cookies.values()].filter(
+      cookie => url.pathname === cookie.path || url.pathname.startsWith(withSlash(cookie.path)),
+    );
+    const response = await this.fetch(url.href, {
       method: init.method ?? (body === undefined ? 'GET' : 'POST'),
       headers: {
         'cf-connecting-ip': this.ipAddress,
         'user-agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
         ...(this.origin ? { origin: this.origin } : {}),
-        ...(this.cookies.size
-          ? { cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ') }
+        ...(cookies.length
+          ? { cookie: cookies.map(({ name, value }) => `${name}=${value}`).join('; ') }
           : {}),
         ...(body === undefined
           ? {}
@@ -72,13 +89,15 @@ export class TestBrowser {
             }),
       },
       body,
+      redirect: 'manual',
     });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [name, value] = cookie.split(';')[0].split('=');
+    for (const header of response.headers.getSetCookie()) {
+      const [name, value] = header.split(';')[0].split('=');
+      const path = /; ?path=([^;]+)/i.exec(header)?.[1] ?? '/';
       if (value) {
-        this.cookies.set(name, value);
+        this.cookies.set(`${name} ${path}`, { name, value, path });
       } else {
-        this.cookies.delete(name);
+        this.cookies.delete(`${name} ${path}`);
       }
     }
     return response;
@@ -95,20 +114,23 @@ export class TestBrowser {
   }
 }
 
+const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
+
 /** The server's application with its sign-in endpoints, and an outbox in place of real email. */
 export async function createSignInApp(pool: Pool, overrides: Partial<Environment> = {}) {
   const appEnv: Environment = { ...signInEnv, ...overrides };
+  const { application, transformedSchema } = await createGraphQLApp(appEnv, pool);
   const outbox: EmailMessage[] = [];
-  vi.spyOn(EmailProvider.prototype, 'send').mockImplementation(async message => {
+  vi.spyOn(application.injector.get(EmailProvider), 'send').mockImplementation(async message => {
     outbox.push(message);
   });
-
-  const { application, transformedSchema } = await createGraphQLApp(appEnv, pool);
+  const oauthServer = createOAuthServer(appEnv, application.injector);
   const yoga = createYoga({
     logging: false,
     cors: corsOptionsFor(appEnv.signIn!.allowedOrigins),
     plugins: [
       signInPlugin(appEnv.signIn!, application.injector),
+      ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
       authPlugin({ signIn: appEnv.signIn }),
       useGraphQLModules(application),
@@ -117,10 +139,13 @@ export async function createSignInApp(pool: Pool, overrides: Partial<Environment
     context: () => ({ env: appEnv, pool }),
   });
   const fetch: Fetch = (url, init) => yoga.fetch(url, init);
+  const listener: RequestListener = (req, res) =>
+    oauthServer?.handles(req) ? oauthServer.handle(req, res) : yoga(req, res);
 
   return {
     outbox,
     fetch,
+    listener,
     injector: application.injector,
     openBrowser: (origin?: string | null) => new TestBrowser(fetch, origin),
   };
@@ -128,8 +153,35 @@ export async function createSignInApp(pool: Pool, overrides: Partial<Environment
 
 export type SignInApp = Awaited<ReturnType<typeof createSignInApp>>;
 
+/** The same with the OAuth server, and over HTTP: that one needs requests as Node has them. */
+export async function startOAuthApp(pool: Pool) {
+  const server = createServer();
+  await new Promise<void>(resolve => {
+    server.listen(0, resolve);
+  });
+  const publicUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const signIn: SignInConfig = { ...signInEnv.signIn, publicUrl, mcp: MCP_CONFIG };
+  const app = await createSignInApp(pool, { signIn });
+  server.on('request', app.listener);
+
+  return {
+    ...app,
+    publicUrl,
+    openBrowser: (origin?: string | null) => new TestBrowser(fetch, origin, publicUrl),
+    stop: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+export type OAuthApp = Awaited<ReturnType<typeof startOAuthApp>>;
+
+// Of this test file only: others run at the same time, on the same database.
+const EMAIL_DOMAIN = `${randomUUID()}.test`;
+
 /** An address nobody used before. {@link deleteTestAccounts} finds its account again. */
-export const newEmail = () => `${randomUUID()}@sign-in.test`;
+export const newEmail = () => `${randomUUID()}@${EMAIL_DOMAIN}`;
 
 /** Asks for a sign-in link and returns what the page it opens reads from it. */
 export async function requestLink(
@@ -186,9 +238,10 @@ export async function ageSessions(pool: Pool, userId: string, minutes: number): 
 /** Deletes the accounts of {@link newEmail} addresses, with everything that hangs on them. */
 export async function deleteTestAccounts(pool: Pool): Promise<void> {
   const { rows } = await pool.query<{ id: string }>(
-    `SELECT id FROM ${qualifyTable('user_accounts')} WHERE email LIKE '%@sign-in.test'
+    `SELECT id FROM ${qualifyTable('user_accounts')} WHERE email LIKE $1
      UNION
-     SELECT user_id FROM ${qualifyTable('user_identities')} WHERE email LIKE '%@sign-in.test'`,
+     SELECT user_id FROM ${qualifyTable('user_identities')} WHERE email LIKE $1`,
+    [`%@${EMAIL_DOMAIN}`],
   );
   const ids = rows.map(({ id }) => id);
   for (const table of ['audit_logs', 'business_users']) {

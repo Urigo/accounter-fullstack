@@ -9,6 +9,7 @@ import { useHive } from '@graphql-hive/yoga';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
 import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
 import { isSameSite } from './auth/config.js';
+import { createOAuthServer } from './auth/oauth/server.js';
 import { signInPlugin } from './auth/sign-in-plugin.js';
 import { env } from './environment.js';
 import { cleanUpSignInData } from './jobs/clean-up-sign-in-data.js';
@@ -343,6 +344,8 @@ async function main() {
     timezone: 'UTC',
   });
 
+  const oauthServer = createOAuthServer(env, application.injector);
+
   const yoga = createYoga({
     // Single-line JSON at the level set above. `useHive` forwards its own logs to this logger, so
     // the one level covers Hive too.
@@ -357,6 +360,7 @@ async function main() {
       // Before useGraphQLModules, and so before Yoga's error masking: it logs errors unmasked.
       requestLogPlugin(),
       ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
+      ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
@@ -391,7 +395,11 @@ async function main() {
   });
 
   // Each request runs in its own log context, so every line it writes carries its ids.
-  const server = createServer((req, res) => withLogContext(() => yoga(req, res)));
+  const server = createServer((req, res) =>
+    withLogContext(() =>
+      oauthServer?.handles(req) ? oauthServer.handle(req, res) : yoga(req, res),
+    ),
+  );
 
   // Graceful shutdown handler
   let isShuttingDown = false;

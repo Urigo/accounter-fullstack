@@ -2,16 +2,12 @@ import type { Injector } from 'graphql-modules';
 import type { Plugin } from 'graphql-yoga';
 import zod from 'zod';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { GOOGLE_CALLBACK_PATH } from '../modules/auth/providers/google-sign-in.provider.js';
 import {
   SignInProvider,
   type Browser,
   type SignInOutcome,
 } from '../modules/auth/providers/sign-in.provider.js';
-import { UserSessionsProvider } from '../modules/auth/providers/user-sessions.provider.js';
-import { getLogger, serializeError } from '../observability/log.js';
-import { clientInfoOf } from './client-info.js';
 import type { SignInConfig } from './config.js';
 import {
   clearedCookieHeader,
@@ -20,12 +16,9 @@ import {
   readCookie,
   sessionCookieName,
 } from './cookies.js';
+import { json, notFound, pageCalls, readBody, report, withCookies } from './http.js';
 import { safeReturnTo } from './return-to.js';
-import { SignInError } from './sign-in-error.js';
 
-const { log } = getLogger(import.meta.url);
-
-const MAX_BODY_BYTES = 64 * 1024;
 const GOOGLE_COOKIE_SECONDS = 10 * 60;
 
 const emailAddress = zod.string().trim().max(320).pipe(zod.email());
@@ -60,13 +53,11 @@ type Handler = (call: Call) => Promise<Response>;
  * - `POST /auth/auth0`: trades an Auth0 access token for a session.
  * - `POST /auth/sign-out`.
  *
- * Every `POST` must come from a page of ours: a browser always says which origin a request is from,
- * and another site cannot change that. This is the protection against cross-site request forgery.
+ * {@link pageCalls} says which requests it accepts.
  */
 export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get'>): Plugin {
   const signIn = injector.get(SignInProvider);
-  const sessions = injector.get(UserSessionsProvider);
-  const rateLimits = injector.get(AuthRateLimitsProvider);
+  const call = pageCalls(config, injector);
   const returnTo = (path: string | undefined) => safeReturnTo(path, config.frontendUrl);
 
   const sessionCookie = (outcome: SignInOutcome): string[] =>
@@ -84,8 +75,6 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     );
 
   const routes: Record<string, Handler> = {
-    'GET /auth/config': async () => json({ methods: signIn.methods() }),
-
     'POST /auth/google/start': async ({ request, browser }) => {
       const body = await readBody(request, bodies.start);
       const { url, state } = await signIn.startGoogle({
@@ -184,89 +173,23 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     },
   };
 
-  async function handle(request: Request, url: URL, serverContext: unknown): Promise<Response> {
-    const route = routes[`${request.method} ${url.pathname}`];
-    if (!route) {
-      return json({ error: { code: 'NOT_FOUND', message: 'There is nothing here.' } }, 404);
-    }
-    const origin = request.headers.get('origin') ?? '';
-    if (request.method === 'POST' && !config.allowedOrigins.has(origin)) {
-      const message = 'This request does not come from a page of Accounter.';
-      return json({ error: { code: 'FORBIDDEN_ORIGIN', message } }, 403);
-    }
-    const client = clientInfoOf(request, serverContext);
-    try {
-      if (url.pathname !== '/auth/config') {
-        // Generous, since an office shares one address. Emails have a tighter limit of their own.
-        const allowed = await rateLimits.allow([
-          {
-            action: 'auth',
-            key: client.ipAddress ?? 'unknown',
-            limit: 100,
-            windowSeconds: 5 * 60,
-          },
-        ]);
-        if (!allowed) {
-          throw new SignInError('RATE_LIMITED');
-        }
-      }
-      const secret = readCookie(request, sessionCookieName(config));
-      const browser = { client, session: secret ? await sessions.find(secret) : null };
-      return await route({ request, url, browser });
-    } catch (error) {
-      const { code, message, status } = report(error);
-      return json({ error: { code, message } }, status);
-    }
-  }
-
   return {
     async onRequest({ request, url, serverContext, endResponse }) {
       // Preflights were answered by the CORS plugin, which runs first.
-      if (url.pathname.startsWith('/auth/') && request.method !== 'OPTIONS') {
-        endResponse(await handle(request, url, serverContext));
+      if (!url.pathname.startsWith('/auth/') || request.method === 'OPTIONS') {
+        return;
       }
+      const endpoint = `${request.method} ${url.pathname}`;
+      if (endpoint === 'GET /auth/config') {
+        endResponse(json({ methods: signIn.methods() }));
+        return;
+      }
+      const route = routes[endpoint];
+      endResponse(
+        route
+          ? await call(request, serverContext, browser => route({ request, url, browser }))
+          : notFound(),
+      );
     },
   };
-}
-
-async function readBody<Schema extends zod.ZodType>(
-  request: Request,
-  schema: Schema,
-): Promise<zod.output<Schema>> {
-  const length = Number(request.headers.get('content-length') ?? Number.NaN);
-  const isJson = request.headers.get('content-type')?.split(';')[0].trim() === 'application/json';
-  if (!isJson || !(length <= MAX_BODY_BYTES)) {
-    throw new SignInError('BAD_REQUEST');
-  }
-  const body = schema.safeParse(await request.json().catch(() => null));
-  if (!body.success) {
-    throw new SignInError('BAD_REQUEST');
-  }
-  return body.data;
-}
-
-/** What to tell the caller about a failure. Ours to fix is logged; a refusal is not a failure. */
-function report(error: unknown): { code: string; message: string; status: number } {
-  if (error instanceof SignInError) {
-    if (error.cause) {
-      log('warn', 'sign-in-refused', { code: error.code, error: serializeError(error.cause) });
-    }
-    return error;
-  }
-  log('error', 'sign-in-failed', { error: serializeError(error) });
-  const message = 'Signing in is not possible right now. Try again in a minute.';
-  return { code: 'UNAVAILABLE', message, status: 503 };
-}
-
-function json(body: unknown, init: number | { cookies: string[] } = 200): Response {
-  const status = typeof init === 'number' ? init : 200;
-  const response = Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-  return typeof init === 'number' ? response : withCookies(response, init.cookies);
-}
-
-function withCookies(response: Response, cookies: string[]): Response {
-  for (const cookie of cookies) {
-    response.headers.append('Set-Cookie', cookie);
-  }
-  return response;
 }

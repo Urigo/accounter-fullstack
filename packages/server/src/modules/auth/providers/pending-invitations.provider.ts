@@ -53,7 +53,7 @@ const getInvitedBusinessName = sql<IGetInvitedBusinessNameQuery>`
  * identity provider has verified, never one supplied by the client.
  */
 @Injectable({
-  scope: Scope.Operation,
+  scope: Scope.Singleton,
   global: true,
 })
 export class PendingInvitationsProvider {
@@ -90,13 +90,14 @@ export class PendingInvitationsProvider {
   }
 
   /**
-   * The display names of businesses that invited someone, to show them who did.
+   * The display names of businesses, to show someone who invited them, or what an app they connect
+   * will reach. Only for businesses the person is invited to or belongs to: nothing here checks it.
    *
    * A business's own `financial_entities` row (its `owner_id` is NULL) is visible only to a
-   * request whose business context is that business (the `allow_bootstrap_root` policy). The
-   * invitee has none, so each name is read with the context set to that one business, in a
-   * read-only transaction whose settings are dropped at its end. The invitation is what
-   * entitles them to the name, and nothing else of the business is read.
+   * request whose business context is that business (the `allow_bootstrap_root` policy). These
+   * requests have none, so each name is read with the context set to that one business, in a
+   * read-only transaction whose settings are dropped at its end. Nothing else of the business is
+   * read.
    *
    * Best effort: a name that could not be read is missing from the answer, rather than failing
    * the list or the email that lets the invitee in.

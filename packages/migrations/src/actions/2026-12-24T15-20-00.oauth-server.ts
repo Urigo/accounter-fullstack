@@ -3,9 +3,9 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 /**
  * Storage of Accounter's own OAuth server, which signs AI assistants in to the MCP server.
  *
- * - `oauth_records`: what `oidc-provider` keeps between requests (registered clients, codes, grants,
- *   refresh tokens, its browser sessions), one row per record. `id` is the SHA-256 of the record's
- *   identifier, because for a code or a refresh token the identifier is the secret itself.
+ * - `oauth_records`: what `oidc-provider` keeps between requests (registered clients, requests that
+ *   wait for a person, codes, grants, refresh tokens), one row per record. `id` is the SHA-256 of the
+ *   record's identifier, because for a code or a refresh token the identifier is the secret itself.
  *   `user_id` ties a person's grants and tokens to their account, to list and revoke them.
  * - `oauth_signing_keys`: the keys access tokens are signed with, encrypted with
  *   CREDENTIALS_ENCRYPTION_KEY. The server creates the first one itself, so there is nothing to set up.
@@ -23,24 +23,20 @@ export default {
       id          TEXT        NOT NULL,
       payload     JSONB       NOT NULL,
       grant_id    TEXT,
-      uid         TEXT,
       user_id     UUID
                               CONSTRAINT oauth_records_user_id_fk
                                 REFERENCES accounter_schema.user_accounts (id)
                                 ON UPDATE CASCADE ON DELETE CASCADE,
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       consumed_at TIMESTAMPTZ,
-      expires_at  TIMESTAMPTZ,
+      expires_at  TIMESTAMPTZ NOT NULL,
       CONSTRAINT oauth_records_pk PRIMARY KEY (model, id)
     );
     CREATE INDEX oauth_records_grant_id_idx ON accounter_schema.oauth_records (grant_id)
       WHERE grant_id IS NOT NULL;
-    CREATE INDEX oauth_records_uid_idx ON accounter_schema.oauth_records (model, uid)
-      WHERE uid IS NOT NULL;
     CREATE INDEX oauth_records_user_id_idx ON accounter_schema.oauth_records (user_id)
       WHERE user_id IS NOT NULL;
-    CREATE INDEX oauth_records_expires_at_idx ON accounter_schema.oauth_records (expires_at)
-      WHERE expires_at IS NOT NULL;
+    CREATE INDEX oauth_records_expires_at_idx ON accounter_schema.oauth_records (expires_at);
 
     COMMENT ON TABLE accounter_schema.oauth_records IS
       'Records of the OAuth server that AI assistants sign in through: clients, codes, grants and refresh tokens';

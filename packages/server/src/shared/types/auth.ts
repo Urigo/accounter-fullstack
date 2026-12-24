@@ -3,6 +3,10 @@ export type AuthType =
   | 'jwt'
   /** Someone signed in here, by the session cookie of their browser. */
   | 'session'
+  /** A program of someone's, by an access token they made for it. */
+  | 'accessToken'
+  /** An AI assistant someone connected, through the MCP server. */
+  | 'mcp'
   | 'apiKey'
   | 'system'
   | 'devBypass'
@@ -79,4 +83,6 @@ export interface AuthContext {
    * migration; populated once scope plumbing lands.
    */
   activeReadScope?: AuthorizedReadScope;
+  /** The credentials allow only reading, so every mutation is refused. */
+  readOnly?: boolean;
 }

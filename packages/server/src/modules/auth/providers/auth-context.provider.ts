@@ -15,6 +15,8 @@ import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { ALLOWED_API_KEY_ROLES } from '../helpers/api-keys.helper.js';
 import type { CallerIdentity } from '../helpers/caller-email.helper.js';
+import { AccessTokensProvider, type AccessTokenUse } from './access-tokens.provider.js';
+import { McpTokensProvider } from './mcp-tokens.provider.js';
 import { UserAccountsProvider } from './user-accounts.provider.js';
 import { UserSessionsProvider, type UserSession } from './user-sessions.provider.js';
 
@@ -96,6 +98,7 @@ export async function handleDevBypassAuth(
 export class AuthContextProvider {
   private readonly accounts: UserAccountsProvider;
   private readonly sessions: UserSessionsProvider;
+  private readonly accessTokens: AccessTokensProvider;
   // Each is resolved once per operation, whoever asks and however often: `rawAuth` does not change
   // while it runs, and fields that ask at the same time share one lookup.
   private person: Promise<Person | null> | null = null;
@@ -107,15 +110,18 @@ export class AuthContextProvider {
     @Inject(DBProvider) private db: DBProvider,
     // Optional: absent when the provider is built directly (tests, scripts).
     @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
+    // The same, and shared between operations because it keeps the keys it verifies with.
+    @Optional() @Inject(McpTokensProvider) private mcpTokens?: McpTokensProvider,
   ) {
-    // Both only wrap the pool. Building them here lets tests and scripts build this from a database.
+    // These only wrap the pool. Building them here lets tests and scripts build this from a database.
     this.accounts = new UserAccountsProvider(db);
     this.sessions = new UserSessionsProvider(db);
+    this.accessTokens = new AccessTokensProvider(db, this.accounts);
   }
 
   /**
    * Who signed in to make this request, member of a business or not. Null when nobody did: no
-   * credentials, expired ones, or a program with a key or token of its own.
+   * credentials, expired ones, or a program with a key or token, even when it acts for a person.
    *
    * Throws `AUTH_UNAVAILABLE` when that could not be found out. That is not an answer: whoever sent
    * the request may well be signed in, and must not be sent to sign in again.
@@ -170,30 +176,70 @@ export class AuthContextProvider {
         return handleDevBypassAuth(this.db, token);
       case 'gatewayControlPlane':
         return this.resolveGatewayControlPlaneContext(token);
+      case 'accessToken':
+        return this.resolveTokenContext(await this.accessTokens.find(token));
+      case 'mcp':
+        return this.resolveTokenContext((await this.mcpTokens?.find(token)) ?? null);
       case 'jwt':
       case 'session': {
         const person = await this.getPerson();
-        const primary = person?.memberships[0];
-        if (!person?.userId || !primary) {
-          return null;
-        }
-        return {
-          authType,
-          token,
-          user: {
-            userId: person.userId,
-            auth0UserId: person.auth0UserId,
-            email: person.email ?? '',
-            emailVerified: person.emailVerified,
-            roleId: primary.roleId,
-            permissions: [],
-            permissionsVersion: 0,
-          },
-          tenant: { businessId: primary.businessId, roleId: primary.roleId },
-          memberships: person.memberships,
-        };
+        return person && this.toContext(person);
       }
     }
+  }
+
+  /** The context of someone who acts for themselves or through a program; null without a business. */
+  private toContext(person: Omit<Person, 'session'>): AuthContext | null {
+    const { userId, auth0UserId, email, emailVerified, memberships } = person;
+    const [primary] = memberships;
+    if (!userId || !primary) {
+      return null;
+    }
+    return {
+      authType: this.rawAuth.authType,
+      token: this.rawAuth.token,
+      user: {
+        userId,
+        auth0UserId,
+        email: email ?? '',
+        emailVerified,
+        roleId: primary.roleId,
+        permissions: [],
+        permissionsVersion: 0,
+      },
+      tenant: { businessId: primary.businessId, roleId: primary.roleId },
+      memberships,
+    };
+  }
+
+  /**
+   * A program that acts for the person who made its token, or an assistant for the person who
+   * connected it. It gets the access they have now, or less, never more.
+   */
+  private async resolveTokenContext(use: AccessTokenUse | null): Promise<AuthContext> {
+    if (!use) {
+      // As an HTTP status too: that is how a program learns that it needs another token.
+      throw new GraphQLError('This access token does not work. It expired or was revoked.', {
+        extensions: { code: 'UNAUTHENTICATED', http: { status: 401 } },
+      });
+    }
+    const { userId, email, access, businessIds } = use;
+    const memberships = await this.accounts.listMemberships(userId);
+    const context = this.toContext({
+      userId,
+      auth0UserId: null,
+      email,
+      emailVerified: email !== null,
+      memberships: memberships.filter(
+        ({ businessId }) => !businessIds || businessIds.includes(businessId),
+      ),
+    });
+    if (!context) {
+      throw new GraphQLError('This access token does not reach any business of its owner.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return { ...context, readOnly: access === 'READ' };
   }
 
   private getPerson(): Promise<Person | null> {

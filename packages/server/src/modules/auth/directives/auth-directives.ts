@@ -6,8 +6,10 @@ import { AuthContextProvider } from '../providers/auth-context.provider.js';
 
 const { log } = getLogger(import.meta.url);
 
-/** What a field asks of its caller, from its directives. Null for a field that asks nothing. */
+/** What a field asks of its caller. Null for a field that asks nothing. */
 type Requirements = {
+  /** Every mutation: credentials that allow more than reading. */
+  write: boolean;
   /** `@requiresSignIn`: a person, not a program with a key or a token. */
   signIn: boolean;
   /** `@requiresAuth` and the role directives: a member of a business. */
@@ -18,6 +20,7 @@ type Requirements = {
 
 function requirementsOf(
   schema: GraphQLSchema,
+  typeName: string,
   field: Parameters<typeof getDirective>[1],
 ): Requirements | null {
   const argsOf = (name: string) => getDirective(schema, field, name)?.[0];
@@ -26,7 +29,8 @@ function requirementsOf(
   const roles = [...(role ? [[role]] : []), ...(anyRole ? [anyRole] : [])];
   const signIn = !!argsOf('requiresSignIn');
   const member = !!argsOf('requiresAuth') || roles.length > 0;
-  return signIn || member ? { signIn, member, roles } : null;
+  const write = typeName === schema.getMutationType()?.name;
+  return write || signIn || member ? { write, signIn, member, roles } : null;
 }
 
 function authProviderOf(context: unknown): AuthContextProvider {
@@ -43,6 +47,12 @@ function authProviderOf(context: unknown): AuthContextProvider {
 async function assertMeets(requirements: Requirements, auth: AuthContextProvider): Promise<void> {
   const context = await auth.getAuthContext();
 
+  if (requirements.write && context?.readOnly) {
+    throw new GraphQLError(
+      'This access is only for reading. To make changes, the person it belongs to has to create an access token that allows them, or connect the app again and allow changes.',
+      { extensions: { code: 'FORBIDDEN' } },
+    );
+  }
   if (requirements.signIn && !(await auth.getCallerIdentity())) {
     throw context?.user
       ? new GraphQLError(
@@ -78,11 +88,14 @@ async function assertMeets(requirements: Requirements, auth: AuthContextProvider
   }
 }
 
-/** Enforces `@requiresAuth`, `@requiresRole`, `@requiresAnyRole` and `@requiresSignIn`. */
+/**
+ * Enforces `@requiresAuth`, `@requiresRole`, `@requiresAnyRole` and `@requiresSignIn`, and that
+ * credentials which only read run no mutation, whatever its directives.
+ */
 export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
   return mapSchema(schema, {
-    [MapperKind.OBJECT_FIELD]: fieldConfig => {
-      const requirements = requirementsOf(schema, fieldConfig);
+    [MapperKind.OBJECT_FIELD]: (fieldConfig, _fieldName, typeName) => {
+      const requirements = requirementsOf(schema, typeName, fieldConfig);
       if (!requirements) {
         return fieldConfig;
       }
