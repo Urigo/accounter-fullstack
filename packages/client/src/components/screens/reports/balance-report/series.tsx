@@ -78,13 +78,17 @@ export function SeriesMark({ series }: { series: SeriesKey }): ReactElement {
 
 export const usd = getCurrencyFormatter(Currency.Usd);
 export const wholeUsd = getCurrencyFormatter(Currency.Usd, { maximumFractionDigits: 0 });
-/** A part of a whole: `42%`, and `0.4%` for one that would round to nothing. */
+/** A part of a whole: `42%`, `0.4%` for one that would round to nothing, and `<0.1%` below that. */
 export const compactPercent = {
-  format: (part: number): string =>
-    new Intl.NumberFormat('en-US', {
+  format: (part: number): string => {
+    if (part !== 0 && Math.abs(part) < 0.001) {
+      return '<0.1%';
+    }
+    return new Intl.NumberFormat('en-US', {
       style: 'percent',
       maximumFractionDigits: Math.abs(part) < 0.01 ? 1 : 0,
-    }).format(part),
+    }).format(part);
+  },
 };
 export const compactUsd = getCurrencyFormatter(Currency.Usd, {
   notation: 'compact',

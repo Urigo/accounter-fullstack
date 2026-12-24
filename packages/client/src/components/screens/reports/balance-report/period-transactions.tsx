@@ -363,18 +363,21 @@ function TransactionRow({
       {isOpen && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={withUsd ? 7 : 6} className="whitespace-normal">
-            <Suspense fallback={<AccounterBarSpinner className="mx-auto my-5" />}>
-              <RowExpansion
-                chargeId={chargeId}
-                expandAll={false}
-                batchDetails={undefined}
-                onChange={onChange}
-                onChargeDeleted={() => {
-                  onToggle(null);
-                  onChange();
-                }}
-              />
-            </Suspense>
+            {/* It scrolls in here: its width must not stretch the transactions. */}
+            <div className="overflow-x-auto contain-inline-size">
+              <Suspense fallback={<AccounterBarSpinner className="mx-auto my-5" />}>
+                <RowExpansion
+                  chargeId={chargeId}
+                  expandAll={false}
+                  batchDetails={undefined}
+                  onChange={onChange}
+                  onChargeDeleted={() => {
+                    onToggle(null);
+                    onChange();
+                  }}
+                />
+              </Suspense>
+            </div>
           </TableCell>
         </TableRow>
       )}

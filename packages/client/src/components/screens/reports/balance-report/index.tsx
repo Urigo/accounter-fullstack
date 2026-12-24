@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactElement,
-} from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
@@ -32,6 +23,7 @@ import { BankBalanceTile } from './bank-balance.js';
 import { FilterChips } from './filter-chips.js';
 import { periodRowId, PeriodsTable } from './periods-table.js';
 import { bankAccountsOf } from './series.js';
+import { useCharts } from './use-charts.js';
 import { usePrefetchPeriod } from './use-prefetch-period.js';
 import {
   balanceReportHref,
@@ -75,12 +67,6 @@ const balanceReportQuery = graphql`
     }
   }
 `;
-
-// The figures do not wait for the chart library. The route loader starts it together with the page.
-const BalanceChart = lazy(() => import('./charts.js').then(m => ({ default: m.BalanceChart })));
-const BankAccountsChart = lazy(() =>
-  import('./charts.js').then(m => ({ default: m.BankAccountsChart })),
-);
 
 export const BalanceReport = (): ReactElement => (
   <RelayProvider>
@@ -153,6 +139,8 @@ const BalanceReportContent = (): ReactElement => {
     [navigate, filter, openPeriod],
   );
   const periods = report?.periods;
+  // A period of another length, or outside the dates, is open in the address only.
+  const shownPeriod = periods?.some(({ key }) => key === openPeriod) ? openPeriod : null;
   const selectInChart = useCallback(
     (key: string) => {
       if (key !== openPeriod) {
@@ -166,6 +154,7 @@ const BalanceReportContent = (): ReactElement => {
   );
 
   const aimPeriod = usePrefetchPeriod(periods, filters);
+  const charts = useCharts();
   const yearBefore = useYearBefore(filters, filter.compareYearBefore);
   const narrow = useCallback(
     (narrowing: ReportNarrowing) => setFilter(narrowReport(filter, narrowing)),
@@ -211,31 +200,35 @@ const BalanceReportContent = (): ReactElement => {
           </BalanceTotals>
           <Card>
             <CardContent className="pt-6">
-              <Suspense fallback={<div className="h-90" />}>
-                <BalanceChart
+              {charts ? (
+                <charts.BalanceChart
                   report={report}
                   period={filter.period}
                   yearBefore={yearBefore}
-                  openPeriod={openPeriod}
+                  openPeriod={shownPeriod}
                   onSelectPeriod={selectInChart}
                   onAimPeriod={aimPeriod}
                 />
-              </Suspense>
+              ) : (
+                <div className="h-90" />
+              )}
             </CardContent>
           </Card>
           {bankAccounts.length > 0 && (
             <Card>
               <CardContent className="pt-6">
-                <Suspense fallback={<div className="h-73" />}>
-                  <BankAccountsChart
+                {charts ? (
+                  <charts.BankAccountsChart
                     report={report}
                     bankAccounts={bankAccounts}
                     period={filter.period}
-                    openPeriod={openPeriod}
+                    openPeriod={shownPeriod}
                     onSelectPeriod={selectInChart}
                     onAimPeriod={aimPeriod}
                   />
-                </Suspense>
+                ) : (
+                  <div className="h-73" />
+                )}
               </CardContent>
             </Card>
           )}
@@ -245,7 +238,7 @@ const BalanceReportContent = (): ReactElement => {
                 report={report}
                 filters={filters}
                 period={filter.period}
-                openPeriod={openPeriod}
+                openPeriod={shownPeriod}
                 onTogglePeriod={togglePeriod}
                 onAimPeriod={aimPeriod}
                 bankAccounts={bankAccounts}

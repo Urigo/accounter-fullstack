@@ -161,7 +161,9 @@ export function BankBalanceChange({
     },
     {
       label: t('Exchange rates and the rest'),
-      hint: t('Mostly the change in the dollar value of other currencies'),
+      hint: t(
+        'Changes in the dollar value of other currencies, and what the imported transactions do not explain',
+      ),
       value: change.other.raw,
     },
   ].filter(({ value }) => Math.abs(value) >= 1);
