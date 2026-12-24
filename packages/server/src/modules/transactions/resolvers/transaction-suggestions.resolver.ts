@@ -32,6 +32,14 @@ type Suggestion = Omit<Awaited<ResolversTypes['TransactionSuggestions']>, 'busin
   business: string;
 };
 
+/** The admin context's business of the bank, for the origins whose conversions the bank makes. */
+const BANK_BUSINESS_BY_SOURCE_ORIGIN: Partial<
+  Record<string, 'poalimBusinessId' | 'otsarHahayalBusinessId'>
+> = {
+  POALIM: 'poalimBusinessId',
+  OTSAR_HAHAYAL: 'otsarHahayalBusinessId',
+};
+
 /** The business suggested for a transaction that has none, by id; null when there is none to suggest. */
 export async function suggestTransactionBusinessId(
   injector: Injector,
@@ -139,6 +147,22 @@ const missingInfoSuggestions = async (
           business: otsarHahayalCreditCardBusinessId,
         };
       }
+    }
+  }
+
+  // A conversion is made with the bank that holds the account, whatever its free-text memo says.
+  // The memo often names what the money was converted for ("deel dec"), which the phrases of that
+  // business would otherwise claim.
+  const conversionBank = BANK_BUSINESS_BY_SOURCE_ORIGIN[transaction.source_origin ?? ''];
+  const conversionBankId = conversionBank && adminContext.financialAccounts[conversionBank];
+  if (conversionBankId && transaction.charge_id) {
+    const charge = await injector
+      .get(ChargesProvider)
+      .getChargeByIdLoader.load(transaction.charge_id);
+    if (charge?.type === 'CONVERSION') {
+      return {
+        business: conversionBankId,
+      };
     }
   }
 
