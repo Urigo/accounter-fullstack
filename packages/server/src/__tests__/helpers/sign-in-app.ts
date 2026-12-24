@@ -6,13 +6,14 @@ import type { Pool } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { vi } from 'vitest';
-import type { SignInConfig } from '../../auth/config.js';
+import type { McpConfig, SignInConfig } from '../../auth/config.js';
 import type { EmailMessage } from '../../auth/emails.js';
 import { createOAuthServer } from '../../auth/oauth/server.js';
 import { signInPlugin } from '../../auth/sign-in-plugin.js';
 import { env } from '../../environment.js';
 import { createGraphQLApp } from '../../modules-app.js';
 import { EmailProvider } from '../../modules/auth/providers/email.provider.js';
+import { agentPlugins } from '../../plugins/agent-plugins.js';
 import { authPlugin } from '../../plugins/auth-plugin.js';
 import { corsOptionsFor } from '../../plugins/cors.js';
 import { dbCleanupPlugin } from '../../plugins/db-cleanup-plugin.js';
@@ -116,8 +117,15 @@ export class TestBrowser {
 
 const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
 
-/** The server's application with its sign-in endpoints, and an outbox in place of real email. */
-export async function createSignInApp(pool: Pool, overrides: Partial<Environment> = {}) {
+/**
+ * The server's application with its sign-in endpoints, and an outbox in place of real email.
+ * `agents` adds what the server has for AI assistants: its rules for them, and schema search.
+ */
+export async function createSignInApp(
+  pool: Pool,
+  overrides: Partial<Environment> = {},
+  { agents = false } = {},
+) {
   const appEnv: Environment = { ...signInEnv, ...overrides };
   const { application, transformedSchema } = await createGraphQLApp(appEnv, pool);
   const outbox: EmailMessage[] = [];
@@ -133,6 +141,7 @@ export async function createSignInApp(pool: Pool, overrides: Partial<Environment
       ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
       authPlugin({ signIn: appEnv.signIn }),
+      ...(agents ? agentPlugins(transformedSchema, { confirmationSecret: 'test' }) : []),
       useGraphQLModules(application),
       useSchema(transformedSchema),
     ],
@@ -154,19 +163,23 @@ export async function createSignInApp(pool: Pool, overrides: Partial<Environment
 export type SignInApp = Awaited<ReturnType<typeof createSignInApp>>;
 
 /** The same with the OAuth server, and over HTTP: that one needs requests as Node has them. */
-export async function startOAuthApp(pool: Pool) {
+export async function startOAuthApp(
+  pool: Pool,
+  { mcp = MCP_CONFIG, agents = false }: { mcp?: McpConfig; agents?: boolean } = {},
+) {
   const server = createServer();
   await new Promise<void>(resolve => {
     server.listen(0, resolve);
   });
   const publicUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
-  const signIn: SignInConfig = { ...signInEnv.signIn, publicUrl, mcp: MCP_CONFIG };
-  const app = await createSignInApp(pool, { signIn });
+  const signIn: SignInConfig = { ...signInEnv.signIn, publicUrl, mcp };
+  const app = await createSignInApp(pool, { signIn }, { agents });
   server.on('request', app.listener);
 
   return {
     ...app,
     publicUrl,
+    resourceUrl: mcp.resourceUrl,
     openBrowser: (origin?: string | null) => new TestBrowser(fetch, origin, publicUrl),
     stop: () => {
       server.closeAllConnections();

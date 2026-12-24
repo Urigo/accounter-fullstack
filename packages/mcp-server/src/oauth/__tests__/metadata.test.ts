@@ -33,6 +33,15 @@ describe('buildProtectedResourceMetadata', () => {
     expect(doc.bearer_methods_supported).toEqual(['header']);
   });
 
+  it('names what a client can ask for, when that is known', () => {
+    const doc = buildProtectedResourceMetadata({
+      resource: 'https://mcp.example.com/mcp',
+      authorizationServers: ['https://api.example.com'],
+      scopes: ['accounter:read', 'accounter:write'],
+    });
+    expect(doc.scopes_supported).toEqual(['accounter:read', 'accounter:write']);
+  });
+
   it('produces a stable document shape', () => {
     const doc = buildProtectedResourceMetadata({
       resource: 'https://mcp.example.com',

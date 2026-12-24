@@ -8,6 +8,7 @@ import { hashSecret } from '../auth/secrets.js';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { cleanUpSignInData } from '../jobs/clean-up-sign-in-data.js';
 import { OAuthRecordsProvider } from '../modules/auth/providers/oauth-records.provider.js';
+import { Assistant, answerRequest, openRequest } from './helpers/assistant.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import {
   APP_URL,
@@ -64,78 +65,16 @@ async function openMember(): Promise<{ browser: TestBrowser; email: string; user
   return { browser, email, userId };
 }
 
-/** An assistant that registered. */
-class Assistant {
-  private readonly verifier = oauth.randomPKCECodeVerifier();
-  private readonly state = oauth.randomState();
-
-  private constructor(
-    readonly config: oauth.Configuration,
-    private readonly redirectUri: string,
-  ) {}
-
-  static async register(metadata: Partial<oauth.ClientMetadata> = {}, redirectUri = CALLBACK) {
-    const config = await oauth.dynamicClientRegistration(
-      new URL(app.publicUrl),
-      { client_name: 'Assistant', redirect_uris: [CALLBACK], ...metadata },
-      oauth.None(),
-      { algorithm: 'oauth2', execute: [oauth.allowInsecureRequests] },
-    );
-    return new Assistant(config, redirectUri);
-  }
-
-  async authorizationUrl(params: Record<string, string> = {}): Promise<string> {
-    return oauth.buildAuthorizationUrl(this.config, {
-      redirect_uri: this.redirectUri,
-      resource: MCP_CONFIG.resourceUrl,
-      state: this.state,
-      code_challenge: await oauth.calculatePKCECodeChallenge(this.verifier),
-      code_challenge_method: 'S256',
-      ...params,
-    }).href;
-  }
-
-  trade(answer: URL, resource = MCP_CONFIG.resourceUrl) {
-    return oauth.authorizationCodeGrant(
-      this.config,
-      answer,
-      { pkceCodeVerifier: this.verifier, expectedState: this.state },
-      { resource },
-    );
-  }
-
-  refresh(token: string | undefined) {
-    return oauth.refreshTokenGrant(this.config, token!, { resource: MCP_CONFIG.resourceUrl });
-  }
-}
-
-/** Follows the assistant's link, up to the page of the web app that asks. Returns its id. */
-async function openRequest(browser: TestBrowser, url: string): Promise<string> {
-  const toInteraction = await browser.request(url);
-  expect(toInteraction.status).toBe(303);
-  const toPage = await browser.request(toInteraction.headers.get('location')!);
-  expect(toPage.status).toBe(303);
-  const page = toPage.headers.get('location')!;
-  expect(page).toMatch(new RegExp(`^${APP_URL}/connect/[\\w-]+$`));
-  return page.split('/').at(-1)!;
-}
-
-/** Sends the person's answer and follows the browser back. Returns the address it ends on. */
-async function answerRequest(
-  browser: TestBrowser,
-  uid: string,
-  answer: 'allow' | 'deny',
-  access = 'READ_WRITE',
-): Promise<URL> {
-  const { status, body } = await browser.post(
-    `/oauth/interaction/${uid}/${answer}`,
-    answer === 'allow' ? { access } : {},
+/** `metadata` and `redirectUri` stand in for what a well-behaved assistant would send. */
+const registerAssistant = (
+  metadata: Partial<oauth.ClientMetadata> = {},
+  redirectUri: string = CALLBACK,
+) =>
+  Assistant.register(
+    app,
+    { client_name: 'Assistant', redirect_uris: [CALLBACK], ...metadata },
+    redirectUri,
   );
-  expect({ status, body }).toMatchObject({ status: 200 });
-  const back = await browser.request(body.redirectTo);
-  expect(back.status).toBe(303);
-  return new URL(back.headers.get('location')!);
-}
 
 /** Everything at once: the person allows it, and the assistant gets its tokens. */
 async function connect(
@@ -245,7 +184,7 @@ describe('what the server says about itself', () => {
 describe('connecting an assistant', () => {
   it('asks the person, and then gives it the access they have', async () => {
     const { browser, email, userId } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
 
     const details = await browser.request(`/oauth/interaction/${uid}/details`);
@@ -298,7 +237,7 @@ describe('connecting an assistant', () => {
 
   it('has the person sign in first, and shows only them what is asked', async () => {
     const browser = app.openBrowser();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
     const path = `/oauth/interaction/${uid}`;
     expect((await browser.request(`${path}/details`)).status).toBe(401);
@@ -312,7 +251,7 @@ describe('connecting an assistant', () => {
 
   it('tells the app when the person says no', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
     const answer = await answerRequest(browser, uid, 'deny');
     expect(answer.origin + answer.pathname).toBe(CALLBACK);
@@ -323,7 +262,7 @@ describe('connecting an assistant', () => {
 
   it('asks again every time, also for an app that is connected', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const first = await connect(browser, assistant);
     const [before] = await connectedApps(browser);
 
@@ -338,7 +277,7 @@ describe('connecting an assistant', () => {
 
   it('connects whoever is signed in now, not who connected an app there before', async () => {
     const { browser, email } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     await connect(browser, assistant);
 
     await browser.post('/auth/sign-out');
@@ -351,7 +290,7 @@ describe('connecting an assistant', () => {
 
   it('keeps the answer to the browser the app opened, and to our own pages', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const path = `/oauth/interaction/${await openRequest(browser, await assistant.authorizationUrl())}`;
 
     // Someone who is sent the address of the page cannot be made to allow it.
@@ -380,7 +319,7 @@ describe('connecting an assistant', () => {
 
   it('answers a request once', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
     await answerRequest(browser, uid, 'allow');
     expect((await browser.post(`/oauth/interaction/${uid}/allow`, { access: 'READ' })).status).toBe(
@@ -392,7 +331,7 @@ describe('connecting an assistant', () => {
 describe('access to only read', () => {
   it('is what the person can choose, whatever the app asks for', async () => {
     const { browser } = await openMember();
-    const tokens = await connect(browser, await Assistant.register(), { access: 'READ' });
+    const tokens = await connect(browser, await registerAssistant(), { access: 'READ' });
     expect(tokens.scope).toBe('accounter:read');
     expect((await callApi(tokens.access_token)).body.data?.viewer.status).toBe('ACTIVE');
     const { errors } = (await callApi(tokens.access_token, MUTATION)).body;
@@ -401,7 +340,7 @@ describe('access to only read', () => {
 
   it('is all an app gets that asks for no more', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const url = await assistant.authorizationUrl({ scope: 'accounter:read offline_access' });
     const uid = await openRequest(browser, url);
     const details = await browser.request(`/oauth/interaction/${uid}/details`);
@@ -414,7 +353,7 @@ describe('access to only read', () => {
 describe('a token', () => {
   it('opens nothing without the MCP server, and always as an agent', async () => {
     const { browser } = await openMember();
-    const { access_token } = await connect(browser, await Assistant.register());
+    const { access_token } = await connect(browser, await registerAssistant());
     const secret = { 'x-mcp-server-secret': MCP_CONFIG.serverSecret };
     const agent = { 'x-agent-client': 'mcp/test; client=vitest' };
     for (const headers of [{}, secret, agent, { ...agent, 'x-mcp-server-secret': 'a guess' }]) {
@@ -427,7 +366,7 @@ describe('a token', () => {
 
   it('reaches no more than its owner does now', async () => {
     const { browser, userId } = await openMember();
-    const { access_token } = await connect(browser, await Assistant.register());
+    const { access_token } = await connect(browser, await registerAssistant());
     await pool().query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [userId]);
     const { errors } = (await callApi(access_token, '{ allCharges { nodes { id } } }')).body;
     expect(errors?.[0]).toMatchObject({ extensions: { code: 'FORBIDDEN' } });
@@ -435,7 +374,7 @@ describe('a token', () => {
 
   it('stops working at once when the person disconnects the app', async () => {
     const { browser, userId } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const tokens = await connect(browser, assistant);
     const [{ id }] = await connectedApps(browser);
 
@@ -458,7 +397,7 @@ describe('a token', () => {
 
   it('is only for the MCP server', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const url = await assistant.authorizationUrl({ resource: 'https://other.example/mcp' });
     const response = await browser.request(url);
     const answer = new URL(response.headers.get('location')!);
@@ -476,7 +415,7 @@ describe('a token', () => {
 describe('a code', () => {
   it('works once, and using it again ends what came of it', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
     const answer = await answerRequest(browser, uid, 'allow');
     const tokens = await assistant.trade(answer);
@@ -496,10 +435,10 @@ describe('a code', () => {
 
   it('is worth nothing to an app that did not start the request', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
     const answer = await answerRequest(browser, uid, 'allow');
-    const thief = await Assistant.register();
+    const thief = await registerAssistant();
     const code = answer.searchParams.get('code')!;
     const response = await fetch(`${app.publicUrl}/oauth/token`, {
       method: 'POST',
@@ -517,7 +456,7 @@ describe('a code', () => {
 
   it('is not given without PKCE', async () => {
     const { browser } = await openMember();
-    const url = new URL(await (await Assistant.register()).authorizationUrl());
+    const url = new URL(await (await registerAssistant()).authorizationUrl());
     url.searchParams.delete('code_challenge');
     url.searchParams.delete('code_challenge_method');
     const response = await browser.request(url.href);
@@ -537,7 +476,7 @@ describe('a refresh token', () => {
 
   it('changes with every use, and allows a retry right after', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const first = await connect(browser, assistant);
     const second = await assistant.refresh(first.refresh_token);
     expect(second.refresh_token).not.toBe(first.refresh_token);
@@ -551,7 +490,7 @@ describe('a refresh token', () => {
 
   it('disconnects the app when an old one comes back: it was copied', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const first = await connect(browser, assistant);
     const second = await assistant.refresh(first.refresh_token);
     await age(first.refresh_token, 31);
@@ -563,7 +502,7 @@ describe('a refresh token', () => {
 
   it('ends when the app gives it back', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register();
+    const assistant = await registerAssistant();
     const tokens = await connect(browser, assistant);
     await oauth.tokenRevocation(assistant.config, tokens.refresh_token!);
     await expect(assistant.refresh(tokens.refresh_token)).rejects.toEqual(errorOf('invalid_grant'));
@@ -620,7 +559,7 @@ describe('registering', () => {
 
   it('lets a program on the computer use any free port', async () => {
     const { browser } = await openMember();
-    const assistant = await Assistant.register(
+    const assistant = await registerAssistant(
       { redirect_uris: [`http://127.0.0.1/${APP_HOST}`, `cursor://${APP_HOST}/mcp`] },
       `http://127.0.0.1:53682/${APP_HOST}`,
     );
@@ -634,7 +573,7 @@ describe('registering', () => {
 
   it('is forgotten when nobody connects the app, and kept when someone did', async () => {
     const { browser } = await openMember();
-    const [used, unused] = [await Assistant.register(), await Assistant.register()];
+    const [used, unused] = [await registerAssistant(), await registerAssistant()];
     await connect(browser, used);
     const idOf = ({ config }: Assistant) => hashSecret(config.clientMetadata().client_id);
     const daysLeft = async (assistant: Assistant) => {

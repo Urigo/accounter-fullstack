@@ -1,28 +1,94 @@
-# MCP Server — Local Development & Claude Connector Setup
+# MCP Server — Local Development
 
-How to run `@accounter/mcp-server` locally and connect it to Claude Desktop as a custom connector.
-To connect a client to the production server, see
-[`connecting-clients.md`](./connecting-clients.md).
+How to run `@accounter/mcp-server` on your own computer and connect an assistant to it. To connect a
+client to the production server, see [`connecting-clients.md`](./connecting-clients.md).
 
 For the server's own configuration reference see [`packages/mcp-server/README.md`](../README.md);
 for incident handling see [`operations-runbook.md`](./operations-runbook.md).
 
-## Why this is not just "run it on localhost"
+- [An assistant on your computer](#an-assistant-on-your-computer), such as Claude Code, Cursor or a
+  script: everything runs on localhost, and you sign in at your own Accounter. Start here.
+- [Claude Desktop or claude.ai](#claude-desktop-or-claudeai): they call the connector from
+  Anthropic's servers, so it needs a public address.
+- No sign-in at all, to call the tools from a script:
+  [local dev-auth mode](../README.md#local-dev-auth-mode-no-sign-in).
 
-Claude Desktop's custom connectors require an **HTTPS** URL — a plain `http://localhost:3100/mcp`
-connector is rejected outright. The MCP server also requires a valid Auth0 bearer token on every
-`POST /mcp`, and Claude obtains that token through a full OAuth flow it drives itself. So a local
-setup needs three things beyond the server process:
+## An assistant on your computer
 
-1. an HTTPS origin in front of port 3100 (a tunnel),
-2. an Auth0 application Claude can use to run the OAuth flow (the production one, step 4),
-3. `MCP_PUBLIC_BASE_URL` matching the tunnel origin exactly.
+1. Turn on sign-in at Accounter in the server, the web app and this package. Make a secret with the
+   command in [`.env.template`](../.env.template), the same for both servers.
+
+   In `packages/server/.env`:
+
+   ```bash
+   FRONTEND_URL=http://localhost:3001
+   AUTH_PUBLIC_URL=http://localhost:4000
+   EMAIL_PROVIDER=console
+   MCP_RESOURCE_URL=http://localhost:3100/mcp
+   MCP_SERVER_SECRET=your-secret
+   ```
+
+   In `packages/client/.env`:
+
+   ```bash
+   AUTH_SESSIONS=1
+   ```
+
+   In `packages/mcp-server/.env`:
+
+   ```bash
+   MCP_PUBLIC_BASE_URL=http://localhost:3100
+   GRAPHQL_UPSTREAM_URL=http://localhost:4000/graphql
+   AUTH_PUBLIC_URL=http://localhost:4000
+   MCP_SERVER_SECRET=your-secret
+   ```
+
+2. Start the three of them:
+
+   ```bash
+   yarn server:dev
+   yarn client:dev
+   yarn workspace @accounter/mcp-server dev
+   ```
+
+3. Open <http://localhost:3001>, enter your address and open the sign-in link. With
+   `EMAIL_PROVIDER=console` nothing is sent: the email is in the log of the server. An address with
+   no membership opens the onboarding page; `yarn local:tenant` creates a business with an owner.
+4. Add the connector. In Claude Code:
+
+   ```bash
+   claude mcp add --transport http accounter-local http://localhost:3100/mcp
+   ```
+
+   Then run `/mcp` in a session, choose `accounter-local` and authenticate. Accounter opens in the
+   browser and asks what the assistant may do.
+
+A script needs no OAuth: make an access token on the account page (<http://localhost:3001/account>)
+and send it as the bearer token.
+
+## Claude Desktop or claude.ai
+
+Their custom connectors require an **HTTPS** URL — a plain `http://localhost:3100/mcp` connector is
+rejected outright — and register and trade tokens from Anthropic's servers. The steps below put a
+tunnel in front of the MCP server and sign in with the production Auth0 tenant, so nothing else has
+to be public. They need the two Auth0 variables in `packages/mcp-server/.env`, **without**
+`AUTH_PUBLIC_URL` and `MCP_SERVER_SECRET`:
+
+```bash
+AUTH0_ISSUER_URL=https://your-tenant.us.auth0.com/
+AUTH0_AUDIENCE=https://api.accounter.com
+```
+
+Signing in at your own Accounter from there takes three public addresses under one domain, because
+the browser sends the session cookie of the API only within one site: a named tunnel for the web
+app, the API and the MCP server each, for example `app.`, `api.` and `mcp.dev.example.com`. Quick
+tunnels do not do, since each one is a site of its own.
 
 > A stdio→HTTP bridge (e.g. `supergateway`) does **not** work. Those bridges have no OAuth client;
 > they receive the server's `401` challenge, give up, and exit — surfacing in Claude as the generic
 > "Server disconnected".
 
-## 1. Start the upstream and the server
+### 1. Start the upstream and the server
 
 ```bash
 # Accounter GraphQL server must be reachable (default GRAPHQL_UPSTREAM_URL)
@@ -32,7 +98,7 @@ yarn workspace @accounter/mcp-server dev # http://localhost:3100
 curl http://localhost:3100/health        # → {"status":"ok",...}
 ```
 
-## 2. Start the HTTPS tunnel
+### 2. Start the HTTPS tunnel
 
 ```bash
 brew install cloudflared
@@ -54,7 +120,7 @@ PORT=$(lsof -nP -a -p "$(pgrep -f 'cloudflared tunnel')" -iTCP -sTCP:LISTEN \
 curl -s "http://127.0.0.1:$PORT/metrics" | grep -oE "[a-z0-9-]+\.trycloudflare\.com" | sort -u
 ```
 
-## 3. Point the server at the tunnel origin
+### 3. Point the server at the tunnel origin
 
 In `packages/mcp-server/.env`:
 
@@ -72,7 +138,7 @@ The connector URL in step 5 also includes `/mcp`.
 
 Restart the server; `.env` is only read at startup.
 
-## 4. Use the production Claude connector app
+### 4. Use the production Claude connector app
 
 There is no separate Auth0 tenant for development: local development uses the production tenant and
 audience. Reuse the production Claude connector app, "Accounter MCP server"
@@ -91,7 +157,7 @@ audience. Reuse the production Claude connector app, "Accounter MCP server"
 - If a dedicated dev tenant is introduced later, create a separate app there instead, following
   [Adding another static-client MCP host](./connecting-clients.md#adding-another-static-client-mcp-host).
 
-## 5. Add the connector in Claude Desktop
+### 5. Add the connector in Claude Desktop
 
 **Settings → Connectors → Add custom connector**
 
@@ -104,7 +170,7 @@ audience. Reuse the production Claude connector app, "Accounter MCP server"
 
 Connect, and complete the Auth0 login in the browser.
 
-## 6. Verify
+### 6. Verify
 
 ```bash
 BASE=https://clip-austin-cohen-threaded.trycloudflare.com
@@ -120,7 +186,7 @@ curl -s http://localhost:3100/metrics # after a tool call
 `resource` must equal the connector URL, including `/mcp`. A healthy connector shows entries under
 `requestsTotal` (e.g. `accounter_query|success`) and nothing new in `authFailuresTotal`.
 
-### End-to-end business scoping
+#### End-to-end business scoping
 
 Worth checking once from a real client, because a broken scope still returns plausible-looking data
 — it is just the wrong (wider) set. Ask Claude to run the three steps below and inspect the replies.
@@ -140,13 +206,13 @@ server and check `app.current_business_scope` is set per request. Note that
 `parseBusinessScopeHeader` requires strict UUIDs upstream, so a dev database seeded with non-UUID
 business ids will fail every scoped call with an `UPSTREAM_ERROR`.
 
-## 7. Shutting down
+### 7. Shutting down
 
 Stop `cloudflared` when you are not actively testing — the quick tunnel publishes your local server
 on the public internet. It is auth-gated, but it proxies to your local GraphQL with real data.
 Restore `MCP_PUBLIC_BASE_URL=http://localhost:3100` for normal local work.
 
-## Troubleshooting
+### Troubleshooting
 
 Symptoms observed in practice, with the diagnosis for each:
 
@@ -155,12 +221,12 @@ Symptoms observed in practice, with the diagnosis for each:
 | "Server disconnected" via a stdio bridge              | bridge has no OAuth client; got `401` and exited                                    | use a native custom connector, not `supergateway` |
 | Connector URL rejected on entry                       | `http://localhost` is not HTTPS                                                     | tunnel (step 2)                                   |
 | Auth0 branded "Oops!, something went wrong"           | `/authorize` rejected by Auth0                                                      | read the tenant log — see below                   |
-| "Couldn't register with … sign-in service"            | no client ID set, so Claude tried DCR (gap 1)                                       | set the client ID (step 5)                        |
+| "Couldn't register with … sign-in service"            | no client ID set, so Claude tried to register with Auth0 (gap 1)                    | set the client ID (step 5)                        |
 | "no MCP server was found at the provided URL"         | connector URL path wrong — only exact `/mcp` works (`/` and `/mcp/` both `404`)     | fix the connector URL                             |
 | "Authorization with … failed"                         | `resource` mismatch — usually `/mcp` in `MCP_PUBLIC_BASE_URL`                       | step 3                                            |
 | "authorized, but … returned an error when connecting" | tunnel hostname does not resolve — `cloudflared` is running but never registered it | restart the tunnel (see below)                    |
 
-### Dead tunnel that still looks alive
+#### Dead tunnel that still looks alive
 
 `cloudflared` can keep running, and keep reporting a hostname, while having failed to register it
 with Cloudflare's edge — the hostname then returns `NXDOMAIN` and the server is simply unreachable.

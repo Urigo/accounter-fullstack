@@ -35,8 +35,6 @@ export interface AuthorizedReadScope {
 export interface McpAuthContext {
   /** Stable user id (token `sub`). */
   userId: string;
-  /** Auth0 user id (same as `sub` for Auth0-issued tokens). */
-  auth0UserId: string;
   email: string | null;
   /** Granted roles/scopes from the token. */
   roles: readonly string[];
@@ -214,7 +212,6 @@ export function buildAuthContext(
   const deduped = dedupeMemberships(memberships);
   return {
     userId: principal.subject,
-    auth0UserId: principal.subject,
     email: principal.email,
     roles: principal.scopes,
     memberships: deduped,

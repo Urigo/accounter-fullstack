@@ -8,7 +8,7 @@ const { log } = getLogger(import.meta.url);
 
 /** What a field asks of its caller. Null for a field that asks nothing. */
 type Requirements = {
-  /** Every mutation: credentials that allow more than reading. */
+  /** Every mutation but those below: credentials that allow more than reading. */
   write: boolean;
   /** `@requiresSignIn`: a person, not a program with a key or a token. */
   signIn: boolean;
@@ -18,9 +18,16 @@ type Requirements = {
   roles: string[][];
 };
 
+/**
+ * Mutations that change nothing in anyone's books. Feedback is what an assistant tells the people
+ * who build this API about the API, and one that only reads meets its gaps just the same.
+ */
+const OPEN_TO_READ_ONLY_ACCESS: ReadonlySet<string> = new Set(['submitAgentFeedback']);
+
 function requirementsOf(
   schema: GraphQLSchema,
   typeName: string,
+  fieldName: string,
   field: Parameters<typeof getDirective>[1],
 ): Requirements | null {
   const argsOf = (name: string) => getDirective(schema, field, name)?.[0];
@@ -29,7 +36,8 @@ function requirementsOf(
   const roles = [...(role ? [[role]] : []), ...(anyRole ? [anyRole] : [])];
   const signIn = !!argsOf('requiresSignIn');
   const member = !!argsOf('requiresAuth') || roles.length > 0;
-  const write = typeName === schema.getMutationType()?.name;
+  const write =
+    typeName === schema.getMutationType()?.name && !OPEN_TO_READ_ONLY_ACCESS.has(fieldName);
   return write || signIn || member ? { write, signIn, member, roles } : null;
 }
 
@@ -90,12 +98,12 @@ async function assertMeets(requirements: Requirements, auth: AuthContextProvider
 
 /**
  * Enforces `@requiresAuth`, `@requiresRole`, `@requiresAnyRole` and `@requiresSignIn`, and that
- * credentials which only read run no mutation, whatever its directives.
+ * credentials which only read run no mutation that changes data, whatever its directives.
  */
 export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
   return mapSchema(schema, {
-    [MapperKind.OBJECT_FIELD]: (fieldConfig, _fieldName, typeName) => {
-      const requirements = requirementsOf(schema, typeName, fieldConfig);
+    [MapperKind.OBJECT_FIELD]: (fieldConfig, fieldName, typeName) => {
+      const requirements = requirementsOf(schema, typeName, fieldName, fieldConfig);
       if (!requirements) {
         return fieldConfig;
       }

@@ -10,6 +10,7 @@ import { createRequestContext, elapsedMs, setRequestContext } from './context.js
 import { completionFields, createRequestLogger, log } from './logger.js';
 import { mcpHttpHandler } from './mcp/handler.js';
 import {
+  ACCOUNTER_SCOPES,
   buildProtectedResourceMetadata,
   MCP_RESOURCE_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
@@ -61,10 +62,16 @@ export function normalizeRoutePath(route: string): string {
   return route.length > 1 ? route.replace(/\/+$/, '') || '/' : route;
 }
 
+/** Who issues the tokens this server accepts: Accounter first, then Auth0. */
+const issuers = (): string[] =>
+  [env.accounterAuth, env.auth0].flatMap(auth => auth?.issuerUrl ?? []);
+
 const protectedResourceMetadataHandler: RouteHandler = (_req, res) => {
   const body = buildProtectedResourceMetadata({
     resource: protectedResourceUrl(env.server.publicBaseUrl, MCP_ROUTE_PATH),
-    authorizationServers: [env.auth0.issuerUrl],
+    // One of them, so that no client has to choose. With both set, Auth0's tokens still work.
+    authorizationServers: issuers().slice(0, 1),
+    scopes: env.accounterAuth ? ACCOUNTER_SCOPES : undefined,
   });
   sendJson(res, 200, body);
 };
@@ -84,8 +91,8 @@ export const routes: Record<string, Record<string, RouteHandler>> = {
     '/metrics': (_req, res) => {
       sendJson(res, 200, getMetrics().snapshot());
     },
-    // OAuth 2.0 Protected Resource Metadata (RFC 9728) — lets Claude clients
-    // discover the Auth0 authorization server for this resource. RFC 9728
+    // OAuth 2.0 Protected Resource Metadata (RFC 9728) — lets clients
+    // discover the authorization server for this resource. RFC 9728
     // serves a resource with a path under the well-known root plus that path;
     // the root route stays as an alias for clients that probe the origin.
     [PROTECTED_RESOURCE_METADATA_PATH]: protectedResourceMetadataHandler,
@@ -300,6 +307,7 @@ export function start(): Server {
       port: env.server.port,
       enabled: env.server.enabled,
       localDevAuth: localDevAuth !== null,
+      issuers: issuers(),
       pid: process.pid,
     });
   });

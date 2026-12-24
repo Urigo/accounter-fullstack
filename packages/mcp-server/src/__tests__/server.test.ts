@@ -73,7 +73,10 @@ describe('GET /health', () => {
 });
 
 describe('GET /.well-known/oauth-protected-resource', () => {
-  async function getMetadata(url: string) {
+  async function getMetadata(url: string, vars: Record<string, string> = {}) {
+    for (const [name, value] of Object.entries(vars)) {
+      vi.stubEnv(name, value);
+    }
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
     vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
     vi.stubEnv('AUTH0_AUDIENCE', 'aud');
@@ -97,6 +100,20 @@ describe('GET /.well-known/oauth-protected-resource', () => {
     expect(body.resource).toBe('https://mcp.example.com/mcp');
     expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
     expect(body.bearer_methods_supported).toEqual(['header']);
+  });
+
+  it('sends people to Accounter alone, also while tokens of Auth0 still work', async () => {
+    const res = await getMetadata(PROTECTED_RESOURCE_METADATA_PATH, {
+      AUTH_PUBLIC_URL: 'https://api.example.com/',
+      MCP_SERVER_SECRET: 'a-secret-of-at-least-32-characters',
+    });
+
+    expect(JSON.parse(res.end.mock.calls.at(-1)?.[0] as string)).toEqual({
+      resource: 'https://mcp.example.com/mcp',
+      authorization_servers: ['https://api.example.com'],
+      scopes_supported: ['accounter:read', 'accounter:write'],
+      bearer_methods_supported: ['header'],
+    });
   });
 
   it('serves the same document at the RFC 9728 path-suffixed route', async () => {

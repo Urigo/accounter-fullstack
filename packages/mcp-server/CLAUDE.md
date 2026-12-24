@@ -21,8 +21,13 @@ other design docs that describe them are kept as history and say so at their top
   `render.ts` (errors, previews, confirmations).
 - `src/tools/` — what runs around every tool: `execute.ts` (validation → business → policy → rate
   limit → audit → handler, and the usage log), `policy.ts`, `registry.ts`, `allowlist.ts`.
+- `src/auth/verifier.ts` — which tokens are taken: those of Accounter's own authorization server,
+  access tokens that a person made, and those of Auth0 while it is configured. The GraphQL server
+  checks each one again.
 - `src/upstream/` — the membership lookup every authenticated request starts with
-  (`memberships.ts`), through a small read-only client (`graphql-client.ts`).
+  (`memberships.ts`), through a small read-only client (`graphql-client.ts`). `fetch.ts` adds the
+  secret that proves to the GraphQL server that a request comes from here: every call to it goes
+  through that.
 - `src/mcp/` — the transport: JSON-RPC dispatch for both protocol eras (`handler.ts`, `modern.ts`).
 
 ## Rules
@@ -38,7 +43,7 @@ other design docs that describe them are kept as history and say so at their top
   `packages/server/CLAUDE.md`, "Agent surface"); this package describes the tools, not the data.
 - **Connecting an assistant** is documented twice, and the two must agree:
   `docs/agent-api/connect-your-ai-assistant.md` for users and `docs/connecting-clients.md` for
-  operators.
+  operators. The authorization server itself is `packages/server/src/auth/oauth/`.
 - The text these tools return is read by a model and parsed back by the benchmark
   (`bench/agent/table.ts`): a change to `encode.ts` must keep both true. Run
   `yarn workspace @accounter/mcp-server bench:agent` (see `bench/agent/README.md`) after changing

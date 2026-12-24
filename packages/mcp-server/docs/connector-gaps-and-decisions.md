@@ -27,6 +27,11 @@ document and the review into one place. This document keeps the analysis behind 
 **Still open: 1, 3, 4, 6. Closed: 2, 5, 7, 8** — kept below in condensed form, with the resolution,
 so they are not re-discovered as bugs. Gap numbers are stable; other docs reference them.
 
+> Update (2026-12-24): 1 and 3 are about Auth0, and end with it. Accounter now has an authorization
+> server of its own, which clients register with by themselves and which issues tokens for the MCP
+> server alone. They stay open for a deployment until it is moved over: see
+> [`connecting-clients.md`](./connecting-clients.md#moving-over-from-auth0).
+
 ### 1. Auth0 DCR is rejected by Claude — **critical, blocks production**
 
 `POST /oidc/register` returns `201 Created`, but Claude reports "Couldn't register with Accounter's

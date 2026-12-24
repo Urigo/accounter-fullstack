@@ -27,6 +27,7 @@ import { getRateLimiter } from '../rate-limit/default-limiter.js';
 import { isToolExposed } from '../tools/allowlist.js';
 import { executeRegisteredTool } from '../tools/execute.js';
 import { getUpstreamClient } from '../upstream/default-client.js';
+import { UpstreamError } from '../upstream/graphql-client.js';
 import { createUpstreamMembershipSource } from '../upstream/memberships.js';
 import { getServiceVersion, SERVICE_NAME } from '../version.js';
 import {
@@ -735,8 +736,8 @@ async function authenticate(
     // Map the verified identity to internal user + business membership context.
     // Memberships are resolved from the Accounter server (not token claims) by
     // forwarding the caller's bearer token to `myMemberships`. An upstream/auth
-    // failure throws (surfaces as 401/5xx); only a genuinely empty membership
-    // set resolves to no access, and per-tool policy decides what that permits.
+    // failure throws (surfaces as 401/5xx); only a caller without a business
+    // resolves to no access, and per-tool policy decides what that permits.
     const membershipSource = createUpstreamMembershipSource({
       client: getUpstreamClient(),
       authorization: req.headers.authorization,
@@ -745,11 +746,16 @@ async function authenticate(
     setAuthContext(req, await resolveAuthContext(principal, membershipSource));
     return principal;
   } catch (error) {
-    // An invalid token, or a verified token that cannot be mapped to a usable
-    // identity (e.g. a missing subject claim), is a 401. Infrastructure failures
-    // (e.g. a JWKS outage) propagate so the request surfaces as a 5xx rather than
-    // a misleading auth error.
-    if (!(error instanceof TokenVerificationError) && !(error instanceof IdentityMappingError)) {
+    // An invalid token, a verified token that cannot be mapped to a usable
+    // identity (e.g. a missing subject claim), or one that the Accounter server
+    // no longer takes (the assistant was disconnected) is a 401. Infrastructure
+    // failures (e.g. a JWKS outage) propagate so the request surfaces as a 5xx
+    // rather than a misleading auth error.
+    const isRefused =
+      error instanceof TokenVerificationError ||
+      error instanceof IdentityMappingError ||
+      (error instanceof UpstreamError && error.answer.status === 401);
+    if (!isRefused) {
       throw error;
     }
     // Meter expiry separately from other invalid-token failures: an expired

@@ -47,6 +47,7 @@ function createUnitYoga(
         type Mutation {
           change: Changed! @requiresAuth
           changeOpenly: Changed!
+          submitAgentFeedback: Changed! @requiresAuth
         }
 
         type Changed {
@@ -66,6 +67,7 @@ function createUnitYoga(
       Mutation: {
         change: () => ({ name: 'changed' }),
         changeOpenly: () => ({ name: 'changed' }),
+        submitAgentFeedback: () => ({ name: 'sent' }),
       },
     },
     providers: [
@@ -191,7 +193,7 @@ describe('authDirectiveTransformer', () => {
     expect(await codeOf(createUnitYoga(null), 'ownerInPerson')).toBe('UNAUTHENTICATED');
   });
 
-  it('lets access that only reads run queries, and no mutation whatever its directives', async () => {
+  it('lets access that only reads run queries, and no mutation that changes data', async () => {
     const reader = createUnitYoga('business_owner', null, true);
     expect(await codeOf(reader, 'secureOwnerOnly')).toBe('ok');
     for (const field of ['change', 'changeOpenly']) {
@@ -206,5 +208,13 @@ describe('authDirectiveTransformer', () => {
     // Nobody at all is still a matter for the directives, or for the mutation itself.
     const stranger = await execute(createUnitYoga(null), 'mutation { changeOpenly { name } }');
     expect(stranger.data).toEqual({ changeOpenly: { name: 'changed' } });
+  });
+
+  it('lets access that only reads say what was wrong with the API, but not strangers', async () => {
+    const feedback = 'mutation { submitAgentFeedback { name } }';
+    const reader = await execute(createUnitYoga('business_owner', null, true), feedback);
+    expect(reader.data).toEqual({ submitAgentFeedback: { name: 'sent' } });
+    const stranger = await execute(createUnitYoga(null), feedback);
+    expect(stranger.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
   });
 });

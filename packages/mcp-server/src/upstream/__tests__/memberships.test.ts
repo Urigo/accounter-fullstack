@@ -108,18 +108,34 @@ describe('createUpstreamMembershipSource', () => {
     await expect(source(PRINCIPAL)).rejects.toBeInstanceOf(UpstreamError);
   });
 
-  it('propagates upstream/auth/infra failures instead of silently emptying scope', async () => {
-    const query = vi
-      .fn()
-      .mockRejectedValue(new UpstreamError('UPSTREAM_ERROR', 'Upstream responded with status 401', false));
+  it.each([
+    ['the token was refused', { status: 401 }],
+    ['the server failed', { status: 500 }],
+    ['the caller is not signed in', { graphqlCode: 'UNAUTHENTICATED' }],
+    ['the server did not answer', {}],
+  ])('propagates the failure when %s instead of silently emptying scope', async (_why, answer) => {
+    const failure = new UpstreamError('UPSTREAM_ERROR', 'Upstream failed', false, answer);
     const source = createUpstreamMembershipSource({
-      client: fakeClient(query),
+      client: fakeClient(vi.fn().mockRejectedValue(failure)),
       authorization: 'Bearer forwarded-token',
       correlationId: 'corr-1',
     });
 
-    await expect(source(PRINCIPAL)).rejects.toBeInstanceOf(UpstreamError);
+    await expect(source(PRINCIPAL)).rejects.toBe(failure);
   });
+
+  it.each(['ONBOARDING_REQUIRED', 'FORBIDDEN'])(
+    'maps %s to an empty list: the server says the caller has no business to read',
+    async graphqlCode => {
+      const answer = new UpstreamError('UPSTREAM_ERROR', 'No', false, { graphqlCode });
+      const source = createUpstreamMembershipSource({
+        client: fakeClient(vi.fn().mockRejectedValue(answer)),
+        correlationId: 'corr-1',
+      });
+
+      await expect(source(PRINCIPAL)).resolves.toEqual([]);
+    },
+  );
 
   // This is the query that DISCOVERS the scope, so it must never be scoped:
   // narrowing it would be circular, and a stale/unknown business id would be
