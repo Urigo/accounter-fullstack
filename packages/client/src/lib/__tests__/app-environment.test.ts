@@ -13,7 +13,7 @@ describe('describeAppEnvironment', () => {
 
   it('marks staging by its API host or its build mode', () => {
     expect(
-      describeAppEnvironment('https://accounter-staging.onrender.com/graphql', 'production')?.label,
+      describeAppEnvironment('https://api-staging.accounter.tax/graphql', 'production')?.label,
     ).toBe('STAGING');
     expect(describeAppEnvironment('https://api.example.com/graphql', 'staging')?.label).toBe(
       'STAGING',
@@ -21,7 +21,7 @@ describe('describeAppEnvironment', () => {
   });
 
   it('shows nothing for a production build against a deployed API', () => {
-    expect(describeAppEnvironment('https://accounter.onrender.com/graphql', 'production')).toBeNull();
+    expect(describeAppEnvironment('https://api.accounter.tax/graphql', 'production')).toBeNull();
   });
 
   it('marks any other build as a preview', () => {
