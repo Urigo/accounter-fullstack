@@ -96,6 +96,7 @@ const setUpWorkerSelfServiceMutation: MutationNode<UsePayrollWorkerMutationsSetU
       invitation {
         id
         email
+        emailSent
         expiresAt
         token
       }
@@ -207,9 +208,9 @@ export function useRecordPayslipConsent(): Mutation<
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-/** What an invitation came to: a link to give the worker, or a login linked at once. */
+/** What an invitation came to: one for the worker to accept, or a login linked at once. */
 export type InviteEmployeeOutcome =
-  { kind: 'invitation'; token: string; email: string } | { kind: 'linked' };
+  { kind: 'invitation'; token: string; email: string; isEmailed: boolean } | { kind: 'linked' };
 
 export function useInviteEmployee(): {
   fetching: boolean;
@@ -230,15 +231,18 @@ export function useInviteEmployee(): {
             kind: 'invitation',
             token: data.setUpWorkerSelfService.invitation.token,
             email: data.setUpWorkerSelfService.invitation.email,
+            isEmailed: data.setUpWorkerSelfService.invitation.emailSent,
           }
         : { kind: 'linked' },
     successToast: (outcome, variables) => ({
       description:
         outcome.kind === 'linked'
           ? t('Linked to the existing login of {email}', { email: variables.email })
-          : t('Invitation created for {email}: copy the link and send it to them', {
-              email: variables.email,
-            }),
+          : outcome.isEmailed
+            ? t('Invitation emailed to {email}', { email: variables.email })
+            : t('Invitation created for {email}: copy the link and send it to them', {
+                email: variables.email,
+              }),
     }),
   });
   return { fetching, execute };

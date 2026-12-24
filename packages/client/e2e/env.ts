@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { assertLocalDatabaseOnly } from '../../migrations/src/local-db-guard.js';
 
 /**
@@ -61,6 +62,17 @@ export const CLIENT_URL = `http://localhost:${CLIENT_PORT}`;
  */
 export const CLIENT_BUILD_DIR =
   SERVER_PORT === DEFAULT_SERVER_PORT ? 'dist-e2e' : `dist-e2e-${SERVER_PORT}`;
+
+/**
+ * The same client in a build that signs people in with Accounter's own sessions, one port up, for
+ * `sign-in.e2e.ts`. The server's sign-in returns here, so it names this address too.
+ */
+export const SESSION_CLIENT_PORT = CLIENT_PORT + 1;
+export const SESSION_CLIENT_URL = `http://localhost:${SESSION_CLIENT_PORT}`;
+export const SESSION_CLIENT_BUILD_DIR = `${CLIENT_BUILD_DIR}-sessions`;
+
+/** What the server printed. Its `console` email provider writes the emails there. */
+export const SERVER_LOG = path.resolve(import.meta.dirname, '../test-results/e2e-server.log');
 
 /** The user every request authenticates as, through `X-Dev-Auth`. Seeded as the owner's member. */
 export const E2E_USER_ID = '00000000-0000-4000-8000-00000000e2e1';

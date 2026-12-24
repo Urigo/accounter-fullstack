@@ -16,6 +16,7 @@ import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
 import { mutationGeneration, noteMutationAnswered } from '../helpers/mutation-generation.js';
 import { t } from '../i18n/index.js';
 import { translateErrors, withServerText } from '../i18n/server-text.js';
+import { API_FETCH_OPTIONS } from '../lib/auth-mode.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -207,6 +208,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
       const { body, headers } = requestBody(request, sentVariables(variables, given), uploadables);
       return trackGraphqlRequest(
         fetch(resolveGraphQLUrl(), {
+          ...API_FETCH_OPTIONS,
           method: 'POST',
           headers: {
             ...(await getAuthHeaders({ unscoped, businessId })),
@@ -233,8 +235,8 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
           for await (const received of readParts(response)) {
             const part = mapErrors(received, translateErrors);
             const errors = errorsOf(part);
-            // The token expired: get a new one and send the operation again, once. Nothing has
-            // been handed to Relay yet, since the server refuses before it executes anything.
+            // The session or its token ended: renew it and send the operation again, once. Nothing
+            // has been handed to Relay yet, since the server refuses before it executes anything.
             if (!emitted && !reauthenticated && hasUnauthenticatedError(errors)) {
               reauthenticated = true;
               await refreshAuth();

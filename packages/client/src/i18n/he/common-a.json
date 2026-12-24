@@ -22,8 +22,6 @@
   "Close": "סגירה",
   "Document page {page}": "עמוד {page} במסמך",
   "Document scan": "סריקת מסמך",
-  "Send this link to": "שלחו את הקישור הזה אל",
-  "Accounter does not email it. The link is valid for 7 days and works only for someone signed in with that exact email address.": "Accounter אינו שולח אותו באימייל. הקישור תקף ל-7 ימים ופועל רק עבור מי שמחובר עם כתובת האימייל המדויקת הזו.",
   "Invitation link": "קישור הזמנה",
   "Copy link": "העתקת קישור",
   "This is the only time the link is shown. To get a new one, revoke the invitation in the settings, under Invitations, and invite again.": "זו הפעם היחידה שהקישור מוצג. כדי לקבל קישור חדש, בטלו את ההזמנה בהגדרות, תחת הזמנות, והזמינו שוב.",
@@ -271,5 +269,8 @@
   "Tags": "תגיות",
   "Invoices": "חשבוניות",
   "Description:": "תיאור:",
-  "Page {page} of {pages}": "עמוד {page} מתוך {pages}"
+  "Page {page} of {pages}": "עמוד {page} מתוך {pages}",
+  "We emailed the invitation to {email}. You can also send them this link yourself.": "שלחנו את ההזמנה באימייל אל {email}. אפשר גם לשלוח את הקישור הזה בעצמכם.",
+  "The invitation was not emailed: send this link to {email} yourself.": "ההזמנה לא נשלחה באימייל: שלחו את הקישור הזה אל {email} בעצמכם.",
+  "It is valid for 7 days and works only for someone signed in with that exact email address.": "הקישור תקף ל-7 ימים ופועל רק עבור מי שמחובר עם כתובת האימייל המדויקת הזו."
 }

@@ -28,6 +28,23 @@ instead of urql, and the rest is moving there: see
   (`src/router/loaders/start-query.ts`) and does not wait for it: see "Starting a screen's query in
   its route loader" in `src/relay/README.md`.
 
+## Signing in
+
+- How people sign in is decided when the app is built (`src/lib/auth-mode.ts`): Accounter's own
+  sessions (`AUTH_SESSIONS=1`), Auth0, or dev auth. A screen does not ask which one it is: it uses
+  `useSession`, `useLogin` and `useLogout`. What the server says about the person is
+  `useSessionViewer`.
+- With sessions, no code holds a credential: the session is a cookie that only the server reads.
+  Every `fetch` of the API adds `API_FETCH_OPTIONS`, or the server takes it for nobody's.
+- Where a build must not carry the code of another way in, write the `import.meta.env.VITE_…`
+  condition out in that module. The bundler does not see through `authMode`.
+- "Nobody is signed in" (`UNAUTHENTICATED`) and "the server cannot tell" (`AUTH_UNAVAILABLE`, or no
+  answer at all) are different. Only the first may lead to the sign-in screen or the "Session
+  expired" dialog.
+- The site runs under a Content Security Policy, written at build time (`security-headers.ts`). To
+  show or call something on another host, add the host there. Do not load code from another host:
+  bundle it.
+
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
@@ -176,7 +193,7 @@ instead of urql, and the rest is moving there: see
   rewrite the generated files.
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
-  and ports 4000 and 4183 free. See `e2e/README.md`.
+  and ports 4000, 4183 and 4184 free. See `e2e/README.md`.
   `E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e` runs them beside a dev server on 4000.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports

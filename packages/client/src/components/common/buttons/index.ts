@@ -8,7 +8,6 @@ export * from './download-csv-button.js';
 export * from './edit-mini-button.js';
 export * from './info-mini-button.js';
 export * from './insert-mini-button.js';
-export * from './logout-button.js';
 export * from './print-to-pdf-button.js';
 export * from './regenerate-ledger-records-button.js';
 export * from './reprocess-document-ocr-button.js';

@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import { useAuth0 } from '@auth0/auth0-react';
 import { useClaimInvitation } from '../../hooks/use-claim-invitation.js';
 import { useLogout } from '../../hooks/use-logout.js';
+import { useSession } from '../../hooks/use-session.js';
 import { useViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
@@ -29,13 +29,13 @@ import { WorkspaceRequestSection, type WorkspaceRequestView } from './workspace-
  * login, which then appears on this same screen.
  */
 export function WelcomePage(): ReactElement {
-  const { isAuthenticated, isLoading } = useAuth0();
+  const { status } = useSession();
   // This route is public, so it can be opened without a session. Waiting for
   // Auth0 keeps an unauthenticated visitor from spending a request to learn
   // nothing, and keeps an authenticated one from asking before their token is
   // attached — which would answer "no workspace" for a perfectly good account.
   const { fetching, error, viewer, refreshViewer } = useViewer({
-    pause: isLoading || !isAuthenticated,
+    pause: status !== 'signed-in',
   });
   const { fetching: claiming, claimInvitation } = useClaimInvitation();
   const handleLogout = useLogout();
@@ -52,7 +52,7 @@ export function WelcomePage(): ReactElement {
     }
   }, [viewer?.status, navigate]);
 
-  if (isLoading || fetching) {
+  if (status === 'loading' || fetching) {
     return (
       <div className="flex items-center justify-center h-screen">
         <AccounterSpinner />
@@ -60,7 +60,7 @@ export function WelcomePage(): ReactElement {
     );
   }
 
-  if (!isAuthenticated) {
+  if (status === 'signed-out') {
     return <Navigate to={ROUTES.LOGIN} replace />;
   }
 

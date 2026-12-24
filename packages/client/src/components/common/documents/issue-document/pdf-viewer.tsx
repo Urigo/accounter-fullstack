@@ -92,9 +92,9 @@ export function PdfViewer(props: PdfProps) {
 
     // pdf.js is the single largest dependency in the app, so it is only fetched once a PDF is
     // actually rendered rather than being bundled into the shared chunks.
-    import('pdfjs-dist')
-      .then(PDFJS => {
-        PDFJS.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${PDFJS.version}/build/pdf.worker.min.mjs`;
+    Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+      .then(([PDFJS, { default: workerSrc }]) => {
+        PDFJS.GlobalWorkerOptions.workerSrc = workerSrc;
         return PDFJS.getDocument({ data: base64ToUint8Array(src) }).promise;
       })
       .then(loadedDoc => {

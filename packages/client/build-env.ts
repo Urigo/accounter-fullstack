@@ -10,6 +10,7 @@
  * this map, the template and `src/vite-env.d.ts` in sync.
  */
 export const CLIENT_BUILD_ENV = {
+  AUTH_SESSIONS: 'VITE_AUTH_SESSIONS',
   AUTH0_DOMAIN: 'VITE_AUTH0_DOMAIN',
   AUTH0_FRONTEND_CLIENT_ID: 'VITE_AUTH0_FRONTEND_CLIENT_ID',
   AUTH0_AUDIENCE: 'VITE_AUTH0_AUDIENCE',

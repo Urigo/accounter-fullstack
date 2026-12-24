@@ -457,7 +457,6 @@
   "The invitation was created.": "ההזמנה נוצרה.",
   "Done": "הושלם",
   "Invite {name} to self-service": "הזמנת {name} לשירות עצמי",
-  "They will sign in with the employee role and see only their own payslips, forms and month inputs. You get a link to send them; if this email already signs in to this business, the worker is linked to that login instead.": "הם יתחברו עם תפקיד עובד ויראו רק את תלושי השכר, הטפסים ונתוני החודש שלהם. תקבלו קישור לשליחה אליהם; אם האימייל הזה כבר מתחבר לעסק, העובד יקושר להתחברות הקיימת.",
   "Create invitation": "יצירת הזמנה",
   "Other provider": "ספק אחר",
   "None (paid directly)": "ללא (משולם ישירות)",
@@ -527,5 +526,7 @@
   "Leave balance": "יתרת היעדרות",
   "Leave balances": "יתרות היעדרות",
   "The balances at the end of the month, after its accrual and use. Replaces an entry of the same month. An entry in a closed year changes that year's vacation reserve when its ledger is regenerated.": "היתרות בסוף החודש, אחרי הצבירה והניצול שלו. מחליף רישום קיים של אותו חודש. רישום בשנה סגורה משנה את עתודת החופשה של אותה שנה כשהנהלת החשבונות שלה נוצרת מחדש.",
-  "Where the figure came from": "מהיכן הגיע הנתון"
+  "Where the figure came from": "מהיכן הגיע הנתון",
+  "They will sign in with the employee role and see only their own payslips, forms and month inputs. They get an email with a link, which you can also copy and send yourself; if this email already signs in to this business, the worker is linked to that login instead.": "הם יתחברו עם תפקיד עובד ויראו רק את תלושי השכר, הטפסים ונתוני החודש שלהם. יישלח אליהם אימייל עם קישור, ואפשר גם להעתיק אותו ולשלוח בעצמכם; אם האימייל הזה כבר מתחבר לעסק, העובד יקושר להתחברות הקיימת.",
+  "{name} was invited": "ההזמנה עבור {name} נוצרה"
 }

@@ -690,5 +690,10 @@
   "Charge already exists": "החיוב כבר קיים",
   "Saving 6111 settings": "שומר את הגדרות 6111",
   "Error saving 6111 settings": "שגיאה בשמירת הגדרות 6111",
-  "6111 settings saved": "הגדרות 6111 נשמרו"
+  "6111 settings saved": "הגדרות 6111 נשמרו",
+  "Invitation emailed to {email}": "ההזמנה נשלחה באימייל אל {email}",
+  "Changing the role": "משנה את התפקיד",
+  "Error changing the role": "שגיאה בשינוי התפקיד",
+  "The role was changed": "התפקיד שונה",
+  "They no longer have access to this business.": "אין להם יותר גישה לעסק הזה."
 }

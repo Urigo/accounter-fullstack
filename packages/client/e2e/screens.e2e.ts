@@ -2,12 +2,13 @@ import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
 import { GLOBEX, TAGGABLE } from './data.js';
 import { e2eDatabase } from './env.js';
-import { graphqlOperation, isRelayRequest } from './helpers.js';
+import { graphqlOperation, isRelayRequest, onBlocked } from './helpers.js';
 
 /**
  * Every screen opens: each address of the app, and every tab on it, in a production build against
- * the real server. A screen fails when it throws, shows the error page, or gets a GraphQL error, and
- * one that moved to Relay when it asks for something through urql.
+ * the real server. A screen fails when it throws, shows the error page, gets a GraphQL error or needs
+ * something the site's security headers block, and one that moved to Relay when it asks for something
+ * through urql.
  *
  * It says nothing about what a screen shows; it is here for a change that touches all of them, such
  * as a shared hook or a dependency upgrade. A new address belongs in `SCREENS`.
@@ -85,6 +86,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/securities/year-end-prices',
     '/charts',
     '/charts/monthly-income-expense',
+    '/account',
     '/admin',
     '/admin/agent-feedback',
   ],
@@ -139,6 +141,7 @@ function watch(page: Page, onRelay: boolean) {
     problems.push(`${screen}: ${problem}`);
   };
   page.on('pageerror', error => add(error.message));
+  onBlocked(page, add);
   page.on('request', request => {
     const operation = graphqlOperation(request);
     if (operation) {

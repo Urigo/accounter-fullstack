@@ -12,6 +12,7 @@ const mutation: MutationNode<UseCreateInvitationMutation> = graphql`
       id
       email
       roleId
+      emailSent
       expiresAt
       token
     }
@@ -39,7 +40,11 @@ export const useCreateInvitation = (): UseCreateInvitation => {
     loadingMessage: t('Creating invitation'),
     errorMessage: MESSAGE,
     select: data => data.createInvitation,
-    successToast: { description: t('Invitation created: copy the link and send it') },
+    successToast: ({ email, emailSent }) => ({
+      description: emailSent
+        ? t('Invitation emailed to {email}', { email })
+        : t('Invitation created: copy the link and send it'),
+    }),
     // Surface the specific server message (e.g. "An active invitation already
     // exists for this user") so the user understands why it failed.
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),

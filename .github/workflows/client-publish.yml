@@ -69,6 +69,11 @@ jobs:
       - name: Build Client
         working-directory: packages/client
         env:
+          # 1 signs people in with Accounter's own sessions, once that site's server has them on. To
+          # go back to Auth0, empty the variable and run this again.
+          AUTH_SESSIONS:
+            ${{ (github.ref == 'refs/heads/main' && vars.AUTH_SESSIONS_STAGING) || (github.ref ==
+            'refs/heads/prod' && vars.AUTH_SESSIONS_PRODUCTION) || '' }}
           AUTH0_DOMAIN: ${{ vars.AUTH0_DOMAIN }}
           AUTH0_FRONTEND_CLIENT_ID: ${{ vars.AUTH0_FRONTEND_CLIENT_ID }}
           AUTH0_AUDIENCE: ${{ vars.AUTH0_AUDIENCE }}

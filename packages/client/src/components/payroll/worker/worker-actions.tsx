@@ -50,8 +50,12 @@ type Props = {
 export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElement | null {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState(worker.email ?? '');
-  // the link of the invitation just created; shown once, since the server keeps only its hash
-  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
+  // the invitation just created, whose link is shown once: the server keeps only its hash
+  const [invitation, setInvitation] = useState<{
+    token: string;
+    email: string;
+    isEmailed: boolean;
+  } | null>(null);
   const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
@@ -166,10 +170,14 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
           {invitation ? (
             <div className="flex flex-col gap-4">
               <DialogHeader>
-                <DialogTitle>{t('Send {name} this link', { name: worker.name })}</DialogTitle>
+                <DialogTitle>
+                  {invitation.isEmailed
+                    ? t('{name} was invited', { name: worker.name })
+                    : t('Send {name} this link', { name: worker.name })}
+                </DialogTitle>
                 <DialogDescription>{t('The invitation was created.')}</DialogDescription>
               </DialogHeader>
-              <InvitationLink token={invitation.token} email={invitation.email} />
+              <InvitationLink {...invitation} />
               <DialogFooter>
                 <Button type="button" onClick={() => setInviteOpen(false)}>
                   {tc('button', 'Done')}
@@ -187,7 +195,7 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
                 }
                 onChange();
                 if (outcome.kind === 'invitation') {
-                  setInvitation({ token: outcome.token, email: outcome.email });
+                  setInvitation(outcome);
                 } else {
                   setInviteOpen(false);
                 }
@@ -199,7 +207,7 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
                 </DialogTitle>
                 <DialogDescription>
                   {t(
-                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. You get a link to send them; if this email already signs in to this business, the worker is linked to that login instead.',
+                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. They get an email with a link, which you can also copy and send yourself; if this email already signs in to this business, the worker is linked to that login instead.',
                   )}
                 </DialogDescription>
               </DialogHeader>

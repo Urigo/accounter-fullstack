@@ -86,6 +86,18 @@ export function isChargesList(request: Request): boolean {
   return LIST_OPERATIONS.has(graphqlOperation(request)?.operationName ?? '');
 }
 
+/**
+ * Reports what the site's security headers (`security-headers.ts`) keep a page from doing. The
+ * browser says so in the console, and the page goes on without it.
+ */
+export function onBlocked(page: Page, report: (message: string) => void): void {
+  page.on('console', message => {
+    if (/Content Security Policy|Permissions[- ]Policy/i.test(message.text())) {
+      report(message.text());
+    }
+  });
+}
+
 /** GraphQL traffic on a page: how many requests are open, and when that last changed. */
 type GraphQLActivity = { inFlight: number; lastChange: number };
 
