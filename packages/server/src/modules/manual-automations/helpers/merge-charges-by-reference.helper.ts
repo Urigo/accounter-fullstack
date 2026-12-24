@@ -149,7 +149,12 @@ function isForeignSecuritiesCandidate(
     return true;
   }
 
-  const normalizedSourceDescription = normalizeDescription(candidate.source_description);
+  return hasSecuritiesDescription(candidate.source_description);
+}
+
+/** Whether a Poalim description names the bank's foreign securities system (FSEC, or ניע"ז). */
+function hasSecuritiesDescription(description: string | null) {
+  const normalizedSourceDescription = normalizeDescription(description);
   if (!normalizedSourceDescription) {
     return false;
   }
@@ -321,11 +326,25 @@ function isForeignSecuritiesCrossReferencePair(
   );
 }
 
+/**
+ * A commission the bank charges on a securities trade in the trade's currency, out of the foreign
+ * currency account. The import files such a row as a fee in a charge of type CONVERSION, because
+ * the bank reports it under an activity code it shares with conversions. It belongs with its trade,
+ * whose bank reference it carries, so it is not a conversion here whatever its charge's type.
+ */
+function isSecuritiesCommission(transaction: IGetReferenceMergeCandidatesResult) {
+  return transaction.is_fee && hasSecuritiesDescription(transaction.source_description);
+}
+
 function isCrossConversionBoundary(left: CandidateWithCharge, right: CandidateWithCharge) {
   return isConversionCandidate(left) !== isConversionCandidate(right);
 }
 
 function isConversionCandidate(candidate: CandidateWithCharge) {
+  if (isSecuritiesCommission(candidate.transaction)) {
+    return false;
+  }
+
   if (candidate.charge.type === 'CONVERSION') {
     return true;
   }
