@@ -472,6 +472,57 @@ describe('Single-Match Provider', () => {
           /all transactions are marked as fees/,
         );
       });
+
+      it('should skip candidates that hold only fees without logging an error', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const sourceCharge = createDocCharge('doc-charge-1', [
+            createMockDocument({ total_amount: 100 }),
+          ]);
+          const candidateCharges = [
+            createTxCharge('only-fees', [
+              createMockTransaction({ amount: '100', is_fee: true }),
+              createMockTransaction({ amount: '5', is_fee: true }),
+            ]),
+            createTxCharge('payment-and-fee', [
+              createMockTransaction({ amount: '100', is_fee: false }),
+              createMockTransaction({ amount: '5', is_fee: true }),
+            ]),
+          ];
+
+          const results = await findMatches(sourceCharge, candidateCharges, USER_ID, createMockInjector());
+
+          expect(results.map(match => match.chargeId)).toEqual(['payment-and-fee']);
+          expect(consoleError).not.toHaveBeenCalled();
+        } finally {
+          consoleError.mockRestore();
+        }
+      });
+
+      it('should still log a candidate that fails to be scored', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const sourceCharge = createDocCharge('doc-charge-1', [
+            createMockDocument({ total_amount: 100 }),
+          ]);
+          const candidateCharges = [
+            createTxCharge('mixed-currencies', [
+              createMockTransaction({ amount: '100', currency: 'USD' }),
+              createMockTransaction({ amount: '100', currency: 'EUR' }),
+            ]),
+          ];
+
+          const results = await findMatches(sourceCharge, candidateCharges, USER_ID, createMockInjector());
+
+          expect(results).toEqual([]);
+          expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+            'Failed to score candidate mixed-currencies:',
+            expect.any(Error),
+          );
+        } finally {
+          consoleError.mockRestore();
+        }
+      });
     });
 
     describe('Same ChargeId → Throws Error', () => {
