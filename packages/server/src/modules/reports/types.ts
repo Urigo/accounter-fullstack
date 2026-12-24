@@ -23,6 +23,7 @@ export type * from './__generated__/dynamic-report-comments.types.js';
 export type * from './__generated__/balance-report.types.js';
 export type * from './__generated__/vat-report.types.js';
 export type * from './__generated__/annual-revenue-report.types.js';
+export type * from './__generated__/saved-report-views.types.js';
 export type {
   IGetShaam6111SettingsUpToYearQuery,
   IGetShaam6111SettingsUpToYearResult,

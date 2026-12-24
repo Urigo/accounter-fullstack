@@ -1,5 +1,4 @@
 import { useContext, useState, type ReactElement } from 'react';
-import { format, startOfMonth, startOfYear, subMonths, subYears } from 'date-fns';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { z } from 'zod';
@@ -33,6 +32,8 @@ import {
 } from '../../../ui/select.js';
 import { Switch } from '../../../ui/switch.js';
 import { useFilterOptions } from './filter-options.js';
+import { movingRange, type DateRange } from './saved-view-settings.js';
+import { SavedViews } from './saved-views.js';
 import {
   defaultBalanceReportFilter,
   filterConditions,
@@ -410,28 +411,20 @@ function BalanceReportFiltersForm({
   );
 }
 
-type Range = Pick<BalanceReportFilter, 'fromDate' | 'toDate'>;
-
-const day = (date: Date): TimelessDateString => format(date, 'yyyy-MM-dd') as TimelessDateString;
-
 /** The ranges one click away. */
-function rangePresets(today = new Date()): Array<{ label: string; range: Range }> {
-  const thisYear = startOfYear(today);
-  const lastYear = subYears(thisYear, 1);
+function rangePresets(today = new Date()): Array<{ label: string; range: DateRange }> {
+  const lastYear = String(today.getFullYear() - 1);
   return [
-    { label: t('Last 12 months'), range: defaultBalanceReportFilter(today) },
-    { label: t('This year'), range: { fromDate: day(thisYear), toDate: day(today) } },
+    { label: t('Last 12 months'), range: movingRange('last-12-months', today) },
+    { label: t('This year'), range: movingRange('this-year', today) },
     {
-      label: String(lastYear.getFullYear()),
+      label: lastYear,
       range: {
-        fromDate: day(lastYear),
-        toDate: `${lastYear.getFullYear()}-12-31` as TimelessDateString,
+        fromDate: `${lastYear}-01-01` as TimelessDateString,
+        toDate: `${lastYear}-12-31` as TimelessDateString,
       },
     },
-    {
-      label: t('Last 3 years'),
-      range: { fromDate: day(startOfMonth(subMonths(today, 35))), toDate: day(today) },
-    },
+    { label: t('Last 3 years'), range: movingRange('last-3-years', today) },
   ];
 }
 
@@ -450,8 +443,9 @@ export function BalanceReportFilters({
 }: BalanceReportFiltersProps): ReactElement {
   const [opened, setOpened] = useState(false);
 
+  // One row, as tall as the bar it is in: on a narrow screen it scrolls sideways.
   return (
-    <div className="flex flex-row flex-wrap items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2 overflow-x-auto py-2 *:shrink-0">
       <PopUpModal opened={opened} onClose={(): void => setOpened(false)} modalSize="xl">
         <BalanceReportFiltersForm
           filter={filter}
@@ -459,7 +453,7 @@ export function BalanceReportFilters({
           closeModal={(): void => setOpened(false)}
         />
       </PopUpModal>
-      <div role="group" aria-label={t('Dates')} className="flex flex-wrap items-center gap-1">
+      <div role="group" aria-label={t('Dates')} className="flex items-center gap-1">
         {rangePresets().map(({ label, range: { fromDate, toDate } }) => {
           const next = { ...filter, fromDate, toDate };
           const isCurrent = filter.fromDate === fromDate && filter.toDate === toDate;
@@ -514,6 +508,7 @@ export function BalanceReportFilters({
           <Filter className="size-5" />
         </Button>
       </Indicator>
+      <SavedViews filter={filter} setFilter={setFilter} prefetchReport={prefetchReport} />
     </div>
   );
 }
