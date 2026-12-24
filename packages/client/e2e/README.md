@@ -67,6 +67,30 @@ Useful while iterating:
   `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
   the server and the client.
 
+## Landing page screenshots
+
+The pictures of the app on the landing page (`public/screenshots/`) are taken by a script that
+reuses this setup: a database of its own (`accounter_screenshots_e2e`), the built server and a
+production build of the client under dev auth, on ports of its own (4090 and 4193), so it runs
+beside the tests or a dev server.
+
+```sh
+yarn workspace @accounter/client screenshots
+```
+
+It seeds the demo company (`packages/server/src/demo-fixtures/company`, a year of invented books),
+has the server generate the ledger of every charge, and saves four screens in English and Hebrew,
+light and dark, at the two widths the page uses. The run fails if a charge that is meant to be
+complete has no balanced ledger, if a screen throws or shows an error, and it refuses any request
+that leaves the machine. `--skip-build` reuses the last client build and `--only=he` takes one
+language. The prerequisites are the ones above; `SCREENSHOTS_BROWSER` names another Chromium when
+Playwright's own is not installed.
+
+Take them again after a change to one of the four screens, to the app's header, or to the demo
+company, and commit the files. `src/components/landing/landing-screens.ts` holds what the script and
+the page agree on (the screens, the window and the file names), and the landing page test fails when
+a file the page asks for is missing or heavier than its budget.
+
 ## Writing tests
 
 - Name the rows a test expects through `data.ts` (`firstWindows(ACME, 2)`), and wait for them with

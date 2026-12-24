@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { useLogin } from '../../hooks/use-login.js';
 import { useLandingContent } from './landing-i18n.js';
+import { LandingScreen } from './landing-screen.js';
 import { ButtonLink, Ltr, Tag } from './landing-ui.js';
 
 export function LandingHero(): ReactElement {
@@ -12,41 +13,46 @@ export function LandingHero(): ReactElement {
   return (
     <section id="top" className="relative border-b border-hc-line bg-hc-canvas text-hc-fg">
       <div aria-hidden="true" className="hc-ruled absolute inset-0" />
-      <div className="relative mx-auto grid w-full max-w-6xl items-center gap-x-10 gap-y-12 px-4 pt-14 pb-16 sm:px-6 lg:grid-cols-12 lg:pt-20 lg:pb-24">
-        <div className="lg:col-span-7">
-          <h1 className="font-hc-serif text-4xl leading-tight font-normal text-balance text-hc-fg sm:text-5xl lg:text-6xl rtl:font-medium rtl:lg:text-5xl">
-            {hero.title}
-          </h1>
-          <p className="mt-6 max-w-xl font-hc-serif text-xl text-pretty text-hc-fg-2">
-            {hero.subtitle}
-          </p>
+      <div className="relative mx-auto w-full max-w-6xl px-4 pt-14 pb-16 sm:px-6 lg:pt-20 lg:pb-24">
+        <div className="grid items-center gap-x-10 gap-y-12 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <h1 className="font-hc-serif text-4xl leading-tight font-normal text-balance text-hc-fg sm:text-5xl lg:text-6xl rtl:font-medium rtl:lg:text-5xl">
+              {hero.title}
+            </h1>
+            <p className="mt-6 max-w-xl font-hc-serif text-xl text-pretty text-hc-fg-2">
+              {hero.subtitle}
+            </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <ButtonLink href="#get-started" size="lg">
-              {hero.requestAccess}
-              <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
-            </ButtonLink>
-            <ButtonLink href="#how-it-works" variant="secondary" size="lg">
-              {hero.seeHow}
-            </ButtonLink>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <ButtonLink href="#get-started" size="lg">
+                {hero.requestAccess}
+                <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
+              </ButtonLink>
+              <ButtonLink href="#how-it-works" variant="secondary" size="lg">
+                {hero.seeHow}
+              </ButtonLink>
+            </div>
+
+            {/* Who can sign in today, said where the visitor decides which button is theirs. */}
+            <p className="hc-body-dense mt-5 text-hc-fg-2">
+              {hero.accessNote}{' '}
+              <button
+                type="button"
+                onClick={() => void login()}
+                className="hc-focus cursor-pointer rounded-hc-xs font-medium text-hc-fg underline decoration-hc-accent-edge decoration-2 underline-offset-4"
+              >
+                {hero.login}
+              </button>
+            </p>
           </div>
 
-          {/* Who can sign in today, said where the visitor decides which button is theirs. */}
-          <p className="hc-body-dense mt-5 text-hc-fg-2">
-            {hero.accessNote}{' '}
-            <button
-              type="button"
-              onClick={() => void login()}
-              className="hc-focus cursor-pointer rounded-hc-xs font-medium text-hc-fg underline decoration-hc-accent-edge decoration-2 underline-offset-4"
-            >
-              {hero.login}
-            </button>
-          </p>
+          <div className="lg:col-span-5">
+            <ExampleCharge />
+          </div>
         </div>
 
-        <div className="lg:col-span-5">
-          <ExampleCharge />
-        </div>
+        {/* The drawing above explains a charge; this is the same charge on the real screen. */}
+        <LandingScreen name="charges" className="mt-14 lg:mt-20" />
       </div>
     </section>
   );

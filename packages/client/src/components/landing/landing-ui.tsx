@@ -160,10 +160,13 @@ export function SectionHeading({
 export function SplitSection({
   heading,
   children,
+  after,
   ...section
 }: Omit<SectionProps, 'children'> & {
   heading: { title: string; description?: string };
   children: ReactNode;
+  /** Shown under the two columns, across the section's whole width. */
+  after?: ReactNode;
 }): ReactElement {
   return (
     <Section {...section}>
@@ -171,6 +174,7 @@ export function SplitSection({
         <SectionHeading {...heading} className="lg:sticky lg:top-24 lg:col-span-4 lg:self-start" />
         <div className="min-w-0 lg:col-span-8">{children}</div>
       </div>
+      {after}
     </Section>
   );
 }

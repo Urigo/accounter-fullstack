@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { FileText } from 'lucide-react';
 import { useLandingContent } from './landing-i18n.js';
+import { LandingScreen } from './landing-screen.js';
 import { Ltr, RuleLabel, Section, SectionHeading, Tag } from './landing-ui.js';
 
 export function LandingPayroll(): ReactElement {
@@ -28,6 +29,8 @@ export function LandingPayroll(): ReactElement {
           <Payslip />
         </div>
       </div>
+
+      <LandingScreen name="payroll" className="mt-14" />
     </Section>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { useLandingContent } from './landing-i18n.js';
+import { LandingScreen } from './landing-screen.js';
 import { Section, SectionHeading } from './landing-ui.js';
 
 /**
@@ -46,6 +47,9 @@ export function LandingCompliance(): ReactElement {
           </tbody>
         </table>
       </div>
+
+      {/* The first row of the table, as the month it is built from. */}
+      <LandingScreen name="vat-report" className="mt-12" />
     </Section>
   );
 }
