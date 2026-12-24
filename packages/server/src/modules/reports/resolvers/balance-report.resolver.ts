@@ -11,17 +11,14 @@ import {
   todayTimelessDate,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ScopeProvider } from '../../auth/providers/scope.provider.js';
-import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
-import { getFinancialAccountByTransactionId } from '../../financial-accounts/helpers/account-by-transaction.helper.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
+import { resolveReportScope, type ReportScope } from '../helpers/balance-report-scope.helper.js';
 import {
   balanceReportShares,
   explainBankBalanceChange,
@@ -37,48 +34,9 @@ import type {
   ReportsModule,
 } from '../types.js';
 
-/**
- * The business a report is about. An explicit owner is validated against the read scope (throws if
- * out of scope); blank or omitted defaults to the primary business.
- */
-async function resolveReportOwner(
-  injector: Injector,
-  ownerId: string | null | undefined,
-): Promise<string> {
-  const trimmedOwnerId = ownerId?.trim();
-  if (trimmedOwnerId) {
-    await injector.get(ScopeProvider).getReadScope([trimmedOwnerId]);
-    return trimmedOwnerId;
-  }
-  return (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
-}
-
 /** An empty list filters nothing, as a list left out does. */
 function listFilter(ids: readonly string[] | null | undefined): string[] | null {
   return ids?.length ? [...ids] : null;
-}
-
-/** The business a report is about, and the counterparties whose transactions it leaves out. */
-type ReportScope = { ownerId: string; internalBusinessIds: string[] | null };
-
-async function resolveReportScope(
-  injector: Injector,
-  filters: BalanceReportFilters,
-): Promise<ReportScope> {
-  const ownerId = await resolveReportOwner(injector, filters.ownerId);
-  if (filters.includeInternalTransfers) {
-    return { ownerId, internalBusinessIds: null };
-  }
-  if (filters.internalBusinessIds) {
-    return { ownerId, internalBusinessIds: [...filters.internalBusinessIds] };
-  }
-  const context = await injector
-    .get(AdminContextProvider)
-    .adminContextByOwnerIdLoader.load(ownerId);
-  return {
-    ownerId,
-    internalBusinessIds: context ? getFinancialAccountsBusinessesIds(context) : null,
-  };
 }
 
 /** The transactions a balance report counts under its filters. */
@@ -282,24 +240,6 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
         })),
       };
     },
-    balanceReportTransactions: async (_, { filters }, { injector }) => {
-      const scope = await resolveReportScope(injector, filters);
-      const transactions = await getReportTransactions(injector, filters, scope);
-      return largestFirst(transactions).map(({ id }) => id);
-    },
-    transactionsForBalanceReport: async (_, { fromDate, toDate, ownerId }, { injector }) => {
-      const targetOwnerId = await resolveReportOwner(injector, ownerId);
-      try {
-        return await injector.get(BalanceReportProvider).getNormalizedBalanceTransactions({
-          fromDate,
-          toDate,
-          ownerId: targetOwnerId,
-        });
-      } catch {
-        // The provider has logged it.
-        throw new GraphQLError('Failed to get balance transactions');
-      }
-    },
   },
   BalanceReport: {
     openingBankBalance: ({ openingBankBalance }) => openingBankBalance(),
@@ -406,38 +346,5 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
         expense: formatFinancialAmount(expense, rawCurrency),
         net: formatFinancialAmount(income + expense, rawCurrency),
       })).sort((a, b) => a.currency.localeCompare(b.currency)),
-  },
-  BalanceTransactions: {
-    id: t => t.id,
-    chargeId: t => t.charge_id,
-    amount: t => formatFinancialAmount(t.amount, t.currency),
-    amountUsd: t => formatFinancialAmount(t.amount_usd, Currency.Usd),
-    date: t => t.debit_date!,
-    month: t => t.month!,
-    year: t => t.year!,
-    counterparty: (t, _, { injector }) =>
-      t.business_id
-        ? injector
-            .get(FinancialEntitiesProvider)
-            .getFinancialEntityByIdLoader.load(t.business_id)
-            .then(res => res ?? null)
-        : null,
-    isFee: t => t.is_fee ?? false,
-    description: t => t.source_description ?? null,
-    charge: (t, _, context) => {
-      if (!t.charge_id) {
-        throw new GraphQLError(`Charge ID missing for transaction ID ${t.id}`);
-      }
-      return context.injector
-        .get(ChargesProvider)
-        .getChargeByIdLoader.load(t.charge_id)
-        .then(res => {
-          if (!res) {
-            throw new GraphQLError(`Charge not found for ID ${t.charge_id}`);
-          }
-          return res;
-        });
-    },
-    account: async (t, _, { injector }) => getFinancialAccountByTransactionId(t.id, injector),
   },
 };

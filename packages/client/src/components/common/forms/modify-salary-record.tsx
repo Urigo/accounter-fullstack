@@ -14,8 +14,8 @@ import {
   AllPensionFundsDocument,
   AllTrainingFundsDocument,
   Currency,
-  type SalaryRecordInput,
 } from '../../../gql/graphql.js';
+import type { SalaryRecordInput } from '../../../gql/schema-types.js';
 import {
   relevantDataPicker,
   UUID_REGEX,
@@ -24,7 +24,7 @@ import {
 } from '../../../helpers/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';

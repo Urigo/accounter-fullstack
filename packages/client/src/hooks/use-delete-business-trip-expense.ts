@@ -1,14 +1,11 @@
-import {
-  DeleteBusinessTripExpenseDocument,
-  type DeleteBusinessTripExpenseMutation,
-  type DeleteBusinessTripExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteBusinessTripExpenseMutation } from '../relay/__generated__/UseDeleteBusinessTripExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteBusinessTripExpense($businessTripExpenseId: UUID!) {
+const mutation: MutationNode<UseDeleteBusinessTripExpenseMutation> = graphql`
+  mutation UseDeleteBusinessTripExpenseMutation($businessTripExpenseId: UUID!) {
     deleteBusinessTripExpense(businessTripExpenseId: $businessTripExpenseId)
   }
 `;
@@ -16,8 +13,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteBusinessTripExpense = {
   fetching: boolean;
   deleteBusinessTripExpense: (
-    variables: DeleteBusinessTripExpenseMutationVariables,
-  ) => Promise<DeleteBusinessTripExpenseMutation['deleteBusinessTripExpense'] | void>;
+    variables: UseDeleteBusinessTripExpenseMutation['variables'],
+  ) => Promise<
+    UseDeleteBusinessTripExpenseMutation['response']['deleteBusinessTripExpense'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'deleteBusinessTripExpense';
@@ -27,7 +26,7 @@ export const useDeleteBusinessTripExpense = (): UseDeleteBusinessTripExpense => 
   // TODO: add local data delete method after delete
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteBusinessTripExpenseDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripExpenseId}`,
     loadingMessage: t('Deleting trip expense'),
     errorMessage: t('Error deleting business trip expense'),

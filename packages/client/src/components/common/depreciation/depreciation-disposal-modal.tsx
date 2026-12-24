@@ -1,19 +1,17 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { Controller, useForm, useWatch, type SubmitHandler } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  DepreciationDisposalPickerDocument,
-  DepreciationDisposalPreviewDocument,
-  DepreciationDisposalType,
-  DepreciationRefundMode,
-  type InsertDepreciationDisposalInput,
-} from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { DepreciationDisposalType, DepreciationRefundMode } from '../../../gql/schema-types.js';
+import type { InsertDepreciationDisposalInput } from '../../../gql/schema-types.js';
 import { formatStringifyAmount, TIMELESS_DATE_REGEX, UUID_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationDisposal } from '../../../hooks/use-add-depreciation-disposal.js';
 import { useUpdateDepreciationDisposal } from '../../../hooks/use-update-depreciation-disposal.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { UserContext } from '../../../providers/index.js';
+import type { DepreciationDisposalModalPickerQuery } from '../../../relay/__generated__/DepreciationDisposalModalPickerQuery.graphql.js';
+import type { DepreciationDisposalModalPreviewQuery } from '../../../relay/__generated__/DepreciationDisposalModalPreviewQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -23,9 +21,8 @@ import { ComboBox } from '../inputs/combo-box.js';
 import { PopUpModal } from '../modals/modal.js';
 import { depreciationCategoryLabel } from './depreciation-category-label.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationDisposalPicker($activeOn: TimelessDate!) {
+const depreciationDisposalModalPickerQuery = graphql`
+  query DepreciationDisposalModalPickerQuery($activeOn: TimelessDate!) {
     depreciationRecords(activeOn: $activeOn) {
       id
       activationDate
@@ -50,9 +47,8 @@ import { depreciationCategoryLabel } from './depreciation-category-label.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationDisposalPreview($input: InsertDepreciationDisposalInput!) {
+const depreciationDisposalModalPreviewQuery = graphql`
+  query DepreciationDisposalModalPreviewQuery($input: InsertDepreciationDisposalInput!) {
     previewDepreciationDisposal(input: $input) {
       __typename
       ... on CommonError {
@@ -210,11 +206,12 @@ export function DepreciationDisposalModal({
   const chargeIdError =
     chargeIdValue && !UUID_REGEX.test(chargeIdValue) ? t('Invalid charge ID') : undefined;
 
-  const [{ data: assetsData, fetching: fetchingAssets }] = useQuery({
-    query: DepreciationDisposalPickerDocument,
-    variables: { activeOn: values.disposalDate as TimelessDate },
-    pause: !pickAsset || !validDate,
-  });
+  const [{ data: assetsData, fetching: fetchingAssets }] =
+    useSectionQuery<DepreciationDisposalModalPickerQuery>(
+      depreciationDisposalModalPickerQuery,
+      { activeOn: values.disposalDate as TimelessDate },
+      { pause: !pickAsset || !validDate },
+    );
   const assets = useMemo(
     () =>
       assetsData?.depreciationRecords.map(record => ({
@@ -266,11 +263,13 @@ export function DepreciationDisposalModal({
 
   // The preview validates a new disposal next to the asset's stored ones, so it is only shown
   // when recording a new disposal.
-  const [{ data: previewData, error: previewError }] = useQuery({
-    query: DepreciationDisposalPreviewDocument,
-    variables: { input: input! },
-    pause: !input || !!disposal,
-  });
+  const [{ data: previewData, error: previewError }] =
+    useSectionQuery<DepreciationDisposalModalPreviewQuery>(
+      depreciationDisposalModalPreviewQuery,
+      { input: input! },
+      // The last preview stays while the one of what was just typed is computed.
+      { pause: !input || !!disposal, keepPreviousData: true, quiet: true },
+    );
   const preview = previewData?.previewDepreciationDisposal;
   const refundYear = values.disposalDate?.slice(0, 4);
 

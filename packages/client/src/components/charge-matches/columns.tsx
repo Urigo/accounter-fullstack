@@ -10,6 +10,7 @@ import { Tags } from './cells/tags.js';
 import { TaxCategory } from './cells/tax-category.js';
 import { TypeCell } from './cells/type.js';
 import type { ChargeMatchRow } from './index.js';
+import { MatchReasons } from './match-reasons.js';
 
 export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   {
@@ -34,6 +35,12 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
       const confidenceScore = row.getValue<number>('confidenceScore');
       return <Score value={confidenceScore * 100} size="sm" />;
     },
+  },
+  {
+    id: 'reasons',
+    header: () => t('In common'),
+    cell: ({ row }) => <MatchReasons reasons={row.original.reasons} className="max-w-64" />,
+    enableSorting: false,
   },
   {
     accessorKey: 'type',

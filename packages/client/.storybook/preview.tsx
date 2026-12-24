@@ -4,7 +4,7 @@ import type { Preview } from '@storybook/react-vite';
 import 'json-bigint-patch';
 import '../src/index.css';
 import { getUrqlClient } from '../src/providers/urql.js';
-import { UserContext, type UserInfo } from '../src/providers/user-provider.js';
+import { UserContext, type UserInfo } from '../src/providers/user-context.js';
 
 /**
  * Stand-in for the signed-in user. Fully populated and typed rather than cast, so a

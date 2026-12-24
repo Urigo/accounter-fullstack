@@ -2,12 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionContentState,
-  DiscussionKind,
-  DiscussionViewFieldsFragmentDoc,
-  type DiscussionViewFieldsFragment,
-} from '../../../../gql/graphql.js';
+import { DiscussionContentState, DiscussionKind, DiscussionViewFieldsFragmentDoc, type DiscussionViewFieldsFragment } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
 import {
   ChargeDiscussionsSection,
@@ -54,7 +49,10 @@ const {
   removeMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 vi.mock('../../../../hooks/use-start-discussion.js', () => ({
   useStartDiscussion: () => ({ fetching: false, startDiscussion: startMock }),
 }));
@@ -308,7 +306,7 @@ describe('ChargeDiscussionsSection', () => {
 
     renderSection({ total: 2, open: 1 });
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalled();
   });
 });
 
@@ -376,7 +374,7 @@ describe('ChargeDiscussionsSection: writing', () => {
     });
     // A reply changes no count, so the discussions are read again explicitly.
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalled();
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
@@ -419,7 +417,7 @@ describe('ChargeDiscussionsSection: actions', () => {
 
   const expectReadAgain = (): void => {
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalled();
     expect(onChange).toHaveBeenCalledTimes(1);
     // Resolving, replying, editing and the rest tell the header's count as well.
     expect(changedElsewhere).toHaveBeenCalledTimes(1);

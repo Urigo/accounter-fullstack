@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import type { InsertBusinessTripAttendeeInput } from '../../../../gql/graphql.js';
+import type { InsertBusinessTripAttendeeInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/index.js';
 import { useGetBusinesses } from '../../../../hooks/use-get-businesses.js';
 import { useInsertBusinessTripAttendee } from '../../../../hooks/use-insert-business-trip-attendee.js';

@@ -1,16 +1,15 @@
 'use client';
 
+import { graphql, useFragment } from 'react-relay';
 import { Fragment } from 'react/jsx-runtime';
-import { Shaam6111DataContentTaxAdjustmentFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { TaxAdjustmentTab_data$key } from '../../../../relay/__generated__/TaxAdjustmentTab_data.graphql.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { CodeField } from './code-field.js';
 import { ManualAmountsDialog } from './manual-amounts-dialog.js';
 import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111DataContentTaxAdjustment on Shaam6111Data {
+const dataFragment = graphql`
+  fragment TaxAdjustmentTab_data on Shaam6111Data {
     id
     taxAdjustment {
       code
@@ -79,12 +78,12 @@ const colorMap = {
 const COMPUTED_ONLY_CODES = new Set([100, 104, 370, 400, 500]);
 
 type TaxAdjustmentTab = {
-  data: FragmentType<typeof Shaam6111DataContentTaxAdjustmentFragmentDoc>;
-  referenceData?: FragmentType<typeof Shaam6111DataContentTaxAdjustmentFragmentDoc>;
+  data: TaxAdjustmentTab_data$key;
+  referenceData?: TaxAdjustmentTab_data$key;
   showEmptyFields?: boolean;
   businessId: string;
   year: number;
-  overrides: { code: number; amount: number }[];
+  overrides: readonly { code: number; amount: number }[];
   onOverridesSaved?: () => void;
 };
 
@@ -97,12 +96,9 @@ export function TaxAdjustmentTab({
   overrides,
   onOverridesSaved,
 }: TaxAdjustmentTab) {
-  const { taxAdjustment } = getFragmentData(Shaam6111DataContentTaxAdjustmentFragmentDoc, data);
+  const { taxAdjustment } = useFragment(dataFragment, data);
   const canEdit = useCanEditShaam6111Settings(businessId);
-  const referenceReport = getFragmentData(
-    Shaam6111DataContentTaxAdjustmentFragmentDoc,
-    referenceData,
-  );
+  const referenceReport = useFragment(dataFragment, referenceData);
   const referenceTaxAdjustment = referenceReport?.taxAdjustment || [];
   const manualLines = codeOrder
     .flatMap(section => section.codes)

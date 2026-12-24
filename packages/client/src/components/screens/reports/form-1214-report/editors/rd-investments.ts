@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Report1214RdInvestmentInput } from '../../../../../gql/graphql.js';
+import type { Report1214RdInvestmentInput } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
 import {
   addRowIssues,

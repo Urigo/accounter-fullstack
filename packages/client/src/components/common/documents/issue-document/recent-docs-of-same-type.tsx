@@ -1,17 +1,19 @@
 'use client';
 
-import { useQuery } from 'urql';
-import { DocumentType, RecentIssuedDocumentsOfSameTypeDocument } from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { DocumentType } from '../../../../gql/graphql.js';
 import { t } from '../../../../i18n/index.js';
+import type { RecentDocsOfSameTypeQuery } from '../../../../relay/__generated__/RecentDocsOfSameTypeQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
+import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { DocumentsTable } from '../../../documents-table/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query RecentIssuedDocumentsOfSameType($documentType: DocumentType!) {
+const recentDocsOfSameTypeQuery = graphql`
+  query RecentDocsOfSameTypeQuery($documentType: DocumentType!) {
     recentIssuedDocumentsByType(documentType: $documentType) {
       id
-      ...TableDocumentsRowFields
+      ...sharedFragments_TableDocumentsRowFields @relay(mask: false)
     }
   }
 `;
@@ -21,12 +23,12 @@ interface RecentDocsOfSameTypeProps {
 }
 
 export function RecentDocsOfSameType({ documentType }: RecentDocsOfSameTypeProps) {
-  const [{ data, fetching }] = useQuery({
-    query: RecentIssuedDocumentsOfSameTypeDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<RecentDocsOfSameTypeQuery>(
+    recentDocsOfSameTypeQuery,
+    {
       documentType,
     },
-  });
+  );
 
   const documents = data?.recentIssuedDocumentsByType ?? [];
 
@@ -36,7 +38,11 @@ export function RecentDocsOfSameType({ documentType }: RecentDocsOfSameTypeProps
         <CardTitle>{t('Recent Documents of the Same Type')}</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching ? <div>{t('Loading...')}</div> : <DocumentsTable documentsProps={documents} />}
+        {fetching ? (
+          <div>{t('Loading...')}</div>
+        ) : (
+          <DocumentsTable documentsProps={asUrqlFragment(documents)} />
+        )}
       </CardContent>
     </Card>
   );

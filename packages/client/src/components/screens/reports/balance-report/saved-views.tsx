@@ -6,14 +6,15 @@ import type { RecordSourceSelectorProxy } from 'relay-runtime';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
+import { useApiMutation } from '../../../../hooks/use-api-mutation.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import type { savedViewsDeleteMutation } from '../../../../relay/__generated__/savedViewsDeleteMutation.graphql.js';
 import type { SavedViewsQuery } from '../../../../relay/__generated__/SavedViewsQuery.graphql.js';
 import type { savedViewsSaveMutation } from '../../../../relay/__generated__/savedViewsSaveMutation.graphql.js';
-import { RelayProvider } from '../../../../relay/environment.js';
-import { useRelayApiMutation } from '../../../../relay/mutations/use-relay-api-mutation.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
+import type { MutationNode } from '../../../../relay/use-mutation.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -61,7 +62,7 @@ const savedViewsQuery = graphql`
   }
 `;
 
-const saveMutation = graphql`
+const saveMutation: MutationNode<savedViewsSaveMutation> = graphql`
   mutation savedViewsSaveMutation($name: String!, $settings: String!) {
     saveReportView(input: { report: BALANCE, name: $name, settings: $settings }) {
       id
@@ -71,7 +72,7 @@ const saveMutation = graphql`
   }
 `;
 
-const deleteMutation = graphql`
+const deleteMutation: MutationNode<savedViewsDeleteMutation> = graphql`
   mutation savedViewsDeleteMutation($id: UUID!) {
     deleteReportView(id: $id)
   }
@@ -112,7 +113,7 @@ function removeFromList(store: RecordSourceSelectorProxy, id: string): void {
 
 /** Saves a view under a name, in place of the user's view of that name if there is one. */
 function useSaveView() {
-  return useRelayApiMutation<savedViewsSaveMutation>({
+  return useApiMutation({
     mutation: saveMutation,
     notificationId: 'save-report-view',
     loadingMessage: t('Saving the view'),
@@ -128,7 +129,7 @@ function useSaveView() {
 function useDeleteView(putBack: (view: SavedView) => void) {
   // The mutation knows the id alone; the notice needs the rest of the view.
   const deleted = useRef(new Map<string, SavedView>());
-  const { execute } = useRelayApiMutation<savedViewsDeleteMutation>({
+  const { execute } = useApiMutation({
     mutation: deleteMutation,
     notificationId: ({ id }) => `delete-report-view-${id}`,
     loadingMessage: t('Deleting the view'),

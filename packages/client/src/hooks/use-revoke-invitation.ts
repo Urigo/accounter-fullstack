@@ -1,27 +1,30 @@
 import { useCallback } from 'react';
-import type { CombinedError } from 'urql';
-import { RevokeInvitationDocument, type RevokeInvitationMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseRevokeInvitationMutation } from '../relay/__generated__/UseRevokeInvitationMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RevokeInvitation($id: ID!) {
+const mutation: MutationNode<UseRevokeInvitationMutation> = graphql`
+  mutation UseRevokeInvitationMutation($id: ID!) {
     revokeInvitation(id: $id)
   }
 `;
 
 type UseRevokeInvitation = {
   fetching: boolean;
-  error: CombinedError | undefined;
-  revokeInvitation: (id: string) => Promise<RevokeInvitationMutation['revokeInvitation'] | void>;
+  error: ResponseError | undefined;
+  revokeInvitation: (
+    id: string,
+  ) => Promise<UseRevokeInvitationMutation['response']['revokeInvitation'] | void>;
 };
 
 const NOTIFICATION_ID = 'revokeInvitation';
 
 export const useRevokeInvitation = (): UseRevokeInvitation => {
   const { fetching, error, execute } = useApiMutation({
-    document: RevokeInvitationDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Revoking invitation'),
     errorMessage: t('Error revoking invitation'),

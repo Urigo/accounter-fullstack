@@ -989,4 +989,158 @@ describe('buildMergeChargesByTransactionReferencePlan', () => {
       },
     ]);
   });
+
+  it('merges a securities commission charged in the trade currency, filed as a conversion, into its trade', () => {
+    // The bank charged the commission of a USD sale in USD, out of the foreign currency account.
+    // The import files that row as a fee in a charge of type CONVERSION. It carries the bank
+    // reference of the sale. The same security paid a dividend that day, and the ILS fee of that
+    // payment has the security's number as its reference: it goes with the payment, not the sale.
+    const charges = [
+      buildCharge('charge-sale', {
+        created_at: new Date('2026-05-04T00:00:00.000Z'),
+        type: 'FOREIGN_SECURITIES',
+      }),
+      buildCharge('charge-sale-commission', {
+        created_at: new Date('2026-05-04T00:00:01.000Z'),
+        type: 'CONVERSION',
+      }),
+      buildCharge('charge-payment', {
+        created_at: new Date('2026-05-04T00:00:02.000Z'),
+        type: 'FOREIGN_SECURITIES',
+      }),
+      buildCharge('charge-payment-fee', {
+        created_at: new Date('2026-05-04T00:00:03.000Z'),
+        type: null,
+      }),
+    ];
+    const candidates = [
+      buildCandidate('tx-sale', 'charge-sale', '6000001', '2026-05-04', {
+        currency: 'USD',
+        amount: '100000.00',
+        source_origin: 'POALIM',
+        source_description: 'ניע"ז מכירה 0012345678',
+      }),
+      buildCandidate('tx-sale-commission', 'charge-sale-commission', '6000001', '2026-05-04', {
+        currency: 'USD',
+        amount: '-100.00',
+        is_fee: true,
+        source_origin: 'POALIM',
+        source_description: "ניעז עמ' מכירה 0012345678",
+      }),
+      buildCandidate('tx-payment', 'charge-payment', '7000001', '2026-05-04', {
+        currency: 'USD',
+        amount: '300.00',
+        source_origin: 'POALIM',
+        source_description: 'ניע"ז תשלומים 0012345678',
+      }),
+      buildCandidate('tx-payment-fee', 'charge-payment-fee', '12345678', '2026-05-04', {
+        amount: '-9.00',
+        is_fee: true,
+        source_origin: 'POALIM',
+        source_description: "ניעז עמ' תשלום FSEC PYMNT FEE",
+      }),
+    ];
+
+    const result = buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(
+      result.plans
+        .map(({ baseChargeId, chargeIdsToMerge }) => ({ baseChargeId, chargeIdsToMerge }))
+        .sort((a, b) => a.baseChargeId.localeCompare(b.baseChargeId)),
+    ).toEqual([
+      { baseChargeId: 'charge-payment', chargeIdsToMerge: ['charge-payment-fee'] },
+      { baseChargeId: 'charge-sale', chargeIdsToMerge: ['charge-sale-commission'] },
+    ]);
+  });
+
+  it('keeps the ILS commissions of a sale and a purchase of one security on one day apart', () => {
+    // Both commissions have the security's number as their reference.
+    const charges = [
+      buildCharge('charge-sale', { type: 'FOREIGN_SECURITIES' }),
+      buildCharge('charge-sale-fee', {
+        created_at: new Date('2026-01-01T00:00:01.000Z'),
+        type: null,
+      }),
+      buildCharge('charge-purchase', {
+        created_at: new Date('2026-01-01T00:00:02.000Z'),
+        type: 'FOREIGN_SECURITIES',
+      }),
+      buildCharge('charge-purchase-fee', {
+        created_at: new Date('2026-01-01T00:00:03.000Z'),
+        type: null,
+      }),
+    ];
+    const securities = { source_origin: 'POALIM' };
+    const candidates = [
+      buildCandidate('tx-sale', 'charge-sale', '6000001', '2026-05-04', {
+        ...securities,
+        currency: 'USD',
+        amount: '100000.00',
+        source_description: 'ניע"ז מכירה 0012345678',
+      }),
+      buildCandidate('tx-sale-fee', 'charge-sale-fee', '12345678', '2026-05-04', {
+        ...securities,
+        amount: '-300.00',
+        is_fee: true,
+        source_description: "ניעז עמ' מכירה FSEC SELL FEE",
+      }),
+      buildCandidate('tx-purchase', 'charge-purchase', '6000002', '2026-05-04', {
+        ...securities,
+        currency: 'USD',
+        amount: '-50000.00',
+        source_description: 'ניע"ז קניה 0012345678',
+      }),
+      buildCandidate('tx-purchase-fee', 'charge-purchase-fee', '12345678', '2026-05-04', {
+        ...securities,
+        amount: '-150.00',
+        is_fee: true,
+        source_description: "ניעז עמ' קניה FSEC BUY FEE",
+      }),
+    ];
+
+    const result = buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(
+      result.plans
+        .map(({ baseChargeId, chargeIdsToMerge }) => ({ baseChargeId, chargeIdsToMerge }))
+        .sort((a, b) => a.baseChargeId.localeCompare(b.baseChargeId)),
+    ).toEqual([
+      { baseChargeId: 'charge-purchase', chargeIdsToMerge: ['charge-purchase-fee'] },
+      { baseChargeId: 'charge-sale', chargeIdsToMerge: ['charge-sale-fee'] },
+    ]);
+  });
+
+  it('still keeps a conversion apart from a non-securities fee of the same reference', () => {
+    const charges = [
+      buildCharge('charge-conversion', { type: 'CONVERSION' }),
+      buildCharge('charge-fee', { created_at: new Date('2026-01-02T00:00:00.000Z') }),
+    ];
+    const candidates = [
+      buildCandidate('tx-conversion', 'charge-conversion', 'REF-20', '2026-05-04', {
+        currency: 'USD',
+        amount: '-1000.00',
+        source_description: 'conversion',
+      }),
+      buildCandidate('tx-fee', 'charge-fee', 'REF-20', '2026-05-04', {
+        amount: '-12.00',
+        is_fee: true,
+        source_description: 'transfer commission',
+      }),
+    ];
+
+    const result = buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+
+    expect(result.plans).toEqual([]);
+  });
 });

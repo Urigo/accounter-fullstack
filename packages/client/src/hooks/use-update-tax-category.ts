@@ -1,14 +1,11 @@
-import {
-  UpdateTaxCategoryDocument,
-  type UpdateTaxCategoryMutation,
-  type UpdateTaxCategoryMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateTaxCategoryMutation } from '../relay/__generated__/UseUpdateTaxCategoryMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateTaxCategory($taxCategoryId: UUID!, $fields: UpdateTaxCategoryInput!) {
+export const updateTaxCategoryMutation: MutationNode<UseUpdateTaxCategoryMutation> = graphql`
+  mutation UseUpdateTaxCategoryMutation($taxCategoryId: UUID!, $fields: UpdateTaxCategoryInput!) {
     updateTaxCategory(taxCategoryId: $taxCategoryId, fields: $fields) {
       __typename
       ... on TaxCategory {
@@ -23,13 +20,15 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type TaxCategory = Extract<
-  UpdateTaxCategoryMutation['updateTaxCategory'],
+  UseUpdateTaxCategoryMutation['response']['updateTaxCategory'],
   { __typename: 'TaxCategory' }
 >;
 
 type UseUpdateTaxCategory = {
   fetching: boolean;
-  updateTaxCategory: (variables: UpdateTaxCategoryMutationVariables) => Promise<TaxCategory | void>;
+  updateTaxCategory: (
+    variables: UseUpdateTaxCategoryMutation['variables'],
+  ) => Promise<TaxCategory | void>;
 };
 
 const NOTIFICATION_ID = 'updateTaxCategory';
@@ -39,7 +38,7 @@ export const useUpdateTaxCategory = (): UseUpdateTaxCategory => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateTaxCategoryDocument,
+    mutation: updateTaxCategoryMutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.taxCategoryId}`,
     loadingMessage: t('Uploading Tax Category'),
     errorMessage: t('Error updating tax category'),

@@ -1,14 +1,11 @@
-import {
-  UpdateClientDocument,
-  type UpdateClientMutation,
-  type UpdateClientMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateClientMutation } from '../relay/__generated__/UseUpdateClientMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateClient($businessId: UUID!, $fields: ClientUpdateInput!) {
+const mutation: MutationNode<UseUpdateClientMutation> = graphql`
+  mutation UseUpdateClientMutation($businessId: UUID!, $fields: ClientUpdateInput!) {
     updateClient(businessId: $businessId, fields: $fields) {
       __typename
       ... on Client {
@@ -21,11 +18,14 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type Client = Extract<UpdateClientMutation['updateClient'], { __typename: 'Client' }>;
+type Client = Extract<
+  UseUpdateClientMutation['response']['updateClient'],
+  { __typename: 'Client' }
+>;
 
 type UseUpdateClient = {
   fetching: boolean;
-  updateClient: (variables: UpdateClientMutationVariables) => Promise<Client | void>;
+  updateClient: (variables: UseUpdateClientMutation['variables']) => Promise<Client | void>;
 };
 
 const NOTIFICATION_ID = 'updateClient';
@@ -35,7 +35,7 @@ export const useUpdateClient = (): UseUpdateClient => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateClientDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
     loadingMessage: t('Updating client'),
     errorMessage: variables =>

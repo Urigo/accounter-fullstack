@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { UserContext, type UserInfo } from '@/providers/user-provider.js';
+import { describe, expect, it, vi } from 'vitest';
+import { UserContext, type UserInfo } from '@/providers/user-context.js';
 import type { DocumentsTableRowType } from '../../columns.js';
 import { hasForeignCounterparty, Vat } from '../vat.js';
 
@@ -71,7 +71,11 @@ describe('hasForeignCounterparty', () => {
 
   it('is false for a local counterparty', () => {
     expect(
-      hasForeignCounterparty(makeDocument({ creditor: localBusiness, debtor: owner }), own, LOCALITY),
+      hasForeignCounterparty(
+        makeDocument({ creditor: localBusiness, debtor: owner }),
+        own,
+        LOCALITY,
+      ),
     ).toBe(false);
   });
 

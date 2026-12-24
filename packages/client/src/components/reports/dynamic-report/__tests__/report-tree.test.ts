@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
 import { buildReportTree, REPORT_ROOT } from '../utils/report-tree.js';
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
 
 type TemplateNode = Parameters<typeof buildReportTree>[0][number];
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 

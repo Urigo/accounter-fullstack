@@ -1,7 +1,6 @@
 import { inspect } from 'node:util';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import * as jose from 'jose';
-import { GraphQLError } from 'graphql';
 import { AuthContextProvider, handleDevBypassAuth } from '../auth-context.provider.js';
 import type { DBProvider } from '../../../app-providers/db.provider.js';
 

@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
-import { ChargeDiscussionsDocument, type StartDiscussionInput } from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import { t } from '../../../i18n/index.js';
+import type { ChargeDiscussionsSectionQuery } from '../../../relay/__generated__/ChargeDiscussionsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-items.js';
 import { DiscussionTabs, type DiscussionsTab } from './discussion-tabs.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeDiscussions($chargeId: UUID!) {
+const chargeDiscussionsSectionQuery = graphql`
+  query ChargeDiscussionsSectionQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       discussions {
@@ -28,7 +29,7 @@ import { useDiscussionActions } from './use-discussion-actions.js';
         onTransaction {
           id
         }
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
@@ -84,11 +85,11 @@ export function ChargeDiscussionsSection({
   onChange,
 }: Props): ReactElement {
   const hasDiscussions = summary.total > 0;
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: ChargeDiscussionsDocument,
-    variables: { chargeId },
-    pause: !hasDiscussions,
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<ChargeDiscussionsSectionQuery>(
+    chargeDiscussionsSectionQuery,
+    { chargeId },
+    { pause: !hasDiscussions },
+  );
   const allDiscussions = data?.charge.discussions;
   const discussions = useMemo(
     () =>
@@ -119,7 +120,7 @@ export function ChargeDiscussionsSection({
     }
     lastSummaryKey.current = summaryKey;
     if (hasDiscussions) {
-      refetch({ requestPolicy: 'network-only' });
+      void refetch();
     }
   }, [summaryKey, hasDiscussions, refetch]);
 
@@ -143,7 +144,7 @@ export function ChargeDiscussionsSection({
   // as they were (a resolved issue turned into a note), and the charge's details are read again
   // for the counts that did move.
   const changed = useCallback(() => {
-    refetch({ requestPolicy: 'network-only' });
+    void refetch();
     onChange();
   }, [refetch, onChange]);
   const { reply, actions } = useDiscussionActions({ businessId, onChanged: changed });

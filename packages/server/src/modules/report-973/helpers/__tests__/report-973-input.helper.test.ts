@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { profitLossByYears } from '../../../reports/helpers/profit-and-loss.helper.js';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import { mapReport973ProfileRow } from '../report-973-profile.helper.js';
 import {
   assembleReport973,
-  buildPartBInput,
   buildReport973Input,
   gaapRndByYearOf,
   mapPartDCounterparty,

@@ -48,7 +48,6 @@ describe('DiscussionCounter: its three looks (V1 to V3)', () => {
     const onOpen = vi.fn<() => void>();
     const onRowClick = vi.fn<() => void>();
     const { container } = renderWithRouter(
-      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stands in for the table row
       <div onClick={onRowClick}>
         <DiscussionCounter summary={{ total: 1, open: 1 }} onOpen={onOpen} />
       </div>,
@@ -61,7 +60,6 @@ describe('DiscussionCounter: its three looks (V1 to V3)', () => {
   it('only explains itself, with no way to open, when it is not given one', () => {
     const onRowClick = vi.fn<() => void>();
     const { container } = renderWithRouter(
-      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stands in for the table row
       <div onClick={onRowClick}>
         <DiscussionCounter summary={{ total: 1, open: 0 }} />
       </div>,

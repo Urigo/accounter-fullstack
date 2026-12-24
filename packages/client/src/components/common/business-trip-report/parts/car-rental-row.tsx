@@ -1,11 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Car, Check, Edit, Fuel } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportCarRentalRowFieldsFragmentDoc,
-  type UpdateBusinessTripCarRentalExpenseInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportCarRentalRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { UpdateBusinessTripCarRentalExpenseInput } from '../../../../gql/schema-types.js';
 import { useUpdateBusinessTripCarRentalExpense } from '../../../../hooks/use-update-business-trip-car-rental-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';

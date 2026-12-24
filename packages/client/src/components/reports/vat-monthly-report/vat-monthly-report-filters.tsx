@@ -7,7 +7,7 @@ import { graphql } from 'react-relay';
 import { ChargeFilterType } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import type { VatMonthlyReportFiltersQuery } from '../../../relay/__generated__/VatMonthlyReportFiltersQuery.graphql.js';
 import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';

@@ -23,9 +23,9 @@ import {
 const URQL_PAGE_OPERATIONS = [
   'BalanceReportScreen',
   'BalanceReportExtendedTransactions',
-  'AllAdminBusinesses',
-  'AllFinancialEntities',
-  'AllFinancialAccounts',
+  'UseGetAdminBusinessesQuery',
+  'UseGetFinancialEntitiesQuery',
+  'UseGetFinancialAccountsQuery',
 ];
 
 const month = TAGGABLE.firstDate.slice(0, 7);

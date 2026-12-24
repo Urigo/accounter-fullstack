@@ -1,9 +1,10 @@
 import { useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { SwiftTransferDetailsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { formatTimelessDate } from '../../../helpers/dates.js';
 import { formatSwiftAmount, readSwiftValueDateAndAmount } from '../../../helpers/swift-amounts.js';
 import { t } from '../../../i18n/index.js';
+import type { SwiftTransferDetailsQuery } from '../../../relay/__generated__/SwiftTransferDetailsQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
@@ -16,9 +17,8 @@ import {
   DialogTrigger,
 } from '../../ui/dialog.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SwiftTransferDetails($transactionIds: [UUID!]!) {
+const swiftTransferDetailsQuery = graphql`
+  query SwiftTransferDetailsQuery($transactionIds: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIds) {
       id
       swiftStatus {
@@ -65,10 +65,10 @@ function detailsOfCharges(code: string | null | undefined): string | null | unde
 }
 
 function SwiftFields({ transactionId }: { transactionId: string }): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: SwiftTransferDetailsDocument,
-    variables: { transactionIds: [transactionId] },
-  });
+  const [{ data, fetching, error }] = useSectionQuery<SwiftTransferDetailsQuery>(
+    swiftTransferDetailsQuery,
+    { transactionIds: [transactionId] },
+  );
 
   if (fetching) {
     return (

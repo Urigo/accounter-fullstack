@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 
-import React from 'react';
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { ProtectedRoute, PublicOnlyGuard } from '../../router/guards/auth-guards.js';
 import { ROUTES } from '../../router/routes.js';
 
@@ -261,11 +260,15 @@ describe('OnboardingGuard', () => {
   });
 
   it('renders the app on a boot request error rather than trapping the user', async () => {
-    const { html, router, cleanup } = await renderProtectedPath(ROUTES.CHARGES.ROOT, authenticated, {
-      fetching: false,
-      error: new Error('network down'),
-      viewer: null,
-    });
+    const { html, router, cleanup } = await renderProtectedPath(
+      ROUTES.CHARGES.ROOT,
+      authenticated,
+      {
+        fetching: false,
+        error: new Error('network down'),
+        viewer: null,
+      },
+    );
 
     expect(router.state.location.pathname).toBe(ROUTES.CHARGES.ROOT);
     expect(html).toContain('Charges Page');

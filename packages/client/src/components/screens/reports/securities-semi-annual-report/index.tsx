@@ -1,12 +1,15 @@
 import { useCallback, useContext, useMemo, type ReactElement } from 'react';
 import { Printer } from 'lucide-react';
-import { useQuery } from 'urql';
-import { SecuritiesSemiAnnualReportScreenDocument } from '../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
 import { t } from '../../../../i18n/index.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
+import type { SecuritiesSemiAnnualReportQuery } from '../../../../relay/__generated__/SecuritiesSemiAnnualReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { normalizeFilter } from '../../../../router/routes.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
@@ -25,9 +28,8 @@ import { ReportControls } from './report-controls.js';
 import { ReportIssues } from './report-issues.js';
 import { SalesAppendix } from './sales-appendix.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SecuritiesSemiAnnualReportScreen(
+const securitiesSemiAnnualReportQuery = graphql`
+  query SecuritiesSemiAnnualReportQuery(
     $year: Int!
     $half: YearHalf!
     $priorYearsLosses: Float
@@ -45,10 +47,10 @@ import { SalesAppendix } from './sales-appendix.js';
       issues {
         id
       }
-      ...SecuritiesSemiAnnualDeclaration
-      ...SecuritiesSemiAnnualSales
-      ...SecuritiesSemiAnnualIncome
-      ...SecuritiesSemiAnnualIssues
+      ...DeclarationDocument_report
+      ...SalesAppendix_report
+      ...IncomeAppendix_report
+      ...ReportIssues_report
     }
   }
 `;
@@ -63,7 +65,13 @@ const todayString = () => {
  * The semi-annual securities report the company files with the Tax Authority (s.91(d)): the
  * accountant's letter and how each of its figures was worked out, printable as an A4 PDF.
  */
-export function SecuritiesSemiAnnualReport(): ReactElement {
+export const SecuritiesSemiAnnualReport = (): ReactElement => (
+  <RelayProvider>
+    <SecuritiesSemiAnnualReportScreen />
+  </RelayProvider>
+);
+
+function SecuritiesSemiAnnualReportScreen(): ReactElement {
   const [storedFilter, setFilter] = useUrlFilterState<SemiAnnualFilter>(
     SECURITIES_SEMI_ANNUAL_PARAM,
     semiAnnualFilterSchema,
@@ -82,15 +90,16 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
   const businessId =
     filter.businessId ?? soleAdminBusinessId ?? userContext?.context.adminBusinessId ?? undefined;
 
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: SecuritiesSemiAnnualReportScreenDocument,
-    variables: {
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SecuritiesSemiAnnualReportQuery>(
+    securitiesSemiAnnualReportQuery,
+    {
       year: filter.year,
       half: filter.half,
       priorYearsLosses: filter.priorYearsLosses ?? null,
       businessId: businessId || null,
     },
-  });
+    { keepPreviousData: true },
+  );
   const report = data?.securitiesSemiAnnualReport;
 
   // named after the report shown, which lags the filter while a new period loads
@@ -129,7 +138,7 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
         {error && (
           <Alert variant="destructive" className="print:hidden">
             <AlertTitle>{t('Could not load the report')}</AlertTitle>
-            <AlertDescription>{error.graphQLErrors[0]?.message ?? error.message}</AlertDescription>
+            <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
           </Alert>
         )}
 
@@ -138,7 +147,7 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
             <ReportIssues
               data={report}
               canSetTaxCategories={businessId === userContext?.context.adminBusinessId}
-              onTaxCategorySet={() => refetch({ requestPolicy: 'network-only' })}
+              onTaxCategorySet={() => refetch()}
             />
             <div className={fetching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
               <div className="flex flex-col gap-6 print:block">

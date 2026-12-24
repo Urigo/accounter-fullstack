@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
-import type { Currency, DepositTransactionFieldsFragment } from '../../gql/graphql.js';
+import type { Currency } from '../../gql/graphql.js';
 import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -13,42 +13,7 @@ import {
   LocalAmount,
   LocalCumulativeBalance,
 } from './cells/index.js';
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepositTransactionFields on Transaction {
-    id
-    eventDate
-    chargeId
-    amount {
-      raw
-      formatted
-      currency
-    }
-    debitExchangeRates {
-      aud
-      cad
-      eur
-      gbp
-      jpy
-      sek
-      usd
-      date
-    }
-    eventExchangeRates {
-      aud
-      cad
-      eur
-      gbp
-      jpy
-      sek
-      usd
-      date
-    }
-  }
-`;
-
-export { DepositTransactionFieldsFragmentDoc } from '../../gql/graphql.js';
+import type { DepositTransaction } from './utils.js';
 
 /**
  * A row of the deposit table: a bank transaction, or one of the amounts the bank realized on a
@@ -56,7 +21,7 @@ export { DepositTransactionFieldsFragmentDoc } from '../../gql/graphql.js';
  */
 export type DepositRowKind = 'transaction' | 'capitalizedInterest' | 'tax' | 'revaluation';
 
-export type DepositTransactionRowType = DepositTransactionFieldsFragment & {
+export type DepositTransactionRowType = DepositTransaction & {
   kind: DepositRowKind;
   /** For realized rows: where the figure comes from (bank report, allocated, inferred) */
   source?: string | null;

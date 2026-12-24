@@ -1,8 +1,9 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page and the VAT monthly report read through Relay instead of urql: see
-[Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
+page, the tax category page, every report, the app's header and the picker lists read through Relay
+instead of urql, and the rest is moving there: see
+[Relay](#relay-all-charges-business-tax-category-and-report-pages) below.
 
 ## Directory Structure
 
@@ -30,19 +31,21 @@ page, the tax category page and the VAT monthly report read through Relay instea
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- `gql/graphql.js` has the types that urql documents use. The schema's enums and input types are all
+  in `gql/schema-types.js`; take one from there when `graphql.js` lacks it.
 - Mark a urql document with a `/* GraphQL */` comment. A `graphql` tag is a Relay document: codegen,
-  the ESLint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
+  the Oxlint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
 - Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
   not rewritten and would put every document back in the entry chunk.
-- Queries: use `useQuery` from urql directly in components.
-- Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
-  `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
-- Client cache: urql has none. A query always goes to the network, and a screen refetches after its
-  own mutations. Charge mutations return `ChargeMutationResultFields`, the fields of a charges-table
-  row, but no urql screen reads them; the row is refetched by id. (All Charges, on Relay, has a
-  normalized store of its own: see below.)
+- New queries go through Relay (below), not urql. On a screen that is still on urql, a query uses
+  `useQuery` directly in the component.
+- Mutations go through Relay on every screen. Wrap each in a custom hook under `src/hooks/` over
+  `useApiMutation`, which handles the errors, the server's refusals and the toasts. Components
+  consume the simplified return value. See "Saves" in `src/relay/README.md`.
+- urql has no cache: a query on it always goes to the network, and its screen refetches after its
+  own mutations. (Relay has a normalized store: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
   Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
   to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
@@ -50,20 +53,26 @@ page, the tax category page and the VAT monthly report read through Relay instea
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
-## Relay (All Charges, business, tax category and VAT report pages)
+## Relay (All Charges, business, tax category and report pages)
 
-- All Charges (`src/relay/all-charges`), the business page, the tax category page and the VAT
-  monthly report read the server through Relay. Every other screen uses urql as described above.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page and every report
+  read the server through Relay. Every other screen uses urql as described above.
   `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.
+- The user context, the header's counts and the lists the pickers offer are read through Relay on
+  every screen. A list has one hook in `src/hooks` (`useGetTags`, …) over `useLookupQuery`, which
+  keeps one shared copy; do not query such a list yourself.
+- `src/relay` and `react-relay` stay out of the entry chunk: nothing the root layout or the router
+  imports statically may import them.
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
 - The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
-  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
-  `src/relay/README.md`.
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen. So do the dialogs that
+  confirm or draft something (delete, similar charges, issue a document): see "Edit dialogs" and
+  "Other dialogs" in `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section
@@ -78,15 +87,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
   `shared-fragments.test.ts` fails.
 - Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
   plain data (`src/relay/testing.ts`).
-- The VAT report saves through Relay too: shared cells take their mutation hooks from
-  `useChargeHooks()` (`src/components/charges/charge-hooks.ts`), and the report provides the Relay
-  versions (`src/relay/mutations/`). A new edit in a shared cell needs both versions; see "Edits
-  through Relay" in `src/relay/README.md`.
-- Elsewhere, the cells and their mutation hooks are the shared urql ones. An edit whose mutation
-  hands back the row (tags) or the new accountant status is written into Relay's store
-  (`writeSavedCharge`, `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row
-  reads its charge again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should
-  pass the charge it gets back to `onSaved`.
+- A charge mutation that hands back the charge selects its row fragment (`...ChargeRows_charges`),
+  so Relay's store has the new row and nothing is read again; the new accountant status is set by an
+  `updater`. After any other edit the row reads its charge again by id (`node(id:)`). A cell that
+  saves through `useUpdateCharge` should pass the charge it gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 
@@ -160,7 +164,7 @@ page, the tax category page and the VAT monthly report read through Relay instea
   Run `tsc --noEmit` alongside the suite.
 - **Run `yarn check:client` from the repo root before committing.** It runs `yarn generate:graphql`
   (no database needed), `tsc --noEmit` on this package,
-  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then ESLint and
+  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then Oxlint and
   `prettier --check` on the files changed against `origin/main`, and prints one line per step. Full
   output is in `node_modules/.cache/check/client/<step>.log`, whose path is printed only for a
   failing step, with the failing test names and assertion diffs. Use `--related` (or

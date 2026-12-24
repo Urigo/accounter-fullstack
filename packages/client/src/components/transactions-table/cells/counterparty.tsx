@@ -4,7 +4,7 @@ import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useGetSecurityBusinesses } from '../../../hooks/use-get-security-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
 import { AddBusinessPhraseDialog } from '../../common/modals/add-business-phrase-dialog.js';
 import { InsertBusiness } from '../../common/modals/insert-business.js';

@@ -1,21 +1,18 @@
+import type { UseUpdateTaxCategoryMutation } from '../../../../relay/__generated__/UseUpdateTaxCategoryMutation.graphql.js';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  InsertTaxCategoryInput,
-  UpdateTaxCategoryInput,
-  UpdateTaxCategoryMutationVariables,
-} from '../../../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../../gql/schema-types.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { Form } from '../../../ui/form.js';
 import { ModifyTaxCategoryFields } from '../modify-tax-category-fields.js';
 import { TaxCategoryForm } from '../tax-category-form.js';
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({
   updateTaxCategoryMock:
-    vi.fn<(variables: UpdateTaxCategoryMutationVariables) => Promise<unknown>>(),
+    vi.fn<(variables: UseUpdateTaxCategoryMutation['variables']) => Promise<unknown>>(),
 }));
 
 vi.mock('../../../../hooks/use-update-tax-category.js', () => ({
@@ -126,10 +123,7 @@ describe('TaxCategoryForm', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory, ...overrides }}
-            onSaved={onSaved}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, ...overrides }} onSaved={onSaved} />
         </UserContext.Provider>,
       ),
     );
@@ -197,7 +191,9 @@ describe('TaxCategoryForm', () => {
     updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
     render();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
     await submit();
 
     expect(updateTaxCategoryMock).toHaveBeenCalledWith({
@@ -478,10 +474,16 @@ describe('TaxCategoryForm', () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();
 
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!.click());
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-object"]')!
+          .click(),
+      );
 
       expect(note()?.dataset.source).toBe('derived');
-      expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+      expect(note()?.textContent).toBe(
+        `Derived from sort code Travel (900): ${formatIrsCode(2500)}`,
+      );
       await submit();
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
@@ -511,10 +513,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory }}
-            readOnly={readOnly}
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory }} readOnly={readOnly} />
         </UserContext.Provider>,
       ),
     );
@@ -570,10 +569,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <TaxCategoryForm
-            taxCategory={{ ...taxCategory, irsCode: 2400 }}
-            readOnly
-          />
+          <TaxCategoryForm taxCategory={{ ...taxCategory, irsCode: 2400 }} readOnly />
         </UserContext.Provider>,
       ),
     );
@@ -626,7 +622,9 @@ describe('ModifyTaxCategoryFields', () => {
     act(() => root.render(<InsertFields />));
     expect(container.querySelector('[data-testid="irs-code-source"]')).toBeNull();
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
 
     expect(
       container.querySelector<HTMLElement>('[data-testid="irs-code-source"]')?.textContent,

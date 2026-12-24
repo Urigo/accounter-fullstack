@@ -9,11 +9,10 @@ const { batchMock, updateMock, sortMock } = vi.hoisted(() => ({
   sortMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useMutation: (document: { definitions?: Array<{ name?: { value: string } }> }) => {
-    const name = document.definitions?.[0]?.name?.value;
-    if (name === 'UpdateSortCode') return [{}, sortMock];
-    return [{}, name === 'BatchUpdateBusinesses' ? batchMock : updateMock];
+vi.mock('../../../../relay/use-mutation.js', () => ({
+  useMutation: ({ params: { name } }: { params: { name: string } }) => {
+    if (name === 'UseUpdateSortCodeMutation') return [{}, sortMock];
+    return [{}, name === 'UseBatchUpdateBusinessesMutation' ? batchMock : updateMock];
   },
 }));
 
@@ -25,7 +24,6 @@ describe('useClassifyEntities', () => {
   let classify: ReturnType<typeof useClassifyEntities>['classify'];
 
   function Harness(): ReactElement {
-    // oxlint-disable-next-line react-hooks/globals -- the test reads what the hook returned
     classify = useClassifyEntities().classify;
     return <div />;
   }

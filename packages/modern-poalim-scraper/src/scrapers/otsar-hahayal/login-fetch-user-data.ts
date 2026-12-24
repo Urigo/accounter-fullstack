@@ -26,11 +26,9 @@ export async function loginAndGetUserData(
 
   await Promise.all([page.waitForURL(/./), frame.locator('#continueBtn').click()]);
 
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      res => res.url().includes('/api/v1/accountSummary') && res.status() === 200,
-    ),
-  ]);
+  const response = await page.waitForResponse(
+    res => res.url().includes('/api/v1/accountSummary') && res.status() === 200,
+  );
 
   const requestHeaders = response.request().headers();
 

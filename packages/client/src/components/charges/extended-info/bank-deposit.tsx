@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { DepositsTransactionsTable } from '@/components/bank-deposits/index.js';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -19,20 +19,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import {
-  BankDepositInfoDocument,
-  BankDepositNameSuggestionDocument,
-} from '../../../gql/graphql.js';
 import { useAssignChargeToDeposit } from '../../../hooks/use-assign-charge-to-deposit.js';
 import { useCreateDepositFromCharge } from '../../../hooks/use-create-deposit-from-charge.js';
 import { useRelevantDepositsForCharge } from '../../../hooks/use-relevant-deposits-for-charge.js';
 import { t } from '../../../i18n/index.js';
+import type { BankDepositNameSuggestionQuery } from '../../../relay/__generated__/BankDepositNameSuggestionQuery.graphql.js';
+import type { BankDepositQuery } from '../../../relay/__generated__/BankDepositQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { suggestDepositName } from './bank-deposit-name.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BankDepositInfo($chargeId: UUID!) {
+const bankDepositQuery = graphql`
+  query BankDepositQuery($chargeId: UUID!) {
     depositByCharge(chargeId: $chargeId) {
       id
       name
@@ -44,7 +42,7 @@ import { suggestDepositName } from './bank-deposit-name.js';
         transactions {
           id
           chargeId
-          ...TransactionForTransactionsTableFields
+          ...sharedFragments_TransactionForTransactionsTableFields @relay(mask: false)
         }
       }
       isOpen
@@ -52,9 +50,8 @@ import { suggestDepositName } from './bank-deposit-name.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BankDepositNameSuggestion($chargeId: UUID!) {
+const bankDepositNameSuggestionQuery = graphql`
+  query BankDepositNameSuggestionQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       transactions {
@@ -80,10 +77,10 @@ type Props = {
 
 export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement => {
   // Existing deposit info for this charge
-  const [{ data: depositData, fetching: fetchingDeposit }] = useQuery({
-    query: BankDepositInfoDocument,
-    variables: { chargeId },
-  });
+  const [{ data: depositData, fetching: fetchingDeposit }] = useSectionQuery<BankDepositQuery>(
+    bankDepositQuery,
+    { chargeId },
+  );
 
   const {
     fetching: fetchingRelevant,
@@ -100,10 +97,10 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
   const [newDepositName, setNewDepositName] = useState('');
 
   // Transactions of the charge, used to suggest a name for a new deposit
-  const [{ data: nameSuggestionData }] = useQuery({
-    query: BankDepositNameSuggestionDocument,
-    variables: { chargeId },
-  });
+  const [{ data: nameSuggestionData }] = useSectionQuery<BankDepositNameSuggestionQuery>(
+    bankDepositNameSuggestionQuery,
+    { chargeId },
+  );
   const suggestedDepositName = useMemo(
     () => suggestDepositName(nameSuggestionData?.charge?.transactions ?? [], suggestedOpenDate),
     [nameSuggestionData, suggestedOpenDate],

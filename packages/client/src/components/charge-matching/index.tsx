@@ -221,6 +221,7 @@ export const ChargeMatchingReviewScreen = (): ReactElement => {
                   charge={selectedSuggestionCharge}
                   title={t('Suggested Match')}
                   confidenceScore={selectedSuggestion?.confidenceScore}
+                  reasons={selectedSuggestion?.reasons}
                 />
               ) : (
                 <section className="rounded-lg border p-4">

@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import { FinancialAccountType, type UpdateTransactionInput } from '../../../gql/graphql.js';
+import { FinancialAccountType } from '../../../gql/graphql.js';
+import type { UpdateTransactionInput } from '../../../gql/schema-types.js';
 import {
   formatTimelessDate,
   relevantDataPicker,

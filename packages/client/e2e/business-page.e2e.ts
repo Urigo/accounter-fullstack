@@ -124,7 +124,7 @@ test('landing on a tab fetches its data once, with the page', async ({ page }) =
   const count = (name: string) => operations.filter(operation => operation === name).length;
   expect(count('BusinessQuery'), 'the page query').toBe(1);
   expect(count('LedgerSectionQuery'), "the tab's own query").toBe(1);
-  expect(count('BusinessYearRange'), "the business's years").toBe(1);
+  expect(count('UseBusinessYearRangeQuery'), "the business's years").toBe(1);
 });
 
 test('a tab opened again shortly after sends nothing', async ({ page }) => {
@@ -137,7 +137,7 @@ test('a tab opened again shortly after sends nothing', async ({ page }) => {
   }
 
   // Back to each tab within the window in which its data counts as fresh: Relay's store holds the
-  // tab's query, the lookup cache its lists.
+  // tab's query and its lists.
   const before = operations.length;
   for (const label of ['Contact', 'Ledger', 'Balance', 'Transactions'] as const) {
     await tabTrigger(page, label).click();
@@ -191,13 +191,13 @@ test('a cold load sends each of its requests once', async ({ page }) => {
 
   const count = (name: string) => operations.filter(operation => operation === name).length;
   expect(count('BusinessQuery'), 'the page query').toBe(1);
-  expect(count('UserContext'), 'the user context').toBe(1);
+  expect(count('SignedInUserProviderQuery'), 'the user context').toBe(1);
   // The Contact tab reads the page query; its country picker reads the (cached) country list.
   // Anything more is a request the load did not send before.
   expect(operations.toSorted(), 'what a load on the Contact tab sends').toEqual([
-    'AllCountries',
     'BusinessQuery',
-    'UserContext',
+    'SignedInUserProviderQuery',
+    'UseGetCountriesQuery',
   ]);
 });
 
@@ -262,7 +262,7 @@ test('a repeat visit starts the landing tab without waiting for the user context
   await openBusinessPage(page);
   // Hold the user context back, so a tab that waits for it would visibly leave after it.
   await page.route('**/graphql**', async route => {
-    if (graphqlOperation(route.request())?.operationName === 'UserContext') {
+    if (graphqlOperation(route.request())?.operationName === 'SignedInUserProviderQuery') {
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
     await route.continue();
@@ -273,7 +273,7 @@ test('a repeat visit starts the landing tab without waiting for the user context
   await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
   await settle(page);
 
-  const userContext = timeline.find(entry => entry.name === 'UserContext')!;
+  const userContext = timeline.find(entry => entry.name === 'SignedInUserProviderQuery')!;
   const tabQuery = timeline.find(entry => entry.name === 'LedgerSectionQuery')!;
   expect(userContext.doneAt).not.toBeNull();
   expect(tabQuery.sentAt, 'the Ledger query should not wait for the user context').toBeLessThan(
@@ -282,8 +282,8 @@ test('a repeat visit starts the landing tab without waiting for the user context
 });
 
 for (const [tab, label, lookups] of [
-  ['contact', 'Contact', ['AllCountries']],
-  ['config', 'Config', ['AllTags', 'AllTaxCategories']],
+  ['contact', 'Contact', ['UseGetCountriesQuery']],
+  ['config', 'Config', ['UseGetTagsQuery', 'UseGetTaxCategoriesQuery']],
 ] as const) {
   test(`the ${label} tab's lookup lists leave while the page query is still out`, async ({
     page,
@@ -372,6 +372,6 @@ test('lookup lists stay cached across a visit to All Charges', async ({ page }) 
   await settle(page);
 
   const count = (name: string) => operations.filter(operation => operation === name).length;
-  expect(count('UserContext'), 'the user context').toBe(1);
-  expect(count('BusinessYearRange'), "the business's years").toBe(1);
+  expect(count('SignedInUserProviderQuery'), 'the user context').toBe(1);
+  expect(count('UseBusinessYearRangeQuery'), "the business's years").toBe(1);
 });

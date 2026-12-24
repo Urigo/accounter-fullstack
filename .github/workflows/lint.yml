@@ -18,7 +18,7 @@ jobs:
           codegen: 'false'
           pgTyped: 'false'
 
-      - name: Lint (Oxlint, and ESLint for GraphQL)
+      - name: Lint with Oxlint
         run: yarn lint
 
       # Prettier's `--cache` skips files whose content it already checked with the same Prettier

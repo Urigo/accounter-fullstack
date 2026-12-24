@@ -1,16 +1,13 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import {
-  InsertSalaryRecordDocument,
-  type InsertSalaryRecordMutation,
-  type InsertSalaryRecordMutationVariables,
-} from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import type { UseInsertSalaryRecordMutation } from '../relay/__generated__/UseInsertSalaryRecordMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertSalaryRecord($salaryRecords: [SalaryRecordInput!]!) {
+const mutation: MutationNode<UseInsertSalaryRecordMutation> = graphql`
+  mutation UseInsertSalaryRecordMutation($salaryRecords: [SalaryRecordInput!]!) {
     insertSalaryRecords(salaryRecords: $salaryRecords) {
       __typename
       ... on InsertSalaryRecordsSuccessfulResult {
@@ -29,21 +26,21 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type SalaryRecord = Extract<
-  InsertSalaryRecordMutation['insertSalaryRecords'],
+  UseInsertSalaryRecordMutation['response']['insertSalaryRecords'],
   { __typename: 'InsertSalaryRecordsSuccessfulResult' }
 >['salaryRecords'][0];
 
 type UseInsertSalaryRecord = {
   fetching: boolean;
   insertSalaryRecord: (
-    variables: InsertSalaryRecordMutationVariables,
+    variables: UseInsertSalaryRecordMutation['variables'],
   ) => Promise<SalaryRecord | void>;
 };
 
 const NOTIFICATION_ID = 'insertSalaryRecords';
 
 /** The single record being inserted, or `undefined` when the input can't produce one. */
-const firstSalaryRecord = (variables: InsertSalaryRecordMutationVariables) =>
+const firstSalaryRecord = (variables: UseInsertSalaryRecordMutation['variables']) =>
   Array.isArray(variables.salaryRecords) ? variables.salaryRecords[0] : variables.salaryRecords;
 
 export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
@@ -51,7 +48,7 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
   // TODO: add local data insert method after change
 
   const { fetching, execute } = useApiMutation({
-    document: InsertSalaryRecordDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Adding salary record'),
     errorMessage: variables => {
@@ -67,7 +64,7 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
   });
 
   const insertSalaryRecord = useCallback(
-    async (variables: InsertSalaryRecordMutationVariables) => {
+    async (variables: UseInsertSalaryRecordMutation['variables']) => {
       // Guard before the mutation: the server would reject these anyway, and reporting them here
       // keeps the message specific about which field is missing.
       const rejectWith = (description: string) => {

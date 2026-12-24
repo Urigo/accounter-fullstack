@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { ExternalLink } from 'lucide-react';
 import { useQuery } from 'urql';
 import type { AnnualAuditStepStatus } from '@/gql/graphql.js';
-import { AnnualAuditReportType, Step05TemplatesDocument } from '@/gql/graphql.js';
+import { Step05TemplatesDocument } from '@/gql/graphql.js';
+import { AnnualAuditReportType } from '@/gql/schema-types.js';
 import type { TimelessDateString } from '@/helpers/index.js';
 import { useSetAnnualAuditWorkingTemplate } from '@/hooks/use-set-annual-audit-working-template.js';
 import { ROUTES } from '@/router/routes.js';

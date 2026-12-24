@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProviderKey } from '../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../providers/user-context.js';
 import { usePaysThroughDeel } from '../use-pays-through-deel.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

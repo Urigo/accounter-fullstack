@@ -2,7 +2,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargeFilter } from '../../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { buildDefaultFormValues } from '../constants.js';
 import { ChargesFilters } from '../index.js';
 import type { EntitiesData } from '../sections/entities-section.js';

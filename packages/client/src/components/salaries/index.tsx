@@ -13,12 +13,13 @@ import {
   type PayrollMonth,
 } from '../../helpers/payroll.js';
 import { t } from '../../i18n/index.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { decodeFilters, encodeFilters, normalizeFilter } from '../../router/routes.js';
 import { EditSalaryRecordModal, InsertSalaryRecordModal } from '../common/index.js';
 import { NegatableMultiSelect } from '../common/inputs/negatable-multi-select.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { PayrollMonthInput } from '../payroll/period-pickers.js';
+import { SalaryCostXlsxButton } from '../reports/shared/report-xlsx-button.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
@@ -230,10 +231,13 @@ export const Salaries = (): ReactElement => {
       title={t('Salaries')}
       description={t('The salary records of each month, as booked on the salary charges.')}
       headerActions={
-        <Button onClick={() => setInsertRecord({})}>
-          <Plus className="size-4" />
-          {t('Add record')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <SalaryCostXlsxButton year={Number(toMonth.slice(0, 4))} />
+          <Button onClick={() => setInsertRecord({})}>
+            <Plus className="size-4" />
+            {t('Add record')}
+          </Button>
+        </div>
       }
     >
       <div className="flex flex-wrap items-end gap-4">

@@ -370,3 +370,63 @@ export const newDocumentDraft = graphql`
     linkType
   }
 `;
+
+export const discussionViewFields = graphql`
+  fragment sharedFragments_DiscussionViewFields on Discussion {
+    id
+    kind
+    isOpen
+    canChangeKind
+    createdAt
+    removedItemLabel
+    onCharge {
+      id
+    }
+    onDocument {
+      id
+      documentType
+      ... on FinancialDocument {
+        serialNumber
+        date
+      }
+      ... on Unprocessed {
+        serialNumber
+        date
+      }
+    }
+    onTransaction {
+      id
+      eventDate
+      sourceDescription
+      amount {
+        formatted
+      }
+    }
+    startedBy {
+      userId
+      name
+      isFormerMember
+    }
+    resolvedAt
+    resolvedBy {
+      userId
+      name
+      isFormerMember
+    }
+    messages {
+      id
+      content
+      contentState
+      createdAt
+      editedAt
+      removedAt
+      isMine
+      byAssistant
+      author {
+        userId
+        name
+        isFormerMember
+      }
+    }
+  }
+`;

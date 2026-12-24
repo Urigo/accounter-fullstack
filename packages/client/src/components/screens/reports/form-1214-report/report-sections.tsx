@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
-import { Form1214ReportSectionsFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { ReportSections_report$key } from '../../../../relay/__generated__/ReportSections_report.graphql.js';
 import { Form1214AmountsSection } from './sections/amounts-section.js';
 import { Form1214CompanySection } from './sections/company-section.js';
 import { Form1214DeclarationsSection } from './sections/declarations-section.js';
@@ -9,27 +9,26 @@ import { Form1214RdInvestmentsSection } from './sections/rd-investments-section.
 import { Form1214RelatedCompaniesSection } from './sections/related-companies-section.js';
 import { Form1214ShareholdersSection } from './sections/shareholders-section.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214ReportSections on Report1214 {
+const reportFragment = graphql`
+  fragment ReportSections_report on Report1214 {
     id
-    ...Form1214ShareholdersSection
-    ...Form1214CompanySection
-    ...Form1214DeclarationsSection
-    ...Form1214RelatedCompaniesSection
-    ...Form1214RdInvestmentsSection
-    ...Form1214AmountsSection
-    ...Form1214OtherDetailsSection
+    ...ShareholdersSection_report
+    ...CompanySection_report
+    ...DeclarationsSection_report
+    ...RelatedCompaniesSection_report
+    ...RdInvestmentsSection_report
+    ...AmountsSection_report
+    ...OtherDetailsSection_report
   }
 `;
 
 type Props = {
-  report: FragmentType<typeof Form1214ReportSectionsFragmentDoc>;
+  report: ReportSections_report$key;
 };
 
 /** The data form 1214 is built from, one section per part of the form. */
 export function Form1214ReportSections({ report }: Props): ReactElement {
-  const data = getFragmentData(Form1214ReportSectionsFragmentDoc, report);
+  const data = useFragment(reportFragment, report);
   return (
     <div className="space-y-4">
       <Form1214ShareholdersSection data={data} />

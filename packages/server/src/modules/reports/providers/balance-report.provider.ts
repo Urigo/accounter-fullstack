@@ -12,7 +12,6 @@ const getNormalizedBalanceTransactions = sql<IGetNormalizedBalanceTransactionsQu
 with transactions AS (SELECT
     t.id,
     t.charge_id,
-    t.source_description,
     t.currency,
     COALESCE(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date) as debit_date,
     t.debit_timestamp,
@@ -63,8 +62,6 @@ SELECT t.id,
        t.year,
        t.business_id,
        t.is_bank_account,
-       t.is_fee,
-       t.source_description,
        t.amount_usd
 FROM transactions t
 WHERE t.owner_id = $ownerId

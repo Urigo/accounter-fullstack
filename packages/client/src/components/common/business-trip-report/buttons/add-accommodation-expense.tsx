@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { type AddBusinessTripAccommodationsExpenseInput } from '../../../../gql/graphql.js';
+import type { AddBusinessTripAccommodationsExpenseInput } from '../../../../gql/schema-types.js';
 import { CountryCode } from '../../../../helpers/countries.js';
 import { useAddBusinessTripAccommodationsExpense } from '../../../../hooks/use-add-business-trip-accommodations-expense.js';
 import { t } from '../../../../i18n/index.js';

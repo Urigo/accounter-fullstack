@@ -1,10 +1,11 @@
-import { MergeBusinessesDocument, type MergeBusinessesMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseMergeBusinessesMutation } from '../relay/__generated__/UseMergeBusinessesMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation MergeBusinesses($targetBusinessId: UUID!, $businessIdsToMerge: [UUID!]!) {
+const mutation: MutationNode<UseMergeBusinessesMutation> = graphql`
+  mutation UseMergeBusinessesMutation($targetBusinessId: UUID!, $businessIdsToMerge: [UUID!]!) {
     mergeBusinesses(targetBusinessId: $targetBusinessId, businessIdsToMerge: $businessIdsToMerge) {
       __typename
       id
@@ -14,7 +15,7 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseMergeBusinesses = {
   fetching: boolean;
-  mergeBusinesses: (variables: MergeBusinessesMutationVariables) => Promise<string | void>;
+  mergeBusinesses: (variables: UseMergeBusinessesMutation['variables']) => Promise<string | void>;
 };
 
 const NOTIFICATION_ID = 'mergeBusinesses';
@@ -24,7 +25,7 @@ export const useMergeBusinesses = (): UseMergeBusinesses => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: MergeBusinessesDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.targetBusinessId}`,
     loadingMessage: t('Merging Businesses'),
     errorMessage: variables =>

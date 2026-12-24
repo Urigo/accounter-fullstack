@@ -3,7 +3,7 @@ import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
-import type { DepreciationReportFilter } from '../../../../gql/graphql.js';
+import type { DepreciationReportFilter } from '../../../../gql/schema-types.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';

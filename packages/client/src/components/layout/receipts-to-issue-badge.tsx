@@ -1,21 +1,20 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { ReceiptText } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
-import { HeaderReceiptsToIssueCountDocument } from '../../gql/graphql.js';
 import { formatTimelessDateString } from '../../helpers/dates.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOnDocumentIssued } from '../../hooks/use-on-document-issued.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../providers/urql-error-handler.js';
+import type { ReceiptsToIssueBadgeQuery } from '../../relay/__generated__/ReceiptsToIssueBadgeQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 import { receiptsToIssueFilter } from '../documents/receipts-to-issue/receipts-to-issue.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query HeaderReceiptsToIssueCount($filters: ChargeFilter) {
+const query = graphql`
+  query ReceiptsToIssueBadgeQuery($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {
       totalCount
     }
@@ -62,12 +61,11 @@ export function ReceiptsToIssueBadge(): ReactElement | null {
     () => receiptsToIssueFilter(ledgerLock, formatTimelessDateString(new Date())),
     [ledgerLock],
   );
-  const [{ data }, refetch] = useQuery({
-    query: HeaderReceiptsToIssueCountDocument,
-    variables: { filters },
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-    pause: !useAfterPageLoad(),
-  });
-  useOnDocumentIssued(() => refetch({ requestPolicy: 'network-only' }));
+  const [{ data }, refetch] = useSectionQuery<ReceiptsToIssueBadgeQuery>(
+    query,
+    { filters },
+    { pause: !useAfterPageLoad(), quiet: true },
+  );
+  useOnDocumentIssued(() => void refetch());
   return <ReceiptsToIssueBadgeView count={data?.charges.totalCount ?? 0} />;
 }

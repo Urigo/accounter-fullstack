@@ -32,7 +32,8 @@ import {
 import { Separator } from '@/components/ui/separator.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
-import { EmailAttachmentType, Pcn874RecordType, type UpdateBusinessInput } from '@/gql/graphql.js';
+import { EmailAttachmentType, Pcn874RecordType } from '@/gql/graphql.js';
+import type { UpdateBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
   pcn874RecordEnum,
@@ -49,7 +50,7 @@ import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import { t } from '../../i18n/index.js';
 import type {
   ConfigurationsSection_business$data,

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   Dialog,
@@ -8,13 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import {
-  StartChargeDiscussionTargetsDocument,
-  type StartChargeDiscussionTargetsQuery,
-  type StartDiscussionInput,
-} from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import { t } from '../../../i18n/index.js';
+import type { StartChargeDiscussionDialogQuery } from '../../../relay/__generated__/StartChargeDiscussionDialogQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import {
@@ -25,9 +23,8 @@ import {
 } from './discussion-items.js';
 import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query StartChargeDiscussionTargets($chargeId: UUID!) {
+const startChargeDiscussionDialogQuery = graphql`
+  query StartChargeDiscussionDialogQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       ownerId
@@ -55,7 +52,7 @@ import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
   }
 `;
 
-type Charge = StartChargeDiscussionTargetsQuery['charge'];
+type Charge = StartChargeDiscussionDialogQuery['response']['charge'];
 
 /**
  * What a discussion can be started on: the charge first, then its documents and its transactions,
@@ -96,11 +93,10 @@ function StartChargeDiscussionBody({
   chargeId: string;
   onStarted: () => void;
 }): ReactElement {
-  const [{ data, fetching, error }] = useQuery({
-    query: StartChargeDiscussionTargetsDocument,
-    variables: { chargeId },
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<StartChargeDiscussionDialogQuery>(
+    startChargeDiscussionDialogQuery,
+    { chargeId },
+  );
   const charge = data?.charge;
   const items = useMemo(() => (charge ? startDiscussionItemsOf(charge) : []), [charge]);
   const { startDiscussion } = useStartDiscussion();

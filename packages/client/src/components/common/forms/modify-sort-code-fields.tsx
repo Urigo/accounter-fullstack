@@ -1,11 +1,12 @@
 import type { ReactElement } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
-import { SortCodeTaxTreatment, type AddSortCodeMutationVariables } from '../../../gql/graphql.js';
+import { SortCodeTaxTreatment } from '../../../gql/graphql.js';
 import {
   SORT_CODE_TAX_TREATMENT_DESCRIPTIONS,
   SORT_CODE_TAX_TREATMENT_LABELS,
 } from '../../../helpers/sort-code-tax-treatment.js';
 import { t } from '../../../i18n/index.js';
+import type { UseAddSortCodeMutation } from '../../../relay/__generated__/UseAddSortCodeMutation.graphql.js';
 import {
   FormControl,
   FormDescription,
@@ -26,9 +27,9 @@ const NO_TAX_TREATMENT = 'NONE';
 type ModalProps<T extends boolean> = {
   isInsert: T;
   formManager: UseFormReturn<
-    T extends true ? AddSortCodeMutationVariables : EditSortCodeVariables,
+    T extends true ? UseAddSortCodeMutation['variables'] : EditSortCodeVariables,
     unknown,
-    T extends true ? AddSortCodeMutationVariables : EditSortCodeVariables
+    T extends true ? UseAddSortCodeMutation['variables'] : EditSortCodeVariables
   >;
 };
 

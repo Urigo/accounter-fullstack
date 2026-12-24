@@ -1,16 +1,16 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import {
-  AllFinancialAccountsDocument,
-  type AllFinancialAccountsQuery,
-  type FinancialAccountType,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { FinancialAccountType } from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import type {
+  UseGetFinancialAccountsQuery,
+  UseGetFinancialAccountsQuery$data,
+} from '../relay/__generated__/UseGetFinancialAccountsQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllFinancialAccounts {
+const query = graphql`
+  query UseGetFinancialAccountsQuery {
     allFinancialAccounts {
       id
       name
@@ -19,9 +19,11 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-type AllFinancialAccounts = Array<
-  NonNullable<AllFinancialAccountsQuery['allFinancialAccounts']>[number]
->;
+type FinancialAccount = Omit<
+  UseGetFinancialAccountsQuery$data['allFinancialAccounts'][number],
+  'type'
+> & { type: FinancialAccountType };
+type AllFinancialAccounts = FinancialAccount[];
 
 type UseGetFinancialAccounts = {
   fetching: boolean;
@@ -38,15 +40,18 @@ type UseGetFinancialAccounts = {
 export const useGetFinancialAccounts = ({
   pause = false,
 }: { pause?: boolean } = {}): UseGetFinancialAccounts => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllFinancialAccountsDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetFinancialAccountsQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, t('financial accounts'));
 
   const financialAccounts = useMemo(() => {
-    return data?.allFinancialAccounts?.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
+    // Relay types the kind as its literal values, which are those of the enum.
+    const accounts = (data?.allFinancialAccounts ?? []) as readonly FinancialAccount[];
+    return [...accounts].sort((a, b) => (a.name > b.name ? 1 : -1));
   }, [data]);
 
   const selectableFinancialAccounts = useMemo(() => {
@@ -59,8 +64,7 @@ export const useGetFinancialAccounts = ({
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     financialAccounts,
     selectableFinancialAccounts,
   };

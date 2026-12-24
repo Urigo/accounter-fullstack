@@ -2,20 +2,19 @@
 
 import { useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Card } from '@/components/ui/card.js';
-import { getFragmentData, type FragmentType } from '@/gql/fragment-masking.js';
-import {
-  AnnualRevenueReportCountryFragmentDoc,
-  Currency,
-  type AnnualRevenueReportCountryFragment,
-} from '@/gql/graphql.js';
+import { Currency } from '@/gql/graphql.js';
 import { t } from '../../../../i18n/index.js';
+import type {
+  Country_annualRevenueCountry$data,
+  Country_annualRevenueCountry$key,
+} from '../../../../relay/__generated__/Country_annualRevenueCountry.graphql.js';
 import { AnnualRevenueClient } from './client.js';
 import { formatCurrency } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment AnnualRevenueReportCountry on AnnualRevenueReportCountry {
+const annualRevenueCountryFragment = graphql`
+  fragment Country_annualRevenueCountry on AnnualRevenueReportCountry {
     id
     code
     name
@@ -34,7 +33,7 @@ import { formatCurrency } from './utils.js';
       revenueDefaultForeign {
         raw
       }
-      ...AnnualRevenueReportClient
+      ...Client_annualRevenueClient
     }
   }
 `;
@@ -45,11 +44,11 @@ type Country = {
   revenues: { ILS: number; USD: number };
   clients: Array<{
     id: string;
-    data: AnnualRevenueReportCountryFragment['clients'][number];
+    data: Country_annualRevenueCountry$data['clients'][number];
   }>;
 };
 
-function countryFromFragment(fragment: AnnualRevenueReportCountryFragment): Country {
+function countryFromFragment(fragment: Country_annualRevenueCountry$data): Country {
   return {
     code: fragment.code,
     name: fragment.name,
@@ -67,11 +66,11 @@ function countryFromFragment(fragment: AnnualRevenueReportCountryFragment): Coun
 export const AnnualRevenueCountry = ({
   countryData,
 }: {
-  countryData: FragmentType<typeof AnnualRevenueReportCountryFragmentDoc>;
+  countryData: Country_annualRevenueCountry$key;
 }): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(false);
 
-  const countryFragment = getFragmentData(AnnualRevenueReportCountryFragmentDoc, countryData);
+  const countryFragment = useFragment(annualRevenueCountryFragment, countryData);
   const country = countryFromFragment(countryFragment);
 
   const toggleCountry = () => {

@@ -1,15 +1,12 @@
-import {
-  AnnualAuditReportType,
-  SetAnnualAuditStep09StatusDocument,
-  type SetAnnualAuditStep09StatusMutation,
-  type SetAnnualAuditStep09StatusMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { AnnualAuditReportType } from '../gql/schema-types.js';
 import { t } from '../i18n/index.js';
+import type { UseSetAnnualAuditStep09StatusMutation } from '../relay/__generated__/UseSetAnnualAuditStep09StatusMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetAnnualAuditStep09Status($input: SetAnnualAuditStep09StatusInput!) {
+const mutation: MutationNode<UseSetAnnualAuditStep09StatusMutation> = graphql`
+  mutation UseSetAnnualAuditStep09StatusMutation($input: SetAnnualAuditStep09StatusInput!) {
     setAnnualAuditStep09Status(input: $input) {
       id
       ownerId
@@ -27,8 +24,10 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseSetAnnualAuditStep09Status = {
   fetching: boolean;
   setStep09Status: (
-    variables: SetAnnualAuditStep09StatusMutationVariables,
-  ) => Promise<SetAnnualAuditStep09StatusMutation['setAnnualAuditStep09Status'] | void>;
+    variables: UseSetAnnualAuditStep09StatusMutation['variables'],
+  ) => Promise<
+    UseSetAnnualAuditStep09StatusMutation['response']['setAnnualAuditStep09Status'] | void
+  >;
 };
 
 const NOTIFICATION_ID = 'setAnnualAuditStep09Status';
@@ -47,7 +46,7 @@ export function reportTypeLabel(reportType?: AnnualAuditReportType | null): stri
 
 export const useSetAnnualAuditStep09Status = (): UseSetAnnualAuditStep09Status => {
   const { fetching, execute } = useApiMutation({
-    document: SetAnnualAuditStep09StatusDocument,
+    mutation,
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.reportType ?? 'ALL'}`,
     loadingMessage: t('Locking template...'),

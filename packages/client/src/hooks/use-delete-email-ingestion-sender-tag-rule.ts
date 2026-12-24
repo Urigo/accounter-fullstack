@@ -1,13 +1,11 @@
-import {
-  DeleteEmailIngestionSenderTagRuleDocument,
-  type DeleteEmailIngestionSenderTagRuleMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteEmailIngestionSenderTagRuleMutation } from '../relay/__generated__/UseDeleteEmailIngestionSenderTagRuleMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteEmailIngestionSenderTagRule($id: UUID!) {
+const mutation: MutationNode<UseDeleteEmailIngestionSenderTagRuleMutation> = graphql`
+  mutation UseDeleteEmailIngestionSenderTagRuleMutation($id: UUID!) {
     deleteEmailIngestionSenderTagRule(id: $id)
   }
 `;
@@ -15,13 +13,13 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteEmailIngestionSenderTagRule = {
   fetching: boolean;
   deleteSenderTagRule: (
-    variables: DeleteEmailIngestionSenderTagRuleMutationVariables,
+    variables: UseDeleteEmailIngestionSenderTagRuleMutation['variables'],
   ) => Promise<boolean | void>;
 };
 
 export const useDeleteEmailIngestionSenderTagRule = (): UseDeleteEmailIngestionSenderTagRule => {
   const { fetching, execute } = useApiMutation({
-    document: DeleteEmailIngestionSenderTagRuleDocument,
+    mutation,
     notificationId: variables => `deleteEmailIngestionSenderTagRule-${variables.id}`,
     loadingMessage: t('Deleting sender tag rule'),
     errorMessage: t('Error deleting the sender tag rule'),

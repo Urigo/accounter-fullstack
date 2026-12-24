@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { useLedgerLock } from '@/hooks/use-ledger-lock.js';
 import { useLedgerUnlock } from '@/hooks/use-ledger-unlock.js';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 import {
   AdminLedgerLockDateDocument,
   LedgerLockReadinessDocument,

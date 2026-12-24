@@ -3,18 +3,28 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  answerUnsavedChanges,
+  unsavedChangesDialog,
+} from '../../../../../test-utils/unsaved-changes-dialog.js';
+import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
+import { Form1214Report } from '../index.js';
 
 const { useQueryMock, dirtyState } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   dirtyState: { dirty: false },
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
 
-vi.mock('../../../../../gql/graphql.js', () => ({
-  Form1214SupportedYearsDocument: { name: 'years' },
-  Form1214ReportScreenDocument: { name: 'report' },
-  BusinessYearRangeDocument: { name: 'business-years' },
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
 /** The business's years, 2025 among them */
@@ -45,15 +55,9 @@ vi.mock('../report-sections.js', async () => {
   };
 });
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
-
-import {
-  answerUnsavedChanges,
-  unsavedChangesDialog,
-} from '../../../../../test-utils/unsaved-changes-dialog.js';
-import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
-import { Form1214Report } from '../index.js';
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PAGE = '/reports/1214';
 
@@ -95,8 +99,8 @@ function fireBeforeUnload(): Event {
 }
 
 beforeEach(() => {
-  useQueryMock.mockImplementation(({ query }: { query: { name: string } }) =>
-    query.name === 'years'
+  useQueryMock.mockImplementation(({ query }: { query: string }) =>
+    query === 'Form1214ReportSupportedYearsQuery'
       ? [{ data: { report1214SupportedYears: [2024, 2025] }, fetching: false }]
       : [
           {

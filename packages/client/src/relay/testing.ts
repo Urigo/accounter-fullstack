@@ -1,3 +1,5 @@
+import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
+
 /**
  * For unit tests of a component that reads a Relay fragment.
  *
@@ -14,4 +16,31 @@
  */
 export function fragmentKey<TKey>(data: object): TKey {
   return data as unknown as TKey;
+}
+
+/** What a mocked `useSectionQuery` or `useFormQuery` is told: the query by its name, as sent. */
+export type MockedQueryOptions = {
+  query: string;
+  variables: Record<string, unknown>;
+  pause?: boolean;
+};
+
+/**
+ * Stands in for `useSectionQuery` in a test: `mock` gets one object with the query's name, its
+ * variables and the options, and returns `[result, refetch]`.
+ *
+ *   vi.mock('…/relay/section-query.js', async importOriginal => ({
+ *     ...(await importOriginal<object>()),
+ *     useSectionQuery: (await import('…/relay/testing.js')).mockedSectionQuery(useQueryMock),
+ *   }));
+ */
+export function mockedSectionQuery<TResult>(mock: (options: MockedQueryOptions) => TResult) {
+  return (query: GraphQLTaggedNode, variables: Record<string, unknown>, options?: object) =>
+    mock({ query: getRequest(query).params.name, variables, ...options });
+}
+
+/** The same for `useFormQuery`, whose result is the first thing `mock` returns. */
+export function mockedFormQuery(mock: (options: MockedQueryOptions) => unknown) {
+  const read = mockedSectionQuery(mock);
+  return (...args: Parameters<typeof read>) => (read(...args) as readonly unknown[])[0];
 }

@@ -74,6 +74,7 @@ export default gql`
   }
 
   extend type Mutation {
+    " Save the Green Invoice API key (id and secret) of the caller's business, replacing the one it had "
     setGreenInvoiceCredentials(id: String!, secret: String!): SetProviderCredentialsResult!
       @requiresAuth
       @requiresRole(role: "business_owner")
@@ -110,6 +111,7 @@ export default gql`
   }
 
   extend type Mutation {
+    " Delete the caller's stored credentials for a provider, disconnecting it "
     deleteProviderCredentials(provider: ProviderKey!): DeleteProviderCredentialsResult!
       @requiresAuth
       @requiresRole(role: "business_owner")

@@ -1,26 +1,18 @@
-import {
-  AddEmployeeFundAccountDocument,
-  AddEmployeeTaxProfileDocument,
-  AddEmployeeTermsDocument,
-  CreateWorkerDocument,
-  RecordPayslipConsentDocument,
-  SetUpWorkerSelfServiceDocument,
-  UpdateWorkerDocument,
-  type AddEmployeeFundAccountMutationVariables,
-  type AddEmployeeTaxProfileMutationVariables,
-  type AddEmployeeTermsMutationVariables,
-  type CreateWorkerMutationVariables,
-  type RecordPayslipConsentMutationVariables,
-  type SetUpWorkerSelfServiceMutationVariables,
-  type UpdateWorkerMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UsePayrollWorkerMutationsAddEmployeeFundAccountMutation } from '../relay/__generated__/UsePayrollWorkerMutationsAddEmployeeFundAccountMutation.graphql.js';
+import type { UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation } from '../relay/__generated__/UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation.graphql.js';
+import type { UsePayrollWorkerMutationsAddEmployeeTermsMutation } from '../relay/__generated__/UsePayrollWorkerMutationsAddEmployeeTermsMutation.graphql.js';
+import type { UsePayrollWorkerMutationsCreateWorkerMutation } from '../relay/__generated__/UsePayrollWorkerMutationsCreateWorkerMutation.graphql.js';
+import type { UsePayrollWorkerMutationsRecordPayslipConsentMutation } from '../relay/__generated__/UsePayrollWorkerMutationsRecordPayslipConsentMutation.graphql.js';
+import type { UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation } from '../relay/__generated__/UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation.graphql.js';
+import type { UsePayrollWorkerMutationsUpdateWorkerMutation } from '../relay/__generated__/UsePayrollWorkerMutationsUpdateWorkerMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreateWorker($input: CreateWorkerInput!) {
+const createWorkerMutation: MutationNode<UsePayrollWorkerMutationsCreateWorkerMutation> = graphql`
+  mutation UsePayrollWorkerMutationsCreateWorkerMutation($input: CreateWorkerInput!) {
     createWorker(input: $input) {
       id
       name
@@ -28,9 +20,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateWorker($id: UUID!, $input: UpdateWorkerInput!) {
+const updateWorkerMutation: MutationNode<UsePayrollWorkerMutationsUpdateWorkerMutation> = graphql`
+  mutation UsePayrollWorkerMutationsUpdateWorkerMutation($id: UUID!, $input: UpdateWorkerInput!) {
     updateWorker(id: $id, input: $input) {
       id
       name
@@ -38,9 +29,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddEmployeeTerms($workerId: UUID!, $input: EmployeeTermsInput!) {
+const addEmployeeTermsMutation: MutationNode<UsePayrollWorkerMutationsAddEmployeeTermsMutation> = graphql`
+  mutation UsePayrollWorkerMutationsAddEmployeeTermsMutation(
+    $workerId: UUID!
+    $input: EmployeeTermsInput!
+  ) {
     addEmployeeTerms(workerId: $workerId, input: $input) {
       id
       effectiveFrom
@@ -48,9 +41,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddEmployeeFundAccount($workerId: UUID!, $input: EmployeeFundAccountInput!) {
+const addEmployeeFundAccountMutation: MutationNode<UsePayrollWorkerMutationsAddEmployeeFundAccountMutation> = graphql`
+  mutation UsePayrollWorkerMutationsAddEmployeeFundAccountMutation(
+    $workerId: UUID!
+    $input: EmployeeFundAccountInput!
+  ) {
     addEmployeeFundAccount(workerId: $workerId, input: $input) {
       id
       effectiveFrom
@@ -58,9 +53,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddEmployeeTaxProfile($workerId: UUID!, $input: EmployeeTaxProfileInput!) {
+const addEmployeeTaxProfileMutation: MutationNode<UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation> = graphql`
+  mutation UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation(
+    $workerId: UUID!
+    $input: EmployeeTaxProfileInput!
+  ) {
     addEmployeeTaxProfile(workerId: $workerId, input: $input) {
       id
       taxYear
@@ -69,9 +66,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RecordPayslipConsent(
+const recordPayslipConsentMutation: MutationNode<UsePayrollWorkerMutationsRecordPayslipConsentMutation> = graphql`
+  mutation UsePayrollWorkerMutationsRecordPayslipConsentMutation(
     $workerId: UUID!
     $method: PayslipConsentMethod
     $consentedAt: DateTime
@@ -86,9 +82,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetUpWorkerSelfService($workerId: UUID!, $email: String!) {
+const setUpWorkerSelfServiceMutation: MutationNode<UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation> = graphql`
+  mutation UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation(
+    $workerId: UUID!
+    $email: String!
+  ) {
     setUpWorkerSelfService(workerId: $workerId, email: $email) {
       worker {
         id
@@ -115,10 +113,12 @@ const ok = (): true => true;
 
 export function useCreateWorker(): {
   fetching: boolean;
-  createWorker: (variables: CreateWorkerMutationVariables) => Promise<string | void>;
+  createWorker: (
+    variables: UsePayrollWorkerMutationsCreateWorkerMutation['variables'],
+  ) => Promise<string | void>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: CreateWorkerDocument,
+    mutation: createWorkerMutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: 'createWorker',
     loadingMessage: t('Adding worker'),
@@ -129,9 +129,11 @@ export function useCreateWorker(): {
   return { fetching, createWorker: execute };
 }
 
-export function useUpdateWorker(): Mutation<UpdateWorkerMutationVariables> {
+export function useUpdateWorker(): Mutation<
+  UsePayrollWorkerMutationsUpdateWorkerMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: UpdateWorkerDocument,
+    mutation: updateWorkerMutation,
     notificationId: variables => `updateWorker-${variables.id}`,
     loadingMessage: t('Saving worker'),
     errorMessage: t('Error saving worker'),
@@ -141,9 +143,11 @@ export function useUpdateWorker(): Mutation<UpdateWorkerMutationVariables> {
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useAddEmployeeTerms(): Mutation<AddEmployeeTermsMutationVariables> {
+export function useAddEmployeeTerms(): Mutation<
+  UsePayrollWorkerMutationsAddEmployeeTermsMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: AddEmployeeTermsDocument,
+    mutation: addEmployeeTermsMutation,
     notificationId: variables => `addEmployeeTerms-${variables.workerId}`,
     loadingMessage: t('Saving employment terms'),
     errorMessage: t('Error saving employment terms'),
@@ -157,9 +161,11 @@ export function useAddEmployeeTerms(): Mutation<AddEmployeeTermsMutationVariable
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useAddEmployeeFundAccount(): Mutation<AddEmployeeFundAccountMutationVariables> {
+export function useAddEmployeeFundAccount(): Mutation<
+  UsePayrollWorkerMutationsAddEmployeeFundAccountMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: AddEmployeeFundAccountDocument,
+    mutation: addEmployeeFundAccountMutation,
     notificationId: variables => `addEmployeeFundAccount-${variables.workerId}`,
     loadingMessage: t('Saving fund account'),
     errorMessage: t('Error saving fund account'),
@@ -169,9 +175,11 @@ export function useAddEmployeeFundAccount(): Mutation<AddEmployeeFundAccountMuta
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useAddEmployeeTaxProfile(): Mutation<AddEmployeeTaxProfileMutationVariables> {
+export function useAddEmployeeTaxProfile(): Mutation<
+  UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: AddEmployeeTaxProfileDocument,
+    mutation: addEmployeeTaxProfileMutation,
     notificationId: variables => `addEmployeeTaxProfile-${variables.workerId}`,
     loadingMessage: t('Saving tax profile'),
     errorMessage: t('Error saving tax profile'),
@@ -183,9 +191,11 @@ export function useAddEmployeeTaxProfile(): Mutation<AddEmployeeTaxProfileMutati
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useRecordPayslipConsent(): Mutation<RecordPayslipConsentMutationVariables> {
+export function useRecordPayslipConsent(): Mutation<
+  UsePayrollWorkerMutationsRecordPayslipConsentMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: RecordPayslipConsentDocument,
+    mutation: recordPayslipConsentMutation,
     notificationId: variables => `recordPayslipConsent-${variables.workerId}`,
     loadingMessage: t('Recording payslip consent'),
     errorMessage: t('Error recording payslip consent'),
@@ -204,11 +214,11 @@ export type InviteEmployeeOutcome =
 export function useInviteEmployee(): {
   fetching: boolean;
   execute: (
-    variables: SetUpWorkerSelfServiceMutationVariables,
+    variables: UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation['variables'],
   ) => Promise<InviteEmployeeOutcome | void>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: SetUpWorkerSelfServiceDocument,
+    mutation: setUpWorkerSelfServiceMutation,
     // Creates an invitation (or links a login): a double click must not make two.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `inviteEmployee-${variables.workerId}`,

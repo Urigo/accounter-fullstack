@@ -1,8 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { MoreVertical, ScanText, Trash } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import type { AnyTable } from '@/lib/table-features.js';
-import { DeleteDocumentsDiscussionsDocument } from '../../gql/graphql.js';
 import { discussionsLabel, discussionsWithOpenLabel } from '../../helpers/discussions-to-delete.js';
 import { useDeleteConfirmationState } from '../../hooks/use-delete-confirmation-state.js';
 import {
@@ -12,6 +11,8 @@ import {
 } from '../../hooks/use-delete-document.js';
 import { useReprocessDocumentOcr } from '../../hooks/use-reprocess-document-ocr.js';
 import { t } from '../../i18n/index.js';
+import type { DocumentsBatchActionsMenuQuery } from '../../relay/__generated__/DocumentsBatchActionsMenuQuery.graphql.js';
+import { useFormQuery } from '../../relay/form-query.js';
 import { ConfirmationModal } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -30,9 +31,8 @@ import type { DocumentsTableRowType } from './columns.js';
  */
 const MAX_OCR_BATCH = 20;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DeleteDocumentsDiscussions($documentIds: [UUID!]!) {
+const documentsBatchActionsMenuQuery = graphql`
+  query DocumentsBatchActionsMenuQuery($documentIds: [UUID!]!) {
     documentsByIds(documentIds: $documentIds) {
       id
       charge {
@@ -51,9 +51,9 @@ const MAX_OCR_BATCH = 20;
  * move to it, and those of a document with no charge are deleted with it.
  */
 function describeDiscussions(
-  documents: {
-    charge: { id: string } | null;
-    discussionSummary: { total: number; open: number };
+  documents: readonly {
+    readonly charge?: { readonly id: string } | null;
+    readonly discussionSummary: { readonly total: number; readonly open: number };
   }[],
 ): string | undefined {
   let deleted = 0;
@@ -141,12 +141,11 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
   }
 
   // Counted when the dialog opens, never from a cache: the numbers have to be the current ones.
-  const [{ data, fetching, error }] = useQuery({
-    query: DeleteDocumentsDiscussionsDocument,
-    variables: { documentIds: selectedIds },
-    pause: !deleteConfirmOpen || changed !== null || selectedIds.length === 0,
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<DocumentsBatchActionsMenuQuery>(
+    documentsBatchActionsMenuQuery,
+    { documentIds: selectedIds },
+    { pause: !deleteConfirmOpen || changed !== null || selectedIds.length === 0 },
+  );
   const counting = changed === null && (fetching || (!data && !error));
 
   const ocrBatch = selectedIds.slice(0, MAX_OCR_BATCH);

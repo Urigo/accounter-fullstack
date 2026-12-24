@@ -1,17 +1,14 @@
-import {
-  GiveMyPayslipConsentDocument,
-  LogMyLeaveDaysDocument,
-  RemoveMyLeaveDayDocument,
-  SubmitMyMonthInputsDocument,
-  type LogMyLeaveDaysMutationVariables,
-  type SubmitMyMonthInputsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UsePayrollSelfServiceGiveMyPayslipConsentMutation } from '../relay/__generated__/UsePayrollSelfServiceGiveMyPayslipConsentMutation.graphql.js';
+import type { UsePayrollSelfServiceLogMyLeaveDaysMutation } from '../relay/__generated__/UsePayrollSelfServiceLogMyLeaveDaysMutation.graphql.js';
+import type { UsePayrollSelfServiceRemoveMyLeaveDayMutation } from '../relay/__generated__/UsePayrollSelfServiceRemoveMyLeaveDayMutation.graphql.js';
+import type { UsePayrollSelfServiceSubmitMyMonthInputsMutation } from '../relay/__generated__/UsePayrollSelfServiceSubmitMyMonthInputsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SubmitMyMonthInputs(
+const submitMyMonthInputsMutation: MutationNode<UsePayrollSelfServiceSubmitMyMonthInputsMutation> = graphql`
+  mutation UsePayrollSelfServiceSubmitMyMonthInputsMutation(
     $month: String!
     $vacationDays: Float!
     $sickDays: Float!
@@ -31,9 +28,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation GiveMyPayslipConsent {
+const giveMyPayslipConsentMutation: MutationNode<UsePayrollSelfServiceGiveMyPayslipConsentMutation> = graphql`
+  mutation UsePayrollSelfServiceGiveMyPayslipConsentMutation {
     giveMyPayslipConsent {
       id
       payslipConsent {
@@ -44,9 +40,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation LogMyLeaveDays(
+const logMyLeaveDaysMutation: MutationNode<UsePayrollSelfServiceLogMyLeaveDaysMutation> = graphql`
+  mutation UsePayrollSelfServiceLogMyLeaveDaysMutation(
     $from: TimelessDate!
     $to: TimelessDate
     $kind: PayrollLeaveKind!
@@ -60,19 +55,20 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RemoveMyLeaveDay($id: UUID!) {
+const removeMyLeaveDayMutation: MutationNode<UsePayrollSelfServiceRemoveMyLeaveDayMutation> = graphql`
+  mutation UsePayrollSelfServiceRemoveMyLeaveDayMutation($id: UUID!) {
     removeMyLeaveDay(id: $id)
   }
 `;
 
 export function useLogMyLeaveDays(): {
   fetching: boolean;
-  logMyLeaveDays: (variables: LogMyLeaveDaysMutationVariables) => Promise<number | null>;
+  logMyLeaveDays: (
+    variables: UsePayrollSelfServiceLogMyLeaveDaysMutation['variables'],
+  ) => Promise<number | null>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: LogMyLeaveDaysDocument,
+    mutation: logMyLeaveDaysMutation,
     notificationId: variables => `logMyLeaveDays-${variables.from}`,
     loadingMessage: t('Logging your days'),
     errorMessage: t('Error logging your days'),
@@ -90,7 +86,7 @@ export function useRemoveMyLeaveDay(): {
   removeMyLeaveDay: (id: string) => Promise<boolean>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: RemoveMyLeaveDayDocument,
+    mutation: removeMyLeaveDayMutation,
     notificationId: variables => `removeMyLeaveDay-${variables.id}`,
     loadingMessage: t('Removing the day'),
     errorMessage: t('Error removing the day'),
@@ -102,10 +98,12 @@ export function useRemoveMyLeaveDay(): {
 
 export function useSubmitMyMonthInputs(): {
   fetching: boolean;
-  submitMyMonthInputs: (variables: SubmitMyMonthInputsMutationVariables) => Promise<boolean>;
+  submitMyMonthInputs: (
+    variables: UsePayrollSelfServiceSubmitMyMonthInputsMutation['variables'],
+  ) => Promise<boolean>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: SubmitMyMonthInputsDocument,
+    mutation: submitMyMonthInputsMutation,
     notificationId: variables => `submitMyMonthInputs-${variables.month}`,
     loadingMessage: t('Submitting your days'),
     errorMessage: t('Error submitting your days'),
@@ -123,7 +121,7 @@ export function useGiveMyPayslipConsent(): {
   giveMyPayslipConsent: () => Promise<boolean>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: GiveMyPayslipConsentDocument,
+    mutation: giveMyPayslipConsentMutation,
     notificationId: 'giveMyPayslipConsent',
     loadingMessage: t('Recording your consent'),
     errorMessage: t('Error recording your consent'),

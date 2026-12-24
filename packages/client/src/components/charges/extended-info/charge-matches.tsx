@@ -1,18 +1,19 @@
 import { type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { ChargeMatchesTable } from '@/components/charge-matches/index.js';
-import { ChargeMatchesDocument } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
+import type { ChargeMatchesQuery } from '../../../relay/__generated__/ChargeMatchesQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '../../ui/accordion.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ChargeMatches($chargeId: UUID!) {
+const chargeMatchesQuery = graphql`
+  query ChargeMatchesQuery($chargeId: UUID!) {
     findChargeMatches(chargeId: $chargeId) {
       matches {
         chargeId
-        ...ChargeMatchesTableFields
+        ...ChargeMatches_matches
       }
     }
   }
@@ -25,13 +26,13 @@ type Props = {
 };
 
 export const ChargeMatches = ({ chargeId, isOpened, onChange }: Props): ReactElement => {
-  const [{ data, fetching }] = useQuery({
-    query: ChargeMatchesDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<ChargeMatchesQuery>(
+    chargeMatchesQuery,
+    {
       chargeId,
     },
-    pause: !isOpened,
-  });
+    { pause: !isOpened },
+  );
 
   return (
     <AccordionItem value="charges-matches">
@@ -40,11 +41,13 @@ export const ChargeMatches = ({ chargeId, isOpened, onChange }: Props): ReactEle
         {fetching && !data ? (
           <AccounterBarSpinner />
         ) : (
-          <ChargeMatchesTable
-            originChargeId={chargeId}
-            chargesProps={data?.findChargeMatches.matches}
-            onChange={onChange}
-          />
+          <RelayProvider>
+            <ChargeMatchesTable
+              originChargeId={chargeId}
+              chargesProps={data?.findChargeMatches.matches}
+              onChange={onChange}
+            />
+          </RelayProvider>
         )}
       </AccordionContent>
     </AccordionItem>

@@ -182,7 +182,6 @@ describe('Auth0ManagementProvider', () => {
     expect(/[a-z]/.test(password)).toBe(true);
     expect(/[A-Z]/.test(password)).toBe(true);
     expect(/[0-9]/.test(password)).toBe(true);
-    // oxlint-disable-next-line no-useless-escape
     expect(/[!@#$%^&*()_+~`|}{[\]:;?><,./\-=]/.test(password)).toBe(true);
   });
 

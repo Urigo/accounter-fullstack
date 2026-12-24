@@ -1,29 +1,19 @@
-import {
-  ApproveMonthInputsDocument,
-  ApprovePayrollRunDocument,
-  CommentOnPayrollRunDocument,
-  CreatePayrollRunDocument,
-  FinalizePayrollRunDocument,
-  GeneratePayrollRunFilesDocument,
-  SetPayrollMonthInputsDocument,
-  SubmitPayrollRunForReviewDocument,
-  type ApproveMonthInputsMutationVariables,
-  type ApprovePayrollRunMutationVariables,
-  type CommentOnPayrollRunMutationVariables,
-  type CreatePayrollRunMutationVariables,
-  type FinalizePayrollRunMutationVariables,
-  type GeneratePayrollRunFilesMutation,
-  type GeneratePayrollRunFilesMutationVariables,
-  type SetPayrollMonthInputsMutationVariables,
-  type SubmitPayrollRunForReviewMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UsePayrollRunMutationsApproveMonthInputsMutation } from '../relay/__generated__/UsePayrollRunMutationsApproveMonthInputsMutation.graphql.js';
+import type { UsePayrollRunMutationsApprovePayrollRunMutation } from '../relay/__generated__/UsePayrollRunMutationsApprovePayrollRunMutation.graphql.js';
+import type { UsePayrollRunMutationsCommentOnPayrollRunMutation } from '../relay/__generated__/UsePayrollRunMutationsCommentOnPayrollRunMutation.graphql.js';
+import type { UsePayrollRunMutationsCreatePayrollRunMutation } from '../relay/__generated__/UsePayrollRunMutationsCreatePayrollRunMutation.graphql.js';
+import type { UsePayrollRunMutationsFinalizePayrollRunMutation } from '../relay/__generated__/UsePayrollRunMutationsFinalizePayrollRunMutation.graphql.js';
+import type { UsePayrollRunMutationsGeneratePayrollRunFilesMutation } from '../relay/__generated__/UsePayrollRunMutationsGeneratePayrollRunFilesMutation.graphql.js';
+import type { UsePayrollRunMutationsSetPayrollMonthInputsMutation } from '../relay/__generated__/UsePayrollRunMutationsSetPayrollMonthInputsMutation.graphql.js';
+import type { UsePayrollRunMutationsSubmitPayrollRunForReviewMutation } from '../relay/__generated__/UsePayrollRunMutationsSubmitPayrollRunForReviewMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreatePayrollRun($month: String!) {
+const createPayrollRunMutation: MutationNode<UsePayrollRunMutationsCreatePayrollRunMutation> = graphql`
+  mutation UsePayrollRunMutationsCreatePayrollRunMutation($month: String!) {
     createPayrollRun(month: $month) {
       id
       month
@@ -32,9 +22,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SubmitPayrollRunForReview($month: String!) {
+const submitPayrollRunForReviewMutation: MutationNode<UsePayrollRunMutationsSubmitPayrollRunForReviewMutation> = graphql`
+  mutation UsePayrollRunMutationsSubmitPayrollRunForReviewMutation($month: String!) {
     submitPayrollRunForReview(month: $month) {
       id
       month
@@ -43,9 +32,12 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CommentOnPayrollRun($month: String!, $text: String!, $workerId: UUID) {
+const commentOnPayrollRunMutation: MutationNode<UsePayrollRunMutationsCommentOnPayrollRunMutation> = graphql`
+  mutation UsePayrollRunMutationsCommentOnPayrollRunMutation(
+    $month: String!
+    $text: String!
+    $workerId: UUID
+  ) {
     commentOnPayrollRun(month: $month, text: $text, workerId: $workerId) {
       id
       month
@@ -56,9 +48,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ApprovePayrollRun($month: String!) {
+const approvePayrollRunMutation: MutationNode<UsePayrollRunMutationsApprovePayrollRunMutation> = graphql`
+  mutation UsePayrollRunMutationsApprovePayrollRunMutation($month: String!) {
     approvePayrollRun(month: $month) {
       id
       month
@@ -67,9 +58,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation FinalizePayrollRun($month: String!, $chargeId: UUID!) {
+const finalizePayrollRunMutation: MutationNode<UsePayrollRunMutationsFinalizePayrollRunMutation> = graphql`
+  mutation UsePayrollRunMutationsFinalizePayrollRunMutation($month: String!, $chargeId: UUID!) {
     finalizePayrollRun(month: $month, chargeId: $chargeId) {
       id
       month
@@ -81,9 +71,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation GeneratePayrollRunFiles($month: String!, $paymentDate: TimelessDate) {
+const generatePayrollRunFilesMutation: MutationNode<UsePayrollRunMutationsGeneratePayrollRunFilesMutation> = graphql`
+  mutation UsePayrollRunMutationsGeneratePayrollRunFilesMutation(
+    $month: String!
+    $paymentDate: TimelessDate
+  ) {
     generatePayrollRunFiles(month: $month, paymentDate: $paymentDate) {
       files {
         id
@@ -102,9 +94,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetPayrollMonthInputs(
+const setPayrollMonthInputsMutation: MutationNode<UsePayrollRunMutationsSetPayrollMonthInputsMutation> = graphql`
+  mutation UsePayrollRunMutationsSetPayrollMonthInputsMutation(
     $workerId: UUID!
     $month: String!
     $input: PayrollMonthInputsInput!
@@ -116,9 +107,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ApproveMonthInputs($month: String!, $workerIds: [UUID!]) {
+const approveMonthInputsMutation: MutationNode<UsePayrollRunMutationsApproveMonthInputsMutation> = graphql`
+  mutation UsePayrollRunMutationsApproveMonthInputsMutation($month: String!, $workerIds: [UUID!]) {
     approveMonthInputs(month: $month, workerIds: $workerIds) {
       id
       status
@@ -134,9 +124,11 @@ type Mutation<TVariables> = {
 
 const ok = (): true => true;
 
-export function useCreatePayrollRun(): Mutation<CreatePayrollRunMutationVariables> {
+export function useCreatePayrollRun(): Mutation<
+  UsePayrollRunMutationsCreatePayrollRunMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: CreatePayrollRunDocument,
+    mutation: createPayrollRunMutation,
     notificationId: variables => `createPayrollRun-${variables.month}`,
     loadingMessage: t('Calculating payroll run'),
     errorMessage: variables =>
@@ -149,9 +141,11 @@ export function useCreatePayrollRun(): Mutation<CreatePayrollRunMutationVariable
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useSubmitPayrollRunForReview(): Mutation<SubmitPayrollRunForReviewMutationVariables> {
+export function useSubmitPayrollRunForReview(): Mutation<
+  UsePayrollRunMutationsSubmitPayrollRunForReviewMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: SubmitPayrollRunForReviewDocument,
+    mutation: submitPayrollRunForReviewMutation,
     notificationId: variables => `submitPayrollRun-${variables.month}`,
     loadingMessage: t('Sending run for review'),
     errorMessage: variables =>
@@ -162,9 +156,11 @@ export function useSubmitPayrollRunForReview(): Mutation<SubmitPayrollRunForRevi
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useCommentOnPayrollRun(): Mutation<CommentOnPayrollRunMutationVariables> {
+export function useCommentOnPayrollRun(): Mutation<
+  UsePayrollRunMutationsCommentOnPayrollRunMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: CommentOnPayrollRunDocument,
+    mutation: commentOnPayrollRunMutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `commentOnPayrollRun-${variables.month}`,
     loadingMessage: t('Adding comment'),
@@ -175,9 +171,11 @@ export function useCommentOnPayrollRun(): Mutation<CommentOnPayrollRunMutationVa
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useApprovePayrollRun(): Mutation<ApprovePayrollRunMutationVariables> {
+export function useApprovePayrollRun(): Mutation<
+  UsePayrollRunMutationsApprovePayrollRunMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: ApprovePayrollRunDocument,
+    mutation: approvePayrollRunMutation,
     notificationId: variables => `approvePayrollRun-${variables.month}`,
     loadingMessage: t('Approving run'),
     errorMessage: variables => t('Error approving the run of {month}', { month: variables.month }),
@@ -187,9 +185,11 @@ export function useApprovePayrollRun(): Mutation<ApprovePayrollRunMutationVariab
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useFinalizePayrollRun(): Mutation<FinalizePayrollRunMutationVariables> {
+export function useFinalizePayrollRun(): Mutation<
+  UsePayrollRunMutationsFinalizePayrollRunMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: FinalizePayrollRunDocument,
+    mutation: finalizePayrollRunMutation,
     // Writes the month's salary records: never twice by accident.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `finalizePayrollRun-${variables.month}`,
@@ -201,17 +201,18 @@ export function useFinalizePayrollRun(): Mutation<FinalizePayrollRunMutationVari
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export type GeneratedRunFiles = GeneratePayrollRunFilesMutation['generatePayrollRunFiles'];
+export type GeneratedRunFiles =
+  UsePayrollRunMutationsGeneratePayrollRunFilesMutation['response']['generatePayrollRunFiles'];
 
 /** Produces a finalized run's files again; resolves to what was produced and what was skipped. */
 export function useGeneratePayrollRunFiles(): {
   fetching: boolean;
   execute: (
-    variables: GeneratePayrollRunFilesMutationVariables,
+    variables: UsePayrollRunMutationsGeneratePayrollRunFilesMutation['variables'],
   ) => Promise<GeneratedRunFiles | null>;
 } {
   const { fetching, execute } = useApiMutation({
-    document: GeneratePayrollRunFilesDocument,
+    mutation: generatePayrollRunFilesMutation,
     // Creates the run's file records: a double click should not generate them twice.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `generatePayrollRunFiles-${variables.month}`,
@@ -234,9 +235,11 @@ export function useGeneratePayrollRunFiles(): {
   return { fetching, execute: async variables => (await execute(variables)) ?? null };
 }
 
-export function useSetPayrollMonthInputs(): Mutation<SetPayrollMonthInputsMutationVariables> {
+export function useSetPayrollMonthInputs(): Mutation<
+  UsePayrollRunMutationsSetPayrollMonthInputsMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: SetPayrollMonthInputsDocument,
+    mutation: setPayrollMonthInputsMutation,
     notificationId: variables => `setPayrollMonthInputs-${variables.workerId}-${variables.month}`,
     loadingMessage: t('Saving month inputs'),
     errorMessage: variables => t('Error saving the inputs of {month}', { month: variables.month }),
@@ -246,9 +249,11 @@ export function useSetPayrollMonthInputs(): Mutation<SetPayrollMonthInputsMutati
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useApproveMonthInputs(): Mutation<ApproveMonthInputsMutationVariables> {
+export function useApproveMonthInputs(): Mutation<
+  UsePayrollRunMutationsApproveMonthInputsMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: ApproveMonthInputsDocument,
+    mutation: approveMonthInputsMutation,
     notificationId: variables => `approveMonthInputs-${variables.month}`,
     loadingMessage: t('Approving month inputs'),
     errorMessage: variables =>

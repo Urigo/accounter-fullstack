@@ -2,13 +2,17 @@ import { act, useContext, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { Client, Provider, fetchExchange } from 'urql';
+import { Client, fetchExchange, Provider } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WelcomePage } from '../../components/screens/welcome.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { createTestEnvironment, type TestPayload } from '../../relay/testing-environment.js';
 import { ProtectedRoute } from '../../router/guards/auth-guards.js';
 import { ROUTES } from '../../router/routes.js';
-import { UserContext, UserProvider } from '../user-provider.js';
+import { UserContext } from '../user-context.js';
+// The provider's lazy chunk, in from the start: how long it takes to load is not under test.
+import '../signed-in-user-provider.js';
+import { UserProvider } from '../user-provider.js';
 
 /**
  * Opening the app sends one boot request: the user context and the onboarding guard's `viewer`
@@ -23,6 +27,12 @@ import { UserContext, UserProvider } from '../user-provider.js';
 
 const { useAuth0Mock } = vi.hoisted(() => ({ useAuth0Mock: vi.fn() }));
 vi.mock('@auth0/auth0-react', () => ({ useAuth0: useAuth0Mock }));
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+vi.mock('../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 const USER_CONTEXT = {
   memberships: [{ businessId: 'business-1', role: 'business_owner', businessName: 'Acme' }],
@@ -43,21 +53,29 @@ const OTHER_SCOPE_USER_CONTEXT = {
   defaultLocalCurrency: 'USD',
 };
 
-type Payload = { data: unknown; errors?: unknown[] };
-
 /** What the server answers: the same for every operation, or chosen per operation name. */
-type Answer = Payload | 'network-error' | ((operationName: string) => Payload | 'network-error');
+type Answer =
+  TestPayload | 'network-error' | ((operationName: string) => TestPayload | 'network-error');
 
-const ACTIVE_VIEWER = { email: 'member@example.com', emailVerified: true, status: 'ACTIVE' };
-const NEW_VIEWER = { email: 'new@example.com', emailVerified: true, status: 'NO_WORKSPACE' };
+const ACTIVE_VIEWER = {
+  email: 'member@example.com',
+  emailVerified: true,
+  status: 'ACTIVE',
+  isSuperAdmin: false,
+  hasPendingInvitation: false,
+};
+const NEW_VIEWER = { ...ACTIVE_VIEWER, email: 'new@example.com', status: 'NO_WORKSPACE' };
 
 /** The boot answer for a provisioned user. */
-function activeBoot(userContext: typeof USER_CONTEXT = USER_CONTEXT, viewer = ACTIVE_VIEWER): Payload {
+function activeBoot(
+  userContext: typeof USER_CONTEXT = USER_CONTEXT,
+  viewer = ACTIVE_VIEWER,
+): TestPayload {
   return { data: { viewer, userContext } };
 }
 
 /** The boot answer for an identity linked to no business: `viewer` answers, `userContext` fails. */
-const NO_WORKSPACE_BOOT: Payload = {
+const NO_WORKSPACE_BOOT: TestPayload = {
   data: { viewer: NEW_VIEWER, userContext: null },
   errors: [
     {
@@ -124,18 +142,24 @@ function shown(slot: 'context' | 'status'): string | undefined {
   return container.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 }
 
-/** An urql client whose fetch records each operation and answers with `answer`, or fails. */
+/** Records an operation and answers it with `answer`, or fails. */
+async function serve(answer: Answer, operationName: string): Promise<TestPayload> {
+  operations.push(operationName);
+  if (answersHeld) {
+    await answersHeld;
+  }
+  const payload = typeof answer === 'function' ? answer(operationName) : answer;
+  if (payload === 'network-error' || operations.length > MAX_OPERATIONS) {
+    throw new TypeError('Failed to fetch');
+  }
+  return payload;
+}
+
+/** An urql client on that server, for the guard's and /welcome's own read of `viewer`. */
 function makeClient(answer: Answer): Client {
   const mockFetch = (async (_url: string, init: RequestInit) => {
     const { operationName } = JSON.parse(String(init.body)) as { operationName: string };
-    operations.push(operationName);
-    if (answersHeld) {
-      await answersHeld;
-    }
-    const payload = typeof answer === 'function' ? answer(operationName) : answer;
-    if (payload === 'network-error' || operations.length > MAX_OPERATIONS) {
-      throw new TypeError('Failed to fetch');
-    }
+    const payload = await serve(answer, operationName);
     const body = JSON.stringify(payload);
     return {
       status: 200,
@@ -186,6 +210,7 @@ async function openApp(
     { initialEntries: [startAt] },
   );
   let client = makeClient(answer);
+  current.environment = createTestEnvironment(name => serve(answer, name));
   const render = async () => {
     await act(async () => {
       root ??= createRoot(container);
@@ -202,14 +227,15 @@ async function openApp(
   await settle();
   return {
     router,
-    /** Renders again with the same urql client, as when something above the app changes. */
+    /** Renders again with the same clients, as when something above the app changes. */
     rerender: render,
     /**
      * What applying a business scope does (`setBusinessScope`): the app is handed a new urql
-     * client, and from then on the server answers for the new scope.
+     * client and a new Relay store, and from then on the server answers for the new scope.
      */
     swapClient: async (nextAnswer: Answer) => {
       client = makeClient(nextAnswer);
+      current.environment = createTestEnvironment(name => serve(nextAnswer, name));
       await render();
     },
   };
@@ -243,37 +269,39 @@ describe('the boot request', () => {
 
     expect(container.textContent).toContain('Charges Page');
     expect(shown('context')).toBe('business-1/ILS');
-    expect(operations).toEqual(['UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery']);
     // From its first render: screens seed their filters from the user context as they mount.
     expect(new Set(contextsSeen)).toEqual(new Set(['business-1/ILS']));
   });
 
   it('sends a user with no workspace to /welcome, once a fresh read agrees', async () => {
     const { router } = await openApp(operation =>
-      operation === 'UserContext' ? NO_WORKSPACE_BOOT : { data: { viewer: NEW_VIEWER } },
+      operation === 'SignedInUserProviderQuery'
+        ? NO_WORKSPACE_BOOT
+        : { data: { viewer: NEW_VIEWER } },
     );
 
     expect(router.state.location.pathname).toBe(ROUTES.WELCOME);
     expect(container.textContent).not.toContain('Charges Page');
     // The boot request, then the guard's own read of the not-active answer.
-    expect(operations).toEqual(['UserContext', 'Viewer']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'Viewer']);
   });
 
   it('opens the app when the fresh read fails on the network, rather than trapping the user', async () => {
     const { router } = await openApp(operation =>
-      operation === 'UserContext' ? NO_WORKSPACE_BOOT : 'network-error',
+      operation === 'SignedInUserProviderQuery' ? NO_WORKSPACE_BOOT : 'network-error',
     );
 
     expect(router.state.location.pathname).toBe(ROUTES.CHARGES.ROOT);
     expect(container.textContent).toContain('Charges Page');
-    expect(operations).toEqual(['UserContext', 'Viewer']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'Viewer']);
   });
 
   it('opens the app when the boot request fails on the network, rather than trapping the user', async () => {
     await openApp('network-error');
 
     expect(container.textContent).toContain('Charges Page');
-    expect(operations).toEqual(['UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery']);
   });
 });
 
@@ -285,7 +313,7 @@ describe('a boot answer that went out of date', () => {
     let accepted = false;
     const { router } = await openApp(
       operation => {
-        if (operation === 'UserContext') {
+        if (operation === 'SignedInUserProviderQuery') {
           return accepted ? activeBoot(USER_CONTEXT, NEWLY_ACTIVE_VIEWER) : NO_WORKSPACE_BOOT;
         }
         return { data: { viewer: accepted ? NEWLY_ACTIVE_VIEWER : NEW_VIEWER } };
@@ -293,7 +321,7 @@ describe('a boot answer that went out of date', () => {
       { startAt: ROUTES.ACCEPT_INVITATION('invite-token'), welcome: <WelcomePage /> },
     );
     expect(container.textContent).toContain('Accept Invitation Page');
-    expect(operations).toEqual(['UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery']);
 
     // What the accept page does once the server has linked the user to a business.
     accepted = true;
@@ -307,7 +335,11 @@ describe('a boot answer that went out of date', () => {
     // One fresh read lets them in: acting on the boot answer sent the user to /welcome, whose own
     // read sent them back, and so on. Then the boot request again, for the user context: the one
     // that came with "no workspace" is empty, and the app would stay without it until a reload.
-    expect(operations).toEqual(['UserContext', 'Viewer', 'UserContext']);
+    expect(operations).toEqual([
+      'SignedInUserProviderQuery',
+      'Viewer',
+      'SignedInUserProviderQuery',
+    ]);
     expect(shown('context')).toBe('business-1/ILS');
     expect(shown('status')).toBe('ACTIVE');
     // In place: the app the user was let into is the one that gets the context.
@@ -320,7 +352,7 @@ describe('a boot answer that went out of date', () => {
     const { router } = await openApp(
       operation => {
         const provisioned = viewerReads > 0;
-        if (operation === 'UserContext') {
+        if (operation === 'SignedInUserProviderQuery') {
           return provisioned ? activeBoot(USER_CONTEXT, NEWLY_ACTIVE_VIEWER) : NO_WORKSPACE_BOOT;
         }
         viewerReads += 1;
@@ -334,7 +366,13 @@ describe('a boot answer that went out of date', () => {
     expect(container.textContent).toContain('Charges Page');
     // The boot request, the guard's read, /welcome's read, the guard's read on the way back in,
     // and the boot request again for the user context.
-    expect(operations).toEqual(['UserContext', 'Viewer', 'Viewer', 'Viewer', 'UserContext']);
+    expect(operations).toEqual([
+      'SignedInUserProviderQuery',
+      'Viewer',
+      'Viewer',
+      'Viewer',
+      'SignedInUserProviderQuery',
+    ]);
     expect(shown('context')).toBe('business-1/ILS');
   });
 
@@ -350,7 +388,7 @@ describe('a boot answer that went out of date', () => {
     releaseAnswers();
     await settle();
 
-    expect(operations).toEqual(['UserContext', 'UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(shown('context')).toBe('business-2/USD');
     // From the swap on, every render of the screen is on the new scope's context. On the
     // previous one it would ask the new scope about the old business, and on none it would seed
@@ -380,7 +418,7 @@ describe('a boot answer that went out of date', () => {
     releaseAnswers();
     await settle();
 
-    expect(operations).toEqual(['UserContext', 'UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(shown('context')).toBe('business-2/USD');
     // The app comes back on the new identity's context, from its first render.
     expect(new Set(contextsSeen)).toEqual(new Set(['business-2/USD']));
@@ -399,7 +437,7 @@ describe('a boot answer that went out of date', () => {
     expect(container.textContent).toContain('Charges Page');
     await settle();
 
-    expect(operations).toEqual(['UserContext', 'UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(shown('context')).toBe('business-1/EUR');
     expect(screenMounts).toBe(1);
   });
@@ -412,7 +450,7 @@ describe('a boot answer that went out of date', () => {
     });
     await settle();
 
-    expect(operations).toEqual(['UserContext', 'UserContext']);
+    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
     expect(container.textContent).toContain('Charges Page');
     expect(shown('context')).toBe('business-1/ILS');
     expect(screenMounts).toBe(1);

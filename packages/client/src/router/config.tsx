@@ -373,14 +373,22 @@ export const routes: RouteObject[] = [
     element: <RootLayout />,
     errorElement: <ErrorBoundary />,
     children: [
-      // Public landing page. Owns `/` for logged-out visitors; `LandingRoute`
-      // sends anyone with a session on to ROUTES.APP_HOME instead.
-      // No handle.title on purpose: DocumentTitle then leaves the plain "Accounter".
+      // Public landing page. Owns `/` (Hebrew) and `/en` (English) for logged-out visitors;
+      // `LandingRoute` sends anyone with a session on to ROUTES.APP_HOME instead. The page reads
+      // its language from the address and sets the document's title itself.
       {
         index: true,
         element: (
           <LandingRoute>{withSuspense(LandingPage, <div className="min-h-screen" />)}</LandingRoute>
         ),
+        handle: { ownsDocumentTitle: true },
+      },
+      {
+        path: ROUTES.HOME_EN,
+        element: (
+          <LandingRoute>{withSuspense(LandingPage, <div className="min-h-screen" />)}</LandingRoute>
+        ),
+        handle: { ownsDocumentTitle: true },
       },
 
       // Public routes (login, error pages)

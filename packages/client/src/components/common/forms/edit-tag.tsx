@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { EditTagFieldsFragmentDoc, type UpdateTagFieldsInput } from '../../../gql/graphql.js';
+import { EditTagFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import type { UpdateTagFieldsInput } from '../../../gql/schema-types.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateTag } from '../../../hooks/use-update-tag.js';
 import { t } from '../../../i18n/index.js';

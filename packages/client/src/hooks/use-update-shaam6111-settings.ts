@@ -1,14 +1,11 @@
-import {
-  UpdateShaam6111SettingsDocument,
-  type UpdateShaam6111SettingsMutation,
-  type UpdateShaam6111SettingsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateShaam6111SettingsMutation } from '../relay/__generated__/UseUpdateShaam6111SettingsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateShaam6111Settings(
+const mutation: MutationNode<UseUpdateShaam6111SettingsMutation> = graphql`
+  mutation UseUpdateShaam6111SettingsMutation(
     $businessId: UUID
     $year: Int!
     $header: Shaam6111HeaderInput
@@ -26,13 +23,13 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateShaam6111Settings = {
   fetching: boolean;
   updateShaam6111Settings: (
-    variables: UpdateShaam6111SettingsMutationVariables,
-  ) => Promise<UpdateShaam6111SettingsMutation['updateShaam6111Settings'] | void>;
+    variables: UseUpdateShaam6111SettingsMutation['variables'],
+  ) => Promise<UseUpdateShaam6111SettingsMutation['response']['updateShaam6111Settings'] | void>;
 };
 
 export const useUpdateShaam6111Settings = (): UseUpdateShaam6111Settings => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateShaam6111SettingsDocument,
+    mutation,
     notificationId: variables =>
       `updateShaam6111Settings-${variables.businessId}-${variables.year}`,
     loadingMessage: t('Saving 6111 settings'),
