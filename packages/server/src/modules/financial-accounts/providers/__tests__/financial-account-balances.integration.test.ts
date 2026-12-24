@@ -14,6 +14,7 @@ const CARD_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1c';
 const DISCOUNT_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1d';
 const OTSAR_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1e';
 const NO_BALANCE_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba1f';
+const PAYONEER_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba20';
 const OTHER_OWNER_ID = '00000000-0000-0000-0000-00000000ba2a';
 const OTHER_OWNER_ACCOUNT_ID = '00000000-0000-0000-0000-00000000ba2b';
 // The raw tables this test writes to directly. Their insert triggers derive
@@ -25,6 +26,7 @@ const RAW_TABLES = [
   'bank_discount_transactions',
   'otsar_hahayal_ils_account_transactions',
   'otsar_hahayal_foreign_account_transactions',
+  'payoneer_transactions',
 ];
 
 let pool: Pool;
@@ -184,12 +186,27 @@ async function insertRawOtsarForeign(day: string, reference: string, balance: nu
   return rows[0].id;
 }
 
+/** A Payoneer raw row; `balance` is what was left after the activity and its fee. */
+async function insertRawPayoneer(activityDate: string, balance: number | null) {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO accounter_schema.payoneer_transactions
+       (owner_id, account_id, transaction_id, activity_type, activity_date, currency, amount, fee,
+        balance, description)
+     VALUES ($1, '990006', $2, 1, $3::timestamptz, 'USD', 1, 0, $4, 'balances-test')
+     RETURNING id`,
+    [OWNER_ID, `balances-test-${activityDate}`, activityDate, balance],
+  );
+  rawIds.payoneer_transactions.push(rows[0].id);
+  return rows[0].id;
+}
+
 type RawSource =
   | { poalim_ils_id: string }
   | { poalim_foreign_id: string }
   | { bank_discount_id: string }
   | { otsar_hahayal_ils_id: string }
   | { otsar_hahayal_foreign_id: string }
+  | { payoneer_id: string }
   /** A source with no balance of its own (SWIFT fee, deposit, card): the id is free text, no FK. */
   | { kraken_id: string };
 
@@ -262,7 +279,8 @@ beforeAll(async () => {
     `INSERT INTO accounter_schema.financial_accounts (id, account_number, type, owner, owner_id)
      VALUES ($1, '990001', 'BANK_ACCOUNT', $5, $5), ($2, '9901', 'CREDIT_CARD', $5, $5),
             ($3, '990002', 'BANK_ACCOUNT', $5, $5), ($4, '990003', 'BANK_ACCOUNT', $5, $5),
-            ($6, '990004', 'BANK_ACCOUNT', $7, $7), ($8, '990005', 'BANK_ACCOUNT', $5, $5)`,
+            ($6, '990004', 'BANK_ACCOUNT', $7, $7), ($8, '990005', 'BANK_ACCOUNT', $5, $5),
+            ($9, '990006', 'BANK_ACCOUNT', $5, $5)`,
     [
       BANK_ACCOUNT_ID,
       CARD_ACCOUNT_ID,
@@ -272,8 +290,24 @@ beforeAll(async () => {
       OTHER_OWNER_ACCOUNT_ID,
       OTHER_OWNER_ID,
       NO_BALANCE_ACCOUNT_ID,
+      PAYONEER_ACCOUNT_ID,
     ],
   );
+
+  // Payoneer: the time of the activity orders the day, not the order the rows were inserted in.
+  for (const [activityDate, balance] of [
+    ['2026-10-21T15:00:00Z', 1980],
+    ['2026-10-21T09:00:00Z', 990],
+    ['2026-10-22T09:00:00Z', null],
+  ] as const) {
+    await insertTransaction({
+      accountId: PAYONEER_ACCOUNT_ID,
+      currency: 'USD',
+      eventDate: activityDate.slice(0, 10),
+      storedBalance: balance ?? 0,
+      source: { payoneer_id: await insertRawPayoneer(activityDate, balance) },
+    });
+  }
 
   // Poalim ILS: two days; on the last one the bank's serial order (2 after 1) must win over
   // insert order.
@@ -493,6 +527,13 @@ describe('FinancialAccountsProvider.getLatestAccountBalances', () => {
     expect(USD.source).toBe('OTSAR_HAHAYAL_FOREIGN');
   });
 
+  it('reads Payoneer by the time of the activity, where it states a balance', async () => {
+    const { USD } = await balancesOf(PAYONEER_ACCOUNT_ID);
+    expect(Number(USD.balance)).toBe(1980);
+    expect(USD.event_date).toBe('2026-10-21');
+    expect(USD.source).toBe('PAYONEER');
+  });
+
   it('restricts to the given owners', async () => {
     const all = await provider.getLatestAccountBalances({});
     expect(all.map(r => r.owner_id)).toContain(OTHER_OWNER_ID);
@@ -507,6 +548,30 @@ describe('FinancialAccountsProvider.getLatestAccountBalances', () => {
     // USD has no balance on or before the 20th.
     expect(Object.keys(balances)).toEqual(['ILS']);
     expect(Number(balances.ILS.balance)).toBe(100);
+  });
+});
+
+describe('FinancialAccountsProvider.getAccountBalancesAtDates', () => {
+  it('answers each day with the balance that stood at its end', async () => {
+    const rows = await provider.getAccountBalancesAtDates({
+      accountIds: [BANK_ACCOUNT_ID],
+      asOfDates: ['2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21', '2026-10-31'],
+    });
+    expect(
+      rows.map(({ as_of, currency, balance, event_date }) => [
+        as_of,
+        currency,
+        Number(balance),
+        event_date,
+      ]),
+    ).toEqual([
+      // Nothing on the 18th: the bank had not reported yet.
+      ['2026-10-19', 'ILS', 100, '2026-10-19'],
+      ['2026-10-20', 'ILS', 100, '2026-10-19'],
+      ['2026-10-21', 'ILS', 300, '2026-10-21'],
+      ['2026-10-31', 'ILS', 300, '2026-10-21'],
+      ['2026-10-31', 'USD', 7500.5, '2026-10-23'],
+    ]);
   });
 });
 

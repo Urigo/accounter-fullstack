@@ -118,12 +118,3 @@ export class McpSession {
     return this.calls.length;
   }
 }
-
-/**
- * The JSON a per-capability tool mirrors after its summary line. Those tools return the same
- * payload twice (as `structuredContent` and as text); the text is what a model reads.
- */
-export function mirroredJson<T>(text: string): T {
-  const start = text.indexOf('\n');
-  return JSON.parse(start === -1 ? text : text.slice(start + 1)) as T;
-}

@@ -1,12 +1,13 @@
 import { useState, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import { Card } from '@/components/ui/card.js';
-import type { Currency, VatReportFilter } from '../../../gql/graphql.js';
+import type { Currency } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import type { MonthComparison_report$key } from '../../../relay/__generated__/MonthComparison_report.graphql.js';
 import type { MonthComparisonPreviousQuery } from '../../../relay/__generated__/MonthComparisonPreviousQuery.graphql.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { Button } from '../../ui/button.js';
 import { useOpenChargePanel } from './charge-side-panel.js';

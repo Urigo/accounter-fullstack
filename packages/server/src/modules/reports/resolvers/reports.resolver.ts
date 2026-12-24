@@ -25,6 +25,7 @@ import {
 import { taxReport, taxReportYearMapper } from './reports/tax-report.js';
 import {
   vatReport,
+  vatReportIncompleteDocumentMapper,
   vatReportRecordMapper,
   vatReportResultMapper,
 } from './reports/vat-report.resolver.js';
@@ -95,6 +96,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
     },
   },
   VatReportResult: vatReportResultMapper,
+  VatReportIncompleteDocument: vatReportIncompleteDocumentMapper,
   VatReportRecord: {
     ...vatReportRecordMapper,
     allocationNumber: raw => raw.allocationNumber ?? null,

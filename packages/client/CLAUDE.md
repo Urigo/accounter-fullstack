@@ -1,7 +1,8 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page and the VAT monthly report read through Relay instead of urql: see
+page, the tax category page, the VAT monthly report, the balance report, the app's header and the
+picker lists read through Relay instead of urql, and the rest is moving there: see
 [Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
 
 ## Directory Structure
@@ -36,7 +37,8 @@ page, the tax category page and the VAT monthly report read through Relay instea
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
   not rewritten and would put every document back in the entry chunk.
-- Queries: use `useQuery` from urql directly in components.
+- New queries go through Relay (below), not urql. On a screen that is still on urql, a query uses
+  `useQuery` directly in the component.
 - Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
   `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
 - Client cache: urql has none. A query always goes to the network, and a screen refetches after its
@@ -52,18 +54,24 @@ page, the tax category page and the VAT monthly report read through Relay instea
 
 ## Relay (All Charges, business, tax category and VAT report pages)
 
-- All Charges (`src/relay/all-charges`), the business page, the tax category page and the VAT
-  monthly report read the server through Relay. Every other screen uses urql as described above.
-  `src/relay/README.md` has the rules; read it before touching any of them.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page, the VAT monthly
+  report and the balance report read the server through Relay. Every other screen uses urql as
+  described above. `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.
+- The user context, the header's counts and the lists the pickers offer are read through Relay on
+  every screen. A list has one hook in `src/hooks` (`useGetTags`, …) over `useLookupQuery`, which
+  keeps one shared copy; do not query such a list yourself.
+- `src/relay` and `react-relay` stay out of the entry chunk: nothing the root layout or the router
+  imports statically may import them.
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
 - The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
-  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
-  `src/relay/README.md`.
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen. So do the dialogs that
+  confirm or draft something (delete, similar charges, issue a document): see "Edit dialogs" and
+  "Other dialogs" in `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section
@@ -125,6 +133,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
   to wrap, and the glossary of accounting terms: read it before adding or changing text.
 - A new or changed sentence needs its Hebrew in the same PR, or
   `src/i18n/__tests__/dictionary.test.ts` fails.
+- The server writes its errors and warnings in English. GraphQL errors are translated on arrival;
+  text inside the data goes through `serverText()` from `src/i18n/server-text.js` where it is shown.
+  The Hebrew is in `src/i18n/server-he/*.json`, and `src/i18n/__tests__/server-text.test.ts` fails
+  when the server has a message without it.
 - Hebrew is right-to-left: use direction-aware classes (`ms-*`, `pe-*`, `start-*`, `text-end`,
   `border-s`), not `ml-*`, `pr-*`, `left-*`, `text-right`.
 - The Israeli tax forms and payslips are Hebrew in both languages and are not translated.

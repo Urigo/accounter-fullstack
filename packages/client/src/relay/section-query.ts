@@ -126,7 +126,8 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * memoized; a change in their value is a new read, which shows nothing of the last one, unless
  * `keepPreviousData` is set (as urql does): then the last read's data stays until the new one is in,
  * for a section whose own controls change the variables (a year, an account). `quiet` leaves
- * failures to the caller: they show in `error`, with no toast.
+ * failures to the caller: they show in `error`, with no toast. `unscoped` sends the request
+ * without the business scope, for what is about the user rather than one business's books.
  */
 export function useSectionQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
@@ -135,9 +136,19 @@ export function useSectionQuery<TQuery extends OperationType>(
     pause = false,
     keepPreviousData = false,
     quiet = false,
-  }: { pause?: boolean; keepPreviousData?: boolean; quiet?: boolean } = {},
+    unscoped = false,
+  }: {
+    pause?: boolean;
+    keepPreviousData?: boolean;
+    quiet?: boolean;
+    unscoped?: boolean;
+  } = {},
 ): [SectionQueryResult<TQuery['response']>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
+  const networkCacheConfig = useMemo(
+    () => (quiet || unscoped ? { metadata: { quiet, unscoped } } : undefined),
+    [quiet, unscoped],
+  );
   const variablesKey = JSON.stringify(stableCopy(variables));
   // The value, not the object, decides when this is a new read.
   const current = useMemo(
@@ -161,7 +172,7 @@ export function useSectionQuery<TQuery extends OperationType>(
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
           fetchPolicy: 'network-only',
-          networkCacheConfig: quiet ? QUIET : undefined,
+          networkCacheConfig,
         }).subscribe({
           start: () => setOwn(previous => ({ ...resultOf(previous, operation), fetching: true })),
           next: () => {
@@ -181,7 +192,7 @@ export function useSectionQuery<TQuery extends OperationType>(
       updates.dispose();
       hold.dispose();
     };
-  }, [environment, query, current, pause, quiet]);
+  }, [environment, query, current, pause, networkCacheConfig]);
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
@@ -189,7 +200,7 @@ export function useSectionQuery<TQuery extends OperationType>(
     try {
       await fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
-        networkCacheConfig: quiet ? QUIET : undefined,
+        networkCacheConfig,
       }).toPromise();
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({
@@ -205,7 +216,7 @@ export function useSectionQuery<TQuery extends OperationType>(
         fetching: false,
       }));
     }
-  }, [environment, query, current, quiet]);
+  }, [environment, query, current, networkCacheConfig]);
 
   // A result of an earlier read (other variables, another environment) is not this one's.
   const mine = own?.operation === current.operation ? own : null;

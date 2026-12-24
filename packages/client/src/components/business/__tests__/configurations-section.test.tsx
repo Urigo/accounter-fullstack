@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateBusinessMutationVariables } from '../../../gql/graphql.js';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
-import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import type { ConfigurationsSection_business$key } from '../../../relay/__generated__/ConfigurationsSection_business.graphql.js';
 import { fragmentKey } from '../../../relay/testing.js';
 import { ConfigurationsSection } from '../configurations-section.js';

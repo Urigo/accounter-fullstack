@@ -90,6 +90,25 @@ describe('generalFeesSuggestion', () => {
     expect(await suggest([{ is_fee: true }], { type: 'COMMON' })).toBeNull();
   });
 
+  it('suggests it for a fees-only charge stored as FINANCIAL, a type for charges with no transactions', async () => {
+    const result = await suggest([{ is_fee: true }, { is_fee: true }], { type: 'FINANCIAL' });
+
+    expect(result?.taxCategory).toEqual(GENERAL_FEES);
+  });
+
+  it('still suggests it for a FINANCIAL fees-only charge on the general fees tax category: the type is wrong', async () => {
+    const result = await suggest([{ is_fee: true }], {
+      type: 'FINANCIAL',
+      tax_category_id: GENERAL_FEES_ID,
+    });
+
+    expect(result?.taxCategory.id).toBe(GENERAL_FEES_ID);
+  });
+
+  it('suggests nothing for a FINANCIAL charge with no transactions', async () => {
+    expect(await suggest([], { type: 'FINANCIAL' })).toBeNull();
+  });
+
   it('suggests nothing for a charge that already carries the general fees tax category', async () => {
     expect(await suggest([{ is_fee: true }], { tax_category_id: GENERAL_FEES_ID })).toBeNull();
   });

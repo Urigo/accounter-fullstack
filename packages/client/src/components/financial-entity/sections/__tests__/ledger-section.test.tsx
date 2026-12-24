@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { LEDGER_SECTION_LIMIT, LedgerSection } from '../ledger-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -145,7 +145,9 @@ describe('LedgerSection', () => {
   it('shows the year filter with the selected year', () => {
     render(userContext, '/tax-categories/entity-1?year=2025', 2026);
 
-    expect(container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')?.value).toBe('2025');
+    expect(
+      container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')?.value,
+    ).toBe('2025');
   });
 
   it('asks for every business in a multi-business read scope, not just the first', () => {
@@ -213,7 +215,11 @@ describe('LedgerSection', () => {
   it("offers the business's years in the filter by default", () => {
     render(userContext, '/tax-categories/entity-1', 2026);
 
-    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+    act(() =>
+      container
+        .querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!
+        .click(),
+    );
 
     expect(gridYears().get('2019')?.disabled).toBe(true);
     expect(gridYears().get('2020')?.disabled).toBe(false);
@@ -226,7 +232,11 @@ describe('LedgerSection', () => {
     // The default year is clamped to the overridden range
     expect(lastVariables()).toMatchObject({ fromAnyDate: '2025-01-01', toAnyDate: '2025-12-31' });
 
-    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+    act(() =>
+      container
+        .querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!
+        .click(),
+    );
 
     expect(gridYears().get('2024')?.disabled).toBe(true);
     expect(gridYears().get('2027')?.disabled).toBe(false);

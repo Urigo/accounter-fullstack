@@ -16,7 +16,7 @@ import {
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { useGetFinancialEntities } from '../../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../../i18n/index.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import { DatePickerInput, PopUpModal, SimpleGrid } from '../../../common/index.js';
 import { NegatableMultiSelect } from '../../../common/inputs/negatable-multi-select.js';
 import { Button } from '../../../ui/button.js';

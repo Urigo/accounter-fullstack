@@ -84,12 +84,14 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
               },
               return: async () => {
                 // If the stream is cancelled/closed early
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.return
                   ? originalIterator.return()
                   : { done: true, value: undefined };
               },
               throw: async e => {
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.throw
                   ? originalIterator.throw(e)
@@ -129,6 +131,13 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         });
     },
   };
+}
+
+/** The stream was closed before its end, so nobody gets what its resolvers are still loading. */
+function markAbandoned(state: DbRequestState | undefined) {
+  if (state && !state.disposed) {
+    state.abandoned = true;
+  }
 }
 
 /** Execution is over: nothing is in flight any more, so disposal is unconditional. */

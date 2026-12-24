@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { BookCopy, Edit, Plus, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CurrencyInput } from '@/components/common/inputs/currency-input.js';
@@ -37,14 +37,7 @@ import {
 } from '@/components/ui/select.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import {
-  BillingCycle,
-  ContractsEditModalDocument,
-  Currency,
-  DocumentType,
-  Product,
-  SubscriptionPlan,
-} from '@/gql/graphql.js';
+import { BillingCycle, Currency, DocumentType, Product, SubscriptionPlan } from '@/gql/graphql.js';
 import {
   getDocumentNameFromType,
   standardBillingCycle,
@@ -55,10 +48,11 @@ import { formatCompactNumber } from '@/helpers/numbers.js';
 import { useCreateContract } from '@/hooks/use-create-contract.js';
 import { useUpdateContract } from '@/hooks/use-update-contract.js';
 import { t } from '../../../i18n/index.js';
+import type { ModifyContractDialogQuery } from '../../../relay/__generated__/ModifyContractDialogQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ContractsEditModal($contractId: UUID!) {
+const modifyContractDialogQuery = graphql`
+  query ModifyContractDialogQuery($contractId: UUID!) {
     contractsById(id: $contractId) {
       id
       startDate
@@ -147,13 +141,13 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
   const { createContract, creating } = useCreateContract();
 
   // Only fetch if we don't have loader data
-  const [{ data: fetchedContractData, fetching }] = useQuery({
-    query: ContractsEditModalDocument,
-    pause: !contractId || !isDialogOpen,
-    variables: {
+  const { data: fetchedContractData, fetching } = useFormQuery<ModifyContractDialogQuery>(
+    modifyContractDialogQuery,
+    {
       contractId: contractId ?? '',
     },
-  });
+    { pause: !contractId || !isDialogOpen },
+  );
 
   const form = useForm<ContractFormValues>({
     resolver: zodResolver(contractFormSchema),
@@ -194,7 +188,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
       const formData: ContractFormValues = {
         startDate: fetchedContract.startDate,
         endDate: fetchedContract.endDate,
-        pos: fetchedContract.purchaseOrders,
+        pos: [...fetchedContract.purchaseOrders],
         paymentAmount: fetchedContract.amount.raw,
         paymentCurrency: fetchedContract.amount.currency,
         productType: fetchedContract.product ?? undefined,

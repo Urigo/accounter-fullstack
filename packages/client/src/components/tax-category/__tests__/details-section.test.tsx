@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateTaxCategoryMutationVariables } from '../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import type { DetailsSection_taxCategory$key } from '../../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
 import { fragmentKey } from '../../../relay/testing.js';
 import { DetailsSection } from '../details-section.js';
@@ -24,7 +24,12 @@ vi.mock('../../../hooks/use-update-tax-category.js', () => ({
 }));
 
 vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
-  useGetSortCodes: () => ({ fetching: false, refresh: vi.fn(), sortCodes: [], selectableSortCodes: [] }),
+  useGetSortCodes: () => ({
+    fetching: false,
+    refresh: vi.fn(),
+    sortCodes: [],
+    selectableSortCodes: [],
+  }),
 }));
 
 vi.mock('../../common/inputs/sort-code-select.js', () => ({

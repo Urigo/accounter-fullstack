@@ -77,18 +77,29 @@ export const businessTripsResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     updateBusinessTrip: async (_, { fields }, { injector }) => {
-      const { name } = fields;
-      if (!name) {
-        throw new GraphQLError('name is required', { extensions: { code: 'BAD_USER_INPUT' } });
+      const { id, name, destinationCode, tripPurpose } = fields;
+      if (name != null && !name.trim()) {
+        throw new GraphQLError('A business trip needs a name');
       }
       try {
-        return injector
-          .get(BusinessTripsProvider)
-          .insertBusinessTrip({ ...fields, name })
-          .then(result => result[0]?.id);
+        const [updated] = await injector.get(BusinessTripsProvider).updateBusinessTrip({
+          businessTripId: id,
+          name,
+          destinationCode,
+          tripPurpose,
+        });
+        if (!updated) {
+          throw new GraphQLError(`Business trip with id ${id} not found`);
+        }
+        return updated.id;
       } catch (e) {
         console.error(`Error updating business trip`, e);
-        throw new GraphQLError((e as Error)?.message ?? `Error inserting business trip`);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
+        throw new GraphQLError(
+          'Error updating the business trip. Check that no other trip has this name and that the destination is a known country code',
+        );
       }
     },
   },

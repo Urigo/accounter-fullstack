@@ -13,7 +13,10 @@ const { preloadAllCharges, canSendAuthenticatedRequests } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../relay/all-charges/all-charges-screen.js', () => ({ preloadAllCharges }));
-vi.mock('../../../providers/urql.js', () => ({ canSendAuthenticatedRequests }));
+vi.mock('../../../providers/urql.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
+  canSendAuthenticatedRequests,
+}));
 
 const FILTER = { freeText: 'acme', sortBy: { asc: true, field: 'DATE' } };
 

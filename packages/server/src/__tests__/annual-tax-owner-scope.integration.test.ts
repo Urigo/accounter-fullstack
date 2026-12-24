@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -30,9 +29,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  *
  * All in 2016, a year no other suite writes to. The ids and amounts are made up.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import type { OperationResult } from 'urql';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 
 export type NonCommonError<T, K extends keyof T | undefined = undefined> = K extends keyof T
   ? Omit<T, K> & { [K in keyof T]: Exclude<T[K], { __typename: 'CommonError' }> }
@@ -51,7 +52,7 @@ export function handleCommonErrors<T extends object, K extends undefined | keyof
         const content = data[commonErrorPath] as Record<string, unknown>;
         if ('__typename' in content && content.__typename === 'CommonError') {
           console.error(`${baseMessage}: ${content}`);
-          throw new Error(content.message as string);
+          throw new Error(serverText(content.message as string));
         }
       }
     }

@@ -21,6 +21,7 @@ import { Auth0ManagementProvider } from './modules/auth/providers/auth0-manageme
 import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { SecurityEodPricesSyncProvider } from './modules/foreign-securities/providers/security-eod-prices-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
+import { silenceAbandonedRequests } from './observability/abandoned-request.js';
 import {
   logContextFields,
   withLogContext,
@@ -87,6 +88,7 @@ async function main() {
   // The current request's ids (`requestId`, `operationName`, `userId`, …) on every line written
   // while handling it; see `withLogContext` below.
   setLogContextProvider(logContextFields);
+  silenceAbandonedRequests();
   const knownModules = knownLogModules();
   for (const module of Object.keys(env.logging.moduleLevels)) {
     if (!knownModules.has(module)) {

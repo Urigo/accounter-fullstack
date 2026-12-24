@@ -5,9 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
 import {
   AnnualSecuritiesFairValueChargeStatusDocument,
-  YearEndChargesContextDocument,
   YearEndFinancialChargeKind,
-  YearEndRevaluedTaxCategoriesDocument,
 } from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
@@ -26,6 +24,10 @@ vi.mock('@/hooks/use-regenerate-ledger-records.js', () => ({
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 vi.mock('@/hooks/use-generate-financial-charge.js', async importOriginal => ({
   ...(await importOriginal<typeof import('@/hooks/use-generate-financial-charge.js')>()),
@@ -178,10 +180,10 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
     if (query === AnnualSecuritiesFairValueChargeStatusDocument) {
       return fairValueResult;
     }
-    if (query === YearEndChargesContextDocument) {
+    if (query === 'YearEndChargeExplanationsContextQuery') {
       return contextResult;
     }
-    if (query === YearEndRevaluedTaxCategoriesDocument) {
+    if (query === 'YearEndChargeExplanationsRevaluedQuery') {
       return taxCategoriesResult;
     }
     return chargesResult;

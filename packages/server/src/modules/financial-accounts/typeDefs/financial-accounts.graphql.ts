@@ -34,6 +34,8 @@ export default gql`
     OTSAR_HAHAYAL_ILS
     " Otsar Hahayal foreign currency: the balance on the rows where the bank states one "
     OTSAR_HAHAYAL_FOREIGN
+    " Payoneer: the balance after each activity, its fee taken out "
+    PAYONEER
   }
 
   " A bank-reported balance of one account in one currency, read off the newest ingested transaction the bank reported a balance on "

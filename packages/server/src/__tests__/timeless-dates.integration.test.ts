@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -33,14 +32,6 @@ import { TEST_TIMEZONES, useTimezone } from './helpers/timezones.js';
  * providers, scalars and auth directives the server serves, with a dev-bypass identity in place of
  * the HTTP auth plugin.
  */
-
-/*
- * Under vitest, source files resolve `graphql` to its ESM build while graphql-modules (loaded by
- * Node from node_modules) gets the CommonJS one, and the two do not recognise each other's schema
- * objects — graphql-modules would not see the server's scalars as scalars. Pointing this file's
- * module graph at the CommonJS copy puts everything in one realm, as it is in production.
- */
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 /*
  * The app imports these workspace packages, which only exist once built (the Green Invoice SDK is

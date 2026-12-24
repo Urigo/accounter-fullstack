@@ -1,9 +1,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import { ChargeHooksContext, type ChargeHooks } from '../../components/charges/charge-hooks.js';
-import { RelayProvider } from '../environment.js';
+import { RelayProvider } from '../relay-provider.js';
 import { useBatchUpdateChargesAccountantApprovalRelay } from './batch-update-charges-accountant-approval.js';
 import { useBatchUpdateChargesTagsRelay } from './batch-update-charges-tags.js';
-import { useFetchMultipleChargesRelay } from './fetch-multiple-charges.js';
 import { useMergeChargesRelay } from './merge-charges.js';
 import { useRegenerateLedgerRecordsRelay } from './regenerate-ledger.js';
 import { useUpdateBusinessTripAccountantApprovalRelay } from './update-business-trip-accountant-approval.js';
@@ -18,7 +17,6 @@ export const RELAY_CHARGE_HOOKS: ChargeHooks = {
   useUpdateChargeAccountantApproval: useUpdateChargeAccountantApprovalRelay,
   useUpdateBusinessTripAccountantApproval: useUpdateBusinessTripAccountantApprovalRelay,
   useMergeCharges: useMergeChargesRelay,
-  useFetchMultipleCharges: useFetchMultipleChargesRelay,
   useBatchUpdateChargesAccountantApproval: useBatchUpdateChargesAccountantApprovalRelay,
   useBatchUpdateChargesTags: useBatchUpdateChargesTagsRelay,
   useRegenerateLedgerRecords: useRegenerateLedgerRecordsRelay,

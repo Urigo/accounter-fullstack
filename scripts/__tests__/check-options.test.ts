@@ -10,7 +10,6 @@ import {
   parseVitestSummary,
   splitNul,
   stripAnsi,
-  withoutFrozenPackages,
 } from '../check/options.js';
 
 /**
@@ -91,17 +90,6 @@ describe('file filters', () => {
         'g.d.ts.map',
       ]),
     ).toEqual(['a.ts', 'b.tsx', 'c.mjs', 'd.cjs', 'e.js', 'f.graphql']);
-  });
-
-  it('drops the frozen packages', () => {
-    expect(
-      withoutFrozenPackages([
-        'packages/client/src/a.ts',
-        'packages/old-accounter/src/a.ts',
-        'packages/payper-mesh/x.ts',
-        'packages/old-accounter-tools/x.ts',
-      ]),
-    ).toEqual(['packages/client/src/a.ts', 'packages/old-accounter-tools/x.ts']);
   });
 
   it('splits git -z output, keeping spaces in names', () => {

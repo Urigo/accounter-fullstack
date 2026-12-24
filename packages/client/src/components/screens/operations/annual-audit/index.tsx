@@ -16,7 +16,7 @@ import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
-import { UserContext } from '../../../../providers/user-provider.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Button } from '../../../ui/button.js';

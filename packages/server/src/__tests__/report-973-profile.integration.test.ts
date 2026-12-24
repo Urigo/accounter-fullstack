@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -21,9 +20,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * The suite brings its own owner businesses and users (unique `makeUUID` seeds), created in
  * `beforeAll` and removed in `afterAll`, so it can use real tax years.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

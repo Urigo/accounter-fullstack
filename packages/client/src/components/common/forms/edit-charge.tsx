@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import { AllBusinessTripsDocument, type UpdateChargeInput } from '../../../gql/graphql.js';
+import type { UpdateChargeInput } from '../../../gql/graphql.js';
 import {
   CHARGE_TYPE_NAME,
   EMPTY_UUID,
@@ -11,6 +9,7 @@ import {
   type MakeBoolean,
   type TimelessDateString,
 } from '../../../helpers/index.js';
+import { useGetBusinessTrips } from '../../../hooks/use-get-business-trips.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
 import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
@@ -43,7 +42,6 @@ type Props = {
 export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => {
   const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching: isChargeLoading } = useUpdateCharge();
-  const [businessTrips, setBusinessTrips] = useState<Array<{ value: string; label: string }>>([]);
   const offerSimilarCharges = useOfferSimilarCharges();
 
   const chargeInputData: UpdateChargeInput = useMemo(
@@ -142,40 +140,18 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
 
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // handle business trips
-  const [
-    { data: businessTripsData, fetching: fetchingBusinessTrips, error: businessTripsError },
-    refetchBusinessTrips,
-  ] = useQuery({
-    query: AllBusinessTripsDocument,
-  });
-
-  const refetchBusinessTripsCallback = useCallback(() => {
-    refetchBusinessTrips();
-  }, [refetchBusinessTrips]);
-
-  useEffect(() => {
-    if (businessTripsError) {
-      toast.error(t('Error'), {
-        description: t('An error occurred while fetching business trips.'),
-      });
-    }
-  }, [businessTripsError]);
-
-  // On every new data fetch, reorder results by name
-  useEffect(() => {
-    if (businessTripsData?.allBusinessTrips.length) {
-      setBusinessTrips([
-        ...businessTripsData.allBusinessTrips
-          .map(entity => ({
-            value: entity.id,
-            label: entity.name,
-          }))
-          .sort((a, b) => (a.label > b.label ? 1 : -1)),
-        { value: EMPTY_UUID, label: t('None') },
-      ]);
-    }
-  }, [businessTripsData, setBusinessTrips]);
+  const {
+    selectableBusinessTrips,
+    fetching: fetchingBusinessTrips,
+    refresh: refreshBusinessTrips,
+  } = useGetBusinessTrips();
+  const businessTrips = useMemo(
+    () =>
+      selectableBusinessTrips.length > 0
+        ? [...selectableBusinessTrips, { value: EMPTY_UUID, label: t('None') }]
+        : [],
+    [selectableBusinessTrips],
+  );
 
   return (
     <FormPanelForm form={formManager} onSubmit={onChargeSubmit} saving={isChargeLoading}>
@@ -269,7 +245,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
                   placeholder={t('None')}
                   formPart
                 />
-                <InsertBusinessTripModal onDone={refetchBusinessTripsCallback} />
+                <InsertBusinessTripModal onDone={refreshBusinessTrips} />
               </div>
               <FormMessage />
             </FormItem>

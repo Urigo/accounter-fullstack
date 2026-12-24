@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 
-import React from 'react';
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserNav } from '../layout/user-nav.js';
 import { UserContext, type UserInfo } from '../../providers/index.js';
-import type { SessionState } from '../../providers/user-provider.js';
+import type { SessionState } from '../../providers/user-context.js';
 import { ROUTES } from '../../router/routes.js';
+import { UserNav } from '../layout/user-nav.js';
 
 const { useAuth0Mock, logoutMock } = vi.hoisted(() => ({
   useAuth0Mock: vi.fn(),
@@ -81,8 +80,9 @@ vi.mock('../common/buttons/logout-button.js', () => ({
   ),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const baseUserContext: UserInfo = {
   username: 'john@example.com',
@@ -364,8 +364,7 @@ describe('UserNav menu', () => {
 
     await cleanup();
   });
-
- });
+});
 
 describe.each(['balance-charge', 'pull-documents'] as const)('the %s modal', modal => {
   const modalSelector = `[data-slot="${modal}-modal"]`;
@@ -399,7 +398,9 @@ describe.each(['balance-charge', 'pull-documents'] as const)('the %s modal', mod
     await pickModal(container);
     expect(container.querySelector(modalSelector)).toBeTruthy();
 
-    const close = container.querySelector<HTMLElement>(`${modalSelector} [data-slot="close-modal"]`);
+    const close = container.querySelector<HTMLElement>(
+      `${modalSelector} [data-slot="close-modal"]`,
+    );
     await act(async () => {
       close?.click();
       await Promise.resolve();

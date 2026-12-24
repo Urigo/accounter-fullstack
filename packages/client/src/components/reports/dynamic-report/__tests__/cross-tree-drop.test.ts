@@ -1,18 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import type { AllSortCodesQuery, DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { SortCodes } from '../../../../hooks/use-get-sort-codes.js';
 import { buildInitialBankTree } from '../utils/bank-tree.js';
 import { handleCrossTreeDrop } from '../utils/cross-tree-drop.js';
 import { moveBranchToBank } from '../utils/move-branch-to-bank.js';
-import type { FlatNode, CustomData } from '../utils/types.js';
+import type { CustomData, FlatNode } from '../utils/types.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function leaf(id: string, parent: string): FlatNode<CustomData> {
-  return { id, parent, text: id, droppable: false, data: { nodeType: 'financial-entity', isOpen: false } };
+  return {
+    id,
+    parent,
+    text: id,
+    droppable: false,
+    data: { nodeType: 'financial-entity', isOpen: false },
+  };
 }
 
 function branch(id: string, parent: string): FlatNode<CustomData> {
-  return { id, parent, text: id, droppable: true, data: { nodeType: 'synthetic-branch', isOpen: false } };
+  return {
+    id,
+    parent,
+    text: id,
+    droppable: true,
+    data: { nodeType: 'synthetic-branch', isOpen: false },
+  };
 }
 
 // ── tests ─────────────────────────────────────────────────────────────────────
@@ -173,7 +186,7 @@ describe('handleCrossTreeDrop', () => {
 // still unplaced (one with no activity when the branch was dragged, one dragged back out, or one
 // shown by the zeroed toggle) makes the next bank rebuild emit a second branch under the same id.
 
-type SortCode = AllSortCodesQuery['allSortCodesByBusiness'][number];
+type SortCode = SortCodes[number];
 type BusinessSum = Extract<
   NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }

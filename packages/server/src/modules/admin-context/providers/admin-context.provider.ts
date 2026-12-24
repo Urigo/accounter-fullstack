@@ -796,6 +796,8 @@ export class AdminContextProvider {
    * are checked against the stored value rather than the request cache.
    * - `LOCK` moves the lock forward only; locking to the current date is a no-op.
    * - `LOCK` also flags the owner's records dated on or before `date` as locked.
+   * - `LOCK` with `expectedFrom` is refused when the stored date is another one: the caller checked
+   *   the charges against that date before opening this transaction (`checkLedgerLockReadiness`).
    * - `UNLOCK` moves the date back to an earlier date and requires a reason. Flagged records stay
    *   locked: reopening allows new entries (adjustments), not changes to reported records.
    * Returns whether the lock moved.
@@ -805,11 +807,24 @@ export class AdminContextProvider {
     date,
     reason,
     userId,
+    expectedFrom,
+    override,
   }: {
     action: 'LOCK' | 'UNLOCK';
     date: TimelessDateString;
     reason?: string | null;
     userId?: string | null;
+    /**
+     * The lock date the caller's checks were made against. When given and the stored date differs
+     * (another request moved the lock meanwhile), the move is refused.
+     */
+    expectedFrom?: TimelessDateString | null;
+    /** A lock made although charges were not ready for it: kept in the audit entry as it is. */
+    override?: {
+      reason: string;
+      blockersCount: number;
+      blockers: { chargeId: string; reason: string }[];
+    };
   }): Promise<boolean> {
     const trimmedReason = reason?.trim();
     if (action === 'UNLOCK' && !trimmedReason) {
@@ -826,6 +841,11 @@ export class AdminContextProvider {
         });
       }
       const from = current.ledger_lock ?? null;
+      if (expectedFrom !== undefined && from !== expectedFrom) {
+        throw new GraphQLError(
+          'The ledger lock date changed while the charges were being checked. Nothing was locked: try again.',
+        );
+      }
 
       if (action === 'LOCK') {
         if (from && date < from) {
@@ -859,7 +879,12 @@ export class AdminContextProvider {
           action: action === 'LOCK' ? 'LEDGER_LOCKED' : 'LEDGER_UNLOCKED',
           entity: 'LedgerLock',
           entityId: ownerId,
-          details: { from, to: date, ...(trimmedReason ? { reason: trimmedReason } : {}) },
+          details: {
+            from,
+            to: date,
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+            ...(override ? { override } : {}),
+          },
         },
         client,
       );

@@ -33,6 +33,7 @@ export const SHARED_FRAGMENTS = [
   'SecurityExecutionFields',
   'IssueDocumentClientFields',
   'NewDocumentDraft',
+  'DiscussionViewFields',
 ] as const;
 
 export const SHARED_FRAGMENTS_FILE = path.join(

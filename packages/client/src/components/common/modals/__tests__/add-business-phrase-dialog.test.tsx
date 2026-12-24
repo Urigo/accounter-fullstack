@@ -2,18 +2,22 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateBusinessMutationVariables } from '../../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { AddBusinessPhraseDialog } from '../add-business-phrase-dialog.js';
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { useQueryMock, updateBusinessMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   updateBusinessMock: vi.fn<(variables: UpdateBusinessMutationVariables) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
+}));
 
 vi.mock('@/hooks/use-update-business.js', () => ({
   useUpdateBusiness: () => ({ fetching: false, updateBusiness: updateBusinessMock }),

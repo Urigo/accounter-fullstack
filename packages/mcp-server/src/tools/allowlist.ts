@@ -9,18 +9,15 @@
  * **Semantics.** An *empty* allowlist means "no restriction" — every registered
  * tool is exposed. A *non-empty* allowlist restricts both `tools/list` and
  * `tools/call` to exactly the named tools. This is the conventional
- * unset-allowlist reading and, deliberately, the one that keeps phase 1 working
- * out of the box: an operator opts into least-privilege by naming the subset
- * they want, rather than the server refusing to serve any tool until configured.
+ * unset-allowlist reading and, deliberately, the one that works out of the box:
+ * an operator opts into least-privilege by naming the subset they want, rather
+ * than the server refusing to serve any tool until configured.
  *
- * A caveat worth stating loudly (see the note on I1 in the connector todo): when
- * an operator *does* set an allowlist, `accounter_list_business_memberships`
- * should almost always be in it. It is the discovery entry point for business
- * scoping — the model calls it to learn which `memberBusinessId` values exist before
- * passing them to the other tools. Omitting it does not degrade gracefully: the remaining tools
- * still work, just with no way to discover a business id. Enforcement here makes
- * an omitted tool genuinely absent (hidden from `tools/list` *and* rejected by
- * `tools/call`) rather than silently unscoped, which is the safer failure.
+ * When an operator *does* set an allowlist, `accounter_search` should almost
+ * always be in it: the model finds what to ask for with it, and without it the
+ * other tools still work but the model has to guess the schema. Enforcement here
+ * makes an omitted tool genuinely absent (hidden from `tools/list` *and* rejected
+ * by `tools/call`).
  */
 
 /**

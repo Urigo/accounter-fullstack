@@ -1,6 +1,7 @@
 import { addMonths, format, startOfMonth } from 'date-fns';
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { inPageResponse } from '../../__tests__/helpers/in-page-response.js';
 import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 import { max } from '../max.js';
 import type { MaxTransaction } from '../types/max/get-transactions-for-month.js';
@@ -317,11 +318,11 @@ function fakePage({
     evaluate: vi.fn(async (_fn: unknown, url: string): Promise<unknown> => {
       calls.push(`fetch ${url.replace(API, '')}`);
       if (url.includes('getCategories')) {
-        return categoriesResponse;
+        return inPageResponse(categoriesResponse);
       }
       const date = /"date":"(\d{4}-\d{2}-\d{2})"/.exec(url)?.[1] ?? '';
       const transactions = transactionsByMonth(date);
-      return transactionsResponse(transactions);
+      return inPageResponse(transactionsResponse(transactions));
     }),
   };
   return {
@@ -926,7 +927,7 @@ describe('max: data calls', () => {
       futureMonthsToScrape: 1,
     });
     mock.evaluate.mockImplementation(async (_fn: unknown, url: string) =>
-      url.includes('getCategories') ? CATEGORIES_RESPONSE : { nope: true },
+      inPageResponse(url.includes('getCategories') ? CATEGORIES_RESPONSE : { nope: true }),
     );
 
     await expect(scraper.getTransactions()).rejects.toThrow('Failed to parse response');

@@ -1,7 +1,16 @@
 import { formatAmountWithCurrency } from '@/helpers/currency.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
-import { Currency, type DepositTransactionFieldsFragment } from '../../gql/graphql.js';
+import { Currency } from '../../gql/graphql.js';
+import type { DepositsTransactionsTableQuery } from '../../relay/__generated__/DepositsTransactionsTableQuery.graphql.js';
 import type { DepositTransactionRowType } from './columns.js';
+
+/** A bank transaction of a deposit, as the deposit table reads it. */
+export type DepositTransaction = Omit<
+  NonNullable<
+    DepositsTransactionsTableQuery['response']['deposit']
+  >['metadata']['transactions'][number],
+  'discussionSummary'
+>;
 
 /** The parts of a deposit timeline step the deposit table needs */
 export type DepositTableTimelineStep = {
@@ -12,7 +21,7 @@ export type DepositTableTimelineStep = {
   date: TimelessDateString;
   /** Local currency per deposit-currency unit (1 for local deposits) */
   rate: number;
-  source: string | null;
+  source?: string | null;
   /** Local currency */
   revaluation: { raw: number };
   /** Deposit currency */
@@ -78,7 +87,7 @@ const EXCHANGE_RATE_KEYS: Partial<
  * revaluations between events.
  */
 export function buildDepositTableRows(input: {
-  transactions: readonly DepositTransactionFieldsFragment[];
+  transactions: readonly DepositTransaction[];
   /** The transactions that are interest, as the server tells them apart from principal */
   interestTransactionIds: readonly string[];
   /** `null` when the server couldn't build the timeline: the transactions alone are shown */

@@ -83,18 +83,12 @@ different terminals.
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
    then run `yarn seed:production`.
 
-8. Load your data into the database (first set correct env vars):
+8. Load your data into the database with the
+   [`@accounter/scraper-app`](packages/scraper-app/README.md) web app:
 
 ```sh
-yarn scrape
+yarn workspace @accounter/scraper-app scraper:dev
 ```
-
-> **Note:** `yarn scrape` runs the deprecated `scraper-local-app` CLI, kept only for rollback.
-> Prefer the [`@accounter/scraper-app`](packages/scraper-app/README.md) web app going forward:
->
-> ```sh
-> yarn scraper:dev
-> ```
 
 9. Generate businesses by visiting http://localhost:4000/graphql
 

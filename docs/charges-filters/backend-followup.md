@@ -1,9 +1,9 @@
 # Charges filter — exclusion predicates
 
 > **Status: implemented.** The four `excluded*` fields were added to the `ChargeFilter` typeDefs
-> ahead of the SQL and spent one release accepted-but-ignored. They now have real predicates and are
-> exposed through the MCP charge tools. This document records how they behave; the outstanding items
-> are in [Still open](#still-open).
+> ahead of the SQL and spent one release accepted-but-ignored. They now have real predicates, and
+> agents reach them through the GraphQL schema like every other filter. This document records how
+> they behave; the outstanding items are in [Still open](#still-open).
 
 | Field                       | Type        | Positive twin         | Predicate                                 |
 | --------------------------- | ----------- | --------------------- | ----------------------------------------- |
@@ -83,11 +83,10 @@ explanation for that clause in TypeScript, above the `sql` template.
 - [`all-charges-filters.test.ts`](../../packages/server/src/modules/charges/resolvers/__tests__/all-charges-filters.test.ts)
   — each field reaching its provider parameter, free-text normalisation, and independence from its
   positive twin.
-- [`charge-filter-exclusions.test.ts`](../../packages/mcp-server/src/tools/__tests__/charge-filter-exclusions.test.ts)
-  — the MCP input shape and `buildChargeFilters` forwarding, including empty-array handling.
-- [`schema-contract.test.ts`](../../packages/mcp-server/src/tools/__tests__/schema-contract.test.ts)
-  — enforces, in both directions, that a `ChargeFilter` field is either exposed by the charge tools
-  or explicitly listed as unsupported.
+
+The MCP server used to map these fields through its own charge tools, with tests of that mapping.
+Those tools were removed: an agent now writes `ChargeFilter` itself, so the server-side tests above
+are the coverage.
 
 ## Still open
 
@@ -99,7 +98,5 @@ explanation for that clause in TypeScript, above the `sql` template.
   when an exclusion is active. It is guarded so the CTE is empty and the `NOT EXISTS` short-circuits
   when both text parameters are `NULL`, but the exclusion path has not been profiled against a large
   charge table.
-- **`unbalanced` and `businessTrip`** remain accepted-but-ignored, and stay in
-  `UNSUPPORTED_UPSTREAM_CHARGE_FILTER_FIELDS`
-  ([`charge-filters.ts`](../../packages/mcp-server/src/tools/charge-filters.ts)). They are the same
-  class of problem this change fixed and are worth either implementing or dropping from the schema.
+- **`unbalanced` and `businessTrip`** remain accepted-but-ignored. They are the same class of
+  problem this change fixed and are worth either implementing or dropping from the schema.

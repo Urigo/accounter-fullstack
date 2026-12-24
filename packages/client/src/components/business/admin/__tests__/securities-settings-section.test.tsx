@@ -2,7 +2,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SecuritiesContextInput } from '../../../../gql/graphql.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { SecuritiesSettingsSection } from '../securities-settings-section.js';
 
 const { useQueryMock, refetchMock, updateSecuritiesContextMock } = vi.hoisted(() => ({

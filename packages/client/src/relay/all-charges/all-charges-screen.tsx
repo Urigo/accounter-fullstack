@@ -12,7 +12,7 @@ import { isObjectEmpty } from '../../helpers/form.js';
 import { useHeightVariable } from '../../hooks/use-height-variable.js';
 import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
-import { RelayProvider } from '../environment.js';
+import { RelayProvider } from '../relay-provider.js';
 import {
   ExpandAllButton,
   FilteredCharges,

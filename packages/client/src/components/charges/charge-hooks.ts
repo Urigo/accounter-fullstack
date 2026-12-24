@@ -1,10 +1,6 @@
 import { createContext, useContext } from 'react';
 import { useBatchUpdateChargesAccountantApproval } from '../../hooks/use-batch-update-charges-accountant-approval.js';
 import { useBatchUpdateChargesTags } from '../../hooks/use-batch-update-charges-tags.js';
-import {
-  useFetchMultipleCharges,
-  type UseFetchMultipleCharges,
-} from '../../hooks/use-fetch-multiple-charges.js';
 import { useMergeCharges } from '../../hooks/use-merge-charges.js';
 import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateBusinessTripAccountantApproval } from '../../hooks/use-update-business-trip-accountant-approval.js';
@@ -14,7 +10,7 @@ import { useUpdateTransactions } from '../../hooks/use-update-transactions.js';
 
 /**
  * The hooks through which the charge rows, the accountant status control, the merge form and the
- * batch actions read and save. A screen picks them once for everything inside it:
+ * batch actions save. A screen picks them once for everything inside it:
  *
  * - By default, the urql hooks of `src/hooks`.
  * - A screen whose charges are in Relay's store and that sends nothing through urql (the VAT
@@ -31,7 +27,6 @@ export type ChargeHooks = {
   useUpdateChargeAccountantApproval: typeof useUpdateChargeAccountantApproval;
   useUpdateBusinessTripAccountantApproval: typeof useUpdateBusinessTripAccountantApproval;
   useMergeCharges: typeof useMergeCharges;
-  useFetchMultipleCharges: UseFetchMultipleCharges;
   useBatchUpdateChargesAccountantApproval: typeof useBatchUpdateChargesAccountantApproval;
   useBatchUpdateChargesTags: typeof useBatchUpdateChargesTags;
   useRegenerateLedgerRecords: typeof useRegenerateLedgerRecords;
@@ -43,7 +38,6 @@ export const URQL_CHARGE_HOOKS: ChargeHooks = {
   useUpdateChargeAccountantApproval,
   useUpdateBusinessTripAccountantApproval,
   useMergeCharges,
-  useFetchMultipleCharges,
   useBatchUpdateChargesAccountantApproval,
   useBatchUpdateChargesTags,
   useRegenerateLedgerRecords,
@@ -51,7 +45,7 @@ export const URQL_CHARGE_HOOKS: ChargeHooks = {
 
 export const ChargeHooksContext = createContext<ChargeHooks>(URQL_CHARGE_HOOKS);
 
-/** The read and save hooks the screen chose (see `ChargeHooks`). */
+/** The save hooks the screen chose (see `ChargeHooks`). */
 export function useChargeHooks(): ChargeHooks {
   return useContext(ChargeHooksContext);
 }

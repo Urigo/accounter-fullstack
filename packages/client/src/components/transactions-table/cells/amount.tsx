@@ -4,6 +4,7 @@ import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import type { TransactionsTableRowType } from '../columns.js';
 import { SwiftStatusBadge } from './swift-status-badge.js';
+import { SwiftTransferDetailsButton } from './swift-transfer-details.js';
 
 type Props = {
   transaction: TransactionsTableRowType;
@@ -26,7 +27,12 @@ export const Amount = ({ transaction }: Props): ReactElement => {
           {t('Fee')}
         </Badge>
       )}
-      {transaction.swiftStatus && <SwiftStatusBadge status={transaction.swiftStatus} />}
+      {transaction.swiftStatus && (
+        <>
+          <SwiftStatusBadge status={transaction.swiftStatus} />
+          <SwiftTransferDetailsButton transactionId={transaction.id} />
+        </>
+      )}
       <br />
       {transaction.cryptoExchangeRate && (
         <span

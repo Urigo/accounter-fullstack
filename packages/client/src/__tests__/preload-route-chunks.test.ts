@@ -15,7 +15,9 @@ describe('screenChunks', () => {
   const bundle = {
     'index.js': chunk('index.js', ['vendor.js'], { isEntry: true }),
     'vendor.js': chunk('vendor.js', []),
-    'screen.js': chunk('screen.js', ['vendor.js', 'table.js'], { facadeModuleId: '/app/screen.tsx' }),
+    'screen.js': chunk('screen.js', ['vendor.js', 'table.js'], {
+      facadeModuleId: '/app/screen.tsx',
+    }),
     'table.js': chunk('table.js', ['icons.js']),
     'icons.js': chunk('icons.js', []),
     'other.js': chunk('other.js', ['icons.js'], { facadeModuleId: '/app/other.tsx' }),
@@ -72,6 +74,32 @@ describe('preloadScript', () => {
     open('/businesses/ledger');
     open('/businesses');
     open('/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/extra');
-    expect(links).toEqual(['/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/ /assets/business.js']);
+    expect(links).toEqual([
+      '/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/ /assets/business.js',
+    ]);
+  });
+
+  it('preloads the shared files everywhere but at the excepted paths, each file once', () => {
+    const open = (pathname: string): string[] => {
+      const links: string[] = [];
+      runInNewContext(
+        preloadScript(
+          { '/charges': ['/assets/a.js', '/assets/relay.js'] },
+          { except: ['/', '/login'], files: ['/assets/user.js', '/assets/relay.js'] },
+        ),
+        {
+          location: { pathname },
+          document: {
+            createElement: () => ({ href: '' }),
+            head: { appendChild: (link: { href: string }) => links.push(link.href) },
+          },
+        },
+      );
+      return links;
+    };
+    expect(open('/')).toEqual([]);
+    expect(open('/login/')).toEqual([]);
+    expect(open('/reports')).toEqual(['/assets/user.js', '/assets/relay.js']);
+    expect(open('/charges')).toEqual(['/assets/user.js', '/assets/relay.js', '/assets/a.js']);
   });
 });

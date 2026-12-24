@@ -2,18 +2,19 @@ import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import filteredChargesQuery from '../__generated__/FilteredChargesQuery.graphql.js';
 import taxCategoryQuery from '../__generated__/TaxCategoryQuery.graphql.js';
+import { noteMutationAnswered } from '../../helpers/mutation-generation.js';
 import { INCREMENTAL_ACCEPT, type ResponsePart } from '../incremental-delivery.js';
 import {
   FAILURE_REPORTED_BY_CALLER,
   fetchGraphQL,
   forgetSent,
-  lastSentAt,
   noteFetched,
   wasSentRecently,
 } from '../network.js';
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
-  getAuthHeaders: vi.fn<() => Promise<Record<string, string>>>(),
+  getAuthHeaders:
+    vi.fn<(options?: { unscoped?: boolean }) => Promise<Record<string, string>>>(),
   refreshAuth: vi.fn<() => Promise<void>>(),
   toastError: vi.fn<(title: string, options?: unknown) => void>(),
 }));
@@ -107,6 +108,28 @@ describe('fetchGraphQL', () => {
     });
   });
 
+  it('leaves the business scope out of a request marked unscoped, and of no other', async () => {
+    fetchMock.mockImplementation(async () => json({ data: { charges: { totalCount: 3 } } }));
+
+    await run();
+    await run(QUERY, { metadata: { unscoped: true } });
+
+    expect(getAuthHeaders.mock.calls).toEqual([[{ unscoped: false }], [{ unscoped: true }]]);
+  });
+
+  it('tells the caller of the errors that came beside data', async () => {
+    const error = { message: 'Onboarding required', path: ['userContext'] };
+    fetchMock.mockResolvedValue(json({ data: { charges: null }, errors: [error] }));
+    const onErrors = vi.fn();
+
+    const outcome = await run(QUERY, { metadata: { quiet: true, onErrors } });
+
+    expect(outcome.responses).toHaveLength(1);
+    expect(onErrors).toHaveBeenCalledTimes(1);
+    expect(onErrors.mock.calls[0]![0]).toMatchObject([error]);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it('hands a deferred response over part by part, in order', async () => {
     fetchMock.mockResolvedValue(
       multipart([
@@ -150,7 +173,11 @@ describe('fetchGraphQL', () => {
 
     expect(outcome.completed).toBe(true);
     expect(outcome.responses).toEqual([
-      { data: { charge: { id: '1', metadata: { a: 1 } } }, errors: undefined, extensions: undefined },
+      {
+        data: { charge: { id: '1', metadata: { a: 1 } } },
+        errors: undefined,
+        extensions: undefined,
+      },
       {
         data: { id: '1', metadata: { a: 1, b: 2 }, c: 3 },
         path: ['charge'],
@@ -314,7 +341,7 @@ describe('fetchGraphQL', () => {
   });
 });
 
-describe('lastSentAt', () => {
+describe('wasSentRecently', () => {
   const listParams = filteredChargesQuery.params as RequestParameters;
 
   function send(params: RequestParameters, variables: Record<string, unknown>): Promise<void> {
@@ -329,15 +356,17 @@ describe('lastSentAt', () => {
 
   it('remembers when a query was sent, whatever the order of its variables', async () => {
     const variables = { filters: { fromDate: '2025-01-01', toDate: '2025-12-31' }, first: 30 };
-    expect(lastSentAt(filteredChargesQuery, variables)).toBeUndefined();
-    const before = Date.now();
+    expect(wasSentRecently(filteredChargesQuery, variables)).toBe(false);
 
-    await send(listParams, { filters: { toDate: '2025-12-31', fromDate: '2025-01-01' }, first: 30 });
+    await send(listParams, {
+      filters: { toDate: '2025-12-31', fromDate: '2025-01-01' },
+      first: 30,
+    });
 
-    expect(lastSentAt(filteredChargesQuery, variables)).toBeGreaterThanOrEqual(before);
+    expect(wasSentRecently(filteredChargesQuery, variables)).toBe(true);
     expect(
-      lastSentAt(filteredChargesQuery, { filters: { fromDate: '2025-01-01' }, first: 30 }),
-    ).toBeUndefined();
+      wasSentRecently(filteredChargesQuery, { filters: { fromDate: '2025-01-01' }, first: 30 }),
+    ).toBe(false);
   });
 
   // Relay sends a variable left out, or undefined, as null. A caller holding the variables it built
@@ -354,7 +383,15 @@ describe('lastSentAt', () => {
 
   it('takes a note that the data was fetched another way', () => {
     noteFetched(taxCategoryQuery, { taxCategoryId: 'noted' });
-    expect(lastSentAt(taxCategoryQuery, { taxCategoryId: 'noted' })).toBeTypeOf('number');
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'noted' })).toBe(true);
+  });
+
+  it('does not count a send as recent once something was saved after it', () => {
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'saved' });
+    noteMutationAnswered();
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'saved' })).toBe(false);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'saved' });
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'saved' })).toBe(true);
   });
 
   it('forgets a send, so the data no longer counts as recent', () => {
@@ -365,4 +402,3 @@ describe('lastSentAt', () => {
     expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'edited-2' })).toBe(true);
   });
 });
-

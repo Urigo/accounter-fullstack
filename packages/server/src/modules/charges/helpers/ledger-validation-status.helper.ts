@@ -1,12 +1,12 @@
 import type { GraphQLResolveInfo } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { ChargeTypeEnum } from '../../../shared/enums.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { getChargeLedgerContext } from '../../ledger/helpers/charge-business.helper.js';
 import { ledgerGenerationByCharge } from '../../ledger/helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import { ledgerRecordsGenerationFullMatchComparison } from '../../ledger/helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
+import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
@@ -56,22 +56,42 @@ async function isChargeEmptyForLedger(
   );
 }
 
+export type ChargeLedgerValidation = {
+  status: 'VALID' | 'INVALID' | 'DIFF' | 'NOT_CHECKED';
+  /** the stored records the generation does not produce, and the generated ones not stored (DIFF) */
+  differences?: {
+    storedRecordsCount: number;
+    unmatchedStoredRecords: IGetLedgerRecordsByChargesIdsResult[];
+    unmatchedGeneratedRecords: IGetLedgerRecordsByChargesIdsResult[];
+  };
+};
+
 /**
  * The charge's stored ledger against a fresh generation (`Charge.metadata.invalidLedger`): VALID
- * when they match (or the charge is locked, or empty), DIFF when the generation succeeds but
- * differs, INVALID when it fails or does not balance. Costly: it generates the ledger.
+ * when they match (or the charge is empty), DIFF when the generation succeeds but differs, INVALID
+ * when it fails or does not balance, NOT_CHECKED when the charge is of another business than the
+ * one the request works in. Costly: it generates the ledger.
  */
 export async function getChargeLedgerValidationStatus(
   DbCharge: IGetChargesByIdsResult,
   context: GraphQLModules.Context,
   info: GraphQLResolveInfo,
-): Promise<'VALID' | 'INVALID' | 'DIFF'> {
+): Promise<ChargeLedgerValidation['status']> {
+  return (await getChargeLedgerValidation(DbCharge, context, info)).status;
+}
+
+/** `getChargeLedgerValidationStatus`, with the records that differ when the status is DIFF. */
+export async function getChargeLedgerValidation(
+  DbCharge: IGetChargesByIdsResult,
+  context: GraphQLModules.Context,
+  info: GraphQLResolveInfo,
+): Promise<ChargeLedgerValidation> {
   const { injector } = context;
 
   try {
-    const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-    if (await isChargeLocked(DbCharge, injector, ledgerLock)) {
-      return 'VALID';
+    const { canGenerate } = await getChargeLedgerContext(DbCharge, injector);
+    if (!canGenerate) {
+      return { status: 'NOT_CHECKED' };
     }
 
     // An empty common-type charge (no transactions, documents, ledger
@@ -85,7 +105,7 @@ export async function getChargeLedgerValidationStatus(
         chargeType === ChargeTypeEnum.CreditcardBankCharge) &&
       (await isChargeEmptyForLedger(DbCharge, injector))
     ) {
-      return 'VALID';
+      return { status: 'VALID' };
     }
 
     const generatedLedgerPromise = ledgerGenerationByCharge(
@@ -110,7 +130,7 @@ export async function getChargeLedgerValidationStatus(
       generated.balance?.isBalanced === false ||
       generated.errors?.length > 0
     ) {
-      return 'INVALID';
+      return { status: 'INVALID' };
     }
 
     const fullMatching = ledgerRecordsGenerationFullMatchComparison(
@@ -118,9 +138,19 @@ export async function getChargeLedgerValidationStatus(
       generated.records,
     );
 
-    return fullMatching.isFullyMatched ? 'VALID' : 'DIFF';
+    if (fullMatching.isFullyMatched) {
+      return { status: 'VALID' };
+    }
+    return {
+      status: 'DIFF',
+      differences: {
+        storedRecordsCount: currentRecord.length,
+        unmatchedStoredRecords: fullMatching.unmatchedStorageRecords,
+        unmatchedGeneratedRecords: fullMatching.unmatchedNewRecords,
+      },
+    };
   } catch (err) {
     console.error(err);
-    return 'INVALID';
+    return { status: 'INVALID' };
   }
 }

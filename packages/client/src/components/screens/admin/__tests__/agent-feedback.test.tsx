@@ -4,41 +4,36 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentFeedbackKind, AgentFeedbackStatus } from '../../../../gql/graphql.js';
 import type { AgentFeedbackItem } from '../../../../hooks/use-agent-feedback.js';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { AgentFeedbackScreen } from '../agent-feedback.js';
 
-const {
-  feedbackState,
-  refreshMock,
-  sessionViewerState,
-  setStatusMock,
-  useAgentFeedbackMock,
-} = vi.hoisted(() => {
-  const state = {
-    fetching: false,
-    error: undefined as { message: string } | undefined,
-    feedback: [] as AgentFeedbackItem[],
-  };
-  const refresh = vi.fn();
-  return {
-    feedbackState: state,
-    refreshMock: refresh,
-    sessionViewerState: {
+const { feedbackState, refreshMock, sessionViewerState, setStatusMock, useAgentFeedbackMock } =
+  vi.hoisted(() => {
+    const state = {
       fetching: false,
-      viewer: { isSuperAdmin: true } as { isSuperAdmin: boolean } | null,
-    },
-    setStatusMock: vi.fn(
-      async (feedback: { id: string; businessId: string; status: AgentFeedbackStatus }) => ({
-        id: feedback.id,
-        status: feedback.status,
-      }),
-    ),
-    useAgentFeedbackMock: vi.fn((_options: { status: unknown; pause?: boolean }) => ({
-      ...state,
-      refresh,
-    })),
-  };
-});
+      error: undefined as { message: string } | undefined,
+      feedback: [] as AgentFeedbackItem[],
+    };
+    const refresh = vi.fn();
+    return {
+      feedbackState: state,
+      refreshMock: refresh,
+      sessionViewerState: {
+        fetching: false,
+        viewer: { isSuperAdmin: true } as { isSuperAdmin: boolean } | null,
+      },
+      setStatusMock: vi.fn(
+        async (feedback: { id: string; businessId: string; status: AgentFeedbackStatus }) => ({
+          id: feedback.id,
+          status: feedback.status,
+        }),
+      ),
+      useAgentFeedbackMock: vi.fn((_options: { status: unknown; pause?: boolean }) => ({
+        ...state,
+        refresh,
+      })),
+    };
+  });
 
 vi.mock('../../../../hooks/use-agent-feedback.js', () => ({
   AGENT_FEEDBACK_LIMIT: 200,
@@ -57,8 +52,9 @@ vi.mock('../../../../hooks/use-viewer.js', () => ({
   }),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const GUILD_ID = '00000000-0000-0000-0000-0000000000a1';
 const LTD_ID = '00000000-0000-0000-0000-0000000000a2';

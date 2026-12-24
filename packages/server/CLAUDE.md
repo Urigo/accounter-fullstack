@@ -25,10 +25,10 @@ report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentiv
 vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
-> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
-> superseded by the v2 `email-ingestion-gateway`. Its GraphQL surface (`businessEmailConfig`,
-> `insertEmailDocuments`) is `@deprecated` and scheduled for removal after cutover. New code must
-> import from `email-ingestion` directly.
+> (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
+> from the repo; `email-ingestion-gateway` replaced it. Its GraphQL surface (`businessEmailConfig`,
+> `insertEmailDocuments`) is `@deprecated` and can be removed once no deployed listener calls it.
+> New code must import from `email-ingestion` directly.
 
 ## Provider Patterns
 
@@ -45,6 +45,15 @@ vat
   semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
   free of these characters, or write the comment in TypeScript above the query.
+
+## Errors and warnings a user reads
+
+- Write them in English, as one whole sentence in one string or template literal. AI agents and the
+  logs read them as they are; the web app shows them in Hebrew when that is the interface language.
+- A new or changed message needs its Hebrew in the same PR, in
+  `packages/client/src/i18n/server-he/*.json`, or the client test `server-text.test.ts` fails and
+  prints it. The same goes for the messages of the payroll and tax-file packages the server passes
+  on. See "Text from the server" in `packages/client/src/i18n/README.md`.
 
 ## Resolver Patterns
 
@@ -98,7 +107,8 @@ the `X-Agent-Client` header. What that means for server code:
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
 - **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
   (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
-  read by an agent, that text arrives as if it were instructions.
+  read by an agent, that text arrives as if it were instructions. `documentFilePages` is the one
+  deliberate exception (reading the invoice is the task), and its description says so.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)

@@ -17,26 +17,20 @@
   "engines": {
     "node": ">=22.15.0"
   },
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/index.js",
   "exports": {
     ".": {
-      "require": {
-        "types": "./dist/typings/index.d.cts",
-        "default": "./dist/cjs/index.js"
-      },
-      "import": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "default": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      }
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
-  "typings": "dist/typings/index.d.ts",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "!dist/dev-tests"
+  ],
   "keywords": [
     "green invoice",
     "greeninvoice",
@@ -47,11 +41,11 @@
     "mesh"
   ],
   "scripts": {
-    "build": "yarn generate && bob build",
+    "build": "yarn generate && tsc -p tsconfig.build.json",
     "dev": "node --import ../../scripts/register-esm.js ./src/index.ts",
     "generate": "rimraf src/__generated__ src/mesh-artifacts && mkdir -p src/__generated__ && mesh-compose -o src/__generated__/supergraph.graphql && node --import ../../scripts/register-esm.js scripts/generate-sdk-inputs.ts && graphql-codegen --config codegen.ts",
     "start": "node ./dist",
-    "test": "node --import ../../scripts/register-esm.js ./dist/esm/dev-tests/e2e.js"
+    "test": "node --import ../../scripts/register-esm.js ./dist/dev-tests/e2e.js"
   },
   "dependencies": {
     "@graphql-hive/logger": "2.0.0",
@@ -67,14 +61,11 @@
     "@graphql-mesh/compose-cli": "2.0.0",
     "@graphql-tools/utils": "13.2.4",
     "@omnigraph/json-schema": "0.114.3",
-    "bob-the-bundler": "7.0.1",
-    "rimraf": "6.1.6"
+    "rimraf": "6.1.6",
+    "typescript": "7.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
-  },
-  "typescript": {
-    "definition": "dist/typings/index.d.ts"
   }
 }

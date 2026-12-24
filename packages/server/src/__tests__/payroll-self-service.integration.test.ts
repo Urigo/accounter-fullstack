@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -19,9 +18,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * sees and changes only their own worker record, cannot reach the owner's payroll queries, and
  * cannot change a month whose payroll is finalized. All names and ids are synthetic.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

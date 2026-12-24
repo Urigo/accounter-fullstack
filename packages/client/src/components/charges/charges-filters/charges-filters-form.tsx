@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { ChargeFilter } from '../../../gql/graphql.js';
 import { resetFilterForm } from '../../../helpers/form.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { accountantApprovalOptions } from '../../common/inputs/update-accountant-status.js';
 import { Accordion } from '../../ui/accordion.js';
 import { Button } from '../../ui/button.js';

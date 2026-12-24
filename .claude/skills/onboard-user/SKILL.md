@@ -18,8 +18,8 @@ gaps. This file adds what an agent must do differently from a person.
    the root `.env`: pass `POSTGRES_*` explicitly on every command that touches a database (server,
    migrations, codegen, tests, seeds). Do not read `.env` files and do not add `ALLOW_REMOTE_DB`,
    `ALLOW_DEMO_SEED` or `ALLOW_DEMO_SEED_DATABASE` to any command.
-2. **Check which Accounter an MCP connector points at** before using its write tools: call
-   `accounter_list_business_memberships` and compare with the tenant you are onboarding. A connector
+2. **Check which Accounter an MCP connector points at** before using `accounter_mutate`: run
+   `myBusinesses` with `accounter_query` and compare with the tenant you are onboarding. A connector
    set up in the user's Claude client is usually the deployed one.
 3. **Ask which email the owner's sign-in shows** (Google reports the Workspace address for an
    aliased Gmail). Create the tenant with that address.
@@ -42,20 +42,19 @@ Follow the steps in the runbook in order. At each step verify before moving on:
 - After creating financial accounts: one per bank account and per card, numbers matching what the
   scraper reports.
 - After each scrape: count transactions per account and date range in the database or through
-  `accounter_get_transactions`. "Skipped" for every row usually means the rows collide with another
-  tenant's or the account is missing, not that they already exist.
+  `searchTransactions` (`accounter_query`). "Skipped" for every row usually means the rows collide
+  with another tenant's or the account is missing, not that they already exist.
 - After categorising: every charge has a description and a tag; report how many transactions were
   left without a business and why.
 
 ## Categorising with the MCP tools
 
-- Page `accounter_get_charges` with `pageSize: 40` when `includeTransactions` is on. If a result
-  carries `continuation.reason: "payload_size"`, rows were dropped from that page; repeat it with a
-  smaller page.
+- Start from `uncategorizedTransactionGroups`; the steps are in the runbook. A result too long for
+  one answer is cut at a whole row and says which rows it shows and how to get the next ones.
 - Build the whole plan (group → business, tag, description, type) before writing anything, and show
   the user a summary of it.
-- Create each tag and business once. Both tools refuse a name that already exists and return the
-  existing id; use it.
+- Create each tag and business once: look it up first (`listTags`, `searchBusinesses`) and reuse an
+  existing id.
 - Leave cash withdrawals, cheques and rows you cannot identify without a business rather than
   guessing one.
 - Mark card bills on the bank account as `CREDITCARD_BANK`.

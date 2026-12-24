@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { RegenerateLedgerDocument, type RegenerateLedgerMutation } from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -70,7 +71,7 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
 
       // Every charge failed — surface the combined message via the error branch.
       if (failures.length > 0 && failures.length === results.length) {
-        throw new Error(failures.map(failure => failure.message).join('\n'));
+        throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
       }
 
       return results;

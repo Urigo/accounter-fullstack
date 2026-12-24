@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -10,9 +11,11 @@ import type { ChargeType } from '@/helpers/charges.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
-import { ChargeMatchesTableFieldsFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { t } from '../../i18n/index.js';
+import type {
+  ChargeMatches_matches$data,
+  ChargeMatches_matches$key,
+} from '../../relay/__generated__/ChargeMatches_matches.graphql.js';
 import { MergeChargesButton } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -25,9 +28,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ChargeMatchesRow } from './charge-matches-row.js';
 import { columns } from './columns.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment ChargeMatchesTableFields on ChargeMatch {
+const matchesFragment = graphql`
+  fragment ChargeMatches_matches on ChargeMatch @relay(plural: true) {
     charge {
       id
       __typename
@@ -76,7 +78,7 @@ export interface ChargeMatchRow {
   tags: Array<{
     id: string;
     name: string;
-    namePath?: string[];
+    namePath?: readonly string[];
   }>;
   taxCategoryId?: string;
   taxCategoryName?: string;
@@ -85,42 +87,41 @@ export interface ChargeMatchRow {
 }
 
 function convertChargeMatchFragmentToTableRow(
-  data: FragmentType<typeof ChargeMatchesTableFieldsFragmentDoc>,
+  match: ChargeMatches_matches$data[number],
   selectCharge: (id: string | null) => void,
   selectedChargeId: string | null,
 ): ChargeMatchRow {
-  const fragmentData = getFragmentData(ChargeMatchesTableFieldsFragmentDoc, data);
   const rawDate =
-    fragmentData.charge.minDocumentsDate ||
-    fragmentData.charge.minEventDate ||
-    fragmentData.charge.minDebitDate ||
+    match.charge.minDocumentsDate ||
+    match.charge.minEventDate ||
+    match.charge.minDebitDate ||
     undefined;
   return {
-    id: fragmentData.charge.id,
-    confidenceScore: fragmentData.confidenceScore,
-    type: fragmentData.charge.__typename!,
+    id: match.charge.id,
+    confidenceScore: match.confidenceScore,
+    type: match.charge.__typename as ChargeType,
     date: rawDate,
-    amountRaw: fragmentData.charge.totalAmount?.raw,
-    amountFormatted: fragmentData.charge.totalAmount?.formatted,
-    vatAmountRaw: fragmentData.charge.vat?.raw,
-    vatAmountFormatted: fragmentData.charge.vat?.formatted,
-    business: fragmentData.charge.counterparty ?? undefined,
-    description: fragmentData.charge.userDescription ?? undefined,
-    tags: fragmentData.charge.tags.map(tag => ({
+    amountRaw: match.charge.totalAmount?.raw,
+    amountFormatted: match.charge.totalAmount?.formatted,
+    vatAmountRaw: match.charge.vat?.raw,
+    vatAmountFormatted: match.charge.vat?.formatted,
+    business: match.charge.counterparty as NamedFinancialEntityRef | undefined,
+    description: match.charge.userDescription ?? undefined,
+    tags: match.charge.tags.map(tag => ({
       id: tag.id,
       name: tag.name,
       namePath: tag.namePath ?? undefined,
     })),
-    taxCategoryId: fragmentData.charge.taxCategory?.id,
-    taxCategoryName: fragmentData.charge.taxCategory?.name,
+    taxCategoryId: match.charge.taxCategory?.id,
+    taxCategoryName: match.charge.taxCategory?.name,
     selectCharge,
-    isSelected: fragmentData.charge.id === selectedChargeId,
+    isSelected: match.charge.id === selectedChargeId,
   };
 }
 
 type Props = {
   originChargeId: string;
-  chargesProps?: FragmentType<typeof ChargeMatchesTableFieldsFragmentDoc>[];
+  chargesProps?: ChargeMatches_matches$key;
   onChange: () => void;
 };
 
@@ -154,14 +155,15 @@ export const ChargeMatchesTable = ({
     );
   }, [selectedChargeId, onChange, originChargeId]);
 
+  const matches = useFragment(matchesFragment, chargesProps);
   const charges = useMemo(
     () =>
-      chargesProps
+      matches
         ?.map(rawCharge =>
           convertChargeMatchFragmentToTableRow(rawCharge, setSelectedChargeId, selectedChargeId),
         )
         .sort((a, b) => b.confidenceScore - a.confidenceScore) ?? [],
-    [chargesProps, selectedChargeId],
+    [matches, selectedChargeId],
   );
 
   const table = useTable({

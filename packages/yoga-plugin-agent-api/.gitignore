@@ -1,6 +1,5 @@
 node_modules
 dist
 coverage
-.bob
 .DS_Store
 *.log

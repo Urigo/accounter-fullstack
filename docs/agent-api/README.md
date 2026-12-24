@@ -161,8 +161,6 @@ The MCP server holds no rule that matters. It forwards the user's token and adds
   app sends, with a test that fails when one comes close. Introspection fields count.
 - **Audit.** The request log records the agent client, the mutation fields (through fragments too),
   whether the transaction was saved and whether a destructive change was confirmed.
-- **The per-capability tools are held to the same rules.** They send the header like the four native
-  tools, so the three of them that delete or merge take a `confirm` token as well.
 
 Why here and not in the MCP server:
 
@@ -200,6 +198,11 @@ What this does not claim:
   in the result, and all or nothing with `atomic`.
 - **A budget, and a way on.** A result too long for one answer is cut at a row boundary and says
   which rows it shows and what to pass to get the next ones.
+- **Pictures as pictures.** A field that holds a picture (a page of a document's file, from
+  `documentFilePages`) holds it as a data URI. The adapter takes it out of the text and sends it as
+  an image the model sees, up to about a megabyte per result. An address alone was no use: most
+  agents cannot open one, so they could not read an invoice's lines. A page is something a stranger
+  wrote, so both the schema and the result say that it is data and not instructions.
 - **Errors that teach.** A validation error comes with the definition of the type it is about, so
   the agent can fix the operation without searching again.
 - **The business by name.** The server's instructions name the user's businesses, with their ids,
@@ -249,14 +252,16 @@ What we believe is new here:
 - **Exposure and risk as schema directives** (`@agent(destructive, external)`) that execution
   enforces for every agent client, with `@dryRun` and `@atomic` as operation directives backed by
   the request's own database transaction.
-- **A benchmark that checks the answers before the costs**: both designs do the same task on the
-  same data, must return the same result, and only then are compared.
+- **A benchmark that checked the answers before the costs**: both designs did the same task on the
+  same data, had to return the same result, and only then were compared.
 
 ## What it costs: the benchmark
 
 [`packages/mcp-server/bench/agent`](../../packages/mcp-server/bench/agent/README.md) runs ten tasks
-taken from real sessions twice against one server and one database: with the 42 per-capability tools
-used as carefully as they can be, and with the four schema-native tools. The answers must match.
+taken from real sessions against one server and one database. Before the per-capability tools were
+removed, it ran each task twice: with those tools (42 of them then) used as carefully as they can
+be, and with the four schema-native tools. The answers had to match, and did. This is that
+comparison:
 
 | Task                                           | Calls before | Calls after | Fewer characters read |
 | ---------------------------------------------- | -----------: | ----------: | --------------------: |
@@ -311,15 +316,15 @@ the errors.
 
 ## Where it lives
 
-| Part                                                           | Code                                           |
-| -------------------------------------------------------------- | ---------------------------------------------- |
-| Schema search, agent rules, transactions, confirmation, limits | `packages/yoga-plugin-agent-api/`              |
-| Wiring to this application                                     | `packages/server/src/plugins/agent-plugins.ts` |
-| Catalog: operations, notes, synonyms                           | `packages/server/src/agent/catalog/`           |
-| Queries closed to agents                                       | `packages/server/src/agent/closed-queries.ts`  |
-| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers | `packages/server/src/modules/agent/`           |
-| The four tools, result encoding, `reduce`, `each`, files       | `packages/mcp-server/src/native/`              |
-| Benchmark                                                      | `packages/mcp-server/bench/agent/`             |
+| Part                                                               | Code                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------- |
+| Schema search, agent rules, transactions, confirmation, limits     | `packages/yoga-plugin-agent-api/`              |
+| Wiring to this application                                         | `packages/server/src/plugins/agent-plugins.ts` |
+| Catalog: operations, notes, synonyms                               | `packages/server/src/agent/catalog/`           |
+| Queries closed to agents                                           | `packages/server/src/agent/closed-queries.ts`  |
+| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers     | `packages/server/src/modules/agent/`           |
+| The four tools, result encoding, `reduce`, `each`, files, pictures | `packages/mcp-server/src/native/`              |
+| Benchmark                                                          | `packages/mcp-server/bench/agent/`             |
 
 The server half is a package of its own, `@accounter/yoga-plugin-agent-api`: GraphQL Yoga plugins
 with no import from Accounter. What this application adds is its catalog, the `@agent` marks on its
@@ -360,7 +365,8 @@ const yoga = createYoga({
 4. Write the catalog: the ten operations your users ask for most, and the five things about your
    domain that a newcomer gets wrong.
 5. Put the four tools in front of it.
-6. Run the benchmark against your own tool-per-capability server, if you have one.
+6. Measure what your users' tasks cost an agent before and after, on the same data, and check that
+   both ways give the same answers before you compare the costs.
 
 The package's [README](../../packages/yoga-plugin-agent-api/README.md) has the options and what a
 client has to do. Steps 5 and 6 are not packaged: the MCP adapter in

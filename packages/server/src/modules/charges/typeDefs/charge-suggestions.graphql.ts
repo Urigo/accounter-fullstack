@@ -33,7 +33,7 @@ export default gql`
     missingInfoSuggestions: ChargeSuggestions
     " a counterparty for the charge's transactions that have none (fees aside). Null when there are none, or when the per-transaction suggestions do not agree on one business "
     counterpartySuggestion: ChargeCounterpartySuggestion
-    " a quick fix for a charge whose transactions are all bank fees (a fee charged and refunded, a lone fee): book it as a COMMON charge on the general fees tax category, which needs no counterparty, documents or VAT. Null unless the charge has no stored type, has transactions and every one of them is a fee, and does not already carry the general fees tax category "
+    " a quick fix for a charge whose transactions are all bank fees (a fee charged and refunded, a lone fee): book it as a COMMON charge on the general fees tax category, which needs no counterparty, documents or VAT. Null unless the charge has transactions, every one of them a fee, and either has no stored type and does not already carry the general fees tax category, or is stored as FINANCIAL, a type meant for charges with no bank transactions "
     generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 

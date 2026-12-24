@@ -50,6 +50,11 @@ import { DocumentsBatchActionsMenu } from './documents-batch-actions-menu.js';
           currency
         }
         isIncome
+        vat {
+          raw
+          formatted
+          currency
+        }
         counterparty {
           __typename
           id

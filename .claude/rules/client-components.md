@@ -65,7 +65,9 @@ Errors: `<Alert variant="destructive">` with `AlertTitle` and `AlertDescription`
 
 ## GraphQL Integration
 
-- Queries: `const [{ data, fetching, error }] = useQuery({ query: YourQueryDocument })`.
+- New queries go through Relay: a `graphql` tag in the component's file, read with `useFragment` or
+  `useSectionQuery` (`packages/client/src/relay/README.md`). Screens still on urql read with
+  `const [{ data, fetching, error }] = useQuery({ query: YourQueryDocument })`.
 - Mutations: wrap in a custom hook under `src/hooks/` (e.g. `useAcceptInvitation`). The hook handles
   `useMutation`, error handling via `handleCommonErrors`, and toast notifications (loading →
   success/error). Components consume the simplified `{ fetching, error, doAction }` return value —
