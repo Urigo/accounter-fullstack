@@ -84,8 +84,83 @@ describe('dynamicReportSheets', () => {
     expect(rows.map(row => [row['Name'], row['Account ID'], row['Amount (ILS)']])).toEqual([
       ['Reserve', 'reserve', -40],
       ['Deferred tax', 'deferred-tax', -60],
-      ['Total', null, -100],
+      ['Total missing from the report', null, -100],
     ]);
+  });
+
+  describe('for a profit and loss report', () => {
+    const PROFIT_AND_LOSS: DynamicReportXlsxInput = {
+      ...INPUT,
+      template: [
+        heading('result', 'report', 'Result'),
+        account('sales', 'result'),
+        // left over from an earlier year, with no balance in this one
+        account('empty', 'result'),
+      ],
+      balances: [
+        { id: 'sales', balance: 900 },
+        { id: 'bank', balance: -640 },
+        { id: 'client', balance: -300 },
+        { id: 'tax', balance: -60 },
+        { id: 'unsorted', balance: 100 },
+        { id: 'empty', balance: 0 },
+      ],
+      entities: [
+        ...INPUT.entities,
+        { id: 'sales', name: 'Sales', sort_code: 810, irs_code: null },
+        { id: 'tax', name: 'Tax', sort_code: 999, irs_code: null },
+        { id: 'unsorted', name: 'Unsorted', sort_code: null, irs_code: null },
+      ],
+    };
+    const leftOut = async (input: DynamicReportXlsxInput) => {
+      const { 'Not in the report': rows } = await writeAndRead(dynamicReportSheets(input));
+      return rows.map(row => [row['Name'], row['Statement'], row['Amount (ILS)']]);
+    };
+    const BALANCE_SHEET_ROWS = [
+      ['Bank', 'Balance sheet', 640],
+      ['Client', 'Balance sheet', 300],
+      [
+        'Total of the balance sheet accounts, which are not part of a profit and loss report',
+        null,
+        940,
+      ],
+    ];
+
+    it('lists its own missing accounts first, apart from the balance sheet accounts', async () => {
+      expect(await leftOut(PROFIT_AND_LOSS)).toEqual([
+        // it may belong to either statement, so it is worth a look
+        ['Unsorted', null, -100],
+        ['Tax', 'Profit and loss', 60],
+        ['Total missing from the report', null, -40],
+        ...BALANCE_SHEET_ROWS,
+      ]);
+    });
+
+    it('says so when only balance sheet accounts are left out', async () => {
+      expect(
+        await leftOut({
+          ...PROFIT_AND_LOSS,
+          balances: PROFIT_AND_LOSS.balances.filter(({ id }) => id !== 'tax' && id !== 'unsorted'),
+        }),
+      ).toEqual([
+        ['Every profit and loss account with a balance is in the report', null, 0],
+        ...BALANCE_SHEET_ROWS,
+      ]);
+    });
+
+    it('counts every account as missing once the report places a balance sheet account', async () => {
+      expect(
+        await leftOut({
+          ...PROFIT_AND_LOSS,
+          template: [...PROFIT_AND_LOSS.template, account('bank', 'result')],
+        }),
+      ).toEqual([
+        ['Unsorted', null, -100],
+        ['Client', 'Balance sheet', 300],
+        ['Tax', 'Profit and loss', 60],
+        ['Total missing from the report', null, 260],
+      ]);
+    });
   });
 
   it('says so when the report leaves nothing out', async () => {
