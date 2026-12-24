@@ -20,6 +20,7 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { ProfitAndLossXlsxButton } from '../shared/report-xlsx-button.js';
 import { ProfitAndLossReportFilter } from './profit-and-loss-report-filters.js';
 
 // Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
@@ -238,7 +239,12 @@ export const ProfitAndLossReport = (): ReactElement => {
   return (
     <PageLayout
       title={t('Profit and Loss Report')}
-      headerActions={<PrintToPdfButton filename={`profit_and_loss_${year}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <ProfitAndLossXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`profit_and_loss_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />

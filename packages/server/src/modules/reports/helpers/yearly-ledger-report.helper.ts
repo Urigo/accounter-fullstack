@@ -1,15 +1,17 @@
-import type { SingleSidedLedgerRecord } from '../../../__generated__/types.js';
 import { compareTimelessDates } from '../../../shared/helpers/index.js';
-import type { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 
-export function sortEntityRecordsAndAddBalance(
+type Movement = {
+  id: string;
+  invoiceDate: TimelessDateString;
+  amount: { raw: number };
+};
+
+/** Sorts an account's movements by invoice date, then by ID, and adds the balance after each. */
+export function sortEntityRecordsAndAddBalance<T extends Movement>(
   openingBalance: number,
-  records: (Omit<SingleSidedLedgerRecord, 'balance' | 'counterParty'> & {
-    counterParty?: IGetAllFinancialEntitiesResult;
-  })[],
-): (Omit<SingleSidedLedgerRecord, 'counterParty'> & {
-  counterParty?: IGetAllFinancialEntitiesResult;
-})[] {
+  records: T[],
+): (T & { balance: number })[] {
   const sortedRecords = records.sort((a, b) => {
     const diff = compareTimelessDates(a.invoiceDate, b.invoiceDate);
     if (diff === 0) {
@@ -19,15 +21,11 @@ export function sortEntityRecordsAndAddBalance(
   });
 
   let balance = openingBalance;
-  const recordsWithBalance: (Omit<SingleSidedLedgerRecord, 'counterParty'> & {
-    counterParty?: IGetAllFinancialEntitiesResult;
-  })[] = sortedRecords.map(record => {
+  return sortedRecords.map(record => {
     balance += record.amount.raw;
     return {
       ...record,
       balance,
     };
   });
-
-  return recordsWithBalance;
 }

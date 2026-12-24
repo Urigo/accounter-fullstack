@@ -20,6 +20,7 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { TaxReportFilter } from './tax-report-filters.js';
 
 // Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
@@ -309,7 +310,12 @@ export const TaxReport = (): ReactElement => {
   return (
     <PageLayout
       title={t('Tax Report')}
-      headerActions={<PrintToPdfButton filename={`tax_report_${year}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <TaxReportXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`tax_report_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />

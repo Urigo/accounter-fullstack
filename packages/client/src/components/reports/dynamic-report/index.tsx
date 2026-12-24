@@ -29,6 +29,7 @@ import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dy
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
 import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-context.js';
+import { DynamicReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { ChangePeriodDialog, type ChangePeriodDialogRef } from './dialogs/change-period-dialog.js';
 import {
   DeleteBranchConfirmation,
@@ -1011,7 +1012,8 @@ export function DynamicReport() {
       nodeId => effectiveStatuses.get(nodeId)?.status,
       branchId => branchStatus(approvalStats.get(branchId)),
     );
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    // the byte order mark tells Excel the file is UTF-8; without it Hebrew names come out garbled
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1060,6 +1062,15 @@ export function DynamicReport() {
         onDuplicate={() => currentTemplate && handleDuplicateTemplate(currentTemplate)}
         onDelete={() => currentTemplate && handleDeleteTemplate(currentTemplate)}
         onDownloadCSV={handleDownloadCSV}
+        xlsxButton={
+          <DynamicReportXlsxButton
+            name={currentTemplate?.name ?? null}
+            fromDate={ledgerFilter.fromDate}
+            toDate={ledgerFilter.toDate}
+            ownerId={scopeOwnerId}
+            isDirty={isDirty}
+          />
+        }
         isLocked={currentTemplate?.isLocked ?? false}
         datesDisabled={hasDraftPeriod}
         onChangePeriod={handleChangePeriod}
