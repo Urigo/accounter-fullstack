@@ -170,11 +170,11 @@ An owner invites an employee (`employee` role) linked to their own worker record
 and enters their vacation and sickness days for the month. Every payroll query checks the link on
 the server; nothing relies on the client hiding data.
 
-Accounter does not email the invitation. The invite dialog shows its link once, to copy and send;
-the server keeps only a hash of the token. When the email already signs in to the business (the
-owner adding themself as a worker, say), no invitation is made: such a member could not accept one,
-since they already have a membership, so the worker is linked to their login at once. Only a login
-whose email Auth0 reports as verified counts.
+The invitation is emailed if the server has an email provider. If it has none, the invite dialog
+shows the link once, to copy and send; the server keeps only a hash of the token. When the email
+already signs in to the business (the owner adding themself as a worker, say), no invitation is
+made: such a member could not accept one, since they already have a membership, so the worker is
+linked to their login at once. Only a login whose address was verified counts.
 
 ## Audit
 
