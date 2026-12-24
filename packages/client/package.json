@@ -30,6 +30,7 @@
     "og:images": "node --import ../../scripts/register-esm.js og-images.ts",
     "preview": "vite preview",
     "relay": "mkdir -p src/relay/__generated__ && relay-compiler",
+    "screenshots": "node --import ../../scripts/register-esm.js demo-screenshots/capture.ts",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build",
     "sync:honeycomb": "node sync-honeycomb.ts"

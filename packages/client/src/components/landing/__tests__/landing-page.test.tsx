@@ -1,11 +1,22 @@
 // @vitest-environment happy-dom
 
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_REQUEST_EMAIL } from '../../../lib/access-request.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { LandingPage } from '../index.js';
 import { CONTENT } from '../landing-content.js';
+import {
+  SCREEN_NAMES,
+  SCREEN_SIZE,
+  SCREEN_THEMES,
+  SCREEN_VIEWPORT,
+  SCREEN_WIDTHS,
+  screenFileName,
+  screenUrl,
+} from '../landing-screens.js';
 import { LANDING_SEO, landingLangOfPath, type LandingLang } from '../landing-seo.js';
 
 const { loginWithRedirectMock, setThemeMock, themeMock } = vi.hoisted(() => ({
@@ -183,13 +194,104 @@ describe.each(['he', 'en'] as const)('LandingPage in %s', lang => {
 
   it('marks its drawn examples as examples', () => {
     const container = open(lang);
-    const captions = [...container.querySelectorAll('figcaption')].map(
+    const captions = [...container.querySelectorAll('figure:not([data-screen]) > figcaption')].map(
       caption => caption.textContent ?? '',
     );
 
     expect(captions.length).toBeGreaterThanOrEqual(3);
     for (const caption of captions) {
       expect(caption).toContain(CONTENT[lang].exampleNote);
+    }
+  });
+
+  it('says of every figure what it is: a drawn example, or a screen of the demo company', () => {
+    const container = open(lang);
+    const figures = [...container.querySelectorAll('figure')];
+
+    expect(figures.length).toBeGreaterThanOrEqual(3 + SCREEN_NAMES.length);
+    for (const figure of figures) {
+      const note = figure.hasAttribute('data-screen')
+        ? CONTENT[lang].screenNote
+        : CONTENT[lang].exampleNote;
+      expect(figure.querySelector('figcaption')?.textContent).toContain(note);
+    }
+  });
+
+  it('shows each screen of the app once, described in its own language', () => {
+    const container = open(lang);
+    const shown = [...container.querySelectorAll('figure[data-screen]')].map(figure => ({
+      name: figure.getAttribute('data-screen'),
+      alt: figure.querySelector('img')?.getAttribute('alt'),
+      caption: figure.querySelector('figcaption')?.textContent,
+    }));
+
+    expect(shown.map(screen => screen.name).sort()).toEqual([...SCREEN_NAMES].sort());
+    for (const screen of shown) {
+      const { alt, caption } = CONTENT[lang].screens[screen.name as (typeof SCREEN_NAMES)[number]];
+      expect(screen.alt).toBe(alt);
+      expect(screen.caption).toContain(caption);
+    }
+  });
+
+  it('puts the hero’s screen under the drawn example, and one in the tax forms and in payroll', () => {
+    const container = open(lang);
+    const sectionOf = (name: string): string | undefined =>
+      container.querySelector(`figure[data-screen="${name}"]`)?.closest('section')?.id;
+
+    expect(sectionOf('charges')).toBe('top');
+    expect(sectionOf('vat-report')).toBe('compliance');
+    expect(sectionOf('payroll')).toBe('payroll');
+  });
+
+  it.each(SCREEN_THEMES)('loads the %s pictures in that theme, sized, and only when reached', theme => {
+    themeMock.resolvedTheme = theme;
+    const container = open(lang);
+    const images = [...container.querySelectorAll<HTMLImageElement>('figure[data-screen] img')];
+
+    expect(images).toHaveLength(SCREEN_NAMES.length);
+    for (const image of images) {
+      const name = image.closest('figure')?.getAttribute('data-screen') as
+        | (typeof SCREEN_NAMES)[number]
+        | undefined;
+      expect(name).toBeDefined();
+      expect(image.getAttribute('src')).toBe(screenUrl(name!, lang, theme, SCREEN_WIDTHS[0]));
+      expect(image.getAttribute('srcset')).toBe(
+        SCREEN_WIDTHS.map(width => `${screenUrl(name!, lang, theme, width)} ${width}w`).join(', '),
+      );
+      expect(image.getAttribute('sizes')).toBeTruthy();
+      expect(image.getAttribute('width')).toBe(String(SCREEN_SIZE.width));
+      expect(image.getAttribute('height')).toBe(String(SCREEN_SIZE.height));
+      // None of them is the first thing read, so none is fetched before it is reached.
+      expect(image.getAttribute('loading')).toBe('lazy');
+      expect(image.getAttribute('decoding')).toBe('async');
+    }
+  });
+});
+
+describe('the screenshots the page asks for', () => {
+  const folder = path.resolve(import.meta.dirname, '../../../../public/screenshots');
+  /** What a picture may weigh, by its width: the page shows four of them. */
+  const budget: Record<(typeof SCREEN_WIDTHS)[number], number> = { 1104: 110_000, 2208: 260_000 };
+
+  it('reserves a whole number of pixels, in the proportions of the window they are taken in', () => {
+    expect(Number.isInteger(SCREEN_SIZE.height)).toBe(true);
+    expect(SCREEN_SIZE.width / SCREEN_SIZE.height).toBeCloseTo(
+      SCREEN_VIEWPORT.width / SCREEN_VIEWPORT.height,
+      2,
+    );
+  });
+
+  it('are all in the repository, each within its weight', () => {
+    for (const name of SCREEN_NAMES) {
+      for (const lang of ['he', 'en'] as const) {
+        for (const theme of SCREEN_THEMES) {
+          for (const width of SCREEN_WIDTHS) {
+            const file = path.join(folder, screenFileName(name, lang, theme, width));
+            expect(existsSync(file), file).toBe(true);
+            expect(statSync(file).size, file).toBeLessThanOrEqual(budget[width]);
+          }
+        }
+      }
     }
   });
 });

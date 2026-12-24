@@ -1,3 +1,4 @@
+import type { ScreenName } from './landing-screens.js';
 import type { LandingLang } from './landing-seo.js';
 
 /**
@@ -12,7 +13,8 @@ import type { LandingLang } from './landing-seo.js';
  * Every claim here is about something on `main`, apart from the roadmap section,
  * whose items say whether they are being built or only planned. The figures in the
  * example panels (a charge, a payslip, a conversation) are invented, and each
- * panel says so.
+ * panel says so. The screenshots are of the app itself, holding the books of a demo
+ * company that is invented too (`landing-screens.ts`), and each says that.
  */
 
 export type { LandingLang } from './landing-seo.js';
@@ -58,6 +60,14 @@ export type LandingContent = {
   dir: 'ltr' | 'rtl';
   /** Under every invented panel, so none of them reads as a customer's data. */
   exampleNote: string;
+  /** Under every screenshot: it is the app, and the books in it are a demo company's. */
+  screenNote: string;
+  /**
+   * The screenshots. `alt` says what the picture shows to a reader who cannot see it, with the
+   * figures that are in it (`company.test.ts` on the server holds the demo data to them);
+   * `caption` is the line under the picture.
+   */
+  screens: Record<ScreenName, { alt: string; caption: string }>;
   nav: {
     sections: LandingSection[];
     login: string;
@@ -184,6 +194,27 @@ export const NPM_PACKAGES: string[] = [
 const EN: LandingContent = {
   dir: 'ltr',
   exampleNote: 'An example. The figures are invented.',
+  screenNote:
+    'A screen of the app, with the books of a demo company. Every name and figure is invented.',
+  screens: {
+    charges: {
+      alt: 'The All Charges screen of Accounter with one charge open: a bank debit of 472 shekels to Shaked Office Supplies, the tax invoice it paid, and the two ledger records written from them, with 400 of office expenses and 72 of input VAT.',
+      caption:
+        'One charge in the app: the bank transaction, the invoice, and the ledger records written from the two.',
+    },
+    'vat-report': {
+      alt: 'The monthly VAT report for November 2026, marked ready to file: taxable sales of 64,500 shekels, 11,610 of VAT on them, 2,239 of input VAT and 9,371 to pay, the amount that was paid, next to the button that generates the PCN874 file.',
+      caption: 'The VAT report of a month, ready to file.',
+    },
+    payroll: {
+      alt: 'The payroll run of November 2026, finalized, for four employees: gross pay of 72,100 shekels, 53,615 net to pay and an employer cost of 90,814, a row of deductions for each employee, and the totals of Form 102 and of the pension and study funds.',
+      caption: 'A month of payroll, from gross pay to Form 102.',
+    },
+    business: {
+      alt: 'The page of a customer, Galil Freight Systems, open on its charges: a monthly retainer of 56,640 shekels with VAT for each month of 2026, each with its payment, its invoice and its ledger records.',
+      caption: 'A customer’s page: every charge with them, month by month.',
+    },
+  },
   nav: {
     sections: [
       { id: 'how-it-works', label: 'How it works' },
@@ -652,6 +683,25 @@ const EN: LandingContent = {
 const HE: LandingContent = {
   dir: 'rtl',
   exampleNote: 'דוגמה. המספרים בדויים.',
+  screenNote: 'מסך מתוך המערכת, עם הספרים של חברה לדוגמה. כל השמות והמספרים בדויים.',
+  screens: {
+    charges: {
+      alt: 'מסך כל החיובים ב־Accounter, עם חיוב אחד פתוח: חיוב בנק של 472 שקלים לשקד ציוד משרדי, חשבונית המס ששולמה בו, ושתי פקודות היומן שנכתבו מהם, עם 400 הוצאות משרד ו־72 מע״מ תשומות.',
+      caption: 'חיוב אחד במערכת: תנועת הבנק, החשבונית, ופקודות היומן שנכתבו מהשתיים.',
+    },
+    'vat-report': {
+      alt: 'דוח המע״מ החודשי לנובמבר 2026, מסומן כמוכן להגשה: עסקאות חייבות של 64,500 שקלים, 11,610 מע״מ עליהן, 2,239 מע״מ תשומות ו־9,371 לתשלום, הסכום ששולם, לצד הכפתור שמפיק את קובץ PCN874.',
+      caption: 'דוח מע״מ של חודש, מוכן להגשה.',
+    },
+    payroll: {
+      alt: 'ריצת השכר של נובמבר 2026, סופית, לארבעה עובדים: ברוטו של 72,100 שקלים, 53,615 נטו לתשלום ועלות מעסיק של 90,814, שורת ניכויים לכל עובד, וסיכומי טופס 102 וקרנות הפנסיה וההשתלמות.',
+      caption: 'חודש של שכר, מהברוטו ועד טופס 102.',
+    },
+    business: {
+      alt: 'עמוד של לקוח, גליל מערכות שילוח, פתוח על החיובים שלו: ריטיינר חודשי של 56,640 שקלים כולל מע״מ לכל חודש ב־2026, כל אחד עם התשלום, החשבונית ופקודות היומן שלו.',
+      caption: 'עמוד של לקוח: כל החיובים מולו, חודש אחר חודש.',
+    },
+  },
   nav: {
     sections: [
       { id: 'how-it-works', label: 'איך זה עובד' },
