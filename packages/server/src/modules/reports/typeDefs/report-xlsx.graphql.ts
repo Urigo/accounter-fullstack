@@ -25,7 +25,7 @@ export default gql`
     salaryCostReportXlsx(" the calendar year of the salary months " year: Int!): ReportXlsxFile!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Excel file (.xlsx) of a saved dynamic report for a period, as a composition paper (נייר הרכב) of a financial statement: every heading with its total and every account under it with its ID, sort code and 6111 code, and a second sheet with the accounts that have a balance in the period but are missing from the report. Fails when no template has that name "
+    " Excel file (.xlsx) of a saved dynamic report for a period, as a composition paper (נייר הרכב) of a financial statement: every heading with its total and every account under it with its ID, sort code and 6111 code, and a second sheet with the accounts that have a balance in the period but are missing from the report, with their total (for a profit and loss report, the balance sheet accounts come after its own, apart). Fails when no template has that name "
     dynamicReportXlsx(
       " the template's exact name, unique within the business "
       name: String!
