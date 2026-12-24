@@ -51,14 +51,14 @@ export default gql`
     ): Worker! @requiresAuth @requiresRole(role: "business_owner")
     " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. When invitation.emailSent is false, give them the link /accept-invitation/<token> yourself "
     inviteEmployee(workerId: UUID!, email: String!): InviteEmployeePayload!
-      @requiresAuth
+      @requiresSignIn
       @requiresRole(role: "business_owner")
       @deprecated(
         reason: "Use setUpWorkerSelfService, which also links a worker whose email already signs in to this business"
       )
     " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise they are invited by email "
     setUpWorkerSelfService(workerId: UUID!, email: String!): WorkerSelfServicePayload!
-      @requiresAuth
+      @requiresSignIn
       @requiresRole(role: "business_owner")
   }
 

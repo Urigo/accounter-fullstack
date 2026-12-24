@@ -30,6 +30,8 @@ vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 /** The business `db.seedAdmin()` creates. */
 const BUSINESS_ID = makeUUID('business', 'Admin Business');
 const OTHER_BUSINESS_ID = makeUUID('business', 'access-tokens-other');
+/** Of nobody: whether a call gets as far as looking for them is what matters here. */
+const WORKER_ID = '00000000-0000-4000-8000-000000000001';
 
 const CREATE = `mutation ($input: CreateAccessTokenInput!) {
   createAccessToken(input: $input) {
@@ -157,9 +159,6 @@ describe('making an access token', () => {
     const { errors } = await browser.graphql(CREATE, { input: { name: 'Later' } });
     expect(errors?.[0].extensions?.code).toBe('REAUTH_REQUIRED');
 
-    // Whoever gets hold of a token cannot make themselves another one, or see the account.
-    const escalate = 'mutation { createAccessToken(input: { name: "More" }) { token } }';
-    expect(codeOf(await call(token, escalate))).toBe('FORBIDDEN');
     expect(codeOf(await call(token, '{ myAccount { id } }'))).toBe('FORBIDDEN');
   });
 
@@ -195,6 +194,27 @@ describe('an access token', () => {
     const { token } = await createToken(browser, { access: 'READ_WRITE' });
     const writing = await call(token, CHANGE);
     expect(JSON.stringify(writing.body)).not.toMatch(/only for reading|FORBIDDEN|UNAUTHENTICATED/);
+  });
+
+  // Or whoever gets hold of a token could keep a way in after it is revoked.
+  it.each([
+    'createAccessToken(input: { name: "More" }) { token }',
+    'createInvitation(email: "a@example.com", roleId: "accountant") { id }',
+    `inviteEmployee(workerId: "${WORKER_ID}", email: "a@example.com") { worker { id } }`,
+    `setUpWorkerSelfService(workerId: "${WORKER_ID}", email: "a@example.com") { worker { id } }`,
+    'generateApiKey(name: "Key", roleId: "scraper") { apiKey }',
+    `changeBusinessUserRole(userId: "${WORKER_ID}", roleId: "business_owner") { id }`,
+    `removeBusinessUser(userId: "${WORKER_ID}")`,
+  ])('cannot change who has access: %s', async field => {
+    const { browser } = await openMember();
+    const { token } = await createToken(browser, { access: 'READ_WRITE' });
+    const { body } = await call(token, `mutation { ${field} }`);
+    expect(body.errors).toMatchObject([
+      {
+        message: expect.stringContaining('Only a person who is signed in can do this.'),
+        extensions: { code: 'FORBIDDEN' },
+      },
+    ]);
   });
 
   it('reaches the chosen businesses, and only while its owner belongs to them', async () => {
