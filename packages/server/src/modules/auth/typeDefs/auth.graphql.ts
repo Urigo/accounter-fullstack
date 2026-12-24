@@ -33,15 +33,21 @@ export default gql`
   }
 
   extend type Mutation {
+    " Invite someone to the caller's business by email, with a role. The invitation is valid for 7 days; its token is returned only here "
     createInvitation(email: String!, roleId: String!): InvitationPayload!
       @requiresRole(role: "business_owner")
+    " Accept an invitation by the token it was sent with, joining the business as the signed-in user. API keys cannot accept invitations "
     acceptInvitation(token: String!): AcceptInvitationPayload!
     " claim an invitation listed on viewer.pendingInvitations, for a caller who does not have the emailed token; authorized by the caller's verified email matching the invitation's "
     claimInvitation(invitationId: UUID!): AcceptInvitationPayload!
+    " Create an API key for the caller's business, for a scraper or a mail listener (roleId is scraper or gmail_listener). The key itself is returned only here and cannot be read again "
     generateApiKey(name: String!, roleId: String!): GenerateApiKeyPayload!
       @requiresRole(role: "business_owner")
+    " Revoke an API key of the caller's business, so it stops working. Returns false when the business has no active key with this id "
     revokeApiKey(id: ID!): Boolean! @requiresRole(role: "business_owner")
+    " Remove a user from the caller's business. Callers cannot remove themselves. Returns false when the user is not a member "
     removeBusinessUser(userId: ID!): Boolean! @requiresRole(role: "business_owner")
+    " Withdraw an invitation to the caller's business. Returns false when there is none to withdraw with this id "
     revokeInvitation(id: ID!): Boolean! @requiresRole(role: "business_owner")
   }
 

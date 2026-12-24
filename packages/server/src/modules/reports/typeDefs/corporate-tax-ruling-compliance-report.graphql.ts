@@ -59,7 +59,7 @@ export default gql`
     percentage: CorporateTaxRulePercentage!
   }
 
-  " a ratio, as a number and as text " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " a ratio, as a number and as text "
   type CorporateTaxRulePercentage {
     " the ratio as a fraction: 0.07 is 7% "
     value: Float!
