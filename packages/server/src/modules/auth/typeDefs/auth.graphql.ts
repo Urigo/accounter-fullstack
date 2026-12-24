@@ -35,7 +35,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Invite a person to the current business with a role, and email them the invitation. When emailSent is false, give them the link /accept-invitation/<token> yourself "
+    " Invite a person to the current business with a role, and email them the invitation, valid for 7 days. When emailSent is false, give them the link /accept-invitation/<token> yourself: the token is returned only here "
     createInvitation(email: String!, roleId: String!): InvitationPayload!
       @requiresSignIn
       @requiresRole(role: "business_owner")

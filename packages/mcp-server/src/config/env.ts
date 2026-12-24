@@ -369,7 +369,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppConfig {
     return parseEnv(source);
   } catch (error) {
     if (error instanceof EnvValidationError) {
-      // oxlint-disable-next-line no-console
       console.error('[env] Invalid environment variables:\n' + error.report);
       process.exit(1);
     }

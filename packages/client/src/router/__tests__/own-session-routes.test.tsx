@@ -66,9 +66,30 @@ describe('the guards', () => {
     );
     const { container } = renderWithRouter(
       <Routes>
-        <Route path={ROUTES.HOME} element={<LandingRoute children={<p>Landing</p>} />} />
-        <Route path={ROUTES.LOGIN} element={<PublicOnlyGuard children={<p>Sign in</p>} />} />
-        <Route path={ROUTES.APP_HOME} element={<ProtectedRoute children={<p>Charges</p>} />} />
+        <Route
+          path={ROUTES.HOME}
+          element={
+            <LandingRoute>
+              <p>Landing</p>
+            </LandingRoute>
+          }
+        />
+        <Route
+          path={ROUTES.LOGIN}
+          element={
+            <PublicOnlyGuard>
+              <p>Sign in</p>
+            </PublicOnlyGuard>
+          }
+        />
+        <Route
+          path={ROUTES.APP_HOME}
+          element={
+            <ProtectedRoute>
+              <p>Charges</p>
+            </ProtectedRoute>
+          }
+        />
       </Routes>,
       { initialEntries: [address] },
     );

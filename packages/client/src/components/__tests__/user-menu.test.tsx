@@ -55,7 +55,7 @@ vi.mock('../ui/dropdown-menu.js', () => ({
     children?: React.ReactNode;
     onSelect?: () => void;
   }) => (
-    <div role="menuitem" onClick={onSelect}>
+    <div role="menuitem" tabIndex={-1} onClick={onSelect}>
       {children}
     </div>
   ),

@@ -244,6 +244,7 @@ export const YearlyLedgerReport = (): ReactElement => {
         </div>
       </div>,
     );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `table` is a fresh object on every render (see above)
   }, [
     year,
     fetching,

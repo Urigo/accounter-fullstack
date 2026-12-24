@@ -65,7 +65,7 @@ accounter-fullstack/
 | Server framework | GraphQL Modules + graphql-codegen + Postgres                              |
 | Client framework | React + Vite + urql + shadcn/ui + Tailwind                                |
 | Test runner      | Vitest (unit, integration, demo-seed projects)                            |
-| Linter           | Oxlint + ESLint (GraphQL rules only) + Prettier                           |
+| Linter           | Oxlint (JS, TS and embedded GraphQL) + Prettier                           |
 | CI               | GitHub Actions                                                            |
 
 ### Essential Commands
@@ -78,7 +78,7 @@ yarn install            # Install all dependencies
 yarn generate           # Run GraphQL + SQL codegen (concurrent)
 yarn generate:watch     # Watch mode for codegen
 yarn build              # Full build (generate → tools → main)
-yarn lint               # Oxlint (JS/TS), then ESLint for the GraphQL rules only
+yarn lint               # Oxlint for JS, TS and embedded GraphQL
 yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)

@@ -45,7 +45,7 @@ export default gql`
     | BusinessTransactionsSumFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsSumFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsSumFromLedgerRecords"
   type BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     " one entry per financial entity, in no particular order "
     businessTransactionsSum: [BusinessTransactionSum!]!
@@ -53,7 +53,7 @@ export default gql`
     priorYearsResult: FinancialAmount
   }
 
-  " ledger totals of one financial entity " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity "
   type BusinessTransactionSum {
     " the business or tax category the totals belong to "
     business: FinancialEntity!
@@ -73,7 +73,7 @@ export default gql`
     ledgerFingerprint: String!
   }
 
-  " ledger totals of one financial entity in one foreign currency " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity in one foreign currency "
   type ForeignCurrencySum {
     " sum of the credit amounts in this currency "
     credit: FinancialAmount!
@@ -89,13 +89,13 @@ export default gql`
     | BusinessTransactionsFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsFromLedgerRecords"
   type BusinessTransactionsFromLedgerRecordsSuccessfulResult {
     " one entry per ledger record side, grouped by charge and not in invoiceDate order. Charges come by the earlier of their earliest document date and earliest transaction event date, oldest first; charges with neither date come last, ties go by charge id, and the entries of one charge are in invoiceDate order "
     businessTransactions: [BusinessTransaction!]!
   }
 
-  " one side of a ledger record, seen from the financial entity that sits on it " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " one side of a ledger record, seen from the financial entity that sits on it "
   type BusinessTransaction {
     " amount in the local currency: positive when the entity is credited, negative when it is debited "
     amount: FinancialAmount!

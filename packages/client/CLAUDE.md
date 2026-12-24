@@ -51,7 +51,7 @@ instead of urql, and the rest is moving there: see
 - `gql/graphql.js` has the types that urql documents use. The schema's enums and input types are all
   in `gql/schema-types.js`; take one from there when `graphql.js` lacks it.
 - Mark a urql document with a `/* GraphQL */` comment. A `graphql` tag is a Relay document: codegen,
-  the ESLint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
+  the Oxlint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
 - Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
@@ -181,7 +181,7 @@ instead of urql, and the rest is moving there: see
   Run `tsc --noEmit` alongside the suite.
 - **Run `yarn check:client` from the repo root before committing.** It runs `yarn generate:graphql`
   (no database needed), `tsc --noEmit` on this package,
-  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then ESLint and
+  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then Oxlint and
   `prettier --check` on the files changed against `origin/main`, and prints one line per step. Full
   output is in `node_modules/.cache/check/client/<step>.log`, whose path is printed only for a
   failing step, with the failing test names and assertion diffs. Use `--related` (or

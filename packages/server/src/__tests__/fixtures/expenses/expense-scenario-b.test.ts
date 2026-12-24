@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { expenseScenarioB } from './expense-scenario-b';
-import { validateFixture } from '../../helpers/fixture-validation';
+import { expenseScenarioB } from './expense-scenario-b.js';
+import { validateFixture } from '../../helpers/fixture-validation.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { Currency, CountryCode } from '../../../shared/enums.js';
 

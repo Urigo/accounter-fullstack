@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { IngestReasonCode } from '../contracts.js';
 import {
   CONTROL_TIMEOUT_MS,

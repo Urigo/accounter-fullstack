@@ -74,7 +74,6 @@ describe('VAT report income table', () => {
       root.render(
         <MemoryRouter>
           <RecordsTable
-            // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             side="income"
             records={income as any}
             toggleMergeCharge={() => {}}

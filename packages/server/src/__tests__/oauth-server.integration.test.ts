@@ -11,7 +11,6 @@ import { OAuthRecordsProvider } from '../modules/auth/providers/oauth-records.pr
 import { Assistant, answerRequest, openRequest } from './helpers/assistant.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import {
-  APP_URL,
   deleteTestAccounts,
   MCP_CONFIG,
   newEmail,

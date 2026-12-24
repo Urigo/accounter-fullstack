@@ -134,7 +134,7 @@ export default gql`
     expiresInDays: Int = 90
   }
 
-  " Result of createAccessToken " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
+  " Result of createAccessToken "
   type CreateAccessTokenPayload {
     " The token itself. It cannot be shown again "
     token: String!

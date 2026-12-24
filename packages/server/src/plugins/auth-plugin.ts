@@ -57,7 +57,6 @@ export const authPlugin = ({
   signIn?: Pick<SignInConfig, 'allowedOrigins' | 'mcp' | 'publicUrl' | 'secureCookies'> | null;
 } = {}): Plugin<{ rawAuth: RawAuth }> => {
   if (allowDevAuth) {
-    // oxlint-disable-next-line no-console
     console.warn('⚠️ DEV AUTH BYPASS ENABLED');
   }
 
