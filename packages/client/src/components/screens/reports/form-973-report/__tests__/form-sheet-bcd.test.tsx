@@ -1,16 +1,21 @@
-import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { Form973EditingContext, type Form973Editing } from '../editing-context.js';
 import { Form973Sheet } from '../form-sheet.js';
-import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import {
   D_COLUMNS,
   D_CROSSED,
-  PTE_ROWS,
   pfeAreaACells,
+  PTE_ROWS,
   sheetData,
   type ReportOptions,
 } from './fixtures.js';
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 afterEach(cleanup);
 
@@ -105,9 +110,15 @@ describe('Part B on the sheet', () => {
   });
 
   it('lets a person override an open cell on screen, and nothing on a crossed one', async () => {
-    const editing: Form973Editing = { overrides: [], saving: false, saveOverrides: async () => true };
+    const editing: Form973Editing = {
+      overrides: [],
+      saving: false,
+      saveOverrides: async () => true,
+    };
     const el = await renderSheet(options(), editing);
-    expect(byTestId(el, 'cell-B.r10.avg').querySelector('[data-testid="cell-edit"]')).not.toBeNull();
+    expect(
+      byTestId(el, 'cell-B.r10.avg').querySelector('[data-testid="cell-edit"]'),
+    ).not.toBeNull();
     expect(byTestId(el, 'cell-B.r11.year').querySelector('[data-testid="cell-edit"]')).toBeNull();
   });
 });
@@ -119,9 +130,15 @@ describe('the eligibility verdict', () => {
     expect(panel.getAttribute('data-status')).toBe('ELIGIBLE');
     expect(text(el, 'eligibility-verdict')).toBe('זכאי');
     expect(panel.className).toContain('print:hidden');
-    expect(byTestId(el, 'eligibility-test-RD_RATIO').getAttribute('data-made-eligible')).toBe('true');
-    expect(byTestId(el, 'eligibility-test-VENTURE_CAPITAL').getAttribute('data-made-eligible')).toBe('true');
-    expect(byTestId(el, 'eligibility-test-RD_EMPLOYEES').getAttribute('data-made-eligible')).toBeNull();
+    expect(byTestId(el, 'eligibility-test-RD_RATIO').getAttribute('data-made-eligible')).toBe(
+      'true',
+    );
+    expect(
+      byTestId(el, 'eligibility-test-VENTURE_CAPITAL').getAttribute('data-made-eligible'),
+    ).toBe('true');
+    expect(
+      byTestId(el, 'eligibility-test-RD_EMPLOYEES').getAttribute('data-made-eligible'),
+    ).toBeNull();
     expect(text(el, 'eligibility-test-RD_RATIO')).toContain('מתקיים');
     expect(text(el, 'eligibility-test-RD_EMPLOYEES')).toContain('לא מתקיים');
     expect(text(el, 'eligibility-test-REVENUE_GROWTH')).toContain('לא ידוע');
@@ -195,11 +212,17 @@ describe('Part D on the sheet', () => {
     expect(ratio.textContent).toBe('87.50%');
     // label + 2 + 2 + 2 columns
     const row = byTestId(el, 'part-d-row-27');
-    expect([...row.children].reduce((sum, td) => sum + Number(td.getAttribute('colspan') ?? 1), 0)).toBe(7);
+    expect(
+      [...row.children].reduce((sum, td) => sum + Number(td.getAttribute('colspan') ?? 1), 0),
+    ).toBe(7);
   });
 
   it('does not offer the total columns for override, but the other cells and the ratio', async () => {
-    const editing: Form973Editing = { overrides: [], saving: false, saveOverrides: async () => true };
+    const editing: Form973Editing = {
+      overrides: [],
+      saving: false,
+      saveOverrides: async () => true,
+    };
     const el = await renderSheet(options(), editing);
     const editable = (id: string) =>
       byTestId(el, `cell-${id}`).querySelector('[data-testid="cell-edit"]') !== null;
@@ -232,13 +255,17 @@ describe('the pages', () => {
   it('prints a part the report does not compute as an empty box, next to the computed ones', async () => {
     const el = await renderSheet(options({ tech: { partBStatus: 'NOT_YET_COMPUTED' } }));
     expect(byTestId(el, 'manual-part-B')).toBeTruthy();
-    expect(byTestId(el, 'form-973-sheet-1').querySelector('[data-testid="part-b-row-10"]')).toBeNull();
+    expect(
+      byTestId(el, 'form-973-sheet-1').querySelector('[data-testid="part-b-row-10"]'),
+    ).toBeNull();
     expect(byTestId(el, 'part-c')).toBeTruthy();
   });
 
   it('keeps the preferred enterprise’s pages as they were: no part B to D, E on the first page', async () => {
     const el = await renderSheet({ cells: pfeAreaACells() });
-    expect(byTestId(el, 'form-973-sheet-1').querySelector('[data-testid="part-e-row-31"]')).not.toBeNull();
+    expect(
+      byTestId(el, 'form-973-sheet-1').querySelector('[data-testid="part-e-row-31"]'),
+    ).not.toBeNull();
     expect(el.querySelector('[data-testid="part-c"]')).toBeNull();
     expect(el.querySelector('[data-testid="eligibility-panel"]')).toBeNull();
   });

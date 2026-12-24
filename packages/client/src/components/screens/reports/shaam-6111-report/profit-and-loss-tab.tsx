@@ -1,13 +1,12 @@
 'use client';
 
-import { Shaam6111DataContentProfitLossFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { ProfitAndLossTab_data$key } from '../../../../relay/__generated__/ProfitAndLossTab_data.graphql.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { CodeField } from './code-field.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111DataContentProfitLoss on Shaam6111Data {
+const dataFragment = graphql`
+  fragment ProfitAndLossTab_data on Shaam6111Data {
     id
     profitAndLoss {
       code
@@ -97,8 +96,8 @@ const codeOrderPar2: Array<{ title: string; color: string; codes: number[]; sumC
 ];
 
 type ProfitAndLossTab = {
-  data: FragmentType<typeof Shaam6111DataContentProfitLossFragmentDoc>;
-  referenceData?: FragmentType<typeof Shaam6111DataContentProfitLossFragmentDoc>;
+  data: ProfitAndLossTab_data$key;
+  referenceData?: ProfitAndLossTab_data$key;
   selectedYear: string;
   referenceYear?: string;
   showEmptyFields?: boolean;
@@ -111,8 +110,8 @@ export function ProfitAndLossTab({
   referenceData,
   showEmptyFields = false,
 }: ProfitAndLossTab) {
-  const { profitAndLoss } = getFragmentData(Shaam6111DataContentProfitLossFragmentDoc, data);
-  const referenceReport = getFragmentData(Shaam6111DataContentProfitLossFragmentDoc, referenceData);
+  const { profitAndLoss } = useFragment(dataFragment, data);
+  const referenceReport = useFragment(dataFragment, referenceData);
   const referenceProfitAndLoss = referenceReport?.profitAndLoss || [];
   return (
     <TabsContent value="profitLoss" className="border rounded-md p-4">

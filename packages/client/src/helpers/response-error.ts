@@ -20,3 +20,13 @@ export type MutationResult<TData> = {
   data?: TData;
   error?: ResponseError;
 };
+
+/**
+ * What went wrong with a request sent through Relay, in the server's own words. Relay fails an
+ * answer that has errors and no data with a message of its own, and keeps the answer's errors.
+ */
+export function requestErrorMessage(error: Error): string {
+  const errors = (error as { source?: { errors?: readonly ResponseGraphQLError[] | null } }).source
+    ?.errors;
+  return errors?.[0]?.message ?? error.message;
+}

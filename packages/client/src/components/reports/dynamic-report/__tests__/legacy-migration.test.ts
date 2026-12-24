@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
 import { isLegacyTemplateNodes, migrateLegacyTemplateNodes } from '../utils/legacy-migration.js';
 import type { LegacyTemplateNode } from '../utils/legacy-migration.js';
 import { REPORT_ROOT } from '../utils/report-tree.js';
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
 
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
@@ -140,9 +140,7 @@ describe('migrateLegacyTemplateNodes', () => {
 
   describe('synthetic branch (no sortCode)', () => {
     it('nodeType is synthetic-branch', () => {
-      const nodes = [
-        legacyBranch('synth', 'report', { descendantSortCodes: [10] }),
-      ];
+      const nodes = [legacyBranch('synth', 'report', { descendantSortCodes: [10] })];
       const result = migrateLegacyTemplateNodes(nodes, []);
       expect(result.find(n => n.id === 'synth')!.data.nodeType).toBe('synthetic-branch');
     });

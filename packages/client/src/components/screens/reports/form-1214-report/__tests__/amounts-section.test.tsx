@@ -1,7 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Form1214AmountsSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import type { FragmentType } from '../../../../../gql/index.js';
+import type { AmountsSection_report$key } from '../../../../../relay/__generated__/AmountsSection_report.graphql.js';
 import { Form1214ReportProvider } from '../report-context.js';
 import { Form1214AmountsSection } from '../sections/amounts-section.js';
 import {
@@ -26,6 +25,11 @@ const { updateMock, hookState } = vi.hoisted(() => ({
   hookState: { fetching: false },
 }));
 
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../../../../../hooks/use-update-report-1214-profile.js', () => ({
   useUpdateReport1214Profile: () => ({
     updateReport1214Profile: updateMock,
@@ -37,7 +41,7 @@ const YEAR = 2025;
 
 type Override = { code: string; amount: number };
 
-function report(overrides: Override[]): FragmentType<typeof Form1214AmountsSectionFragmentDoc> {
+function report(overrides: Override[]): AmountsSection_report$key {
   return {
     id: 'report',
     profile: { id: 'profile', amountOverrides: overrides },
@@ -47,7 +51,7 @@ function report(overrides: Override[]): FragmentType<typeof Form1214AmountsSecti
       { code: '102', amount: 4, source: 'REGIME', computedAmount: null, label: null },
       { code: '165', amount: 2001, source: 'COMPUTED', computedAmount: 2001, label: 'R&D total' },
     ],
-  } as unknown as FragmentType<typeof Form1214AmountsSectionFragmentDoc>;
+  } as unknown as AmountsSection_report$key;
 }
 
 const SAVED: Override[] = [{ code: '018', amount: 0 }];

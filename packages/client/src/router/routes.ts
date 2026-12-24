@@ -14,7 +14,8 @@ import type { DynamicReportFiltersType } from '@/components/reports/dynamic-repo
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
 import { TAX_CATEGORIES_USED_IN_YEAR_PARAM } from '@/components/tax-categories/table-state.js';
-import type { ChargeFilter, DepreciationReportFilter } from '@/gql/graphql.js';
+import type { ChargeFilter } from '@/gql/graphql.js';
+import type { DepreciationReportFilter } from '@/gql/schema-types.js';
 import { isObjectEmpty } from '@/helpers/form.js';
 import { t } from '../i18n/index.js';
 

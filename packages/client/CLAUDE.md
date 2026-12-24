@@ -1,9 +1,9 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page, the VAT monthly report, the balance report, the app's header and the
-picker lists read through Relay instead of urql, and the rest is moving there: see
-[Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
+page, the tax category page, every report, the app's header and the picker lists read through Relay
+instead of urql, and the rest is moving there: see
+[Relay](#relay-all-charges-business-tax-category-and-report-pages) below.
 
 ## Directory Structure
 
@@ -53,11 +53,11 @@ picker lists read through Relay instead of urql, and the rest is moving there: s
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
-## Relay (All Charges, business, tax category and VAT report pages)
+## Relay (All Charges, business, tax category and report pages)
 
-- All Charges (`src/relay/all-charges`), the business page, the tax category page, the VAT monthly
-  report and the balance report read the server through Relay. Every other screen uses urql as
-  described above. `src/relay/README.md` has the rules; read it before touching any of them.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page and every report
+  read the server through Relay. Every other screen uses urql as described above.
+  `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.

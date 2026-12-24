@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   Report1214ConsolidatedReport,
   Report1214Form6111Obligation,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import type {
   Report1214CompanyOverridesInput,
   Report1214DeclarationsInput,
