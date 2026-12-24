@@ -1,9 +1,19 @@
 import { endOfMonth, format } from 'date-fns';
 import type { BalanceReportPeriodLength } from '../../../__generated__/types.js';
-import { formatAmount } from '../../../shared/helpers/index.js';
+import { Currency } from '../../../shared/enums.js';
+import { formatAmount, formatCurrency } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import {
+  ExchangeRateNotAvailableError,
+  getRateForCurrency,
+  UnsupportedCurrencyError,
+} from '../../exchange-rates/helpers/exchange.helper.js';
+import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import type { IGetAccountBalancesAtDatesResult } from '../../financial-accounts/types.js';
 import type {
-  BalanceReportPeriodProto,
+  BalanceReportAccountBalanceProto,
+  BalanceReportBankBalanceProto,
+  BalanceReportPeriodSums,
   BalanceReportTotalsProto,
   IGetNormalizedBalanceTransactionsResult,
 } from '../types.js';
@@ -50,7 +60,7 @@ function yearMonthOf(date: string): YearMonth {
   return { year, month };
 }
 
-type EmptyPeriod = Pick<BalanceReportPeriodProto, 'key' | 'fromDate' | 'toDate'>;
+type EmptyPeriod = Pick<BalanceReportPeriodSums, 'key' | 'fromDate' | 'toDate'>;
 
 /** Every period that has a day between the two dates, cut to them at both ends. */
 export function balancePeriodsBetween(
@@ -123,7 +133,7 @@ export function summarizeBalanceReport(
     toDate: TimelessDateString;
     period: BalanceReportPeriodLength;
   },
-): { periods: BalanceReportPeriodProto[]; total: BalanceReportTotalsProto } {
+): { periods: BalanceReportPeriodSums[]; total: BalanceReportTotalsProto } {
   const total = emptyTotals();
   const totalsByKey = new Map<string, BalanceReportTotalsProto>();
   const periods = balancePeriodsBetween(fromDate, toDate, period);
@@ -148,5 +158,86 @@ export function summarizeBalanceReport(
       cumulativeNet += totals.income + totals.expense;
       return { ...empty, totals, cumulativeNet };
     }),
+  };
+}
+
+export type AccountBalanceRow = Pick<
+  IGetAccountBalancesAtDatesResult,
+  'account_id' | 'balance' | 'currency' | 'event_date'
+>;
+
+/** How many dollars one unit of a currency was worth, or null when no rate says. */
+function usdRate(currency: Currency, rates: IGetExchangeRatesByDatesResult | null): number | null {
+  if (currency === Currency.Usd) {
+    return 1;
+  }
+  if (!rates) {
+    return null;
+  }
+  try {
+    // The stored rates are shekels per unit.
+    return (
+      getRateForCurrency(currency, rates, Currency.Ils) /
+      getRateForCurrency(Currency.Usd, rates, Currency.Ils)
+    );
+  } catch (error) {
+    if (
+      error instanceof ExchangeRateNotAvailableError ||
+      error instanceof UnsupportedCurrencyError
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Adds up what each account held in each currency on one day. Null when no bank reported any. */
+export function sumBankBalances(
+  rows: readonly AccountBalanceRow[],
+  rates: IGetExchangeRatesByDatesResult | null,
+): BalanceReportBankBalanceProto | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  const accounts = new Map<string, BalanceReportAccountBalanceProto>();
+  const byCurrency = new Map<string, number>();
+  const unconvertedCurrencies = new Set<string>();
+  let usd = 0;
+  let asOfDate = rows[0].event_date;
+  for (const { account_id, currency, balance, event_date } of rows) {
+    const account = accounts.get(account_id) ?? {
+      accountId: account_id,
+      usd: 0,
+      byCurrency: new Map<string, number>(),
+      asOfDate: event_date,
+    };
+    accounts.set(account_id, account);
+    if (event_date > account.asOfDate) {
+      account.asOfDate = event_date;
+    }
+    if (event_date > asOfDate) {
+      asOfDate = event_date;
+    }
+    const amount = formatAmount(balance);
+    if (amount === 0) {
+      continue;
+    }
+    // An account has one row a currency.
+    account.byCurrency.set(currency!, amount);
+    byCurrency.set(currency!, (byCurrency.get(currency!) ?? 0) + amount);
+    const rate = usdRate(formatCurrency(currency), rates);
+    if (rate == null) {
+      unconvertedCurrencies.add(currency!);
+    } else {
+      account.usd += amount * rate;
+      usd += amount * rate;
+    }
+  }
+  return {
+    accounts: [...accounts.values()].sort((a, b) => a.accountId.localeCompare(b.accountId)),
+    usd,
+    byCurrency,
+    asOfDate,
+    unconvertedCurrencies: [...unconvertedCurrencies],
   };
 }

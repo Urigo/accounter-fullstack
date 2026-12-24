@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import {
   Bar,
@@ -15,6 +15,7 @@ import { cn } from '../../../../lib/utils.js';
 import type { BalanceChart_report$key } from '../../../../relay/__generated__/BalanceChart_report.graphql.js';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '../../../ui/chart.js';
 import { compactUsd, SERIES, SERIES_KEYS, SeriesMark, usd, type SeriesKey } from './series.js';
+import { usePeriodPointer } from './use-period-pointer.js';
 import { balancePeriodLabel, type BalanceReportPeriodLength } from './utils.js';
 
 const seriesOrder = (item: { dataKey?: unknown }): number =>
@@ -31,8 +32,9 @@ type Props = {
 };
 
 /**
- * Money in above the line and out below it, on one bar a period, with the period's net and the
- * running net as lines over them. Everything is in USD, on one axis.
+ * Money in above the line and out below it, on one bar a period, with the period's net and what the
+ * bank accounts held at its end as lines over them. The running net starts hidden: it takes the
+ * balance's place only where no bank reports one. Everything is in USD, on one axis.
  */
 export function BalanceChart({
   report,
@@ -61,54 +63,52 @@ export function BalanceChart({
           cumulativeNet {
             raw
           }
+          bankBalance {
+            total {
+              raw
+            }
+          }
         }
       }
     `,
     report,
   );
-  const [hidden, setHidden] = useState<ReadonlySet<SeriesKey>>(new Set());
+  const hasBankBalance = periods.some(({ bankBalance }) => bankBalance);
+  const seriesKeys = SERIES_KEYS.filter(series => series !== 'bankBalance' || hasBankBalance);
+  // Null until a series is switched on or off: what starts hidden depends on the report shown.
+  const [chosen, setChosen] = useState<ReadonlySet<SeriesKey> | null>(null);
+  const hidden = chosen ?? new Set<SeriesKey>(hasBankBalance ? ['cumulativeNet'] : []);
   const rows = useMemo(
     () =>
-      periods.map(({ key, totals, cumulativeNet }) => ({
+      periods.map(({ key, totals, cumulativeNet, bankBalance }) => ({
         key,
         income: totals.income.raw,
         expense: totals.expense.raw,
         net: totals.net.raw,
         cumulativeNet: cumulativeNet.raw,
+        bankBalance: bankBalance?.total.raw ?? null,
       })),
     [periods],
   );
-  const toggle = (series: SeriesKey): void =>
-    setHidden(previous => {
-      const next = new Set(previous);
-      if (!next.delete(series)) {
-        next.add(series);
-      }
-      return next;
-    });
-
-  const pointed = useRef<string | null>(null);
-  const aim = (key: string | null): void => {
-    pointed.current = key;
-    onAimPeriod(key);
-  };
-  // The chart works out which period the pointer is on in the next frame. A tap moves the pointer
-  // and clicks within one frame, so the click has to wait for it, or it gets the previous period.
-  const selectPointed = (): void => {
-    const period = periods.find(({ key }) => key === pointed.current);
-    // A period with nothing in it has no details to open.
-    if (period && period.totals.transactionsCount > 0) {
-      onSelectPeriod(period.key);
+  const toggle = (series: SeriesKey): void => {
+    const next = new Set(hidden);
+    if (!next.delete(series)) {
+      next.add(series);
     }
+    setChosen(next);
   };
+
+  const pointer = usePeriodPointer({ periods, onSelectPeriod, onAimPeriod });
 
   const bars = (['income', 'expense'] as const).filter(series => !hidden.has(series));
-  const lines = (['net', 'cumulativeNet'] as const).filter(series => !hidden.has(series));
+  const lines = (['net', 'bankBalance', 'cumulativeNet'] as const).filter(
+    series => seriesKeys.includes(series) && !hidden.has(series),
+  );
 
   return (
     <div className="space-y-3">
       <div role="group" aria-label={t('Shown in the chart')} className="flex flex-wrap gap-2">
-        {SERIES_KEYS.map(series => (
+        {seriesKeys.map(series => (
           <button
             key={series}
             type="button"
@@ -132,9 +132,7 @@ export function BalanceChart({
           stackOffset="sign"
           margin={{ top: 10, right: 10, left: 0 }}
           className="cursor-pointer"
-          onClick={() => requestAnimationFrame(selectPointed)}
-          onMouseMove={({ activeLabel }) => aim(activeLabel == null ? null : String(activeLabel))}
-          onMouseLeave={() => aim(null)}
+          {...pointer}
         >
           <CartesianGrid vertical={false} />
           <XAxis
@@ -189,6 +187,7 @@ export function BalanceChart({
               dataKey={series}
               stroke={`var(--color-${series})`}
               strokeWidth={2}
+              strokeDasharray={series === 'cumulativeNet' ? '5 4' : undefined}
               dot={{ r: 3, fill: `var(--color-${series})`, strokeWidth: 0 }}
               activeDot={{ r: 5 }}
               isAnimationActive={false}

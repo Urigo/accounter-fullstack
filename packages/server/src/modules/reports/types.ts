@@ -59,12 +59,47 @@ export type BalanceReportTotalsProto = {
   unconvertedCount: number;
 };
 
-export type BalanceReportPeriodProto = {
+/** One period's sums, before the bank balance is added to it */
+export type BalanceReportPeriodSums = {
   key: string;
   fromDate: TimelessDateString;
   toDate: TimelessDateString;
   totals: BalanceReportTotalsProto;
   cumulativeNet: number;
+};
+
+/** `BalanceReportAccountBalance`: what one bank account held at the end of a day */
+export type BalanceReportAccountBalanceProto = {
+  accountId: string;
+  usd: number;
+  /** Currencies whose balance is not zero */
+  byCurrency: Map<string, number>;
+  /** The newest day the account reported a balance on, up to the day asked for */
+  asOfDate: TimelessDateString;
+};
+
+/** `BalanceReportBankBalance`: what the bank accounts held at the end of a day */
+export type BalanceReportBankBalanceProto = {
+  /** The accounts that reported a balance by then; they add up to the rest */
+  accounts: BalanceReportAccountBalanceProto[];
+  usd: number;
+  /** Currencies whose balance is not zero */
+  byCurrency: Map<string, number>;
+  /** The newest day any of the accounts reported a balance on, up to the day asked for */
+  asOfDate: TimelessDateString;
+  /** Currencies with a balance and no exchange rate: `usd` leaves them out */
+  unconvertedCurrencies: string[];
+};
+
+export type BalanceReportPeriodProto = BalanceReportPeriodSums & {
+  /** The balance at the period's end. Read once for the whole report, when first asked for. */
+  bankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
+};
+
+export type BalanceReportProto = {
+  periods: BalanceReportPeriodProto[];
+  total: BalanceReportTotalsProto;
+  openingBankBalance: () => Promise<BalanceReportBankBalanceProto | null>;
 };
 
 /** `DepreciationReportResult`, as the `depreciationReport` query returns it (raw amounts) */

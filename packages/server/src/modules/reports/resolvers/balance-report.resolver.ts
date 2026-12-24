@@ -3,19 +3,28 @@ import type { Injector } from 'graphql-modules';
 import type { BalanceReportFilters } from '../../../__generated__/types.js';
 import { Currency } from '../../../shared/enums.js';
 import {
+  addDaysToTimelessDate,
   formatAmount,
   formatCurrency,
   formatFinancialAmount,
+  todayTimelessDate,
 } from '../../../shared/helpers/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { getFinancialAccountByTransactionId } from '../../financial-accounts/helpers/account-by-transaction.helper.js';
+import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
-import { summarizeBalanceReport } from '../helpers/balance-report.helper.js';
+import { sumBankBalances, summarizeBalanceReport } from '../helpers/balance-report.helper.js';
 import { BalanceReportProvider } from '../providers/balance-report.provider.js';
-import type { IGetNormalizedBalanceTransactionsResult, ReportsModule } from '../types.js';
+import type {
+  BalanceReportBankBalanceProto,
+  IGetNormalizedBalanceTransactionsResult,
+  ReportsModule,
+} from '../types.js';
 
 /**
  * The business a report is about. An explicit owner is validated against the read scope (throws if
@@ -79,17 +88,78 @@ async function getReportTransactions(
   }
 }
 
+/**
+ * What the report's bank accounts held at the end of each of these days: one pass over the
+ * balances, however many days there are. Follows the owner and account filters; a counterparty or
+ * a tag has no balance of its own.
+ */
+async function getBankBalances(
+  injector: Injector,
+  filters: BalanceReportFilters,
+  dates: readonly TimelessDateString[],
+): Promise<Map<TimelessDateString, BalanceReportBankBalanceProto | null>> {
+  const includedAccounts = listFilter(filters.includedAccounts);
+  const excludedAccounts = new Set(includedAccounts ? [] : filters.excludedAccounts);
+  const ownerId = await resolveReportOwner(injector, filters.ownerId);
+  const [balances, rates] = await Promise.all([
+    injector.get(FinancialAccountsProvider).getAccountBalancesAtDates({
+      accountIds: includedAccounts,
+      ownerIds: [ownerId],
+      asOfDates: dates,
+    }),
+    injector.get(FiatExchangeProvider).getExchangeRatesByDatesLoader.loadMany(dates),
+  ]);
+  const rowsByDate = Map.groupBy(
+    balances.filter(({ account_id }) => !excludedAccounts.has(account_id)),
+    ({ as_of }) => as_of,
+  );
+  return new Map(
+    dates.map((date, index) => {
+      const rate = rates[index];
+      if (rate instanceof Error) {
+        throw rate;
+      }
+      return [date, sumBankBalances(rowsByDate.get(date) ?? [], rate)];
+    }),
+  );
+}
+
 const usd = (amount: number) => formatFinancialAmount(amount, Currency.Usd);
+
+/** Balances of several currencies, each in its own, by currency code. */
+const currencyAmounts = (byCurrency: ReadonlyMap<string, number>) =>
+  Array.from(byCurrency, ([currency, amount]) => formatFinancialAmount(amount, currency)).sort(
+    (a, b) => a.currency.localeCompare(b.currency),
+  );
 
 export const balanceReportResolver: ReportsModule.Resolvers = {
   Query: {
     balanceReport: async (_, { filters }, { injector }) => {
       const transactions = await getReportTransactions(injector, filters);
-      return summarizeBalanceReport(transactions, {
+      const { periods, total } = summarizeBalanceReport(transactions, {
         fromDate: filters.fromDate,
         toDate: filters.toDate,
         period: filters.period ?? 'MONTHLY',
       });
+      const today = todayTimelessDate();
+      const dayBefore = addDaysToTimelessDate(filters.fromDate, -1);
+      // Read when a balance is first asked for, and once for all of them.
+      let balances: ReturnType<typeof getBankBalances> | undefined;
+      const bankBalanceAt = async (date: TimelessDateString) => {
+        balances ??= getBankBalances(injector, filters, [
+          dayBefore,
+          ...periods.map(({ toDate }) => toDate),
+        ]);
+        return (await balances).get(date) ?? null;
+      };
+      return {
+        total,
+        openingBankBalance: () => bankBalanceAt(dayBefore),
+        periods: periods.map(period => ({
+          ...period,
+          bankBalance: async () => (period.fromDate > today ? null : bankBalanceAt(period.toDate)),
+        })),
+      };
     },
     balanceReportTransactions: async (_, { filters }, { injector }) => {
       const transactions = await getReportTransactions(injector, filters);
@@ -111,8 +181,31 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
       }
     },
   },
+  BalanceReport: {
+    openingBankBalance: ({ openingBankBalance }) => openingBankBalance(),
+  },
   BalanceReportPeriod: {
     cumulativeNet: ({ cumulativeNet }) => usd(cumulativeNet),
+    bankBalance: ({ bankBalance }) => bankBalance(),
+  },
+  BalanceReportBankBalance: {
+    total: balance => usd(balance.usd),
+    byCurrency: ({ byCurrency }) => currencyAmounts(byCurrency),
+    unconvertedCurrencies: ({ unconvertedCurrencies }) =>
+      unconvertedCurrencies.map(currency => formatCurrency(currency)),
+  },
+  BalanceReportAccountBalance: {
+    account: async ({ accountId }, _, { injector }) => {
+      const account = await injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountByAccountIDLoader.load(accountId);
+      if (!account) {
+        throw new GraphQLError(`Financial account ${accountId} not found`);
+      }
+      return account;
+    },
+    total: balance => usd(balance.usd),
+    byCurrency: ({ byCurrency }) => currencyAmounts(byCurrency),
   },
   BalanceReportTotals: {
     income: ({ income }) => usd(income),

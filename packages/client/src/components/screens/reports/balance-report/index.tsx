@@ -19,12 +19,16 @@ import { LoadingOverlay } from '../../../ui/overlay.js';
 import { BalanceChart } from './balance-chart.js';
 import { BalanceReportFilters } from './balance-report-filters.js';
 import { BalanceTotals } from './balance-totals.js';
+import { BankAccountsChart } from './bank-accounts-chart.js';
+import { BankBalanceTile } from './bank-balance.js';
 import { prefetchPeriodPanel } from './period-panel.js';
 import { periodRowId, PeriodsTable } from './periods-table.js';
+import { bankAccountsOf } from './series.js';
 import {
   balanceReportHref,
   balanceReportVariables,
   describeBalanceReportFilter,
+  hasPartyFilter,
   OPEN_PERIOD_PARAM,
   readBalanceReportFilter,
   type BalanceReportFilter,
@@ -42,12 +46,22 @@ const balanceReportQuery = graphql`
         key
         fromDate
         toDate
+        bankBalance {
+          accounts {
+            account {
+              id
+              name
+            }
+          }
+          ...bankBalance_balance
+        }
       }
       total {
         transactionsCount
         ...BalanceTotals_totals
       }
       ...BalanceChart_report
+      ...bankAccountsChart_report
       ...PeriodsTable_report
     }
   }
@@ -153,6 +167,12 @@ const BalanceReportContent = (): ReactElement => {
   useEffect(() => () => clearTimeout(aimTimer.current), []);
 
   const conditions = describeBalanceReportFilter(filter);
+  const bankAccounts = useMemo(
+    () => bankAccountsOf(periods?.map(({ bankBalance }) => bankBalance) ?? []),
+    [periods],
+  );
+  // The newest one: a period that has not begun has none.
+  const closingBalance = periods?.findLast(({ bankBalance }) => bankBalance)?.bankBalance;
 
   return (
     <PageLayout
@@ -176,7 +196,11 @@ const BalanceReportContent = (): ReactElement => {
           <BalanceTotals
             totals={report.total}
             average={{ count: report.periods.length, length: filter.period }}
-          />
+          >
+            {closingBalance && (
+              <BankBalanceTile balance={closingBalance} bankAccounts={bankAccounts} />
+            )}
+          </BalanceTotals>
           <Card>
             <CardContent className="pt-6">
               <BalanceChart
@@ -188,6 +212,20 @@ const BalanceReportContent = (): ReactElement => {
               />
             </CardContent>
           </Card>
+          {bankAccounts.length > 1 && (
+            <Card>
+              <CardContent className="pt-6">
+                <BankAccountsChart
+                  report={report}
+                  bankAccounts={bankAccounts}
+                  period={filter.period}
+                  openPeriod={openPeriod}
+                  onSelectPeriod={selectInChart}
+                  onAimPeriod={aimPeriod}
+                />
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardContent className="pt-6">
               <PeriodsTable
@@ -197,10 +235,14 @@ const BalanceReportContent = (): ReactElement => {
                 openPeriod={openPeriod}
                 onTogglePeriod={togglePeriod}
                 onAimPeriod={aimPeriod}
+                explainsBankBalance={!hasPartyFilter(filter)}
+                bankAccounts={bankAccounts}
               />
             </CardContent>
           </Card>
           <p className="text-xs text-muted-foreground">
+            {closingBalance &&
+              `${t('The bank balance is what the banks reported by the end of each period, in USD at the rate of that day. It covers bank accounts only: no cards, wallets, deposits or securities.')} `}
             {t(
               'The running net starts from zero at the first day shown. It is the sum of the nets so far, not the balance of the accounts.',
             )}

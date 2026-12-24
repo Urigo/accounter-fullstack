@@ -45,6 +45,15 @@ export type BalanceReportFilter = Record<ListFilter, string[]> & {
   internalBusinessIds?: string[];
 };
 
+/** Whether the report counts only some counterparties or tags. */
+export const hasPartyFilter = (filter: BalanceReportFilter): boolean =>
+  [
+    filter.includedCounterparties,
+    filter.excludedCounterparties,
+    filter.includedTags,
+    filter.excludedTags,
+  ].some(ids => ids.length > 0);
+
 /** The parameter that names the open period. It is not part of the filter. */
 export const OPEN_PERIOD_PARAM = 'open';
 /** The old URL form: the whole filter as JSON in one parameter. Still read, then replaced. */

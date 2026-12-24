@@ -21,8 +21,9 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { BalanceTotals } from './balance-totals.js';
+import { BankAccountsTable, BankBalanceChange, BankBalanceTile } from './bank-balance.js';
 import { PeriodPanel } from './period-panel.js';
-import { SERIES, SERIES_KEYS, SeriesMark, usd } from './series.js';
+import { SERIES, SERIES_KEYS, SeriesMark, usd, type BankAccount } from './series.js';
 import { balancePeriodLabel, partialPeriodDates, type BalanceReportPeriodLength } from './utils.js';
 
 export const periodRowId = (key: string): string => `balance-period-${key}`;
@@ -38,10 +39,11 @@ export function periodsCsv(periods: readonly Period[]): string {
     'Expense USD',
     'Net USD',
     'Running net USD',
+    'Bank balance USD',
   ];
   return [
     [...header, 'Transactions'],
-    ...periods.map(({ key, fromDate, toDate, totals, cumulativeNet }) => [
+    ...periods.map(({ key, fromDate, toDate, totals, cumulativeNet, bankBalance }) => [
       key,
       fromDate,
       toDate,
@@ -49,6 +51,7 @@ export function periodsCsv(periods: readonly Period[]): string {
       totals.expense.raw.toFixed(2),
       totals.net.raw.toFixed(2),
       cumulativeNet.raw.toFixed(2),
+      bankBalance?.total.raw.toFixed(2) ?? '',
       totals.transactionsCount,
     ]),
   ]
@@ -56,9 +59,9 @@ export function periodsCsv(periods: readonly Period[]): string {
     .join('\n');
 }
 
-const Amount = ({ value, muted }: { value: number; muted?: boolean }): ReactElement => (
+const Amount = ({ value, muted }: { value?: number; muted?: boolean }): ReactElement => (
   <TableCell className={cn('text-end tabular-nums', muted && 'text-muted-foreground')}>
-    <span dir="ltr">{usd.format(value)}</span>
+    {value == null ? '–' : <span dir="ltr">{usd.format(value)}</span>}
   </TableCell>
 );
 
@@ -69,6 +72,12 @@ type Props = {
   openPeriod: string | null;
   onTogglePeriod: (key: string) => void;
   onAimPeriod: (key: string | null) => void;
+  /**
+   * Whether the net counts every counterparty and tag. Under a filter of those it is a part of the
+   * money that moved, and cannot explain how the bank balance changed.
+   */
+  explainsBankBalance: boolean;
+  bankAccounts: readonly BankAccount[];
 };
 
 /**
@@ -82,8 +91,10 @@ export function PeriodsTable({
   openPeriod,
   onTogglePeriod,
   onAimPeriod,
+  explainsBankBalance,
+  bankAccounts,
 }: Props): ReactElement {
-  const { periods, total } = useFragment(
+  const { periods, total, openingBankBalance } = useFragment(
     graphql`
       fragment PeriodsTable_report on BalanceReport {
         periods {
@@ -106,6 +117,19 @@ export function PeriodsTable({
           cumulativeNet {
             raw
           }
+          bankBalance {
+            total {
+              raw
+            }
+            ...bankBalance_balance
+            ...bankBalance_accounts
+          }
+        }
+        openingBankBalance {
+          total {
+            raw
+          }
+          ...bankBalance_accounts
         }
         total {
           income {
@@ -123,6 +147,11 @@ export function PeriodsTable({
     `,
     report,
   );
+  // The last column: what the banks held, or the running net where no bank says.
+  const hasBankBalance = periods.some(({ bankBalance }) => bankBalance);
+  const columns = SERIES_KEYS.filter(
+    series => series !== (hasBankBalance ? 'cumulativeNet' : 'bankBalance'),
+  );
   const createCsv = useCallback(
     async () => ({
       fileContent: periodsCsv(periods),
@@ -139,7 +168,7 @@ export function PeriodsTable({
             <span className="sr-only">{t('Details')}</span>
           </TableHead>
           <TableHead>{t('Period')}</TableHead>
-          {SERIES_KEYS.map(series => (
+          {columns.map(series => (
             <TableHead key={series} className="text-end">
               <span className="inline-flex items-center gap-2">
                 <SeriesMark series={series} />
@@ -158,10 +187,11 @@ export function PeriodsTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {periods.map(({ key, fromDate, toDate, totals, cumulativeNet }) => {
+        {periods.map(({ key, fromDate, toDate, totals, cumulativeNet, bankBalance }, index) => {
           const isOpen = openPeriod === key;
           const isEmpty = totals.transactionsCount === 0;
           const label = balancePeriodLabel(key, period, 'long');
+          const opening = index === 0 ? openingBankBalance : periods[index - 1].bankBalance;
           const partial = partialPeriodDates({ key, fromDate, toDate }, period);
           return (
             <Fragment key={key}>
@@ -207,7 +237,10 @@ export function PeriodsTable({
                 <Amount value={totals.income.raw} muted={isEmpty} />
                 <Amount value={totals.expense.raw} muted={isEmpty} />
                 <Amount value={totals.net.raw} muted={isEmpty} />
-                <Amount value={cumulativeNet.raw} muted={isEmpty} />
+                <Amount
+                  value={hasBankBalance ? bankBalance?.total.raw : cumulativeNet.raw}
+                  muted={isEmpty}
+                />
                 <TableCell className="text-end tabular-nums">{totals.transactionsCount}</TableCell>
                 <TableCell />
               </TableRow>
@@ -216,7 +249,25 @@ export function PeriodsTable({
                   <TableCell colSpan={8} className="whitespace-normal p-4">
                     {/* The transactions scroll in here: their width must not stretch the periods. */}
                     <div className="space-y-4 contain-inline-size">
-                      <BalanceTotals totals={totals} />
+                      <BalanceTotals totals={totals}>
+                        {bankBalance && (
+                          <BankBalanceTile balance={bankBalance} bankAccounts={bankAccounts} />
+                        )}
+                      </BalanceTotals>
+                      {explainsBankBalance && opening && bankBalance && (
+                        <BankBalanceChange
+                          opening={opening.total.raw}
+                          net={totals.net.raw}
+                          closing={bankBalance.total.raw}
+                        />
+                      )}
+                      {bankBalance && bankAccounts.length > 1 && (
+                        <BankAccountsTable
+                          opening={opening}
+                          closing={bankBalance}
+                          bankAccounts={bankAccounts}
+                        />
+                      )}
                       <PeriodPanel filters={{ ...filters, fromDate, toDate }} label={label} />
                     </div>
                   </TableCell>

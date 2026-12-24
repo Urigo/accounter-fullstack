@@ -1,17 +1,15 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import type { Currency } from '../../../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../../../helpers/currency.js';
 import { t } from '../../../../i18n/index.js';
-import type {
-  BalanceTotals_totals$data,
-  BalanceTotals_totals$key,
-} from '../../../../relay/__generated__/BalanceTotals_totals.graphql.js';
+import { cn } from '../../../../lib/utils.js';
+import type { BalanceTotals_totals$key } from '../../../../relay/__generated__/BalanceTotals_totals.graphql.js';
 import { SERIES, SeriesMark, usd, wholeUsd, type SeriesKey } from './series.js';
 import type { BalanceReportPeriodLength } from './utils.js';
 
-type Figure = Exclude<SeriesKey, 'cumulativeNet'>;
+type Figure = Exclude<SeriesKey, 'cumulativeNet' | 'bankBalance'>;
 const FIGURES: Figure[] = ['income', 'expense', 'net'];
 
 function averageText(value: number, length: BalanceReportPeriodLength): string {
@@ -31,26 +29,51 @@ function averageText(value: number, length: BalanceReportPeriodLength): string {
   }
 }
 
-function CurrencyLines({
-  byCurrency,
-  figure,
+/** A figure in its original currencies. */
+export function CurrencyLines({
+  amounts,
 }: {
-  byCurrency: BalanceTotals_totals$data['byCurrency'];
-  figure: Figure;
+  amounts: readonly { currency: string; raw: number }[];
 }): ReactElement | null {
-  const lines = byCurrency.filter(currency => currency[figure].raw !== 0);
+  const lines = amounts.filter(({ raw }) => raw !== 0);
   // One line in dollars would repeat the figure above it.
   if (lines.length === 0 || (lines.length === 1 && lines[0].currency === 'USD')) {
     return null;
   }
   return (
     <ul className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
-      {lines.map(line => (
-        <li key={line.currency} dir="ltr">
-          {getCurrencyFormatter(line.currency as Currency).format(line[figure].raw)}
+      {lines.map(({ currency, raw }) => (
+        <li key={currency} dir="ltr">
+          {getCurrencyFormatter(currency as Currency).format(raw)}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** One figure of the report: its name, the amount in dollars, and what is said about it. */
+export function FigureTile({
+  series,
+  value,
+  children,
+}: {
+  series: SeriesKey;
+  value: number;
+  children?: ReactNode;
+}): ReactElement {
+  return (
+    <div className="space-y-1 rounded-lg border bg-card p-4">
+      <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+        <SeriesMark series={series} />
+        {SERIES[series].label}
+      </dt>
+      <dd className="space-y-1">
+        <p className="text-2xl font-semibold tabular-nums">
+          <span dir="ltr">{usd.format(value)}</span>
+        </p>
+        {children}
+      </dd>
+    </div>
   );
 }
 
@@ -61,10 +84,13 @@ function CurrencyLines({
 export function BalanceTotals({
   totals,
   average,
+  children,
 }: {
   totals: BalanceTotals_totals$key;
   /** How many periods the figures cover, for the average one. */
   average?: { count: number; length: BalanceReportPeriodLength };
+  /** A tile to show after these three. */
+  children?: ReactNode;
 }): ReactElement {
   const data = useFragment(
     graphql`
@@ -97,26 +123,25 @@ export function BalanceTotals({
   );
   return (
     <div className="space-y-3">
-      <dl className="grid gap-4 md:grid-cols-3">
+      <dl
+        className={cn('grid gap-4', children ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-3')}
+      >
         {FIGURES.map(figure => (
-          <div key={figure} className="space-y-1 rounded-lg border bg-card p-4">
-            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
-              <SeriesMark series={figure} />
-              {SERIES[figure].label}
-            </dt>
-            <dd className="space-y-1">
-              <p className="text-2xl font-semibold tabular-nums">
-                <span dir="ltr">{usd.format(data[figure].raw)}</span>
+          <FigureTile key={figure} series={figure} value={data[figure].raw}>
+            {average && average.count > 1 && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {averageText(data[figure].raw / average.count, average.length)}
               </p>
-              {average && average.count > 1 && (
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {averageText(data[figure].raw / average.count, average.length)}
-                </p>
-              )}
-              <CurrencyLines byCurrency={data.byCurrency} figure={figure} />
-            </dd>
-          </div>
+            )}
+            <CurrencyLines
+              amounts={data.byCurrency.map(line => ({
+                currency: line.currency,
+                raw: line[figure].raw,
+              }))}
+            />
+          </FigureTile>
         ))}
+        {children}
       </dl>
       {data.unconvertedCount > 0 && (
         <p className="flex items-center gap-2 text-sm text-hc-honey" role="status">

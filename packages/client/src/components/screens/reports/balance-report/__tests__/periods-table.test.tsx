@@ -2,7 +2,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BalanceTotals } from '../balance-totals.js';
+import { BankBalanceTile } from '../bank-balance.js';
 import { periodsCsv, PeriodsTable } from '../periods-table.js';
+import { bankAccountsOf } from '../series.js';
 
 // `useFragment` hands back the plain fixture it is given (see `src/relay/testing.ts`).
 vi.mock('react-relay', async importOriginal => ({
@@ -31,7 +33,27 @@ const totals = (income: number, expense: number, transactionsCount: number) => (
   transactionsCount,
   unconvertedCount: 0,
 });
+const held = (id: string, raw: number) => ({
+  account: { id, name: `Account ${id}` },
+  total: { raw },
+  byCurrency: [{ currency: 'USD', raw }],
+});
+const balance = (
+  total: number,
+  unconvertedCurrencies: string[] = [],
+  accounts: ReturnType<typeof held>[] = [held('a', total)],
+) => ({
+  total: { raw: total },
+  accounts,
+  byCurrency: [
+    { currency: 'ILS', raw: 370 },
+    { currency: 'USD', raw: 1000 },
+  ],
+  asOfDate: '2026-01-30',
+  unconvertedCurrencies,
+});
 const report = {
+  openingBankBalance: null,
   periods: [
     {
       key: '2026-01',
@@ -39,6 +61,7 @@ const report = {
       toDate: '2026-01-31',
       totals: totals(100, -60, 3),
       cumulativeNet: { raw: 40 },
+      bankBalance: null,
     },
     {
       key: '2026-02',
@@ -46,9 +69,20 @@ const report = {
       toDate: '2026-02-10',
       totals: totals(0, 0, 0),
       cumulativeNet: { raw: 40 },
+      bankBalance: null,
     },
   ],
   total: totals(100, -60, 3),
+};
+/** The same report, for a business whose banks report their balances. */
+const withBalances = {
+  ...report,
+  openingBankBalance: balance(500),
+  periods: [
+    { ...report.periods[0], bankBalance: balance(300) },
+    // It has not begun, so there is no balance to show yet.
+    report.periods[1],
+  ],
 };
 const FILTERS = { fromDate: '2026-01-01', toDate: '2026-02-10', period: 'MONTHLY' } as const;
 
@@ -67,11 +101,19 @@ afterEach(() => {
   container.remove();
 });
 
-const render = (openPeriod: string | null): void =>
+type RenderOptions = { shown?: object; explainsBankBalance?: boolean };
+const render = (
+  openPeriod: string | null,
+  { shown = report, explainsBankBalance = true }: RenderOptions = {},
+): void =>
   act(() =>
     root.render(
       <PeriodsTable
-        report={report as never}
+        report={shown as never}
+        explainsBankBalance={explainsBankBalance}
+        bankAccounts={bankAccountsOf(
+          (shown as typeof withBalances).periods.map(({ bankBalance }) => bankBalance),
+        )}
         filters={FILTERS}
         period="MONTHLY"
         openPeriod={openPeriod}
@@ -111,10 +153,62 @@ describe('the balance report’s periods', () => {
     expect(container.querySelectorAll('[data-panel]')).toHaveLength(1);
   });
 
+  it('ends with the bank balance where the banks report one', () => {
+    render(null, { shown: withBalances });
+    expect(container.querySelector('thead')!.textContent).toContain('Bank balance');
+    expect(container.querySelector('thead')!.textContent).not.toContain('Running net');
+    expect(row('2026-01').textContent).toBe('January 2026$100.00-$60.00$40.00$300.003');
+    expect(row('2026-02').querySelectorAll('td')[5]!.textContent).toBe('–');
+  });
+
+  it('explains how the balance of an open period changed', () => {
+    render('2026-01', { shown: withBalances });
+    const steps = [...container.querySelectorAll('dl:not(.grid) > div')].map(step => step.textContent);
+    expect(steps).toEqual([
+      'Opening bank balance$500.00',
+      'Net$40.00',
+      'Other changes-$240.00',
+      'Closing bank balance$300.00',
+    ]);
+  });
+
+  it('does not explain the balance by a net that counts only some of the money', () => {
+    render('2026-01', { shown: withBalances, explainsBankBalance: false });
+    expect(container.textContent).not.toContain('Other changes');
+    // The balance itself is still there.
+    expect(container.textContent).toContain('Last reported on 30/01/2026');
+  });
+
+  it('splits the balance of an open period into its accounts, when it has several', () => {
+    const accountRows = () =>
+      [...container.querySelectorAll('table table tr')].map(line =>
+        [...line.querySelectorAll('td')].map(cell => cell.textContent),
+      );
+    render('2026-01', { shown: withBalances });
+    expect(accountRows()).toEqual([]);
+
+    const split = {
+      ...withBalances,
+      // Account b reported its first balance during January.
+      openingBankBalance: balance(500, [], [held('a', 500)]),
+      periods: [
+        { ...report.periods[0], bankBalance: balance(300, [], [held('a', 380), held('b', -80)]) },
+        report.periods[1],
+      ],
+    };
+    render('2026-01', { shown: split });
+    // Accounts in dollars only do not repeat the amount in the currencies' column.
+    expect(accountRows().slice(1)).toEqual([
+      ['Account a', '', '$500.00', '-$120.00', '$380.00'],
+      ['Account b', '', '–', '–', '-$80.00'],
+      ['Total', '$500.00', '-$200.00', '$300.00'],
+    ]);
+  });
+
   it('exports the periods', () => {
-    expect(periodsCsv(report.periods as never).split('\n').slice(1)).toEqual([
-      '2026-01,2026-01-01,2026-01-31,100.00,-60.00,40.00,40.00,3',
-      '2026-02,2026-02-01,2026-02-10,0.00,0.00,0.00,40.00,0',
+    expect(periodsCsv(withBalances.periods as never).split('\n').slice(1)).toEqual([
+      '2026-01,2026-01-01,2026-01-31,100.00,-60.00,40.00,40.00,300.00,3',
+      '2026-02,2026-02-01,2026-02-10,0.00,0.00,0.00,40.00,,0',
     ]);
   });
 });
@@ -145,6 +239,29 @@ describe('the balance report’s totals', () => {
     renderTotals(2);
     expect(container.querySelector('[role="status"]')!.textContent).toContain(
       '2 transactions count as $0',
+    );
+  });
+});
+
+describe('the bank balance', () => {
+  it('lists its accounts, each in the same colour whichever periods it is in', () => {
+    const both = balance(300, [], [held('a', 380), held('b', -80)]);
+    const accounts = bankAccountsOf([null, balance(-80, [], [held('b', -80)]), both]);
+    expect(accounts.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(accounts).toEqual(bankAccountsOf([both]));
+    expect(new Set(accounts.map(({ color }) => color)).size).toBe(2);
+
+    act(() => root.render(<BankBalanceTile balance={both as never} bankAccounts={accounts} />));
+    const lines = [...container.querySelector('ul')!.children].map(line => line.textContent);
+    expect(lines).toEqual(['Account a$380.00', 'Account b-$80.00']);
+  });
+
+  it('names the currencies it had to leave out', () => {
+    act(() => root.render(<BankBalanceTile balance={balance(1100, ['SEK']) as never} bankAccounts={[]} />));
+    expect(container.textContent).toContain('$1,100.00');
+    expect(container.querySelector('li')!.textContent).toBe('₪370.00');
+    expect(container.querySelector('[role="status"]')!.textContent).toBe(
+      'Without SEK: no exchange rate was found.',
     );
   });
 });

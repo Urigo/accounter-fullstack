@@ -71,6 +71,8 @@ export default gql`
     periods: [BalanceReportPeriod!]!
     " the whole range together "
     total: BalanceReportTotals!
+    " what the bank accounts held when the report's first day began. Null when no bank had reported a balance by then "
+    openingBankBalance: BalanceReportBankBalance
   }
 
   " one period of the balance report "
@@ -83,8 +85,35 @@ export default gql`
     toDate: TimelessDate!
     " what moved in the period "
     totals: BalanceReportTotals!
-    " the net of this period and all the ones before it in the report. It starts from zero at the report's first day, so it is not the balance of the accounts "
+    " the net of this period and all the ones before it in the report. It starts from zero at the report's first day, so it is not the balance of the accounts: that is bankBalance "
     cumulativeNet: FinancialAmount!
+    " what the bank accounts held at the end of the period, as the banks reported it. Null for a period that has not begun, and when no bank had reported a balance by then "
+    bankBalance: BalanceReportBankBalance
+  }
+
+  " what the report's bank accounts held at the end of a day, as the banks reported it. Follows the report's owner and account filters, not its counterparty and tag filters. Cards, crypto wallets, deposits and securities are not in it, so it also moves when money goes to or comes from those, and when exchange rates change "
+  type BalanceReportBankBalance {
+    " all of it in USD, at the latest exchange rate on or before that day "
+    total: FinancialAmount!
+    " the balance of each currency that is not zero, not converted "
+    byCurrency: [FinancialAmount!]!
+    " the same per bank account, which add up to the total: the accounts that had reported a balance by that day, always in the same order "
+    accounts: [BalanceReportAccountBalance!]!
+    " the newest day, up to the one asked for, on which one of the banks reported a balance "
+    asOfDate: TimelessDate!
+    " the currencies left out of the total because no exchange rate was found for them "
+    unconvertedCurrencies: [Currency!]!
+  }
+
+  " what one bank account held at the end of a day, as its bank reported it "
+  type BalanceReportAccountBalance {
+    account: FinancialAccount!
+    " all of the account's currencies in USD, at the latest exchange rate on or before that day "
+    total: FinancialAmount!
+    " the balance of each currency that is not zero, not converted "
+    byCurrency: [FinancialAmount!]!
+    " the newest day, up to the one asked for, on which the bank reported a balance of the account "
+    asOfDate: TimelessDate!
   }
 
   " cash in and out over some days, in USD "

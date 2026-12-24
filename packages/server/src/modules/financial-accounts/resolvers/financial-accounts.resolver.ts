@@ -18,7 +18,7 @@ import {
 } from './common.js';
 
 /**
- * The sources `getLatestAccountBalances` labels its branches with. The query
+ * The sources `getAccountBalancesAtDates` labels its branches with. The query
  * returns the label as text, so it is checked here rather than cast: a branch
  * added to the query without its enum value fails loudly.
  */
@@ -28,6 +28,7 @@ const BALANCE_SOURCES = [
   'BANK_DISCOUNT',
   'OTSAR_HAHAYAL_ILS',
   'OTSAR_HAHAYAL_FOREIGN',
+  'PAYONEER',
 ] as const satisfies readonly FinancialAccountsModule.FinancialAccountBalanceSource[];
 
 function balanceSource(source: string): (typeof BALANCE_SOURCES)[number] {

@@ -255,7 +255,7 @@ const PAGE_QUERIES: PageQuery[] = [
     budget: 11,
   },
   // The balance report, narrowed to the supplier: its figures, then an open period's transactions.
-  { name: 'BalanceReportQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 7 },
+  { name: 'BalanceReportQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 9 },
   { name: 'PeriodPanelQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 16 },
 ];
 
