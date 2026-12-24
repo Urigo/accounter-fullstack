@@ -1132,7 +1132,11 @@ query balanceReport($filters: BalanceReportFilters!) {
         transactionsCount
       }
       cumulativeNet { raw currency }
-      bankBalance { total { raw currency } asOfDate }
+      bankBalance {
+        total { raw currency }
+        asOfDate
+        accounts { account { id name } total { raw currency } }
+      }
     }
     openingBankBalance { total { raw currency } asOfDate }
     total {

@@ -11,6 +11,7 @@ import {
 import type { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
 import type { IGetAccountBalancesAtDatesResult } from '../../financial-accounts/types.js';
 import type {
+  BalanceReportAccountBalanceProto,
   BalanceReportBankBalanceProto,
   BalanceReportPeriodSums,
   BalanceReportTotalsProto,
@@ -162,7 +163,7 @@ export function summarizeBalanceReport(
 
 export type AccountBalanceRow = Pick<
   IGetAccountBalancesAtDatesResult,
-  'balance' | 'currency' | 'event_date'
+  'account_id' | 'balance' | 'currency' | 'event_date'
 >;
 
 /** How many dollars one unit of a currency was worth, or null when no rate says. */
@@ -198,26 +199,45 @@ export function sumBankBalances(
   if (rows.length === 0) {
     return null;
   }
+  const accounts = new Map<string, BalanceReportAccountBalanceProto>();
   const byCurrency = new Map<string, number>();
+  const unconvertedCurrencies = new Set<string>();
+  let usd = 0;
   let asOfDate = rows[0].event_date;
-  for (const { currency, balance, event_date } of rows) {
+  for (const { account_id, currency, balance, event_date } of rows) {
+    const account = accounts.get(account_id) ?? {
+      accountId: account_id,
+      usd: 0,
+      byCurrency: new Map<string, number>(),
+      asOfDate: event_date,
+    };
+    accounts.set(account_id, account);
+    if (event_date > account.asOfDate) {
+      account.asOfDate = event_date;
+    }
     if (event_date > asOfDate) {
       asOfDate = event_date;
     }
     const amount = formatAmount(balance);
-    if (amount !== 0) {
-      byCurrency.set(currency!, (byCurrency.get(currency!) ?? 0) + amount);
+    if (amount === 0) {
+      continue;
     }
-  }
-  let usd = 0;
-  const unconvertedCurrencies: string[] = [];
-  for (const [currency, amount] of byCurrency) {
+    // An account has one row a currency.
+    account.byCurrency.set(currency!, amount);
+    byCurrency.set(currency!, (byCurrency.get(currency!) ?? 0) + amount);
     const rate = usdRate(formatCurrency(currency), rates);
     if (rate == null) {
-      unconvertedCurrencies.push(currency);
+      unconvertedCurrencies.add(currency!);
     } else {
+      account.usd += amount * rate;
       usd += amount * rate;
     }
   }
-  return { usd, byCurrency, asOfDate, unconvertedCurrencies };
+  return {
+    accounts: [...accounts.values()].sort((a, b) => a.accountId.localeCompare(b.accountId)),
+    usd,
+    byCurrency,
+    asOfDate,
+    unconvertedCurrencies: [...unconvertedCurrencies],
+  };
 }

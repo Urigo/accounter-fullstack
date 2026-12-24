@@ -126,6 +126,12 @@ async function getBankBalances(
 
 const usd = (amount: number) => formatFinancialAmount(amount, Currency.Usd);
 
+/** Balances of several currencies, each in its own, by currency code. */
+const currencyAmounts = (byCurrency: ReadonlyMap<string, number>) =>
+  Array.from(byCurrency, ([currency, amount]) => formatFinancialAmount(amount, currency)).sort(
+    (a, b) => a.currency.localeCompare(b.currency),
+  );
+
 export const balanceReportResolver: ReportsModule.Resolvers = {
   Query: {
     balanceReport: async (_, { filters }, { injector }) => {
@@ -184,12 +190,22 @@ export const balanceReportResolver: ReportsModule.Resolvers = {
   },
   BalanceReportBankBalance: {
     total: balance => usd(balance.usd),
-    byCurrency: ({ byCurrency }) =>
-      Array.from(byCurrency, ([currency, amount]) => formatFinancialAmount(amount, currency)).sort(
-        (a, b) => a.currency.localeCompare(b.currency),
-      ),
+    byCurrency: ({ byCurrency }) => currencyAmounts(byCurrency),
     unconvertedCurrencies: ({ unconvertedCurrencies }) =>
       unconvertedCurrencies.map(currency => formatCurrency(currency)),
+  },
+  BalanceReportAccountBalance: {
+    account: async ({ accountId }, _, { injector }) => {
+      const account = await injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountByAccountIDLoader.load(accountId);
+      if (!account) {
+        throw new GraphQLError(`Financial account ${accountId} not found`);
+      }
+      return account;
+    },
+    total: balance => usd(balance.usd),
+    byCurrency: ({ byCurrency }) => currencyAmounts(byCurrency),
   },
   BalanceReportTotals: {
     income: ({ income }) => usd(income),

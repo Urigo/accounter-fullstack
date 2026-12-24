@@ -68,8 +68,20 @@ export type BalanceReportPeriodSums = {
   cumulativeNet: number;
 };
 
+/** `BalanceReportAccountBalance`: what one bank account held at the end of a day */
+export type BalanceReportAccountBalanceProto = {
+  accountId: string;
+  usd: number;
+  /** Currencies whose balance is not zero */
+  byCurrency: Map<string, number>;
+  /** The newest day the account reported a balance on, up to the day asked for */
+  asOfDate: TimelessDateString;
+};
+
 /** `BalanceReportBankBalance`: what the bank accounts held at the end of a day */
 export type BalanceReportBankBalanceProto = {
+  /** The accounts that reported a balance by then; they add up to the rest */
+  accounts: BalanceReportAccountBalanceProto[];
   usd: number;
   /** Currencies whose balance is not zero */
   byCurrency: Map<string, number>;

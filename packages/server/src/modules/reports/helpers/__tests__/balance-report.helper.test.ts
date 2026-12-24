@@ -84,8 +84,12 @@ describe('summarizeBalanceReport', () => {
 });
 
 describe('sumBankBalances', () => {
-  const held = (currency: Currency, balance: string, event_date: string): AccountBalanceRow =>
-    ({ currency, balance, event_date }) as AccountBalanceRow;
+  const held = (
+    currency: Currency,
+    balance: string,
+    event_date: string,
+    account_id = 'a',
+  ): AccountBalanceRow => ({ account_id, currency, balance, event_date }) as AccountBalanceRow;
   // Shekels per unit.
   const rates = { exchange_date: '2026-01-30', usd: '3.7', eur: '4.07', gbp: null } as never;
 
@@ -96,12 +100,12 @@ describe('sumBankBalances', () => {
           held(Currency.Ils, '370', '2026-01-10'),
           held(Currency.Usd, '50', '2026-01-28'),
           held(Currency.Eur, '100', '2025-12-01'),
-          held(Currency.Usd, '-20', '2026-01-05'),
+          held(Currency.Usd, '-20', '2026-01-05', 'b'),
           held(Currency.Gbp, '0', '2026-01-02'),
         ],
         rates,
       ),
-    ).toEqual({
+    ).toMatchObject({
       usd: expect.closeTo(100 + 30 + 110, 6),
       byCurrency: new Map([
         [Currency.Ils, 370],
@@ -111,6 +115,31 @@ describe('sumBankBalances', () => {
       asOfDate: '2026-01-28',
       unconvertedCurrencies: [],
     });
+  });
+
+  it('splits into the accounts, in the same order whatever the rows are in', () => {
+    const rows = [
+      held(Currency.Usd, '-20', '2026-01-05', 'b'),
+      held(Currency.Usd, '50', '2026-01-28', 'a'),
+      held(Currency.Ils, '370', '2026-01-10', 'a'),
+      held(Currency.Usd, '0', '2026-01-02', 'c'),
+    ];
+    const accounts = [
+      {
+        accountId: 'a',
+        usd: expect.closeTo(150, 6),
+        byCurrency: new Map([
+          [Currency.Ils, 370],
+          [Currency.Usd, 50],
+        ]),
+        asOfDate: '2026-01-28',
+      },
+      { accountId: 'b', usd: -20, byCurrency: new Map([[Currency.Usd, -20]]), asOfDate: '2026-01-05' },
+      // It reported that it is empty, which is not the same as reporting nothing.
+      { accountId: 'c', usd: 0, byCurrency: new Map(), asOfDate: '2026-01-02' },
+    ];
+    expect(sumBankBalances(rows, rates)).toMatchObject({ accounts });
+    expect(sumBankBalances(rows.toReversed(), rates)).toMatchObject({ accounts });
   });
 
   it('names what it cannot convert instead of counting it as nothing', () => {

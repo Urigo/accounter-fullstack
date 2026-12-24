@@ -21,9 +21,9 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { BalanceTotals } from './balance-totals.js';
-import { BankBalanceChange, BankBalanceTile } from './bank-balance.js';
+import { BankAccountsTable, BankBalanceChange, BankBalanceTile } from './bank-balance.js';
 import { PeriodPanel } from './period-panel.js';
-import { SERIES, SERIES_KEYS, SeriesMark, usd } from './series.js';
+import { SERIES, SERIES_KEYS, SeriesMark, usd, type BankAccount } from './series.js';
 import { balancePeriodLabel, partialPeriodDates, type BalanceReportPeriodLength } from './utils.js';
 
 export const periodRowId = (key: string): string => `balance-period-${key}`;
@@ -77,6 +77,7 @@ type Props = {
    * money that moved, and cannot explain how the bank balance changed.
    */
   explainsBankBalance: boolean;
+  bankAccounts: readonly BankAccount[];
 };
 
 /**
@@ -91,6 +92,7 @@ export function PeriodsTable({
   onTogglePeriod,
   onAimPeriod,
   explainsBankBalance,
+  bankAccounts,
 }: Props): ReactElement {
   const { periods, total, openingBankBalance } = useFragment(
     graphql`
@@ -120,12 +122,14 @@ export function PeriodsTable({
               raw
             }
             ...bankBalance_balance
+            ...bankBalance_accounts
           }
         }
         openingBankBalance {
           total {
             raw
           }
+          ...bankBalance_accounts
         }
         total {
           income {
@@ -246,13 +250,22 @@ export function PeriodsTable({
                     {/* The transactions scroll in here: their width must not stretch the periods. */}
                     <div className="space-y-4 contain-inline-size">
                       <BalanceTotals totals={totals}>
-                        {bankBalance && <BankBalanceTile balance={bankBalance} />}
+                        {bankBalance && (
+                          <BankBalanceTile balance={bankBalance} bankAccounts={bankAccounts} />
+                        )}
                       </BalanceTotals>
                       {explainsBankBalance && opening && bankBalance && (
                         <BankBalanceChange
                           opening={opening.total.raw}
                           net={totals.net.raw}
                           closing={bankBalance.total.raw}
+                        />
+                      )}
+                      {bankBalance && bankAccounts.length > 1 && (
+                        <BankAccountsTable
+                          opening={opening}
+                          closing={bankBalance}
+                          bankAccounts={bankAccounts}
                         />
                       )}
                       <PeriodPanel filters={{ ...filters, fromDate, toDate }} label={label} />

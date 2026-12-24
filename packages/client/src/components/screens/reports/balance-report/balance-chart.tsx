@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import {
   Bar,
@@ -15,6 +15,7 @@ import { cn } from '../../../../lib/utils.js';
 import type { BalanceChart_report$key } from '../../../../relay/__generated__/BalanceChart_report.graphql.js';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '../../../ui/chart.js';
 import { compactUsd, SERIES, SERIES_KEYS, SeriesMark, usd, type SeriesKey } from './series.js';
+import { usePeriodPointer } from './use-period-pointer.js';
 import { balancePeriodLabel, type BalanceReportPeriodLength } from './utils.js';
 
 const seriesOrder = (item: { dataKey?: unknown }): number =>
@@ -97,20 +98,7 @@ export function BalanceChart({
     setChosen(next);
   };
 
-  const pointed = useRef<string | null>(null);
-  const aim = (key: string | null): void => {
-    pointed.current = key;
-    onAimPeriod(key);
-  };
-  // The chart works out which period the pointer is on in the next frame. A tap moves the pointer
-  // and clicks within one frame, so the click has to wait for it, or it gets the previous period.
-  const selectPointed = (): void => {
-    const period = periods.find(({ key }) => key === pointed.current);
-    // A period with nothing in it has no details to open.
-    if (period && period.totals.transactionsCount > 0) {
-      onSelectPeriod(period.key);
-    }
-  };
+  const pointer = usePeriodPointer({ periods, onSelectPeriod, onAimPeriod });
 
   const bars = (['income', 'expense'] as const).filter(series => !hidden.has(series));
   const lines = (['net', 'bankBalance', 'cumulativeNet'] as const).filter(
@@ -144,9 +132,7 @@ export function BalanceChart({
           stackOffset="sign"
           margin={{ top: 10, right: 10, left: 0 }}
           className="cursor-pointer"
-          onClick={() => requestAnimationFrame(selectPointed)}
-          onMouseMove={({ activeLabel }) => aim(activeLabel == null ? null : String(activeLabel))}
-          onMouseLeave={() => aim(null)}
+          {...pointer}
         >
           <CartesianGrid vertical={false} />
           <XAxis

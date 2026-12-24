@@ -19,9 +19,11 @@ import { LoadingOverlay } from '../../../ui/overlay.js';
 import { BalanceChart } from './balance-chart.js';
 import { BalanceReportFilters } from './balance-report-filters.js';
 import { BalanceTotals } from './balance-totals.js';
+import { BankAccountsChart } from './bank-accounts-chart.js';
 import { BankBalanceTile } from './bank-balance.js';
 import { prefetchPeriodPanel } from './period-panel.js';
 import { periodRowId, PeriodsTable } from './periods-table.js';
+import { bankAccountsOf } from './series.js';
 import {
   balanceReportHref,
   balanceReportVariables,
@@ -45,6 +47,12 @@ const balanceReportQuery = graphql`
         fromDate
         toDate
         bankBalance {
+          accounts {
+            account {
+              id
+              name
+            }
+          }
           ...bankBalance_balance
         }
       }
@@ -53,6 +61,7 @@ const balanceReportQuery = graphql`
         ...BalanceTotals_totals
       }
       ...BalanceChart_report
+      ...bankAccountsChart_report
       ...PeriodsTable_report
     }
   }
@@ -158,6 +167,10 @@ const BalanceReportContent = (): ReactElement => {
   useEffect(() => () => clearTimeout(aimTimer.current), []);
 
   const conditions = describeBalanceReportFilter(filter);
+  const bankAccounts = useMemo(
+    () => bankAccountsOf(periods?.map(({ bankBalance }) => bankBalance) ?? []),
+    [periods],
+  );
   // The newest one: a period that has not begun has none.
   const closingBalance = periods?.findLast(({ bankBalance }) => bankBalance)?.bankBalance;
 
@@ -184,7 +197,9 @@ const BalanceReportContent = (): ReactElement => {
             totals={report.total}
             average={{ count: report.periods.length, length: filter.period }}
           >
-            {closingBalance && <BankBalanceTile balance={closingBalance} />}
+            {closingBalance && (
+              <BankBalanceTile balance={closingBalance} bankAccounts={bankAccounts} />
+            )}
           </BalanceTotals>
           <Card>
             <CardContent className="pt-6">
@@ -197,6 +212,20 @@ const BalanceReportContent = (): ReactElement => {
               />
             </CardContent>
           </Card>
+          {bankAccounts.length > 1 && (
+            <Card>
+              <CardContent className="pt-6">
+                <BankAccountsChart
+                  report={report}
+                  bankAccounts={bankAccounts}
+                  period={filter.period}
+                  openPeriod={openPeriod}
+                  onSelectPeriod={selectInChart}
+                  onAimPeriod={aimPeriod}
+                />
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardContent className="pt-6">
               <PeriodsTable
@@ -207,6 +236,7 @@ const BalanceReportContent = (): ReactElement => {
                 onTogglePeriod={togglePeriod}
                 onAimPeriod={aimPeriod}
                 explainsBankBalance={!hasPartyFilter(filter)}
+                bankAccounts={bankAccounts}
               />
             </CardContent>
           </Card>

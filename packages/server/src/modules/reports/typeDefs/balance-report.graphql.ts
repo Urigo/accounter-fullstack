@@ -97,10 +97,23 @@ export default gql`
     total: FinancialAmount!
     " the balance of each currency that is not zero, not converted "
     byCurrency: [FinancialAmount!]!
+    " the same per bank account, which add up to the total: the accounts that had reported a balance by that day, always in the same order "
+    accounts: [BalanceReportAccountBalance!]!
     " the newest day, up to the one asked for, on which one of the banks reported a balance "
     asOfDate: TimelessDate!
     " the currencies left out of the total because no exchange rate was found for them "
     unconvertedCurrencies: [Currency!]!
+  }
+
+  " what one bank account held at the end of a day, as its bank reported it "
+  type BalanceReportAccountBalance {
+    account: FinancialAccount!
+    " all of the account's currencies in USD, at the latest exchange rate on or before that day "
+    total: FinancialAmount!
+    " the balance of each currency that is not zero, not converted "
+    byCurrency: [FinancialAmount!]!
+    " the newest day, up to the one asked for, on which the bank reported a balance of the account "
+    asOfDate: TimelessDate!
   }
 
   " cash in and out over some days, in USD "
