@@ -1,12 +1,7 @@
 import { act, type ReactElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DocumentType,
-  NewDocumentDraftByChargeDocument,
-  NewDocumentDraftByDocumentDocument,
-  type NewDocumentDraftFragment,
-} from '../../../../gql/graphql.js';
+import { DocumentType, type NewDocumentDraftFragment } from '../../../../gql/graphql.js';
 import {
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
   PreviewDocumentModal,
@@ -28,7 +23,10 @@ const { useQueryMock, generateDocumentMock } = vi.hoisted(() => ({
   generateDocumentMock: vi.fn<(props: { initialFormData?: unknown; chargeId?: string }) => void>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../relay/form-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFormQuery: (await import('../../../../relay/testing.js')).mockedFormQuery(useQueryMock),
+}));
 vi.mock('../../documents/issue-document/index.js', () => ({
   GenerateDocument: (props: { initialFormData?: unknown; chargeId?: string }): ReactElement => {
     generateDocumentMock(props);
@@ -221,22 +219,22 @@ describe('PreviewDocumentModal', () => {
   it('loads nothing while closed', () => {
     render(<PreviewDocumentModal chargeId="charge-1" />);
 
-    expect(callsFor(NewDocumentDraftByChargeDocument).every(args => args.pause)).toBe(true);
+    expect(callsFor('PreviewDocumentModalByChargeQuery').every(args => args.pause)).toBe(true);
     expect(refetch).not.toHaveBeenCalled();
     expect(container.querySelector('[data-open]')?.getAttribute('data-open')).toBe('false');
   });
 
   it('loads the charge’s draft once open, and hands it to the issue form', () => {
-    states.set(NewDocumentDraftByChargeDocument, {
+    states.set('PreviewDocumentModalByChargeQuery', {
       fetching: false,
       data: { newDocumentDraftByCharge: draft() },
     });
 
     render(<PreviewDocumentModal chargeId="charge-1" open setOpen={vi.fn()} />);
 
-    const last = callsFor(NewDocumentDraftByChargeDocument).at(-1)!;
+    const last = callsFor('PreviewDocumentModalByChargeQuery').at(-1)!;
     expect(last).toMatchObject({ pause: false, variables: { chargeId: 'charge-1' } });
-    expect(callsFor(NewDocumentDraftByDocumentDocument).at(-1)!.pause).toBe(true);
+    expect(callsFor('PreviewDocumentModalByDocumentQuery').at(-1)!.pause).toBe(true);
     expect(generateDocumentMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         chargeId: 'charge-1',
@@ -249,7 +247,7 @@ describe('PreviewDocumentModal', () => {
   });
 
   it('loads a document’s draft of the type asked for', () => {
-    states.set(NewDocumentDraftByDocumentDocument, {
+    states.set('PreviewDocumentModalByDocumentQuery', {
       fetching: false,
       data: { newDocumentDraftByDocument: draft({ type: DocumentType.CreditInvoice }) },
     });
@@ -263,7 +261,7 @@ describe('PreviewDocumentModal', () => {
       />,
     );
 
-    expect(callsFor(NewDocumentDraftByDocumentDocument).at(-1)).toMatchObject({
+    expect(callsFor('PreviewDocumentModalByDocumentQuery').at(-1)).toMatchObject({
       pause: false,
       variables: { documentId: 'doc-1', type: DocumentType.CreditInvoice },
     });
@@ -275,7 +273,7 @@ describe('PreviewDocumentModal', () => {
   });
 
   it('shows a spinner instead of the form while the draft loads', () => {
-    states.set(NewDocumentDraftByChargeDocument, { fetching: true });
+    states.set('PreviewDocumentModalByChargeQuery', { fetching: true });
 
     render(<PreviewDocumentModal chargeId="charge-1" open setOpen={vi.fn()} />);
 

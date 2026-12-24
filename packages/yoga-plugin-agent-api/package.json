@@ -17,26 +17,19 @@
   "engines": {
     "node": ">= 22.15.0"
   },
-  "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
+  "main": "dist/index.js",
   "exports": {
     ".": {
-      "require": {
-        "types": "./dist/typings/index.d.cts",
-        "default": "./dist/cjs/index.js"
-      },
-      "import": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "default": {
-        "types": "./dist/typings/index.d.ts",
-        "default": "./dist/esm/index.js"
-      }
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
-  "typings": "dist/typings/index.d.ts",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
   "keywords": [
     "graphql",
     "graphql-yoga",
@@ -48,7 +41,7 @@
     "schema-search"
   ],
   "scripts": {
-    "build": "yarn lint && bob build",
+    "build": "yarn lint && tsc",
     "lint": "oxlint --quiet --fix src",
     "test": "vitest run",
     "test:watch": "vitest --watch",
@@ -65,9 +58,8 @@
   "devDependencies": {
     "@graphql-yoga/plugin-defer-stream": "4.2.0",
     "@types/node": "26.6.12",
-    "bob-the-bundler": "7.0.1",
     "graphql": "17.1.0",
-    "graphql-yoga": "6.2.0",
+    "graphql-yoga": "6.2.1",
     "oxlint": "1.98.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
@@ -75,8 +67,5 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
-  },
-  "typescript": {
-    "definition": "dist/typings/index.d.ts"
   }
 }

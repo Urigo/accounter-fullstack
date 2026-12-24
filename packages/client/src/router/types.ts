@@ -83,5 +83,7 @@ export interface BreadcrumbContext {
 export interface RouteHandle {
   breadcrumb?: string | ((params: Params, context: BreadcrumbContext) => string);
   title?: string | ((data?: unknown) => string);
+  /** The screen sets `document.title` itself: `DocumentTitle` leaves it alone. */
+  ownsDocumentTitle?: boolean;
   [key: string]: unknown;
 }

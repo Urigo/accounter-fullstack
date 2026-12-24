@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Report1214ConsolidatedReport,
   Report1214Form6111Obligation,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 import {
   booleanToTriState,
   companyFormSchema,
@@ -18,8 +18,8 @@ import {
   preparerFormSchema,
   preparerFormToInput,
   preparerToForm,
-  REQUIRED_DECLARATIONS,
   reportablePositionsFromForm,
+  REQUIRED_DECLARATIONS,
   triStateToBoolean,
 } from '../profile-forms.js';
 
@@ -100,7 +100,10 @@ describe('preparer form', () => {
   });
 
   it('sends the whole block with only the set fields', () => {
-    const form = preparerToForm({ officeName: 'Office', phone: { prefix: '02', number: '7654321' } });
+    const form = preparerToForm({
+      officeName: 'Office',
+      phone: { prefix: '02', number: '7654321' },
+    });
     expect(preparerFormToInput({ ...form, licensedDealerNumber: '123456789' })).toEqual({
       officeName: 'Office',
       licensedDealerNumber: '123456789',

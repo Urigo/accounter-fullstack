@@ -12,7 +12,7 @@ import { useAllCountries } from '../../../hooks/use-get-countries.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import { useGetTaxCategories } from '../../../hooks/use-get-tax-categories.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/user-provider.js';
+import { UserContext } from '../../../providers/user-context.js';
 import { areFiltersEqual, normalizeFilter } from '../../../router/routes.js';
 import type { NegatableMultiSelectOption } from '../../common/inputs/negatable-multi-select.js';
 import { UsedInYearSelect } from '../../common/inputs/used-in-year-select.js';

@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
-import type { InsertBusinessTripInput } from '../../../gql/graphql.js';
+import type { InsertBusinessTripInput } from '../../../gql/schema-types.js';
 import { useInsertBusinessTrip } from '../../../hooks/use-insert-business-trip.js';
 import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';

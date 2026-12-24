@@ -8,8 +8,6 @@ import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
 
 /** Rule IDs of the mapping issues raised while computing record 1000 amounts. */
 export const REPORT_1214_AMOUNT_RULES = {
-  /** warning: the amounts that need the books were not computed (the message says why). */
-  computationSkipped: 'accounter.amounts.computationSkipped',
   /** warning: loading the books or the tax computation failed; only overrides are used. */
   computationFailed: 'accounter.amounts.computationFailed',
   /** warning: a computed amount was not a finite number and was left out (a bug, not user data). */

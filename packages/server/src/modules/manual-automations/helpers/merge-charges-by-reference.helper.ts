@@ -149,7 +149,12 @@ function isForeignSecuritiesCandidate(
     return true;
   }
 
-  const normalizedSourceDescription = normalizeDescription(candidate.source_description);
+  return hasSecuritiesDescription(candidate.source_description);
+}
+
+/** Whether a Poalim description names the bank's foreign securities system (FSEC, or ניע"ז). */
+function hasSecuritiesDescription(description: string | null) {
+  const normalizedSourceDescription = normalizeDescription(description);
   if (!normalizedSourceDescription) {
     return false;
   }
@@ -249,6 +254,10 @@ function isPotentialMatch(left: CandidateWithCharge, right: CandidateWithCharge)
     }
   }
 
+  if (isDifferentSecuritiesMovement(left, right)) {
+    return false;
+  }
+
   const isBothConversion = isConversionCandidate(left) && isConversionCandidate(right);
 
   const leftTransaction = left.transaction;
@@ -304,6 +313,49 @@ function isPotentialMatch(left: CandidateWithCharge, right: CandidateWithCharge)
   return true;
 }
 
+type SecuritiesMovementKind = 'SALE' | 'PURCHASE_OR_PAYMENT';
+
+// The bank words a purchase's cash row like a payment ("תשלומים"), so a purchase and a payment
+// cannot be told apart by their descriptions. A sale can.
+const SECURITIES_MOVEMENT_KINDS: ReadonlyArray<[SecuritiesMovementKind, readonly string[]]> = [
+  ['SALE', ['מכירה', 'sell']],
+  ['PURCHASE_OR_PAYMENT', ['קניה', 'קנייה', 'buy', 'תשלום', 'תשלומים', 'pymnt']],
+];
+
+/** Whether a Poalim securities row says it is a sale, or a purchase or payment; else null. */
+function getSecuritiesMovementKind(description: string | null): SecuritiesMovementKind | null {
+  const normalizedDescription = normalizeDescription(description);
+  if (!normalizedDescription) {
+    return null;
+  }
+
+  const kinds = SECURITIES_MOVEMENT_KINDS.filter(([, words]) =>
+    words.some(word => normalizedDescription.includes(word)),
+  );
+
+  return kinds.length === 1 ? kinds[0][0] : null;
+}
+
+/**
+ * Two securities rows of which one says it is a sale and the other a purchase or a payment, such
+ * as the sale of a security and a dividend it paid on the same day. They can meet under one key, because a commission charged in
+ * ILS carries the security's number as its reference and every row of the security embeds that
+ * number. Each commission belongs with its own movement, so such a pair is never a match.
+ */
+function isDifferentSecuritiesMovement(left: CandidateWithCharge, right: CandidateWithCharge) {
+  if (
+    !isForeignSecuritiesAliasCandidate(left.transaction, left.charge) ||
+    !isForeignSecuritiesAliasCandidate(right.transaction, right.charge)
+  ) {
+    return false;
+  }
+
+  const leftKind = getSecuritiesMovementKind(left.transaction.source_description);
+  const rightKind = getSecuritiesMovementKind(right.transaction.source_description);
+
+  return !!leftKind && !!rightKind && leftKind !== rightKind;
+}
+
 function isForeignSecuritiesCrossReferencePair(
   left: CandidateWithCharge,
   right: CandidateWithCharge,
@@ -321,11 +373,25 @@ function isForeignSecuritiesCrossReferencePair(
   );
 }
 
+/**
+ * A commission the bank charges on a securities trade in the trade's currency, out of the foreign
+ * currency account. The import files such a row as a fee in a charge of type CONVERSION, because
+ * the bank reports it under an activity code it shares with conversions. It belongs with its trade,
+ * whose bank reference it carries, so it is not a conversion here whatever its charge's type.
+ */
+function isSecuritiesCommission(transaction: IGetReferenceMergeCandidatesResult) {
+  return transaction.is_fee && hasSecuritiesDescription(transaction.source_description);
+}
+
 function isCrossConversionBoundary(left: CandidateWithCharge, right: CandidateWithCharge) {
   return isConversionCandidate(left) !== isConversionCandidate(right);
 }
 
 function isConversionCandidate(candidate: CandidateWithCharge) {
+  if (isSecuritiesCommission(candidate.transaction)) {
+    return false;
+  }
+
   if (candidate.charge.type === 'CONVERSION') {
     return true;
   }

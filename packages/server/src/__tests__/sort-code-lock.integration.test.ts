@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -21,9 +20,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * date use the sort code, and is written to the audit log when it goes through. All data here is
  * made up.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

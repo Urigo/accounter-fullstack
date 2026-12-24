@@ -193,7 +193,7 @@ export function PeriodPickerInputShell({
               aria-invalid={!!error}
               aria-describedby={error ? errorId : undefined}
               onBlur={onBlur}
-              className="cursor-pointer"
+              className="cursor-pointer text-start"
             />
           </PopoverTrigger>
           <InputGroupAddon align="inline-end">

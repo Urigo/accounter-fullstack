@@ -1,13 +1,20 @@
 import { act, useCallback, useState, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
-import { Client, Provider, type Exchange, type OperationResult } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { map, pipe } from 'wonka';
+import { createTestEnvironment } from '../../../../relay/testing-environment.js';
 import { useCommentsLayer, type CommentsLayer } from '../hooks/use-comments-layer.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 import { TreePanel } from '../tree-panel.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
 import type { RowVisibility } from '../utils/visibility.js';
-import { createRouterRoot } from '../test-utils/router-root.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
 
 vi.mock('sonner', () => ({
   toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
@@ -73,35 +80,26 @@ const THREAD = {
   nodeId: 'a1',
   nodeKind: 'LEAF',
   nodeLabel: 'Entity a1',
-  createdAt: new Date('2026-09-01T10:00:00Z'),
+  createdAt: '2026-09-01T10:00:00Z',
   resolvedAt: null,
   resolvedBy: null,
   messages: [],
 };
 
-function mockClient(): Client {
-  const exchange: Exchange = () => operations$ =>
-    pipe(
-      operations$,
-      map((operation): OperationResult => ({
-        operation,
-        data: { dynamicReportThreads: [THREAD] },
-        error: undefined,
-        extensions: undefined,
-        hasNext: false,
-        stale: false,
-      })),
-    );
-  return new Client({ url: '/graphql', exchanges: [exchange] });
+/** Lets the test's server answer what was asked, and what that answer made the code ask. */
+async function answers(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  }
 }
 
 type Probe = { layer: CommentsLayer; tree: FlatNode<CustomData>[] };
 
 /** The report panel wired to the comments layer exactly as DynamicReport wires them. */
-function renderReport(
+async function renderReport(
   initialTree: FlatNode<CustomData>[],
   review: RowVisibility | null = null,
-): { current: Probe } {
+): Promise<{ current: Probe }> {
   const probe = {} as { current: Probe };
   function Harness(): ReactElement {
     const [nodes, setNodes] = useState(initialTree);
@@ -138,13 +136,9 @@ function renderReport(
       />
     );
   }
-  act(() =>
-    root.render(
-      <Provider value={mockClient()}>
-        <Harness />
-      </Provider>,
-    ),
-  );
+  current.environment = createTestEnvironment(() => ({ data: { dynamicReportThreads: [THREAD] } }));
+  act(() => root.render(<Harness />));
+  await answers();
   return probe;
 }
 
@@ -155,8 +149,8 @@ const savedOpen = (probe: { current: Probe }, id: string): boolean | undefined =
   probe.current.tree.find(node => node.id === id)?.data.isOpen;
 
 describe('collapsing a branch the reveal opened', () => {
-  it('keeps the toggle working, and a click on a closed branch just ends the reveal', () => {
-    const probe = renderReport(tree());
+  it('keeps the toggle working, and a click on a closed branch just ends the reveal', async () => {
+    const probe = await renderReport(tree());
     act(() => probe.current.layer.selectThread('a1'));
     expect(rendered('a1')).toBe(true);
     expect(toggleOf('A').disabled).toBe(false);
@@ -173,8 +167,8 @@ describe('collapsing a branch the reveal opened', () => {
     expect(rendered('a1')).toBe(false);
   });
 
-  it('also closes a clicked branch whose saved state is open, and writes no other ancestor', () => {
-    const probe = renderReport(tree({ A: true }));
+  it('also closes a clicked branch whose saved state is open, and writes no other ancestor', async () => {
+    const probe = await renderReport(tree({ A: true }));
     act(() => probe.current.layer.selectThread('a1'));
     expect(probe.current.layer.visibility?.forceOpenIds).toEqual(new Set(['A1', 'A']));
     expect(toggleOf('A').disabled).toBe(false);
@@ -187,8 +181,8 @@ describe('collapsing a branch the reveal opened', () => {
     expect(rendered('A1')).toBe(false);
   });
 
-  it('leaves the toggle of a branch the reveal doesn’t hold open alone', () => {
-    const probe = renderReport(tree({ B: true }));
+  it('leaves the toggle of a branch the reveal doesn’t hold open alone', async () => {
+    const probe = await renderReport(tree({ B: true }));
     act(() => probe.current.layer.selectThread('a1'));
     act(() => toggleOf('B').click());
     expect(savedOpen(probe, 'B')).toBe(false);
@@ -202,8 +196,8 @@ describe('branches Needs review forces open', () => {
   // Needs review showing b1, so B is forced open.
   const reviewB: RowVisibility = { visibleIds: new Set(['B', 'b1']), forceOpenIds: new Set(['B']) };
 
-  it('keep a disabled toggle and its title', () => {
-    const probe = renderReport(tree(), reviewB);
+  it('keep a disabled toggle and its title', async () => {
+    const probe = await renderReport(tree(), reviewB);
     expect(toggleOf('B').disabled).toBe(true);
     expect(toggleOf('B').title).toBe('Expanded by Needs review');
     act(() => probe.current.layer.selectThread('a1'));
@@ -212,13 +206,13 @@ describe('branches Needs review forces open', () => {
     expect(toggleOf('A').disabled).toBe(false);
   });
 
-  it('stay locked when the reveal forces the same branch too', () => {
+  it('stay locked when the reveal forces the same branch too', async () => {
     // Needs review showing a1, so both A and A1 are forced by it as well as by the reveal.
     const reviewA: RowVisibility = {
       visibleIds: new Set(['A', 'A1', 'a1']),
       forceOpenIds: new Set(['A', 'A1']),
     };
-    const probe = renderReport(tree(), reviewA);
+    const probe = await renderReport(tree(), reviewA);
     act(() => probe.current.layer.selectThread('a1'));
     expect(toggleOf('A').disabled).toBe(true);
     expect(toggleOf('A1').disabled).toBe(true);

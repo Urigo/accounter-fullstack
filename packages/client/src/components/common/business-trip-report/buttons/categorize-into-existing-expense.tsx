@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import {
   UncategorizedTransactionsByBusinessTripDocument,
-  type CategorizeIntoExistingBusinessTripExpenseInput,
   type UncategorizedTransactionsByBusinessTripQuery,
 } from '../../../../gql/graphql.js';
+import type { CategorizeIntoExistingBusinessTripExpenseInput } from '../../../../gql/schema-types.js';
 import { useCategorizeIntoExistingBusinessTripExpense } from '../../../../hooks/use-categorize-into-existing-business-trip-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';

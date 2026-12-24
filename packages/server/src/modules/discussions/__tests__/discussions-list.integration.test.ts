@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -26,9 +25,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  * fixed time, so the order is known: writing them through the API is covered by
  * `discussions.integration.test.ts`. The last test writes through the API, and runs last.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

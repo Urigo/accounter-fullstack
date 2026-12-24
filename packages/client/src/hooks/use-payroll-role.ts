@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { getMembershipRole } from '../helpers/memberships.js';
-import { UserContext, type UserInfo } from '../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../providers/user-context.js';
 
 export type PayrollRole = {
   /** the caller's role in the active business, if any */

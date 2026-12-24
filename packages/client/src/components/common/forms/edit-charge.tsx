@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { toast } from 'sonner';
-import { useQuery } from 'urql';
-import { AllBusinessTripsDocument, type UpdateChargeInput } from '../../../gql/graphql.js';
+import type { UpdateChargeInput } from '../../../gql/schema-types.js';
 import {
   CHARGE_TYPE_NAME,
   EMPTY_UUID,
@@ -11,18 +9,24 @@ import {
   type MakeBoolean,
   type TimelessDateString,
 } from '../../../helpers/index.js';
+import { useGetBusinessTrips } from '../../../hooks/use-get-business-trips.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
+import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import type { EditChargeModalQuery } from '../../../relay/__generated__/EditChargeModalQuery.graphql.js';
-import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
-import { Button } from '../../ui/button.js';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
-import { Switch } from '../../ui/switch.js';
-import { ChargeSpreadInput, InsertBusinessTripModal, MultiSelect, SimpleGrid } from '../index.js';
+import {
+  FormPanelForm,
+  FormSection,
+  FULL_ROW,
+  SwitchField,
+  SwitchList,
+} from '../form-panel/index.js';
+import { ChargeSpreadInput, InsertBusinessTripModal, MultiSelect } from '../index.js';
 
 const chargeTypes = Object.entries(CHARGE_TYPE_NAME).map(([value, label]) => ({
   value: getChargeTypeInputValue(value as keyof typeof CHARGE_TYPE_NAME),
@@ -36,9 +40,7 @@ type Props = {
 };
 
 export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => {
-  const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching: isChargeLoading } = useUpdateCharge();
-  const [businessTrips, setBusinessTrips] = useState<Array<{ value: string; label: string }>>([]);
   const offerSimilarCharges = useOfferSimilarCharges();
 
   const chargeInputData: UpdateChargeInput = useMemo(
@@ -70,9 +72,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
 
   const {
     control,
-    handleSubmit,
     formState: { dirtyFields: dirtyChargeFields },
-    // setValue,
   } = formManager;
 
   const onChargeSubmit: SubmitHandler<UpdateChargeInput> = async data => {
@@ -139,233 +139,156 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
 
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // handle business trips
-  const [
-    { data: businessTripsData, fetching: fetchingBusinessTrips, error: businessTripsError },
-    refetchBusinessTrips,
-  ] = useQuery({
-    query: AllBusinessTripsDocument,
-  });
-
-  const refetchBusinessTripsCallback = useCallback(() => {
-    refetchBusinessTrips();
-  }, [refetchBusinessTrips]);
-
-  useEffect(() => {
-    if (businessTripsError) {
-      toast.error(t('Error'), {
-        description: t('An error occurred while fetching business trips.'),
-      });
-    }
-  }, [businessTripsError]);
-
-  // On every new data fetch, reorder results by name
-  useEffect(() => {
-    if (businessTripsData?.allBusinessTrips.length) {
-      setBusinessTrips([
-        ...businessTripsData.allBusinessTrips
-          .map(entity => ({
-            value: entity.id,
-            label: entity.name,
-          }))
-          .sort((a, b) => (a.label > b.label ? 1 : -1)),
-        { value: EMPTY_UUID, label: t('None') },
-      ]);
-    }
-  }, [businessTripsData, setBusinessTrips]);
+  const {
+    selectableBusinessTrips,
+    fetching: fetchingBusinessTrips,
+    refresh: refreshBusinessTrips,
+  } = useGetBusinessTrips();
+  const businessTrips = useMemo(
+    () =>
+      selectableBusinessTrips.length > 0
+        ? [...selectableBusinessTrips, { value: EMPTY_UUID, label: t('None') }]
+        : [],
+    [selectableBusinessTrips],
+  );
 
   return (
-    <Form {...formManager}>
-      <form onSubmit={handleSubmit(onChargeSubmit)}>
-        <div className="flex-row px-10 h-max justify-start block">
-          <SimpleGrid cols={3}>
-            <FormField
-              name="userDescription"
-              control={control}
-              defaultValue={chargeInputData.userDescription}
-              rules={{
-                required: 'Required',
-                minLength: { value: 2, message: t('Must be at least 2 characters') },
-              }}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Description')}</FormLabel>
-                  <FormControl>
-                    <Input {...field} value={field.value ?? undefined} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              name="defaultTaxCategoryID"
-              control={control}
-              defaultValue={chargeInputData.defaultTaxCategoryID}
-              render={({ field }): ReactElement => (
-                <FormItem>
-                  <FormLabel>{t('Tax Category Override')}</FormLabel>
-                  <FormControl>
-                    <TaxCategorySelect {...field} value={field.value} formPart />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              name="businessTripID"
-              control={control}
-              defaultValue={chargeInputData.businessTripID}
-              render={({ field }): ReactElement => (
-                <FormItem>
-                  <FormLabel>{t('Business Trip')}</FormLabel>
-                  <FormControl>
-                    <div className="flex flex-row items-center gap-2">
-                      <ComboBox
-                        {...field}
-                        data={businessTrips}
-                        value={field.value}
-                        disabled={fetchingBusinessTrips}
-                        placeholder={t('Scroll to see all options')}
-                        formPart
-                      />
-                      <InsertBusinessTripModal onDone={refetchBusinessTripsCallback} />
-                    </div>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              name="tags"
-              control={control}
-              defaultValue={chargeInputData.tags}
-              render={({ field, fieldState }): ReactElement => {
-                const selectedTagIds = field.value?.map(tag => tag.id) ?? [];
+    <FormPanelForm form={formManager} onSubmit={onChargeSubmit} saving={isChargeLoading}>
+      <FormSection title={t('Details')}>
+        <FormField
+          name="userDescription"
+          control={control}
+          rules={{
+            required: t('Required'),
+            minLength: { value: 2, message: t('Must be at least 2 characters') },
+          }}
+          render={({ field }) => (
+            <FormItem className={FULL_ROW}>
+              <FormLabel>{t('Description')}</FormLabel>
+              <FormControl>
+                <Input {...field} value={field.value ?? ''} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          name="tags"
+          control={control}
+          render={({ field, fieldState }): ReactElement => {
+            const selectedTagIds = field.value?.map(tag => tag.id) ?? [];
 
-                return (
-                  <FormItem>
-                    <FormLabel>{t('Tags')}</FormLabel>
-                    <FormControl>
-                      <MultiSelect
-                        asChild
-                        options={Object.values(selectableTags)}
-                        onValueChange={selectedIds =>
-                          field.onChange(selectedIds.map(id => ({ id })))
-                        }
-                        defaultValue={selectedTagIds}
-                        value={selectedTagIds}
-                        placeholder={t('Select Tags')}
-                        variant="default"
-                        disabled={fetchingTags}
-                        className={fieldState.error ? 'border-red-500' : undefined}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                );
-              }}
-            />
+            return (
+              <FormItem className={FULL_ROW}>
+                <FormLabel>{t('Tags')}</FormLabel>
+                <FormControl>
+                  <MultiSelect
+                    asChild
+                    options={Object.values(selectableTags)}
+                    onValueChange={selectedIds => field.onChange(selectedIds.map(id => ({ id })))}
+                    defaultValue={selectedTagIds}
+                    value={selectedTagIds}
+                    placeholder={t('Select Tags')}
+                    variant="default"
+                    disabled={fetchingTags}
+                    className={fieldState.error ? 'border-red-500' : undefined}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            );
+          }}
+        />
+        <FormField
+          name="type"
+          control={control}
+          render={({ field }): ReactElement => (
+            <FormItem>
+              <FormLabel>{t('Charge Type')}</FormLabel>
+              <ComboBox
+                {...field}
+                data={chargeTypes}
+                value={field.value}
+                placeholder={t('Select type')}
+                formPart
+              />
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          name="defaultTaxCategoryID"
+          control={control}
+          render={({ field }): ReactElement => (
+            <FormItem>
+              <FormLabel>{t('Tax Category Override')}</FormLabel>
+              <FormControl>
+                <TaxCategorySelect {...field} value={field.value} formPart />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          name="businessTripID"
+          control={control}
+          render={({ field }): ReactElement => (
+            <FormItem className={FULL_ROW}>
+              <FormLabel>{t('Business Trip')}</FormLabel>
+              <div className="flex items-center gap-2">
+                <ComboBox
+                  {...field}
+                  data={businessTrips}
+                  value={field.value}
+                  disabled={fetchingBusinessTrips}
+                  placeholder={t('None')}
+                  formPart
+                />
+                <InsertBusinessTripModal onDone={refreshBusinessTrips} />
+              </div>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </FormSection>
 
-            <FormField
-              name="type"
-              control={control}
-              defaultValue={chargeInputData.type}
-              render={({ field }): ReactElement => (
-                <FormItem>
-                  <FormLabel>{t('Charge Type')}</FormLabel>
-                  <FormControl>
-                    <ComboBox
-                      {...field}
-                      data={chargeTypes}
-                      value={field.value}
-                      placeholder={t('Scroll to see all options')}
-                      formPart
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+      <FormSection title={t('VAT and documents')}>
+        <SwitchList className={FULL_ROW}>
+          <SwitchField
+            control={control}
+            name="isDecreasedVAT"
+            label={t('Decreased VAT')}
+            description={t('Only part of the VAT is counted.')}
+          />
+          <SwitchField
+            control={control}
+            name="optionalVAT"
+            label={t('Optional VAT')}
+            description={t('A missing VAT amount is not reported as missing info.')}
+          />
+          <SwitchField
+            control={control}
+            name="optionalDocuments"
+            label={t('Optional Documents')}
+            description={t('The charge is complete without an invoice or a receipt.')}
+          />
+          <SwitchField
+            control={control}
+            name="isInvoicePaymentDifferentCurrency"
+            label={t('Invoice and payment currencies differ')}
+            description={t('The invoice is in one currency and was paid in another.')}
+          />
+        </SwitchList>
+      </FormSection>
 
-            <FormField
-              name="isInvoicePaymentDifferentCurrency"
-              control={control}
-              defaultValue={chargeInputData.isInvoicePaymentDifferentCurrency}
-              render={({ field }) => (
-                <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
-                  <div className="space-y-0.5">
-                    <FormLabel>{t('Is Invoice-Payment currency difference')}</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch checked={field.value === true} onCheckedChange={field.onChange} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              name="isDecreasedVAT"
-              control={control}
-              defaultValue={chargeInputData.isDecreasedVAT}
-              render={({ field }) => (
-                <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
-                  <div className="space-y-0.5">
-                    <FormLabel>{t('Is Decreased VAT')}</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch checked={field.value === true} onCheckedChange={field.onChange} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              name="optionalVAT"
-              control={control}
-              defaultValue={chargeInputData.optionalVAT ?? false}
-              render={({ field }) => (
-                <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
-                  <div className="space-y-0.5">
-                    <FormLabel>{t('Optional VAT')}</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch checked={field.value === true} onCheckedChange={field.onChange} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              name="optionalDocuments"
-              control={control}
-              defaultValue={chargeInputData.optionalDocuments ?? false}
-              render={({ field }) => (
-                <FormItem className="flex flex-row h-fit items-center justify-between rounded-lg border p-3 shadow-sm">
-                  <div className="space-y-0.5">
-                    <FormLabel>{t('Optional Documents')}</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch checked={field.value === true} onCheckedChange={field.onChange} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-            <ChargeSpreadInput formManager={formManager} chargeSpreadPath="yearsOfRelevance" />
-          </SimpleGrid>
+      <FormSection
+        title={t('Charge Spread')}
+        description={t('Divide the amount between the years it belongs to.')}
+      >
+        <div className={FULL_ROW}>
+          <ChargeSpreadInput formManager={formManager} chargeSpreadPath="yearsOfRelevance" />
         </div>
-        <div className="mt-10 mb-5 flex justify-center gap-5">
-          <Button
-            type="submit"
-            className="mt-8"
-            disabled={isChargeLoading || Object.keys(dirtyChargeFields).length === 0}
-          >
-            {t('Accept')}
-          </Button>
-          <Button type="button" variant="outline" className="mt-8" onClick={close}>
-            {t('Cancel')}
-          </Button>
-        </div>
-      </form>
-    </Form>
+      </FormSection>
+    </FormPanelForm>
   );
 };

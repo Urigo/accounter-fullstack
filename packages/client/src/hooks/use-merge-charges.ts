@@ -1,14 +1,11 @@
-import {
-  MergeChargesDocument,
-  type MergeChargesMutation,
-  type MergeChargesMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseMergeChargesMutation } from '../relay/__generated__/UseMergeChargesMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation MergeCharges(
+const mutation: MutationNode<UseMergeChargesMutation> = graphql`
+  mutation UseMergeChargesMutation(
     $baseChargeID: UUID!
     $chargeIdsToMerge: [UUID!]!
     $fields: UpdateChargeInput
@@ -22,7 +19,7 @@ import { useApiMutation } from './use-api-mutation.js';
       ... on MergeChargeSuccessfulResult {
         charge {
           id
-          ...ChargeMutationResultFields
+          ...ChargeRows_charges
         }
       }
       ... on CommonError {
@@ -33,13 +30,13 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Charge = Extract<
-  MergeChargesMutation['mergeCharges'],
+  UseMergeChargesMutation['response']['mergeCharges'],
   { __typename: 'MergeChargeSuccessfulResult' }
 >['charge'];
 
 type UseMergeCharges = {
   fetching: boolean;
-  mergeCharges: (variables: MergeChargesMutationVariables) => Promise<Charge | void>;
+  mergeCharges: (variables: UseMergeChargesMutation['variables']) => Promise<Charge | void>;
 };
 
 const NOTIFICATION_ID = 'mergeCharges';
@@ -49,7 +46,7 @@ export const useMergeCharges = (): UseMergeCharges => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: MergeChargesDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.baseChargeID}`,
     loadingMessage: t('Merging Charges'),
     errorMessage: variables =>

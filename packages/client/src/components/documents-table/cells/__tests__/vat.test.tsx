@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { UserContext, type UserInfo } from '@/providers/user-provider.js';
+import { describe, expect, it, vi } from 'vitest';
+import { UserContext, type UserInfo } from '@/providers/user-context.js';
 import type { DocumentsTableRowType } from '../../columns.js';
 import { hasForeignCounterparty, Vat } from '../vat.js';
 
@@ -71,7 +71,11 @@ describe('hasForeignCounterparty', () => {
 
   it('is false for a local counterparty', () => {
     expect(
-      hasForeignCounterparty(makeDocument({ creditor: localBusiness, debtor: owner }), own, LOCALITY),
+      hasForeignCounterparty(
+        makeDocument({ creditor: localBusiness, debtor: owner }),
+        own,
+        LOCALITY,
+      ),
     ).toBe(false);
   });
 
@@ -165,5 +169,39 @@ describe('documents table VAT cell', () => {
   it('offers nothing for a local counterparty', () => {
     const container = render(makeDocument({ creditor: localBusiness, debtor: owner }));
     expect(container.querySelector('button')).toBeNull();
+  });
+
+  it('offers the calculated VAT of a local business invoice and saves it', () => {
+    updateDocument.mockClear();
+    const container = render(
+      makeDocument({
+        __typename: 'Invoice',
+        documentType: 'INVOICE',
+        creditor: localBusiness,
+        debtor: owner,
+        amount: { raw: 118, formatted: '₪118.00', currency: 'ILS' },
+        missingInfoSuggestions: { vat: { raw: 18, formatted: '₪18.00', currency: 'ILS' } },
+      }),
+    );
+    expect(container.textContent).toBe('₪18.00');
+    const button = container.querySelector('button')!;
+    act(() => button.click());
+    expect(updateDocument).toHaveBeenCalledWith({
+      documentId: 'doc-1',
+      fields: { vat: { raw: 18, currency: 'ILS' } },
+    });
+  });
+
+  it('ignores a calculated VAT when the VAT is already set', () => {
+    const container = render(
+      makeDocument({
+        creditor: localBusiness,
+        debtor: owner,
+        vat: { raw: 17, formatted: '₪17.00', currency: 'ILS' },
+        missingInfoSuggestions: { vat: { raw: 18, formatted: '₪18.00', currency: 'ILS' } },
+      }),
+    );
+    expect(container.querySelector('button')).toBeNull();
+    expect(container.textContent).toBe('₪17.00');
   });
 });

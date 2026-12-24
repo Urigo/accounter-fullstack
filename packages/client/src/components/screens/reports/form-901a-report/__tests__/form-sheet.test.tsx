@@ -1,15 +1,21 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DevelopmentArea,
   Report901aForm908Status,
   Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
 import { Form901aSheet } from '../form-sheet.js';
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** What the server sends as the Hebrew display name of the market with this (test) code */
 const NAMES: Record<string, string> = {
@@ -259,9 +265,15 @@ describe('Form901aSheet', () => {
 
   it('marks an undecided box on screen only, and prints it as an empty box', async () => {
     const el = await render(
-      sheetData([marketRow('XXX', 'ארץ לא ידועה', 1, 10, null), marketRow('USA', 'ארצות הברית', 1, 10, false)], {
-        other: { ...fixedRows[1], markOnForm: null },
-      }),
+      sheetData(
+        [
+          marketRow('XXX', 'ארץ לא ידועה', 1, 10, null),
+          marketRow('USA', 'ארצות הברית', 1, 10, false),
+        ],
+        {
+          other: { ...fixedRows[1], markOnForm: null },
+        },
+      ),
     );
     const marks = el.querySelectorAll('[data-testid="undecided-mark"]');
     // the market of unknown population and the other-markets row, not the unticked market
@@ -288,8 +300,8 @@ describe('Form901aSheet', () => {
 
   it('gives the "other" development area its blank line', async () => {
     const el = await render(sheetData([]));
-    const other = [...el.querySelectorAll('span')].find(span =>
-      span.textContent?.includes('אחר') && !span.textContent.includes('אזור'),
+    const other = [...el.querySelectorAll('span')].find(
+      span => span.textContent?.includes('אחר') && !span.textContent.includes('אזור'),
     );
     expect(other?.querySelector('span.border-b')).not.toBeNull();
   });

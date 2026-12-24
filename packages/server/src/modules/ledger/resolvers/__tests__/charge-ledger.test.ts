@@ -41,7 +41,15 @@ function request(initial: IGetLedgerRecordsByChargesIdsResult[], headers: Header
     load: vi.fn(async () => stored),
   } as unknown as LedgerProvider['getLedgerRecordsByChargesIdLoader'];
   const context = {
-    injector: { get: (token: unknown) => (token === LedgerProvider ? provider : undefined) },
+    injector: {
+      get: (token: unknown) =>
+        token === LedgerProvider
+          ? provider
+          : {
+              getVerifiedAdminContext: async () => ({ ownerId: 'owner' }),
+              adminContextByOwnerIdLoader: { load: async () => null },
+            },
+    },
     request: new Request('http://localhost/graphql', { headers }),
   } as unknown as GraphQLModules.ModuleContext;
   const store = (records: IGetLedgerRecordsByChargesIdsResult[]) => {
@@ -86,6 +94,18 @@ describe('Charge.ledger', () => {
     // Newest invoice date first.
     expect(ledger.records.map(r => r.id)).toEqual(['b', 'a']);
     expect(errorsLedger.records.map(r => r.id)).toEqual(['b', 'a']);
+  });
+
+  it('stores nothing for a charge of another business than the one the request works in', async () => {
+    const { context } = request([]);
+    const result = await resolveLedger(
+      { ...charge, owner_id: 'another-owner' } as IGetChargesByIdsResult,
+      { generateIfMissing: true },
+      context,
+      info,
+    );
+    expect(result.records).toEqual([]);
+    expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
   });
 
   it('generates nothing for a charge that has records', async () => {

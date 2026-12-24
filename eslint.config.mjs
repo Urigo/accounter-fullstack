@@ -51,9 +51,6 @@ export default [
   gitignore(),
   {
     ignores: [
-      'packages/old-accounter/',
-      'packages/hashavshevet-mesh/',
-      'packages/payper-mesh/',
       '**/__generated__/',
       '**/schema.graphql',
       '**/__tests__/',
@@ -66,7 +63,6 @@ export default [
       'packages/*/bench/',
       '**/.eslintrc.cjs',
       '**/.*rc.*js',
-      '**/.bob/',
       '**/tsup.config.ts',
       '.pnp.*',
       '.yarn/',

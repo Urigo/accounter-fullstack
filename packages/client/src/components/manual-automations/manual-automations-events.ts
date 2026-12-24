@@ -27,6 +27,8 @@ export type AutomationStepView = {
   state: ManualAutomationStepState | 'PENDING';
   affectedCount: number | null;
   errors: readonly string[];
+  /** What the step reports about its items that needs no action and is no failure */
+  notes: readonly string[];
 };
 
 export type ManualAutomationsRunView = {
@@ -76,7 +78,12 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.MergeDeelPaymentCharges,
 ] as const;
 
-const PENDING_STEP: AutomationStepView = { state: 'PENDING', affectedCount: null, errors: [] };
+const PENDING_STEP: AutomationStepView = {
+  state: 'PENDING',
+  affectedCount: null,
+  errors: [],
+  notes: [],
+};
 
 /** Folds the streamed events into the latest state of each step and the changes it made. */
 export function groupAutomationEvents(
@@ -125,6 +132,7 @@ export function groupAutomationEvents(
           state: event.state,
           affectedCount: event.affectedCount ?? null,
           errors: event.errors ?? [],
+          notes: event.notes ?? [],
         };
         break;
       case 'ForeignFeeTransactionFlagged':

@@ -20,6 +20,9 @@ vi.mock('../../../../reports/resolvers/get-vat-records.resolver.js', () => ({
 vi.mock('../../../../reports/helpers/vat-report.helper.js', () => ({
   calculateMonthlyVatTotalAmount: vi.fn(),
   isWithinMonthlyVatAmountTolerance: vi.fn(),
+  // The real rule: a document that belongs to no month does not hold the suggestion back.
+  incompleteDocumentsOfTheMonth: (documents: Array<{ withoutMonth?: true }>) =>
+    documents.filter(document => !document.withoutMonth),
 }));
 
 describe('missingMonthlyVatInfoSuggestions', () => {

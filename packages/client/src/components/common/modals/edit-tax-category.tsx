@@ -37,11 +37,11 @@ export function EditTaxCategory({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="icon">
+        <Button variant="outline" size="icon" aria-label={t('Edit Tax Category')}>
           <Edit />
         </Button>
       </DialogTrigger>
-      <DialogContent className="w-[400px] max-w-screen-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('Edit Tax Category')}</DialogTitle>
         </DialogHeader>
@@ -63,7 +63,7 @@ function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): React
   });
 
   if (fetching) {
-    return <AccounterSpinner />;
+    return <AccounterSpinner className="mx-auto my-8" />;
   }
 
   const taxCategory = data?.taxCategory;
@@ -80,6 +80,7 @@ function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): React
   return (
     <TaxCategoryForm
       taxCategory={taxCategory}
+      onCancel={close}
       onSaved={id => {
         onAdd?.(id);
         close();

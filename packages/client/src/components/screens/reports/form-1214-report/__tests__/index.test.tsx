@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Form1214Report } from '../index.js';
 
 const { useQueryMock, navigateMock, location, businessYears } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
@@ -10,19 +11,23 @@ const { useQueryMock, navigateMock, location, businessYears } = vi.hoisted(() =>
   businessYears: { minYear: 2023, maxYear: 2026, fetching: false },
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 vi.mock('react-router', () => ({
   useLocation: () => location,
   useNavigate: () => navigateMock,
   useSearchParams: () => [new URLSearchParams(location.search)],
   useBlocker: () => ({ state: 'unblocked' }),
-}));
-
-vi.mock('../../../../../gql/graphql.js', () => ({
-  Form1214SupportedYearsDocument: { name: 'years' },
-  Form1214ReportScreenDocument: { name: 'report' },
-  BusinessYearRangeDocument: { name: 'business-years' },
 }));
 
 vi.mock('../../../../../hooks/use-business-year-range.js', async importOriginal => ({
@@ -56,10 +61,9 @@ vi.mock('../../../../ui/select.js', () => ({
     ),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
-
-import { Form1214Report } from '../index.js';
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 async function render(): Promise<{ container: HTMLDivElement; unmount: () => Promise<void> }> {
   const container = document.createElement('div');
@@ -86,8 +90,8 @@ describe('Form1214Report', () => {
     Object.assign(businessYears, { minYear: 2023, maxYear: 2026, fetching: false });
     navigateMock.mockClear();
     useQueryMock.mockReset();
-    useQueryMock.mockImplementation(({ query }: { query: { name: string } }) =>
-      query.name === 'years'
+    useQueryMock.mockImplementation(({ query }: { query: string }) =>
+      query === 'Form1214ReportSupportedYearsQuery'
         ? [{ data: { report1214SupportedYears: [2024, 2025] }, fetching: false }]
         : [{ data: undefined, fetching: true }, vi.fn()],
     );
@@ -132,7 +136,10 @@ describe('Form1214Report', () => {
     const root = createRoot(container);
     await act(async () => root.render(<Form1214Report />));
 
-    expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2025', hash: '' }, { replace: true });
+    expect(navigateMock).toHaveBeenCalledWith(
+      { search: '?year=2025', hash: '' },
+      { replace: true },
+    );
     expect(container.textContent).not.toContain('not available');
 
     await act(async () => root.unmount());
@@ -168,7 +175,10 @@ describe('Form1214Report', () => {
 
     const { container, unmount } = await render();
 
-    expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2025', hash: '' }, { replace: true });
+    expect(navigateMock).toHaveBeenCalledWith(
+      { search: '?year=2025', hash: '' },
+      { replace: true },
+    );
     expect(container.textContent).toContain('Form 1214 is not available for 2024');
     expect(container.textContent).toContain(
       "Before the business's first year in Accounter. Showing 2025 instead.",
@@ -188,7 +198,10 @@ describe('Form1214Report', () => {
 
     const { container, unmount } = await render();
 
-    expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2025', hash: '' }, { replace: true });
+    expect(navigateMock).toHaveBeenCalledWith(
+      { search: '?year=2025', hash: '' },
+      { replace: true },
+    );
     expect(container.textContent).toContain(
       'No form 1214 layout for this year yet. Showing 2025 instead.',
     );

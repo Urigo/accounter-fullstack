@@ -1,10 +1,8 @@
 import type { ReactElement } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
-import type {
-  DiscussionViewFieldsFragmentDoc,
-  ReplyToDiscussionInput,
-} from '../../../gql/graphql.js';
+import type { DiscussionViewFieldsFragmentDoc } from '../../../gql/graphql.js';
 import type { FragmentType } from '../../../gql/index.js';
+import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';

@@ -1,18 +1,19 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  AdminContextTaxCategoryDialogDocument,
-  type AdminContextInput,
-  type AdminContextTaxCategoryRole,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-} from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type AdminContextTaxCategoryRole } from '../../gql/graphql.js';
+import type {
+  AdminContextInput,
+  InsertTaxCategoryInput,
+  UpdateTaxCategoryInput,
+} from '../../gql/schema-types.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
 import { useUpdateAdminContextTaxCategory } from '../../hooks/use-update-admin-context-tax-category.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
+import type { AdminContextTaxCategoryDialogQuery } from '../../relay/__generated__/AdminContextTaxCategoryDialogQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ModifyTaxCategoryFields } from '../common/forms/modify-tax-category-fields.js';
 import { ComboBox } from '../common/index.js';
 import { Button } from '../ui/button.js';
@@ -28,9 +29,8 @@ import {
 import { Form } from '../ui/form.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AdminContextTaxCategoryDialog {
+const adminContextTaxCategoryDialogQuery = graphql`
+  query AdminContextTaxCategoryDialogQuery {
     adminContext {
       id
       taxExpensesTaxCategory {
@@ -145,10 +145,11 @@ function AdminContextTaxCategoryForm({
   const { userContext } = useContext(UserContext);
   const adminBusinessId = userContext?.context.adminBusinessId;
   const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
-  const [{ data }] = useQuery({
-    query: AdminContextTaxCategoryDialogDocument,
-    pause: !sortCodeOfTaxExpenses,
-  });
+  const [{ data }] = useSectionQuery<AdminContextTaxCategoryDialogQuery>(
+    adminContextTaxCategoryDialogQuery,
+    {},
+    { pause: !sortCodeOfTaxExpenses },
+  );
   const taxExpensesSortCode = data?.adminContext.taxExpensesTaxCategory.sortCode?.key ?? null;
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();

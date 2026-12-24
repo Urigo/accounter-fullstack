@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildInitialBankTree, BANK_ROOT } from '../utils/bank-tree.js';
-import type { AllSortCodesQuery, DynamicReportQuery } from '../../../../gql/graphql.js';
+import type { SortCodes } from '../../../../hooks/use-get-sort-codes.js';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import { BANK_ROOT, buildInitialBankTree } from '../utils/bank-tree.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
 
-type SortCode = AllSortCodesQuery['allSortCodesByBusiness'][number];
+type SortCode = SortCodes[number];
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
@@ -149,12 +150,7 @@ describe('buildInitialBankTree', () => {
     });
 
     it('sort-code branch omitted when all its entities are excluded', () => {
-      const result = buildInitialBankTree(
-        sortCodes,
-        sums,
-        new Set(['e-kept', 'e-excluded']),
-        true,
-      );
+      const result = buildInitialBankTree(sortCodes, sums, new Set(['e-kept', 'e-excluded']), true);
       expect(result.find(n => n.id === 'sc-100')).toBeUndefined();
     });
   });
@@ -175,22 +171,12 @@ describe('buildInitialBankTree', () => {
 
   describe('leaf value', () => {
     it('value on leaf node equals total.raw * -1', () => {
-      const result = buildInitialBankTree(
-        [],
-        [biz('e-1', 'Entity', 120, null)],
-        new Set(),
-        true,
-      );
+      const result = buildInitialBankTree([], [biz('e-1', 'Entity', 120, null)], new Set(), true);
       expect(result.find(n => n.id === 'e-1')!.data.value).toBe(-120);
     });
 
     it('negative total.raw maps to positive value on leaf', () => {
-      const result = buildInitialBankTree(
-        [],
-        [biz('e-2', 'Entity2', -80, null)],
-        new Set(),
-        true,
-      );
+      const result = buildInitialBankTree([], [biz('e-2', 'Entity2', -80, null)], new Set(), true);
       expect(result.find(n => n.id === 'e-2')!.data.value).toBe(80);
     });
   });

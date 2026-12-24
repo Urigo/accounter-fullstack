@@ -11,6 +11,8 @@ import { getAccountTypeLabel } from '../financial-accounts/utils.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
+  # Only Relay screens read these fields now, through the copy in src/relay/shared-fragments.ts.
+  # eslint-disable-next-line @graphql-eslint/no-unused-fragments
   fragment TransactionToDownloadForTransactionsTableFields on Transaction {
     id
     account {

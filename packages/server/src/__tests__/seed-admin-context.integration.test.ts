@@ -169,8 +169,18 @@ describe('seedAdminCore integration', () => {
       // write to a row this seed then upserts, hence the retry.
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
+      // Other suites commit admin contexts of their own, so compare the count, not its value
+      const countAdminContexts = async () => {
+        const { rows } = await client.query(
+          `SELECT COUNT(*) as count FROM accounter_schema.businesses_admin
+           WHERE default_tax_category_id IS NOT NULL`,
+        );
+        return parseInt(rows[0].count);
+      };
+
       // Call seed twice in same transaction
-      await seedAdminCore(client);
+      const first = await seedAdminCore(client);
+      const adminContextsBeforeSecondCall = await countAdminContexts();
 
       // Count entities before second call
       const countBefore = await client.query(
@@ -179,7 +189,7 @@ describe('seedAdminCore integration', () => {
       const entitiesBeforeSecondCall = parseInt(countBefore.rows[0].count);
 
       // Second call should reuse existing entities
-      await seedAdminCore(client);
+      const second = await seedAdminCore(client);
 
       // Count entities after second call - should be same
       const countAfter = await client.query(
@@ -190,12 +200,10 @@ describe('seedAdminCore integration', () => {
       // Idempotent: no new entities created on second call
       expect(entitiesAfterSecondCall).toBe(entitiesBeforeSecondCall);
 
-      // Verify only one admin context exists
-      const adminContextRowsCount = await client.query(
-        `SELECT COUNT(*) as count FROM accounter_schema.businesses_admin
-         WHERE default_tax_category_id IS NOT NULL`,
-      );
-      expect(adminContextRowsCount.rows[0].count).toBe('1');
+      // Same admin business, and no second admin context for it
+      expect(second.adminEntityId).toBe(first.adminEntityId);
+      expect(adminContextsBeforeSecondCall).toBeGreaterThan(0);
+      expect(await countAdminContexts()).toBe(adminContextsBeforeSecondCall);
     });
   });
 

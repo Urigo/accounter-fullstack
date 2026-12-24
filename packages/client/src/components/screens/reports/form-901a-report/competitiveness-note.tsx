@@ -1,15 +1,14 @@
 import type { ReactElement } from 'react';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
-import { Form901aCompetitivenessFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
+import type { CompetitivenessNote_report$key } from '../../../../relay/__generated__/CompetitivenessNote_report.graphql.js';
 import { formatFormPercent } from '../tax-form-print-kit/index.js';
 
 // The only place the screen reads `Report901a.competitiveness`: its shape follows the server, and
 // this fragment and component are all that change with it. It is not on the printed form.
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form901aCompetitiveness on Report901a {
+const reportFragment = graphql`
+  fragment CompetitivenessNote_report on Report901a {
     id
     competitiveness {
       id
@@ -36,10 +35,10 @@ import { formatFormPercent } from '../tax-form-print-kit/index.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form901aCompetitivenessFragmentDoc>;
+  data: CompetitivenessNote_report$key;
 };
 
-function Verdict({ met }: { met: boolean | null }): ReactElement {
+function Verdict({ met }: { met: boolean | null | undefined }): ReactElement {
   if (met === null) {
     return (
       <span className="flex items-center gap-1 font-medium text-amber-700">
@@ -83,7 +82,7 @@ function MarketText({
  * market it rests on. Screen only — the form does not carry it.
  */
 export function CompetitivenessNote({ data }: Props): ReactElement {
-  const { competitiveness } = getFragmentData(Form901aCompetitivenessFragmentDoc, data);
+  const { competitiveness } = useFragment(reportFragment, data);
   const { singleMarketCap, largeMarket } = competitiveness;
 
   return (

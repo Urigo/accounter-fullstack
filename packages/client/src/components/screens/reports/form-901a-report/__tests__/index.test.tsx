@@ -6,7 +6,8 @@ import {
   Report901aForm908Status,
   Report901aIssueSeverity,
   Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+} from '../../../../../gql/schema-types.js';
+import { Form901aReport } from '../index.js';
 
 const { useQueryMock, navigateMock, location } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
@@ -14,7 +15,17 @@ const { useQueryMock, navigateMock, location } = vi.hoisted(() => ({
   location: { search: '?year=2024' },
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
@@ -31,10 +42,9 @@ vi.mock('../../../../ui/select.js', () => ({
   SelectItem: () => null,
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-  true;
-
-import { Form901aReport } from '../index.js';
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const issue = (id: string, severity: Report901aIssueSeverity, message: string, code = id) => ({
   id,
@@ -193,7 +203,9 @@ describe('Form901aReport', () => {
       expect(hidden, name).not.toBeNull();
     }
     // the form itself is not
-    expect(el.querySelector('[data-testid="form-901a-sheet"]')!.closest('.print\\:hidden')).toBeNull();
+    expect(
+      el.querySelector('[data-testid="form-901a-sheet"]')!.closest('.print\\:hidden'),
+    ).toBeNull();
   });
 
   it('hides the loading spinner in print', async () => {
@@ -253,7 +265,11 @@ describe('Form901aReport', () => {
 
   it('shows the unattributed revenue once: the callout, not also as an error in the list', async () => {
     const el = await render(
-      report({ unattributedRevenue: { raw: 5000 }, unattributedSharePercent: 4.5, issues: [unattributedIssue] }),
+      report({
+        unattributedRevenue: { raw: 5000 },
+        unattributedSharePercent: 4.5,
+        issues: [unattributedIssue],
+      }),
     );
     expect(el.querySelector('[data-testid="unattributed-revenue"]')).not.toBeNull();
     // it was the only issue, so there is no error group left
@@ -264,7 +280,11 @@ describe('Form901aReport', () => {
   it('still asks before printing when the unattributed revenue is the only error', async () => {
     confirmSpy.mockReturnValueOnce(false);
     const el = await render(
-      report({ unattributedRevenue: { raw: 5000 }, unattributedSharePercent: 4.5, issues: [unattributedIssue] }),
+      report({
+        unattributedRevenue: { raw: 5000 },
+        unattributedSharePercent: 4.5,
+        issues: [unattributedIssue],
+      }),
     );
     await act(async () => printButton(el).click());
     expect(confirmSpy).toHaveBeenCalledTimes(1);

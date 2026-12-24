@@ -4,7 +4,7 @@ import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import {
   BusinessTripExpenseCategories,
   type CategorizeBusinessTripExpenseInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { useCategorizeBusinessTripExpense } from '../../../../hooks/use-categorize-business-trip-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';

@@ -6,7 +6,7 @@ import {
   CurrencyType,
   IfrsReportingOption,
   ReportingMethod,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 
 export const getBusinessTypeText = (type?: BusinessType | null) => {
   switch (type) {

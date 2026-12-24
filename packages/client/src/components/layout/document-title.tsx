@@ -13,6 +13,10 @@ export function DocumentTitle() {
     const lastMatch = matches[matches.length - 1];
     const handle = lastMatch?.handle as RouteHandle | undefined;
 
+    if (handle?.ownsDocumentTitle) {
+      // The landing page: its title is in the served HTML, and the page keeps it in its language.
+      return;
+    }
     if (handle?.title) {
       const title =
         typeof handle.title === 'function' ? handle.title(lastMatch.loaderData) : handle.title;

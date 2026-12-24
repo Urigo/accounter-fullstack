@@ -1,7 +1,8 @@
 import { useId, useState, type ReactElement } from 'react';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
-import { DiscussionKind, type StartDiscussionInput } from '../../../gql/graphql.js';
+import { DiscussionKind } from '../../../gql/graphql.js';
+import type { StartDiscussionInput } from '../../../gql/schema-types.js';
 import { t, tc } from '../../../i18n/index.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 import type { DiscussionItemOption } from './discussion-items.js';

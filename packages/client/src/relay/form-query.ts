@@ -32,11 +32,15 @@ type Answer = { operation: OperationDescriptor; data?: unknown; error?: Error };
  *   store (its row being read again) must not reset what the user is typing.
  *
  * It needs no `<RelayProvider>`, so a dialog works on urql screens too. Mount it with the dialog's
- * content: each mount is one read.
+ * content: each mount is one read. A component that stays mounted while its dialog is closed passes
+ * `pause` instead: nothing is asked while it is set, and each time it is lifted is one read, which
+ * starts with no answer. A confirmation reads what it has to state correctly this way (how many
+ * discussions a delete takes along).
  */
 export function useFormQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
   variables: TQuery['variables'],
+  { pause = false }: { pause?: boolean } = {},
 ): FormQueryResult<TQuery['response']> {
   const environment = useCurrentRelayEnvironment();
   const variablesKey = JSON.stringify(stableCopy(variables));
@@ -48,6 +52,9 @@ export function useFormQuery<TQuery extends OperationType>(
   const [answer, setAnswer] = useState<Answer | null>(null);
 
   useEffect(() => {
+    if (pause) {
+      return;
+    }
     const hold = environment.retain(operation);
     const request = fetchQuery(environment, query, operation.request.variables, {
       fetchPolicy: 'network-only',
@@ -59,14 +66,16 @@ export function useFormQuery<TQuery extends OperationType>(
     return () => {
       request.unsubscribe();
       hold.dispose();
+      // The next read, of the same variables too, starts with no answer.
+      setAnswer(null);
     };
-  }, [environment, query, operation]);
+  }, [environment, query, operation, pause]);
 
   // An answer to an earlier read (other variables) is not this one's.
-  const mine = answer?.operation === operation ? answer : null;
+  const mine = !pause && answer?.operation === operation ? answer : null;
   return {
     data: mine?.data as TQuery['response'] | undefined,
-    fetching: !mine,
+    fetching: !pause && !mine,
     error: mine?.error,
   };
 }

@@ -1,15 +1,12 @@
-import {
-  CaptureDynamicReportBaselineDocument,
-  type CaptureDynamicReportBaselineMutation,
-  type CaptureDynamicReportBaselineMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseCaptureDynamicReportBaselineMutation } from '../relay/__generated__/UseCaptureDynamicReportBaselineMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CaptureDynamicReportBaseline(
+const mutation: MutationNode<UseCaptureDynamicReportBaselineMutation> = graphql`
+  mutation UseCaptureDynamicReportBaselineMutation(
     $name: String!
     $tree: String!
     $snapshot: DynamicReportSnapshotInput!
@@ -22,12 +19,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type CaptureDynamicReportBaseline =
-  CaptureDynamicReportBaselineMutation['captureDynamicReportBaseline'];
+  UseCaptureDynamicReportBaselineMutation['response']['captureDynamicReportBaseline'];
 
 type UseCaptureDynamicReportBaseline = {
   fetching: boolean;
   captureDynamicReportBaseline: (
-    variables: CaptureDynamicReportBaselineMutationVariables,
+    variables: UseCaptureDynamicReportBaselineMutation['variables'],
   ) => Promise<CaptureDynamicReportBaseline | void>;
 };
 
@@ -35,7 +32,7 @@ const NOTIFICATION_ID = 'captureDynamicReportBaseline';
 
 export const useCaptureDynamicReportBaseline = (): UseCaptureDynamicReportBaseline => {
   const { fetching, execute } = useApiMutation({
-    document: CaptureDynamicReportBaselineDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
     // The mutation backs the toolbar's Save review, so its messages speak of a review.

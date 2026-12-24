@@ -117,7 +117,8 @@ export class BusinessTripOtherExpensesProvider {
 
   public async deleteBusinessTripOtherExpense(params: IDeleteBusinessTripOtherExpenseParams) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripOtherExpense.run(params, this.db);
   }

@@ -1,83 +1,96 @@
-/* oxlint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useMutation, type OperationResult } from 'urql';
 import { ChargeLink } from '@/components/common/buttons/charge-link.js';
 import { ROUTES } from '@/router/routes.js';
-import {
-  GenerateBankDepositsRevaluationChargeDocument,
-  GenerateDepreciationChargeDocument,
-  GenerateRecoveryReserveChargeDocument,
-  GenerateRevaluationChargeDocument,
-  GenerateSecuritiesFairValueChargeDocument,
-  GenerateTaxExpensesChargeDocument,
-  GenerateVacationReserveChargeDocument,
-  type GenerateBankDepositsRevaluationChargeMutationVariables,
-  type GenerateDepreciationChargeMutationVariables,
-  type GenerateRecoveryReserveChargeMutationVariables,
-  type GenerateRevaluationChargeMutationVariables,
-  type GenerateSecuritiesFairValueChargeMutationVariables,
-  type GenerateTaxExpensesChargeMutationVariables,
-  type GenerateVacationReserveChargeMutationVariables,
-} from '../gql/graphql.js';
 import { handleCommonErrors } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
   MUTATION_DEDUPE_WINDOW_MS,
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateDepreciationChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateDepreciationChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateRevaluationChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateRevaluationChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateTaxExpensesChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateTaxExpensesChargeMutation.graphql.js';
+import type { UseGenerateFinancialChargeGenerateVacationReserveChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateVacationReserveChargeMutation.graphql.js';
+import { useMutation, type MutationNode } from '../relay/use-mutation.js';
 
-/* GraphQL */ `
-  mutation GenerateRevaluationCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateRevaluationChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateRevaluationChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateRevaluationChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateRevaluationCharge(ownerId: $ownerId, date: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateBankDepositsRevaluationCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateBankDepositsRevaluationChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateBankDepositsRevaluationCharge(ownerId: $ownerId, date: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateTaxExpensesCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateTaxExpensesChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateTaxExpensesChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateTaxExpensesChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateTaxExpensesCharge(ownerId: $ownerId, year: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateDepreciationCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateDepreciationChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateDepreciationChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateDepreciationChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateDepreciationCharge(ownerId: $ownerId, year: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateRecoveryReserveCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateRecoveryReserveChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateRecoveryReserveCharge(ownerId: $ownerId, year: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateVacationReserveCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateVacationReserveChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateVacationReserveChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateVacationReserveChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateVacationReserveCharge(ownerId: $ownerId, year: $date) {
       id
     }
   }
 `;
 
-/* GraphQL */ `
-  mutation GenerateSecuritiesFairValueCharge($ownerId: UUID!, $date: TimelessDate!) {
+const generateSecuritiesFairValueChargeMutation: MutationNode<UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation> = graphql`
+  mutation UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation(
+    $ownerId: UUID!
+    $date: TimelessDate!
+  ) {
     generateSecuritiesFairValueCharge(ownerId: $ownerId, year: $date) {
       id
     }
@@ -97,19 +110,19 @@ export enum FinancialChargeEnum {
 type Variables<T extends FinancialChargeEnum> = {
   type: T;
 } & (T extends FinancialChargeEnum.Revaluation
-  ? GenerateRevaluationChargeMutationVariables
+  ? UseGenerateFinancialChargeGenerateRevaluationChargeMutation['variables']
   : T extends FinancialChargeEnum.BankDeposits
-    ? GenerateBankDepositsRevaluationChargeMutationVariables
+    ? UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation['variables']
     : T extends FinancialChargeEnum.TaxExpenses
-      ? GenerateTaxExpensesChargeMutationVariables
+      ? UseGenerateFinancialChargeGenerateTaxExpensesChargeMutation['variables']
       : T extends FinancialChargeEnum.Depreciation
-        ? GenerateDepreciationChargeMutationVariables
+        ? UseGenerateFinancialChargeGenerateDepreciationChargeMutation['variables']
         : T extends FinancialChargeEnum.RecoveryReserve
-          ? GenerateRecoveryReserveChargeMutationVariables
+          ? UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation['variables']
           : T extends FinancialChargeEnum.VacationReserve
-            ? GenerateVacationReserveChargeMutationVariables
+            ? UseGenerateFinancialChargeGenerateVacationReserveChargeMutation['variables']
             : T extends FinancialChargeEnum.SecuritiesFairValue
-              ? GenerateSecuritiesFairValueChargeMutationVariables
+              ? UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation['variables']
               : never);
 
 type UseGenerateFinancialCharge = {
@@ -125,13 +138,13 @@ const NOTIFICATION_ID = 'generateFinancialCharge';
 
 /** Each type's own mutation document, which keys its dedupe guard. */
 const FINANCIAL_CHARGE_DOCUMENTS: Record<FinancialChargeEnum, object> = {
-  [FinancialChargeEnum.Revaluation]: GenerateRevaluationChargeDocument,
-  [FinancialChargeEnum.BankDeposits]: GenerateBankDepositsRevaluationChargeDocument,
-  [FinancialChargeEnum.TaxExpenses]: GenerateTaxExpensesChargeDocument,
-  [FinancialChargeEnum.Depreciation]: GenerateDepreciationChargeDocument,
-  [FinancialChargeEnum.RecoveryReserve]: GenerateRecoveryReserveChargeDocument,
-  [FinancialChargeEnum.VacationReserve]: GenerateVacationReserveChargeDocument,
-  [FinancialChargeEnum.SecuritiesFairValue]: GenerateSecuritiesFairValueChargeDocument,
+  [FinancialChargeEnum.Revaluation]: generateRevaluationChargeMutation,
+  [FinancialChargeEnum.BankDeposits]: generateBankDepositsRevaluationChargeMutation,
+  [FinancialChargeEnum.TaxExpenses]: generateTaxExpensesChargeMutation,
+  [FinancialChargeEnum.Depreciation]: generateDepreciationChargeMutation,
+  [FinancialChargeEnum.RecoveryReserve]: generateRecoveryReserveChargeMutation,
+  [FinancialChargeEnum.VacationReserve]: generateVacationReserveChargeMutation,
+  [FinancialChargeEnum.SecuritiesFairValue]: generateSecuritiesFairValueChargeMutation,
 };
 
 /**
@@ -144,9 +157,9 @@ const SECURITIES_SETTINGS_MISSING_CODE = 'SECURITIES_SETTINGS_MISSING';
  * The explanation and owner of a "securities settings missing" rejection, or `null` for any other
  * result. The server throws it before creating anything, so the call can be retried at once.
  */
-export function getSecuritiesSettingsMissing(
-  res: Pick<OperationResult, 'error'>,
-): { message: string; ownerId: string } | null {
+export function getSecuritiesSettingsMissing(res: {
+  error?: ResponseError;
+}): { message: string; ownerId: string } | null {
   const graphqlError = res.error?.graphQLErrors?.find(
     error => error.extensions?.code === SECURITIES_SETTINGS_MISSING_CODE,
   );
@@ -167,9 +180,9 @@ const FINANCIAL_CHARGE_ALREADY_EXISTS_CODE = 'FINANCIAL_CHARGE_ALREADY_EXISTS';
  * The explanation and the existing charge of an "already exists" rejection, or `null` for any
  * other result. The server refuses before creating anything.
  */
-export function getFinancialChargeAlreadyExists(
-  res: Pick<OperationResult, 'error'>,
-): { message: string; chargeId: string } | null {
+export function getFinancialChargeAlreadyExists(res: {
+  error?: ResponseError;
+}): { message: string; chargeId: string } | null {
   const graphqlError = res.error?.graphQLErrors?.find(
     error => error.extensions?.code === FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
   );
@@ -185,24 +198,24 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   // TODO: add local data update method after chang e
 
   const [{ fetching: fetchingRevaluationCharge }, mutateRevaluationCharge] = useMutation(
-    GenerateRevaluationChargeDocument,
+    generateRevaluationChargeMutation,
   );
   const [{ fetching: fetchingBankDepositsRevaluationCharge }, mutateBankDepositsRevaluationCharge] =
-    useMutation(GenerateBankDepositsRevaluationChargeDocument);
+    useMutation(generateBankDepositsRevaluationChargeMutation);
   const [{ fetching: fetchingTaxExpensesCharge }, mutateTaxExpensesCharge] = useMutation(
-    GenerateTaxExpensesChargeDocument,
+    generateTaxExpensesChargeMutation,
   );
   const [{ fetching: fetchingDepreciationCharge }, mutateDepreciationCharge] = useMutation(
-    GenerateDepreciationChargeDocument,
+    generateDepreciationChargeMutation,
   );
   const [{ fetching: fetchingRecoveryReserveCharge }, mutateRecoveryReserveCharge] = useMutation(
-    GenerateRecoveryReserveChargeDocument,
+    generateRecoveryReserveChargeMutation,
   );
   const [{ fetching: fetchingVacationReserveCharge }, mutateVacationReserveCharge] = useMutation(
-    GenerateVacationReserveChargeDocument,
+    generateVacationReserveChargeMutation,
   );
   const [{ fetching: fetchingSecuritiesFairValueCharge }, mutateSecuritiesFairValueCharge] =
-    useMutation(GenerateSecuritiesFairValueChargeDocument);
+    useMutation(generateSecuritiesFairValueChargeMutation);
   const fetching =
     fetchingSecuritiesFairValueCharge ||
     fetchingRevaluationCharge ||
@@ -242,7 +255,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
        * Explains a rejection of a charge the business already has, with a link to it. Nothing was
        * created, so the guard is released at once.
        */
-      const alreadyExists = (res: Pick<OperationResult, 'error'>): boolean => {
+      const alreadyExists = (res: { error?: ResponseError }): boolean => {
         const existing = getFinancialChargeAlreadyExists(res);
         if (!existing) {
           return false;

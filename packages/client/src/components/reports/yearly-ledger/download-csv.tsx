@@ -1,11 +1,13 @@
 import { useCallback, type ReactElement } from 'react';
-import { LedgerCsvFieldsFragmentDoc, type LedgerCsvFieldsFragment } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, readInlineData } from 'relay-runtime';
+import type {
+  DownloadCsv_report$data,
+  DownloadCsv_report$key,
+} from '../../../relay/__generated__/DownloadCsv_report.graphql.js';
 import { DownloadCSVButton } from '../../common/index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment LedgerCsvFields on YearlyLedgerReport {
+const reportFragment = graphql`
+  fragment DownloadCsv_report on YearlyLedgerReport @inline {
     id
     year
     priorYearsResult {
@@ -53,7 +55,7 @@ import { DownloadCSVButton } from '../../common/index.js';
 `;
 
 interface Props {
-  data?: FragmentType<typeof LedgerCsvFieldsFragmentDoc>;
+  data?: DownloadCsv_report$key;
   year: number;
 }
 
@@ -62,7 +64,7 @@ export const DownloadCSV = ({ data, year }: Props): ReactElement => {
     if (!data) {
       return { fileContent: '', fileName: '' };
     }
-    const report = getFragmentData(LedgerCsvFieldsFragmentDoc, data);
+    const report = readInlineData(reportFragment, data);
     const csvData = convertToCSV(report);
     const fileName = `${year}_ledger`;
     return { fileContent: csvData, fileName };
@@ -77,7 +79,7 @@ export const DownloadCSV = ({ data, year }: Props): ReactElement => {
 
 type DataStructure<T> = { key: string; valueFn: (record: T) => string | number }[];
 const dataRow: DataStructure<
-  LedgerCsvFieldsFragment['financialEntitiesInfo'][number]['records'][number]
+  DownloadCsv_report$data['financialEntitiesInfo'][number]['records'][number]
 > = [
   { key: '', valueFn: () => '' },
   { key: '', valueFn: () => '' },
@@ -124,7 +126,7 @@ export function unclassifiedAccountsWithOpening<
   return cards.filter(card => !card.entity.sortCode && Math.abs(card.openingBalance.raw) >= 0.001);
 }
 
-export const convertToCSV = (ledgerRecords: LedgerCsvFieldsFragment): string => {
+export const convertToCSV = (ledgerRecords: DownloadCsv_report$data): string => {
   const rows = [dataRow.map(({ key }) => key).join(',')];
   ledgerRecords.financialEntitiesInfo.map(financialEntityInfo => {
     const openingRow1 = `${sanitizeString(financialEntityInfo.entity.name)},${financialEntityInfo.entity.sortCode?.key}`;

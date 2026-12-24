@@ -1,14 +1,14 @@
 import { useCallback } from 'react';
-import {
-  UploadPayrollFileDocument,
-  type UploadPayrollFileMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUploadPayrollFileMutation } from '../relay/__generated__/UseUploadPayrollFileMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UploadPayrollFile($file: FileScalar!, $chargeId: UUID!) {
+type Variables = { file: File | Blob; chargeId: string };
+
+const mutation: MutationNode<WithVariables<UseUploadPayrollFileMutation, Variables>> = graphql`
+  mutation UseUploadPayrollFileMutation($file: FileScalar!, $chargeId: UUID!) {
     # eslint-disable-next-line @graphql-eslint/no-deprecated -- legacy import kept for history
     insertSalaryRecordsFromFile(file: $file, chargeId: $chargeId)
   }
@@ -16,7 +16,7 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseUploadPayrollFile = {
   fetching: boolean;
-  uploadPayrollFile: (variables: UploadPayrollFileMutationVariables) => Promise<boolean>;
+  uploadPayrollFile: (variables: Variables) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'insertSalaryRecordsFromFile';
@@ -26,7 +26,7 @@ export const useUploadPayrollFile = (): UseUploadPayrollFile => {
   // TODO: add local data update method after upload
 
   const { fetching, execute } = useApiMutation({
-    document: UploadPayrollFileDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Uploading payroll file'),
     errorMessage: variables =>
@@ -37,7 +37,7 @@ export const useUploadPayrollFile = (): UseUploadPayrollFile => {
   });
 
   const uploadPayrollFile = useCallback(
-    async (variables: UploadPayrollFileMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: Variables) => (await execute(variables)) ?? false,
     [execute],
   );
 

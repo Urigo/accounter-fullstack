@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import type { Document, DocumentCharge, Transaction, TransactionCharge } from '../types.js';
 import {
   findMatches,
+  MIN_SUGGESTION_CONFIDENCE,
 } from '../providers/single-match.provider.js';
 import { createMockTransaction, createMockDocument } from './test-helpers.js';
 
@@ -472,6 +473,57 @@ describe('Single-Match Provider', () => {
           /all transactions are marked as fees/,
         );
       });
+
+      it('should skip candidates that hold only fees without logging an error', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const sourceCharge = createDocCharge('doc-charge-1', [
+            createMockDocument({ total_amount: 100 }),
+          ]);
+          const candidateCharges = [
+            createTxCharge('only-fees', [
+              createMockTransaction({ amount: '100', is_fee: true }),
+              createMockTransaction({ amount: '5', is_fee: true }),
+            ]),
+            createTxCharge('payment-and-fee', [
+              createMockTransaction({ amount: '100', is_fee: false }),
+              createMockTransaction({ amount: '5', is_fee: true }),
+            ]),
+          ];
+
+          const results = await findMatches(sourceCharge, candidateCharges, USER_ID, createMockInjector());
+
+          expect(results.map(match => match.chargeId)).toEqual(['payment-and-fee']);
+          expect(consoleError).not.toHaveBeenCalled();
+        } finally {
+          consoleError.mockRestore();
+        }
+      });
+
+      it('should still log a candidate that fails to be scored', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const sourceCharge = createDocCharge('doc-charge-1', [
+            createMockDocument({ total_amount: 100 }),
+          ]);
+          const candidateCharges = [
+            createTxCharge('mixed-currencies', [
+              createMockTransaction({ amount: '100', currency: 'USD' }),
+              createMockTransaction({ amount: '100', currency: 'EUR' }),
+            ]),
+          ];
+
+          const results = await findMatches(sourceCharge, candidateCharges, USER_ID, createMockInjector());
+
+          expect(results).toEqual([]);
+          expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+            'Failed to score candidate mixed-currencies:',
+            expect.any(Error),
+          );
+        } finally {
+          consoleError.mockRestore();
+        }
+      });
     });
 
     describe('Same ChargeId → Throws Error', () => {
@@ -506,8 +558,8 @@ describe('Single-Match Provider', () => {
               total_amount: 100,
               currency_code: 'USD',
               date: '2024-01-15',
-              creditor_id: BUSINESS_A,
-              debtor_id: USER_ID,
+              creditor_id: USER_ID,
+              debtor_id: BUSINESS_A,
             }),
           ]),
           // Good match - date difference
@@ -516,8 +568,8 @@ describe('Single-Match Provider', () => {
               total_amount: 100,
               currency_code: 'USD',
               date: '2024-01-20', // 5 days off
-              creditor_id: BUSINESS_A,
-              debtor_id: USER_ID,
+              creditor_id: USER_ID,
+              debtor_id: BUSINESS_A,
             }),
           ]),
           // Medium match - slight amount difference
@@ -526,8 +578,8 @@ describe('Single-Match Provider', () => {
               total_amount: 100.5,
               currency_code: 'USD',
               date: '2024-01-15',
-              creditor_id: BUSINESS_A,
-              debtor_id: USER_ID,
+              creditor_id: USER_ID,
+              debtor_id: BUSINESS_A,
             }),
           ]),
           // Poor match - business mismatch
@@ -536,8 +588,8 @@ describe('Single-Match Provider', () => {
               total_amount: 100,
               currency_code: 'USD',
               date: '2024-01-15',
-              creditor_id: BUSINESS_B, // Different business
-              debtor_id: USER_ID,
+              creditor_id: USER_ID, // Different business
+              debtor_id: BUSINESS_B,
             }),
           ]),
         ];
@@ -624,6 +676,92 @@ describe('Single-Match Provider', () => {
 
         expect(results).toHaveLength(1);
         expect(results[0].confidenceScore).toBeGreaterThan(0.9);
+      });
+    });
+
+    describe('What is worth suggesting', () => {
+      const sourceCharge = {
+        chargeId: 'tx-source',
+        transactions: [
+          createMockTransaction({
+            amount: '100',
+            currency: 'USD',
+            event_date: '2024-01-15',
+            business_id: 'business-a',
+          }),
+        ],
+      };
+      const candidate = (chargeId: string, overrides: Parameters<typeof createMockDocument>[0]) => ({
+        chargeId,
+        documents: [
+          createMockDocument({
+            charge_id: chargeId,
+            total_amount: 100,
+            currency_code: 'USD',
+            date: '2024-01-15',
+            ...overrides,
+          }),
+        ],
+      });
+
+      it('leaves out a document of the other direction, however well it fits', async () => {
+        const results = await findMatches(
+          sourceCharge,
+          [
+            candidate('supplier-invoice', { creditor_id: 'business-a', debtor_id: USER_ID }),
+            candidate('own-invoice', { creditor_id: USER_ID, debtor_id: 'business-a' }),
+          ],
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(results.map(result => result.chargeId)).toEqual(['own-invoice']);
+      });
+
+      it('leaves out candidates with too little in common', async () => {
+        const results = await findMatches(
+          sourceCharge,
+          [
+            // Another business, another amount, months away: only the currency agrees
+            candidate('unrelated', {
+              creditor_id: USER_ID,
+              debtor_id: 'business-z',
+              total_amount: 840,
+              date: '2024-04-01',
+            }),
+            candidate('same-business', {
+              creditor_id: USER_ID,
+              debtor_id: 'business-a',
+              total_amount: 840,
+              date: '2024-04-01',
+            }),
+          ],
+          USER_ID,
+          createMockInjector(),
+        );
+
+        expect(results.map(result => result.chargeId)).toEqual(['same-business']);
+        expect(results[0].confidenceScore).toBeGreaterThanOrEqual(MIN_SUGGESTION_CONFIDENCE);
+      });
+
+      it('keeps weak candidates when asked to, with their reasons', async () => {
+        const results = await findMatches(
+          sourceCharge,
+          [
+            candidate('unrelated', {
+              creditor_id: USER_ID,
+              debtor_id: 'business-z',
+              total_amount: 840,
+              date: '2024-04-01',
+            }),
+          ],
+          USER_ID,
+          createMockInjector(),
+          { minConfidence: 0 },
+        );
+
+        expect(results).toHaveLength(1);
+        expect(results[0].reasons).toEqual([]);
       });
     });
   });

@@ -23,7 +23,7 @@ export type BaselineNode = {
 };
 
 export type Baseline = {
-  tree: BaselineNode[];
+  tree: readonly BaselineNode[];
   /** Leaf values only, keyed by financial entity id. Branch sums are recomputed from these. */
   values: Map<string, number>;
   /**

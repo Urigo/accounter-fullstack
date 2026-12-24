@@ -2,6 +2,7 @@ import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import { getChargeLedgerContext } from '../helpers/charge-business.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
 import { LedgerModule } from '../types.js';
@@ -49,6 +50,13 @@ async function loadChargeLedgerRecords(
   const ledgerProvider = context.injector.get(LedgerProvider);
   const stored = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(charge.id);
   if (!generateIfMissing || stored.length > 0) {
+    return stored;
+  }
+
+  // Generated with another business's settings, the records would be wrong: leave them to a request
+  // that works in the charge's own business.
+  const { canGenerate } = await getChargeLedgerContext(charge, context.injector);
+  if (!canGenerate) {
     return stored;
   }
 

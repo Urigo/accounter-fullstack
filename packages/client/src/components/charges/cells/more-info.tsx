@@ -46,7 +46,7 @@ export type MoreInfoProps = {
     ledgerCount: number;
     miscExpensesCount: number;
     depreciationRecordsCount: number;
-    invalidLedger?: 'VALID' | 'DIFF' | 'INVALID';
+    invalidLedger?: 'VALID' | 'DIFF' | 'INVALID' | 'NOT_CHECKED';
   };
   /**
    * The charge's discussions, and those on the documents and transactions it holds. Undefined until
@@ -133,7 +133,7 @@ export const MoreInfo = ({
     icon: BookText,
     count: info?.ledgerCount ?? 0,
     dot:
-      ledgerStatus === 'VALID'
+      ledgerStatus === 'VALID' || ledgerStatus === 'NOT_CHECKED'
         ? undefined
         : { color: ledgerStatus === 'DIFF' ? 'orange' : 'red', processing: !ledgerStatus },
     hint: LEDGER_HINTS[ledgerStatus ?? 'PENDING'],
@@ -161,10 +161,11 @@ export const MoreInfo = ({
   );
 };
 
-const LEDGER_HINTS: Record<'VALID' | 'DIFF' | 'INVALID' | 'PENDING', string> = {
+const LEDGER_HINTS: Record<'VALID' | 'DIFF' | 'INVALID' | 'NOT_CHECKED' | 'PENDING', string> = {
   VALID: t('Balanced'),
   DIFF: t('Differs from the records the charge would generate now'),
   INVALID: t('Failed validation: expand the charge to see why'),
+  NOT_CHECKED: t('Not checked: select only the business that owns this charge to check its ledger'),
   PENDING: t('Validating…'),
 };
 

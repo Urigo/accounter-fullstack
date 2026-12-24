@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -20,9 +19,6 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  * member of two businesses from writing on the other one's item is the server's own check, which
  * is what these tests exercise. The policies themselves are covered by the RLS catalog tests.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

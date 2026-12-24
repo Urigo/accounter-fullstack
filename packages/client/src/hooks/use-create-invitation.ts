@@ -1,12 +1,13 @@
-import type { CombinedError } from 'urql';
-import { CreateInvitationDocument, type CreateInvitationMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseCreateInvitationMutation } from '../relay/__generated__/UseCreateInvitationMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreateInvitation($email: String!, $roleId: String!) {
+const mutation: MutationNode<UseCreateInvitationMutation> = graphql`
+  mutation UseCreateInvitationMutation($email: String!, $roleId: String!) {
     createInvitation(email: $email, roleId: $roleId) {
       id
       email
@@ -19,11 +20,11 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseCreateInvitation = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: ResponseError | undefined;
   createInvitation: (input: {
     email: string;
     roleId: string;
-  }) => Promise<CreateInvitationMutation['createInvitation'] | void>;
+  }) => Promise<UseCreateInvitationMutation['response']['createInvitation'] | void>;
 };
 
 const NOTIFICATION_ID = 'createInvitation';
@@ -32,7 +33,7 @@ const MESSAGE = t('Error creating invitation');
 
 export const useCreateInvitation = (): UseCreateInvitation => {
   const { fetching, error, execute } = useApiMutation({
-    document: CreateInvitationDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Creating invitation'),

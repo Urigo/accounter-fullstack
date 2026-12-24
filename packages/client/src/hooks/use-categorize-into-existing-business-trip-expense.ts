@@ -1,15 +1,12 @@
-import {
-  CategorizeIntoExistingBusinessTripExpenseDocument,
-  type CategorizeIntoExistingBusinessTripExpenseMutation,
-  type CategorizeIntoExistingBusinessTripExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseCategorizeIntoExistingBusinessTripExpenseMutation } from '../relay/__generated__/UseCategorizeIntoExistingBusinessTripExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CategorizeIntoExistingBusinessTripExpense(
+const mutation: MutationNode<UseCategorizeIntoExistingBusinessTripExpenseMutation> = graphql`
+  mutation UseCategorizeIntoExistingBusinessTripExpenseMutation(
     $fields: CategorizeIntoExistingBusinessTripExpenseInput!
   ) {
     categorizeIntoExistingBusinessTripExpense(fields: $fields)
@@ -19,9 +16,9 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseCategorizeIntoExistingBusinessTripExpense = {
   fetching: boolean;
   categorizeIntoExistingBusinessTripExpense: (
-    variables: CategorizeIntoExistingBusinessTripExpenseMutationVariables,
+    variables: UseCategorizeIntoExistingBusinessTripExpenseMutation['variables'],
   ) => Promise<
-    | CategorizeIntoExistingBusinessTripExpenseMutation['categorizeIntoExistingBusinessTripExpense']
+    | UseCategorizeIntoExistingBusinessTripExpenseMutation['response']['categorizeIntoExistingBusinessTripExpense']
     | void
   >;
 };
@@ -34,7 +31,7 @@ export const useCategorizeIntoExistingBusinessTripExpense =
     // TODO: add local data update method after update
 
     const { fetching, execute } = useApiMutation({
-      document: CategorizeIntoExistingBusinessTripExpenseDocument,
+      mutation,
       dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
       notificationId: NOTIFICATION_ID,
       loadingMessage: t('Updating business trip expense category'),

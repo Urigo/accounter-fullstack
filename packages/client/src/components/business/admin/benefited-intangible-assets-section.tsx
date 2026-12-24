@@ -39,7 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import type { BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
+import type { BenefitedIntangibleAssetKind } from '@/gql/schema-types.js';
 import { useDeleteBenefitedIntangibleAsset } from '@/hooks/use-delete-benefited-intangible-asset.js';
 import { useInsertBenefitedIntangibleAsset } from '@/hooks/use-insert-benefited-intangible-asset.js';
 import { useUpdateBenefitedIntangibleAsset } from '@/hooks/use-update-benefited-intangible-asset.js';

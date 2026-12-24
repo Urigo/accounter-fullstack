@@ -1,15 +1,15 @@
-import {
-  InsertMiscExpenseDocument,
-  type InsertMiscExpenseMutation,
-  type InsertMiscExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { InsertMiscExpenseInput } from '../gql/schema-types.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseInsertMiscExpenseMutation } from '../relay/__generated__/UseInsertMiscExpenseMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertMiscExpense($chargeId: UUID!, $fields: InsertMiscExpenseInput!) {
+type Variables = { chargeId: string; fields: InsertMiscExpenseInput };
+
+const mutation: MutationNode<WithVariables<UseInsertMiscExpenseMutation, Variables>> = graphql`
+  mutation UseInsertMiscExpenseMutation($chargeId: UUID!, $fields: InsertMiscExpenseInput!) {
     insertMiscExpense(chargeId: $chargeId, fields: $fields) {
       id
     }
@@ -19,8 +19,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseInsertMiscExpense = {
   fetching: boolean;
   insertMiscExpense: (
-    variables: InsertMiscExpenseMutationVariables,
-  ) => Promise<InsertMiscExpenseMutation['insertMiscExpense'] | void>;
+    variables: Variables,
+  ) => Promise<UseInsertMiscExpenseMutation['response']['insertMiscExpense'] | void>;
 };
 
 const NOTIFICATION_ID = 'insertMiscExpense';
@@ -30,7 +30,7 @@ export const useInsertMiscExpense = (): UseInsertMiscExpense => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertMiscExpenseDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Creating misc expense'),

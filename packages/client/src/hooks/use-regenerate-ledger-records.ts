@@ -1,11 +1,13 @@
 import { useCallback } from 'react';
-import { RegenerateLedgerDocument, type RegenerateLedgerMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
+import type { UseRegenerateLedgerRecordsMutation } from '../relay/__generated__/UseRegenerateLedgerRecordsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RegenerateLedger($chargeIds: [UUID!]!) {
+const mutation: MutationNode<UseRegenerateLedgerRecordsMutation> = graphql`
+  mutation UseRegenerateLedgerRecordsMutation($chargeIds: [UUID!]!) {
     regenerateLedgerRecords(chargeIds: $chargeIds) {
       __typename
       ... on Ledger {
@@ -20,7 +22,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type RegenerateResult = RegenerateLedgerMutation['regenerateLedgerRecords'][number];
+type RegenerateResult =
+  UseRegenerateLedgerRecordsMutation['response']['regenerateLedgerRecords'][number];
 
 type UseRegenerateLedgerRecords = {
   fetching: boolean;
@@ -29,18 +32,14 @@ type UseRegenerateLedgerRecords = {
    * one-element array; the batch action passes every selected charge. Each charge is regenerated
    * independently server-side, so partial failures are reported without failing the rest.
    */
-  regenerateLedgerRecords: (chargeIds: string[]) => Promise<RegenerateResult[] | void>;
+  regenerateLedgerRecords: (chargeIds: string[]) => Promise<readonly RegenerateResult[] | void>;
 };
 
 const NOTIFICATION_ID = 'regenerateLedgerRecords';
 
 const MESSAGE = t('Error regenerating ledger');
 
-/** The mutation's list variable also accepts a bare id, so normalise before counting. */
-const toChargeIds = (chargeIds: string | string[]): string[] =>
-  Array.isArray(chargeIds) ? chargeIds : [chargeIds];
-
-const failuresIn = (results: RegenerateResult[]) =>
+const failuresIn = (results: readonly RegenerateResult[]) =>
   results.filter(result => result.__typename === 'CommonError');
 
 export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
@@ -48,21 +47,15 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: RegenerateLedgerDocument,
+    mutation,
     // Keep the toast id short and stable: per-charge for a single regenerate (so it dedupes with
     // that charge's own toast), a fixed id for a batch (joining every UUID could grow unbounded).
-    notificationId: variables => {
-      const chargeIds = toChargeIds(variables.chargeIds);
-      return chargeIds.length > 1
-        ? `${NOTIFICATION_ID}-batch`
-        : `${NOTIFICATION_ID}-${chargeIds[0]}`;
-    },
-    loadingMessage: variables => {
-      const chargeIds = toChargeIds(variables.chargeIds);
-      return chargeIds.length > 1
+    notificationId: ({ chargeIds }) =>
+      chargeIds.length > 1 ? `${NOTIFICATION_ID}-batch` : `${NOTIFICATION_ID}-${chargeIds[0]}`,
+    loadingMessage: ({ chargeIds }) =>
+      chargeIds.length > 1
         ? t('Regenerating Ledger for {count} charges', { count: chargeIds.length })
-        : t('Regenerating Ledger');
-    },
+        : t('Regenerating Ledger'),
     errorMessage: MESSAGE,
     select: data => {
       const results = data.regenerateLedgerRecords;
@@ -70,7 +63,7 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
 
       // Every charge failed — surface the combined message via the error branch.
       if (failures.length > 0 && failures.length === results.length) {
-        throw new Error(failures.map(failure => failure.message).join('\n'));
+        throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
       }
 
       return results;
@@ -92,7 +85,7 @@ export const useRegenerateLedgerRecords = (): UseRegenerateLedgerRecords => {
       }
       return {
         description:
-          toChargeIds(variables.chargeIds).length > 1
+          variables.chargeIds.length > 1
             ? t('Ledger records were regenerated for {count} charges', { count: results.length })
             : t('Ledger records were regenerated'),
       };

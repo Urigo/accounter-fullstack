@@ -1,11 +1,9 @@
 import { useState, type ReactElement } from 'react';
 import { Check, Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import {
-  BusinessTripReportAttendeeRowFieldsFragmentDoc,
-  type BusinessTripAttendeeUpdateInput,
-} from '../../../../gql/graphql.js';
+import { BusinessTripReportAttendeeRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { BusinessTripAttendeeUpdateInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/consts.js';
 import { useUpdateBusinessTripAttendee } from '../../../../hooks/use-update-business-trip-attendee.js';
 import { t } from '../../../../i18n/index.js';

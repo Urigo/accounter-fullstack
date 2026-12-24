@@ -1,13 +1,14 @@
 import { useCallback, useState, type ReactElement } from 'react';
-import { Layers, Plus } from 'lucide-react';
+import { Landmark, Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
+import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
 import { t } from '../../../i18n/index.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
-import { useChargeHooks } from '../charge-hooks.js';
+import { useBookAsGeneralFees } from '../general-fees-suggestion-button.js';
 import { shouldHaveCounterparty } from '../utils.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -48,7 +49,15 @@ export type CounterpartyProps = {
   onChange?: () => void;
   /** A counterparty for the charge's transactions that have none, shown while it is missing. */
   suggestion?: CounterpartySuggestion;
+  /**
+   * The general fees tax category, for a charge made only of fee transactions. Such a charge has
+   * no counterparty to set: once its fees have theirs (`suggestion` comes first), the cell offers
+   * to book it on this tax category instead.
+   */
+  generalFees?: GeneralFeesTaxCategory;
 };
+
+export type GeneralFeesTaxCategory = { id: string; name: string };
 
 export type CounterpartySuggestion = {
   counterparty: NamedFinancialEntityRef;
@@ -64,6 +73,7 @@ export const Counterparty = ({
   chargeId,
   onChange,
   suggestion,
+  generalFees,
 }: CounterpartyProps): ReactElement => {
   const isError = shouldHaveCounterparty(type) && !!isMissing;
 
@@ -73,7 +83,12 @@ export const Counterparty = ({
 
   if (isError && chargeId) {
     return (
-      <SetCounterpartyButton chargeId={chargeId} onChange={onChange} suggestion={suggestion} />
+      <SetCounterpartyButton
+        chargeId={chargeId}
+        onChange={onChange}
+        suggestion={suggestion}
+        generalFees={generalFees}
+      />
     );
   }
 
@@ -97,10 +112,12 @@ const SetCounterpartyButton = ({
   chargeId,
   onChange,
   suggestion,
+  generalFees,
 }: {
   chargeId: string;
   onChange?: () => void;
   suggestion?: CounterpartySuggestion;
+  generalFees?: GeneralFeesTaxCategory;
 }): ReactElement => {
   const [editing, setEditing] = useState(false);
 
@@ -123,6 +140,13 @@ const SetCounterpartyButton = ({
             >
               {suggestion.counterparty.name}
             </button>
+          ) : generalFees ? (
+            // Fees alone have no counterparty to set: asking for one would lead nowhere.
+            <BookAsGeneralFeesButton
+              chargeId={chargeId}
+              taxCategory={generalFees}
+              onChange={onChange}
+            />
           ) : (
             <button
               type="button"
@@ -147,6 +171,34 @@ const SetCounterpartyButton = ({
   );
 };
 
+/** Books a charge of fees alone on the general fees tax category, and regenerates its ledger. */
+const BookAsGeneralFeesButton = ({
+  chargeId,
+  taxCategory,
+  onChange,
+}: {
+  chargeId: string;
+  taxCategory: GeneralFeesTaxCategory;
+  onChange?: () => void;
+}): ReactElement => {
+  const { apply, fetching } = useBookAsGeneralFees({ chargeId, taxCategory, onDone: onChange });
+  return (
+    <button
+      type="button"
+      title={t('Only fee transactions: a charge of fees alone has no counterparty or documents.')}
+      onClick={event => {
+        event.stopPropagation();
+        void apply();
+      }}
+      disabled={fetching}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+    >
+      <Landmark className="size-3.5" aria-hidden />
+      {t('Book as {name}', { name: taxCategory.name })}
+    </button>
+  );
+};
+
 /** Sets the suggested counterparty on the transactions that have none. */
 const AcceptSuggestionButton = ({
   suggestion,
@@ -155,7 +207,6 @@ const AcceptSuggestionButton = ({
   suggestion: CounterpartySuggestion;
   onChange?: () => void;
 }): ReactElement => {
-  const { useUpdateTransactions } = useChargeHooks();
   const { updateTransactions, fetching } = useUpdateTransactions();
   const accept = useCallback(async () => {
     const updated = await updateTransactions({

@@ -1,4 +1,5 @@
-import { AccountantStatus, type DynamicReportLeafApprovalInput } from '../../../../gql/graphql.js';
+import { AccountantStatus } from '../../../../gql/graphql.js';
+import type { DynamicReportLeafApprovalInput } from '../../../../gql/schema-types.js';
 import { dateLocale, t } from '../../../../i18n/index.js';
 import { rollup } from './rollup.js';
 import {

@@ -1,19 +1,19 @@
 import type { ReactElement } from 'react';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
-import {
-  Form1214ValidationPanelFragmentDoc,
-  Report1214IssueSeverity,
-  type Form1214ValidationPanelFragment,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { Report1214IssueSeverity } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
+import type {
+  ValidationPanel_validation$data,
+  ValidationPanel_validation$key,
+} from '../../../../relay/__generated__/ValidationPanel_validation.graphql.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { groupForm1214IssuesByPath } from './issues.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214ValidationPanel on Report1214Validation {
+const validationFragment = graphql`
+  fragment ValidationPanel_validation on Report1214Validation {
     isValid
     errors {
       ruleId
@@ -32,7 +32,7 @@ import { groupForm1214IssuesByPath } from './issues.js';
   }
 `;
 
-type Issue = Form1214ValidationPanelFragment['errors'][number];
+type Issue = ValidationPanel_validation$data['errors'][number];
 
 const SEVERITY_LABELS: Record<Report1214IssueSeverity, string> = {
   [Report1214IssueSeverity.Error]: t('Error'),
@@ -41,7 +41,7 @@ const SEVERITY_LABELS: Record<Report1214IssueSeverity, string> = {
 };
 
 type Props = {
-  validation: FragmentType<typeof Form1214ValidationPanelFragmentDoc>;
+  validation: ValidationPanel_validation$key;
 };
 
 /**
@@ -49,10 +49,7 @@ type Props = {
  * are grouped by the report input path they are about, linked to the page section to fix them in.
  */
 export function Form1214ValidationPanel({ validation }: Props): ReactElement {
-  const { isValid, errors, warnings } = getFragmentData(
-    Form1214ValidationPanelFragmentDoc,
-    validation,
-  );
+  const { isValid, errors, warnings } = useFragment(validationFragment, validation);
 
   // Info notes ride with the warnings but need no review: they get a list of their own
   const notes = warnings.filter(issue => issue.severity === Report1214IssueSeverity.Info);
@@ -120,7 +117,7 @@ export function Form1214ValidationPanel({ validation }: Props): ReactElement {
   );
 }
 
-function IssueGroups({ issues }: { issues: Issue[] }): ReactElement {
+function IssueGroups({ issues }: { issues: readonly Issue[] }): ReactElement {
   return (
     <div className="mt-2 w-full space-y-3">
       {groupForm1214IssuesByPath(issues).map(group => (
@@ -149,7 +146,7 @@ function IssueGroups({ issues }: { issues: Issue[] }): ReactElement {
                   {SEVERITY_LABELS[issue.severity]}
                 </Badge>
                 <code className="text-xs opacity-80">{issue.ruleId}</code>
-                <span dir="auto">{issue.message}</span>
+                <span dir="auto">{serverText(issue.message)}</span>
                 {issue.specRef && (
                   <span className="text-xs opacity-70">
                     {t('(spec: {ref})', { ref: issue.specRef })}

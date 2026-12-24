@@ -65,44 +65,50 @@ export function LandingAgents(): ReactElement {
   );
 }
 
-/** An invented exchange. Tool calls are shown as the agent makes them, left to right. */
+/** An invented exchange, and captioned as one. Tool calls are shown as the agent makes them. */
 function Transcript(): ReactElement {
   const { content } = useLandingContent();
   const { agents } = content;
 
   return (
-    <div aria-hidden="true" className="rounded-hc-lg bg-hc-surface p-5 shadow-hc-panel">
-      <RuleLabel>{agents.transcriptTitle}</RuleLabel>
-      <ol className="mt-4 flex flex-col gap-3">
-        {agents.transcript.map(line =>
-          line.who === 'tool' ? (
-            <li
-              key={line.text}
-              dir="ltr"
-              className="hc-code overflow-x-auto rounded-hc-md bg-hc-inset px-3 py-2 whitespace-pre text-hc-fg-2 inset-ring inset-ring-hc-line-subtle"
-            >
-              <span className="text-hc-accent-fg">→ </span>
-              {line.text}
-            </li>
-          ) : (
-            <li key={line.text} className="flex gap-3">
-              <span
-                className={cn(
-                  'hc-overline w-14 shrink-0 pt-1',
-                  line.who === 'you' ? 'text-hc-fg-3' : 'text-hc-accent-fg',
-                )}
+    <figure>
+      <div className="rounded-hc-lg bg-hc-surface p-5 shadow-hc-panel">
+        <RuleLabel>{agents.transcriptTitle}</RuleLabel>
+        <ol className="mt-4 flex flex-col gap-3">
+          {agents.transcript.map(line =>
+            line.who === 'tool' ? (
+              <li
+                key={line.text}
+                dir="ltr"
+                className="hc-code overflow-x-auto rounded-hc-md bg-hc-inset px-3 py-2 whitespace-pre text-hc-fg-2 inset-ring inset-ring-hc-line-subtle"
               >
-                {agents.speakers[line.who]}
-              </span>
-              <span
-                className={cn('hc-voice-lede', line.who === 'you' ? 'text-hc-fg' : 'text-hc-fg-2')}
-              >
+                <span className="text-hc-accent-fg">→ </span>
                 {line.text}
-              </span>
-            </li>
-          ),
-        )}
-      </ol>
-    </div>
+              </li>
+            ) : (
+              <li key={line.text} className="flex gap-3">
+                <span
+                  className={cn(
+                    'hc-overline w-14 shrink-0 pt-1',
+                    line.who === 'you' ? 'text-hc-fg-3' : 'text-hc-accent-fg',
+                  )}
+                >
+                  {agents.speakers[line.who]}
+                </span>
+                <span
+                  className={cn(
+                    'hc-voice-lede',
+                    line.who === 'you' ? 'text-hc-fg' : 'text-hc-fg-2',
+                  )}
+                >
+                  {line.text}
+                </span>
+              </li>
+            ),
+          )}
+        </ol>
+      </div>
+      <figcaption className="hc-body-dense mt-3 text-hc-fg-3">{content.exampleNote}</figcaption>
+    </figure>
   );
 }

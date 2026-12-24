@@ -1,14 +1,11 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  AllDepreciationCategoriesDocument,
-  Currency,
-  type InsertDepreciationRecordInput,
-} from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
+import type { InsertDepreciationRecordInput } from '../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationRecord } from '../../../hooks/use-add-depreciation-record.js';
+import { useDepreciationCategories } from '../../../hooks/use-depreciation-categories.js';
 import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
@@ -19,7 +16,6 @@ import { LoadingOverlay } from '../../ui/overlay.js';
 import { CurrencyInput, DatePickerInput, Tooltip } from '../index.js';
 import { PopUpModal } from '../modals/modal.js';
 import { AssetAccountInput } from './asset-account-input.js';
-import { depreciationCategoryLabel } from './depreciation-category-label.js';
 import { depreciationTypes } from './index.js';
 
 export function AddDepreciationRecord(props: {
@@ -74,9 +70,7 @@ function ModalContent({ chargeId, opened, close, onAdd }: ModalProps): ReactElem
   const currency = watch('currency');
   const isForeignCurrency = !!currency && currency !== localCurrency;
 
-  const [{ data, fetching: fetchingCategories }] = useQuery({
-    query: AllDepreciationCategoriesDocument,
-  });
+  const { categories, fetching: fetchingCategories } = useDepreciationCategories();
 
   const { addDepreciationRecord, fetching: addingInProcess } = useAddDepreciationRecord();
 
@@ -91,12 +85,6 @@ function ModalContent({ chargeId, opened, close, onAdd }: ModalProps): ReactElem
       close();
     });
   };
-
-  const categories =
-    data?.depreciationCategories?.map(category => ({
-      value: category.id,
-      label: depreciationCategoryLabel(category),
-    })) ?? [];
 
   useEffect(() => {
     if (fetchingCategories || addingInProcess) setFetching(true);

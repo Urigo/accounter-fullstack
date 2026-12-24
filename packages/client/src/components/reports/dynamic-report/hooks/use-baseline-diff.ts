@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import {
-  DynamicReportSnapshotDocument,
-  type DynamicReportSnapshotQuery,
-  type DynamicReportTemplateQuery,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'relay-runtime';
+import type { DynamicReportTemplateQuery$data } from '../../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
+import type {
+  UseBaselineDiffQuery,
+  UseBaselineDiffQuery$data,
+} from '../../../../relay/__generated__/UseBaselineDiffQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { pickLatestBaselineId } from '../utils/baseline.js';
 import {
   buildReportDiff,
@@ -14,13 +15,50 @@ import {
 } from '../utils/diff.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
 
-export type BaselineSnapshot = NonNullable<DynamicReportSnapshotQuery['dynamicReportSnapshot']>;
+/** A saved baseline: its layout, the figures at the time and the reviewers' statuses. */
+export const baselineSnapshotQuery = graphql`
+  query UseBaselineDiffQuery($id: UUID!) {
+    dynamicReportSnapshot(id: $id) {
+      id
+      createdAt
+      fromDate
+      toDate
+      scopeOwnerId
+      tree {
+        id
+        parent
+        text
+        droppable
+        data {
+          nodeType
+          isOpen
+          hebrewText
+          sortCode
+        }
+      }
+      values {
+        entityId
+        value
+        fingerprint
+      }
+      approvals {
+        entityId
+        status
+        setAt
+        setBy
+        isSystem
+      }
+    }
+  }
+`;
 
-type TemplateSnapshots = NonNullable<DynamicReportTemplateQuery['dynamicReport']>['snapshots'];
+export type BaselineSnapshot = NonNullable<UseBaselineDiffQuery$data['dynamicReportSnapshot']>;
+
+type TemplateSnapshots = NonNullable<DynamicReportTemplateQuery$data['dynamicReport']>['snapshots'];
 
 export type BaselineDiffInput = {
   /** The loaded template query, whose snapshot list the baselines are picked from. */
-  templateNodesData: DynamicReportTemplateQuery | undefined;
+  templateNodesData: DynamicReportTemplateQuery$data | undefined;
   /** The period and owner on screen: the scope a baseline must match to be compared against. */
   fromDate: string;
   toDate: string;
@@ -79,11 +117,12 @@ export function useBaselineDiff({
   const activeBaselineId =
     snapshots.find(snapshot => snapshot.id === selectedBaselineId)?.id ?? latestBaselineId;
 
-  const [{ data: snapshotData, fetching: snapshotFetching }] = useQuery({
-    query: DynamicReportSnapshotDocument,
-    variables: { id: activeBaselineId ?? '' },
-    pause: !activeBaselineId,
-  });
+  const [{ data: snapshotData, fetching: snapshotFetching }] =
+    useSectionQuery<UseBaselineDiffQuery>(
+      baselineSnapshotQuery,
+      { id: activeBaselineId ?? '' },
+      { pause: !activeBaselineId, keepPreviousData: true },
+    );
 
   const baselineSnapshot = snapshotData?.dynamicReportSnapshot ?? null;
 

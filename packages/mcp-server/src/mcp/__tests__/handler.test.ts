@@ -323,17 +323,14 @@ describe('dispatchMcpRequest — registry integration', () => {
     [],
   );
 
-  it('lists the curated tools with discovery first, and hides the smoke tool', async () => {
+  it('lists the tools in the order a model should read them, and hides the smoke tool', async () => {
     const response = (await dispatchMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { auth, correlationId: 'c', allowlist: [] },
     )) as JsonRpcSuccess;
     const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    // The schema-native tools lead: tools/list ordering is the order a model reads. The
-    // per-capability tools follow, still with their own discovery tool first.
-    expect(names.slice(0, 3)).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
-    expect(names[3]).toBe('accounter_list_business_memberships');
-    expect(names).toContain('accounter_search_charges');
+    // No write switch in this context, so the tool that changes data is not offered.
+    expect(names).toEqual(['accounter_search', 'accounter_query', 'accounter_feedback']);
     expect(names).not.toContain(SMOKE_TOOL_NAME);
   });
 
@@ -354,25 +351,13 @@ describe('dispatchMcpRequest — registry integration', () => {
     expect(response.error.code).toBe(JsonRpcErrorCode.InvalidParams);
   });
 
-  it('lists every registered tool when the allowlist is empty', async () => {
-    const response = (await dispatchMcpRequest(
-      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { auth, correlationId: 'c', allowlist: [] },
-    )) as JsonRpcSuccess;
-    const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    expect(names).toContain('accounter_list_businesses');
-    expect(names).toContain('accounter_search_charges');
-    expect(names).toContain('accounter_balance_report');
-    expect(names).toContain('accounter_vat_report');
-  });
-
   it('lists only allowlisted tools when the allowlist is non-empty', async () => {
     const response = (await dispatchMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcSuccess;
     const names = (response.result as { tools: Array<{ name: string }> }).tools.map(t => t.name);
-    expect(names).toEqual(['accounter_list_businesses']);
+    expect(names).toEqual(['accounter_query']);
   });
 
   it('reports an allowlisted-out tool as unknown on tools/call (no capability leak)', async () => {
@@ -381,9 +366,9 @@ describe('dispatchMcpRequest — registry integration', () => {
         jsonrpc: '2.0',
         id: 2,
         method: 'tools/call',
-        params: { name: 'accounter_search_charges', arguments: {} },
+        params: { name: 'accounter_search', arguments: {} },
       },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcErrorResponse;
     // Excluded tool is indistinguishable from a nonexistent one.
     expect(response.error.code).toBe(JsonRpcErrorCode.InvalidParams);
@@ -398,7 +383,7 @@ describe('dispatchMcpRequest — registry integration', () => {
         method: 'tools/call',
         params: { name: SMOKE_TOOL_NAME, arguments: { message: 'hi' } },
       },
-      { auth, correlationId: 'c', allowlist: ['accounter_list_businesses'] },
+      { auth, correlationId: 'c', allowlist: ['accounter_query'] },
     )) as JsonRpcSuccess;
     expect(response.result).toEqual({ content: [{ type: 'text', text: 'pong: hi' }], isError: false });
   });

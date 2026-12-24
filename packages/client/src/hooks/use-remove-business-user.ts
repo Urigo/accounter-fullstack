@@ -1,29 +1,30 @@
 import { useCallback } from 'react';
-import type { CombinedError } from 'urql';
-import { RemoveBusinessUserDocument, type RemoveBusinessUserMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseRemoveBusinessUserMutation } from '../relay/__generated__/UseRemoveBusinessUserMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RemoveBusinessUser($userId: ID!) {
+const mutation: MutationNode<UseRemoveBusinessUserMutation> = graphql`
+  mutation UseRemoveBusinessUserMutation($userId: ID!) {
     removeBusinessUser(userId: $userId)
   }
 `;
 
 type UseRemoveBusinessUser = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: ResponseError | undefined;
   removeBusinessUser: (
     userId: string,
-  ) => Promise<RemoveBusinessUserMutation['removeBusinessUser'] | void>;
+  ) => Promise<UseRemoveBusinessUserMutation['response']['removeBusinessUser'] | void>;
 };
 
 const NOTIFICATION_ID = 'removeBusinessUser';
 
 export const useRemoveBusinessUser = (): UseRemoveBusinessUser => {
   const { fetching, error, execute } = useApiMutation({
-    document: RemoveBusinessUserDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Removing user'),
     errorMessage: t('Error removing user'),

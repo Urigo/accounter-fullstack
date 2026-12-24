@@ -83,6 +83,9 @@ included.
   `page.evaluate`, which is type-checked against the in-page function. A new in-page helper must
   pass `evaluate` exactly one serializable argument (an object for several values), because that is
   all Playwright's `evaluate` accepts.
+- **A failed response throws.** Read every in-page response with `readBankJson` (or a helper built
+  on it), never as data: callers take a body without rows for "no transactions". See
+  `src/utils/fetch.ts` for the few error bodies a caller may accept.
 - **Playwright's Chromium is required.** The shared browser is
   `chromium.launch({ channel: 'chromium', ... })`, Playwright's full Chromium build, not the
   headless shell. Install it with `playwright install chromium`.

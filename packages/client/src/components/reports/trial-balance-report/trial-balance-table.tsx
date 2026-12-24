@@ -1,8 +1,8 @@
 import { useMemo, type ReactElement } from 'react';
-import { TrialBalanceTableFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import type { TrialBalanceTable_sums$key } from '../../../relay/__generated__/TrialBalanceTable_sums.graphql.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
@@ -14,9 +14,8 @@ import {
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment TrialBalanceTableFields on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
+const sumsFragment = graphql`
+  fragment TrialBalanceTable_sums on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     businessTransactionsSum {
       business {
         id
@@ -58,16 +57,13 @@ import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
 export type { SortCodeGroup } from './trial-balance-groups.js';
 
 type Props = {
-  data: FragmentType<typeof TrialBalanceTableFieldsFragmentDoc>;
+  data: TrialBalanceTable_sums$key;
   filter: TrialBalanceReportFilters;
   isAllOpened: boolean;
 };
 
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
-  const { businessTransactionsSum, priorYearsResult } = getFragmentData(
-    TrialBalanceTableFieldsFragmentDoc,
-    data,
-  );
+  const { businessTransactionsSum, priorYearsResult } = useFragment(sumsFragment, data);
   const withOpeningBalances = !!priorYearsResult;
   const sortCodesGroups = useMemo(
     () =>

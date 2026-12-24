@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  Form973ProfileDocument,
-  Form973ReportScreenDocument,
-  type Report973ProfileInput,
-} from '../../../../gql/graphql.js';
+import type { Report973ProfileInput } from '../../../../gql/schema-types.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { Form973ReportProfileQuery } from '../../../../relay/__generated__/Form973ReportProfileQuery.graphql.js';
+import type { Form973ReportQuery } from '../../../../relay/__generated__/Form973ReportQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
   countErrors,
@@ -36,9 +35,8 @@ import {
 } from './helpers.js';
 import { ProfileEditorDialog } from './profile-editor.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form973ReportScreen($year: Int!) {
+const form973ReportQuery = graphql`
+  query Form973ReportQuery($year: Int!) {
     report973(year: $year) {
       id
       year
@@ -51,14 +49,13 @@ import { ProfileEditorDialog } from './profile-editor.js';
         path
         part
       }
-      ...Form973Sheet
+      ...Report973_report
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Form973Profile($year: Int!) {
+const form973ReportProfileQuery = graphql`
+  query Form973ReportProfileQuery($year: Int!) {
     report973Profile(year: $year) {
       id
       year
@@ -144,9 +141,6 @@ import { ProfileEditorDialog } from './profile-editor.js';
   }
 `;
 
-// The page shows its own errors inline: skip the client-wide error toast
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
-
 /**
  * Form 973, the annual notice of a technological / preferred enterprise: the official form filled
  * in from the books and the year's profile, printable as two A4 pages, with what to check before it
@@ -169,20 +163,20 @@ export function Form973Report(): ReactElement {
     }
   }, [yearParam, year, navigate]);
 
-  const [{ data, fetching, error }, reloadReport] = useQuery({
-    query: Form973ReportScreenDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
-  // urql keeps the previous result while another year loads: never show one year as another
+  const [{ data, fetching, error }, reloadReport] = useSectionQuery<Form973ReportQuery>(
+    form973ReportQuery,
+    { year },
+    { keepPreviousData: true, quiet: true },
+  );
+  // The previous result stays while another year loads: never show one year as another
   const report = data?.report973.year === year ? data.report973 : undefined;
 
   const [{ data: profileData, fetching: profileFetching, error: profileError }, reloadProfile] =
-    useQuery({
-      query: Form973ProfileDocument,
-      variables: { year },
-      context: QUERY_CONTEXT,
-    });
+    useSectionQuery<Form973ReportProfileQuery>(
+      form973ReportProfileQuery,
+      { year },
+      { keepPreviousData: true, quiet: true },
+    );
   const profile = profileData?.report973Profile.year === year ? profileData.report973Profile : null;
 
   // What the last save stored, until the profile is read again. Two saves in a row must not build
@@ -219,8 +213,8 @@ export function Form973Report(): ReactElement {
   );
 
   const refresh = useCallback(() => {
-    reloadReport({ requestPolicy: 'network-only' });
-    reloadProfile({ requestPolicy: 'network-only' });
+    reloadReport();
+    reloadProfile();
   }, [reloadReport, reloadProfile]);
 
   const { fetching: mutating, updateReport973Profile } = useUpdateReport973Profile();
@@ -330,11 +324,7 @@ export function Form973Report(): ReactElement {
       {profileError && (
         <Alert variant="destructive" className="print:hidden" data-testid="profile-error">
           <AlertTitle>{t('Could not load the form 973 profile')}</AlertTitle>
-          <AlertDescription>
-            {profileError.graphQLErrors[0]?.message ??
-              profileError.networkError?.message ??
-              profileError.message}
-          </AlertDescription>
+          <AlertDescription>{requestErrorMessage(profileError)}</AlertDescription>
         </Alert>
       )}
       {report && (

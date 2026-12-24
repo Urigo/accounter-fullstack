@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   Dialog,
@@ -8,23 +8,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import {
-  DocumentDiscussionsDocument,
-  TransactionDiscussionsDocument,
-  type DiscussionItemInput,
-  type StartDiscussionInput,
-} from '../../../gql/graphql.js';
+import type { DiscussionItemInput, StartDiscussionInput } from '../../../gql/schema-types.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import { t } from '../../../i18n/index.js';
+import type { ItemDiscussionsDialogDocumentQuery } from '../../../relay/__generated__/ItemDiscussionsDialogDocumentQuery.graphql.js';
+import type { ItemDiscussionsDialogTransactionQuery } from '../../../relay/__generated__/ItemDiscussionsDialogTransactionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { DiscussionTabs, type DiscussionsTab, type TabbedDiscussion } from './discussion-tabs.js';
 import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DocumentDiscussions($documentId: UUID!) {
+const itemDiscussionsDialogDocumentQuery = graphql`
+  query ItemDiscussionsDialogDocumentQuery($documentId: UUID!) {
     documentById(documentId: $documentId) {
       id
       ownerId
@@ -40,15 +37,14 @@ import { useDiscussionActions } from './use-discussion-actions.js';
       discussions {
         id
         isOpen
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TransactionDiscussions($transactionIds: [UUID!]!) {
+const itemDiscussionsDialogTransactionQuery = graphql`
+  query ItemDiscussionsDialogTransactionQuery($transactionIds: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIds) {
       id
       ownerId
@@ -60,7 +56,7 @@ import { useDiscussionActions } from './use-discussion-actions.js';
       discussions {
         id
         isOpen
-        ...DiscussionViewFields
+        ...sharedFragments_DiscussionViewFields @relay(mask: false)
       }
     }
   }
@@ -161,24 +157,23 @@ function useTargetDiscussions(target: DiscussionTarget): {
   refetch: () => void;
 } {
   const isDocument = target.kind === 'document';
-  const [documentResult, refetchDocument] = useQuery({
-    query: DocumentDiscussionsDocument,
-    variables: { documentId: target.id },
-    pause: !isDocument,
-    requestPolicy: 'network-only',
-  });
-  const [transactionResult, refetchTransaction] = useQuery({
-    query: TransactionDiscussionsDocument,
-    variables: { transactionIds: [target.id] },
-    pause: isDocument,
-    requestPolicy: 'network-only',
-  });
+  const [documentResult, refetchDocument] = useSectionQuery<ItemDiscussionsDialogDocumentQuery>(
+    itemDiscussionsDialogDocumentQuery,
+    { documentId: target.id },
+    { pause: !isDocument },
+  );
+  const [transactionResult, refetchTransaction] =
+    useSectionQuery<ItemDiscussionsDialogTransactionQuery>(
+      itemDiscussionsDialogTransactionQuery,
+      { transactionIds: [target.id] },
+      { pause: isDocument },
+    );
 
   const refetch = useCallback(() => {
     if (isDocument) {
-      refetchDocument({ requestPolicy: 'network-only' });
+      void refetchDocument();
     } else {
-      refetchTransaction({ requestPolicy: 'network-only' });
+      void refetchTransaction();
     }
   }, [isDocument, refetchDocument, refetchTransaction]);
 

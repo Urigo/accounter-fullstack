@@ -48,7 +48,7 @@ export default gql`
     MERGE_SWIFT_CHARGES
     " merge each charge that holds only a Poalim ILS transfer fee (TRANS/DEP FEE) with its own reference into the charge of a same-day transfer on the same account. The transfer is picked by its kind (to another account, to another bank; voucher payments carry no such fee), from what each kind cost in the fees already matched; a day is merged only when its fees and transfers pair up one to one "
     MERGE_TRANSFER_FEE_CHARGES
-    " merge the bank deposit of a Payoneer withdrawal into the withdrawal's charge (or the other way around, when only the deposit's charge has a description), and set the counterparty of both. Only when the two fit each other only and the amounts agree to the cent, the bank's fee included. When several transfers of one amount fit, their counterparties are set and the merge is left to a person, as an error of the step. Charges on or before the ledger lock are left as they are "
+    " merge the bank deposit of a Payoneer withdrawal into the withdrawal's charge (or the other way around, when only the deposit's charge has a description), and set the counterparty of both. Only when the two fit each other only and the amounts agree to the cent, the bank's fee included. Transfers that are equal in amount, dates, accounts and fees are paired in the order of their references, with one bank fee moved to each where needed, and a note of the step says so. When several transfers of one amount fit otherwise, their counterparties are set and the merge is left to a person, as an error of the step. Charges on or before the ledger lock are left as they are "
     MERGE_OWN_ACCOUNT_TRANSFERS
     " merge each incoming payment whose text names an invoice the business issued, of the same amount and currency, into the invoice's charge, and set the invoice's customer as its counterparty. A payment or an invoice with more than one fit is reported, not merged. Charges on or before the ledger lock are left as they are "
     MERGE_INVOICE_PAYMENTS
@@ -92,6 +92,8 @@ export default gql`
     affectedCount: Int
     " error messages of the step; null when there are none "
     errors: [String!]
+    " notes on the step's items that need no action and are not failures, such as Deel fee invoices waiting for their receipt; null when there are none "
+    notes: [String!]
   }
 
   " a transaction flagged as a fee by the manual automations "

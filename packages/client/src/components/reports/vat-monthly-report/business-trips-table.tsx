@@ -1,8 +1,8 @@
 import { useCallback, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
-import type { VatReportFilter } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
 import type { BusinessTripsTableQuery } from '../../../relay/__generated__/BusinessTripsTableQuery.graphql.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import type { ChargesSectionProps } from './charges-section.js';
 import { LazyChargesSection } from './lazy-charges-section.js';
 import { vatReportVariables } from './utils.js';

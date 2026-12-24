@@ -6,6 +6,8 @@
  * Validation Checks:
  * - Admin business entity exists
  * - Charge count matches expected
+ * - The demo company (`company/`): its rows are all there, its payroll months are finalized, and
+ *   where a ledger was generated it balances for every charge that is meant to be complete
  * - Ledger records for each use-case:
  *   - Per-record internal balance (FR1)
  *   - Aggregate balance (FR2)
@@ -22,6 +24,7 @@
  */
 import pg from 'pg';
 import { loadEnvFiles } from '../shared/helpers/env-files.js';
+import { buildDemoCompany } from './company/index.js';
 import { makeUUID } from './helpers/deterministic-uuid.js';
 import { getAllUseCases } from './use-cases/index.js';
 import { validateLedgerRecords } from './validators/ledger-validators.js';
@@ -62,17 +65,20 @@ async function validateDemoData() {
       makeUUID('business', 'Admin Business'),
     ]);
 
-    // 1. Admin business exists
+    // 1. Admin business exists. By id: the demo company names it after itself.
+    const company = buildDemoCompany();
     const adminCheck = await client.query(
-      `SELECT id FROM accounter_schema.financial_entities WHERE type = 'business' AND name = 'Admin Business'`,
+      `SELECT id FROM accounter_schema.financial_entities WHERE type = 'business' AND id = $1`,
+      [company.ownerId],
     );
     if (adminCheck.rows.length === 0) {
       errors.push('Admin business entity missing');
     }
 
-    // 2. Use-case charge count reconciliation
+    // 2. Charge count reconciliation: the use-cases and the demo company
     const useCases = getAllUseCases();
-    const expectedChargeCount = useCases.reduce((sum, uc) => sum + uc.fixtures.charges.length, 0);
+    const expectedChargeCount =
+      useCases.reduce((sum, uc) => sum + uc.fixtures.charges.length, 0) + company.charges.length;
     const actualChargeCount = await client.query(`SELECT COUNT(*) FROM accounter_schema.charges`);
     if (parseInt(actualChargeCount.rows[0].count) !== expectedChargeCount) {
       errors.push(
@@ -137,7 +143,76 @@ async function validateDemoData() {
       );
     }
 
-    // 4. VAT row present (percentage stored as decimal 0.17 for 17%)
+    // 4. The demo company: every row the generator produces is in the database. Ids are
+    // deterministic, so the rows are counted by id rather than by owner.
+    const expectedRows: [table: string, column: string, ids: string[]][] = [
+      ['charges', 'id', company.charges.map(charge => charge.id)],
+      ['transactions', 'id', company.transactions.map(transaction => transaction.id)],
+      ['documents', 'id', company.documents.map(document => document.id)],
+      ['businesses', 'id', company.businesses.map(business => business.id)],
+      ['employees', 'business_id', company.payroll.employees.map(employee => employee.id)],
+      ['payroll_runs', 'id', company.payroll.months.map(month => month.runId)],
+      [
+        'payslips',
+        'id',
+        company.payroll.months.flatMap(month => month.payslips.map(payslip => payslip.id)),
+      ],
+    ];
+    for (const [table, column, ids] of expectedRows) {
+      const found = await client.query(
+        `SELECT COUNT(*) FROM accounter_schema.${table} WHERE ${column} = ANY($1::uuid[])`,
+        [ids],
+      );
+      if (parseInt(found.rows[0].count) !== ids.length) {
+        errors.push(
+          `Demo company ${table}: expected ${ids.length} rows, found ${found.rows[0].count}`,
+        );
+      }
+    }
+    const openRuns = await client.query(
+      `SELECT COUNT(*) FROM accounter_schema.payroll_runs
+       WHERE id = ANY($1::uuid[]) AND status <> 'FINALIZED'`,
+      [company.payroll.months.map(month => month.runId)],
+    );
+    if (parseInt(openRuns.rows[0].count) !== 0) {
+      errors.push(`Demo company: ${openRuns.rows[0].count} payroll run(s) are not finalized`);
+    }
+
+    // The seed writes no ledger (the server generates it). Where one was generated, the charges
+    // that are meant to be complete must each balance in local currency.
+    const completeChargeIds = company.charges
+      .filter(charge => !charge.attention)
+      .map(charge => charge.id);
+    const unbalanced = await client.query<{ charge_id: string; difference: string }>(
+      `SELECT charge_id,
+              SUM(COALESCE(debit_local_amount1, 0) + COALESCE(debit_local_amount2, 0)) -
+              SUM(COALESCE(credit_local_amount1, 0) + COALESCE(credit_local_amount2, 0)) AS difference
+       FROM accounter_schema.ledger_records
+       WHERE charge_id = ANY($1::uuid[])
+       GROUP BY charge_id
+       HAVING ABS(
+         SUM(COALESCE(debit_local_amount1, 0) + COALESCE(debit_local_amount2, 0)) -
+         SUM(COALESCE(credit_local_amount1, 0) + COALESCE(credit_local_amount2, 0))
+       ) > $2`,
+      [completeChargeIds, BALANCE_TOLERANCE],
+    );
+    for (const row of unbalanced.rows) {
+      const charge = company.charges.find(candidate => candidate.id === row.charge_id);
+      errors.push(
+        `Demo company charge "${charge?.key}": ledger debits and credits differ by ${row.difference}`,
+      );
+    }
+    const withLedger = await client.query(
+      `SELECT COUNT(DISTINCT charge_id) FROM accounter_schema.ledger_records
+       WHERE charge_id = ANY($1::uuid[])`,
+      [completeChargeIds],
+    );
+    console.log(
+      `  Demo company: ${company.charges.length} charges, ` +
+        `${withLedger.rows[0].count} of ${completeChargeIds.length} complete charges have a ledger`,
+    );
+
+    // 5. VAT row present (percentage stored as decimal 0.17 for 17%)
     const vatCheck = await client.query(
       `SELECT 1 FROM accounter_schema.vat_value WHERE percentage = 0.17`,
     );

@@ -67,6 +67,9 @@ async function moveChargeRecords(
  * Moves everything the charges in `chargeIdsToMerge` hold into `baseChargeID`, their own
  * discussions included, then deletes them.
  *
+ * Refused with `LedgerLockError` when it would change a locked ledger record (see
+ * `LedgerProvider.assertMergeOfChargesLeavesLockedRecords`).
+ *
  * One transaction: if any step fails — a move, or deleting a merged charge (say, a row elsewhere
  * still references it) — nothing is moved and nothing is deleted. Called inside a caller's own
  * `transaction()` scope, it becomes a savepoint of that scope.
@@ -88,6 +91,11 @@ export const mergeChargesExecutor = async (
     await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
     await injector.get(TenantAwareDBClient).transaction(async client => {
+      // before any move: a merge may not change a locked ledger record
+      await injector
+        .get(LedgerProvider)
+        .assertMergeOfChargesLeavesLockedRecords(baseChargeID, chargeIdsToMerge, client);
+
       for (const id of chargeIdsToMerge) {
         await moveChargeRecords(id, baseChargeID, injector, client);
       }

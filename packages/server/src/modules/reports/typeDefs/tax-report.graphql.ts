@@ -53,11 +53,11 @@ export default gql`
     taxableIncome: FinancialAmount!
     " tax rate of the income outside sort code 991: the preferred rate under a tax incentive regime, otherwise the regular rate "
     taxRate: Float!
-    " income taxed apart at specialTaxRate: the sort code 991 income (such as capital gains on fixed assets, interest and dividends) and the realized gain or loss of securities sales, whatever sort code it is booked on; negative in a loss. Without the unrealized securities amounts of securitiesFairValue, which are income of neither rate "
+    " income taxed apart at specialTaxRate: the sort code 991 income (such as capital gains on fixed assets, interest and dividends) and the realized gain or loss of securities sales with the securities expenses (trading fees, investment management), whatever sort code they are booked on; negative in a loss. Without the unrealized securities amounts of securitiesFairValue, which are income of neither rate "
     specialTaxableIncome: ReportCommentary!
     " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
-    " current tax for the year, before a loss carried from earlier years is used; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
+    " current tax for the year, before a loss carried from earlier years is used and before foreignTaxCredit; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
     annualTaxExpense: FinancialAmount!
     " total taxable loss for the year as a positive amount, or 0: taxableIncomeLoss plus specialTaxableIncomeLoss plus capitalLoss "
     taxableLoss: FinancialAmount!
@@ -65,10 +65,12 @@ export default gql`
     taxableIncomeLoss: FinancialAmount!
     " loss of the income taxed at specialTaxRate, without the capital loss, as a positive amount, or 0, carried forward against that income only; always 0 when the two rates are the same "
     specialTaxableIncomeLoss: FinancialAmount!
-    " capital loss of the year's securities sales that was offset against the securities dividends and interest of the same year (הפסד הון שוטף), as a positive amount, or 0. Interest on bank deposits is not offset "
+    " capital loss of the year's securities sales, with the securities expenses (trading fees, investment management), that was offset against the securities dividends and interest of the same year (הפסד הון שוטף), as a positive amount, or 0. Interest on bank deposits is not offset, nor is the income whose tax foreignTaxCredit covers "
     capitalLossOffset: FinancialAmount!
     " capital loss of the year's securities sales left after that offset (הפסד הון מועבר), as a positive amount, or 0: carried forward against capital gains only, never against other income "
     capitalLoss: FinancialAmount!
+    " foreign tax withheld on the year's foreign dividends and bond interest (זיכוי מס זר) that is credited against annualTaxExpense, as a positive amount, or 0: never more than the tax on that income. The tax still to pay is annualTaxExpense less this "
+    foreignTaxCredit: FinancialAmount!
     " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!
   }

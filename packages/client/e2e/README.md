@@ -12,6 +12,10 @@ Each run:
    `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
 4. runs `*.e2e.ts` in Chromium.
 
+Two of the files are there for changes that touch every screen, such as a shared hook or a
+dependency upgrade: `screens.e2e.ts` opens each address of the app and each tab on it, and
+`saves.e2e.ts` saves through the app's own forms. Add a new address to `SCREENS` in the first.
+
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
 variables or local defaults, it must be local (`assertLocalDatabaseOnly`: `ALLOW_REMOTE_DB` does not
 apply), and its name must end in `_e2e`, since the seed drops it.
@@ -66,6 +70,30 @@ Useful while iterating:
 - `E2E_POSTGRES_HOST`, `E2E_POSTGRES_PORT`, `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`,
   `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
   the server and the client.
+
+## Landing page screenshots
+
+The pictures of the app on the landing page (`public/screenshots/`) are taken by a script that
+reuses this setup: a database of its own (`accounter_screenshots_e2e`), the built server and a
+production build of the client under dev auth, on ports of its own (4090 and 4193), so it runs
+beside the tests or a dev server.
+
+```sh
+yarn workspace @accounter/client screenshots
+```
+
+It seeds the demo company (`packages/server/src/demo-fixtures/company`, a year of invented books),
+has the server generate the ledger of every charge, and saves four screens in English and Hebrew,
+light and dark, at the two widths the page uses. The run fails if a charge that is meant to be
+complete has no balanced ledger, if a screen throws or shows an error, and it refuses any request
+that leaves the machine. `--skip-build` reuses the last client build and `--only=he` takes one
+language. The prerequisites are the ones above; `SCREENSHOTS_BROWSER` names another Chromium when
+Playwright's own is not installed.
+
+Take them again after a change to one of the four screens, to the app's header, or to the demo
+company, and commit the files. `src/components/landing/landing-screens.ts` holds what the script and
+the page agree on (the screens, the window and the file names), and the landing page test fails when
+a file the page asks for is missing or heavier than its budget.
 
 ## Writing tests
 

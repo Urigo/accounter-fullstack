@@ -2,11 +2,13 @@ import { z } from 'zod';
 import {
   Report1214ConsolidatedReport,
   Report1214Form6111Obligation,
-  type Report1214CompanyOverridesInput,
-  type Report1214DeclarationsInput,
-  type Report1214PhoneInput,
-  type Report1214PreparerInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
+import type {
+  Report1214CompanyOverridesInput,
+  Report1214DeclarationsInput,
+  Report1214PhoneInput,
+  Report1214PreparerInput,
+} from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
 

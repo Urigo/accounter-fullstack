@@ -30,6 +30,8 @@ export default gql`
     initialAccounterYear: Int
     ownerEmail: String!
     ownerRole: String!
+    " The open workspace request this tenant answers (see adminWorkspaceRequests). The owner email must be its requester's. Creating the tenant approves the request and links it to the new business, and the requester finds the invitation on their welcome screen "
+    workspaceRequestId: UUID
   }
 
   " Result returned after bootstrapping, including business, invitation token, and admin context. "

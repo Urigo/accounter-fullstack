@@ -1,16 +1,16 @@
 import { GraphQLError } from 'graphql';
 
 /**
- * Guarded reading of the active owner's books, for the annual reports (forms 1214, 901א and 6111).
+ * Guarded reading of the active owner's books, for the annual reports that still ask for it
+ * (forms 973 and 901א).
  *
- * Why a guard: the tax computation and everything built on it (`loadAnnualTaxData`,
- * `getShaam6111Data`, the corporate tax rates) reads settings that belong to the *session*: the
- * admin context (tax categories), the tenant's corporate tax rates, the year's business trips.
- * Only the ledger is read per owner. The result is therefore only consistent for the request's
- * active business (the session's write target); for any other business in the read scope it would
- * mix that business's ledger with the active business's settings. Until those reads take the owner
- * as a parameter (see the caveat on `loadAnnualTaxData`), every report that reads the books for a
- * requested owner goes through {@link withActiveOwnerBooks}.
+ * Why the guard was added: the tax computation and everything built on it (`loadAnnualTaxData`,
+ * `getShaam6111Data`) used to read settings of the *session*: the admin context (tax categories),
+ * the active business's corporate tax rates, the business trips of the whole read scope. Since
+ * #5207 those are read for the requested owner (see `loadAnnualTaxData`), and forms 1214 and 6111
+ * no longer go through this guard. Forms 973 and 901א still do: their guard is conservative, no
+ * longer needed for the tax computation, and can be dropped once each form's other reads have been
+ * checked for the same problem.
  *
  * Each report has its own issue shape (1214 mapping issues with a rule ID, 901א issues with a code
  * and a severity, 6111 issues with a path), so the helper does not build issues. It returns a

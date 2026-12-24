@@ -3,6 +3,7 @@ import { BusinessTripReportSummaryFieldsFragmentDoc, Currency } from '../../../.
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { currencyCodeToSymbol } from '../../../../helpers/currency.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Card } from '../../../ui/card.js';
 import {
   Table,
@@ -82,7 +83,7 @@ export const Summary = ({ data }: Props): ReactElement => {
           <ul className="list-disc list-inside ps-8 text-sm">
             {summary.errors.map((error, i) => (
               <li key={i} className="text-red-500">
-                {error}
+                {serverText(error)}
               </li>
             ))}
           </ul>

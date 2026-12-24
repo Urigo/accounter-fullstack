@@ -95,13 +95,26 @@ function injector(): Injector {
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
+const run = (years: number[]) =>
+  (corporateTaxRulingComplianceReport as unknown as (
+    parent: unknown,
+    args: { years: number[] },
+    context: { injector: Injector },
+  ) => Promise<Record<string, any>[]>)(null, { years }, { injector: injector() });
+
 describe('corporateTaxRulingComplianceReport', () => {
+  it('gives each rule an id of its own in every year, as its result differs between them', async () => {
+    const reports = await run([2023, 2024]);
+    const ids = reports.flatMap(report => [
+      report.rndRelativeToIncome.id,
+      report.localDevelopmentRelativeToRnd.id,
+      report.foreignDevelopmentRelativeToRnd.id,
+    ]);
+    expect(new Set(ids).size).toBe(6);
+  });
+
   it('classifies the R&D sort codes as before', async () => {
-    const reports = await (corporateTaxRulingComplianceReport as unknown as (
-      parent: unknown,
-      args: { years: number[] },
-      context: { injector: Injector },
-    ) => Promise<Record<string, any>[]>)(null, { years: [2024] }, { injector: injector() });
+    const reports = await run([2024]);
 
     expect(reports).toHaveLength(1);
     const [report] = reports;

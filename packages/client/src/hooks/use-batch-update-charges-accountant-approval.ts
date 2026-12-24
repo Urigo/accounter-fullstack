@@ -1,14 +1,14 @@
-import {
-  BatchUpdateChargesAccountantApprovalDocument,
-  type BatchUpdateChargesAccountantApprovalMutation,
-  type BatchUpdateChargesAccountantApprovalMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseBatchUpdateChargesAccountantApprovalMutation } from '../relay/__generated__/UseBatchUpdateChargesAccountantApprovalMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchUpdateChargesAccountantApproval($chargeIds: [UUID!]!, $status: AccountantStatus!) {
+const mutation: MutationNode<UseBatchUpdateChargesAccountantApprovalMutation> = graphql`
+  mutation UseBatchUpdateChargesAccountantApprovalMutation(
+    $chargeIds: [UUID!]!
+    $status: AccountantStatus!
+  ) {
     batchUpdateChargesAccountantApproval(chargeIds: $chargeIds, approvalStatus: $status) {
       __typename
       ... on BatchUpdateChargesSuccessfulResult {
@@ -25,27 +25,23 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type Charges = Extract<
-  BatchUpdateChargesAccountantApprovalMutation['batchUpdateChargesAccountantApproval'],
+  UseBatchUpdateChargesAccountantApprovalMutation['response']['batchUpdateChargesAccountantApproval'],
   { __typename: 'BatchUpdateChargesSuccessfulResult' }
 >['charges'];
 
 type UseBatchUpdateChargesAccountantApproval = {
   fetching: boolean;
   batchUpdateChargesAccountantApproval: (
-    variables: BatchUpdateChargesAccountantApprovalMutationVariables,
+    variables: UseBatchUpdateChargesAccountantApprovalMutation['variables'],
   ) => Promise<Charges | void>;
 };
 
 const NOTIFICATION_ID = 'batchUpdateChargesAccountantApproval';
 
-const toChargeIds = (
-  chargeIds: BatchUpdateChargesAccountantApprovalMutationVariables['chargeIds'],
-): string[] => (Array.isArray(chargeIds) ? chargeIds : [chargeIds]);
-
 export const useBatchUpdateChargesAccountantApproval =
   (): UseBatchUpdateChargesAccountantApproval => {
     const { fetching, execute } = useApiMutation({
-      document: BatchUpdateChargesAccountantApprovalDocument,
+      mutation,
       // Short, stable toast id — a batch action, so don't build it from every selected UUID.
       notificationId: `${NOTIFICATION_ID}-batch`,
       loadingMessage: t('Updating accountant status'),
@@ -53,7 +49,7 @@ export const useBatchUpdateChargesAccountantApproval =
       commonErrorPath: 'batchUpdateChargesAccountantApproval',
       select: data => data.batchUpdateChargesAccountantApproval.charges,
       successToast: (_result, variables) => {
-        const count = toChargeIds(variables.chargeIds).length;
+        const count = variables.chargeIds.length;
         return {
           description:
             count > 1

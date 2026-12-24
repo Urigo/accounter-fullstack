@@ -60,10 +60,11 @@ import {
   type DividendCorrectionPlan,
 } from './merge-dividend-correction-charges.helper.js';
 import { buildInvoicePaymentMergePlans } from './merge-invoice-payments.helper.js';
-import { buildOwnTransferPlans } from './merge-own-transfers.helper.js';
+import { buildOwnTransferPlans, type EqualTransferPlans } from './merge-own-transfers.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
 import { buildTransferFeeMergePlans } from './merge-transfer-fee-charges.helper.js';
 import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
+import type { TransferCharge } from './pair-equal-transfers.helper.js';
 
 export type ManualAutomationEventProto =
   | ({ __typename: 'ManualAutomationStepStatus' } & ManualAutomationStepStatus)
@@ -114,6 +115,8 @@ type SnapshotTransaction = Pick<
 type StepOutcome = {
   affectedCount: number;
   errors: string[];
+  /** What a person should know about the step's items, which needs no action and is no failure */
+  notes?: string[];
   /** Overrides the end state, which otherwise follows from `errors` */
   state?: Extract<ManualAutomationStepState, 'NOT_CONFIGURED'>;
 };
@@ -134,6 +137,7 @@ function stepStatus(
     state,
     affectedCount: outcome?.affectedCount ?? null,
     errors: outcome?.errors?.length ? outcome.errors : null,
+    notes: outcome?.notes?.length ? outcome.notes : null,
   };
 }
 
@@ -290,7 +294,8 @@ async function* mergeTransferFeeCharges(
 
 /**
  * Merges the two sides of each transfer between the owner's own accounts into the withdrawal's
- * charge (the deposit's, if only that one has a description), and gives both their counterparty. See `buildOwnTransferPlans` for what is certain enough.
+ * charge (the deposit's, if only that one has a description), and gives both their counterparty.
+ * See `buildOwnTransferPlans` for what is certain enough, and how equal transfers are paired.
  * Transfers that would change a locked charge are left as they are.
  */
 async function* mergeOwnAccountTransfers(
@@ -309,8 +314,9 @@ async function* mergeOwnAccountTransfers(
   ];
   const chargeById = await loadCharges(injector, transfers.flatMap(chargeIdsOf));
   const lockedIds = await findLockedCharges(injector, chargeById);
-  const { plans, counterparties, skipped } = buildOwnTransferPlans(
+  const { plans, equalTransfers, counterparties, skipped } = buildOwnTransferPlans(
     transfers.filter(transfer => !chargeIdsOf(transfer).some(id => lockedIds.has(id))),
+    await loadTransferCharges(injector, chargeById),
   );
 
   const chargeIdByTransaction = new Map(
@@ -344,6 +350,22 @@ async function* mergeOwnAccountTransfers(
     };
   }
 
+  const equalPlans: MergeChargePlan[] = [];
+  const notes: string[] = [];
+  for (const group of equalTransfers) {
+    try {
+      await moveFees(injector, group.feeMoves);
+    } catch (error) {
+      const references = group.plans.map(plan => `"${plan.reference}"`).join(', ');
+      errors.push(
+        `Failed to spread out the bank fees of the withdrawals ${references}, so they were not merged: ${errorMessage(error)}`,
+      );
+      continue;
+    }
+    equalPlans.push(...group.plans);
+    notes.push(...group.notes);
+  }
+
   // One row per pair: keep each transaction once for the snapshots
   const transactions = new Map<string, SnapshotTransaction>(
     transfers.flatMap(({ withdrawalId, depositId, candidate }) => [
@@ -371,13 +393,51 @@ async function* mergeOwnAccountTransfers(
   );
   const outcome = yield* executeMergePlans(
     injector,
-    plans.map(plan => keepDescribedCharge(plan, chargeById)),
+    [...plans, ...equalPlans].map(plan => keepDescribedCharge(plan, chargeById)),
     [...transactions.values()],
     chargeById,
     errors,
     executeMergePlanInTransaction,
   );
-  return { ...outcome, affectedCount: outcome.affectedCount + assignedCount };
+  return { ...outcome, affectedCount: outcome.affectedCount + assignedCount, notes };
+}
+
+/** What each charge holds, by its id, as pairing equal transfers needs it. */
+async function loadTransferCharges(
+  injector: Injector,
+  chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
+): Promise<Map<string, TransferCharge>> {
+  const { transactionsByChargeIDLoader } = injector.get(TransactionsProvider);
+  return new Map(
+    await Promise.all(
+      [...chargeById.values()].map(async (charge): Promise<[string, TransferCharge]> => [
+        charge.id,
+        {
+          transactions: await transactionsByChargeIDLoader.load(charge.id),
+          isDescribed: !!charge.user_description?.trim(),
+        },
+      ]),
+    ),
+  );
+}
+
+/** Moves the fees and re-flags the charges they leave and reach, in one transaction. */
+async function moveFees(injector: Injector, feeMoves: EqualTransferPlans['feeMoves']) {
+  if (feeMoves.length === 0) {
+    return;
+  }
+  await injector.get(TenantAwareDBClient).transaction(async () => {
+    for (const { transactionId, toChargeId } of feeMoves) {
+      await injector.get(TransactionsProvider).updateTransactions({
+        transactionIds: [transactionId],
+        chargeId: toChargeId,
+      });
+    }
+    await degradeChargesAccountantApproval(
+      injector,
+      feeMoves.flatMap(({ fromChargeId, toChargeId }) => [fromChargeId, toChargeId]),
+    );
+  });
 }
 
 /** Merges the other way around when only the charge to be merged has a description to keep. */
@@ -983,12 +1043,13 @@ async function* fetchDeelDocuments(
 
   // The sync only knows which charges are left once it cleans up empty ones at the end, so its
   // changes are reported together, after it is done
-  const { charges, bookingIssues } = await syncDeelDocuments(injector);
+  const { charges, bookingIssues, notes } = await syncDeelDocuments(injector);
   for (const { charge, isNew, invoiceCount } of charges) {
     yield { __typename: 'DeelChargeSynced', charge, isNew, invoiceCount };
   }
-  // credits the tenant's settings ask to book but the sync could not are left for a person to book
-  return { affectedCount: charges.length, errors: bookingIssues };
+  // credits the tenant's settings ask to book but the sync could not are left for a person to book;
+  // the fee invoices waiting for their receipt need nothing
+  return { affectedCount: charges.length, errors: bookingIssues, notes };
 }
 
 async function loadReferenceMergePlans(injector: Injector, ownerId: string) {

@@ -1,10 +1,11 @@
 # Relay in the client
 
-Four screens read the server through [Relay](https://relay.dev): All Charges, the business page, the
-tax category page and the VAT monthly report. So do the edit dialogs, on every screen that opens
-them (see "Edit dialogs" below). Everything else uses urql, as described in
-`packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
-and its own store, and they share the endpoint, the session and the business scope.
+All Charges, the business page, the tax category page and every report under `/reports` read the
+server through [Relay](https://relay.dev). So do the accountant approvals, the app around every
+screen (the user context, the header's counts), the lists the pickers offer (see "Picker lists and
+the user context" below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as
+described in `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its
+own compiler and its own store, and they share the endpoint, the session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the
@@ -16,17 +17,19 @@ src/relay/
   network.ts             one POST per operation; reads @defer responses part by part
   use-store-fragment.ts  reads fragments from the store without suspending
   use-store-query.ts     reads a query that way
-  environment.tsx        the store, its record keys, and <RelayProvider> for a screen that uses it
+  environment.ts         the store and its record keys
+  relay-provider.tsx     <RelayProvider>, for a screen that reads fragments
   section-query.ts       a query a page section sends on its own, read in the shape urql's
                          useQuery gives
+  lookup-query.ts        a list or a setting many components read: one copy, shared and kept
   form-query.ts          what an edit dialog's form starts from
+  fetch-complete-answer.ts  a query sent on a click whose answer is no use in part: a file
+  use-mutation.ts        how every save is sent, on every screen
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
   all-charges/           the All Charges screen, and its list (filtered-charges.tsx), which the
                          Charges tab of the business and tax category pages shows too; the rows of
                          a given list of charges (charge-rows-table.tsx), which the VAT report shows
-  mutations/             Relay versions of the charge mutation hooks, for screens that save through
-                         Relay (relay-charge-hooks.tsx)
   __generated__/         compiled artifacts of every Relay document in src (git-ignored)
 ```
 
@@ -80,13 +83,19 @@ component can hold both, and neither side sees the other's documents.
 7. **An object that is fetched again by id implements `Node`** on the server, and is fetched with
    `node(id:)`: charges, businesses and tax categories. Relay files a `Node` under its id, so the
    same business is one record on every screen. Any other object with an `id` is filed under its
-   type and id (`getDataID` in `environment.tsx`): several types share the id of the business they
+   type and id (`getDataID` in `environment.ts`): several types share the id of the business they
    describe (`Client`, `AdminBusiness`, `SecurityBusiness`), and under the bare id they would
    overwrite the business and each other. `NODE_TYPES` lists the types that are nodes;
-   `node-types.test.ts` checks it against the schema.
-8. **Wrap the screen in `<RelayProvider>`**, not the app. Relay then ships in the chunks of the
-   screens that use it, and the store follows the user and the business scope: it is replaced
-   whenever urql's client is.
+   `node-types.test.ts` checks it against the schema. An `id` must name one content: a report whose
+   reference years are part of what it holds has them in its id, or the next choice of years
+   overwrites this one. Where the same `id` is right in several parents (a row of a dynamic report,
+   in the draft and in each saved baseline; an asset, in every year's report), the type goes in
+   `OWNED_BY_PARENT` and is filed by its place instead.
+8. **Wrap the screen in `<RelayProvider>`**, not the app. The store follows the user and the
+   business scope: it is replaced whenever urql's client is. **Keep Relay out of the entry chunk**:
+   nothing the root layout or the router imports statically may import it. The user context is read
+   by a chunk of its own (`providers/signed-in-user-provider.tsx`), which the page preloads
+   everywhere but on the landing and sign-in pages (`preloadRouteChunks` in `vite.config.ts`).
 9. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
 
 ## Starting a screen's query in its route loader
@@ -120,14 +129,49 @@ export function thingLoader({ params }: LoaderFunctionArgs): null {
   pages do (`loadFinancialEntity`), for their 404 and for the redirect between them. Navigation then
   waits for it.
 
+## Picker lists and the user context
+
+`useLookupQuery` (`lookup-query.ts`) reads what many components share and few people change: tags,
+tax categories, businesses, countries, the user context. Each has one hook in `src/hooks`
+(`useGetTags`, …); use that hook rather than a query of your own.
+
+- **One copy per query and variables**, however many pickers show it. It is kept for the life of the
+  store, and is there on a component's first render.
+- **An answer is reused for five minutes**, and until anything is saved: any mutation's answer
+  (`helpers/mutation-generation.ts`) makes the next reader ask again. An old answer shows while the
+  new one is on its way.
+- An answer that came with errors is shown, and never reused.
+- A route loader reads one with `readLookup`, or starts it with `prefetchLookup`.
+
+`e2e/relay-pages.e2e.ts` loads each Relay page, opens a charge and the dialogs of its actions menu,
+and fails when anything there, the header included, reads through urql.
+
 ## Sections that load on their own
 
 `useSectionQuery` reads a query the way urql's `useQuery` does (`[result, refetch]`), without a
 `<RelayProvider>`. What the store has shows at once: as it is when it was fetched in the last 30
-seconds (by a route loader, say), else while a request brings it up to date. A route loader fetches
-the page's query with `fetchSectionQuery`, which keeps the result in the store until the screen
-reads it; `loadFinancialEntity` adds the 404 and the error page. A save refetches the page's query,
-and every component reading it follows the store.
+seconds (by a route loader, say) and nothing was saved since, through either client; else while a
+request brings it up to date. A route loader fetches the page's query with `fetchSectionQuery`,
+which keeps the result in the store until the screen reads it; `loadFinancialEntity` adds the 404
+and the error page. A save refetches the page's query, and every component reading it follows the
+store.
+
+The options a report uses:
+
+- **`keepPreviousData`**: the last year's figures stay while another year loads. A read that fails
+  shows its error, not the last read's data.
+- **`asAnswered`**: each answer as the server gave it, and nothing from the store before or after
+  it. For a screen that copies the data into a draft the user edits: the dynamic report rebuilds its
+  trees from its template's answer, and a business renamed elsewhere must not undo unsaved drags.
+- **`quiet`**: a failure shows in `error`, with no toast. `requestErrorMessage(error)`
+  (`helpers/response-error.ts`) gives the server's own words.
+- **`hasNext`** in the result says whether deferred or streamed parts are still to come.
+
+A file to download, and anything else that is no use in part, is fetched on the click with
+`fetchCompleteAnswer`, which throws when any part of the answer failed.
+
+Code that is not a component (a CSV, a form's cell map) reads its data from an `@inline` fragment
+with `readInlineData`, so the screen's query need not list the fields it uses.
 
 ### Fetched before the tab is opened
 
@@ -156,17 +200,32 @@ sort code (`components/common/forms` and `components/common/modals`) load what t
   debtor, an amount) with the fields they read of it, or a row can be left with a hole.
 - **Saving** goes through the shared hooks of `src/hooks`, as the table cells do, and the screen is
   told with `onChange`. Edit Charge takes its hook from `useChargeHooks()`, so on the VAT report it
-  saves through Relay. A urql mutation also clears the cached picker lists
-  (`helpers/lookup-cache-exchange.ts`); a Relay one does not.
-- The lists the pickers offer still come from urql.
+  saves through Relay. A save through either client makes the picker lists ask again.
+
+## Other dialogs
+
+A dialog that shows or confirms something reads it through Relay as well, on every screen:
+
+- **`useFormQuery` when the answer must be the current one**: how many discussions a delete takes
+  along, the similar charges to update, the draft of a document to issue. It asks on each opening. A
+  component that stays mounted while its dialog is closed passes `pause: !open`.
+- **`useSectionQuery` when the content follows the store**: a list of discussions that is written in
+  while it is open.
+- **`fetchSectionQuery` outside a component**: the charges of a CSV export. Relay hands over what
+  arrived when only a part of an answer failed; pass `metadata.onErrors` where a part is no use.
+- A component in it that reads a fragment needs a `<RelayProvider>`, which the dialog puts around
+  it: the dialog opens on urql screens too.
+
+In a unit test, `mockedSectionQuery` and `mockedFormQuery` (`testing.ts`) turn one mock into either
+hook.
 
 ## Components shared with urql screens
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
-transactions, documents and ledger tables, the security tables and the document drafts. A Relay
-query reads their fields through a copy of the urql fragment, spread with `@relay(mask: false)`, and
-hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a
-command:
+transactions, documents and ledger tables, the security tables, the document drafts and a
+discussion. A Relay query reads their fields through a copy of the urql fragment, spread with
+`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
+the copies, written by a command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments
@@ -211,8 +270,10 @@ and why.
 - **After an action in the details**, the charge is read again with its row in one request
   (`ChargeRowsRefetchQuery` with `withDetails`). The store takes the answer; the open details follow
   the store, with no spinner and no section collapsing while the new data arrives.
-- Four sections fetch their own data by charge id and still do so through urql: depreciation, asset
-  disposals, the bank deposit and the charge matches.
+- Sections that not every charge has fetch their own data by charge id, each with a query in its own
+  file: discussions, depreciation, asset disposals, the bank deposit, the charge matches and the
+  explanation of a year-end charge. The payroll part of a salary charge still reads through urql,
+  with the payroll screens.
 
 ### Fetched before the row is opened
 
@@ -247,36 +308,34 @@ or none.
 
 - The table cells and columns of `components/charges`. They take plain props, so the Relay list
   builds the same `ChargeRow` objects from its own fragment (`all-charges/charge-rows.ts`).
-- The mutation hooks in `src/hooks`. On All Charges and the business and tax category pages every
-  edit still saves through urql (the VAT report saves through Relay: see below). What happens next
-  depends on what the mutation hands back:
-  - **The row's fields** (`UpdateCharge`, used by the tags cell): the cell passes the charge to
-    `onSaved`, and `writeSavedCharge` files it into the store. No request. A test checks that the
-    mutation returns every field the row fragment reads. The payload must also say that the charge
-    is a `Charge` (`__isCharge`): Relay keeps that per type, and a write without it makes
-    `node(id:)` read every charge of the type as not being one.
-  - **The new accountant status**: `writeAccountantApproval` sets it on the charge. No request.
-  - **Anything else**: the row reads its charge again by id (`ChargeRowsRefetchQuery`).
+- The mutation hooks in `src/hooks` (see below).
 - The sections of the expanded details (see above).
 
-## Edits through Relay (the VAT report)
+## Saves
 
-The VAT monthly report sends nothing through urql, edits included. The shared cells, the batch
-actions and the merge dialog do not import their mutation hooks: they take them from
-`useChargeHooks()` (`components/charges/charge-hooks.ts`), whose default is the urql hooks of
-`src/hooks`. The report wraps its tree, and the header element it hands the layout, in
-`<RelayChargeHooksProvider>` (`mutations/relay-charge-hooks.tsx`), which provides the Relay versions
-in `mutations/`.
+Every mutation of the app is a Relay document, on the screens that still read through urql too. The
+one exception is the streamed automations run (`use-run-manual-automations.ts`), which moves with
+its screen.
 
-- Each Relay hook has the urql hook's signature, so a cell cannot tell which one it got. It goes
-  through `useRelayApiMutation`: the same loading, success and error toasts, and
-  `handleCommonErrors`.
-- A mutation that hands back a charge selects the row fragment (`...ChargeRows_charges`), so the
-  store files the row from the payload. One that hands back a scalar (the accountant status) sets it
-  with an `updater`. Neither reads anything again.
-- A merge or a delete changes which charges the report lists, so the report is read again.
-- A new edit in a shared cell needs both versions: the urql hook in `src/hooks`, and its Relay
-  version in `mutations/`, added to `ChargeHooks`.
+- **One hook per save in `src/hooks`**, over `useApiMutation`, which owns the toasts, the server's
+  refusals and the dedupe. A hook that needs none of those uses `useMutation` (`use-mutation.ts`).
+- Type the document as `MutationNode<UseXMutation>`: the variables and the answer follow from it.
+  Relay names an operation after its file, so `use-update-charge.ts` holds
+  `UseUpdateChargeMutation`.
+- **Neither rejects.** An execution resolves to `{ data }` or `{ error }`, or to both, when the
+  server sent errors beside data. The error has the server's messages in `graphQLErrors`, with their
+  `extensions`, or a `networkError`.
+- **What the store learns.** An object the answer returns with its `id` is filed by itself, and
+  everything on screen that reads it repaints. So a mutation that hands back a charge selects its
+  row (`...ChargeRows_charges`) and nothing is read again. One that hands back a bare value sets it
+  with an `updater` (see `use-update-charge-accountant-approval.ts`). After any other edit, the row
+  reads its charge again by id (`ChargeRowsRefetchQuery`).
+- Do not write an object into the store by hand. Relay keeps "is this type a Charge" per type, and a
+  write without its marker makes `node(id:)` read every charge of the type as not being one.
+- **Variables are plain JSON.** `use-mutation.ts` puts a `Date`, `URL` or `bigint` in its text form,
+  and takes a `File` out to send it beside the operation. A hook whose callers hold such values says
+  so with `WithVariables`.
+- `execute(variables, { businessId })` sends one call to a business other than the ones in scope.
 
 ## The network layer
 

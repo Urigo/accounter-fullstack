@@ -8,6 +8,7 @@ import type { AccountantStatus } from '../../../../gql/graphql.js';
 import { formatStringifyAmount, formatTimelessDate } from '../../../../helpers/index.js';
 import type { ChargeType } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import type { RecordsTable_records$data } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { DateCell } from '../../../charges/cells/date.js';
 import { ChargeActionsMenu } from '../../../charges/charge-actions-menu.js';
@@ -49,7 +50,34 @@ export function needsVatNumber(record: Pick<VatReportRecordRow, 'recordType' | '
 /** The server's verdict on the document's allocation number, when it failed. */
 export function allocationProblem(record: Pick<VatReportRecordRow, 'document'>): string | null {
   const check = record.document?.validation?.allocationValidation;
-  return check && !check.isValid ? (check.message ?? t('Allocation number missing')) : null;
+  return check && !check.isValid
+    ? check.message
+      ? serverText(check.message)
+      : t('Allocation number missing')
+    : null;
+}
+
+/**
+ * The document's whole VAT in shekels, before any deduction. The server sends it as `localVat` for
+ * a shekel document only; for a document in another currency it sends the VAT in that currency
+ * (`foreignVat`), so this converts it at the rate the server used for the deductible VAT of the
+ * same record. `foreign` is the VAT as written on the document, to show under the shekel amount.
+ */
+export function documentVatInShekels(
+  record: Pick<
+    VatReportRecordRow,
+    'localVat' | 'foreignVat' | 'foreignVatAfterDeduction' | 'localVatAfterDeduction'
+  >,
+): { raw: number; formatted: string; foreign: string | null } | null {
+  if (record.localVat) {
+    return { raw: record.localVat.raw, formatted: record.localVat.formatted, foreign: null };
+  }
+  const { foreignVat, foreignVatAfterDeduction, localVatAfterDeduction } = record;
+  if (!foreignVat || !foreignVatAfterDeduction?.raw || !localVatAfterDeduction) {
+    return null;
+  }
+  const raw = foreignVat.raw * (localVatAfterDeduction.raw / foreignVatAfterDeduction.raw);
+  return { raw, formatted: `₪ ${formatStringifyAmount(raw)}`, foreign: foreignVat.formatted };
 }
 
 const columnHelper = createColumnHelper<TableFeaturesConfig, RecordsTableRowType>();
@@ -262,10 +290,15 @@ const allColumns = columnHelper.columns([
     header: shekelsHeader(t('Before VAT ₪'), t('The amount without VAT, as filed')),
     cell: info => <Shekels value={info.row.original.data.taxReducedLocalAmount?.formatted} />,
   }),
-  columnHelper.accessor(row => row.data.localVat?.raw ?? 0, {
+  columnHelper.accessor(row => documentVatInShekels(row.data)?.raw ?? 0, {
     id: 'localVat',
     header: shekelsHeader(t('VAT ₪'), t('The VAT on the document')),
-    cell: info => <Shekels value={info.row.original.data.localVat?.formatted} />,
+    cell: info => {
+      const vat = documentVatInShekels(info.row.original.data);
+      return (
+        <Shekels value={vat?.formatted} hint={vat?.foreign ? <Hint>{vat.foreign}</Hint> : null} />
+      );
+    },
   }),
   columnHelper.accessor(row => row.data.localVatAfterDeduction?.raw ?? 0, {
     id: 'localVatAfterDeduction',

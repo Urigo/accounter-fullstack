@@ -182,7 +182,12 @@ function buildInjector(
     ],
     [
       TransactionsProvider,
-      { transactionByIdLoader: { clear: vi.fn() }, updateTransactions: vi.fn(), ...transactions },
+      {
+        transactionByIdLoader: { clear: vi.fn() },
+        transactionsByChargeIDLoader: { load: async () => [] },
+        updateTransactions: vi.fn(),
+        ...transactions,
+      },
     ],
     // No transfer orders to work on: the two transfer order steps succeed without changes
     [
@@ -269,7 +274,7 @@ describe('runManualAutomations', () => {
     vi.mocked(isChargeLocked).mockReset().mockResolvedValue(false);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
-    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [] });
+    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [], notes: [] });
     vi.mocked(loadDeelPaymentMergeCandidates)
       .mockReset()
       .mockResolvedValue({ receipts: [], transfers: [], transferTransactions: [] });
@@ -298,6 +303,7 @@ describe('runManualAutomations', () => {
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 2 }],
       bookingIssues: [],
+      notes: [],
     });
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
@@ -431,6 +437,7 @@ describe('runManualAutomations', () => {
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 1 }],
       bookingIssues: [issue],
+      notes: [],
     });
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
@@ -450,6 +457,36 @@ describe('runManualAutomations', () => {
           event.state === 'COMPLETED_WITH_ERRORS',
       ),
     ).toMatchObject({ affectedCount: 1, errors: [issue] });
+  });
+
+  it('reports the Deel fee invoices waiting for their receipt as notes, and succeeds', async () => {
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+      { deelCredentials: { apiToken: 'token' } },
+    );
+    const note =
+      'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand';
+    vi.mocked(syncDeelDocuments).mockResolvedValue({
+      charges: [{ charge: buildCharge('deel-charge'), isNew: true, invoiceCount: 1 }],
+      bookingIssues: [],
+      notes: [note],
+    });
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FETCH_DEEL_DOCUMENTS' &&
+          event.state !== 'RUNNING',
+      ),
+    ).toMatchObject({ state: 'SUCCEEDED', affectedCount: 1, errors: null, notes: [note] });
   });
 
   it('reports the underlying cause when the Deel step fails', async () => {
@@ -1159,7 +1196,103 @@ describe('runManualAutomations', () => {
       );
     });
 
-    it('sets the counterparties of equal transfers, and reports that they need a person', async () => {
+    describe('equal transfers', () => {
+      const row = (id: string, amount: string, reference: string, isFee = false) => ({
+        id,
+        account_id: amount.startsWith('-980') ? 'wallet-account' : 'bank-account',
+        amount,
+        currency: 'USD',
+        event_date: '2024-03-04',
+        debit_date: '2024-03-04',
+        debit_date_override: null,
+        is_fee: isFee,
+        source_reference: reference,
+        source_description: 'Example',
+      });
+      // both fees came in on the charge of the second deposit
+      const transactionsByCharge: Record<string, unknown[]> = {
+        'charge-w1': [row('w1', '-980.00', '101')],
+        'charge-w2': [row('w2', '-980.00', '102')],
+        'charge-d1': [row('d1', '972.50', '201')],
+        'charge-d2': [
+          row('d2', '972.50', '202'),
+          row('fee1', '-7.50', 'F1', true),
+          row('fee2', '-7.50', 'F2', true),
+        ],
+      };
+      const ownTransfers = [
+        ownTransfer('w1', 'd1'),
+        ownTransfer('w1', 'd2'),
+        ownTransfer('w2', 'd1'),
+        ownTransfer('w2', 'd2'),
+      ];
+      const charges = ['w1', 'w2', 'd1', 'd2'].map(id => buildCharge(`charge-${id}`));
+      const transactionsByChargeIDLoader = {
+        load: async (id: string) => transactionsByCharge[id] ?? [],
+      };
+
+      it('gives each deposit one fee, then merges the pairs and notes how they were paired', async () => {
+        const updateTransactions = vi.fn(async () => {
+          expect(inTransaction).toBe(true);
+          expect(mergeChargesExecutor).toHaveBeenCalledTimes(
+            updateTransactions.mock.calls.length > 3 ? 1 : 0,
+          );
+        });
+        const injector = buildInjector(noOtherWork, charges, {
+          ownTransfers,
+          transactions: { updateTransactions, transactionsByChargeIDLoader },
+        });
+
+        const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+        expect(updateTransactions.mock.calls[0]).toEqual([
+          { transactionIds: ['fee1'], chargeId: 'charge-d1' },
+        ]);
+        expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+          'charge-d2',
+          'charge-d1',
+        ]);
+        expect(vi.mocked(mergeChargesExecutor).mock.calls).toEqual([
+          [['charge-d1'], 'charge-w1', injector],
+          [['charge-d2'], 'charge-w2', injector],
+        ]);
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            step: 'MERGE_OWN_ACCOUNT_TRANSFERS',
+            state: 'SUCCEEDED',
+            affectedCount: 2,
+            notes: [
+              expect.stringContaining('Paired the withdrawals "ref-w1", "ref-w2"'),
+              expect.stringContaining('bank fees of the withdrawals "ref-w1", "ref-w2"'),
+            ],
+          }),
+        );
+      });
+
+      it('merges none of them when the fees could not be moved', async () => {
+        const injector = buildInjector(noOtherWork, charges, {
+          ownTransfers,
+          transactions: {
+            updateTransactions: vi.fn().mockRejectedValue(new Error('No connection')),
+            transactionsByChargeIDLoader,
+          },
+        });
+
+        const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+        expect(mergeChargesExecutor).not.toHaveBeenCalled();
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            step: 'MERGE_OWN_ACCOUNT_TRANSFERS',
+            state: 'COMPLETED_WITH_ERRORS',
+            errors: [expect.stringContaining('No connection')],
+            notes: null,
+          }),
+        );
+      });
+    });
+
+    it('sets the counterparties of transfers it cannot pair, and reports that they need a person', async () => {
       const charges = ['w1', 'w2', 'd1', 'd2'].map(id => buildCharge(`charge-${id}`));
       const injector = buildInjector(noOtherWork, charges, {
         ownTransfers: [

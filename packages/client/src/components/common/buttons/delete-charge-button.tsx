@@ -1,7 +1,6 @@
 import type { Dispatch, ReactElement, SetStateAction } from 'react';
 import { Trash } from 'lucide-react';
-import { useQuery } from 'urql';
-import { DeleteChargeDiscussionsDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import {
   discussionsLabel,
   discussionsWithOpenLabel,
@@ -10,12 +9,13 @@ import {
 import { useDeleteCharge } from '../../../hooks/use-delete-charge.js';
 import { useDeleteConfirmationState } from '../../../hooks/use-delete-confirmation-state.js';
 import { t } from '../../../i18n/index.js';
+import type { DeleteChargeButtonQuery } from '../../../relay/__generated__/DeleteChargeButtonQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DeleteChargeDiscussions($chargeId: UUID!) {
+const deleteChargeButtonQuery = graphql`
+  query DeleteChargeButtonQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       discussions {
@@ -62,12 +62,11 @@ export function DeleteChargeButton({
   );
 
   // Counted when the dialog opens, never from a cache: the number has to be the current one.
-  const [{ data, fetching, error }] = useQuery({
-    query: DeleteChargeDiscussionsDocument,
-    variables: { chargeId },
-    pause: !open,
-    requestPolicy: 'network-only',
-  });
+  const { data, fetching, error } = useFormQuery<DeleteChargeButtonQuery>(
+    deleteChargeButtonQuery,
+    { chargeId },
+    { pause: !open },
+  );
   // `Charge.discussions` also lists those on its documents and transactions, which a delete does not
   // take (and which a charge that can be deleted does not have).
   const own = data?.charge.discussions.filter(discussion => discussion.onCharge);

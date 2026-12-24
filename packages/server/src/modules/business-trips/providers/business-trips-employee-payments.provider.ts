@@ -144,11 +144,21 @@ export class BusinessTripEmployeePaymentsProvider {
     return insertBusinessTripEmployeePayment.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
+  /** Whether an employee paid the expense out of pocket. */
+  public async hasEmployeePayment(businessTripExpenseId: string) {
+    const [payment] = await getBusinessTripEmployeePaymentById.run(
+      { businessTripExpenseId },
+      this.db,
+    );
+    return !!payment;
+  }
+
+  /** Deletes the employee payment of an expense. One that bank or card transactions paid has none. */
   public async deleteBusinessTripEmployeePayment(params: IDeleteBusinessTripEmployeePaymentParams) {
     // clear cache for old chargeId
     const [payment] = await getBusinessTripEmployeePaymentById.run(params, this.db);
     if (!payment) {
-      throw new Error('Business trip employee payment not found');
+      return [];
     }
     this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(payment.charge_id);
     return deleteBusinessTripEmployeePayment.run(params, this.db);
