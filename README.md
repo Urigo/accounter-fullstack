@@ -134,7 +134,21 @@ yarn local:tenant --name "Acme Ltd"
 - Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
   again; `--rotate-api-key` revokes it and prints a new one.
 - The server honours the printed `X-Dev-Auth` header only when it is started with
-  `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
+  `ALLOW_DEV_AUTH=1`, as the printed command does, and then listens on `127.0.0.1` only. Never set
+  that on a deployed server.
+- The owner's user id is random, and under dev auth it is all a request needs, so treat it like a
+  password. `--rotate-owner` gives the owner a new random id, keeping the tenant and its data; the
+  old id stops working. Tenants created before owner ids were random have one derived from the
+  business name, and the command tells you to rotate those.
+- Under dev auth the server accepts `X-Dev-Auth` only on a loopback host, and only from pages on a
+  loopback host (or from clients that send no `Origin`), so a web page on another site cannot use
+  it. It also refuses a request that names a proxy (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`,
+  `Via`). That does not make a proxy safe: one that forwards to the server from the same machine
+  without adding those headers lets the internet in, so never start it with dev auth on a machine
+  that proxies to it.
+- `--rotate-owner` moves everything the old owner id holds to the new one: audit log, invitations,
+  permission overrides, the employee record linked to it, agent feedback, report comments and the
+  payroll records it created or approved.
 - It creates no bank accounts or credit cards; add those as in step 7 of
   [Getting started](#getting-started) or through the app.
 - `yarn stack up` (below) runs it for you, on a database of the checkout's own.

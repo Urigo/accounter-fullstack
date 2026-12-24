@@ -32,7 +32,7 @@ export const DOCKER_COMPOSE_DEFAULTS = {
 } as const;
 
 export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--government-id <id>]
-       [--registration-date <YYYY-MM-DD>] [--rotate-api-key] [--json]
+       [--registration-date <YYYY-MM-DD>] [--rotate-api-key] [--rotate-owner] [--json]
 
 Creates, in a LOCAL database only, a tenant ready to receive a scrape: the business with its
 admin context, an owner user, the owner's membership, and a scraper-role API key. Prints the ids,
@@ -40,7 +40,8 @@ the API key (once, when it is created) and the commands to start the server and 
 dev auth as that owner. Running it again reports the existing tenant.
 
 Options:
-  --name <name>       Business name (default: "${DEFAULT_BUSINESS_NAME}"). The ids derive from it.
+  --name <name>       Business name (default: "${DEFAULT_BUSINESS_NAME}"). The business id
+                      derives from it; the owner's user id is random.
   --government-id <id>
                       The business's tax or company number (default: ${DEFAULT_GOVERNMENT_ID}).
   --registration-date <YYYY-MM-DD>
@@ -48,6 +49,8 @@ Options:
                       Both are set only on a tenant that does not have them yet.
   --rotate-api-key    Revoke this tenant's local scraper key and print a new one.
   --json              Print the result as one JSON object instead (for scripts, e.g. yarn stack).
+  --rotate-owner      Give this tenant's dev-auth owner a new random user id, keeping its data.
+                      The old id stops working.
   -h, --help          Show this help.
 
 Connection: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD and
@@ -62,6 +65,7 @@ export type LocalTenantArgs = {
   registrationDate: string;
   rotateApiKey: boolean;
   json: boolean;
+  rotateOwner: boolean;
 };
 
 /** Parse the script's own arguments (`process.argv.slice(2)`). Throws on anything unknown. */
@@ -74,6 +78,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
       'registration-date': { type: 'string' },
       'rotate-api-key': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      'rotate-owner': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: true,
@@ -106,6 +111,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     registrationDate,
     rotateApiKey: values['rotate-api-key'] ?? false,
     json: values.json ?? false,
+    rotateOwner: values['rotate-owner'] ?? false,
   };
 }
 
@@ -155,20 +161,51 @@ export function resolveLocalConnection(env: NodeJS.ProcessEnv): LocalConnection 
   return connection;
 }
 
+/**
+ * Quote a value for a POSIX shell, so a printed command that is pasted back passes it through
+ * unchanged. Values made only of characters no shell treats specially are left as they are, to
+ * keep the usual output readable; anything else goes in single quotes, inside which nothing is
+ * expanded (`$`, backticks and `$(…)` included), with each `'` written as `'\''`.
+ */
+export function shellQuote(value: string): string {
+  if (/^[\w@+:,./-]+$/.test(value)) {
+    return value;
+  }
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * `--name=<name>`, quoted for a shell. Joined with `=`, so a name that starts with `-` is still
+ * read as the value of `--name` and not as an option.
+ */
+function nameArg(businessName: string): string {
+  return `--name=${shellQuote(businessName)}`;
+}
+
+/** The command that revokes this tenant's local scraper key and prints a new one. */
+export function rotateApiKeyCommand(businessName: string): string {
+  return `${LOCAL_TENANT_COMMAND} ${nameArg(businessName)} --rotate-api-key`;
+}
+
+/** The command that gives this tenant's dev-auth owner a new random user id. */
+export function rotateOwnerCommand(businessName: string): string {
+  return `${LOCAL_TENANT_COMMAND} ${nameArg(businessName)} --rotate-owner`;
+}
+
 /** The `POSTGRES_*` prefix that points a command at exactly this connection. */
 export function connectionEnvPrefix(connection: LocalConnection): string {
   return [
-    `POSTGRES_HOST=${connection.host}`,
+    `POSTGRES_HOST=${shellQuote(connection.host)}`,
     `POSTGRES_PORT=${connection.port}`,
-    `POSTGRES_DB=${connection.db}`,
-    `POSTGRES_USER=${connection.user}`,
+    `POSTGRES_DB=${shellQuote(connection.db)}`,
+    `POSTGRES_USER=${shellQuote(connection.user)}`,
     // Only the docker compose default is spelled out; any other password stays out of the
     // terminal and is taken from the shell that runs the printed command.
     connection.password === DOCKER_COMPOSE_DEFAULTS.password
-      ? `POSTGRES_PASSWORD=${connection.password}`
+      ? `POSTGRES_PASSWORD=${shellQuote(connection.password)}`
       : 'POSTGRES_PASSWORD="$POSTGRES_PASSWORD"',
     `POSTGRES_SSL=${connection.ssl ? '1' : '0'}`,
-    `PGHOST=${connection.host}`,
+    `PGHOST=${shellQuote(connection.host)}`,
   ].join(' ');
 }
 
