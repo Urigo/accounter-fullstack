@@ -12,42 +12,12 @@ export type DepositTransaction = Omit<
   'discussionSummary'
 >;
 
-export function identifyInterestTransactionIds<T>(
-  transactions: readonly T[],
-  opts: {
-    getId: (row: T) => string;
-    getChargeId: (row: T) => string | null | undefined;
-    getAmount: (row: T) => number;
-  },
-): Set<string> {
-  const { getId, getChargeId, getAmount } = opts;
-
-  const chargeGroups = new Map<string, T[]>();
-  for (const row of transactions) {
-    const chargeId = getChargeId(row);
-    if (!chargeId) continue;
-    const arr = chargeGroups.get(chargeId) ?? [];
-    arr.push(row);
-    if (!chargeGroups.has(chargeId)) chargeGroups.set(chargeId, arr);
-  }
-
-  const interestIds = new Set<string>();
-  for (const [, txs] of chargeGroups) {
-    if (txs.length > 1) {
-      const sorted = [...txs].sort((a, b) => Math.abs(getAmount(b)) - Math.abs(getAmount(a)));
-      for (let i = 1; i < sorted.length; i++) {
-        interestIds.add(getId(sorted[i]));
-      }
-    }
-  }
-
-  return interestIds;
-}
-
 /** The parts of a deposit timeline step the deposit table needs */
 export type DepositTableTimelineStep = {
   id: string;
   chargeId: string;
+  /** The bank transactions of the event */
+  transactionIds: readonly string[];
   date: TimelessDateString;
   /** Local currency per deposit-currency unit (1 for local deposits) */
   rate: number;
@@ -86,7 +56,7 @@ type DepositTableEntry = Omit<
   localDelta?: number;
   /** Among rows of the same date: transactions and realized rows first, year ends last */
   rank: number;
-  /** Within a rank: realized rows right after the last transaction of their charge */
+  /** Within a rank: realized rows right after the last transaction of their event */
   order: number;
 };
 
@@ -118,6 +88,8 @@ const EXCHANGE_RATE_KEYS: Partial<
  */
 export function buildDepositTableRows(input: {
   transactions: readonly DepositTransaction[];
+  /** The transactions that are interest, as the server tells them apart from principal */
+  interestTransactionIds: readonly string[];
   /** `null` when the server couldn't build the timeline: the transactions alone are shown */
   timeline: {
     steps: readonly DepositTableTimelineStep[];
@@ -141,16 +113,6 @@ export function buildDepositTableRows(input: {
     order: index,
   }));
 
-  // An event's realized rows are dated with its charge's earliest transaction, so the table's
-  // date order keeps them with their event (the step date is the value date).
-  const chargeDates = new Map<string, TimelessDateString>();
-  for (const tx of transactions) {
-    const current = chargeDates.get(tx.chargeId);
-    if (tx.eventDate && (!current || tx.eventDate < current)) {
-      chargeDates.set(tx.chargeId, tx.eventDate);
-    }
-  }
-
   const amountOf = (raw: number) => ({
     raw,
     formatted: formatAmountWithCurrency(raw, currency),
@@ -159,10 +121,23 @@ export function buildDepositTableRows(input: {
   const noOriginAmount = { raw: 0, formatted: '—', currency };
 
   for (const step of timeline?.steps ?? []) {
-    const eventDate = chargeDates.get(step.chargeId) ?? step.date;
-    // right after the charge's last transaction of that date; after the date's transactions if none
+    // An event's realized rows are dated with its earliest transaction, so the table's date order
+    // keeps them with their event (the step date is the value date).
+    const eventTransactionIds = new Set(step.transactionIds);
+    let eventDate: TimelessDateString | null = null;
+    for (const tx of transactions) {
+      if (
+        eventTransactionIds.has(tx.id) &&
+        tx.eventDate &&
+        (!eventDate || tx.eventDate < eventDate)
+      ) {
+        eventDate = tx.eventDate;
+      }
+    }
+    eventDate ??= step.date;
+    // right after the event's last transaction of that date; after the date's transactions if none
     const lastTransactionIndex = transactions.findLastIndex(
-      tx => tx.chargeId === step.chargeId && tx.eventDate === eventDate,
+      tx => eventTransactionIds.has(tx.id) && tx.eventDate === eventDate,
     );
     const base = {
       chargeId: step.chargeId,
@@ -229,11 +204,7 @@ export function buildDepositTableRows(input: {
     });
   }
 
-  const interestTransactionIds = identifyInterestTransactionIds(transactions, {
-    getId: tx => tx.id,
-    getChargeId: tx => tx.chargeId,
-    getAmount: tx => Number(tx.amount.raw ?? 0),
-  });
+  const interestTransactionIds = new Set(input.interestTransactionIds);
 
   const sorted = entries
     .map((entry, index) => ({ entry, index }))

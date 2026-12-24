@@ -40,6 +40,7 @@ function tx(
 function step(
   chargeId: string,
   date: TimelessDateString,
+  transactionIds: string[],
   figures: Partial<{
     rate: number;
     revaluation: number;
@@ -54,6 +55,7 @@ function step(
   return {
     id: `deposit:${chargeId}`,
     chargeId,
+    transactionIds,
     date,
     rate,
     source: capitalizedInterest ? 'BANK' : null,
@@ -76,10 +78,11 @@ describe('buildDepositTableRows', () => {
         tx('t1', 'open', '2025-01-01', -1000, Currency.Ils),
         tx('t2', 'close', '2025-07-01', 1037.5, Currency.Ils),
       ],
+      interestTransactionIds: [],
       timeline: {
         steps: [
-          step('open', '2025-01-01'),
-          step('close', '2025-07-01', { capitalizedInterest: 50, taxCapitalized: 12.5 }),
+          step('open', '2025-01-01', ['t1']),
+          step('close', '2025-07-01', ['t2'], { capitalizedInterest: 50, taxCapitalized: 12.5 }),
         ],
         yearEnds: [],
       },
@@ -111,11 +114,12 @@ describe('buildDepositTableRows', () => {
         tx('t1', 'open', '2024-06-01', -1000, Currency.Usd, 3.5),
         tx('t2', 'close', '2025-03-01', 1010, Currency.Usd, 3.7),
       ],
+      interestTransactionIds: [],
       timeline: {
         steps: [
-          step('open', '2024-06-01', { rate: 3.5 }),
+          step('open', '2024-06-01', ['t1'], { rate: 3.5 }),
           // 1000 × 3.7 − (3500 + 100 year-end revaluation)
-          step('close', '2025-03-01', {
+          step('close', '2025-03-01', ['t2'], {
             rate: 3.7,
             revaluation: 100,
             capitalizedInterest: 20,
@@ -162,11 +166,12 @@ describe('buildDepositTableRows', () => {
         tx('t2', 'top-up', '2025-03-01', -500, Currency.Ils),
         tx('t3', 'close', '2025-03-03', 1530, Currency.Ils),
       ],
+      interestTransactionIds: [],
       timeline: {
         steps: [
-          step('open', '2025-01-01'),
-          step('top-up', '2025-03-05', { capitalizedInterest: 30 }),
-          step('close', '2025-03-03'),
+          step('open', '2025-01-01', ['t1']),
+          step('top-up', '2025-03-05', ['t2'], { capitalizedInterest: 30 }),
+          step('close', '2025-03-03', ['t3']),
         ],
         yearEnds: [],
       },
@@ -188,11 +193,12 @@ describe('buildDepositTableRows', () => {
         tx('t3', 'withdraw', '2025-03-01', 200, Currency.Ils),
         tx('t4', 'top-up', '2025-03-01', -300, Currency.Ils),
       ],
+      interestTransactionIds: ['t2'],
       timeline: {
         steps: [
-          step('open', '2025-01-01'),
-          step('withdraw', '2025-03-01', { capitalizedInterest: 10 }),
-          step('top-up', '2025-03-01'),
+          step('open', '2025-01-01', ['t1']),
+          step('withdraw', '2025-03-01', ['t2', 't3'], { capitalizedInterest: 10 }),
+          step('top-up', '2025-03-01', ['t4']),
         ],
         yearEnds: [],
       },
@@ -203,9 +209,50 @@ describe('buildDepositTableRows', () => {
     expect(rows.map(r => r.id)).toEqual(['t1', 't2', 't3', 'deposit:withdraw:interest', 't4']);
   });
 
+  it('keeps every withdrawal of a charge as principal, each with its own realized rows', () => {
+    const rows = buildDepositTableRows({
+      transactions: [
+        tx('t1', 'open', '2025-01-01', -1000, Currency.Ils),
+        tx('t2', 'merged', '2025-02-01', 300, Currency.Ils),
+        tx('t2i', 'merged', '2025-02-01', 2, Currency.Ils),
+        tx('t3', 'merged', '2025-03-01', 715, Currency.Ils),
+      ],
+      interestTransactionIds: ['t2i'],
+      timeline: {
+        steps: [
+          step('open', '2025-01-01', ['t1']),
+          {
+            ...step('merged', '2025-02-01', ['t2', 't2i'], { capitalizedInterest: 10 }),
+            id: 'deposit:merged:1',
+          },
+          {
+            ...step('merged', '2025-03-01', ['t3'], { capitalizedInterest: 5 }),
+            id: 'deposit:merged:2',
+          },
+        ],
+        yearEnds: [],
+      },
+      depositCurrency: Currency.Ils,
+      localCurrency: Currency.Ils,
+    });
+
+    expect(rows.map(r => r.id)).toEqual([
+      't1',
+      't2',
+      't2i',
+      'deposit:merged:1:interest',
+      't3',
+      'deposit:merged:2:interest',
+    ]);
+    expect(rows.filter(r => r.isInterest).map(r => r.id)).toEqual(['t2i']);
+    expect(rows.map(r => r.cumulativeBalance)).toEqual([-1000, -700, -700, -710, 5, 0]);
+    expect(last(rows).totalInterest).toBe(17);
+  });
+
   it('shows the transactions alone when the timeline is missing', () => {
     const rows = buildDepositTableRows({
       transactions: [tx('t1', 'open', '2025-01-01', -1000, Currency.Ils)],
+      interestTransactionIds: [],
       timeline: null,
       depositCurrency: null,
       localCurrency: Currency.Ils,
