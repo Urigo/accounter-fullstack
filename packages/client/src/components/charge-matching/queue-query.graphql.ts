@@ -74,6 +74,7 @@
         suggestions {
           chargeId
           confidenceScore
+          reasons
           charge {
             ...ChargeMatchCardFields
           }
