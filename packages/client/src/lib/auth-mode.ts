@@ -9,6 +9,10 @@
  */
 export type AuthMode = 'sessions' | 'auth0' | 'dev';
 
+/**
+ * The bundler does not see through this constant. Where a build must not carry the code of another
+ * way in, the module writes the `import.meta.env.VITE_…` condition out itself, as `index.tsx` does.
+ */
 export const authMode: AuthMode =
   import.meta.env.VITE_DEV_AUTH === '1'
     ? 'dev'

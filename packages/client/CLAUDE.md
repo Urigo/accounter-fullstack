@@ -30,20 +30,12 @@ instead of urql, and the rest is moving there: see
 
 ## Signing in
 
-- How people sign in is decided when the app is built (`src/lib/auth-mode.ts`): Accounter's own
-  sessions (`AUTH_SESSIONS=1`), Auth0, or dev auth. A screen does not ask which one it is: it uses
-  `useSession`, `useLogin` and `useLogout`. What the server says about the person is
-  `useSessionViewer`.
-- With sessions, no code holds a credential: the session is a cookie that only the server reads.
-  Every `fetch` of the API adds `API_FETCH_OPTIONS`, or the server takes it for nobody's.
-- Where a build must not carry the code of another way in, write the `import.meta.env.VITE_…`
-  condition out in that module. The bundler does not see through `authMode`.
-- "Nobody is signed in" (`UNAUTHENTICATED`) and "the server cannot tell" (`AUTH_UNAVAILABLE`, or no
-  answer at all) are different. Only the first may lead to the sign-in screen or the "Session
-  expired" dialog.
-- The site runs under a Content Security Policy, written at build time (`security-headers.ts`). To
-  show or call something on another host, add the host there. Do not load code from another host:
-  bundle it.
+- `src/lib/auth-mode.ts` says how a build signs people in. Screens never ask: they use `useSession`,
+  `useLogin` and `useLogout`. Every `fetch` of the API adds `API_FETCH_OPTIONS`.
+- Only `UNAUTHENTICATED` leads to the sign-in screen. `AUTH_UNAVAILABLE`, or no answer at all, means
+  that the server cannot tell who it is.
+- The Content Security Policy is written at build time (`security-headers.ts`). To show or call
+  something on another host, add the host there. Bundle code instead of loading it from elsewhere.
 
 ## GraphQL
 
