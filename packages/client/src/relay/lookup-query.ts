@@ -162,12 +162,15 @@ class Lookup {
       this.set({ fetching: false, error, steps: this.state.steps + 1 });
     };
 
-    subscription = fetchQuery(this.environment, this.query, this.operation.request.variables, {
+    fetchQuery(this.environment, this.query, this.operation.request.variables, {
       fetchPolicy: 'network-only',
       networkCacheConfig: {
         metadata: { onErrors: (received: GraphQLError[]) => errors.push(...received) },
       },
     }).subscribe({
+      start: started => {
+        subscription = started;
+      },
       complete: () => {
         this.set({ data: this.environment.lookup(this.operation.fragment).data });
         finish(errors.length > 0 ? new LookupError({ graphQLErrors: errors }) : undefined);
