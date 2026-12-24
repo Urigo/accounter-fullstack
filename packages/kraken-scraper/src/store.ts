@@ -12,9 +12,7 @@ export async function createAndConnectStore(options: { connectionString: string;
   const pg = pgp({
     connectionString: options.connectionString,
     allowExitOnIdle: true,
-    ssl: {
-      rejectUnauthorized: false,
-    },
+    ssl: true,
   });
   logger.info(`Connecting to database...`);
   await pg.connect();

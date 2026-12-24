@@ -37,7 +37,8 @@ async function runCleanup(): Promise<void> {
     host: env.postgres.host,
     port: Number(env.postgres.port),
     database: env.postgres.db,
-    ssl: env.postgres.ssl && { rejectUnauthorized: false },
+    // `true` also verifies the server's certificate, against the CAs Node trusts.
+    ssl: env.postgres.ssl,
     max: Math.min(env.postgres.max, 10),
     types: pgTypeParsers,
   });
