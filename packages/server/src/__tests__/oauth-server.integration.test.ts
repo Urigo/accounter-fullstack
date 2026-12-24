@@ -107,10 +107,10 @@ const connectedApps = async (browser: TestBrowser) =>
   (await browser.graphql('{ myAccount { connectedApps { id name host lastUsedAt } } }')).data
     ?.myAccount.connectedApps;
 
-const register = (body: unknown) =>
+const register = (body: unknown, headers: Record<string, string> = {}) =>
   fetch(`${app.publicUrl}/oauth/register`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
 
@@ -556,6 +556,19 @@ describe('registering', () => {
       expect(await response.json()).toMatchObject({ error: 'invalid_client_metadata' });
     },
   );
+
+  it('stops for an address that keeps on registering, and not for others', async () => {
+    const [busy, other] = ['a', 'b'].map(
+      part => `2001:db8::${part}:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`,
+    );
+    const attempt = (address: string) => register({}, { 'x-forwarded-for': address });
+
+    const answers = await Promise.all(Array.from({ length: 201 }, () => attempt(busy)));
+    const stopped = answers.filter(({ status }) => status !== 400);
+    expect(stopped.map(({ status }) => status)).toEqual([429]);
+    expect(await stopped[0].json()).toMatchObject({ error: 'temporarily_unavailable' });
+    expect((await attempt(other)).status).toBe(400);
+  });
 
   it('lets a program on the computer use any free port', async () => {
     const { browser } = await openMember();
