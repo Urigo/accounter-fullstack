@@ -1,0 +1,229 @@
+# A public "try the demo" door: proposal
+
+**Status**: proposal. Nothing described here is built.  
+**Written**: 2026-12-24
+
+The landing page now shows pictures of the app holding the books of an invented company. This
+document asks what it would take to let a visitor open that company themselves, without an
+invitation and without being able to change anything, on a deployed service. It lists the options
+for each part, what each costs, one recommendation, and the decisions that are the owner's.
+
+## What exists today
+
+Facts the design has to start from, as the code stands at the time of writing.
+
+**The demo company.** `packages/server/src/demo-fixtures/company` generates a year of invented books
+(see "The demo company" in `packages/server/docs/demo-staging-guide.md`). `yarn seed:staging-demo`
+loads it. Its dates are fixed: the books end on 16 December 2026.
+
+**The seed resets a whole database.** It starts with `TRUNCATE ... CASCADE` over the domain tables
+(`DEMO_SEED_TABLES` in `scripts/demo-seed-guard.ts`), which ignores row-level security and removes
+every tenant's rows. Its guard refuses a database whose name looks like production, and that is the
+only reason it cannot be pointed at one. It cannot reset a single tenant.
+
+**The seed writes no ledger.** The server writes a charge's ledger the first time the charge is
+opened (`ledger(generateIfMissing: true)`, a query that writes). `generateDemoLedger()` asks a
+running server to do it for every charge, as an owner.
+
+**Signing in.** A deployed server accepts an Auth0 token or an API key. A person becomes a member of
+a business through an invitation that an owner creates. API keys carry the `scraper` or
+`gmail_listener` role only. Dev auth (`X-Dev-Auth`) makes the caller whichever user the header
+names, and nothing but the `ALLOW_DEV_AUTH` setting gates it, so a demo must not be built on it.
+
+**Roles.** `business_owner`, `accountant`, `employee`, `scraper`, `gmail_listener`. A role is
+checked by a directive on each schema field (`@requiresAuth`, `@requiresRole`, `@requiresAnyRole`).
+The check is opt-in: a field without a directive is open. Of about 240 mutations nearly all name the
+owner or the accountant; a handful need only a signed-in user (the payroll self-service ones and
+agent feedback), which is why `employee`, read-only by intent, is not read-only in fact. No role
+means "may read, may not write".
+
+**Reads that write or call out.** A read-only caller still reaches these through a query:
+
+| Query                                                | What it does besides reading                     |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| `ledger(generateIfMissing: true)`                    | Writes the charge's ledger records               |
+| `pcnFile`, `pcnByDate`                               | Inserts the VAT report record when it is missing |
+| Exchange rates of a crypto currency with no rate yet | Fetches it from a price service and stores it    |
+| Green Invoice fields of a document or a business     | Call Green Invoice                               |
+| `viewer`, `listBusinessUsers`                        | Read the member's profile from Auth0             |
+| The business page's company lookup                   | Calls the Israeli Corporations Registry          |
+
+**Agents.** The MCP server forwards the user's own token, so the same roles apply. On top of them a
+mutation is closed to an agent until its field is marked `@agent`, and the MCP server limits each
+user to 60 calls a minute.
+
+**Limits.** The GraphQL server has no request rate limit. Every operation is held to a depth of 16,
+30 aliases, 20 root fields and 1,500 fields, a statement may run for 120 seconds, and a request body
+may be 50 MB. The schema search endpoint (`/graphql/schema`) answers without credentials.
+
+**Isolation.** Tenants are kept apart by row-level security on `owner_id`. The policies know which
+business a request is for. They do not know the caller's role.
+
+## The decisions, one at a time
+
+### 1. Where the demo lives
+
+- **A. A demo tenant inside the production service.** No new hosting, and one address. But every
+  mistake in the read-only rule is a mistake next to customers' books; it needs a new reset that
+  deletes one tenant's rows in the production database; and demo traffic shares the customers'
+  server, connection pool and database.
+- **B. A demo deployment of its own** (server, client, database). A mistake reaches invented data
+  only. The existing seed is the reset. Integrations are simply not configured, so nothing can be
+  issued, uploaded or paid for. It costs another server and a small Postgres to pay for and keep
+  deployed, and a second address.
+- **C. Staging doubles as the demo.** It exists already and is seeded on every deploy. But staging
+  runs unreleased code, is reset whenever someone deploys, and testers write to it: a visitor would
+  meet half-finished features, and a tester would meet a visitor's limits.
+
+**Recommended: B.** The read-only rule below is new code in the part of the server that decides who
+may do what. Its first version should not be able to hurt a customer.
+
+### 2. Read-only, and where writes are refused
+
+One layer is not enough here, because the role check is opt-in per field and some queries write. The
+proposal is a new role, `demo_viewer`, refused in two places and kept away from a third.
+
+**a. At the schema: refuse every mutation in one place.** A plugin that runs before execution and
+refuses any operation of type `mutation` from a `demo_viewer`, with its own error code. The agent
+rule (`useAgentRules` in `packages/yoga-plugin-agent-api`) is the same shape and can be the model.
+One rule instead of 240 edits, and a new mutation is refused without anyone remembering to mark it.
+For reading, the directive check treats `demo_viewer` as it treats `accountant`, on `Query` and type
+fields only. A test walks the schema and asserts that every mutation field is refused; another runs
+the client's own documents as the viewer.
+
+Cost: small. The risk is in the reading half: letting the viewer read what an accountant reads means
+the viewer sees everything in the tenant, which is the point of a demo and a reason to keep the
+tenant invented.
+
+**b. At the database: a read-only transaction.** When the caller is a `demo_viewer`,
+`TenantAwareDBClient` opens its transaction as `READ ONLY`. Postgres then refuses any write the
+first layer missed, including the ones inside queries. Those queries have to be taught to cope: the
+viewer's `generateIfMissing` is ignored (the reset generates the ledger beforehand), the VAT report
+record is not inserted, and a missing crypto rate is not fetched.
+
+Cost: small to medium. It does not cover the few writes that bypass this client, such as bookkeeping
+done while authenticating. In option A a stronger form would be wanted: a separate database role
+with `SELECT` only and its own pool.
+
+**c. Outside the database: nothing to call.** In a deployment of its own, the demo has no Green
+Invoice key, no Anthropic key, no file storage, no Auth0 management client, no scraper and no email
+gateway. The code paths that would call them fail closed. In option A each of those calls would need
+its own role check, including the ones reached from a query.
+
+**d. Agents.** The mutation rule in (a) is keyed on the role, not on the agent header, so it covers
+an assistant connected with a viewer's credentials, including the feedback mutation that needs only
+a signed-in user. The simplest first version runs no MCP server beside the demo at all. A read-only
+assistant over the demo books would be a good showcase later, and nothing here prevents it.
+
+**e. The client.** The server is what enforces. The client adds a banner that says this is a demo
+company with invented books and that nothing can be changed, turns a refusal into one plain
+sentence, and offers "Request access" from inside the app. Hiding every write control is a much
+larger job and can follow use: start with the banner and the refusal.
+
+### 3. How a visitor gets in without an invitation
+
+- **1. A shared Auth0 user with a published password.** No code. But anyone can lock the account
+  out, and Auth0's own protections will; every visitor shares one session history; and it depends on
+  Auth0's limits under load.
+- **2. A demo session the server issues.** The demo server signs a short-lived token for one seeded
+  `demo_viewer` user and accepts it as a credential. No account, no password, no Auth0, and it
+  expires on its own. The identity is an ordinary member row, so the rest of the server sees a
+  normal user. The cost is a third kind of credential in the authentication code, the most sensitive
+  code in the server: it must be impossible to switch on by accident.
+- **2b. The same door, with the token fetched from Auth0 by the server**, for a real demo user whose
+  password only the server holds. The server's authentication code does not change. But it needs a
+  grant type Auth0 discourages, still depends on Auth0's limits, and changes the client as much as
+  option 2 does.
+- **3. An API key for the viewer role, shipped in the demo's client build.** It reuses a credential
+  the server already verifies. But an API key is not a user, so screens that ask who is signed in
+  need work, and the key is public by design, so visitors cannot be told apart.
+- **4. Dev auth on the demo server.** It works today, and it grants whichever user the header names,
+  the owner included. Rejected.
+
+**Recommended: 2.** Guard it the way the seed is guarded: the server refuses to start in demo mode
+unless its database's name passes the demo-name check, the token can only ever name the one seeded
+viewer, and it lives for an hour or two. The client gets a `/demo` address that asks for a session
+and opens All Charges; the landing page gets a "Try the demo" link next to "Request access".
+
+Cost: medium. Most of it is in the client, whose guards and providers assume Auth0.
+
+### 4. Resetting the demo
+
+If nothing can be written, the books do not drift, and a reset on each deploy (what staging does
+today) is enough to begin with. A nightly reset earns its place for two other reasons: it erases
+whatever got through if a rule turns out to have a gap, and it is where the books can be moved
+forward so that "the VAT report is due in 7 days" stays true after December 2026.
+
+- **On each deploy only** (the seed in the build command, as staging does). Nothing new. Not
+  nightly, and the dates age.
+- **The server's own daily schedule** (`scheduleDailyAtUtc`), in demo mode only. No new
+  infrastructure, and it can generate the ledger in-process. But the server truncates its own
+  database while it serves, so the routine has to hold visitors off for the minute it takes.
+- **A scheduled job outside the server** (a cron job at the host, or a scheduled GitHub workflow).
+  It runs the seed command as it is and keeps the server simple. But it holds the demo database's
+  credentials, has to set the seed's opt-in variables in its command (a person's decision to make),
+  and needs a way to generate the ledger without being an owner.
+
+Either way the reset has three steps the seed does not do today: generate the ledger of every charge
+(the viewer cannot), check the result (`yarn validate:demo`), and, if the dates are to move, build
+the company as of today. The last one is real work: `buildDemoCompany` takes its year from
+constants, and the payroll rules, the VAT rate and the invented exchange rates are per year. The
+screenshots must keep their fixed date either way.
+
+In option A none of this applies: a reset there would be new code that deletes one tenant's rows
+from the production database.
+
+### 5. Abuse limits
+
+A door with no invitation will be found by crawlers, by scripts in a loop, and by someone curious
+about what a year of joined reports costs to compute. The server has no request rate limit today.
+
+| Limit                                                                                                       | Stops                                              | Cost                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **A deployment of its own, on a small instance with a spending cap**                                        | The demo hurting customers, whatever happens to it | Decided in 1.                                                                                     |
+| **A rate limit at the edge**, per address, on `/graphql` and on the session door                            | Loops and floods before they reach the server      | A proxy in front of the demo host. Configuration outside the repository.                          |
+| **A rate limit in the server**, per session and per address (the MCP server's in-memory limiter is a model) | The same, when there is no edge or it is bypassed  | Small. Needs the visitor's real address from the host's proxy header. Counts are lost on restart. |
+| **Tighter settings in demo mode**: a statement timeout of seconds, a body limit of a megabyte, a small pool | One visitor's heavy query holding the database     | Small: they are settings already.                                                                 |
+| **Only the client's own operations** (an allowlist of the documents the client ships)                       | Hand-written expensive queries                     | Medium to large. The strongest of these, and the one to leave for later.                          |
+| **Short sessions, and a cap on sessions issued per address**                                                | Hoarding and sharing tokens                        | Part of 3.                                                                                        |
+| **A switch that closes the door** and shows "the demo is resting"                                           | Everything else, while someone looks               | Small.                                                                                            |
+
+## Recommendation
+
+Build the demo as a small deployment of its own, enter it through a session its server issues for
+one seeded read-only user, and refuse writes twice: every mutation at the schema, and every write at
+the database. In order:
+
+1. **The read-only role** (2a, 2b), with the tests that walk the schema. It is useful on its own: it
+   is also what a truly read-only `employee`, an auditor or an investor would need.
+2. **The demo deployment** (1B): server, client and a database with `demo` in its name, with no
+   integration keys and no MCP server, seeded on each deploy with the ledger generated.
+3. **The door** (3, option 2) and the client's banner, behind a demo-mode setting the server refuses
+   to honour on any other database.
+4. **Limits** (5): the tighter settings and the in-server limit first, an edge limit when the
+   address is public, the switch from the start.
+5. **The link on the landing page**, once 1 to 4 have run privately for a while.
+6. **Later**: a nightly reset with moving dates, the operation allowlist, a read-only assistant.
+
+Until then, the pictures on the landing page are the demo that cannot be abused.
+
+## What the owner has to decide
+
+- **Whether a read-only tour is the goal.** A visitor who cannot change anything cannot try matching
+  a document or running payroll. The alternative, a private writable copy for each visitor, is a
+  different and much larger project.
+- **Where it lives, and what it may cost each month**: a deployment of its own is recommended. Its
+  address.
+- **Whether the authentication code may learn a third credential** (the demo session), or the door
+  should go through Auth0 instead.
+- **Whether `employee` should become read-only in fact** as part of this, or stay as it is.
+- **The reset**: on each deploy or nightly, by which mechanism, and who puts the seed's opt-in
+  variables in that job's command.
+- **Fixed or moving dates.** Fixed is free and ages after December 2026. Moving is real work.
+- **What the demo database holds.** The seed still loads the three older use-case scenarios beside
+  the company; a visitor would see them as stray charges. And the company's names exist in English
+  and in Hebrew, but a database holds one wording (`--he`): one language, or a tenant for each.
+- **Abuse**: whether a proxy goes in front of the demo host, the numbers for the limits, and who may
+  close the door.
+- **Agents**: no assistant access to the demo at first, or a read-only one as a showcase.
+- **What it says**: the banner's words in both languages, and whether demo visits are measured.
