@@ -203,6 +203,92 @@ describe('CreateTenantForm', () => {
     expect(container.querySelector('form')).not.toBeNull();
     expect(container.querySelector('input[aria-label="Invitation link"]')).toBeNull();
   });
+
+  describe('for a workspace request', () => {
+    const REQUEST = {
+      id: '00000000-0000-0000-0000-0000000000a1',
+      email: 'founder@example.com',
+      companyName: 'Example Ltd.',
+      companyNumber: '515555555',
+      banks: 'Bank Hapoalim, Isracard',
+      accountant: 'Dana Levi',
+      note: null,
+    };
+
+    it('starts from the request and shows what the requester wrote', async () => {
+      await render({ request: REQUEST });
+
+      expect(inputByPlaceholder(container, 'Example Ltd.').value).toBe('Example Ltd.');
+      expect(inputByPlaceholder(container, '515555555').value).toBe('515555555');
+      const ownerEmail = inputByPlaceholder(container, 'owner@example.com');
+      expect(ownerEmail.value).toBe('founder@example.com');
+      // The invitation goes to the requester's own login: another address is not an option.
+      expect(ownerEmail.readOnly).toBe(true);
+
+      const summary = container.querySelector('[data-testid="tenant-request-summary"]');
+      expect(summary?.textContent).toContain('Requested by founder@example.com');
+      expect(summary?.textContent).toContain('Bank Hapoalim, Isracard');
+      expect(summary?.textContent).toContain('Dana Levi');
+      expect(summary?.textContent).not.toContain('Note');
+    });
+
+    it('creates the tenant for the request, which approves it', async () => {
+      bootstrapNewClientMock.mockResolvedValue({
+        id: 'business-1',
+        invitationToken: 'secret-token',
+        business: { id: 'business-1', name: 'Example Ltd.' },
+      });
+      const onCreated = vi.fn();
+      await render({ request: REQUEST, onCreated, onDone: vi.fn() });
+
+      await fillAndSubmit({ registrationDate: '2024-03-01' });
+
+      expect(bootstrapNewClientMock).toHaveBeenCalledWith({
+        input: {
+          businessName: 'Example Ltd.',
+          governmentId: '515555555',
+          registrationDate: '2024-03-01',
+          countryCode: 'ISR',
+          ownerEmail: 'founder@example.com',
+          ownerRole: 'business_owner',
+          initialAccounterYear: null,
+          workspaceRequestId: REQUEST.id,
+        },
+      });
+      expect(onCreated).toHaveBeenCalledOnce();
+
+      const approved = container.querySelector('[data-testid="tenant-request-approved"]');
+      expect(approved?.textContent).toContain('was created, and the request is approved.');
+      expect(approved?.textContent).toContain(
+        'founder@example.com finds the invitation on their welcome screen',
+      );
+      // The link is still shown, as another way in.
+      expect(
+        container.querySelector<HTMLInputElement>('input[aria-label="Invitation link"]')?.value,
+      ).toBe(`${window.location.origin}${ROUTES.ACCEPT_INVITATION('secret-token')}`);
+      // The request is answered: a second tenant does not start from it.
+      expect(
+        Array.from(container.querySelectorAll('button')).some(
+          button => button.textContent === 'Create another tenant',
+        ),
+      ).toBe(false);
+    });
+
+    it('sends no request id for a tenant created without one', async () => {
+      bootstrapNewClientMock.mockResolvedValue(undefined);
+      await render();
+
+      await fillAndSubmit({
+        businessName: 'Example Ltd.',
+        governmentId: '515555555',
+        registrationDate: '2024-03-01',
+        ownerEmail: 'owner@example.com',
+      });
+
+      const [{ input }] = bootstrapNewClientMock.mock.calls[0] as [{ input: object }];
+      expect('workspaceRequestId' in input).toBe(false);
+    });
+  });
 });
 
 describe('invitationLinkFor', () => {

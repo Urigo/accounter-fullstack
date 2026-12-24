@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Report1214RelatedCompanyRelationType } from '../../../../../gql/graphql.js';
+import { Report1214RelatedCompanyRelationType } from '../../../../../gql/schema-types.js';
 import {
   addAmountOverrideDraft,
   amountEditorRows,
@@ -25,10 +25,10 @@ import {
 } from '../editors/rd-investments.js';
 import {
   emptyRelatedCompanyRow,
-  RELATION_TYPE_LABELS,
-  RELATION_TYPES,
   relatedCompanyRowsFromProfile,
   relatedCompanyRowsToInput,
+  RELATION_TYPE_LABELS,
+  RELATION_TYPES,
   validateRelatedCompanyRow,
 } from '../editors/related-companies.js';
 
@@ -176,9 +176,9 @@ describe('R&D investments', () => {
       ok: false,
       error: 'R&D investment 1: Enter the investment amount as a number',
     });
-    expect(
-      rdInvestmentRowsToInput([{ ...emptyRdInvestmentRow(), investmentAmount: '5' }]),
-    ).toEqual({ ok: false, error: 'R&D investment 1: Enter the company name' });
+    expect(rdInvestmentRowsToInput([{ ...emptyRdInvestmentRow(), investmentAmount: '5' }])).toEqual(
+      { ok: false, error: 'R&D investment 1: Enter the company name' },
+    );
   });
 });
 
@@ -310,15 +310,17 @@ describe('other details', () => {
 
   it('needs the whole bank account, with the right number of digits', () => {
     const bank = block('bankAccount');
-    expect(
-      otherDetailsBlockToInput(bank, { bank: '12', branch: '345', account: '678' }),
-    ).toEqual({ ok: true, value: { bank: '12', branch: '345', account: '678' } });
+    expect(otherDetailsBlockToInput(bank, { bank: '12', branch: '345', account: '678' })).toEqual({
+      ok: true,
+      value: { bank: '12', branch: '345', account: '678' },
+    });
     expect(otherDetailsBlockToInput(bank, { bank: '12', branch: '', account: '' })).toMatchObject({
       ok: false,
     });
-    expect(
-      otherDetailsBlockToInput(bank, { bank: '1', branch: '345', account: '678' }),
-    ).toEqual({ ok: false, error: 'Changed bank account: Bank: Enter 2 digits' });
+    expect(otherDetailsBlockToInput(bank, { bank: '1', branch: '345', account: '678' })).toEqual({
+      ok: false,
+      error: 'Changed bank account: Bank: Enter 2 digits',
+    });
   });
 
   it('marks the blank bank account fields once one is filled in', () => {

@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllTaxCategoriesDocument, type AllTaxCategoriesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
-import { getUrqlClient } from '../providers/urql.js';
+import type {
+  UseGetTaxCategoriesQuery,
+  UseGetTaxCategoriesQuery$data,
+} from '../relay/__generated__/UseGetTaxCategoriesQuery.graphql.js';
+import { prefetchLookup, useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllTaxCategories {
+const query = graphql`
+  query UseGetTaxCategoriesQuery {
     taxCategories {
       id
       name
@@ -15,7 +17,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
   }
 `;
 
-type AllCountries = Array<NonNullable<AllTaxCategoriesQuery['taxCategories']>[number]>;
+type AllCountries = Array<NonNullable<UseGetTaxCategoriesQuery$data['taxCategories']>[number]>;
 
 type UseGetTaxCategories = {
   fetching: boolean;
@@ -25,14 +27,12 @@ type UseGetTaxCategories = {
 };
 
 export const useGetTaxCategories = (): UseGetTaxCategories => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllTaxCategoriesDocument,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetTaxCategoriesQuery>(query, {});
 
   useQueryErrorToast(error, t('tax categories'));
 
   const taxCategories = useMemo(() => {
-    return data?.taxCategories?.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
+    return data?.taxCategories?.slice().sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];
   }, [data]);
 
   const selectableTaxCategories = useMemo(() => {
@@ -44,17 +44,16 @@ export const useGetTaxCategories = (): UseGetTaxCategories => {
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     taxCategories,
     selectableTaxCategories,
   };
 };
 
 /**
- * Reads the tax categories before a tab that shows them renders, for a route loader. The answer stays in
- * the lookup cache (`lookupCacheExchange`), where the hook above finds it without a request.
+ * Starts reading the tax categories before a tab that shows them renders, for a route loader. The
+ * hook above shares the answer.
  */
-export function prefetchTaxCategories(): Promise<unknown> {
-  return getUrqlClient().query(AllTaxCategoriesDocument, {}).toPromise();
+export function prefetchTaxCategories(): Promise<void> {
+  return prefetchLookup<UseGetTaxCategoriesQuery>(query, {});
 }

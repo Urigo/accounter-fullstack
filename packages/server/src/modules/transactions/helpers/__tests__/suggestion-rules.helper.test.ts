@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { suggestionDataSchema } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import {
   matchBusinessBySuggestions,
   type SuggestionMatchTransaction,
@@ -91,5 +92,29 @@ describe('matchBusinessBySuggestions', () => {
         { id: 'broken', suggestion_data: { phrases: ['Example'], unknownField: true } },
       ]),
     ).toBeNull();
+  });
+
+  it('parses the suggestion data once for all the transactions of a list', () => {
+    const safeParse = vi.spyOn(suggestionDataSchema, 'safeParse');
+    const businesses = [
+      { id: 'rent', suggestion_data: { transactionRules: [{ amount: -600 }] } },
+      { id: 'example', suggestion_data: { phrases: ['Example'] } },
+    ];
+
+    expect(matchBusinessBySuggestions(transaction(), businesses)).toBe('example');
+    expect(
+      matchBusinessBySuggestions(transaction({ description: 'Rent', amount: -600 }), businesses),
+    ).toBe('rent');
+
+    expect(safeParse).toHaveBeenCalledTimes(businesses.length);
+    safeParse.mockRestore();
+  });
+
+  it('reads a new list afresh, as after a business changed', () => {
+    const before = [{ id: 'example', suggestion_data: { phrases: ['Example'] } }];
+    expect(matchBusinessBySuggestions(transaction(), before)).toBe('example');
+
+    const after = [{ id: 'example', suggestion_data: { phrases: ['Something else'] } }];
+    expect(matchBusinessBySuggestions(transaction(), after)).toBeNull();
   });
 });

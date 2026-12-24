@@ -4,7 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react';
 import { PageSkeleton } from '../../components/layout/page-skeleton.js';
 import { useSessionViewer, useViewer } from '../../hooks/use-viewer.js';
 import { hasStoredAuth0Session } from '../../lib/auth0-session.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { ROUTES } from '../routes.js';
 
 type GuardProps = {

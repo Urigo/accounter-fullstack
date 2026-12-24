@@ -314,13 +314,22 @@ describe('manual tax-adjustment amounts', () => {
     expect(byCode(100)?.computedAmount).toBeUndefined();
   });
 
-  it('warns when manual amounts move taxable income away from the tax computation', () => {
+  it('blocks the file when manual amounts move taxable income away from the tax computation', () => {
     const overrides = { '480': 300 };
     const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
     expect(issues.map(issue => [issue.severity, issue.path])).toEqual([
-      ['WARNING', 'taxAdjustment.500'],
+      ['ERROR', 'taxAdjustment.500'],
     ]);
-    expect(issues[0].message).toContain('still uses 1,000');
+    expect(issues[0].message).toContain('are computed on 1,000');
+    // form 1214 takes no amount from the tax computation: the message must not name it
+    expect(issues[0].message).not.toContain('1214');
+  });
+
+  it('accepts manual amounts that leave taxable income where the tax computation has it', () => {
+    // 181 and 200 cancel out: 370, 400 and 500 stay as computed
+    const overrides = { '181': 40, '200': 40 };
+    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
+    expect(issues).toEqual([]);
   });
 
   it('notes that tax depreciation follows book depreciation unless 130 is set by hand', () => {
@@ -338,6 +347,29 @@ describe('manual tax-adjustment amounts', () => {
     );
     // 130 by hand: no note, but taxable income (400, 500) moves off the tax computation
     expect(issues.map(issue => issue.path)).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+  });
+
+  it('moves the preferred-rate income (510) with the taxable income the manual amounts change', () => {
+    const preferredRate = { ...inputs, hasPreferredTaxRate: true };
+    const byCode = (entries: ReturnType<typeof taxAdjustmentWithOverrides>, code: number) =>
+      entries.find(entry => entry.code === code)?.amount;
+
+    // without manual amounts all the income is at the preferred rate: 510 = 500
+    const computed = taxAdjustmentWithOverrides(preferredRate, {});
+    expect(byCode(computed, 510)).toBe(byCode(computed, 500));
+
+    // 160 (severance reserve) adds 200 to taxable income
+    const manual = taxAdjustmentWithOverrides(preferredRate, { '160': 200 });
+    expect(byCode(manual, 500)).toBe(1200);
+    expect(byCode(manual, 510)).toBe(1200);
+
+    // a manual 510 stays as typed, and 510 never goes below zero
+    expect(byCode(taxAdjustmentWithOverrides(preferredRate, { '160': 200, '510': 900 }), 510)).toBe(
+      900,
+    );
+    expect(byCode(taxAdjustmentWithOverrides(preferredRate, { '480': 5000 }), 510)).toBe(0);
+    // with one tax rate there is no preferred-rate income to report
+    expect(byCode(taxAdjustmentWithOverrides(inputs, { '160': 200 }), 510)).toBe(0);
   });
 
   it('has nothing to say without manual amounts or depreciation', () => {

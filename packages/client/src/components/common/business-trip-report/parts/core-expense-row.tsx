@@ -8,9 +8,9 @@ import {
   AttendeesByBusinessTripDocument,
   BusinessTripReportCoreExpenseRowFieldsFragmentDoc,
   Currency,
-  type UpdateBusinessTripTravelAndSubsistenceExpenseInput,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { UpdateBusinessTripTravelAndSubsistenceExpenseInput } from '../../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../../helpers/consts.js';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
 import { t } from '../../../../i18n/index.js';

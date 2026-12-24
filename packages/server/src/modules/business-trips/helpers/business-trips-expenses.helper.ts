@@ -1,5 +1,7 @@
 import { GraphQLError, GraphQLResolveInfo } from 'graphql';
 import type { Injector } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import type {
   AddBusinessTripTravelAndSubsistenceExpenseInput,
   BusinessTripExpenseCategories,
@@ -48,7 +50,12 @@ function validateTransactionAgainstBusinessTripsExpenses(
     0,
   );
 
-  const direction = isSupplementalFeeTransaction(transaction, financialAccounts) ? -1 : 1;
+  // Which way a fee goes only matters for the misc expenses. Asked without any, it fails a fee that
+  // is fully matched when its business is not one of the known fee businesses.
+  const direction =
+    miscExpenses.length > 0 && isSupplementalFeeTransaction(transaction, financialAccounts)
+      ? -1
+      : 1;
 
   const miscExpensesAmount = miscExpenses.reduce(
     (acc, expense) => Number(expense.amount) * direction + acc,
@@ -90,7 +97,7 @@ export const getTransactionMatchedAmount = async (
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .getBusinessTripsExpenseMatchesByTransactionIdLoader.load(transaction.id);
 
-  const [transactionMatchingExpenses] = await Promise.all([transactionMatchingExpensesPromise]);
+  const transactionMatchingExpenses = await transactionMatchingExpensesPromise;
 
   const expensesSum = transactionMatchingExpenses.reduce(
     (acc, expense) => (expense.amount ? acc + Number(expense.amount) : acc),
@@ -185,6 +192,50 @@ export async function coreExpenseUpdate(
   ]);
 
   return updatedTripExpense;
+}
+
+/** Locks a trip expense, which has to exist, until the `transaction()` scope of `client` ends. */
+export async function lockTripExpense(
+  injector: Injector,
+  businessTripExpenseId: string,
+  client: PoolClient,
+) {
+  const locked = await injector
+    .get(BusinessTripExpensesProvider)
+    .lockBusinessTripExpense(businessTripExpenseId, client);
+  if (!locked) {
+    throw new GraphQLError(`Business trip expense with id ${businessTripExpenseId} not found`);
+  }
+}
+
+/**
+ * Deletes a trip expense with everything that hangs on it: the details of its category, its
+ * transaction matches and its employee payment, when it has one. Call it inside a `transaction()`
+ * scope: these are several writes. The matched transactions become uncategorized again; the charge
+ * generated for an employee payment is left in place.
+ */
+export async function deleteTripExpense(injector: Injector, businessTripExpenseId: string) {
+  const params = { businessTripExpenseId };
+  await injector.get(BusinessTripFlightsExpensesProvider).deleteBusinessTripFlightsExpense(params);
+  await injector
+    .get(BusinessTripAccommodationsExpensesProvider)
+    .deleteBusinessTripAccommodationsExpense(params);
+  await injector.get(BusinessTripOtherExpensesProvider).deleteBusinessTripOtherExpense(params);
+  await injector
+    .get(BusinessTripTravelAndSubsistenceExpensesProvider)
+    .deleteBusinessTripTravelAndSubsistenceExpense(params);
+  await injector
+    .get(BusinessTripCarRentalExpensesProvider)
+    .deleteBusinessTripCarRentalExpense(params);
+  await injector
+    .get(BusinessTripEmployeePaymentsProvider)
+    .deleteBusinessTripEmployeePayment(params);
+  await injector
+    .get(BusinessTripExpensesTransactionsMatchProvider)
+    .deleteBusinessTripExpenseMatch(params);
+
+  // The expense itself last: all of the above reference it
+  await injector.get(BusinessTripExpensesProvider).deleteBusinessTripExpense(params);
 }
 
 export async function generateChargeForEmployeePayment(

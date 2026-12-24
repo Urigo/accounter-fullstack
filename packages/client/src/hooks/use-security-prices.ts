@@ -1,15 +1,12 @@
-import {
-  DeleteSecurityPriceDocument,
-  UpsertSecurityPriceDocument,
-  type DeleteSecurityPriceMutationVariables,
-  type UpsertSecurityPriceMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSecurityPricesDeleteSecurityPriceMutation } from '../relay/__generated__/UseSecurityPricesDeleteSecurityPriceMutation.graphql.js';
+import type { UseSecurityPricesUpsertSecurityPriceMutation } from '../relay/__generated__/UseSecurityPricesUpsertSecurityPriceMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpsertSecurityPrice(
+const upsertSecurityPriceMutation: MutationNode<UseSecurityPricesUpsertSecurityPriceMutation> = graphql`
+  mutation UseSecurityPricesUpsertSecurityPriceMutation(
     $businessId: UUID!
     $date: TimelessDate!
     $price: Float!
@@ -21,9 +18,8 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteSecurityPrice($businessId: UUID!, $date: TimelessDate!) {
+const deleteSecurityPriceMutation: MutationNode<UseSecurityPricesDeleteSecurityPriceMutation> = graphql`
+  mutation UseSecurityPricesDeleteSecurityPriceMutation($businessId: UUID!, $date: TimelessDate!) {
     deleteSecurityPrice(businessId: $businessId, date: $date) {
       id
     }
@@ -32,8 +28,12 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseSecurityPrices = {
   fetching: boolean;
-  upsertSecurityPrice: (variables: UpsertSecurityPriceMutationVariables) => Promise<string | void>;
-  deleteSecurityPrice: (variables: DeleteSecurityPriceMutationVariables) => Promise<string | void>;
+  upsertSecurityPrice: (
+    variables: UseSecurityPricesUpsertSecurityPriceMutation['variables'],
+  ) => Promise<string | void>;
+  deleteSecurityPrice: (
+    variables: UseSecurityPricesDeleteSecurityPriceMutation['variables'],
+  ) => Promise<string | void>;
 };
 
 const NOTIFICATION_ID = 'securityPrice';
@@ -41,7 +41,7 @@ const NOTIFICATION_ID = 'securityPrice';
 /** Sets or removes a security's market price on a date (its year-end price, for fair value) */
 export const useSecurityPrices = (): UseSecurityPrices => {
   const { fetching: upserting, execute: upsertSecurityPrice } = useApiMutation({
-    document: UpsertSecurityPriceDocument,
+    mutation: upsertSecurityPriceMutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}-${variables.date}`,
     loadingMessage: t('Saving security price'),
     errorMessage: t('Error saving security price'),
@@ -53,7 +53,7 @@ export const useSecurityPrices = (): UseSecurityPrices => {
     },
   });
   const { fetching: deleting, execute: deleteSecurityPrice } = useApiMutation({
-    document: DeleteSecurityPriceDocument,
+    mutation: deleteSecurityPriceMutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}-${variables.date}`,
     loadingMessage: t('Removing security price'),
     errorMessage: t('Error removing security price'),

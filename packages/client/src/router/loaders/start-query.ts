@@ -1,5 +1,6 @@
+import { REPORT_BUSINESS_PARAM } from '../../helpers/report-address.js';
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
-import type { UserInfo } from '../../providers/user-provider.js';
+import type { UserInfo } from '../../providers/user-context.js';
 import { readLoaderUserContext, rememberedUserContext } from './root-loader.js';
 
 /**
@@ -47,4 +48,18 @@ export function startQueryForUser<TCode>(
     .then(([loaded, context]) => (context ? start(loaded, context) : null))
     .catch(() => undefined);
   return null;
+}
+
+/**
+ * {@link startQuery} for a report: of the business its address names (`?business=`), else of the
+ * user's admin business, which `start` is then given.
+ */
+export function startReportQuery<TCode>(
+  code: Promise<TCode>,
+  searchParams: URLSearchParams,
+  start: (code: TCode, adminBusinessId?: string) => unknown,
+): null {
+  return searchParams.has(REPORT_BUSINESS_PARAM)
+    ? startQuery(code, loaded => start(loaded))
+    : startQueryForUser(code, (loaded, user) => start(loaded, user.adminBusinessId));
 }

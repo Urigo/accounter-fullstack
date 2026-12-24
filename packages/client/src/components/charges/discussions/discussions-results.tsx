@@ -8,8 +8,8 @@ import {
   DiscussionsPageDocument,
   type DiscussionFilter,
   type DiscussionsPageQuery,
-  type ReplyToDiscussionInput,
 } from '../../../gql/graphql.js';
+import type { ReplyToDiscussionInput } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import type { DiscussionActions } from './discussion-actions.js';

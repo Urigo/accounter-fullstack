@@ -1,15 +1,15 @@
-import {
-  InsertMiscExpensesDocument,
-  type InsertMiscExpensesMutation,
-  type InsertMiscExpensesMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { InsertMiscExpenseInput } from '../gql/schema-types.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseInsertMiscExpensesMutation } from '../relay/__generated__/UseInsertMiscExpensesMutation.graphql.js';
+import type { MutationNode, WithVariables } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertMiscExpenses($chargeId: UUID!, $expenses: [InsertMiscExpenseInput!]!) {
+type Variables = { chargeId: string; expenses: InsertMiscExpenseInput[] };
+
+const mutation: MutationNode<WithVariables<UseInsertMiscExpensesMutation, Variables>> = graphql`
+  mutation UseInsertMiscExpensesMutation($chargeId: UUID!, $expenses: [InsertMiscExpenseInput!]!) {
     insertMiscExpenses(chargeId: $chargeId, expenses: $expenses) {
       id
     }
@@ -19,8 +19,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseInsertMiscExpenses = {
   fetching: boolean;
   insertMiscExpenses: (
-    variables: InsertMiscExpensesMutationVariables,
-  ) => Promise<InsertMiscExpensesMutation['insertMiscExpenses'] | void>;
+    variables: Variables,
+  ) => Promise<UseInsertMiscExpensesMutation['response']['insertMiscExpenses'] | void>;
 };
 
 const NOTIFICATION_ID = 'insertMiscExpenses';
@@ -30,7 +30,7 @@ export const useInsertMiscExpenses = (): UseInsertMiscExpenses => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertMiscExpensesDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Inserting misc expenses'),

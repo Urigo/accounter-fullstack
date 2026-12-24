@@ -6,6 +6,7 @@ import { BusinessesProvider } from './providers/businesses.provider.js';
 import { ClientsProvider } from './providers/clients.provider.js';
 import { EntityEnsureProvider } from './providers/entity-ensure.provider.js';
 import { FinancialEntitiesProvider } from './providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from './providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from './providers/tax-categories.provider.js';
 import { adminBusinessesResolvers } from './resolvers/admin-businesses.resolver.js';
 import { businessTransactionsResolvers } from './resolvers/business-transactions.resolver.js';
@@ -58,6 +59,7 @@ export const financialEntitiesModule = createModule({
     AdminBusinessesProvider,
     ClientsProvider,
     EntityEnsureProvider,
+    LockedPeriodUseProvider,
   ],
 });
 

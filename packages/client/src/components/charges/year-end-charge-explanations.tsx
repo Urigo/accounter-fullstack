@@ -1,19 +1,15 @@
 import { useMemo, type ReactElement, type ReactNode } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { ROUTES } from '@/router/routes.js';
-import {
-  YearEndChargesContextDocument,
-  YearEndRevaluedTaxCategoriesDocument,
-  type SecuritiesTaxCategoryKey,
-  type YearEndChargesContextQuery,
-  type YearEndRevaluedTaxCategoriesQuery,
-} from '../../gql/graphql.js';
+import { type SecuritiesTaxCategoryKey } from '../../gql/graphql.js';
 import { t } from '../../i18n/index.js';
+import type { YearEndChargeExplanationsContextQuery } from '../../relay/__generated__/YearEndChargeExplanationsContextQuery.graphql.js';
+import type { YearEndChargeExplanationsRevaluedQuery } from '../../relay/__generated__/YearEndChargeExplanationsRevaluedQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-category-dialog.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query YearEndChargesContext($ownerId: UUID) {
+const yearEndChargeExplanationsContextQuery = graphql`
+  query YearEndChargeExplanationsContextQuery($ownerId: UUID) {
     adminContext(ownerId: $ownerId) {
       id
       defaultLocalCurrency
@@ -22,6 +18,14 @@ import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-categor
         name
       }
       taxExpensesTaxCategory {
+        id
+        name
+      }
+      deferredTaxAssetTaxCategory {
+        id
+        name
+      }
+      deferredTaxExpensesTaxCategory {
         id
         name
       }
@@ -104,9 +108,8 @@ import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-categor
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query YearEndRevaluedTaxCategories {
+const yearEndChargeExplanationsRevaluedQuery = graphql`
+  query YearEndChargeExplanationsRevaluedQuery {
     taxCategories {
       id
       ownerId
@@ -116,7 +119,7 @@ import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-categor
   }
 `;
 
-type AdminContext = YearEndChargesContextQuery['adminContext'];
+type AdminContext = YearEndChargeExplanationsContextQuery['response']['adminContext'];
 
 /** A tax category or business by id and name */
 type EntityRef = { id: string; name: string };
@@ -276,12 +279,16 @@ export const CHARGE_EXPLANATIONS: Record<
         { year, startYear: year - 2 },
       ),
       t(
-        'Taxes sort code 991 income, such as capital gains on fixed assets, at the regular rate, and the rest at the tax rate of {year}, which is the preferred rate when the business is under a tax incentive regime.',
+        'Taxes sort code 991 income, such as interest, dividends and capital gains, at the regular rate, and the rest at the tax rate of {year}, which is the preferred rate when the business is under a tax incentive regime. When the two rates differ, each income is settled apart: a loss in one lowers neither the income nor the tax of the other.',
         { year },
       ),
       t(
-        'Debits the tax expenses tax category and credits the tax authority on 31/12. A loss year books no tax: the loss is carried forward. The tax report shows the same calculation line by line.',
+        'The gain or loss on securities sales, with its exchange rate part, is a capital result: it counts with the regular rate income whatever sort code it is booked on. A capital loss is offset only against the securities dividends and interest of the same year, not against deposit interest or any other income, and the rest is carried forward against capital gains only.',
       ),
+      t(
+        'Debits the tax expenses tax category and credits the tax authority on 31/12 with the tax of the year. A loss books no tax: it books a deferred tax asset of the loss at its own rate against the deferred tax expenses, one entry per kind of loss (preferred rate income, regular rate income, capital loss), each marked in its reference. A later year uses an asset only against its tax of the same kind, which lowers its current tax by the amount used.',
+      ),
+      t('The tax report shows the same calculation line by line.'),
     ],
     accounts: [
       {
@@ -296,6 +303,18 @@ export const CHARGE_EXPLANATIONS: Record<
         entity: adminContext?.taxBusiness,
         kind: 'business',
         usage: t('credited with the tax owed'),
+      },
+      {
+        role: t('Deferred tax asset'),
+        entity: adminContext?.deferredTaxAssetTaxCategory,
+        kind: 'taxCategory',
+        usage: t('debited with the tax a loss will save, credited when a later year uses it'),
+      },
+      {
+        role: t('Deferred tax expenses'),
+        entity: adminContext?.deferredTaxExpensesTaxCategory,
+        kind: 'taxCategory',
+        usage: t('the other side of the deferred tax entries'),
       },
       {
         role: t('Fines'),
@@ -570,7 +589,7 @@ export const CHARGE_EXPLANATIONS: Record<
 
 /** The business's tax categories marked "revalue at year end", by name */
 function getRevaluedTaxCategories(
-  data: YearEndRevaluedTaxCategoriesQuery | undefined,
+  data: YearEndChargeExplanationsRevaluedQuery['response'] | undefined,
   ownerId: string,
 ): EntityRef[] | undefined {
   return data?.taxCategories
@@ -616,7 +635,10 @@ const REVALUED_TAX_CATEGORIES_TITLE = t('Tax categories marked "revalue at year 
  * loads only once a revaluation charge's details are shown.
  */
 function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
-  const [{ data, fetching, error }] = useQuery({ query: YearEndRevaluedTaxCategoriesDocument });
+  const [{ data, fetching, error }] = useSectionQuery<YearEndChargeExplanationsRevaluedQuery>(
+    yearEndChargeExplanationsRevaluedQuery,
+    {},
+  );
   const taxCategories = getRevaluedTaxCategories(data, ownerId);
 
   let content: ReactNode;
@@ -762,10 +784,10 @@ export function useYearEndChargesContext(ownerId: string | undefined): {
   adminContext: AdminContext | undefined;
   fetching: boolean;
 } {
-  const [{ data, fetching }] = useQuery({
-    query: YearEndChargesContextDocument,
-    variables: { ownerId },
-    pause: !ownerId,
-  });
+  const [{ data, fetching }] = useSectionQuery<YearEndChargeExplanationsContextQuery>(
+    yearEndChargeExplanationsContextQuery,
+    { ownerId },
+    { pause: !ownerId },
+  );
   return useMemo(() => ({ adminContext: data?.adminContext, fetching }), [data, fetching]);
 }

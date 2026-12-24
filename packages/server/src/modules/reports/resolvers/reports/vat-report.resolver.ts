@@ -4,6 +4,8 @@ import type {
   ResolverFn,
   ResolversParentTypes,
   ResolversTypes,
+  VatReportIncompleteDocumentResolvers,
+  VatReportIncompleteReason,
   VatReportRecordResolvers,
   VatReportResultResolvers,
 } from '../../../../__generated__/types.js';
@@ -17,11 +19,13 @@ import {
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { getChargeLedgerValidationStatus } from '../../../charges/helpers/ledger-validation-status.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import {
   getPcn874Totals,
   getVatReportSummaryRecords,
   transactionsFromVatReportRecords,
 } from '../../helpers/pcn.helper.js';
+import type { VatReportDocumentField } from '../../helpers/vat-report.helper.js';
 import type { VatReportResultProto } from '../../types.js';
 import { getVatRecords } from '../get-vat-records.resolver.js';
 
@@ -216,4 +220,28 @@ export const vatReportRecordMapper: Pick<VatReportRecordResolvers, 'id' | 'charg
     }
     return charge;
   },
+};
+
+const MISSING_FIELD_REASONS: Record<VatReportDocumentField, VatReportIncompleteReason> = {
+  amount: 'NO_AMOUNT',
+  currency: 'NO_CURRENCY',
+  date: 'NO_DATE',
+};
+
+/** A document the report left out, with the document and charge to fix and why. */
+export const vatReportIncompleteDocumentMapper: VatReportIncompleteDocumentResolvers = {
+  id: incomplete => incomplete.documentId,
+  document: async (incomplete, _, { injector }) =>
+    (await injector.get(DocumentsProvider).getDocumentsByIdLoader.load(incomplete.documentId)) ??
+    null,
+  charge: async (incomplete, _, { injector }) =>
+    incomplete.chargeId
+      ? ((await injector.get(ChargesProvider).getChargeByIdLoader.load(incomplete.chargeId)) ??
+        null)
+      : null,
+  blocksFiling: incomplete => !incomplete.withoutMonth,
+  reasons: incomplete => [
+    ...incomplete.missingFields.map(field => MISSING_FIELD_REASONS[field]),
+    ...(incomplete.problem ? [incomplete.problem] : []),
+  ],
 };

@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Money in and money out per calendar month, from the bank transactions of the business the request acts on. Every transaction with a debit date in the range counts, transfers between own accounts and currency conversions included: positive amounts are income, negative ones expense. Amounts are converted to one currency at the exchange rate of each transaction's debit date. This is a cash view, not the profit and loss report. "
+    " Money in and money out per calendar month, from the bank transactions of the business the request acts on. It counts what balanceReport counts without filters: transfers between the business's own accounts are left out, except for their fees. Positive amounts are income, negative ones expense. Amounts are converted to one currency at the exchange rates of each transaction's debit date. A transaction with no exchange rate counts as 0. This is a cash view, not the profit and loss report. "
     incomeExpenseChart(filters: IncomeExpenseChartFilters!): IncomeExpenseChart!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

@@ -2,8 +2,9 @@ name: Client Load Benchmark
 
 # Loads All Charges and two tabs of the business page with the client built from the pull request
 # and from its base, in alternating rounds against one server and the e2e database, and fails when
-# the pull request is significantly slower or sends more requests. It also fails when the pull
-# request makes the first download (what index.html loads before any screen) significantly larger.
+# the pull request is significantly slower in two passes running (the second runs only when the
+# first finds something) or sends more requests. It also fails when the pull request makes the
+# first download (what index.html loads before any screen) significantly larger.
 # See "Load benchmark" in packages/client/e2e/README.md.
 
 on:

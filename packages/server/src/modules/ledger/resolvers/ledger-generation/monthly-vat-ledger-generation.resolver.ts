@@ -13,6 +13,7 @@ import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.pro
 import {
   calculateMonthlyVatTotalAmount,
   describeIncompleteVatReportDocuments,
+  incompleteDocumentsOfTheMonth,
   isWithinMonthlyVatAmountTolerance,
   type RawVatReportRecord,
 } from '../../../reports/helpers/vat-report.helper.js';
@@ -116,7 +117,8 @@ export const generateLedgerRecordsForMonthlyVat: LedgerGenerator = async (
     // The VAT computed for a month leaves out its incomplete documents, so the ledger would be
     // wrong: report them, and don't store it (see below) (#4946).
     let hasIncompleteMonth = false;
-    for (const { incompleteDocuments, ledgerDate } of vatRecords) {
+    for (const { incompleteDocuments: allIncomplete, ledgerDate } of vatRecords) {
+      const incompleteDocuments = incompleteDocumentsOfTheMonth(allIncomplete);
       if (incompleteDocuments.length > 0) {
         hasIncompleteMonth = true;
         const [year, month] = ledgerDate.split('-');

@@ -2,7 +2,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { BalanceSection } from '../balance-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -123,9 +123,10 @@ describe('BalanceSection', () => {
     const href = container.querySelector('a')!.getAttribute('href')!;
     const url = new URL(href, 'http://localhost');
     expect(url.pathname).toBe('/tax-categories/entity-1/ledger');
-    expect(
-      JSON.parse(decodeURIComponent(url.searchParams.get('ledgerRecordsFilters')!)),
-    ).toEqual({ fromDate: '2025-01-01', toDate: '2025-12-31' });
+    expect(JSON.parse(decodeURIComponent(url.searchParams.get('ledgerRecordsFilters')!))).toEqual({
+      fromDate: '2025-01-01',
+      toDate: '2025-12-31',
+    });
   });
 
   it('renders the full-screen button as one labelled link, with no button inside it', () => {
@@ -173,7 +174,11 @@ describe('BalanceSection', () => {
     // The default year is clamped to the overridden range
     expect(lastProps().filter).toMatchObject({ fromDate: '2025-01-01', toDate: '2025-12-31' });
 
-    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+    act(() =>
+      container
+        .querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!
+        .click(),
+    );
 
     expect(gridYears().get('2024')?.disabled).toBe(true);
     expect(gridYears().get('2027')?.disabled).toBe(false);

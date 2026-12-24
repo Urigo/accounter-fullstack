@@ -1,22 +1,19 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  HeaderAttentionCountDocument,
-  MissingChargeInfo,
-  type ChargeFilter,
-} from '../../gql/graphql.js';
+import { MissingChargeInfo, type ChargeFilter } from '../../gql/graphql.js';
 import { dayAfter } from '../../helpers/dates.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
+import type { AttentionBadgeQuery } from '../../relay/__generated__/AttentionBadgeQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query HeaderAttentionCount($filters: ChargeFilter) {
+const query = graphql`
+  query AttentionBadgeQuery($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {
       totalCount
     }
@@ -41,11 +38,11 @@ export function AttentionBadge(): ReactElement | null {
   const { userContext } = useContext(UserContext);
   const ledgerLock = userContext?.context.ledgerLock;
   const filters = useMemo(() => attentionFilter(ledgerLock), [ledgerLock]);
-  const [{ data }] = useQuery({
-    query: HeaderAttentionCountDocument,
-    variables: { filters },
-    pause: !useAfterPageLoad(),
-  });
+  const [{ data }] = useSectionQuery<AttentionBadgeQuery>(
+    query,
+    { filters },
+    { pause: !useAfterPageLoad() },
+  );
 
   const count = data?.charges.totalCount ?? 0;
   if (count === 0) {

@@ -1,7 +1,8 @@
+import type { SuggestionTransactionRule } from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import {
-  suggestionDataSchema,
-  type SuggestionTransactionRule,
-} from '../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
+  getParsedSuggestionData,
+  type BusinessWithSuggestionData,
+} from '../../financial-entities/helpers/parsed-suggestion-data.helper.js';
 
 /** What the suggestion phrases and rules of a business are matched against. */
 export type SuggestionMatchTransaction = {
@@ -11,11 +12,6 @@ export type SuggestionMatchTransaction = {
   amount: number;
   /** Where the transaction came from, e.g. POALIM, ETHERSCAN */
   sourceOrigin: string | null;
-};
-
-export type BusinessWithSuggestionData = {
-  id: string;
-  suggestion_data: unknown;
 };
 
 type Candidate = {
@@ -59,6 +55,47 @@ function conditionCount(rule: SuggestionTransactionRule): number {
   );
 }
 
+// Keyed by the request's cached business list, so the candidates are built and sorted once per
+// request and not once per transaction
+const candidatesByBusinesses = new WeakMap<
+  readonly BusinessWithSuggestionData[],
+  readonly Candidate[]
+>();
+
+/** Every phrase and transaction rule of the businesses, in the order they are tried. */
+function getCandidates(businesses: readonly BusinessWithSuggestionData[]): readonly Candidate[] {
+  const cached = candidatesByBusinesses.get(businesses);
+  if (cached) {
+    return cached;
+  }
+  const candidates: Candidate[] = [];
+  for (const { businessId, result } of getParsedSuggestionData(businesses)) {
+    if (!result.success) continue;
+    const { phrases = [], transactionRules = [], priority = 0 } = result.data;
+    for (const phrase of phrases) {
+      if (!phrase) continue;
+      candidates.push({
+        businessId,
+        priority,
+        conditions: 1,
+        matches: ({ description }) => description.includes(phrase),
+      });
+    }
+    for (const rule of transactionRules) {
+      candidates.push({
+        businessId,
+        priority,
+        conditions: conditionCount(rule),
+        matches: transaction => transactionRuleMatches(rule, transaction),
+      });
+    }
+  }
+  // Array.prototype.sort is stable: equal candidates keep the order of the businesses
+  candidates.sort((a, b) => b.priority - a.priority || b.conditions - a.conditions);
+  candidatesByBusinesses.set(businesses, candidates);
+  return candidates;
+}
+
 /**
  * The business whose suggestion data fits the transaction, by its phrases (one of them is in the
  * description) or its transaction rules (all of a rule's conditions hold). The highest priority
@@ -69,31 +106,7 @@ export function matchBusinessBySuggestions(
   transaction: SuggestionMatchTransaction,
   businesses: readonly BusinessWithSuggestionData[],
 ): string | null {
-  const candidates: Candidate[] = [];
-  for (const business of businesses) {
-    const { data, success } = suggestionDataSchema.safeParse(business.suggestion_data);
-    if (!success) continue;
-    const priority = data.priority ?? 0;
-    for (const phrase of data.phrases ?? []) {
-      if (!phrase) continue;
-      candidates.push({
-        businessId: business.id,
-        priority,
-        conditions: 1,
-        matches: ({ description }) => description.includes(phrase),
-      });
-    }
-    for (const rule of data.transactionRules ?? []) {
-      candidates.push({
-        businessId: business.id,
-        priority,
-        conditions: conditionCount(rule),
-        matches: transaction => transactionRuleMatches(rule, transaction),
-      });
-    }
-  }
-
-  // Array.prototype.sort is stable: equal candidates keep the order of the businesses
-  candidates.sort((a, b) => b.priority - a.priority || b.conditions - a.conditions);
-  return candidates.find(candidate => candidate.matches(transaction))?.businessId ?? null;
+  return (
+    getCandidates(businesses).find(candidate => candidate.matches(transaction))?.businessId ?? null
+  );
 }

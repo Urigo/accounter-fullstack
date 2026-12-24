@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { UserContext } from '@/providers/user-provider.js';
+import { UserContext } from '@/providers/user-context.js';
 
 /**
  * The businesses the user reads as, for an `ownerIds` filter: all of them, not just the first (a

@@ -1,10 +1,11 @@
-import { AssignChargeToDepositDocument } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseAssignChargeToDepositMutation } from '../relay/__generated__/UseAssignChargeToDepositMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AssignChargeToDeposit($chargeId: UUID!, $depositId: String!) {
+const mutation: MutationNode<UseAssignChargeToDepositMutation> = graphql`
+  mutation UseAssignChargeToDepositMutation($chargeId: UUID!, $depositId: String!) {
     assignChargeToDeposit(chargeId: $chargeId, depositId: $depositId) {
       id
     }
@@ -23,7 +24,7 @@ const NOTIFICATION_ID = 'assignChargeToDeposit';
 
 export const useAssignChargeToDeposit = (): UseAssignChargeToDeposit => {
   const { fetching, execute } = useApiMutation({
-    document: AssignChargeToDepositDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Assigning to deposit'),
     errorMessage: variables =>

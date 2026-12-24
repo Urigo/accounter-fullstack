@@ -1,0 +1,18 @@
+name: Server Coverage
+
+# Runs the whole test suite on one runner after each merge to main and uploads its coverage. It is a
+# workflow of its own because it gates nothing and is slow: Server Tests, which a deploy waits for,
+# finishes without it. To collect coverage for another branch, run Server Tests by hand with
+# `coverage` ticked.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    uses: ./.github/workflows/server-tests.yml
+    with:
+      coverage: true

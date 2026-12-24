@@ -1,26 +1,25 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
+import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChargeFilterType, HeaderReceiptsToIssueCountDocument } from '../../../gql/graphql.js';
+import { ChargeFilterType } from '../../../gql/graphql.js';
 import { notifyDocumentIssued } from '../../../hooks/use-on-document-issued.js';
 import { ROUTES } from '../../../router/routes.js';
 import { ReceiptsToIssueBadge, ReceiptsToIssueBadgeView } from '../receipts-to-issue-badge.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type QueryOptions = {
-  query: unknown;
-  context?: unknown;
-  variables?: { filters?: { chargesType?: unknown; withPaymentsAwaitingReceipt?: unknown } };
+type QueryVariables = {
+  filters?: { chargesType?: unknown; withPaymentsAwaitingReceipt?: unknown };
 };
 
 const { useQueryMock, refetchMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
-  refetchMock: vi.fn<(options?: unknown) => void>(),
+  useQueryMock: vi.fn<(query: unknown, variables: QueryVariables, options: unknown) => unknown>(),
+  refetchMock: vi.fn<() => Promise<void>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../relay/section-query.js', () => ({ useSectionQuery: useQueryMock }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -76,11 +75,11 @@ describe('ReceiptsToIssueBadge', () => {
     answer({ charges: { totalCount: 4 } });
     render(<ReceiptsToIssueBadge />);
 
-    const options = useQueryMock.mock.calls[0]![0];
-    expect(options.query).toBe(HeaderReceiptsToIssueCountDocument);
-    expect(options.context).toEqual({ suppressErrorToast: true });
-    expect(options.variables?.filters?.chargesType).toBe(ChargeFilterType.Income);
-    expect(options.variables?.filters?.withPaymentsAwaitingReceipt).toBe(true);
+    const [query, variables, options] = useQueryMock.mock.calls[0]!;
+    expect(getRequest(query as GraphQLTaggedNode).params.name).toBe('ReceiptsToIssueBadgeQuery');
+    expect(options).toMatchObject({ quiet: true });
+    expect(variables.filters?.chargesType).toBe(ChargeFilterType.Income);
+    expect(variables.filters?.withPaymentsAwaitingReceipt).toBe(true);
     expect(badge()!.textContent).toContain('4');
   });
 
@@ -98,7 +97,6 @@ describe('ReceiptsToIssueBadge', () => {
 
     act(() => notifyDocumentIssued());
     expect(refetchMock).toHaveBeenCalledTimes(1);
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
 
     act(() => root.render(<div />));
     act(() => notifyDocumentIssued());
@@ -109,8 +107,6 @@ describe('ReceiptsToIssueBadge', () => {
 describe('the Receipts to Issue page', () => {
   it('has an address, which can ask to open the oldest preview', () => {
     expect(ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE()).toBe('/documents/receipts-to-issue');
-    expect(ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(true)).toBe(
-      '/documents/receipts-to-issue?open=next',
-    );
+    expect(ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(true)).toBe('/documents/receipts-to-issue?open=next');
   });
 });

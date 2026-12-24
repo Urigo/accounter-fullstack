@@ -27,6 +27,7 @@ import type {
   IGetDocumentsByHashesQuery,
   IGetDocumentsByIdsQuery,
   IGetDocumentsByMissingRequiredInfoQuery,
+  IGetIssuedInvoicesByNumbersQuery,
   IInsertDocumentsParams,
   IInsertDocumentsQuery,
   IReplaceDocumentsChargeIdParams,
@@ -52,6 +53,15 @@ const getDocumentsAllocationStatus = sql<IGetDocumentsAllocationStatusQuery>`
  */
 export type DocumentAllocationStatus =
   'NOT_REQUIRED' | 'PRESENT' | 'MISSING' | 'INCOMPLETE' | 'NO_RATE';
+
+const getIssuedInvoicesByNumbers = sql<IGetIssuedInvoicesByNumbersQuery>`
+  SELECT owner_id, serial_number, debtor_id, total_amount, currency_code
+  FROM accounter_schema.documents
+  WHERE owner_id = ANY ($ownerIds!)
+    AND creditor_id = owner_id
+    AND serial_number = ANY ($serialNumbers!)
+    AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA');
+`;
 
 const getDocumentsByChargeId = sql<IGetDocumentsByChargeIdQuery>`
   SELECT *
@@ -241,13 +251,24 @@ const insertDocuments = sql<IInsertDocumentsQuery>`
     )
     RETURNING *;`;
 
+// With includeWithoutVatDate, a document that has neither a date nor a VAT report date override
+// passes the VAT date filters too. Such a document belongs to no month, so the VAT report lists it
+// in every month until it is given a date, where it used to appear in none (#4978).
 const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
     ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
-    AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
-    AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
+    AND (
+      $fromVatDate ::TEXT IS NULL
+      OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE
+      OR ($includeWithoutVatDate::BOOLEAN IS TRUE AND COALESCE(vat_report_date_override ,date) IS NULL)
+    )
+    AND (
+      $toVatDate ::TEXT IS NULL
+      OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE
+      OR ($includeWithoutVatDate::BOOLEAN IS TRUE AND COALESCE(vat_report_date_override ,date) IS NULL)
+    )
     AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
     AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY created_at DESC;
@@ -431,6 +452,7 @@ export class DocumentsProvider {
     const fullParams: IGetDocumentsByFiltersParams = {
       fromVatDate: null,
       toVatDate: null,
+      includeWithoutVatDate: false,
       ...params,
       IDs: isIDs ? params.IDs! : null,
       businessIDs: isBusinessIDs ? params.businessIDs! : null,
@@ -535,6 +557,30 @@ export class DocumentsProvider {
 
   public getDocumentsByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
     this.batchDocumentsByBusinessIds(businessIds),
+  );
+
+  private async batchIssuedInvoicesByNumber(
+    keys: readonly { ownerId: string; serialNumber: string }[],
+  ) {
+    const invoices = await getIssuedInvoicesByNumbers.run(
+      {
+        ownerIds: [...new Set(keys.map(key => key.ownerId))],
+        serialNumbers: [...new Set(keys.map(key => key.serialNumber))],
+      },
+      this.db,
+    );
+    return filterByKeys(
+      keys.map(key => `${key.ownerId}|${key.serialNumber}`),
+      invoices,
+      invoice => `${invoice.owner_id}|${invoice.serial_number}`,
+    );
+  }
+
+  /** The invoices an owner issued under a number, credit invoices aside. */
+  public getIssuedInvoicesByNumberLoader = new DataLoader(
+    (keys: readonly { ownerId: string; serialNumber: string }[]) =>
+      this.batchIssuedInvoicesByNumber(keys),
+    { cache: false },
   );
 
   private async batchDocumentsByHash(hashes: readonly number[]) {

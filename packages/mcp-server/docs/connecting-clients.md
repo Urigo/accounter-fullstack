@@ -88,7 +88,8 @@ in the app's Allowed Callback URLs: only the desktop app is supported.
 
 3. Connect and sign in. Expect a one-time consent screen: Auth0 always asks for consent when the
    callback is on `localhost`.
-4. Cursor should list the `accounter_*` tools.
+4. Cursor should list `accounter_search`, `accounter_query` and `accounter_feedback`, and
+   `accounter_mutate` where the server enables writes (`MCP_ENABLE_WRITE_TOOLS`).
 
 ## Checking a connection
 

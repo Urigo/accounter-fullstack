@@ -1,7 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import { AdminContextTaxCategoryDialog } from '../admin-context-tax-category-dialog.js';
 import { SecuritiesTaxCategoryDialog } from '../securities-tax-category-dialog.js';
 
@@ -11,12 +11,17 @@ import { SecuritiesTaxCategoryDialog } from '../securities-tax-category-dialog.j
  * what the setting changes.
  */
 
-const { updateSecuritiesContext, updateAdminContextTaxCategory, regenerateLedgerRecords } =
-  vi.hoisted(() => ({
-    updateSecuritiesContext: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
-    updateAdminContextTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
-    regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
-  }));
+const {
+  updateSecuritiesContext,
+  updateAdminContextTaxCategory,
+  regenerateLedgerRecords,
+  insertTaxCategory,
+} = vi.hoisted(() => ({
+  insertTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'tc-created' })),
+  updateSecuritiesContext: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
+  updateAdminContextTaxCategory: vi.fn(async (_variables: unknown) => ({ id: 'context' })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
+}));
 
 vi.mock('urql', () => ({ useQuery: () => [{ data: undefined, fetching: false }, vi.fn()] }));
 
@@ -30,7 +35,7 @@ vi.mock('../../../hooks/use-get-tax-categories.js', () => ({
 }));
 
 vi.mock('../../../hooks/use-insert-tax-category.js', () => ({
-  useInsertTaxCategory: () => ({ fetching: false, insertTaxCategory: vi.fn() }),
+  useInsertTaxCategory: () => ({ fetching: false, insertTaxCategory }),
 }));
 
 vi.mock('../../../hooks/use-update-securities-context.js', () => ({
@@ -167,10 +172,62 @@ describe('tax category dialogs of the ledger errors', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  async function createAndSave(dialog: ReactElement, trigger: string) {
+    act(() =>
+      root.render(
+        <UserContext.Provider
+          value={{ userContext: userInfo, setUserContext: vi.fn(), refreshUserContext: vi.fn() }}
+        >
+          {dialog}
+        </UserContext.Provider>,
+      ),
+    );
+    act(() => button(trigger).click());
+    await act(async () => button('Create and save').click());
+  }
+
+  it('creates the clearing account with IRS code 7290 by default', async () => {
+    await createAndSave(
+      <SecuritiesTaxCategoryDialog
+        taxCategoryKey="FOREIGN_SECURITIES_CLEARING"
+        defaultMode="new"
+      />,
+      'Set Foreign securities clearing account',
+    );
+
+    expect(insertTaxCategory).toHaveBeenCalledWith({
+      fields: {
+        name: 'Foreign securities clearing account',
+        irsCode: 7290,
+        sortCode: undefined,
+      },
+    });
+    expect(updateSecuritiesContext).toHaveBeenCalledWith({
+      input: {
+        taxCategories: [{ key: 'FOREIGN_SECURITIES_CLEARING', taxCategoryId: 'tc-created' }],
+      },
+    });
+  });
+
+  it('gives the other securities tax categories no default IRS code', async () => {
+    await createAndSave(
+      <SecuritiesTaxCategoryDialog taxCategoryKey="FOREIGN_SECURITIES_FEES" defaultMode="new" />,
+      'Set Foreign securities fees',
+    );
+
+    expect(insertTaxCategory).toHaveBeenCalledWith({
+      fields: { name: 'Foreign securities fees', irsCode: undefined, sortCode: undefined },
+    });
+  });
+
   it('saves an admin context tax category without regenerating the ledger', async () => {
     const onDone = vi.fn();
     await chooseAndSave(
-      <AdminContextTaxCategoryDialog role="DEFERRED_TAX_ASSET" chargeId="charge-1" onDone={onDone} />,
+      <AdminContextTaxCategoryDialog
+        role="DEFERRED_TAX_ASSET"
+        chargeId="charge-1"
+        onDone={onDone}
+      />,
       'Set Deferred taxes receivable',
     );
 

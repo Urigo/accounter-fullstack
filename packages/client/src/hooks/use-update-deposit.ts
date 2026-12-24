@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
+import { graphql } from 'react-relay';
 import type { TimelessDateString } from '@/helpers/index.js';
-import { UpdateDepositDocument } from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import type { UseUpdateDepositMutation } from '../relay/__generated__/UseUpdateDepositMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateDeposit(
+const mutation: MutationNode<UseUpdateDepositMutation> = graphql`
+  mutation UseUpdateDepositMutation(
     $id: UUID!
     $name: String
     $openDate: TimelessDate
@@ -38,7 +39,7 @@ const NOTIFICATION_ID = 'updateDeposit';
 
 export const useUpdateDeposit = (): UseUpdateDeposit => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateDepositDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
     loadingMessage: t('Updating deposit…'),
     errorMessage: t('Error updating deposit'),

@@ -66,9 +66,9 @@ the loop differs depending on what you edit:
 yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts on its own
 ```
 
-There is no watch on the generators' _source_: `bob build` has no watch mode, and rebuilding all
-nine on every server-source save would cost more than it saves. Watching their build output instead
-means one explicit generator build is all it takes.
+There is no watch on the generators' _source_: rebuilding all nine on every server-source save would
+cost more than it saves. Watching their build output instead means one explicit generator build is
+all it takes.
 
 Note that nodemon's `--ignore` patterns are **not** anchored to the package directory — an
 `--ignore 'dist/**'` here would also silently swallow `../<generator>/dist/**` and break these

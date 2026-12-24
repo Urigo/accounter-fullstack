@@ -42,12 +42,13 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
+import { ProviderKey } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
+import type { ProviderCredentialStatus } from '@/hooks/use-provider-credentials.js';
 import { useSetGreenInvoiceCredentials } from '@/hooks/use-set-green-invoice-credentials.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
 
-type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
+type StatusEntry = ProviderCredentialStatus;
 
 const formSchema = z.object({
   id: z.string().min(1, t('Required')),

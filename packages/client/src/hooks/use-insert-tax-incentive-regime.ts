@@ -1,15 +1,12 @@
-import {
-  InsertTaxIncentiveRegimeDocument,
-  type InsertTaxIncentiveRegimeMutation,
-  type InsertTaxIncentiveRegimeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseInsertTaxIncentiveRegimeMutation } from '../relay/__generated__/UseInsertTaxIncentiveRegimeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertTaxIncentiveRegime($ownerId: UUID, $input: TaxIncentiveRegimeInput!) {
+const mutation: MutationNode<UseInsertTaxIncentiveRegimeMutation> = graphql`
+  mutation UseInsertTaxIncentiveRegimeMutation($ownerId: UUID, $input: TaxIncentiveRegimeInput!) {
     insertTaxIncentiveRegime(ownerId: $ownerId, input: $input) {
       id
     }
@@ -19,13 +16,13 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseInsertTaxIncentiveRegime = {
   fetching: boolean;
   insertTaxIncentiveRegime: (
-    variables: InsertTaxIncentiveRegimeMutationVariables,
-  ) => Promise<InsertTaxIncentiveRegimeMutation['insertTaxIncentiveRegime'] | void>;
+    variables: UseInsertTaxIncentiveRegimeMutation['variables'],
+  ) => Promise<UseInsertTaxIncentiveRegimeMutation['response']['insertTaxIncentiveRegime'] | void>;
 };
 
 export const useInsertTaxIncentiveRegime = (): UseInsertTaxIncentiveRegime => {
   const { fetching, execute } = useApiMutation({
-    document: InsertTaxIncentiveRegimeDocument,
+    mutation,
     notificationId: 'insertTaxIncentiveRegime',
     loadingMessage: t('Adding tax incentive regime'),
     errorMessage: t('Error adding the tax incentive regime'),

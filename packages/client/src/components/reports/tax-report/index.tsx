@@ -1,14 +1,12 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Navigate, useParams, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import { TaxReportDocument } from '../../../gql/graphql.js';
-import {
-  dedupeFragments,
-  parseYearListSearchParam,
-  parseYearSearchParam,
-} from '../../../helpers/index.js';
+import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { TaxReportQuery } from '../../../relay/__generated__/TaxReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   getReportYearsSearchParams,
   REPORT_REFERENCE_YEAR_PARAM,
@@ -20,16 +18,11 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
 import { TaxReportFilter } from './tax-report-filters.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const taxReportQuery = dedupeFragments(TaxReportDocument);
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TaxReport($reportYear: Int!, $referenceYears: [Int!]!) {
+const taxReportQuery = graphql`
+  query TaxReportQuery($reportYear: Int!, $referenceYears: [Int!]!) {
     taxReport(reportYear: $reportYear, referenceYears: $referenceYears) {
       id
       report {
@@ -39,13 +32,13 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         researchAndDevelopmentExpensesByRecords {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         researchAndDevelopmentExpensesForTax {
           formatted
@@ -54,13 +47,13 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         untaxableGifts {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         businessTripsExcessExpensesAmount {
           formatted
@@ -72,19 +65,22 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         nontaxableLinkage {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         securitiesFairValue {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
+        }
+        adjustedProfit {
+          formatted
         }
         taxableIncome {
           formatted
@@ -94,13 +90,33 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         specialTaxRate
         annualTaxExpense {
           formatted
         }
         taxableLoss {
+          raw
+          formatted
+        }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
           raw
           formatted
         }
@@ -153,6 +169,9 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
             formatted
           }
         }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -161,13 +180,33 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         specialTaxRate
         annualTaxExpense {
           formatted
         }
         taxableLoss {
+          raw
+          formatted
+        }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
           raw
           formatted
         }
@@ -189,7 +228,13 @@ export const TaxReportYearRedirect = (): ReactElement => {
   return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
 };
 
-export const TaxReport = (): ReactElement => {
+export const TaxReport = (): ReactElement => (
+  <RelayProvider>
+    <TaxReportScreen />
+  </RelayProvider>
+);
+
+const TaxReportScreen = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -235,13 +280,14 @@ export const TaxReport = (): ReactElement => {
   );
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: taxReportQuery,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<TaxReportQuery>(
+    taxReportQuery,
+    {
       reportYear: year,
       referenceYears,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   useEffect(() => {
     setFiltersContext(
@@ -263,7 +309,12 @@ export const TaxReport = (): ReactElement => {
   return (
     <PageLayout
       title={t('Tax Report')}
-      headerActions={<PrintToPdfButton filename={`tax_report_${year}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <TaxReportXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`tax_report_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
@@ -277,10 +328,15 @@ export const TaxReport = (): ReactElement => {
                   key={yearReport.year}
                   className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
                 >
-                  {t(
-                    '{year}: the taxable income outside sort code 991 (taxed at the tax rate) and the sort code 991 income (taxed at the regular rate) have opposite signs, so the tax nets a loss against a profit at different rates. Confirm the loss-offset order with the accountant.',
-                    { year: yearReport.year },
-                  )}
+                  {yearReport.taxableIncomeLoss.raw > 0
+                    ? t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the special tax rate on the income with the profit, and the loss stays with the income it came from. The loss here is the business one: whether it may be offset against the other income of the same year (section 28(a)) is for the accountant to confirm.',
+                        { year: yearReport.year },
+                      )
+                    : t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the tax rate on the income with the profit, and the loss stays with the income it came from.',
+                        { year: yearReport.year },
+                      )}
                 </div>
               ))}
           {report && (
@@ -435,6 +491,15 @@ export const TaxReport = (): ReactElement => {
                   commentaryData={report.securitiesFairValue}
                 />
                 <TableRow>
+                  <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
+                  <TableHead>{report.adjustedProfit.formatted}</TableHead>
+                  <TableHead />
+                  {referenceYearsData.map(report => (
+                    <TableHead key={report.year}>{report.adjustedProfit.formatted}</TableHead>
+                  ))}
+                  <TableCell />
+                </TableRow>
+                <TableRow>
                   <TableHead>{t('Taxable Income')}</TableHead>
                   <TableHead>{report.taxableIncome.formatted}</TableHead>
                   <TableHead />
@@ -494,6 +559,67 @@ export const TaxReport = (): ReactElement => {
                     <TableCell />
                   </TableRow>
                 )}
+                {/* with two rates, a loss is carried forward against income of its own rate */}
+                {[report, ...referenceYearsData].some(
+                  yearReport =>
+                    yearReport.taxableLoss.raw > 0 &&
+                    yearReport.taxRate !== yearReport.specialTaxRate,
+                ) && (
+                  <>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Tax Rate')}</TableCell>
+                      <TableCell>{report.taxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.taxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Special Tax Rate')}</TableCell>
+                      <TableCell>{report.specialTaxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.specialTaxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                  </>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLoss.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Of it, Capital Loss (carried against capital gains only)')}
+                    </TableCell>
+                    <TableCell>{report.capitalLoss.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLoss.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLossOffset.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Capital Loss Offset Against Securities Dividends and Interest')}
+                    </TableCell>
+                    <TableCell>{report.capitalLossOffset.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
                 <TableRow>
                   <TableHead>{t('Annual Tax Expense')}</TableHead>
                   <TableHead>{report.annualTaxExpense.formatted}</TableHead>
@@ -503,6 +629,19 @@ export const TaxReport = (): ReactElement => {
                   ))}
                   <TableCell />
                 </TableRow>
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.foreignTaxCredit.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>{t('Of it, Covered by Foreign Tax Credit')}</TableCell>
+                    <TableCell>{report.foreignTaxCredit.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.foreignTaxCredit.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
               </tfoot>
             </Table>
           )}

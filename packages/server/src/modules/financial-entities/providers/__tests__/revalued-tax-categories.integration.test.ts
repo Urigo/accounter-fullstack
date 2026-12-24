@@ -7,6 +7,7 @@ import type { AdminContextProvider } from '../../../admin-context/providers/admi
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { LockedPeriodUseProvider } from '../locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
 
 /**
@@ -44,7 +45,13 @@ function createProvider(): TaxCategoriesProvider {
     getVerifiedAdminContext: () => Promise.resolve({ ownerId: OWNER }),
   } as unknown as AdminContextProvider;
   const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
-  return new TaxCategoriesProvider(db, adminContextProvider);
+  return new TaxCategoriesProvider(
+db,
+adminContextProvider,
+// the owner of this suite is no business row, which an audit entry needs: not written here
+    { log: async () => undefined } as never,
+new LockedPeriodUseProvider(adminContextProvider),
+);
 }
 
 async function seedFinancialEntity(id: string, name: string) {

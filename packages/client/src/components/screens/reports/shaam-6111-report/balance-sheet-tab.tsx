@@ -1,13 +1,12 @@
 'use client';
 
-import { Shaam6111DataContentBalanceSheetFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { BalanceSheetTab_data$key } from '../../../../relay/__generated__/BalanceSheetTab_data.graphql.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { CodeField } from './code-field.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111DataContentBalanceSheet on Shaam6111Data {
+const dataFragment = graphql`
+  fragment BalanceSheetTab_data on Shaam6111Data {
     id
     balanceSheet {
       code
@@ -18,8 +17,8 @@ import { CodeField } from './code-field.js';
 `;
 
 type BalanceSheetTab = {
-  data: FragmentType<typeof Shaam6111DataContentBalanceSheetFragmentDoc>;
-  referenceData?: FragmentType<typeof Shaam6111DataContentBalanceSheetFragmentDoc>;
+  data: BalanceSheetTab_data$key;
+  referenceData?: BalanceSheetTab_data$key;
   showEmptyFields?: boolean;
 };
 
@@ -154,13 +153,10 @@ const currentYearProfitLoss: Array<{ title: string; codes: number[]; sumCode: nu
 ];
 
 export function BalanceSheetTab({ data, referenceData, showEmptyFields = false }: BalanceSheetTab) {
-  const report = getFragmentData(Shaam6111DataContentBalanceSheetFragmentDoc, data);
+  const report = useFragment(dataFragment, data);
   const balanceSheet = report.balanceSheet || [];
 
-  const referenceReport = getFragmentData(
-    Shaam6111DataContentBalanceSheetFragmentDoc,
-    referenceData,
-  );
+  const referenceReport = useFragment(dataFragment, referenceData);
   const referenceBalanceSheet = referenceReport?.balanceSheet || [];
 
   return (

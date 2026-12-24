@@ -68,6 +68,22 @@ export function errorsOf(part: ResponsePart): GraphQLError[] {
   ];
 }
 
+/** The part with `change` applied to every list of errors in it. */
+export function mapErrors(
+  part: ResponsePart,
+  change: (errors: GraphQLError[]) => GraphQLError[],
+): ResponsePart {
+  const changed = <T extends { errors?: GraphQLError[] }>(entry: T): T =>
+    entry.errors ? { ...entry, errors: change(entry.errors) } : entry;
+  return errorsOf(part).length === 0
+    ? part
+    : {
+        ...changed(part),
+        ...(part.incremental && { incremental: part.incremental.map(changed) }),
+        ...(part.completed && { completed: part.completed.map(changed) }),
+      };
+}
+
 type Announced = {
   path: Path;
   key: string;

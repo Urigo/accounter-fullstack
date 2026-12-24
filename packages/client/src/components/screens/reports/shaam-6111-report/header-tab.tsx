@@ -1,15 +1,13 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
 import { Fragment } from 'react/jsx-runtime';
-import {
-  ReportingMethod,
-  Shaam6111DataContentHeaderBusinessFragmentDoc,
-  Shaam6111DataContentHeaderFragmentDoc,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import { t } from '../../../../i18n/index.js';
+import { ReportingMethod } from '../../../../gql/schema-types.js';
+import { direction, t } from '../../../../i18n/index.js';
+import type { HeaderTab_business$key } from '../../../../relay/__generated__/HeaderTab_business.graphql.js';
+import type { HeaderTab_data$key } from '../../../../relay/__generated__/HeaderTab_data.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
@@ -27,9 +25,8 @@ import {
 import { HeaderSettingsDialog } from './header-settings-dialog.js';
 import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111DataContentHeader on Shaam6111Data {
+const dataFragment = graphql`
+  fragment HeaderTab_data on Shaam6111Data {
     id
     header {
       taxYear
@@ -60,9 +57,8 @@ import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
     }
   }
 `;
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Shaam6111DataContentHeaderBusiness on Business {
+const businessFragment = graphql`
+  fragment HeaderTab_business on Business {
     id
     name
   }
@@ -74,8 +70,8 @@ const getBooleanText = (value: boolean) => {
 };
 
 type HeaderTabProps = {
-  data: FragmentType<typeof Shaam6111DataContentHeaderFragmentDoc>;
-  businessInfo: FragmentType<typeof Shaam6111DataContentHeaderBusinessFragmentDoc>;
+  data: HeaderTab_data$key;
+  businessInfo: HeaderTab_business$key;
   businessId: string;
   year: number;
   /** Header warnings (unset fields), from the report validation */
@@ -91,8 +87,8 @@ export function HeaderTab({
   warnings,
   onSettingsSaved,
 }: HeaderTabProps) {
-  const { header } = getFragmentData(Shaam6111DataContentHeaderFragmentDoc, data);
-  const business = getFragmentData(Shaam6111DataContentHeaderBusinessFragmentDoc, businessInfo);
+  const { header } = useFragment(dataFragment, data);
+  const business = useFragment(businessFragment, businessInfo);
   const canEdit = useCanEditShaam6111Settings(businessId);
   return (
     <TabsContent value="header" className="border rounded-md p-4">
@@ -113,7 +109,7 @@ export function HeaderTab({
         </div>
       )}
       {warnings.length > 0 && (
-        <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900" dir="ltr">
+        <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900" dir={direction}>
           <AlertTriangle className="h-4 w-4 text-amber-700!" />
           <AlertTitle>{t('Header fields to set')}</AlertTitle>
           <AlertDescription>

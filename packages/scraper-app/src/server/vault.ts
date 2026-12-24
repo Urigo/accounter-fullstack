@@ -65,7 +65,7 @@ export const IsracardAmexAccountSchema = z.object({
       acceptedCardNumbers: z.array(z.string()).optional(),
       /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
-      /** @deprecated Ported from `scraper-local-app` and kept so saving a source keeps it; nothing reads it. */
+      /** @deprecated Ported from the CLI scraper that came before this app, and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),

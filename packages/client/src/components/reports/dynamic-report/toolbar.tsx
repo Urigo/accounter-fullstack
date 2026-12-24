@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   CalendarRange,
   ChevronDown,
@@ -83,6 +84,8 @@ interface ToolbarProps {
   onDuplicate: () => void;
   onDelete: () => void;
   onDownloadCSV: () => void;
+  /** The Excel download, beside the CSV one */
+  xlsxButton?: ReactNode;
   isLocked?: boolean;
   /** True while a draft is loaded: the draft owns its period, so the pickers are read-only. */
   datesDisabled?: boolean;
@@ -142,6 +145,7 @@ export function Toolbar({
   onDuplicate,
   onDelete,
   onDownloadCSV,
+  xlsxButton,
   isLocked = false,
   datesDisabled = false,
   onChangePeriod,
@@ -270,7 +274,7 @@ export function Toolbar({
       </div>
 
       {/* Right side: Template controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {!isLocked && (
           <div className="flex items-center gap-2">
             <Switch id="edit-mode" checked={editMode} onCheckedChange={onEditModeChange} />
@@ -433,6 +437,7 @@ export function Toolbar({
           <Download className="size-4 me-2" />
           {t('Download CSV')}
         </Button>
+        {xlsxButton}
       </div>
     </div>
   );

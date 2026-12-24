@@ -18,11 +18,16 @@ import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { isAccountingDocument, isReceipt } from '../../documents/helpers/common.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { OwnTransfersProvider } from '../../transactions/providers/own-transfers.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
-import { chargeRequiresMatch } from '../helpers/awaiting-match-queue.helper.js';
+import {
+  mayBeDocumentCandidate,
+  mayBeTransactionCandidate,
+} from '../helpers/awaiting-match-queue.helper.js';
 import { classifyCandidateCharge } from '../helpers/candidate-classifier.helper.js';
 import { getDateWindow } from '../helpers/candidate-filter.helper.js';
 import { validateChargeIsUnmatched } from '../helpers/charge-validator.helper.js';
+import { filterMatchableCharges } from '../helpers/matchable-charges.helper.js';
 import {
   ChargeType,
   type AutoMatchChargesResult,
@@ -45,6 +50,31 @@ import { aggregateTransactions } from './transaction-aggregator.js';
  */
 export const MATCH_SCORING_CONCURRENCY = 5;
 
+/** Max number of matches suggested for one charge. */
+const MAX_MATCHES = 5;
+
+/**
+ * The matches to suggest for a charge: first the charges holding the other side of its transfer
+ * between own accounts, then the document / transaction matches.
+ */
+function combineMatches(
+  transferMatches: readonly Pick<ChargeMatchProto, 'chargeId' | 'confidenceScore'>[] | undefined,
+  matches: readonly MatchResult[],
+): ChargeMatchProto[] {
+  return [
+    ...(transferMatches ?? []).map(({ chargeId, confidenceScore }) => ({
+      chargeId,
+      confidenceScore,
+      reasons: ['OWN_ACCOUNT_TRANSFER' as const],
+    })),
+    ...matches.map(({ chargeId, confidenceScore, reasons }) => ({
+      chargeId,
+      confidenceScore,
+      reasons,
+    })),
+  ].slice(0, MAX_MATCHES);
+}
+
 /**
  * Charges Matcher Provider
  *
@@ -60,6 +90,7 @@ export class ChargesMatcherProvider {
     private chargesProvider: ChargesProvider,
     private transactionsProvider: TransactionsProvider,
     private documentsProvider: DocumentsProvider,
+    private ownTransfersProvider: OwnTransfersProvider,
     @Inject(CONTEXT) private context: GraphQLModules.ModuleContext,
   ) {}
 
@@ -120,12 +151,18 @@ export class ChargesMatcherProvider {
     });
 
     // Step 6: Load transactions and documents for the candidate charges,
-    // classifying each into the shape the matching algorithm consumes. Charge
-    // types that never require a document match (e.g. BANK_DEPOSIT,
-    // CREDITCARD_BANK, VAT) are dropped first — they can't be valid matches and
-    // skipping them avoids loading their transactions/documents.
+    // classifying each into the shape the matching algorithm consumes. Only
+    // charges of the other kind can match (documents for transactions, and the
+    // other way round), and only of a type that pairs the two, so the rest of
+    // the window (most of it) is dropped by its counts and type before anything
+    // is loaded for it.
     const candidateChargesWithData = await this.hydrateCandidateCharges(
-      candidateCharges.filter(chargeRequiresMatch),
+      await filterMatchableCharges(
+        candidateCharges.filter(
+          hasTransactions ? mayBeDocumentCandidate : mayBeTransactionCandidate,
+        ),
+        this.context.injector,
+      ),
       chargeId,
     );
 
@@ -143,24 +180,18 @@ export class ChargesMatcherProvider {
       };
     }
 
-    // Step 8: Call core findMatches function
-    const matches: MatchResult[] = await findMatches(
-      sourceChargeData,
-      candidateChargesWithData,
-      ownerId,
-      this.context.injector,
-      {
-        maxMatches: 5,
+    // Step 8: Call core findMatches function, and look for the other side of an own transfer
+    const [matches, transferMatches] = await Promise.all([
+      findMatches(sourceChargeData, candidateChargesWithData, ownerId, this.context.injector, {
+        maxMatches: MAX_MATCHES,
         dateWindowMonths: 12,
-      },
-    );
+      }),
+      this.ownTransfersProvider.getMatchesByChargeIds(ownerId, [chargeId]),
+    ]);
 
     // Step 9: Format and return result
     return {
-      matches: matches.map(match => ({
-        chargeId: match.chargeId,
-        confidenceScore: match.confidenceScore,
-      })),
+      matches: combineMatches(transferMatches.get(chargeId), matches),
     };
   }
 
@@ -259,17 +290,42 @@ export class ChargesMatcherProvider {
     const windowEnd = getDateWindow(maxTimelessDate(...referenceDates)!, 12).maxDate;
 
     // Single candidate-pool query + single hydration/classification for the batch.
-    // Drop charge types that never require a document match (e.g. BANK_DEPOSIT,
-    // CREDITCARD_BANK, VAT) before hydrating — they can't be valid matches and
-    // skipping them avoids loading their transactions/documents.
+    // Only charges of a kind some source can match are hydrated (documents for
+    // transaction sources, transactions for document sources), and only of a
+    // type that pairs the two: the rest of the window is dropped by its counts
+    // and type before anything is loaded for it.
     const candidateCharges = await this.chargesProvider.getChargesByFilters({
       ownerIds: [ownerId],
       fromAnyDate: windowStart,
       toAnyDate: windowEnd,
     });
-    const candidatePool = await this.hydrateCandidateCharges(
-      candidateCharges.filter(chargeRequiresMatch),
+    const hasTransactionSource = validSources.some(
+      ({ sourceChargeData }) => 'transactions' in sourceChargeData,
     );
+    const hasDocumentSource = validSources.some(
+      ({ sourceChargeData }) => 'documents' in sourceChargeData,
+    );
+    const candidatePool = await this.hydrateCandidateCharges(
+      await filterMatchableCharges(
+        candidateCharges.filter(
+          candidate =>
+            (hasTransactionSource && mayBeDocumentCandidate(candidate)) ||
+            (hasDocumentSource && mayBeTransactionCandidate(candidate)),
+        ),
+        this.context.injector,
+      ),
+    );
+
+    // Other sides of own transfers, looked up once for the batch. Best-effort like the scoring
+    const transferMatches = await this.ownTransfersProvider
+      .getMatchesByChargeIds(
+        ownerId,
+        validSources.map(({ chargeId }) => chargeId),
+      )
+      .catch((error: unknown) => {
+        console.error('Failed to look for own transfers:', error);
+        return new Map<string, ChargeMatchProto[]>();
+      });
 
     // Score sources against the shared pool with bounded concurrency, so a large
     // queue (up to 100 charges for BY_SCORE) can't exhaust the DB pool or spike CPU
@@ -284,15 +340,9 @@ export class ChargesMatcherProvider {
             candidates,
             ownerId,
             this.context.injector,
-            { maxMatches: 5, dateWindowMonths: 12 },
+            { maxMatches: MAX_MATCHES, dateWindowMonths: 12 },
           );
-          matchesByChargeId.set(
-            chargeId,
-            matches.map(match => ({
-              chargeId: match.chargeId,
-              confidenceScore: match.confidenceScore,
-            })),
-          );
+          matchesByChargeId.set(chargeId, combineMatches(transferMatches.get(chargeId), matches));
         } catch (error) {
           console.error(`Failed to evaluate matches for charge ${chargeId}:`, error);
           matchesByChargeId.set(chargeId, []);
@@ -359,10 +409,18 @@ export class ChargesMatcherProvider {
 
     // Step 1: Load all charges for this user
     const prevYear = addYearsToTimelessDate(todayTimelessDate(), -1);
-    const allCharges = await this.chargesProvider.getChargesByFilters({
+    const chargesOfYear = await this.chargesProvider.getChargesByFilters({
       ownerIds: [ownerId],
       fromAnyDate: prevYear,
     });
+    // Only unmatched charges take part, as sources and as candidates, and only of a type that
+    // pairs transactions with documents: the rest is dropped before anything is loaded for it
+    const allCharges = await filterMatchableCharges(
+      chargesOfYear.filter(
+        charge => mayBeDocumentCandidate(charge) || mayBeTransactionCandidate(charge),
+      ),
+      this.context.injector,
+    );
 
     // Step 2: Load transactions and documents for all charges
     const chargesWithData: ChargeWithData[] = [];

@@ -20,44 +20,9 @@ import {
 } from '../../ui/command.js';
 import { Label } from '../../ui/label.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { NumberInput } from './number-input.js';
 
 const CURRENCIES = Object.values(Currency);
-
-type CurrencyCodeProps = {
-  label?: string;
-  error?: string;
-  value?: string;
-  onChange?: (value: string) => void;
-  disabled?: boolean;
-  name?: string;
-  form?: string;
-};
-
-export const CurrencyCodeInput = forwardRef<HTMLButtonElement, CurrencyCodeProps>(
-  function CurrencyCodeInput({ label, value, onChange, disabled, name, form }) {
-    // Portal into the surrounding modal layer when there is one — see `usePortalContainer`.
-    const portalContainer = usePortalContainer();
-    return (
-      <div className="bottom-0 mt-6">
-        {label && <Label className="sr-only">{label}</Label>}
-        <Select value={value} onValueChange={onChange} disabled={disabled} name={name} form={form}>
-          <SelectTrigger>
-            <SelectValue placeholder={t('Currency')} />
-          </SelectTrigger>
-          <SelectContent container={portalContainer}>
-            {CURRENCIES.map(currency => (
-              <SelectItem key={currency} value={currency}>
-                {currency}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  },
-);
 
 type CurrencyCodeFieldProps = {
   name?: string;
@@ -264,8 +229,8 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
         data-slot="currency-input"
         data-invalid={invalid || undefined}
         className={cn(
-          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-gray-200 bg-transparent shadow-xs transition-[color,box-shadow] ',
-          'focus-within:border-gray-950 focus-within:ring-[3px] focus-within:ring-gray-950/50 ',
+          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow] ',
+          'focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 ',
           'data-invalid:border-red-500 data-invalid:ring-red-500/20 ',
           'has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50',
         )}

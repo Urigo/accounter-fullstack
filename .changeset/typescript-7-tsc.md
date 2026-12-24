@@ -2,7 +2,6 @@
 '@accounter/green-invoice-graphql': patch
 '@accounter/israeli-payroll': patch
 '@accounter/israeli-payroll-forms': patch
-'@accounter/israeli-vat-scraper': patch
 '@accounter/masav-generator': patch
 '@accounter/modern-poalim-scraper': patch
 '@accounter/opcn1214-generator': patch

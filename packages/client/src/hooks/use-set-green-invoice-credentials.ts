@@ -1,14 +1,11 @@
-import {
-  SetGreenInvoiceCredentialsDocument,
-  type SetGreenInvoiceCredentialsMutation,
-  type SetGreenInvoiceCredentialsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetGreenInvoiceCredentialsMutation } from '../relay/__generated__/UseSetGreenInvoiceCredentialsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetGreenInvoiceCredentials($id: String!, $secret: String!) {
+const mutation: MutationNode<UseSetGreenInvoiceCredentialsMutation> = graphql`
+  mutation UseSetGreenInvoiceCredentialsMutation($id: String!, $secret: String!) {
     setGreenInvoiceCredentials(id: $id, secret: $secret) {
       ... on ProviderCredentialResult {
         id
@@ -23,12 +20,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type SetGreenInvoiceCredentialsResult =
-  SetGreenInvoiceCredentialsMutation['setGreenInvoiceCredentials'];
+  UseSetGreenInvoiceCredentialsMutation['response']['setGreenInvoiceCredentials'];
 
 type UseSetGreenInvoiceCredentials = {
   fetching: boolean;
   setCredentials: (
-    variables: SetGreenInvoiceCredentialsMutationVariables,
+    variables: UseSetGreenInvoiceCredentialsMutation['variables'],
   ) => Promise<SetGreenInvoiceCredentialsResult | void>;
 };
 
@@ -36,7 +33,7 @@ const NOTIFICATION_ID = 'set-green-invoice-credentials';
 
 export const useSetGreenInvoiceCredentials = (): UseSetGreenInvoiceCredentials => {
   const { fetching, execute } = useApiMutation({
-    document: SetGreenInvoiceCredentialsDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Saving Green Invoice credentials'),
     errorMessage: t('Failed to save Green Invoice credentials'),

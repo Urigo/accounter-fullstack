@@ -78,6 +78,8 @@ describe('useLogin', () => {
     expect(call.authorizationParams.scope).toBe('openid profile email offline_access');
     // Not a re-prompt: an existing browser session should be reused silently.
     expect(call.authorizationParams.prompt).toBeUndefined();
+    // Nor the sign-up form: that is for someone who says they have no login yet.
+    expect(call.authorizationParams.screen_hint).toBeUndefined();
     expect(sessionStorage.getItem('auth:returnTo')).toBe(ROUTES.APP_HOME);
 
     await cleanup();
@@ -98,6 +100,18 @@ describe('useLogin', () => {
 
     const [call] = loginWithRedirectMock.mock.calls[0];
     expect(call.authorizationParams.prompt).toBe('login');
+
+    await cleanup();
+  });
+
+  it('opens the sign-up form for someone who has no login yet', async () => {
+    const { cleanup } = await clickLogin({ signUp: true });
+
+    const [call] = loginWithRedirectMock.mock.calls[0];
+    expect(call.authorizationParams.screen_hint).toBe('signup');
+    // Still the same login in every other way.
+    expect(call.appState).toEqual({ returnTo: ROUTES.APP_HOME });
+    expect(call.authorizationParams.prompt).toBeUndefined();
 
     await cleanup();
   });

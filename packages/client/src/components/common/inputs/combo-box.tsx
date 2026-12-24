@@ -212,10 +212,14 @@ function Trigger({
   // the trigger's own layout classes — which is why `justify-start` never took effect and the
   // Button fell back to its base `justify-center`.
   const button = (
-    <Button variant="outline" className={cn('w-full justify-between', className)} {...triggerProps}>
+    <Button
+      variant="outline"
+      className={cn('w-full justify-between border-input font-normal', className)}
+      {...triggerProps}
+    >
       {/* The label takes the free space and truncates, so a long option cannot push the
           chevron off the right edge. */}
-      <span className="truncate text-start">
+      <span className={cn('truncate text-start', !selectedOption && 'text-muted-foreground')}>
         {selectedOption ? selectedOption.label : placeholder}
       </span>
       <ChevronDownIcon

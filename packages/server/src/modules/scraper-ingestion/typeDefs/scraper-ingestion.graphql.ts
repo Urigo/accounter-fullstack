@@ -61,17 +61,63 @@ export default gql`
     description: String
   }
 
+  " The SWIFT message of a foreign bank transfer (wire), field by field as the bank received it. A field the message does not have is null. Text is as the banks wrote it, line breaks included; names in it are what the sender typed "
+  type SwiftTransferDetails {
+    " the other party, as the bank lists the transfer "
+    partyName: String
+    " the sender's name, as the bank reads it from the message "
+    orderingCustomerName: String
+    " field 20: the reference the sending bank gave the transfer "
+    sendersReference: String
+    " field 23B: the kind of transfer, usually CRED "
+    bankOperationCode: String
+    " field 23E: instructions for the receiving bank "
+    instructionCode: String
+    " field 32A: value date, currency and the amount that settled between the banks, such as 240115USD4980,00 "
+    valueDateAndAmount: String
+    " field 33B: currency and the amount the sender ordered, before fees on the way, such as USD5000,00 "
+    instructedAmount: String
+    " field 36: exchange rate, when the ordered and the settled currency differ "
+    exchangeRate: String
+    " field 50F or 50K: the sender (ordering customer): account, name and address. In the 50F form each line opens with its number, such as 1/ before the name "
+    orderingCustomer: String
+    " field 52A or 52D: the sender's bank "
+    orderingInstitution: String
+    " field 53A or 53B: the correspondent bank of the sending bank "
+    sendersCorrespondent: String
+    " field 54A: the correspondent bank of the receiving bank "
+    receiversCorrespondent: String
+    " field 57A or 57D: the bank that holds the beneficiary's account "
+    accountWithInstitution: String
+    " field 59 or 59F: the beneficiary: account, name and address "
+    beneficiaryCustomer: String
+    " field 70: remittance information, what the payment is for: invoice numbers, a transfer id (after /ROC/) "
+    remittanceInformation: String
+    " field 71A: who pays the banks' charges: OUR (sender), SHA (shared) or BEN (beneficiary) "
+    detailsOfCharges: String
+    " field 71F: charges the banks on the way took off the amount "
+    sendersCharges: String
+    " field 72: notes from the sending bank to the receiving bank "
+    senderToReceiverInformation: String
+    " field 77B: regulatory reporting "
+    regulatoryReporting: String
+  }
+
   extend interface Transaction {
     " the bank's status of the foreign (SWIFT) transfer this transaction came from, such as a transfer's fee; null for any other transaction "
     swiftStatus: SwiftTransferStatus
+    " the full SWIFT message of the foreign transfer (wire) this transaction came from: sender, banks on the way, references, amounts and what it was for. It is on the transfer's fee line, which sits in the charge of the transfer; null for any other transaction "
+    swiftTransfer: SwiftTransferDetails
   }
 
   extend type CommonTransaction {
     swiftStatus: SwiftTransferStatus
+    swiftTransfer: SwiftTransferDetails
   }
 
   extend type ConversionTransaction {
     swiftStatus: SwiftTransferStatus
+    swiftTransfer: SwiftTransferDetails
   }
 
   extend type ChargeMetadata {
@@ -1172,13 +1218,16 @@ export default gql`
     dismissBankValueDateRestatement(id: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Store the shekel account transactions of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimIlsTransactions(transactions: [PoalimIlsTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimForeignTransactions(
       transactions: [PoalimForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the SWIFT transfers of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimSwiftTransactions(swifts: [PoalimSwiftTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
@@ -1192,9 +1241,11 @@ export default gql`
       beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the securities held at Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimSecurities(securities: [PoalimSecurityInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the securities transactions of Bank Hapoalim. A row already stored is updated with the fields the bank restated "
     uploadPoalimSecuritiesTransactions(
       transactions: [PoalimSecurityTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
@@ -1209,38 +1260,48 @@ export default gql`
       restatements: [PoalimSecurityPriceRestatementInput!]!
     ): PoalimSecurityPricesApplyResult! @requiresRole(role: "scraper")
 
+    " Store the tax events of deposits at Bank Hapoalim. An event already stored is updated "
     uploadPoalimDepositTaxEvents(events: [PoalimDepositTaxEventInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Isracard. Rows already stored are skipped "
     uploadIsracardTransactions(transactions: [IsracardTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of American Express. Rows already stored are skipped "
     uploadAmexTransactions(transactions: [AmexTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Cal. Rows already stored are skipped "
     uploadCalTransactions(transactions: [CalTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the account transactions of Discount Bank. Rows already stored are skipped "
     uploadDiscountTransactions(transactions: [DiscountTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Max. Rows already stored are skipped "
     uploadMaxTransactions(transactions: [MaxTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store daily exchange rates. Dates already stored are skipped "
     uploadCurrencyRates(rates: [CurrencyRateInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
       @deprecated(
         reason: "The server syncs Bank of Israel exchange rates itself (syncExchangeRates and a daily job). Kept for the legacy scraper rollback path."
       )
 
+    " Store the shekel account transactions of Bank Otsar Hahayal. Rows already stored are skipped "
     uploadOtsarHahayalIlsTransactions(
       transactions: [OtsarHahayalIlsTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Otsar Hahayal. Rows already stored are skipped "
     uploadOtsarHahayalForeignTransactions(
       transactions: [OtsarHahayalForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Bank Otsar Hahayal. Rows already stored are skipped; ones the bank restated wait in pendingRestatements "
     uploadOtsarHahayalCreditCardTransactions(
       transactions: [OtsarHahayalCreditCardTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
@@ -1250,17 +1311,21 @@ export default gql`
       restatements: [OtsarHahayalCreditCardRestatementInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the shekel account transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiIlsTransactions(transactions: [LeumiIlsTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiForeignTransactions(
       transactions: [LeumiForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiCreditCardTransactions(
       transactions: [LeumiCreditCardTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the account transactions of Payoneer. Rows already stored are skipped "
     uploadPayoneerTransactions(transactions: [PayoneerTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
   }

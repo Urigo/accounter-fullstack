@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -20,9 +19,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * The report owner and the second tenant are companies of their own (each with its own user), so
  * the suite can use a real tax year (2024) and never touches the shared admin business.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

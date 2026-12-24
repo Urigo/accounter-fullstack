@@ -9,11 +9,10 @@ const { batchMock, updateMock, sortMock } = vi.hoisted(() => ({
   sortMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useMutation: (document: { definitions?: Array<{ name?: { value: string } }> }) => {
-    const name = document.definitions?.[0]?.name?.value;
-    if (name === 'UpdateSortCode') return [{}, sortMock];
-    return [{}, name === 'BatchUpdateBusinesses' ? batchMock : updateMock];
+vi.mock('../../../../relay/use-mutation.js', () => ({
+  useMutation: ({ params: { name } }: { params: { name: string } }) => {
+    if (name === 'UseUpdateSortCodeMutation') return [{}, sortMock];
+    return [{}, name === 'UseBatchUpdateBusinessesMutation' ? batchMock : updateMock];
   },
 }));
 
@@ -25,7 +24,6 @@ describe('useClassifyEntities', () => {
   let classify: ReturnType<typeof useClassifyEntities>['classify'];
 
   function Harness(): ReactElement {
-    // oxlint-disable-next-line react-hooks/globals -- the test reads what the hook returned
     classify = useClassifyEntities().classify;
     return <div />;
   }
@@ -98,6 +96,133 @@ describe('useClassifyEntities', () => {
 
     expect(result.failedIds).toEqual(businessIds.slice(0, 25));
     expect(result.error).toBe('network');
+  });
+
+  describe('a refusal of the ledger lock', () => {
+    const refusal = (financialEntityIds: string[], reopenTo: string, message: string) => ({
+      error: {
+        message: `[GraphQL] ${message}`,
+        graphQLErrors: [
+          {
+            message,
+            extensions: {
+              code: 'LEDGER_LOCK_CLASSIFICATION_ERROR',
+              financialEntityIds,
+              ledgerLock: '2024-12-31',
+              reopenTo,
+            },
+          },
+        ],
+      },
+    });
+    const saved = { data: { batchUpdateBusinesses: [] } };
+
+    it('fails only the businesses it names, and sends the rest of the chunk again', async () => {
+      batchMock
+        .mockResolvedValueOnce(refusal(['b3', 'b7'], '2023-03-02', 'locked: b3, b7'))
+        .mockResolvedValueOnce(saved);
+      const businessIds = ids(10);
+
+      const result = await classify({
+        field: 'sortCode',
+        code: 410,
+        businessIds,
+        taxCategoryIds: [],
+      });
+
+      expect(result).toEqual({
+        failedIds: ['b3', 'b7'],
+        error: 'locked: b3, b7',
+        lockRefused: true,
+      });
+      expect(batchMock).toHaveBeenCalledTimes(2);
+      expect(batchMock.mock.calls[1]?.[0].businessIds).toEqual(
+        businessIds.filter(id => id !== 'b3' && id !== 'b7'),
+      );
+    });
+
+    it('does not send again when every business of the chunk is refused', async () => {
+      batchMock.mockResolvedValueOnce(refusal(['b0', 'b1'], '2023-03-02', 'locked'));
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 1,
+        businessIds: ids(2),
+        taxCategoryIds: [],
+      });
+
+      expect(result.failedIds).toEqual(['b0', 'b1']);
+      expect(batchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails the whole chunk when the refusal names none of its businesses', async () => {
+      batchMock.mockResolvedValueOnce(refusal([], '2023-03-02', 'locked'));
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 1,
+        businessIds: ids(3),
+        taxCategoryIds: [],
+      });
+
+      expect(result.failedIds).toEqual(ids(3));
+      expect(result.lockRefused).toBe(true);
+      expect(batchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails the rest of the chunk when it fails again for another reason', async () => {
+      batchMock
+        .mockResolvedValueOnce(refusal(['b0'], '2023-03-02', 'locked: b0'))
+        .mockResolvedValueOnce({ error: { message: 'boom', graphQLErrors: [] } });
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 1,
+        businessIds: ids(3),
+        taxCategoryIds: [],
+      });
+
+      expect(result).toEqual({
+        failedIds: ['b0', 'b1', 'b2'],
+        error: 'locked: b0',
+        lockRefused: true,
+      });
+    });
+
+    it('gives one date for all of them when several calls are refused: the earliest', async () => {
+      batchMock
+        .mockResolvedValueOnce(refusal(['b1'], '2024-06-29', 'locked: b1.'))
+        .mockResolvedValueOnce(saved)
+        .mockResolvedValueOnce(refusal(['b25', 'b26'], '2023-03-02', 'locked: b25, b26.'))
+        .mockResolvedValueOnce(saved);
+      updateMock.mockResolvedValueOnce(refusal(['t1'], '2024-01-14', 'locked: t1.'));
+
+      const result = await classify({
+        field: 'sortCode',
+        code: 410,
+        businessIds: ids(30),
+        taxCategoryIds: ['t1'],
+      });
+
+      expect(result.failedIds.toSorted()).toEqual(['b1', 'b25', 'b26', 't1']);
+      expect(result.lockRefused).toBe(true);
+      expect(result.error).toMatch(
+        /^locked: (b1|t1)\. 3 more could not be moved for the same reason\. To move them all, reopen the ledger with 2023-03-02 as the new lock date\.$/,
+      );
+    });
+
+    it('reports a failure that is not the lock as before', async () => {
+      batchMock.mockResolvedValueOnce({ error: { message: 'boom', graphQLErrors: [] } });
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 1,
+        businessIds: ids(2),
+        taxCategoryIds: [],
+      });
+
+      expect(result).toEqual({ failedIds: ['b0', 'b1'], error: 'boom' });
+    });
   });
 
   describe('sort codes', () => {

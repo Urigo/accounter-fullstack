@@ -7,9 +7,10 @@ table. Super-admins are platform operators — they are not tied to any tenant b
 created or managed through the app itself.
 
 Super-admin status gates the `bootstrapNewClient` mutation, which provisions a fully new tenant from
-scratch, and the `adminTenants` query, which lists every tenant. In the app, a super-admin gets a
-**Super Admin** link in the sidebar: it opens `/admin`, which lists the tenants and creates new
-ones.
+scratch, the `adminTenants` query, which lists every tenant, and the workspace requests: the
+`adminWorkspaceRequests` query and the `declineWorkspaceRequest` mutation. In the app, a super-admin
+gets a **Super Admin** link in the sidebar: it opens `/admin`, which lists the tenants, creates new
+ones, and shows the [workspace requests](#workspace-requests) waiting for an answer.
 
 ---
 
@@ -81,11 +82,56 @@ What this creates in a single transaction:
 5. Cross-year tax categories (4): expenses/income to pay/advance
 6. The admin context wiring all of the above together, stored on the admin business's
    `businesses_admin` row
-7. A blocked Auth0 user for the new owner's email
+7. A blocked Auth0 user for the new owner's email. Not when the tenant is created for a
+   [workspace request](#workspace-requests): the requester already has a login, and it is that login
+   that gets invited.
 8. An invitation row — the returned `invitationToken` is sent to the new owner out-of-band
 
 The new owner accepts the invitation via the existing `acceptInvitation` mutation, which unblocks
 their Auth0 account and activates their tenant.
+
+---
+
+## Workspace Requests
+
+Someone who signs in and has no workspace lands on `/welcome`. With a verified email and no
+invitation waiting, that screen has a form that asks for a workspace: the company's name and number,
+the banks and cards it uses, and optionally its accountant and a note. Submitting it calls
+`requestWorkspace`, which stores the request in `accounter_schema.workspace_requests`.
+
+- **Who asked is never typed.** The request is stored under the Auth0 login of the caller and the
+  email address Auth0 verified for it. An unverified address is refused, with a message that says to
+  verify it first.
+- **One open request per login.** Sending the form again replaces the details of the open request.
+  The requester sees "Request received" with what they sent, and can edit it until it is answered.
+- **Nobody is emailed.** A new request shows as a count on the **Requests** tab of `/admin`; look
+  there. The requester is not notified of the answer either: they see it on `/welcome`.
+
+Each request in the **Requests** tab has two answers:
+
+- **Approve** opens the create-tenant form filled from the request: the company name, the company
+  number and, read-only, the requester's address as the owner. Fill in the registration date (and
+  correct the rest against the registry), then create the tenant. That is the approval:
+  `bootstrapNewClient` is called with `workspaceRequestId`, and in its one transaction it locks the
+  request, creates the tenant, writes the invitation for the requester's own Auth0 login (so no
+  blocked placeholder user is created) and marks the request `APPROVED`, linked to the new business.
+  If anything fails, the request stays open. The owner email must be the requester's: the server
+  refuses another address. The requester then finds the invitation under "You've been invited" on
+  `/welcome` and accepts it there; the invitation link shown after creating works too. Tell them it
+  is ready.
+- **Decline** asks for an optional reason and calls `declineWorkspaceRequest`. The request becomes
+  `DECLINED`, the requester reads the reason on `/welcome`, and the form is offered to them again,
+  filled with what they sent. A declined request is kept, and a new one is a new row.
+
+An approved request whose invitation expired unaccepted (seven days) leaves the requester with a
+message to write to us. There is no re-send yet: switch to the tenant (whoever created it is a
+member) and invite them again from its user management, in the Invitations tab.
+
+What a request says is written by someone who is not a user yet. `adminWorkspaceRequests` is
+therefore closed to AI agents (`QUERIES_CLOSED_TO_AGENTS`), and neither mutation is marked `@agent`.
+The table has no tenant and no row-level security, like `invitations`: the requester side reads and
+writes only rows of the caller's own verified login, and the super-admin side starts every method
+with `requireSuperAdmin()`.
 
 ---
 
@@ -123,19 +169,25 @@ This prevents a compromised app process from self-promoting to super-admin statu
 
 ## Related Files
 
-| File                                                                                | Purpose                                           |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `packages/server/scripts/seed-super-admin.ts`                                       | Seed script to register a super-admin             |
-| `packages/server/src/modules/auth/providers/super-admin.provider.ts`                | Runtime authorization check (`requireSuperAdmin`) |
-| `packages/server/src/modules/onboarding/providers/admin-onboarding.provider.ts`     | `bootstrapNewClient` orchestration                |
-| `packages/server/src/modules/onboarding/providers/admin-tenants.provider.ts`        | `adminTenants`: the cross-tenant tenant list      |
-| `packages/client/src/components/screens/admin/admin-dashboard.tsx`                  | The `/admin` dashboard                            |
-| `packages/migrations/src/actions/2026-05-12T14-00-00.create-super-admins-table.ts`  | Migration: `super_admins` table                   |
-| `packages/migrations/src/actions/2026-05-12T17-30-00.rls-super-admins-read-only.ts` | Migration: RLS on `super_admins`                  |
+| File                                                                                    | Purpose                                            |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `packages/server/scripts/seed-super-admin.ts`                                           | Seed script to register a super-admin              |
+| `packages/server/src/modules/auth/providers/super-admin.provider.ts`                    | Runtime authorization check (`requireSuperAdmin`)  |
+| `packages/server/src/modules/onboarding/providers/admin-onboarding.provider.ts`         | `bootstrapNewClient` orchestration                 |
+| `packages/server/src/modules/onboarding/providers/admin-tenants.provider.ts`            | `adminTenants`: the cross-tenant tenant list       |
+| `packages/server/src/modules/onboarding/providers/workspace-requests.provider.ts`       | `requestWorkspace` and the requester's own request |
+| `packages/server/src/modules/onboarding/providers/admin-workspace-requests.provider.ts` | Listing, declining and approving requests          |
+| `packages/client/src/components/screens/admin/admin-dashboard.tsx`                      | The `/admin` dashboard                             |
+| `packages/client/src/components/screens/admin/workspace-requests.tsx`                   | The **Requests** tab                               |
+| `packages/client/src/components/screens/workspace-request.tsx`                          | The request form on `/welcome`                     |
+| `packages/migrations/src/actions/2026-12-24T12-00-00.workspace-requests.ts`             | Migration: `workspace_requests` table              |
+| `packages/migrations/src/actions/2026-05-12T14-00-00.create-super-admins-table.ts`      | Migration: `super_admins` table                    |
+| `packages/migrations/src/actions/2026-05-12T17-30-00.rls-super-admins-read-only.ts`     | Migration: RLS on `super_admins`                   |
 
 ---
 
 ## Future Work
 
 Not built yet: switching into a tenant the super-admin is not a member of, revoking or re-sending a
-tenant's invitation from the dashboard, and an audit log of super-admin actions.
+tenant's invitation from the dashboard, telling a requester by email that their workspace request
+was answered (or a super-admin that one arrived), and an audit log of super-admin actions.

@@ -12,6 +12,7 @@ import {
   type GeneratedRunFiles,
 } from '../../../hooks/use-payroll-run-mutations.js';
 import { t, tc } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -116,7 +117,7 @@ export function GenerateFilesDialog({
                         <span className="font-medium">
                           {RUN_FILE_LABELS[skipped.kind] ?? skipped.kind}
                         </span>
-                        : {skipped.reason}
+                        : {serverText(skipped.reason)}
                       </span>
                     </li>
                   ))}

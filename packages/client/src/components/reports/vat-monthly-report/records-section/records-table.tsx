@@ -75,6 +75,10 @@ const recordsTableFragment = graphql`
       formatted
       raw
     }
+    foreignVat {
+      formatted
+      raw
+    }
     foreignVatAfterDeduction {
       formatted
       raw

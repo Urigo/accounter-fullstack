@@ -1,15 +1,12 @@
-import {
-  AddBusinessTripTravelAndSubsistenceExpenseDocument,
-  type AddBusinessTripTravelAndSubsistenceExpenseMutation,
-  type AddBusinessTripTravelAndSubsistenceExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseAddBusinessTripTravelAndSubsistenceExpenseMutation } from '../relay/__generated__/UseAddBusinessTripTravelAndSubsistenceExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddBusinessTripTravelAndSubsistenceExpense(
+const mutation: MutationNode<UseAddBusinessTripTravelAndSubsistenceExpenseMutation> = graphql`
+  mutation UseAddBusinessTripTravelAndSubsistenceExpenseMutation(
     $fields: AddBusinessTripTravelAndSubsistenceExpenseInput!
   ) {
     addBusinessTripTravelAndSubsistenceExpense(fields: $fields)
@@ -19,9 +16,9 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseAddBusinessTripTravelAndSubsistenceExpense = {
   fetching: boolean;
   addBusinessTripTravelAndSubsistenceExpense: (
-    variables: AddBusinessTripTravelAndSubsistenceExpenseMutationVariables,
+    variables: UseAddBusinessTripTravelAndSubsistenceExpenseMutation['variables'],
   ) => Promise<
-    | AddBusinessTripTravelAndSubsistenceExpenseMutation['addBusinessTripTravelAndSubsistenceExpense']
+    | UseAddBusinessTripTravelAndSubsistenceExpenseMutation['response']['addBusinessTripTravelAndSubsistenceExpense']
     | void
   >;
 };
@@ -34,7 +31,7 @@ export const useAddBusinessTripTravelAndSubsistenceExpense =
     // TODO: add local data update method after update
 
     const { fetching, execute } = useApiMutation({
-      document: AddBusinessTripTravelAndSubsistenceExpenseDocument,
+      mutation,
       dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
       notificationId: NOTIFICATION_ID,
       loadingMessage: t('Adding trip travel&subsistence expense'),

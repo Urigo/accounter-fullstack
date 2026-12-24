@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UserContext, type UserInfo } from '../../providers/user-provider.js';
+import { UserContext, type UserInfo } from '../../providers/user-context.js';
 import {
   FALLBACK_MIN_YEAR,
   getBusinessYearRange,
@@ -14,10 +14,14 @@ import {
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { useQueryMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: { pause?: boolean }) => unknown>(),
+  useQueryMock:
+    vi.fn<(query: unknown, variables: unknown, options: { pause?: boolean }) => unknown>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../relay/lookup-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useLookupQuery: useQueryMock,
+}));
 
 describe('getBusinessYearRange', () => {
   it('runs from the year the business started using Accounter to the current year', () => {
@@ -74,13 +78,25 @@ describe('resolveYearBounds', () => {
   });
 
   it('replaces either side', () => {
-    expect(resolveYearBounds(business, { maxYear: 2076 })).toEqual({ minYear: 2020, maxYear: 2076 });
-    expect(resolveYearBounds(business, { minYear: 2023 })).toEqual({ minYear: 2023, maxYear: 2026 });
+    expect(resolveYearBounds(business, { maxYear: 2076 })).toEqual({
+      minYear: 2020,
+      maxYear: 2076,
+    });
+    expect(resolveYearBounds(business, { minYear: 2023 })).toEqual({
+      minYear: 2023,
+      maxYear: 2026,
+    });
   });
 
   it('never returns an empty range when an override crosses the other side', () => {
-    expect(resolveYearBounds(business, { maxYear: 2010 })).toEqual({ minYear: 2020, maxYear: 2020 });
-    expect(resolveYearBounds(business, { minYear: 2030 })).toEqual({ minYear: 2030, maxYear: 2030 });
+    expect(resolveYearBounds(business, { maxYear: 2010 })).toEqual({
+      minYear: 2020,
+      maxYear: 2020,
+    });
+    expect(resolveYearBounds(business, { minYear: 2030 })).toEqual({
+      minYear: 2030,
+      maxYear: 2030,
+    });
   });
 });
 
@@ -139,7 +155,7 @@ describe('useBusinessYearRange', () => {
       ),
     );
 
-  const lastPause = (): boolean | undefined => useQueryMock.mock.calls.at(-1)![0].pause;
+  const lastPause = (): boolean | undefined => useQueryMock.mock.calls.at(-1)![2].pause;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });

@@ -71,6 +71,9 @@ function createProvider(): FinancialEntitiesProvider {
     {} as BusinessesProvider,
     {} as BusinessesOperationProvider,
     {} as TaxCategoriesProvider,
+    {} as never,
+    {} as never,
+    {} as never,
   );
 }
 

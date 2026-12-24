@@ -1,17 +1,15 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
-import { useQuery } from 'urql';
-import {
-  SecuritiesTaxCategoryDialogDocument,
-  type InsertTaxCategoryInput,
-  type SecuritiesTaxCategoryKey,
-  type UpdateTaxCategoryInput,
-} from '../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { type SecuritiesTaxCategoryKey } from '../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../gql/schema-types.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
 import { useUpdateSecuritiesContext } from '../../hooks/use-update-securities-context.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
+import type { SecuritiesTaxCategoryDialogQuery } from '../../relay/__generated__/SecuritiesTaxCategoryDialogQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { ModifyTaxCategoryFields } from '../common/forms/modify-tax-category-fields.js';
 import { ComboBox } from '../common/index.js';
 import { Button } from '../ui/button.js';
@@ -29,9 +27,8 @@ import { Form } from '../ui/form.js';
 import { Label } from '../ui/label.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SecuritiesTaxCategoryDialog {
+const securitiesTaxCategoryDialogQuery = graphql`
+  query SecuritiesTaxCategoryDialogQuery {
     adminContext {
       id
       securitiesContext {
@@ -93,6 +90,13 @@ export const SECURITIES_TAX_CATEGORY_DISPLAY_LABELS: Record<SecuritiesTaxCategor
   FOREIGN_SECURITIES_CLEARING: t('Foreign securities clearing account'),
   FINANCIAL_CONSULTANCY: t('Financial consultancy'),
 };
+
+/** The IRS code a new tax category of a key starts with; the user can change it before creating */
+const SECURITIES_TAX_CATEGORY_DEFAULT_IRS_CODES: Partial<Record<SecuritiesTaxCategoryKey, number>> =
+  {
+    // a balance sheet account among the securities (section 1.28 of form 6111): other securities
+    FOREIGN_SECURITIES_CLEARING: 7290,
+  };
 
 type Mode = 'existing' | 'new';
 
@@ -181,14 +185,22 @@ function SecuritiesTaxCategoryForm({
 
   const { userContext } = useContext(UserContext);
   const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
-  const [{ data }] = useQuery({ query: SecuritiesTaxCategoryDialogDocument });
+  const [{ data }] = useSectionQuery<SecuritiesTaxCategoryDialogQuery>(
+    securitiesTaxCategoryDialogQuery,
+    {},
+  );
   const storedSortCode = data?.adminContext.securitiesContext.sortCode?.key ?? null;
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();
   const { updateSecuritiesContext, fetching: saving } = useUpdateSecuritiesContext();
   const busy = inserting || saving;
 
-  const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
+  const formManager = useForm<InsertTaxCategoryInput>({
+    defaultValues: {
+      name: label,
+      irsCode: SECURITIES_TAX_CATEGORY_DEFAULT_IRS_CODES[taxCategoryKey],
+    },
+  });
   const { handleSubmit, setValue, getFieldState, control } = formManager;
   const sortCode = useWatch({ control, name: 'sortCode' });
 

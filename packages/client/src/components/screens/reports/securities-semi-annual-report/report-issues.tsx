@@ -1,16 +1,16 @@
 import type { ReactElement } from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import { SecuritiesSemiAnnualIssuesFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
+import type { ReportIssues_report$key } from '../../../../relay/__generated__/ReportIssues_report.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { SecuritiesTaxCategoryDialog } from '../../../charges/securities-tax-category-dialog.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SecuritiesSemiAnnualIssues on SecuritiesSemiAnnualReport {
+const reportFragment = graphql`
+  fragment ReportIssues_report on SecuritiesSemiAnnualReport {
     id
     issues {
       id
@@ -23,7 +23,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof SecuritiesSemiAnnualIssuesFragmentDoc>;
+  data: ReportIssues_report$key;
   /**
    * Whether a missing securities tax category can be set from here: the settings saved are the
    * user's own business's, so only on its own report
@@ -39,7 +39,7 @@ export function ReportIssues({
   canSetTaxCategories,
   onTaxCategorySet,
 }: Props): ReactElement | null {
-  const { issues } = getFragmentData(SecuritiesSemiAnnualIssuesFragmentDoc, data);
+  const { issues } = useFragment(reportFragment, data);
   if (issues.length === 0) {
     return null;
   }
@@ -56,7 +56,7 @@ export function ReportIssues({
         <ul className="mt-2 list-disc space-y-1 ps-5">
           {issues.map(issue => (
             <li key={issue.id}>
-              {issue.message}
+              {serverText(issue.message)}
               {issue.chargeId && (
                 <>
                   {' '}

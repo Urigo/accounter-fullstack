@@ -1,7 +1,8 @@
-import type { AllTagsQuery } from '../gql/graphql.js';
+type NamedTag = { name: string; namePath?: readonly string[] | null };
 
-export function sortTags<T extends AllTagsQuery['allTags']>(tags: T): T {
-  return tags.sort((a, b) => {
+/** The tags in the order of their full path, parents before children. */
+export function sortTags<T extends NamedTag>(tags: readonly T[]): T[] {
+  return [...tags].sort((a, b) => {
     const aPath = [...(a.namePath ?? []), a.name];
     const bPath = [...(b.namePath ?? []), b.name];
     for (let i = 0; i < Math.max(aPath.length, bPath.length); i++) {

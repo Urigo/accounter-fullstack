@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import type {
   FinancialAmount,
   QueryYearlyLedgerReportArgs,
@@ -11,6 +12,10 @@ import type {
 import { formatFinancialAmount } from '../../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import {
+  closeProfitLossBalances,
+  isProfitLossSortCode,
+} from '../../../financial-entities/helpers/business-transactions.helper.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
@@ -29,6 +34,9 @@ const MIN_OPENING_BALANCE = 0.01;
 
 type CardRecord = Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
   counterParty?: IGetAllFinancialEntitiesResult;
+  /** The ledger record the movement is one side of, and which of its slots; not in the schema */
+  ledgerRecord: IGetLedgerRecordsByDatesResult;
+  slot: LedgerSlot;
 };
 
 interface Card {
@@ -37,14 +45,19 @@ interface Card {
   records: CardRecord[];
 }
 
-type Slot = 'debit1' | 'debit2' | 'credit1' | 'credit2';
+export type LedgerSlot = 'debit1' | 'debit2' | 'credit1' | 'credit2';
+
+export type YearlyLedger = Awaited<ReturnType<typeof getYearlyLedger>>;
 
 export const yearlyLedgerReport: ResolverFn<
   ResolversTypes['YearlyLedgerReport'],
   ResolversParentTypes['Query'],
   GraphQLModules.Context,
   RequireFields<QueryYearlyLedgerReportArgs, 'year'>
-> = async (_, { year }, { injector }) => {
+> = async (_, { year }, { injector }) => getYearlyLedger(injector, year);
+
+/** The ledger cards of a year, behind both the report on screen and its Excel file. */
+export async function getYearlyLedger(injector: Injector, year: number) {
   const { ownerId, defaultLocalCurrency } = await injector
     .get(AdminContextProvider)
     .getVerifiedAdminContext();
@@ -74,15 +87,24 @@ export const yearlyLedgerReport: ResolverFn<
     return entity;
   };
 
-  const openingByEntity = new Map<string, number>();
+  const balancesBeforeYear: [entityId: string, balance: number][] = [];
   for (const { entity_id, sum } of openingBalances) {
     if (entity_id) {
-      openingByEntity.set(entity_id, Number(sum ?? '0'));
+      balancesBeforeYear.push([entity_id, Number(sum ?? '0')]);
     }
   }
 
-  // A card always opens at the account's exact balance, a remainder under one agora included, so
-  // that its running and closing balances agree with the trial balance.
+  // The same rule as the trial balance: a profit and loss account (by sort code) opens the year at
+  // zero, and what those accounts accumulated in the earlier years is one figure, the prior years'
+  // result. An account with no sort code is carried forward as a balance-sheet account.
+  const { openingBalances: openingByEntity, priorYearsResult } = closeProfitLossBalances(
+    balancesBeforeYear,
+    entityId => isProfitLossSortCode(financialEntitiesMap.get(entityId)?.sort_code),
+  );
+
+  // A card always opens at the account's exact opening balance, a remainder under one agora
+  // included, so that its running and closing balances agree with the trial balance: the full
+  // balance before the year for a balance-sheet account, zero for a profit and loss account.
   const cards = new Map<string, Card>();
   const cardOf = (entity: IGetAllFinancialEntitiesResult): Card => {
     let card = cards.get(entity.id);
@@ -101,7 +123,7 @@ export const yearlyLedgerReport: ResolverFn<
   };
 
   // Every account with an opening balance gets a card, with or without movements in the year,
-  // so that the openings of all the cards add up to zero.
+  // so that the openings of all the cards and the prior years' result add up to zero.
   for (const [entityId, balance] of openingByEntity) {
     if (Math.abs(balance) >= MIN_OPENING_BALANCE) {
       cardOf(getEntity(entityId));
@@ -116,7 +138,7 @@ export const yearlyLedgerReport: ResolverFn<
 
     const addMovement = (
       entityId: string | null,
-      slot: Slot,
+      slot: LedgerSlot,
       amount: number,
       counterParty: IGetAllFinancialEntitiesResult | undefined,
     ) => {
@@ -131,6 +153,8 @@ export const yearlyLedgerReport: ResolverFn<
         reference: record.reference1,
         amount: formatFinancialAmount(amount, defaultLocalCurrency),
         counterParty,
+        ledgerRecord: record,
+        slot,
       });
     };
 
@@ -163,6 +187,7 @@ export const yearlyLedgerReport: ResolverFn<
   return {
     id: `${year}-ledger-report`,
     year,
+    priorYearsResult: formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
     financialEntitiesInfo: Array.from(cards.values())
       .map(({ entity, openingBalance, records: unsortedRecords }) => {
         const records = sortEntityRecordsAndAddBalance(openingBalance.raw, unsortedRecords);
@@ -196,7 +221,7 @@ export const yearlyLedgerReport: ResolverFn<
         return diff;
       }),
   };
-};
+}
 
 function assertRecordShape(record: IGetLedgerRecordsByDatesResult): void {
   const imbalance = Math.abs(

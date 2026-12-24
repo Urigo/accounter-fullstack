@@ -1,12 +1,15 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
-import { AllFinancialEntitiesDocument, type AllFinancialEntitiesQuery } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type {
+  UseGetFinancialEntitiesQuery,
+  UseGetFinancialEntitiesQuery$data,
+} from '../relay/__generated__/UseGetFinancialEntitiesQuery.graphql.js';
+import { useLookupQuery } from '../relay/lookup-query.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AllFinancialEntities {
+const query = graphql`
+  query UseGetFinancialEntitiesQuery {
     allFinancialEntities {
       nodes {
         id
@@ -17,7 +20,7 @@ import { useQueryErrorToast } from './use-query-error-toast.js';
 `;
 
 type AllCountries = Array<
-  NonNullable<AllFinancialEntitiesQuery['allFinancialEntities']>['nodes'][number]
+  NonNullable<UseGetFinancialEntitiesQuery$data['allFinancialEntities']>['nodes'][number]
 >;
 
 type UseGetFinancialEntities = {
@@ -31,10 +34,11 @@ type UseGetFinancialEntities = {
 export const useGetFinancialEntities = ({
   pause = false,
 }: { pause?: boolean } = {}): UseGetFinancialEntities => {
-  const [{ data, fetching, error }, fetch] = useQuery({
-    query: AllFinancialEntitiesDocument,
-    pause,
-  });
+  const [{ data, fetching, error }, refresh] = useLookupQuery<UseGetFinancialEntitiesQuery>(
+    query,
+    {},
+    { pause },
+  );
 
   useQueryErrorToast(error, t('financial entities'));
 
@@ -54,8 +58,7 @@ export const useGetFinancialEntities = ({
 
   return {
     fetching,
-    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
-    refresh: () => fetch({ requestPolicy: 'network-only' }),
+    refresh,
     financialEntities,
     selectableFinancialEntities,
   };

@@ -8,13 +8,13 @@ export const CodeField = ({
   code,
   showEmptyFields,
 }: {
-  codes: {
+  codes: readonly {
     code: number;
     amount: number;
     label: string;
     computedAmount?: number | null;
   }[];
-  referenceCodes?: {
+  referenceCodes?: readonly {
     code: number;
     amount: number;
   }[];

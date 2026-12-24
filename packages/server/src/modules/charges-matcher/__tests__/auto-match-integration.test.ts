@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { createMockTransaction, createMockDocument } from './test-helpers.js';
+import { createMockTransaction, createMockDocument, withChargeCounts } from './test-helpers.js';
+
+// The resolved charge type follows from businesses and accounts these mocked rows do not carry
+vi.mock('../../charges/helpers/charge-type.js', () => ({
+  getChargeType: vi.fn(async () => 'CommonCharge'),
+}));
 
 // Mock the module imports
 vi.mock('graphql-modules', () => ({
@@ -52,7 +57,7 @@ const createMockProvider = (mockChargesProvider?: {
     getVerifiedAdminContext: vi.fn(() => Promise.resolve({ ownerId: ADMIN_BUSINESS_ID })),
   } as any;
 
-  const mockCharges = mockChargesProvider ?? {
+  const rawMockCharges = mockChargesProvider ?? {
     getChargesByFilters: vi.fn(() => Promise.resolve([])),
   };
 
@@ -67,6 +72,8 @@ const createMockProvider = (mockChargesProvider?: {
       load: vi.fn(() => Promise.resolve([])),
     },
   };
+
+  const mockCharges = withChargeCounts(rawMockCharges, mockTransactions, mockDocuments)!;
 
   const mockInjector = {
     get: vi.fn((token: {name: string}) => {
@@ -86,6 +93,10 @@ const createMockProvider = (mockChargesProvider?: {
     }),
   } as Injector;
 
+  const mockOwnTransfers = {
+    getMatchesByChargeIds: vi.fn(() => Promise.resolve(new Map())),
+  };
+
   const mockContext = {
     injector: mockInjector,
   } as any;
@@ -95,6 +106,7 @@ const createMockProvider = (mockChargesProvider?: {
     mockCharges as any,
     mockTransactions as any,
     mockDocuments as any,
+    mockOwnTransfers as any,
     mockContext,
   );
 };
@@ -585,8 +597,8 @@ describe('ChargesMatcherProvider - Auto-Match Integration', () => {
                   total_amount: 100,
                   currency_code: 'USD',
                   date: '2024-01-15',
-                  debtor_id: ADMIN_BUSINESS_ID,
-                  creditor_id: 'business-a',
+                  creditor_id: ADMIN_BUSINESS_ID,
+                  debtor_id: 'business-a',
                 }),
               ]);
             }
@@ -647,6 +659,7 @@ describe('ChargesMatcherProvider - Auto-Match Integration', () => {
         { getChargesByFilters: vi.fn() } as any,
         { transactionsByChargeIDLoader: { load: vi.fn() } } as any,
         { getDocumentsByChargeIdLoader: { load: vi.fn() } } as any,
+        null as any,
         { injector: {} } as any,
       );
 

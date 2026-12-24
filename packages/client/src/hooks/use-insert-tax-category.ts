@@ -1,15 +1,12 @@
-import {
-  InsertTaxCategoryDocument,
-  type InsertTaxCategoryMutation,
-  type InsertTaxCategoryMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseInsertTaxCategoryMutation } from '../relay/__generated__/UseInsertTaxCategoryMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation InsertTaxCategory($fields: InsertTaxCategoryInput!) {
+const mutation: MutationNode<UseInsertTaxCategoryMutation> = graphql`
+  mutation UseInsertTaxCategoryMutation($fields: InsertTaxCategoryInput!) {
     insertTaxCategory(fields: $fields) {
       id
       name
@@ -17,12 +14,13 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type InsertTaxCategorySuccessfulResult = InsertTaxCategoryMutation['insertTaxCategory'];
+type InsertTaxCategorySuccessfulResult =
+  UseInsertTaxCategoryMutation['response']['insertTaxCategory'];
 
 type UseInsertTaxCategory = {
   fetching: boolean;
   insertTaxCategory: (
-    variables: InsertTaxCategoryMutationVariables,
+    variables: UseInsertTaxCategoryMutation['variables'],
   ) => Promise<InsertTaxCategorySuccessfulResult | void>;
 };
 
@@ -33,7 +31,7 @@ export const useInsertTaxCategory = (): UseInsertTaxCategory => {
   // TODO: add local data update method after insert
 
   const { fetching, execute } = useApiMutation({
-    document: InsertTaxCategoryDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Adding Tax Category'),

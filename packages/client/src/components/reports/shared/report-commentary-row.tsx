@@ -1,14 +1,13 @@
 import { useState, type ReactElement } from 'react';
-import { ReportCommentaryTableFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type { ReportCommentaryRow_commentary$key } from '../../../relay/__generated__/ReportCommentaryRow_commentary.graphql.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment ReportCommentaryTableFields on ReportCommentary {
+const commentaryFragment = graphql`
+  fragment ReportCommentaryRow_commentary on ReportCommentary {
     records {
       sortCode {
         id
@@ -19,7 +18,7 @@ import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
         formatted
       }
       records {
-        ...ReportSubCommentaryTableFields
+        ...ReportSubCommentaryRow_records
       }
     }
   }
@@ -27,12 +26,12 @@ import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
 
 type Props = {
   dataRow: (extendButton: ReactElement | null) => ReactElement;
-  commentaryData: FragmentType<typeof ReportCommentaryTableFieldsFragmentDoc>;
+  commentaryData: ReportCommentaryRow_commentary$key;
 };
 
 export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactElement => {
   const [opened, setOpened] = useState(false);
-  const { records } = getFragmentData(ReportCommentaryTableFieldsFragmentDoc, commentaryData);
+  const { records } = useFragment(commentaryFragment, commentaryData);
 
   const button = records.length ? (
     <ToggleExpansionButton toggleExpansion={setOpened} isExpanded={opened} />
@@ -57,7 +56,7 @@ export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactEl
               </TableHeader>
               <TableBody>
                 {records
-                  ?.sort((a, b) => a.sortCode.key - b.sortCode.key)
+                  .toSorted((a, b) => a.sortCode.key - b.sortCode.key)
                   .map(record => (
                     <ReportSubCommentaryRow
                       key={record.sortCode.key}

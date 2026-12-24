@@ -5,9 +5,9 @@ import {
   TableDocumentsRowFieldsFragmentDoc,
   TransactionForTransactionsTableFieldsFragmentDoc,
   type ChargeExpansionFieldsFragment,
-  type DiscussionItemInput,
 } from '../../../gql/graphql.js';
 import { getFragmentData, isFragmentReady } from '../../../gql/index.js';
+import type { DiscussionItemInput } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import { CHARGE_ITEM_LABEL, documentItemLabel, transactionItemLabel } from './discussion-view.js';
 

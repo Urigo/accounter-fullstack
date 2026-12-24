@@ -1,5 +1,8 @@
 import { GraphQLError } from 'graphql';
+import { LockedPeriodClassificationError } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import {
   hasFinancialEntitiesCoreProperties,
   irsCodeUpdateParams,
@@ -52,30 +55,41 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         taxCategoryId,
       };
       try {
-        if (hasFinancialEntitiesCoreProperties(fields)) {
-          await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-            ...fields,
-            financialEntityId: taxCategoryId,
-            ...irsCodeUpdateParams(fields),
-            // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
-            isActive: fields.isActive ?? null,
-          });
-        }
+        const userId = await getActingUserId(injector);
+        // The entity's fields and the tax category's own are one transaction: a refusal of
+        // either (the ledger lock, below) leaves both as they were.
+        await injector.get(TenantAwareDBClient).transaction(async () => {
+          if (hasFinancialEntitiesCoreProperties(fields)) {
+            await injector.get(FinancialEntitiesProvider).updateFinancialEntity(
+              {
+                ...fields,
+                financialEntityId: taxCategoryId,
+                ...irsCodeUpdateParams(fields),
+                // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
+                isActive: fields.isActive ?? null,
+              },
+              { userId },
+            );
+          }
 
-        if (
-          fields.hashavshevetName ||
-          fields.taxExcluded != null ||
-          fields.revalueAtYearEnd != null
-        ) {
-          await injector
-            .get(TaxCategoriesProvider)
-            .updateTaxCategory(adjustedFields)
-            .catch((e: Error) => {
-              const message = `Error updating tax category for business ID="${taxCategoryId}"`;
-              console.error(`${message}: ${e}`);
-              throw new Error(message);
-            });
-        }
+          if (
+            fields.hashavshevetName ||
+            fields.taxExcluded != null ||
+            fields.revalueAtYearEnd != null
+          ) {
+            await injector
+              .get(TaxCategoriesProvider)
+              .updateTaxCategory(adjustedFields, { userId })
+              .catch((e: Error) => {
+                if (e instanceof LockedPeriodClassificationError) {
+                  throw e;
+                }
+                const message = `Error updating tax category for business ID="${taxCategoryId}"`;
+                console.error(`${message}: ${e}`);
+                throw new Error(message);
+              });
+          }
+        });
 
         const updatedTaxCategory = await injector
           .get(TaxCategoriesProvider)
@@ -85,6 +99,10 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         }
         return updatedTaxCategory;
       } catch (e) {
+        // a refusal over the ledger lock tells the user what to do; it must reach them as it is
+        if (e instanceof LockedPeriodClassificationError) {
+          throw e;
+        }
         return {
           __typename: 'CommonError',
           message: `Failed to update tax category ID="${taxCategoryId}": ${(e as Error).message}`,

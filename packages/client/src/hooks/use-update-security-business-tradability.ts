@@ -1,13 +1,11 @@
-import {
-  UpdateSecurityBusinessTradabilityDocument,
-  type UpdateSecurityBusinessTradabilityMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateSecurityBusinessTradabilityMutation } from '../relay/__generated__/UseUpdateSecurityBusinessTradabilityMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateSecurityBusinessTradability($businessId: UUID!, $isTradable: Boolean!) {
+const mutation: MutationNode<UseUpdateSecurityBusinessTradabilityMutation> = graphql`
+  mutation UseUpdateSecurityBusinessTradabilityMutation($businessId: UUID!, $isTradable: Boolean!) {
     updateSecurityBusinessTradability(businessId: $businessId, isTradable: $isTradable) {
       id
       isTradable
@@ -18,7 +16,7 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateSecurityBusinessTradability = {
   fetching: boolean;
   updateSecurityBusinessTradability: (
-    variables: UpdateSecurityBusinessTradabilityMutationVariables,
+    variables: UseUpdateSecurityBusinessTradabilityMutation['variables'],
   ) => Promise<boolean | void>;
 };
 
@@ -26,7 +24,7 @@ const NOTIFICATION_ID = 'updateSecurityBusinessTradability';
 
 export const useUpdateSecurityBusinessTradability = (): UseUpdateSecurityBusinessTradability => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateSecurityBusinessTradabilityDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
     loadingMessage: t('Updating security group'),
     errorMessage: t('Error updating security group'),

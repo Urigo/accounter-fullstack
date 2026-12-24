@@ -10,11 +10,10 @@
 
 # Monorepo Structure
 
-Yarn Berry (v4) monorepo with 22 packages under `packages/`:
+Yarn Berry (v4) monorepo with 19 packages under `packages/`:
 
 - **Core**: `server` (GraphQL API), `client` (React SPA), `migrations` (Postgres DDL/DML)
-- **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`,
-  `israeli-vat-scraper`
+- **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`
 - **Integrations**: `green-invoice-graphql` (GraphQL Mesh v1 client for the Green Invoice REST API),
   `deel` (via server app-providers)
 - **Email ingestion**: `email-ingestion-gateway` (v2 multi-tenant Cloudflare→gateway→server email
@@ -25,31 +24,7 @@ Yarn Berry (v4) monorepo with 22 packages under `packages/`:
 - **Generators**: `pcn874-generator`, `opcn1214-generator`, `shaam6111-generator`,
   `shaam-uniform-format-generator`, `masav-generator` (MASAV bank credit-transfer files, e.g.
   salaries)
-- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI; replaces
-  `scraper-local-app`)
-- **Deprecated**: `scraper-local-app` (legacy CLI scrape runner; superseded by `scraper-app` — kept
-  only for rollback until `scraper-app` is fully in production use), `gmail-listener` (legacy
-  single-inbox email listener; superseded by `email-ingestion-gateway` — kept only for rollback
-  during cutover), `old-accounter` (excluded from workspaces), `hashavshevet-mesh` and `payper-mesh`
-  (GraphQL Mesh v0 clients with no consumers; excluded from workspaces)
-
-## Frozen packages
-
-`gmail-listener`, `scraper-local-app`, `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are
-frozen: **no dependency upgrades** (Renovate is disabled for them in `renovate.json`), **not part of
-the monorepo build**, and **not published or deployed**. Do not bump their dependencies or add them
-back to build scripts.
-
-- None of them has dependents or source imports anywhere. Build `gmail-listener` or
-  `scraper-local-app` by hand (`yarn workspace <name> build`) if a rollback ever needs them.
-- `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are excluded from the Yarn workspaces, so
-  their dependencies are not in the root lockfile. The two Mesh packages keep their own GraphQL Mesh
-  v0 dependencies and build tooling; to build one, run
-  `touch yarn.lock && yarn install && yarn build` inside its directory. Do not add them back to
-  `workspaces`.
-- `gmail-listener` is still covered by root `yarn generate` (it has its own GraphQL client under
-  `src/gql/`), so it stays typecheckable for a rollback. Its server-side GraphQL surface lives in
-  `packages/server/src/modules/email-ingestion` behind a deprecated re-export shim.
+- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI)
 
 Package-specific conventions live in `packages/<name>/CLAUDE.md` (loaded on demand when you work in
 that package).
@@ -84,14 +59,19 @@ generated files. Prefer them to pasting the long command sequence.
 
 # Linting
 
-- **Oxlint** lints JavaScript and TypeScript. Prefer native rules for both. JS plugins can slow down
-  the whole run.
-- For embedded GraphQL, `@graphql-analyzer/oxlint-plugin` checks the server's schema templates and
-  the client's urql documents. The Relay compiler checks `graphql` tags separately. Configure the
-  rules on the host files in `.oxlintrc.json`. Keep the paths and extraction settings in
-  `.graphqlrc.yml` in sync with the schema and urql inputs in `codegen.ts`.
-- Disable a JS or TS rule with `// oxlint-disable-next-line <rule> -- <why>`. Inside a GraphQL
-  template, use `# eslint-disable-next-line @graphql-eslint/<rule> -- <why>` for lint rules.
+- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`), without type information. Its
+  `correctness` category is on as a whole, so an upgrade can bring new checks: fix what they find or
+  turn a noisy one off in the config. Every rule is an error or off, never a warning. Test files get
+  `correctness` and a few shared rules, not the style rules.
+- `console.log`, `.info` and `.debug` are errors in server and client source. On the server, use
+  `getLogger` (`packages/server/src/observability/log.ts`).
+- Prefer Oxlint's native rules to JS plugins, which slow the whole run. The one we load,
+  `@graphql-analyzer/oxlint-plugin`, checks embedded GraphQL: the server's `typeDefs` and the
+  client's urql documents. The Relay compiler checks `graphql` tags. Keep the paths in
+  `.graphqlrc.yml` in sync with `codegen.ts`.
+- Every query and mutation needs a description, because AI agents search them.
+- Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. Inside a GraphQL template, use
+  `# eslint-disable-next-line @graphql-eslint/<rule> -- <why>`.
 - Oxlint also honours `eslint-disable` comments, so leave the ones in deployed migrations as they
   are: CI refuses any edit to an existing migration file.
 
@@ -104,11 +84,10 @@ generated files. Prefer them to pasting the long command sequence.
 
 # TypeScript Versions
 
-- `typescript` is TypeScript 7 everywhere outside the frozen packages, which keep TypeScript 6.
-  TypeScript 7 has no JavaScript compiler API at `typescript` itself (its main entry exports only
-  `version`): code that parses TypeScript imports `typescript/sync` (a parser running in a separate
-  process) and `typescript/ast` (node kinds and type guards). See
-  `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
+- `typescript` is TypeScript 7 everywhere. TypeScript 7 has no JavaScript compiler API at
+  `typescript` itself (its main entry exports only `version`): code that parses TypeScript imports
+  `typescript/sync` (a parser running in a separate process) and `typescript/ast` (node kinds and
+  type guards). See `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
 - Do not add a dependency that loads the TypeScript 6 compiler API from `typescript` as a peer
   (`typescript-eslint` and its parser, `ts-morph`, `react-docgen-typescript` and the like): it gets
   TypeScript 7 and fails.
@@ -138,8 +117,6 @@ generated files. Prefer them to pasting the long command sequence.
   in the files they cover.
 - A new tsconfig that extends the root config inherits `incremental` — give it its own
   `tsBuildInfoFile` so it doesn't share build state with another program, placed per the rule above.
-  Packages built by `bob` are the exception: leave `tsBuildInfoFile` unset, since `bob` runs `tsc`
-  once per output format (the default location is already inside the output dir).
 - If a build ever looks stale, delete `node_modules/.cache/tsbuildinfo/` and the package's `dist/` —
   that forces the next `tsc` run to start from scratch.
 

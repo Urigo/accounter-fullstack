@@ -28,6 +28,8 @@ export default gql`
     toDate: TimelessDate
     " default true. False leaves out revaluation ledger records dated on toDate (today when toDate is omitted). Only businessTransactionsSumFromLedgerRecords honours it "
     includeRevaluation: Boolean
+    " default false. Only businessTransactionsSumFromLedgerRecords honours it, and only together with fromDate: adds each account's opening balance at fromDate and closing balance at toDate, for a year-end trial balance. Balance-sheet accounts open at their balance from the records before fromDate, so an account with no movement in the period still gets a row. Profit and loss accounts (sort codes 800 to 999) open at zero, and their result from before fromDate is returned as priorYearsResult. Costs a second pass over every earlier ledger record "
+    includeOpeningBalances: Boolean
   }
 
   " the two families of financial entity that can sit on a ledger record "
@@ -43,13 +45,15 @@ export default gql`
     | BusinessTransactionsSumFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsSumFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsSumFromLedgerRecords"
   type BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     " one entry per financial entity, in no particular order "
     businessTransactionsSum: [BusinessTransactionSum!]!
+    " the retained earnings of the earlier periods: the result of the profit and loss accounts (sort codes 800 to 999) from before fromDate, credit minus debit, local currency. Their opening balances are zero, so this line keeps the trial balance balanced. Null unless includeOpeningBalances was set with fromDate "
+    priorYearsResult: FinancialAmount
   }
 
-  " ledger totals of one financial entity " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity "
   type BusinessTransactionSum {
     " the business or tax category the totals belong to "
     business: FinancialEntity!
@@ -59,13 +63,17 @@ export default gql`
     debit: FinancialAmount!
     " credit minus debit, local currency "
     total: FinancialAmount!
+    " the balance at fromDate (credit minus debit, local currency): zero for profit and loss accounts. Null unless includeOpeningBalances was set with fromDate "
+    openingBalance: FinancialAmount
+    " the balance at toDate: openingBalance plus total (credit minus debit, local currency). Null unless includeOpeningBalances was set with fromDate "
+    closingBalance: FinancialAmount
     " the same totals per foreign currency, for the currencies in which the entity has a credit or debit "
     foreignCurrenciesSum: [ForeignCurrencySum!]!
     " sha256 fingerprint of the ledger records behind this sum; changes when their money, dates or counterparties change "
     ledgerFingerprint: String!
   }
 
-  " ledger totals of one financial entity in one foreign currency " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " ledger totals of one financial entity in one foreign currency "
   type ForeignCurrencySum {
     " sum of the credit amounts in this currency "
     credit: FinancialAmount!
@@ -81,13 +89,13 @@ export default gql`
     | BusinessTransactionsFromLedgerRecordsSuccessfulResult
     | CommonError
 
-  " result type for businessTransactionsFromLedgerRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for businessTransactionsFromLedgerRecords"
   type BusinessTransactionsFromLedgerRecordsSuccessfulResult {
     " one entry per ledger record side, grouped by charge and not in invoiceDate order. Charges come by the earlier of their earliest document date and earliest transaction event date, oldest first; charges with neither date come last, ties go by charge id, and the entries of one charge are in invoiceDate order "
     businessTransactions: [BusinessTransaction!]!
   }
 
-  " one side of a ledger record, seen from the financial entity that sits on it " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " one side of a ledger record, seen from the financial entity that sits on it "
   type BusinessTransaction {
     " amount in the local currency: positive when the entity is credited, negative when it is debited "
     amount: FinancialAmount!

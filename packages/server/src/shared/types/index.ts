@@ -18,6 +18,11 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
   businessId: string;
   /** Ledger fingerprint tuples collected from the records behind this sum */
   fingerprintTuples: string[];
+  /**
+   * Local-currency balance (credit minus debit) before the period, set only when opening balances
+   * were requested. Profit & loss accounts open at zero.
+   */
+  openingBalance?: number;
 };
 
 export type VatExtendedCharge = IGetChargesByIdsResult & {
@@ -41,6 +46,10 @@ export interface DocumentSuggestionsProto {
     currency: Currency;
   };
   isIncome?: boolean;
+  vat?: {
+    amount: number;
+    currency: Currency;
+  };
 }
 
 export type BusinessTransactionProto = {
@@ -106,6 +115,11 @@ export type DbRequestState = {
    * queries.
    */
   disposed: boolean;
+  /**
+   * Set when the caller left before a streamed (`@defer`) result was all sent, so its remaining
+   * resolvers run for nobody. See `RequestAbandonedError`.
+   */
+  abandoned?: boolean;
   /** Identifies this request in DB log lines. See `requestIdOf`. */
   requestId: string;
   /** The GraphQL operation being executed, for DB log lines. */

@@ -5,9 +5,9 @@ import {
   PayrollEmployerSettingsDocument,
   PayrollEmployerSettingsFieldsFragmentDoc,
   type PayrollEmployerSettingsFieldsFragment,
-  type PayrollEmployerSettingsInput,
 } from '../../gql/graphql.js';
 import { getFragmentData } from '../../gql/index.js';
+import type { PayrollEmployerSettingsInput } from '../../gql/schema-types.js';
 import { parseOptionalNumber } from '../../helpers/payroll.js';
 import { useUpdatePayrollEmployerSettings } from '../../hooks/use-payroll-employer-settings.js';
 import { t } from '../../i18n/index.js';

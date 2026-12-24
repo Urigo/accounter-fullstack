@@ -9,7 +9,7 @@ import { useGetAdminBusinesses } from '../../hooks/use-get-admin-businesses.js';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
 import { t } from '../../i18n/index.js';
-import { UserContext } from '../../providers/user-provider.js';
+import { UserContext } from '../../providers/user-context.js';
 import { PopUpModal } from '../common/index.js';
 import { ComboBox } from '../common/inputs/combo-box.js';
 import { DatePickerInput } from '../common/inputs/date-picker-input.js';

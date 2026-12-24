@@ -84,12 +84,14 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
               },
               return: async () => {
                 // If the stream is cancelled/closed early
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.return
                   ? originalIterator.return()
                   : { done: true, value: undefined };
               },
               throw: async e => {
+                markAbandoned(state);
                 await endExecution(state);
                 return originalIterator.throw
                   ? originalIterator.throw(e)
@@ -108,33 +110,34 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         },
       };
     },
-    onResultProcess({ request, result, resultProcessor }) {
-      // A streamed (`@defer`) result nobody will read. Its end never comes, so the wrapper above
-      // never ends execution, and the request's client would keep its connection, transaction open,
-      // until the watchdog reclaimed it as a leak. Cancelling the stream ends execution through that
-      // wrapper. It happens in two ways:
+    onResultProcess({ result, resultProcessor }) {
+      // A streamed (`@defer`) result Yoga can't send, because the request's `Accept` header has no
+      // streaming type, is answered with a 406 and dropped unread. Its end never comes, so the
+      // wrapper above never ends execution, and nothing aborts the request either: the 406 response
+      // finished normally. The request's client would keep its connection, transaction open, until
+      // the watchdog reclaimed it as a leak. Cancelling the stream ends execution through that
+      // wrapper. Yoga picks its result processor before user plugins run, so a missing one here
+      // means the 406.
       //
-      // - Yoga can't send it: the request's `Accept` header has no streaming type, so it is answered
-      //   with a 406 and dropped. Nothing aborts the request either: the 406 response finished
-      //   normally. Yoga picks its result processor before user plugins run, so a missing one here
-      //   means the 406.
-      // - The caller hung up before the result was ready. `@whatwg-node/server` finds the socket
-      //   closed and drops the response without cancelling its body, so neither `next` nor `return`
-      //   is ever called. The abort listener above can't cover it: it runs while the operation is
-      //   still executing, when disposal has to wait. Enough of these exhaust the pool.
-      //
-      // A caller that hangs up later, with the stream already being read, needs nothing here: the
-      // adapter cancels the body then.
-      if (!isAsyncIterable(result) || (resultProcessor && !request.signal.aborted)) {
+      // A caller that hangs up needs nothing here, even before the stream starts: the HTTP adapter
+      // cancels the response body, and Yoga closes the result with it.
+      if (resultProcessor || !isAsyncIterable(result)) {
         return;
       }
       void result[Symbol.asyncIterator]()
         .return?.()
         ?.catch(error => {
-          log('error', 'db-unread-stream-cancel-failed', { error: serializeError(error) });
+          log('error', 'db-refused-stream-cancel-failed', { error: serializeError(error) });
         });
     },
   };
+}
+
+/** The stream was closed before its end, so nobody gets what its resolvers are still loading. */
+function markAbandoned(state: DbRequestState | undefined) {
+  if (state && !state.disposed) {
+    state.abandoned = true;
+  }
 }
 
 /** Execution is over: nothing is in flight any more, so disposal is unconditional. */

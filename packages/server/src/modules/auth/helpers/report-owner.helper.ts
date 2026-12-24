@@ -53,9 +53,9 @@ async function getActiveWriteTarget(injector: Injector): Promise<string> {
 }
 
 /**
- * Whether `ownerId` is the request's active business (the session's write target). Reads that
- * depend on session-wide settings (e.g. the tax computation, which reads the session's admin
- * context) are only consistent for that owner.
+ * Whether `ownerId` is the request's active business (the session's write target). A read that
+ * depends on session-wide settings is only consistent for that owner. The annual tax computation
+ * is not such a read: it takes the owner it is for (`loadAnnualTaxData`).
  */
 export async function isActiveReportOwner(injector: Injector, ownerId: string): Promise<boolean> {
   return (await getActiveWriteTarget(injector)).toLowerCase() === ownerId.toLowerCase();
@@ -120,9 +120,10 @@ export async function assertReportOwnerRole(
  * - Without an `ownerId`, the request's active business is used, and the caller's role is checked
  *   there too: the directive reads the primary membership's role, which an `x-business-scope`
  *   switch to another business does not update.
- * - A `read` does not imply that the owner is the request's active business. Computations bound to
- *   the session (e.g. `loadAnnualTaxData`, which reads the session's admin context) are only
- *   consistent for the active business, so gate them with {@link isActiveReportOwner}.
+ * - A `read` does not imply that the owner is the request's active business. A computation bound
+ *   to the session (one that reads `getVerifiedAdminContext` or another active-business default)
+ *   is only consistent for the active business, so pass it the owner, or gate it with
+ *   {@link isActiveReportOwner}.
  */
 export async function resolveReportOwner(
   injector: Injector,

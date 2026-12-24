@@ -24,7 +24,7 @@ export type TaxAmounts = Awaited<ReturnType<typeof calculateTaxAmounts>>;
 /** A business's books up to the end of a tax year, with the year's P&L and tax computation. */
 export type AnnualTaxData = {
   year: number;
-  /** The owner whose ledger was read: the only owner-scoped input (see `loadAnnualTaxData`). */
+  /** The owner whose books and settings were read (see `loadAnnualTaxData`). */
   ownerId: string;
   /** Every ledger record of the owner from the start of the books up to the end of `year`. */
   ledgerRecords: IGetLedgerRecordsByDatesResult[];
@@ -57,10 +57,11 @@ export type OwnerLedger = Pick<
 
 /**
  * Reads the owner's ledger from the start of the books up to the end of `year`, grouped by year,
- * with the financial entities and sort codes. Only the ledger query is scoped to `ownerId` (see
- * `loadAnnualTaxData`); nothing here reads session settings, so it is safe for any owner in the read
- * scope. Pass the result to `loadAnnualTaxData` to share one read between readers of the same
- * books.
+ * with the financial entities and sort codes. The ledger query is scoped to `ownerId`. The entities
+ * and sort codes are those of every business in the read scope: look an entity up by the id a
+ * ledger record names, and a sort code by owner and key, never by iterating them as if they were
+ * the owner's. Nothing here reads session settings, so it is safe for any owner in the read scope.
+ * Pass the result to `loadAnnualTaxData` to share one read between readers of the same books.
  */
 export async function loadOwnerLedger(
   injector: Injector,
@@ -94,16 +95,13 @@ export async function loadOwnerLedger(
  * Loads a business's books up to the end of a tax year and runs the same P&L and tax computation
  * as the tax report. Shared by the annual reports built from those books (6111, 1214).
  *
- * The ledger query and the sort codes' tax treatments are scoped to `ownerId`. Financial entities
- * and the sort code names are read unfiltered, and `calculateTaxAmounts` reads the year's business
- * trips without an owner filter.
- * Its tax categories come from `adminContext`, or the session's admin context when that is not
- * given. The result is therefore only fully consistent for the session's active owner: for any
- * other `ownerId`, its ledger is combined with the trips of every business in the session's scope.
- *
- * The 1214 report only calls this for the active owner, through `withActiveOwnerBooks`
- * (`active-owner-books.helper.ts`, which also explains why). The 6111 report accepts any business
- * in the read scope, and passes that business's admin context.
+ * Everything the computation depends on is read for `ownerId`, whichever business is the
+ * session's active one: the ledger, the tax treatments of its sort codes, its admin context (tax
+ * categories; `adminContext`, or read by `ownerId`), its corporate tax rates and its business
+ * trips. Financial entities, sort code names and excluded tax categories are read over the whole
+ * read scope and only matched by the ids the owner's ledger names. The result is therefore the
+ * same for any business in the caller's read scope as when that business is the active one. A
+ * business without an admin context is refused.
  *
  * The year is not validated here: callers must check it (e.g. 2000–2100) before calling.
  */
@@ -113,7 +111,7 @@ export async function loadAnnualTaxData(
   year: number,
   /** The owner's ledger when the caller already read it (`loadOwnerLedger`), to read it once. */
   ledger?: OwnerLedger,
-  /** The owner's admin context (tax categories); defaults to the session's */
+  /** The owner's admin context (tax categories), when the caller already read it */
   adminContext?: AdminContext,
 ): Promise<AnnualTaxData> {
   const { ledgerRecords, ledgerByYear, financialEntities, financialEntitiesById, sortCodes } =

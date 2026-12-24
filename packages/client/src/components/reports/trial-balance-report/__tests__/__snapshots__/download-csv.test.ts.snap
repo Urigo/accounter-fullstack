@@ -1,0 +1,42 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`trial balance CSV > writes opening and closing balances, account ids and the prior-years line 1`] = `
+"Sort Code,Account ID,Account Name,Opening Balance (credit positive),Debit,Credit,Closing Balance (credit positive)
+100,,"Banks",,,,
+100,bank,"Bank ""Main""",-400,550,,-950
+100,,Group total:,-400,550,,-950
+,,Total Debit Balances:,,,,-950
+110,,"Customers",,,,
+110,customer,"Customer",-400,,,-400
+110,customer-2,"Paid customer",,300,300,
+110,,Group total:,-400,300,300,-400
+,,Total Debit Balances:,,,,-400
+1**,,Group Total:,-800,850,300,-1350
+800,,"Revenue",,,,
+800,revenue,"Revenue",,,550,550
+800,,Group total:,,,550,550
+,,Total Credit Balances:,,,,550
+8**,,Group Total:,,,550,550
+,,Retained earnings (prior years),800,,,800
+Report total:,,,,850,850,
+"
+`;
+
+exports[`trial balance CSV > writes the period movement only without opening balances 1`] = `
+"Sort Code,Account ID,Account Name,Debit,Credit,Balance (credit positive)
+100,,"Banks",,,
+100,bank,"Bank ""Main""",550,,-550
+100,,Group total:,550,,-550
+,,Total Debit Balances:,,,-550
+110,,"Customers",,,
+110,customer-2,"Paid customer",300,300,
+110,,Group total:,300,300,
+1**,,Group Total:,850,300,-550
+800,,"Revenue",,,
+800,revenue,"Revenue",,550,550
+800,,Group total:,,550,550
+,,Total Credit Balances:,,,550
+8**,,Group Total:,,550,550
+Report total:,,,850,850,
+"
+`;

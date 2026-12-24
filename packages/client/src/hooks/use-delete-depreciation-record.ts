@@ -1,14 +1,11 @@
-import {
-  DeleteDepreciationRecordDocument,
-  type DeleteDepreciationRecordMutation,
-  type DeleteDepreciationRecordMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteDepreciationRecordMutation } from '../relay/__generated__/UseDeleteDepreciationRecordMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteDepreciationRecord($depreciationRecordId: UUID!) {
+const mutation: MutationNode<UseDeleteDepreciationRecordMutation> = graphql`
+  mutation UseDeleteDepreciationRecordMutation($depreciationRecordId: UUID!) {
     deleteDepreciationRecord(depreciationRecordId: $depreciationRecordId)
   }
 `;
@@ -16,8 +13,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseDeleteDepreciationRecord = {
   fetching: boolean;
   deleteDepreciationRecord: (
-    variables: DeleteDepreciationRecordMutationVariables,
-  ) => Promise<DeleteDepreciationRecordMutation['deleteDepreciationRecord'] | void>;
+    variables: UseDeleteDepreciationRecordMutation['variables'],
+  ) => Promise<UseDeleteDepreciationRecordMutation['response']['deleteDepreciationRecord'] | void>;
 };
 
 const NOTIFICATION_ID = 'deleteDepreciationRecord';
@@ -27,7 +24,7 @@ export const useDeleteDepreciationRecord = (): UseDeleteDepreciationRecord => {
   // TODO: add local data delete method after delete
 
   const { fetching, execute } = useApiMutation({
-    document: DeleteDepreciationRecordDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.depreciationRecordId}`,
     loadingMessage: t('Deleting depreciation record'),
     errorMessage: t('Error deleting depreciation record'),

@@ -1,14 +1,11 @@
-import {
-  DeleteProviderCredentialsDocument,
-  type DeleteProviderCredentialsMutation,
-  type DeleteProviderCredentialsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseDeleteProviderCredentialsMutation } from '../relay/__generated__/UseDeleteProviderCredentialsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteProviderCredentials($provider: ProviderKey!) {
+const mutation: MutationNode<UseDeleteProviderCredentialsMutation> = graphql`
+  mutation UseDeleteProviderCredentialsMutation($provider: ProviderKey!) {
     deleteProviderCredentials(provider: $provider) {
       ... on ProviderCredentialDeleteResult {
         id
@@ -23,12 +20,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type DeleteProviderCredentialsResult =
-  DeleteProviderCredentialsMutation['deleteProviderCredentials'];
+  UseDeleteProviderCredentialsMutation['response']['deleteProviderCredentials'];
 
 type UseDeleteProviderCredentials = {
   fetching: boolean;
   deleteCredentials: (
-    variables: DeleteProviderCredentialsMutationVariables,
+    variables: UseDeleteProviderCredentialsMutation['variables'],
   ) => Promise<DeleteProviderCredentialsResult | void>;
 };
 
@@ -36,7 +33,7 @@ const NOTIFICATION_ID = 'delete-provider-credentials';
 
 export const useDeleteProviderCredentials = (): UseDeleteProviderCredentials => {
   const { fetching, execute } = useApiMutation({
-    document: DeleteProviderCredentialsDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Disconnecting provider'),
     errorMessage: t('Failed to disconnect provider'),

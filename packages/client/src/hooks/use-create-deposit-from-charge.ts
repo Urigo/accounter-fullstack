@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
-import { CreateDepositFromChargeDocument } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseCreateDepositFromChargeMutation } from '../relay/__generated__/UseCreateDepositFromChargeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreateDepositFromCharge($chargeId: UUID!, $name: String!) {
+const mutation: MutationNode<UseCreateDepositFromChargeMutation> = graphql`
+  mutation UseCreateDepositFromChargeMutation($chargeId: UUID!, $name: String!) {
     createDepositFromCharge(chargeId: $chargeId, name: $name) {
       id
       name
@@ -27,7 +28,7 @@ const NOTIFICATION_ID = 'createDepositFromCharge';
 
 export const useCreateDepositFromCharge = (): UseCreateDepositFromCharge => {
   const { fetching, execute } = useApiMutation({
-    document: CreateDepositFromChargeDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
     loadingMessage: t('Creating deposit'),

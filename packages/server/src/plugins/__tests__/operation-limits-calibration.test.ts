@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OPERATION_LIMIT_NAMES, type OperationLimitName } from '@accounter/yoga-plugin-agent-api';
 import { DEFAULT_OPERATION_LIMITS } from '../operation-limit-defaults.js';
 import {
+  AGENT_CATALOG,
   FIRST_PARTY_SOURCES,
   graphqlTemplates,
   measureFirstPartyOperations,
@@ -55,6 +56,13 @@ describe('default operation limits', () => {
         `at least ${source.minOperations}. If they moved or are written another way now, update ` +
         'first-party-operations.ts.',
     ).toBeGreaterThanOrEqual(source.minOperations);
+  });
+
+  it('measures the operations of the agent catalog', () => {
+    const report = reportOf(AGENT_CATALOG.name)!;
+
+    expect(report.problems, 'these catalog operations could not be measured').toEqual([]);
+    expect(report.operations.length).toBeGreaterThanOrEqual(AGENT_CATALOG.minOperations);
   });
 
   // The artifacts are git-ignored, so a fresh checkout has none and this is skipped: the Relay

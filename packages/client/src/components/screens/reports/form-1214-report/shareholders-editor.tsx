@@ -41,7 +41,7 @@ type Props = {
   /** The business the report is of. Only its own businesses can be linked to a shareholder. */
   ownerId: string;
   /** The saved shareholders of the year, in report order. */
-  shareholders: ShareholderData[];
+  shareholders: readonly ShareholderData[];
 };
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });

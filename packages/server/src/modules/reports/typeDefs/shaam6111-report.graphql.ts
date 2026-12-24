@@ -9,6 +9,7 @@ export default gql`
       " the business to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
     ): Shaam6111Report! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Never implemented: always fails. Use shaam6111, once per year "
     shaam6111ByYear(businessId: UUID, fromYear: Int!, toYear: Int!): [Shaam6111Report!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -124,7 +125,7 @@ export default gql`
   " Shaam6111 report data "
   type Shaam6111Data {
     id: ID!
-    " the file header. The tax year, the registration and file numbers and the entry counts come from the business and the report; the descriptive values (industry code, business description, business type, reporting and accounting methods, IFRS, currency, audit opinion, partnership) are fixed defaults, not stored per business "
+    " the file header. The tax year, the file numbers and the entry counts come from the business and the report. Industry code, business type, reporting and accounting methods and accounting system come from the admin business (updateAdminBusiness); the business description from the year's form 1214 profile, else the admin business; the currency from the admin context's local currency; whether IFRS applies and whether the company is a partner in a partnership from the year's form 1214 declarations (882, 876); the audit opinion, amounts in thousands, the IFRS option and year and the partnership count and share from the year's 6111 settings (updateShaam6111Settings). An unset fact is null or empty and is named in validation.issues "
     header: Shaam6111Header!
     " profit and loss section for the tax year: one entry per code of the form, in code order, zero lines included "
     profitAndLoss: [Shaam6111ReportEntry!]!

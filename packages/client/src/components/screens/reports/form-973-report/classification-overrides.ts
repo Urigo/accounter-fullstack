@@ -1,4 +1,4 @@
-import type { Report973RndClassificationOverrideInput } from '../../../../gql/graphql.js';
+import type { Report973RndClassificationOverrideInput } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import type { ClassificationRowView } from './parts-bcd.js';
 

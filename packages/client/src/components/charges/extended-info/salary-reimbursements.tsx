@@ -1,16 +1,18 @@
 import { useState, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 import {
-  ReimburseExpenseWithSalaryDocument,
-  RemoveSalaryReimbursementDocument,
   SalaryChargeReimbursementsDocument,
   type SalaryChargeReimbursementsQuery,
 } from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
+import type { SalaryReimbursementsReimburseExpenseWithSalaryMutation } from '../../../relay/__generated__/SalaryReimbursementsReimburseExpenseWithSalaryMutation.graphql.js';
+import type { SalaryReimbursementsRemoveSalaryReimbursementMutation } from '../../../relay/__generated__/SalaryReimbursementsRemoveSalaryReimbursementMutation.graphql.js';
+import { useMutation, type MutationNode } from '../../../relay/use-mutation.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -58,9 +60,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ReimburseExpenseWithSalary(
+const reimburseExpenseWithSalaryMutation: MutationNode<SalaryReimbursementsReimburseExpenseWithSalaryMutation> = graphql`
+  mutation SalaryReimbursementsReimburseExpenseWithSalaryMutation(
     $salaryChargeId: UUID!
     $employeeId: UUID!
     $reimbursedChargeId: UUID!
@@ -77,9 +78,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation RemoveSalaryReimbursement($id: UUID!) {
+const removeSalaryReimbursementMutation: MutationNode<SalaryReimbursementsRemoveSalaryReimbursementMutation> = graphql`
+  mutation SalaryReimbursementsRemoveSalaryReimbursementMutation($id: UUID!) {
     removeSalaryReimbursement(id: $id) {
       id
     }
@@ -112,8 +112,8 @@ export function SalaryChargeReimbursements({
     query: SalaryChargeReimbursementsDocument,
     variables: { chargeId },
   });
-  const [{ fetching: linking }, reimburse] = useMutation(ReimburseExpenseWithSalaryDocument);
-  const [{ fetching: removing }, remove] = useMutation(RemoveSalaryReimbursementDocument);
+  const [{ fetching: linking }, reimburse] = useMutation(reimburseExpenseWithSalaryMutation);
+  const [{ fetching: removing }, remove] = useMutation(removeSalaryReimbursementMutation);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
 
   if (fetching && !data) {

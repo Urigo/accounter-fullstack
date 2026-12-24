@@ -1,16 +1,13 @@
-import {
-  DiscussionKind,
-  StartDiscussionDocument,
-  type StartDiscussionMutation,
-  type StartDiscussionMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { DiscussionKind } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseStartDiscussionMutation } from '../relay/__generated__/UseStartDiscussionMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation StartDiscussion($input: StartDiscussionInput!) {
+const mutation: MutationNode<UseStartDiscussionMutation> = graphql`
+  mutation UseStartDiscussionMutation($input: StartDiscussionInput!) {
     startDiscussion(input: $input) {
       id
       kind
@@ -18,13 +15,13 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type StartDiscussionResult = StartDiscussionMutation['startDiscussion'];
+type StartDiscussionResult = UseStartDiscussionMutation['response']['startDiscussion'];
 
 type UseStartDiscussion = {
   fetching: boolean;
   /** Resolves to the new discussion, or to nothing when it was not started (the user was told). */
   startDiscussion: (
-    variables: StartDiscussionMutationVariables,
+    variables: UseStartDiscussionMutation['variables'],
   ) => Promise<StartDiscussionResult | void>;
 };
 
@@ -32,7 +29,7 @@ const NOTIFICATION_ID = 'startDiscussion';
 
 export const useStartDiscussion = (): UseStartDiscussion => {
   const { fetching, execute } = useApiMutation({
-    document: StartDiscussionDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Starting discussion'),

@@ -12,6 +12,7 @@ import { RootLayout } from './layouts/root-layout.js';
 import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
+  balanceReportLoader,
   businessLoader,
   chargeLoader,
   loadAllChargesScreen,
@@ -19,6 +20,7 @@ import {
   loadTaxCategoryScreen,
   rootLoader,
   shouldRevalidateAllCharges,
+  shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
@@ -371,14 +373,22 @@ export const routes: RouteObject[] = [
     element: <RootLayout />,
     errorElement: <ErrorBoundary />,
     children: [
-      // Public landing page. Owns `/` for logged-out visitors; `LandingRoute`
-      // sends anyone with a session on to ROUTES.APP_HOME instead.
-      // No handle.title on purpose: DocumentTitle then leaves the plain "Accounter".
+      // Public landing page. Owns `/` (Hebrew) and `/en` (English) for logged-out visitors;
+      // `LandingRoute` sends anyone with a session on to ROUTES.APP_HOME instead. The page reads
+      // its language from the address and sets the document's title itself.
       {
         index: true,
         element: (
           <LandingRoute>{withSuspense(LandingPage, <div className="min-h-screen" />)}</LandingRoute>
         ),
+        handle: { ownsDocumentTitle: true },
+      },
+      {
+        path: ROUTES.HOME_EN,
+        element: (
+          <LandingRoute>{withSuspense(LandingPage, <div className="min-h-screen" />)}</LandingRoute>
+        ),
+        handle: { ownsDocumentTitle: true },
       },
 
       // Public routes (login, error pages)
@@ -823,6 +833,9 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'balance',
+                    // Starts the report's query without waiting for the screen; see the loader.
+                    loader: balanceReportLoader,
+                    shouldRevalidate: shouldRevalidateBalanceReport,
                     element: withSuspense(BalanceReport, <ReportSkeleton />),
                     handle: {
                       title: t('Balance Report'),

@@ -12,6 +12,10 @@ Each run:
    `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
 4. runs `*.e2e.ts` in Chromium.
 
+Two of the files are there for changes that touch every screen, such as a shared hook or a
+dependency upgrade: `screens.e2e.ts` opens each address of the app and each tab on it, and
+`saves.e2e.ts` saves through the app's own forms. Add a new address to `SCREENS` in the first.
+
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
 variables or local defaults, it must be local (`assertLocalDatabaseOnly`: `ALLOW_REMOTE_DB` does not
 apply), and its name must end in `_e2e`, since the seed drops it.
@@ -67,6 +71,30 @@ Useful while iterating:
   `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
   the server and the client.
 
+## Landing page screenshots
+
+The pictures of the app on the landing page (`public/screenshots/`) are taken by a script that
+reuses this setup: a database of its own (`accounter_screenshots_e2e`), the built server and a
+production build of the client under dev auth, on ports of its own (4090 and 4193), so it runs
+beside the tests or a dev server.
+
+```sh
+yarn workspace @accounter/client screenshots
+```
+
+It seeds the demo company (`packages/server/src/demo-fixtures/company`, a year of invented books),
+has the server generate the ledger of every charge, and saves four screens in English and Hebrew,
+light and dark, at the two widths the page uses. The run fails if a charge that is meant to be
+complete has no balanced ledger, if a screen throws or shows an error, and it refuses any request
+that leaves the machine. `--skip-build` reuses the last client build and `--only=he` takes one
+language. The prerequisites are the ones above; `SCREENSHOTS_BROWSER` names another Chromium when
+Playwright's own is not installed.
+
+Take them again after a change to one of the four screens, to the app's header, or to the demo
+company, and commit the files. `src/components/landing/landing-screens.ts` holds what the script and
+the page agree on (the screens, the window and the file names), and the landing page test fails when
+a file the page asks for is missing or heavier than its budget.
+
 ## Writing tests
 
 - Name the rows a test expects through `data.ts` (`firstWindows(ACME, 2)`), and wait for them with
@@ -118,9 +146,18 @@ client from the pull request and from its base (`e2e/bench/build-client.sh`), se
 one server and the e2e database, and runs 10 rounds with the CPU slowed 4×: All Charges, and the
 business page landing on its Charges tab and on its Transactions tab. Each page runs in a job of its
 own, on its own runner, so the three run at the same time without timing on one machine. Each page's
-table lands in its job's summary. A job fails when a gated metric (the first four) is slower by more
-than 15% and 50 ms, and a one-sided Mann-Whitney test over every run says the difference is unlikely
-to be noise (p < 0.05), or when the pull request's build sent more GraphQL requests on every load.
+table lands in its job's summary. A gated metric (the first four) is slower when its median is
+slower by more than 15% and 50 ms, and a one-sided Mann-Whitney test over every run says the
+difference is unlikely to be noise (p < 0.05). What a pass finds slower is measured again, with 10
+more rounds, and the job fails only when the second pass finds it slower too: its summary then has
+both tables. A metric the second pass clears is marked ⚠️ and passes. A job also fails when the pull
+request's build sent more GraphQL requests on every load.
+
+One pass is not enough because blocking time is noisy: two identical builds' medians land 15% apart
+often enough that one pass failed about 2.7% of pull requests with nothing to find, and two passes
+that must agree fail about 0.05%. The measurements are next to `SIGNIFICANCE` in the script. A job
+that fails has therefore measured the regression twice; re-running it is not the way to get it
+green.
 
 The All Charges job also compares the two builds' first download: what `index.html` loads before any
 screen (its module script, the modules it preloads and its stylesheets), gzipped

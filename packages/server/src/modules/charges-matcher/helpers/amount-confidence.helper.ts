@@ -86,3 +86,44 @@ export function calculateAmountConfidence(
   // Round to 2 decimal places
   return Math.round(confidence * 100) / 100;
 }
+
+/** A converted amount this close to the document's (as a share of it) is taken as the same amount. */
+const CONVERTED_AMOUNT_CLOSE_SHARE = 0.01;
+/** A converted amount further than this from the document's is not taken as its payment. */
+const CONVERTED_AMOUNT_MAX_SHARE = 0.05;
+
+/**
+ * Calculate confidence for a payment made in another currency than its document
+ *
+ * The transaction amount arrives converted to the document's currency at the day's official rate.
+ * The bank or card company used its own rate, so the two never agree to the cent: within 1% scores
+ * 0.9, and the score falls to 0.5 at 5%, beyond which it is 0.0. It never reaches 1.0, so a
+ * converted amount alone cannot carry a match over the auto-match threshold.
+ *
+ * @param convertedTransactionAmount - Transaction amount in the document's currency
+ * @param documentAmount - The normalized document amount
+ * @returns Confidence score between 0.0 and 0.9
+ */
+export function calculateConvertedAmountConfidence(
+  convertedTransactionAmount: number,
+  documentAmount: number,
+): number {
+  const converted = Math.abs(convertedTransactionAmount);
+  const document = Math.abs(documentAmount);
+  if (converted === 0 || document === 0) {
+    return 0.0;
+  }
+
+  const share = Math.abs(converted - document) / document;
+  if (share <= CONVERTED_AMOUNT_CLOSE_SHARE) {
+    return 0.9;
+  }
+  if (share > CONVERTED_AMOUNT_MAX_SHARE) {
+    return 0.0;
+  }
+
+  const position =
+    (share - CONVERTED_AMOUNT_CLOSE_SHARE) /
+    (CONVERTED_AMOUNT_MAX_SHARE - CONVERTED_AMOUNT_CLOSE_SHARE);
+  return Math.round((0.9 - 0.4 * position) * 100) / 100;
+}

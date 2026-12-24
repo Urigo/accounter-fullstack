@@ -4,7 +4,6 @@ import query from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js
 import {
   getDefaultVatReportMonth,
   legacyVatReportHref,
-  readVatReportFilter,
   readVatReportFilterFromUrl,
   shiftVatReportMonth,
   VAT_REPORT_FILTER_PARAM,
@@ -160,6 +159,12 @@ describe('VAT report URLs', () => {
     expect(shiftVatReportMonth('2026-12', 1)).toBe('2027-01');
   });
 
+  it('opens the default report from a broken old link', () => {
+    expect(
+      legacyVatReportHref(new URLSearchParams(`${VAT_REPORT_FILTER_PARAM}=%7Bnot json`), 'owner-1'),
+    ).toBe(`/reports/vat-monthly/${getDefaultVatReportMonth().slice(0, 7)}`);
+  });
+
   it('points no other URL anywhere', () => {
     expect(legacyVatReportHref(new URLSearchParams('type=income'), 'owner-1')).toBeNull();
   });
@@ -179,11 +184,5 @@ describe('vatReportVariables', () => {
     ).toEqual({
       filters: { financialEntityId: 'b', monthDate: '2025-10-01', chargesType: 'INCOME' },
     });
-  });
-
-  it('opens the default report on a broken URL parameter', () => {
-    expect(readVatReportFilter('%7Bnot json', 'owner-1')).toEqual(
-      readVatReportFilter(null, 'owner-1'),
-    );
   });
 });

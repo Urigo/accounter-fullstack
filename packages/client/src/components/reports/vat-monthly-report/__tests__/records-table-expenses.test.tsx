@@ -67,7 +67,6 @@ beforeEach(() => {
     root.render(
       <MemoryRouter>
         <RecordsTable
-          // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
           side="expenses"
             records={expenses as any}
           toggleMergeCharge={() => {}}
@@ -114,6 +113,41 @@ describe('VAT report expenses table', () => {
     );
   });
 
+  it('shows the converted VAT of a foreign-currency document, with the original under it', () => {
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <RecordsTable
+            side="expenses"
+            records={
+              [
+                {
+                  ...expenses[0],
+                  amount: { formatted: '$ 117', raw: 117 },
+                  localAmount: { formatted: '₪ 427.05', raw: 427.05 },
+                  localVat: null,
+                  foreignVat: { formatted: '$ 17', raw: 17 },
+                  foreignVatAfterDeduction: { formatted: '$ 17', raw: 17 },
+                  localVatAfterDeduction: { formatted: '₪ 62.05', raw: 62.05 },
+                  roundedLocalVatAfterDeduction: { formatted: '₪ 62', raw: 62 },
+                },
+                // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
+              ] as any
+            }
+            toggleMergeCharge={() => {}}
+            mergeSelectedCharges={new Set()}
+            rowFilter={{ search: '', onlyNotApproved: false }}
+            onReportChanged={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    });
+
+    const headers = [...container.querySelectorAll('thead th')].map(th => th.textContent?.trim());
+    const cell = container.querySelectorAll('tbody tr td')[headers.indexOf('VAT ₪')];
+    expect(cell?.textContent).toBe('₪ 62.05$ 17');
+  });
+
   it('links a business to its business page', () => {
     const link = container.querySelector('tbody a[href="/businesses/business-0"]');
     expect(link?.textContent).toBe('Business 0');
@@ -124,7 +158,6 @@ describe('VAT report expenses table', () => {
       root.render(
         <MemoryRouter>
           <RecordsTable
-            // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             side="expenses"
             records={[
                   {

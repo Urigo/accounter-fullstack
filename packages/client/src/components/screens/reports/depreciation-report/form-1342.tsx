@@ -1,17 +1,18 @@
 import { type ReactElement, type ReactNode } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import {
-  DepreciationForm1342PrintFragmentDoc,
   DepreciationForm1342RowKind,
   DepreciationForm1342SubColumnKey,
-  type DepreciationForm1342PrintFragment,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+} from '../../../../gql/schema-types.js';
 import { cn } from '../../../../lib/utils.js';
+import type {
+  Form1342_form$data,
+  Form1342_form$key,
+} from '../../../../relay/__generated__/Form1342_form.graphql.js';
 import { Ltr } from './ltr.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationForm1342Print on DepreciationForm1342 {
+const formFragment = graphql`
+  fragment Form1342_form on DepreciationForm1342 {
     texts {
       formNumber
       ordinance
@@ -86,7 +87,7 @@ import { Ltr } from './ltr.js';
   }
 `;
 
-type Form1342Data = DepreciationForm1342PrintFragment;
+type Form1342Data = Form1342_form$data;
 type Form1342Row = Form1342Data['rows'][number];
 type Form1342Column = Form1342Data['columns'][number];
 type Form1342Note = Form1342Row['notes'][number];
@@ -264,7 +265,7 @@ const COLUMN_WIDTHS = [17, 7, 7, 6.5, 6.5, 6.5, 4.5, 4.5, 6.5, 6.5, 6.5, 6.5, 14
 /* ------------------------------------------- form ------------------------------------------- */
 
 type Props = {
-  data: FragmentType<typeof DepreciationForm1342PrintFragmentDoc>;
+  data: Form1342_form$key;
 };
 
 /**
@@ -274,7 +275,7 @@ type Props = {
  * figure comes from the model, and this component only formats them.
  */
 export function Form1342({ data }: Props): ReactElement {
-  const form = getFragmentData(DepreciationForm1342PrintFragmentDoc, data);
+  const form = useFragment(formFragment, data);
   const { texts, columns, header, rows, footer } = form;
   const sortedColumns = [...columns].sort((a, b) => a.number - b.number);
   const spanOf = (from: number, to: number) =>

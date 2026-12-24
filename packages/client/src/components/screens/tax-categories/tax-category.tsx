@@ -3,10 +3,10 @@ import { graphql } from 'react-relay';
 import { useLoaderData, useParams } from 'react-router';
 import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
-import type { UserInfo } from '@/providers/user-provider.js';
+import type { UserInfo } from '@/providers/user-context.js';
 import { t } from '../../../i18n/index.js';
 import type { TaxCategoryQuery } from '../../../relay/__generated__/TaxCategoryQuery.graphql.js';
-import { RelayProvider } from '../../../relay/environment.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { validateTaxCategoryParams } from '../../../router/types.js';
 

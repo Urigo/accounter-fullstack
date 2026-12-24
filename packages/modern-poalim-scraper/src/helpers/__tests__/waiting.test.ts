@@ -1,3 +1,4 @@
+/* oxlint-disable vitest/valid-expect -- rejections are asserted before the clock moves and awaited after */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitUntil } from '../waiting.js';
 

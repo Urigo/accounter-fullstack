@@ -1,4 +1,3 @@
-/* oxlint-disable no-console */
 import { randomUUID } from 'node:crypto';
 import type { LogEntry, LogLevel } from './types.js';
 

@@ -119,6 +119,7 @@ describe.each(['UTC', 'Asia/Jerusalem', 'America/New_York'])('getVatRecords (TZ=
       expect(getDocumentsByFilters).toHaveBeenCalledWith({
         fromVatDate: '2024-01-01',
         toVatDate: '2024-01-31',
+        includeWithoutVatDate: true,
         ownerIDs: [OWNER_ID],
       });
       expect(getChargesByFilters).toHaveBeenCalledWith(
@@ -320,8 +321,8 @@ describe('getVatRecords with incomplete documents (#4946)', () => {
     ]);
   });
 
-  it('lists an income invoice without an amount instead of leaving it out', async () => {
-    // Income invoices are only candidates with a positive amount; a missing one must not hide it.
+  it('lists an income invoice without an amount, or with a total of zero, instead of leaving it out', async () => {
+    // An income invoice is reported only with a positive amount; any other must not vanish.
     const incomeInvoice = (id: string, totalAmount: number | null) => ({
       ...expenseInvoice(id, '2024-01-10'),
       creditor_id: OWNER_ID,
@@ -338,6 +339,13 @@ describe('getVatRecords with incomplete documents (#4946)', () => {
 
     expect(report.income.map(record => record.documentId)).toEqual(['income-good']);
     expect(report.incompleteDocuments).toEqual([
+      // A sale with a total of zero is listed too, where it used to be left out (#4978).
+      {
+        documentId: 'income-zero',
+        chargeId: 'charge-income-zero',
+        missingFields: [],
+        problem: 'NON_POSITIVE_AMOUNT',
+      },
       {
         documentId: 'income-no-amount',
         chargeId: 'charge-income-no-amount',

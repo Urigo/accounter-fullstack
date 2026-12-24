@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { useQuery, type CombinedError } from 'urql';
-import { ViewerDocument, type UserContextQuery, type ViewerQuery } from '../gql/graphql.js';
-import { UserContext } from '../providers/user-provider.js';
+import { ViewerDocument, type ViewerQuery } from '../gql/graphql.js';
+import { UserContext, type SessionState } from '../providers/user-context.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -18,6 +18,19 @@ import { UserContext } from '../providers/user-provider.js';
         businessName
         roleId
         expiresAt
+      }
+      workspaceRequest {
+        id
+        email
+        companyName
+        companyNumber
+        banks
+        accountant
+        note
+        status
+        declineReason
+        createdAt
+        businessId
       }
     }
   }
@@ -51,10 +64,10 @@ export const useViewer = (options?: { pause?: boolean }): UseViewer => {
 
 type UseSessionViewer = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: SessionState['error'];
   // The boot request reads no `pendingInvitations`: only `/welcome` lists them, through
   // `useViewer`.
-  viewer: UserContextQuery['viewer'];
+  viewer: SessionState['viewer'];
 };
 
 /**

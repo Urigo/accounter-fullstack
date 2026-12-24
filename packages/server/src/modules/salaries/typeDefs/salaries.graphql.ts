@@ -253,7 +253,7 @@ export default gql`
   " result of insertSalaryRecords and insertOrUpdateSalaryRecords: the saved records, or CommonError with the failure message "
   union InsertSalaryRecordsResult = InsertSalaryRecordsSuccessfulResult | CommonError
 
-  " successful result of insertSalaryRecords and insertOrUpdateSalaryRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " successful result of insertSalaryRecords and insertOrUpdateSalaryRecords"
   type InsertSalaryRecordsSuccessfulResult {
     " the records as saved "
     salaryRecords: [Salary!]!
@@ -262,7 +262,7 @@ export default gql`
   " result of updateSalaryRecord: the updated record, or CommonError with the failure message "
   union UpdateSalaryRecordResult = UpdateSalaryRecordSuccessfulResult | CommonError
 
-  " successful result of updateSalaryRecord" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " successful result of updateSalaryRecord"
   type UpdateSalaryRecordSuccessfulResult {
     " the record after the update "
     salaryRecord: Salary!
@@ -275,7 +275,7 @@ export default gql`
     employees: [LtdFinancialEntity!]!
   }
 
-  " a salary (payroll) record of one employee for one month. It has no id: employee and month identify it. Amounts are in the local currency of the business that owns the record, and a component that was not recorded reads as 0" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " a salary (payroll) record of one employee for one month. It has no id: employee and month identify it. Amounts are in the local currency of the business that owns the record, and a component that was not recorded reads as 0"
   type Salary {
     " salary month as YYYY-MM "
     month: String!

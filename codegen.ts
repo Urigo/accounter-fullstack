@@ -2,6 +2,32 @@ import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const CLIENT_PLUCK = { globalGqlIdentifierName: [], modules: [] };
 
+/** How the client reads the schema's scalars. */
+const CLIENT_SCALARS = {
+  TimelessDate: '../helpers/index.js#TimelessDateString',
+  FileScalar: {
+    input: 'File | Blob',
+    output: 'string',
+  },
+  UUID: {
+    input: 'string',
+    output: 'string',
+  },
+  URL: 'URL | string',
+  DateTime: {
+    input: 'Date',
+    output: 'Date',
+  },
+  BigInt: {
+    input: 'bigint',
+    output: 'bigint',
+  },
+  CountryCode: {
+    input: 'string',
+    output: 'string',
+  },
+};
+
 const config: CodegenConfig = {
   overwrite: true,
   // The GraphQL codegen cache keys in .github/actions/setup/action.yml and
@@ -20,16 +46,11 @@ const config: CodegenConfig = {
     './packages/client/**/*.graphql.ts',
     // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
     '!./packages/client/src/relay/**',
-    './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
-    './packages/mcp-server/src/tools/*.ts',
-    // Report tools live one level down (`tools/reports/`); `*.ts` above does not
-    // descend, and `**` would also sweep in the `__tests__` fixtures.
-    './packages/mcp-server/src/tools/reports/*.ts',
-    // The membership bootstrap issues its own query outside src/tools, so it
-    // needs listing explicitly — otherwise it is the one MCP document nothing
-    // validates against the schema.
+    // The MCP server's own query: the membership lookup every request starts with. Listed so
+    // it is validated against the schema. The operations its tools run are written by the
+    // agent, or are the server's catalog (validated by the server's own tests).
     './packages/mcp-server/src/upstream/*.ts',
   ],
   emitLegacyCommonJSImports: false,
@@ -90,8 +111,22 @@ const config: CodegenConfig = {
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
-          BalanceTransactions:
+          BalanceReport: '../modules/reports/types.js#BalanceReportProto',
+          BalanceReportAccountBalance:
+            '../modules/reports/types.js#BalanceReportAccountBalanceProto',
+          BalanceReportBankBalanceChange:
+            '../modules/reports/types.js#BalanceReportBankBalanceChangeProto',
+          BalanceReportDay: '../modules/reports/types.js#BalanceReportDayProto',
+          BalanceReportOwnAccountMove:
+            '../modules/reports/types.js#BalanceReportOwnAccountMoveProto',
+          BalanceReportOwnAccountMoves:
+            '../modules/reports/types.js#BalanceReportOwnAccountMovesProto',
+          BalanceReportShare: '../modules/reports/types.js#BalanceReportShareProto',
+          BalanceReportTransaction:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
+          BalanceReportBankBalance: '../modules/reports/types.js#BalanceReportBankBalanceProto',
+          BalanceReportPeriod: '../modules/reports/types.js#BalanceReportPeriodProto',
+          BalanceReportTotals: '../modules/reports/types.js#BalanceReportTotalsProto',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
           BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
           BankTransferOrder:
@@ -152,6 +187,7 @@ const config: CodegenConfig = {
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
           DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
+          SavedReportView: '../modules/reports/types.js#IGetSavedReportViewsResult',
           Discussion: '../modules/discussions/types.js#DiscussionRow',
           DiscussionMessage: '../modules/discussions/types.js#DiscussionMessageRow',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -175,7 +211,7 @@ const config: CodegenConfig = {
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
           ForeignSecuritiesCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           FinancialAccountBalance:
-            '../modules/financial-accounts/types.js#IGetLatestAccountBalancesResult',
+            '../modules/financial-accounts/types.js#IGetAccountBalancesAtDatesResult',
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',
@@ -229,6 +265,8 @@ const config: CodegenConfig = {
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          FinancialChargesGenerationResult:
+            '../modules/charges/types.js#FinancialChargesGenerationResultProto',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
           VacationReserveSchedule:
             '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
@@ -238,6 +276,10 @@ const config: CodegenConfig = {
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
+          SecuritiesFairValueChargeStatus:
+            '../modules/charges/types.js#SecuritiesFairValueChargeStatusProto',
+          SecuritiesFairValueMissingPrice:
+            '../modules/ledger/types.js#SecurityMissingFairValuePrice',
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
           SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',
@@ -276,15 +318,31 @@ const config: CodegenConfig = {
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
           TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          OwnTransferCounterpartySet:
+            '../modules/manual-automations/types.js#OwnTransferCounterpartySetProto',
           TransferOrderCounterpartyAssigned:
             '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',
+          VatReportIncompleteDocument:
+            '../modules/reports/helpers/vat-report.helper.js#IncompleteVatReportDocument',
           Worker: '../modules/payroll/types.js#WorkerProto',
         },
       },
       plugins: ['typescript', 'typescript-resolvers'],
+    },
+    // The schema's enums and inputs, whichever client's documents use them. The client preset below
+    // writes only those that the urql documents use.
+    'packages/client/src/gql/schema-types.ts': {
+      plugins: ['typescript'],
+      config: {
+        enumsAsConst: true,
+        useTypeImports: true,
+        onlyOperationTypes: true,
+        skipTypename: true,
+        scalars: CLIENT_SCALARS,
+      },
     },
     'packages/client/src/gql/': {
       preset: 'client',
@@ -296,48 +354,7 @@ const config: CodegenConfig = {
       config: {
         enumType: 'const',
         useTypeImports: true,
-        scalars: {
-          TimelessDate: '../helpers/index.js#TimelessDateString',
-          FileScalar: {
-            input: 'File | Blob',
-            output: 'string',
-          },
-          UUID: {
-            input: 'string',
-            output: 'string',
-          },
-          URL: 'URL | string',
-          DateTime: {
-            input: 'Date',
-            output: 'Date',
-          },
-          BigInt: {
-            input: 'bigint',
-            output: 'bigint',
-          },
-          CountryCode: {
-            input: 'string',
-            output: 'string',
-          },
-        },
-      },
-    },
-    'packages/gmail-listener/src/gql/': {
-      preset: 'client',
-      config: {
-        documentMode: 'string',
-        enumType: 'const',
-        useTypeImports: true,
-        scalars: {
-          FileScalar: {
-            input: 'File',
-            output: 'string',
-          },
-          UUID: {
-            input: 'string',
-            output: 'string',
-          },
-        },
+        scalars: CLIENT_SCALARS,
       },
     },
     'packages/scraper-app/src/server/gql/index.ts': {
@@ -370,11 +387,8 @@ const config: CodegenConfig = {
         },
       },
     },
-    // The MCP server calls the GraphQL API through its own read-only upstream
-    // client, so it only needs the operation result and variables types — no SDK.
-    // `typescript-operations` is self-contained here: it emits the referenced
-    // input/enum types alongside inline operation types, giving tool handlers
-    // end-to-end inferred types in place of hand-written interfaces.
+    // The MCP server's one document (the membership lookup). Generating its types is what
+    // validates it against the schema; `typescript-operations` is self-contained, so no SDK.
     'packages/mcp-server/src/gql/index.ts': {
       plugins: ['typescript-operations'],
       config: {

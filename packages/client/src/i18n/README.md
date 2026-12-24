@@ -58,6 +58,32 @@ Do not wrap:
   each literal in the map: `{ PAID: t('Paid') }`.
 - Keep English wording as it is. Do not rewrite it while wrapping it.
 
+## Text from the server
+
+The server writes its errors and warnings in English, for every reader: the web app, AI agents, the
+logs. The app translates them when it shows them, so nothing changes on the server:
+
+```tsx
+import { serverText } from '../../i18n/server-text.js'
+
+;<li>{serverText(error)}</li>
+```
+
+- GraphQL errors are translated on arrival, for urql and Relay alike. Do not translate
+  `error.message` again. Text inside the data (a `CommonError`'s `message`, a list of `errors` or
+  `warnings`, an issue of a tax form) goes through `serverText` where it is shown.
+- The Hebrew is in `server-he/*.json`. The key is the sentence as the server's source writes it,
+  with a number for each value: `` `Business ${name} is unbalanced` `` is
+  `"Business {0} is unbalanced"`. The Hebrew places the same numbers where it needs them. A value
+  that is itself a server message or phrase is translated too.
+- `__tests__/server-text.test.ts` reads the server's source and fails on a message with no Hebrew,
+  and on Hebrew for a message that is gone. It prints the missing keys. Words the server puts into a
+  message in a way the test cannot read are in `server-he/fragments.json`, which it skips.
+- `server-he` is loaded beside the app, only in Hebrew, and the first answer from the server waits
+  for it.
+- A message is written for a person: a whole sentence in one template literal, not glued from
+  fragments across functions, which the test cannot read.
+
 ## Dates
 
 - A date that spells out a month or a weekday uses the interface's language: `formatMonthYear` and

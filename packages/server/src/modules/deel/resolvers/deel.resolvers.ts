@@ -1,8 +1,11 @@
 import { GraphQLError } from 'graphql';
+import { getLogger } from '../../../observability/log.js';
 import { backfillDeelBillingTypes } from '../helpers/backfill-billing-types.helper.js';
 import { syncDeelDocuments } from '../helpers/sync-deel-documents.helper.js';
 import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
 import type { DeelModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 export const deelResolvers: DeelModule.Resolvers = {
   Mutation: {
@@ -28,10 +31,13 @@ export const deelResolvers: DeelModule.Resolvers = {
     },
     fetchDeelDocuments: async (_, __, { injector }) => {
       try {
-        const { charges, bookingIssues } = await syncDeelDocuments(injector);
+        const { charges, bookingIssues, notes } = await syncDeelDocuments(injector);
         // this deprecated mutation returns charges only; `runManualAutomations` reports the issues
         for (const issue of bookingIssues) {
           console.warn(`Deel sync: ${issue}`);
+        }
+        for (const note of notes) {
+          log('info', 'deel-sync-note', { note });
         }
         return charges.map(({ charge }) => charge);
       } catch (error) {
