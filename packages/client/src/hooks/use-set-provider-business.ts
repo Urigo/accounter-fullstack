@@ -1,14 +1,11 @@
-import {
-  SetProviderBusinessDocument,
-  type SetProviderBusinessMutation,
-  type SetProviderBusinessMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetProviderBusinessMutation } from '../relay/__generated__/UseSetProviderBusinessMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetProviderBusiness($provider: ProviderKey!, $businessId: UUID!) {
+const mutation: MutationNode<UseSetProviderBusinessMutation> = graphql`
+  mutation UseSetProviderBusinessMutation($provider: ProviderKey!, $businessId: UUID!) {
     setProviderBusiness(provider: $provider, businessId: $businessId) {
       ... on ProviderCredentialResult {
         id
@@ -22,12 +19,12 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-type SetProviderBusinessResult = SetProviderBusinessMutation['setProviderBusiness'];
+type SetProviderBusinessResult = UseSetProviderBusinessMutation['response']['setProviderBusiness'];
 
 type UseSetProviderBusiness = {
   fetching: boolean;
   setProviderBusiness: (
-    variables: SetProviderBusinessMutationVariables,
+    variables: UseSetProviderBusinessMutation['variables'],
   ) => Promise<SetProviderBusinessResult | void>;
 };
 
@@ -35,7 +32,7 @@ const NOTIFICATION_ID = 'set-provider-business';
 
 export const useSetProviderBusiness = (): UseSetProviderBusiness => {
   const { fetching, execute } = useApiMutation({
-    document: SetProviderBusinessDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Saving provider business'),
     errorMessage: t('Failed to save provider business'),

@@ -1,12 +1,11 @@
 import { useCallback } from 'react';
-import { useMutation, type CombinedError } from 'urql';
-import {
-  BatchUpdateBusinessesDocument,
-  UpdateSortCodeDocument,
-  UpdateTaxCategoryDocument,
-} from '../gql/graphql.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
 import { serverText } from '../i18n/server-text.js';
+import { useMutation } from '../relay/use-mutation.js';
+import { batchUpdateBusinessesMutation } from './use-batch-update-businesses.js';
+import { updateSortCodeMutation } from './use-update-sort-code.js';
+import { updateTaxCategoryMutation } from './use-update-tax-category.js';
 
 /** Businesses are written this many per `batchUpdateBusinesses` call, one call after another. */
 const BUSINESS_CHUNK_SIZE = 25;
@@ -50,7 +49,7 @@ type UseClassifyEntities = {
   classify: (args: ClassifyArgs) => Promise<ClassifyResult>;
 };
 
-function messageOf(error: CombinedError | undefined, fallback: string): string {
+function messageOf(error: ResponseError | undefined, fallback: string): string {
   return error?.graphQLErrors?.[0]?.message || error?.message || fallback;
 }
 
@@ -66,7 +65,7 @@ type LockRefusal = {
 };
 
 /** The ledger lock's refusal in a response, or nothing when it failed for another reason. */
-function lockRefusalOf(error: CombinedError | undefined): LockRefusal | undefined {
+function lockRefusalOf(error: ResponseError | undefined): LockRefusal | undefined {
   const graphqlError = error?.graphQLErrors?.[0];
   const extensions = graphqlError?.extensions;
   if (!graphqlError || extensions?.code !== LEDGER_LOCK_CLASSIFICATION_ERROR) {
@@ -97,9 +96,9 @@ function lockRefusalOf(error: CombinedError | undefined): LockRefusal | undefine
  * business with records in a locked year does not hold back the 24 next to it.
  */
 export function useClassifyEntities(): UseClassifyEntities {
-  const [, batchUpdateBusinesses] = useMutation(BatchUpdateBusinessesDocument);
-  const [, updateTaxCategory] = useMutation(UpdateTaxCategoryDocument);
-  const [, updateSortCode] = useMutation(UpdateSortCodeDocument);
+  const [, batchUpdateBusinesses] = useMutation(batchUpdateBusinessesMutation);
+  const [, updateTaxCategory] = useMutation(updateTaxCategoryMutation);
+  const [, updateSortCode] = useMutation(updateSortCodeMutation);
 
   const classify = useCallback(
     async ({

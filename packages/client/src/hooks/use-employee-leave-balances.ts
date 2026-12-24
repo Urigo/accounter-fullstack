@@ -1,15 +1,14 @@
-import {
-  DeleteEmployeeLeaveBalanceDocument,
-  SetEmployeeLeaveBalanceDocument,
-  type DeleteEmployeeLeaveBalanceMutationVariables,
-  type SetEmployeeLeaveBalanceMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseEmployeeLeaveBalancesDeleteEmployeeLeaveBalanceMutation } from '../relay/__generated__/UseEmployeeLeaveBalancesDeleteEmployeeLeaveBalanceMutation.graphql.js';
+import type { UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation } from '../relay/__generated__/UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetEmployeeLeaveBalance($input: EmployeeLeaveBalanceInput!) {
+const setEmployeeLeaveBalanceMutation: MutationNode<UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation> = graphql`
+  mutation UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation(
+    $input: EmployeeLeaveBalanceInput!
+  ) {
     setEmployeeLeaveBalance(input: $input) {
       id
       asOfMonth
@@ -17,9 +16,11 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation DeleteEmployeeLeaveBalance($employeeId: UUID!, $asOfMonth: String!) {
+const deleteEmployeeLeaveBalanceMutation: MutationNode<UseEmployeeLeaveBalancesDeleteEmployeeLeaveBalanceMutation> = graphql`
+  mutation UseEmployeeLeaveBalancesDeleteEmployeeLeaveBalanceMutation(
+    $employeeId: UUID!
+    $asOfMonth: String!
+  ) {
     deleteEmployeeLeaveBalance(employeeId: $employeeId, asOfMonth: $asOfMonth)
   }
 `;
@@ -30,9 +31,11 @@ type Mutation<TVariables> = {
   execute: (variables: TVariables) => Promise<boolean>;
 };
 
-export function useSetEmployeeLeaveBalance(): Mutation<SetEmployeeLeaveBalanceMutationVariables> {
+export function useSetEmployeeLeaveBalance(): Mutation<
+  UseEmployeeLeaveBalancesSetEmployeeLeaveBalanceMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: SetEmployeeLeaveBalanceDocument,
+    mutation: setEmployeeLeaveBalanceMutation,
     notificationId: variables => `setEmployeeLeaveBalance-${variables.input.employeeId}`,
     loadingMessage: t('Saving leave balance'),
     errorMessage: t('Error saving leave balance'),
@@ -44,9 +47,11 @@ export function useSetEmployeeLeaveBalance(): Mutation<SetEmployeeLeaveBalanceMu
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useDeleteEmployeeLeaveBalance(): Mutation<DeleteEmployeeLeaveBalanceMutationVariables> {
+export function useDeleteEmployeeLeaveBalance(): Mutation<
+  UseEmployeeLeaveBalancesDeleteEmployeeLeaveBalanceMutation['variables']
+> {
   const { fetching, execute } = useApiMutation({
-    document: DeleteEmployeeLeaveBalanceDocument,
+    mutation: deleteEmployeeLeaveBalanceMutation,
     notificationId: variables => `deleteEmployeeLeaveBalance-${variables.employeeId}`,
     loadingMessage: t('Removing leave balance'),
     errorMessage: t('Error removing leave balance'),

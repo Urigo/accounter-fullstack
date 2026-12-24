@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
-import { type InsertMiscExpenseInput, type UpdateMiscExpenseInput } from '../../../gql/graphql.js';
+import type { InsertMiscExpenseInput, UpdateMiscExpenseInput } from '../../../gql/schema-types.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { t } from '../../../i18n/index.js';

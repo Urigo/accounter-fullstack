@@ -12,7 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card.js';
-import type { AdminContextInput } from '@/gql/graphql.js';
+import type { AdminContextInput } from '@/gql/schema-types.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';

@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
-import type { CombinedError } from 'urql';
-import { AcceptInvitationDocument, type AcceptInvitationMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseAcceptInvitationMutation } from '../relay/__generated__/UseAcceptInvitationMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AcceptInvitation($token: String!) {
+const mutation: MutationNode<UseAcceptInvitationMutation> = graphql`
+  mutation UseAcceptInvitationMutation($token: String!) {
     acceptInvitation(token: $token) {
       success
       businessId
@@ -17,15 +18,17 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseAcceptInvitation = {
   fetching: boolean;
-  error: CombinedError | undefined;
-  acceptInvitation: (token: string) => Promise<AcceptInvitationMutation['acceptInvitation'] | void>;
+  error: ResponseError | undefined;
+  acceptInvitation: (
+    token: string,
+  ) => Promise<UseAcceptInvitationMutation['response']['acceptInvitation'] | void>;
 };
 
 const NOTIFICATION_ID = 'acceptInvitation';
 
 export const useAcceptInvitation = (): UseAcceptInvitation => {
   const { fetching, error, execute } = useApiMutation({
-    document: AcceptInvitationDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Accepting invitation'),
     errorMessage: t('Error accepting invitation'),

@@ -1,15 +1,12 @@
-import {
-  AddDepreciationRecordDocument,
-  type AddDepreciationRecordMutation,
-  type AddDepreciationRecordMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseAddDepreciationRecordMutation } from '../relay/__generated__/UseAddDepreciationRecordMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AddDepreciationRecord($fields: InsertDepreciationRecordInput!) {
+const mutation: MutationNode<UseAddDepreciationRecordMutation> = graphql`
+  mutation UseAddDepreciationRecordMutation($fields: InsertDepreciationRecordInput!) {
     insertDepreciationRecord(input: $fields) {
       __typename
       ... on CommonError {
@@ -25,8 +22,8 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseAddDepreciationRecord = {
   fetching: boolean;
   addDepreciationRecord: (
-    variables: AddDepreciationRecordMutationVariables,
-  ) => Promise<AddDepreciationRecordMutation['insertDepreciationRecord'] | void>;
+    variables: UseAddDepreciationRecordMutation['variables'],
+  ) => Promise<UseAddDepreciationRecordMutation['response']['insertDepreciationRecord'] | void>;
 };
 
 const NOTIFICATION_ID = 'insertDepreciationRecord';
@@ -36,7 +33,7 @@ export const useAddDepreciationRecord = (): UseAddDepreciationRecord => {
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: AddDepreciationRecordDocument,
+    mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Adding depreciation record'),

@@ -1,14 +1,12 @@
-import {
-  IssueMonthlyDocumentsDocument,
-  type IssueMonthlyDocumentsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseIssueMonthlyDocumentsMutation } from '../relay/__generated__/UseIssueMonthlyDocumentsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation IssueMonthlyDocuments($generateDocumentsInfo: [DocumentIssueInput!]!) {
+const mutation: MutationNode<UseIssueMonthlyDocumentsMutation> = graphql`
+  mutation UseIssueMonthlyDocumentsMutation($generateDocumentsInfo: [DocumentIssueInput!]!) {
     issueGreenInvoiceDocuments(generateDocumentsInfo: $generateDocumentsInfo) {
       success
       errors
@@ -18,7 +16,7 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseIssueMonthlyDocuments = {
   fetching: boolean;
-  issueDocuments: (variables: IssueMonthlyDocumentsMutationVariables) => Promise<void>;
+  issueDocuments: (variables: UseIssueMonthlyDocumentsMutation['variables']) => Promise<void>;
 };
 
 const NOTIFICATION_ID = 'issue-monthly-documents';
@@ -28,7 +26,7 @@ export const useIssueMonthlyDocuments = (): UseIssueMonthlyDocuments => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: IssueMonthlyDocumentsDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Issuing documents'),
     errorMessage: t('Error issuing monthly documents'),

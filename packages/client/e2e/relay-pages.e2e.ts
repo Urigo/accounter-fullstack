@@ -18,8 +18,9 @@ import {
  * themselves, not for the header around them, not for the lists their pickers offer. A query added
  * to one of them, or to the app's shell, belongs in Relay too (`src/relay/README.md`).
  *
- * Nor does what a charge opens into: its sections, and the dialogs of its actions menu. These only
- * read; saving still goes through urql on most pages.
+ * Nor does what a charge opens into: its sections, and the dialogs of its actions menu.
+ *
+ * Nor does a save, on any page.
  */
 
 type PageIds = { ownerId: string; businessId: string; taxCategoryId: string };
@@ -137,5 +138,23 @@ test('a charge’s details and dialogs load without a request through urql', asy
   await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeVisible();
   await closeDialog();
 
+  expect(sent.urql).toEqual([]);
+});
+
+test('a save goes out without a request through urql', async ({ page }) => {
+  const [charge] = TAGGABLE.descriptions as [string];
+  trackChargesList(page);
+  const sent = trackUrqlOperations(page);
+  await page.goto(chargesUrl(groupFilter(TAGGABLE)));
+  const row = chargeRow(page, charge).first();
+  const option = (name: string) => row.getByRole('radio', { name, exact: true });
+  // Whichever status the charge has now, set another.
+  const status = (await option('Approved').isChecked()) ? 'Pending' : 'Approved';
+
+  await option(status).click();
+
+  await expect(option(status)).toBeChecked();
+  await settle(page);
+  expect(sent.all).toContain('UseUpdateChargeAccountantApprovalMutation');
   expect(sent.urql).toEqual([]);
 });

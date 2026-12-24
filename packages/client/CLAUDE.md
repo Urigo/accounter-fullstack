@@ -31,6 +31,8 @@ picker lists read through Relay instead of urql, and the rest is moving there: s
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- `gql/graphql.js` has the types that urql documents use. The schema's enums and input types are all
+  in `gql/schema-types.js`; take one from there when `graphql.js` lacks it.
 - Mark a urql document with a `/* GraphQL */` comment. A `graphql` tag is a Relay document: codegen,
   the ESLint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
 - Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
@@ -39,12 +41,11 @@ picker lists read through Relay instead of urql, and the rest is moving there: s
   not rewritten and would put every document back in the entry chunk.
 - New queries go through Relay (below), not urql. On a screen that is still on urql, a query uses
   `useQuery` directly in the component.
-- Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
-  `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
-- Client cache: urql has none. A query always goes to the network, and a screen refetches after its
-  own mutations. Charge mutations return `ChargeMutationResultFields`, the fields of a charges-table
-  row, but no urql screen reads them; the row is refetched by id. (All Charges, on Relay, has a
-  normalized store of its own: see below.)
+- Mutations go through Relay on every screen. Wrap each in a custom hook under `src/hooks/` over
+  `useApiMutation`, which handles the errors, the server's refusals and the toasts. Components
+  consume the simplified return value. See "Saves" in `src/relay/README.md`.
+- urql has no cache: a query on it always goes to the network, and its screen refetches after its
+  own mutations. (Relay has a normalized store: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
   Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
   to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
@@ -86,15 +87,10 @@ picker lists read through Relay instead of urql, and the rest is moving there: s
   `shared-fragments.test.ts` fails.
 - Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
   plain data (`src/relay/testing.ts`).
-- The VAT report saves through Relay too: shared cells take their mutation hooks from
-  `useChargeHooks()` (`src/components/charges/charge-hooks.ts`), and the report provides the Relay
-  versions (`src/relay/mutations/`). A new edit in a shared cell needs both versions; see "Edits
-  through Relay" in `src/relay/README.md`.
-- Elsewhere, the cells and their mutation hooks are the shared urql ones. An edit whose mutation
-  hands back the row (tags) or the new accountant status is written into Relay's store
-  (`writeSavedCharge`, `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row
-  reads its charge again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should
-  pass the charge it gets back to `onSaved`.
+- A charge mutation that hands back the charge selects its row fragment (`...ChargeRows_charges`),
+  so Relay's store has the new row and nothing is read again; the new accountant status is set by an
+  `updater`. After any other edit the row reads its charge again by id (`node(id:)`). A cell that
+  saves through `useUpdateCharge` should pass the charge it gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 

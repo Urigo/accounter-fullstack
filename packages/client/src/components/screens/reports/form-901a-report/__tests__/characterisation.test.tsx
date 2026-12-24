@@ -1,12 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DevelopmentArea,
-  Report901aForm908Status,
-  Report901aIssueSeverity,
-  Report901aRowKind,
-} from '../../../../../gql/graphql.js';
+import { DevelopmentArea, Report901aForm908Status, Report901aIssueSeverity, Report901aRowKind } from '../../../../../gql/graphql.js';
 
 const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
 

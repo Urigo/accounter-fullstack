@@ -1,5 +1,5 @@
-import type { CombinedError } from 'urql';
 import { t } from '../i18n/index.js';
+import type { ResponseError } from './response-error.js';
 
 /**
  * The code of the server's refusal of `deleteCharge` or `deleteDocument` when `discussionsToDelete`
@@ -27,7 +27,7 @@ export function isDiscussionsChanged(value: unknown): value is DiscussionsChange
  * The actual number of discussions when `error` is the server's `DISCUSSIONS_TO_DELETE_MISMATCH`
  * refusal, which carries it in `extensions.discussions`; otherwise `null`.
  */
-export function discussionsToDeleteMismatch(error: CombinedError | undefined): number | null {
+export function discussionsToDeleteMismatch(error: ResponseError | undefined): number | null {
   const refusal = error?.graphQLErrors.find(
     graphQLError => graphQLError.extensions?.code === DISCUSSIONS_TO_DELETE_MISMATCH,
   );

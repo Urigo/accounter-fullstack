@@ -64,7 +64,7 @@ export type OperationSource = {
 /**
  * Every package that sends GraphQL to the server. Each `src` is searched whole, so a document in a
  * new folder is measured without a change here. `minOperations` is a floor well under what each
- * had when it was set (262, 6, 21, 2, 2 and 2), there to catch a search that went blind. The MCP
+ * had when it was set (109, 330, 21, 2 and 2), there to catch a search that went blind. The MCP
  * server sends few documents of its own: what it sends for an agent is mostly the operations of the
  * server's agent catalog, measured as `AGENT_CATALOG`.
  */
@@ -73,14 +73,15 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     name: 'client (urql)',
     roots: ['packages/client/src'],
     templates: 'untagged',
-    minOperations: 200,
+    // Falls with every screen that moves to Relay; this source goes when urql does.
+    minOperations: 40,
   },
   {
     name: 'client (Relay)',
     roots: ['packages/client/src'],
     templates: 'tagged',
     relay: true,
-    minOperations: 20,
+    minOperations: 200,
   },
   { name: 'scraper-app', roots: ['packages/scraper-app/src'], minOperations: 15 },
   {

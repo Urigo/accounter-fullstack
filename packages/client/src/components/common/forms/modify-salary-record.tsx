@@ -14,8 +14,8 @@ import {
   AllPensionFundsDocument,
   AllTrainingFundsDocument,
   Currency,
-  type SalaryRecordInput,
 } from '../../../gql/graphql.js';
+import type { SalaryRecordInput } from '../../../gql/schema-types.js';
 import {
   relevantDataPicker,
   UUID_REGEX,

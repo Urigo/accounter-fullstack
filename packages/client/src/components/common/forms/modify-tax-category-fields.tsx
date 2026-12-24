@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
-import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/schema-types.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';

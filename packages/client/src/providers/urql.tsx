@@ -345,13 +345,15 @@ async function refreshBearerToken(): Promise<void> {
  * The credentials and business scope of a request, as urql's auth exchange adds them to its own
  * operations. For a client that does its own fetching (the Relay network layer), so both send the
  * same headers. Empty when there is no session. `unscoped` leaves the business scope out, as
- * `UNSCOPED_OPERATION_CONTEXT` does for a urql operation.
+ * `UNSCOPED_OPERATION_CONTEXT` does for a urql operation; `businessId` names another business in its
+ * place, as `operationContextForBusiness` does.
  */
-export async function getAuthHeaders({ unscoped = false }: { unscoped?: boolean } = {}): Promise<
-  Record<string, string>
-> {
-  const scope: Record<string, string> =
-    businessScope && !unscoped ? { 'x-business-scope': businessScope } : {};
+export async function getAuthHeaders({
+  unscoped = false,
+  businessId,
+}: { unscoped?: boolean; businessId?: string } = {}): Promise<Record<string, string>> {
+  const scopeId = businessId ?? (unscoped ? null : businessScope);
+  const scope: Record<string, string> = scopeId ? { 'x-business-scope': scopeId } : {};
   if (isDevAuthEnabled) {
     return devAuthUserId ? { 'X-Dev-Auth': devAuthUserId, ...scope } : {};
   }

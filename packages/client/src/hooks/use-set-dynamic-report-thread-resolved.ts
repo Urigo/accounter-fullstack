@@ -1,14 +1,11 @@
-import {
-  SetDynamicReportThreadResolvedDocument,
-  type SetDynamicReportThreadResolvedMutation,
-  type SetDynamicReportThreadResolvedMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseSetDynamicReportThreadResolvedMutation } from '../relay/__generated__/UseSetDynamicReportThreadResolvedMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation SetDynamicReportThreadResolved($threadId: UUID!, $resolved: Boolean!) {
+const mutation: MutationNode<UseSetDynamicReportThreadResolvedMutation> = graphql`
+  mutation UseSetDynamicReportThreadResolvedMutation($threadId: UUID!, $resolved: Boolean!) {
     setDynamicReportThreadResolved(threadId: $threadId, resolved: $resolved) {
       id
       resolvedAt
@@ -17,12 +14,12 @@ import { useApiMutation } from './use-api-mutation.js';
 `;
 
 type SetDynamicReportThreadResolved =
-  SetDynamicReportThreadResolvedMutation['setDynamicReportThreadResolved'];
+  UseSetDynamicReportThreadResolvedMutation['response']['setDynamicReportThreadResolved'];
 
 type UseSetDynamicReportThreadResolved = {
   fetching: boolean;
   setDynamicReportThreadResolved: (
-    variables: SetDynamicReportThreadResolvedMutationVariables,
+    variables: UseSetDynamicReportThreadResolvedMutation['variables'],
   ) => Promise<SetDynamicReportThreadResolved | void>;
 };
 
@@ -30,7 +27,7 @@ const NOTIFICATION_ID = 'setDynamicReportThreadResolved';
 
 export const useSetDynamicReportThreadResolved = (): UseSetDynamicReportThreadResolved => {
   const { fetching, execute } = useApiMutation({
-    document: SetDynamicReportThreadResolvedDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.threadId}`,
     loadingMessage: variables =>
       variables.resolved ? t('Resolving thread') : t('Reopening thread'),

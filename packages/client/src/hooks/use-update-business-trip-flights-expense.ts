@@ -1,14 +1,13 @@
-import {
-  UpdateBusinessTripFlightsExpenseDocument,
-  type UpdateBusinessTripFlightsExpenseMutation,
-  type UpdateBusinessTripFlightsExpenseMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateBusinessTripFlightsExpenseMutation } from '../relay/__generated__/UseUpdateBusinessTripFlightsExpenseMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateBusinessTripFlightsExpense($fields: UpdateBusinessTripFlightsExpenseInput!) {
+const mutation: MutationNode<UseUpdateBusinessTripFlightsExpenseMutation> = graphql`
+  mutation UseUpdateBusinessTripFlightsExpenseMutation(
+    $fields: UpdateBusinessTripFlightsExpenseInput!
+  ) {
     updateBusinessTripFlightsExpense(fields: $fields)
   }
 `;
@@ -16,8 +15,11 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateBusinessTripFlightsExpense = {
   fetching: boolean;
   updateBusinessTripFlightsExpense: (
-    variables: UpdateBusinessTripFlightsExpenseMutationVariables,
-  ) => Promise<UpdateBusinessTripFlightsExpenseMutation['updateBusinessTripFlightsExpense'] | void>;
+    variables: UseUpdateBusinessTripFlightsExpenseMutation['variables'],
+  ) => Promise<
+    | UseUpdateBusinessTripFlightsExpenseMutation['response']['updateBusinessTripFlightsExpense']
+    | void
+  >;
 };
 
 const NOTIFICATION_ID = 'updateBusinessTripFlightsExpense';
@@ -27,7 +29,7 @@ export const useUpdateBusinessTripFlightsExpense = (): UseUpdateBusinessTripFlig
   // TODO: add local data update method after update
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateBusinessTripFlightsExpenseDocument,
+    mutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Updating trip flights expense'),
     errorMessage: t('Error updating business trip flights expense'),

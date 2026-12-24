@@ -1,7 +1,7 @@
+import type { UseInsertTaxCategoryMutation } from '../../../../relay/__generated__/UseInsertTaxCategoryMutation.graphql.js';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InsertTaxCategoryMutationVariables } from '../../../../gql/graphql.js';
 import { TaxCategorySelect } from '../tax-category-select.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,7 +12,7 @@ const { insertTaxCategoryMock, refreshMock, taxCategories } = vi.hoisted(() => (
   insertTaxCategoryMock:
     vi.fn<
       (
-        variables: InsertTaxCategoryMutationVariables,
+        variables: UseInsertTaxCategoryMutation['variables'],
       ) => Promise<{ id: string; name: string } | void>
     >(),
   refreshMock: vi.fn<() => void>(),

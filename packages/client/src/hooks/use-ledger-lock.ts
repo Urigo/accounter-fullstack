@@ -1,18 +1,19 @@
 import { useCallback } from 'react';
-import { LedgerLockDocument, type LedgerLockMutationVariables } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseLedgerLockMutation } from '../relay/__generated__/UseLedgerLockMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation LedgerLock($date: TimelessDate!, $overrideReason: String) {
+const mutation: MutationNode<UseLedgerLockMutation> = graphql`
+  mutation UseLedgerLockMutation($date: TimelessDate!, $overrideReason: String) {
     lockLedgerRecords(date: $date, overrideReason: $overrideReason)
   }
 `;
 
 type UseLedgerLock = {
   fetching: boolean;
-  ledgerLock: (variables: LedgerLockMutationVariables) => Promise<boolean>;
+  ledgerLock: (variables: UseLedgerLockMutation['variables']) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'ledgerLock';
@@ -22,7 +23,7 @@ export const useLedgerLock = (): UseLedgerLock => {
   // TODO: add local data update method after upload
 
   const { fetching, execute } = useApiMutation({
-    document: LedgerLockDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.date}`,
     loadingMessage: t('Locking ledger'),
     errorMessage: t('Error locking ledger'),
@@ -37,7 +38,7 @@ export const useLedgerLock = (): UseLedgerLock => {
   });
 
   const ledgerLock = useCallback(
-    async (variables: LedgerLockMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: UseLedgerLockMutation['variables']) => (await execute(variables)) ?? false,
     [execute],
   );
 

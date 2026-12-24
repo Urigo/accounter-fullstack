@@ -1,14 +1,15 @@
 import { useCallback } from 'react';
-import {
-  BatchUpdateBusinessesDocument,
-  type BatchUpdateBusinessesMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseBatchUpdateBusinessesMutation } from '../relay/__generated__/UseBatchUpdateBusinessesMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation BatchUpdateBusinesses($businessIds: [UUID!]!, $fields: BatchUpdateBusinessInput!) {
+export const batchUpdateBusinessesMutation: MutationNode<UseBatchUpdateBusinessesMutation> = graphql`
+  mutation UseBatchUpdateBusinessesMutation(
+    $businessIds: [UUID!]!
+    $fields: BatchUpdateBusinessInput!
+  ) {
     batchUpdateBusinesses(businessIds: $businessIds, fields: $fields) {
       id
     }
@@ -17,14 +18,16 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseBatchUpdateBusinesses = {
   fetching: boolean;
-  batchUpdateBusinesses: (variables: BatchUpdateBusinessesMutationVariables) => Promise<boolean>;
+  batchUpdateBusinesses: (
+    variables: UseBatchUpdateBusinessesMutation['variables'],
+  ) => Promise<boolean>;
 };
 
 const NOTIFICATION_ID = 'batchUpdateBusinesses';
 
 export const useBatchUpdateBusinesses = (): UseBatchUpdateBusinesses => {
   const { fetching, execute } = useApiMutation({
-    document: BatchUpdateBusinessesDocument,
+    mutation: batchUpdateBusinessesMutation,
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Updating businesses'),
     errorMessage: variables =>
@@ -36,7 +39,7 @@ export const useBatchUpdateBusinesses = (): UseBatchUpdateBusinesses => {
   });
 
   const batchUpdateBusinesses = useCallback(
-    async (variables: BatchUpdateBusinessesMutationVariables) =>
+    async (variables: UseBatchUpdateBusinessesMutation['variables']) =>
       (await execute(variables)) ?? false,
     [execute],
   );

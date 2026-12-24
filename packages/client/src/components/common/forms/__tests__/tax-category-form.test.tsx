@@ -1,12 +1,9 @@
+import type { UseUpdateTaxCategoryMutation } from '../../../../relay/__generated__/UseUpdateTaxCategoryMutation.graphql.js';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  InsertTaxCategoryInput,
-  UpdateTaxCategoryInput,
-  UpdateTaxCategoryMutationVariables,
-} from '../../../../gql/graphql.js';
+import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../../gql/schema-types.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-context.js';
 import { Form } from '../../../ui/form.js';
@@ -15,7 +12,7 @@ import { TaxCategoryForm } from '../tax-category-form.js';
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({
   updateTaxCategoryMock:
-    vi.fn<(variables: UpdateTaxCategoryMutationVariables) => Promise<unknown>>(),
+    vi.fn<(variables: UseUpdateTaxCategoryMutation['variables']) => Promise<unknown>>(),
 }));
 
 vi.mock('../../../../hooks/use-update-tax-category.js', () => ({

@@ -1,5 +1,5 @@
 import { useForm, type DefaultValues, type FieldValues, type Resolver } from 'react-hook-form';
-import type { Report1214ProfileInput } from '../../../../../gql/graphql.js';
+import type { Report1214ProfileInput } from '../../../../../gql/schema-types.js';
 import { useReportDirtyState, useResetAfterSave } from '../profile-editor-parts.js';
 import { useSaveProfileBlock } from './use-save-profile-block.js';
 

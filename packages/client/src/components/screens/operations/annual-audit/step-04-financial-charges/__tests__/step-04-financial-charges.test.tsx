@@ -3,10 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
-import {
-  AnnualSecuritiesFairValueChargeStatusDocument,
-  YearEndFinancialChargeKind,
-} from '../../../../../../gql/graphql.js';
+import { AnnualSecuritiesFairValueChargeStatusDocument, YearEndFinancialChargeKind } from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 

@@ -2,11 +2,8 @@
 
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
-import {
-  AuditOpinionType,
-  IfrsReportingOption,
-  type Shaam6111HeaderInput,
-} from '../../../../gql/graphql.js';
+import { AuditOpinionType, IfrsReportingOption } from '../../../../gql/graphql.js';
+import type { Shaam6111HeaderInput } from '../../../../gql/schema-types.js';
 import { useUpdateShaam6111Settings } from '../../../../hooks/use-update-shaam6111-settings.js';
 import { Button } from '../../../ui/button.js';
 import {

@@ -1,14 +1,12 @@
-import {
-  CreditShareholdersBusinessTripTravelAndSubsistenceDocument,
-  type CreditShareholdersBusinessTripTravelAndSubsistenceMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import type { UseCreditShareholdersBusinessTripTnsMutation } from '../relay/__generated__/UseCreditShareholdersBusinessTripTnsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation CreditShareholdersBusinessTripTravelAndSubsistence($businessTripId: UUID!) {
+const mutation: MutationNode<UseCreditShareholdersBusinessTripTnsMutation> = graphql`
+  mutation UseCreditShareholdersBusinessTripTnsMutation($businessTripId: UUID!) {
     creditShareholdersBusinessTripTravelAndSubsistence(businessTripId: $businessTripId)
   }
 `;
@@ -17,7 +15,7 @@ type UseCreditShareholdersBusinessTripTravelAndSubsistence = {
   fetching: boolean;
   /** Resolves to the number of charges generated, or to nothing on failure. */
   creditShareholders: (
-    variables: CreditShareholdersBusinessTripTravelAndSubsistenceMutationVariables,
+    variables: UseCreditShareholdersBusinessTripTnsMutation['variables'],
   ) => Promise<number | void>;
 };
 
@@ -29,7 +27,7 @@ export const useCreditShareholdersBusinessTripTnS =
     // TODO: add local data update method after change
 
     const { fetching, execute } = useApiMutation({
-      document: CreditShareholdersBusinessTripTravelAndSubsistenceDocument,
+      mutation,
       dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
       notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripId}`,
       loadingMessage: t('Crediting Shareholders'),

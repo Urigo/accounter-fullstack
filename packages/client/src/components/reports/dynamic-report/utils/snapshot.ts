@@ -1,7 +1,7 @@
 import type {
   DynamicReportLeafApprovalInput,
   DynamicReportSnapshotInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
 
 /** The shape `businessTransactionsSumFromLedgerRecords` returns, narrowed to what a snapshot needs. */

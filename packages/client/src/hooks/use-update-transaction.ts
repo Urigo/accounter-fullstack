@@ -1,13 +1,11 @@
-import {
-  UpdateTransactionDocument,
-  type UpdateTransactionMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
+import type { UseUpdateTransactionMutation } from '../relay/__generated__/UseUpdateTransactionMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateTransaction($transactionId: UUID!, $fields: UpdateTransactionInput!) {
+const mutation: MutationNode<UseUpdateTransactionMutation> = graphql`
+  mutation UseUpdateTransactionMutation($transactionId: UUID!, $fields: UpdateTransactionInput!) {
     updateTransaction(transactionId: $transactionId, fields: $fields) {
       __typename
       ... on Transaction {
@@ -22,8 +20,8 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseUpdateTransaction = {
   fetching: boolean;
-  updateTransaction: (variables: UpdateTransactionMutationVariables) => Promise<{
-    id: string;
+  updateTransaction: (variables: UseUpdateTransactionMutation['variables']) => Promise<{
+    readonly id?: string;
   } | void>;
 };
 
@@ -34,7 +32,7 @@ export const useUpdateTransaction = (): UseUpdateTransaction => {
   // TODO: add local data update method after change
 
   const { fetching, execute } = useApiMutation({
-    document: UpdateTransactionDocument,
+    mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.transactionId}`,
     loadingMessage: t('Updating Transaction'),
     errorMessage: variables =>

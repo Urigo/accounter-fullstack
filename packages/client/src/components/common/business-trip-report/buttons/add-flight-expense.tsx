@@ -2,11 +2,11 @@ import { useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { useQuery } from 'urql';
+import { AttendeesByBusinessTripDocument } from '../../../../gql/graphql.js';
 import {
-  AttendeesByBusinessTripDocument,
   FlightClass,
   type AddBusinessTripFlightsExpenseInput,
-} from '../../../../gql/graphql.js';
+} from '../../../../gql/schema-types.js';
 import { useAddBusinessTripFlightsExpense } from '../../../../hooks/use-add-business-trip-flights-expense.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';

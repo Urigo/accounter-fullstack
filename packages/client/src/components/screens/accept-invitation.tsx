@@ -4,12 +4,11 @@ import { useAuth0 } from '@auth0/auth0-react';
 import { useAcceptInvitation } from '@/hooks/use-accept-invitation.js';
 import { useLogout } from '@/hooks/use-logout.js';
 import { ROUTES } from '@/router/routes.js';
+import type { ResponseError } from '../../helpers/response-error.js';
 import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
-type AcceptInvitationError = {
-  graphQLErrors?: Array<{ message?: string; extensions?: Record<string, unknown> }>;
-};
+type AcceptInvitationError = Partial<Pick<ResponseError, 'graphQLErrors'>>;
 
 /**
  * What to tell the invitee about a failed acceptance. The server's message already says which case

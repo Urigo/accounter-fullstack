@@ -78,7 +78,7 @@ describe('payroll run files and settings', () => {
           fileName: 'bl-2026-11.csv',
           mimeType: 'text/csv',
           fundId: null,
-          createdAt: new Date('2026-12-01T10:00:00.000Z'),
+          createdAt: '2026-12-01T10:00:00.000Z',
         },
       ],
       skipped: [

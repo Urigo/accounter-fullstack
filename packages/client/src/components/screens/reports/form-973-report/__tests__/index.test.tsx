@@ -1,9 +1,6 @@
 import React, { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import {
-  Form973ProfileDocument,
-  Form973ReportScreenDocument,
-} from '../../../../../gql/graphql.js';
+import { Form973ProfileDocument, Form973ReportScreenDocument } from '../../../../../gql/graphql.js';
 
 const { useQueryMock, navigateMock, updateMock, reloadReportMock, reloadProfileMock, location } =
   vi.hoisted(() => ({

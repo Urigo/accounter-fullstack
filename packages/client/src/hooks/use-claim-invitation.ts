@@ -1,13 +1,14 @@
 import { useCallback } from 'react';
-import type { CombinedError } from 'urql';
-import { ClaimInvitationDocument, type ClaimInvitationMutation } from '../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import type { UseClaimInvitationMutation } from '../relay/__generated__/UseClaimInvitationMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation ClaimInvitation($invitationId: UUID!) {
+const mutation: MutationNode<UseClaimInvitationMutation> = graphql`
+  mutation UseClaimInvitationMutation($invitationId: UUID!) {
     claimInvitation(invitationId: $invitationId) {
       success
       businessId
@@ -18,17 +19,17 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type UseClaimInvitation = {
   fetching: boolean;
-  error: CombinedError | undefined;
+  error: ResponseError | undefined;
   claimInvitation: (
     invitationId: string,
-  ) => Promise<ClaimInvitationMutation['claimInvitation'] | void>;
+  ) => Promise<UseClaimInvitationMutation['response']['claimInvitation'] | void>;
 };
 
 const NOTIFICATION_ID = 'claimInvitation';
 
 export const useClaimInvitation = (): UseClaimInvitation => {
   const { fetching, error, execute } = useApiMutation({
-    document: ClaimInvitationDocument,
+    mutation,
     // Claiming links a membership and unblocks (or deletes) an Auth0 placeholder
     // user, so a double-click is worth stopping. Unlike `acceptInvitation`, whose
     // repeat reports TOKEN_ALREADY_USED, a second claim finds the invitation

@@ -2,6 +2,32 @@ import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const CLIENT_PLUCK = { globalGqlIdentifierName: [], modules: [] };
 
+/** How the client reads the schema's scalars. */
+const CLIENT_SCALARS = {
+  TimelessDate: '../helpers/index.js#TimelessDateString',
+  FileScalar: {
+    input: 'File | Blob',
+    output: 'string',
+  },
+  UUID: {
+    input: 'string',
+    output: 'string',
+  },
+  URL: 'URL | string',
+  DateTime: {
+    input: 'Date',
+    output: 'Date',
+  },
+  BigInt: {
+    input: 'bigint',
+    output: 'bigint',
+  },
+  CountryCode: {
+    input: 'string',
+    output: 'string',
+  },
+};
+
 const config: CodegenConfig = {
   overwrite: true,
   // The GraphQL codegen cache keys in .github/actions/setup/action.yml and
@@ -306,6 +332,18 @@ const config: CodegenConfig = {
       },
       plugins: ['typescript', 'typescript-resolvers'],
     },
+    // The schema's enums and inputs, whichever client's documents use them. The client preset below
+    // writes only those that the urql documents use.
+    'packages/client/src/gql/schema-types.ts': {
+      plugins: ['typescript'],
+      config: {
+        enumsAsConst: true,
+        useTypeImports: true,
+        onlyOperationTypes: true,
+        skipTypename: true,
+        scalars: CLIENT_SCALARS,
+      },
+    },
     'packages/client/src/gql/': {
       preset: 'client',
       presetConfig: {
@@ -316,30 +354,7 @@ const config: CodegenConfig = {
       config: {
         enumType: 'const',
         useTypeImports: true,
-        scalars: {
-          TimelessDate: '../helpers/index.js#TimelessDateString',
-          FileScalar: {
-            input: 'File | Blob',
-            output: 'string',
-          },
-          UUID: {
-            input: 'string',
-            output: 'string',
-          },
-          URL: 'URL | string',
-          DateTime: {
-            input: 'Date',
-            output: 'Date',
-          },
-          BigInt: {
-            input: 'bigint',
-            output: 'bigint',
-          },
-          CountryCode: {
-            input: 'string',
-            output: 'string',
-          },
-        },
+        scalars: CLIENT_SCALARS,
       },
     },
     'packages/scraper-app/src/server/gql/index.ts': {

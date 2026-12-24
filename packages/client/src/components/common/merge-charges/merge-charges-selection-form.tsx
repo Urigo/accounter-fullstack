@@ -7,13 +7,13 @@ import {
   getChargeTypeName,
   type ChargeType,
 } from '@/helpers/index.js';
-import type { UpdateChargeInput } from '../../../gql/graphql.js';
+import type { UpdateChargeInput } from '../../../gql/schema-types.js';
 import {
   useFetchMultipleCharges,
   type ChargeToMerge,
 } from '../../../hooks/use-fetch-multiple-charges.js';
+import { useMergeCharges } from '../../../hooks/use-merge-charges.js';
 import { t } from '../../../i18n/index.js';
-import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader, ListCapsule, Tooltip } from '../index.js';
@@ -29,9 +29,6 @@ export function MergeChargesSelectionForm({
   onDone,
   resetMergeList,
 }: Props): ReactElement {
-  // The screen decides how the form saves: through urql, or through Relay on a screen
-  // that keeps its charges in Relay's store (see `charge-hooks.ts`).
-  const { useMergeCharges } = useChargeHooks();
   const { mergeCharges, fetching: merging } = useMergeCharges();
   const distinctChargeIDs = Array.from(new Set(chargeIds));
   const { data, fetching } = useFetchMultipleCharges(distinctChargeIDs);

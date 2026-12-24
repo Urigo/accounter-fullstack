@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import {
-  Report1214RelatedCompanyRelationType,
-  type Report1214RelatedCompanyInput,
-} from '../../../../../gql/graphql.js';
+import { Report1214RelatedCompanyRelationType } from '../../../../../gql/graphql.js';
+import type { Report1214RelatedCompanyInput } from '../../../../../gql/schema-types.js';
 import { t } from '../../../../../i18n/index.js';
 import {
   addRowIssues,

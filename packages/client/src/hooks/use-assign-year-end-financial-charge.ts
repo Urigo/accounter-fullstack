@@ -1,13 +1,10 @@
-import {
-  AssignYearEndFinancialChargeDocument,
-  type AssignYearEndFinancialChargeMutation,
-  type AssignYearEndFinancialChargeMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import type { UseAssignYearEndFinancialChargeMutation } from '../relay/__generated__/UseAssignYearEndFinancialChargeMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation AssignYearEndFinancialCharge(
+const mutation: MutationNode<UseAssignYearEndFinancialChargeMutation> = graphql`
+  mutation UseAssignYearEndFinancialChargeMutation(
     $chargeId: UUID!
     $kind: YearEndFinancialChargeKind!
     $date: TimelessDate!
@@ -22,8 +19,10 @@ type UseAssignYearEndFinancialCharge = {
   fetching: boolean;
   /** Resolves the assigned charge, or nothing when the server refused it (the toast says why) */
   assignYearEndFinancialCharge: (
-    variables: AssignYearEndFinancialChargeMutationVariables,
-  ) => Promise<AssignYearEndFinancialChargeMutation['assignYearEndFinancialCharge'] | void>;
+    variables: UseAssignYearEndFinancialChargeMutation['variables'],
+  ) => Promise<
+    UseAssignYearEndFinancialChargeMutation['response']['assignYearEndFinancialCharge'] | void
+  >;
 };
 
 /**
@@ -32,7 +31,7 @@ type UseAssignYearEndFinancialCharge = {
  */
 export const useAssignYearEndFinancialCharge = (): UseAssignYearEndFinancialCharge => {
   const { fetching, execute } = useApiMutation({
-    document: AssignYearEndFinancialChargeDocument,
+    mutation,
     notificationId: variables => `assignYearEndFinancialCharge-${variables.kind}`,
     loadingMessage: 'Assigning the charge to its slot',
     errorMessage: 'Error assigning the year-end charge',
