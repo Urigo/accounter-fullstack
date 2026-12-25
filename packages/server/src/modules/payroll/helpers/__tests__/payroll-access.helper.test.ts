@@ -6,6 +6,7 @@ import {
   assertCanReviewPayroll,
   assertCanSubmitOwnInputs,
   assertRunTransition,
+  canFinalizePayroll,
   type PayrollCaller,
 } from '../payroll-access.helper.js';
 
@@ -57,6 +58,13 @@ describe('payroll roles', () => {
     expect(code(() => assertCanReviewPayroll(owner))).toBeNull();
     expect(code(() => assertCanReviewPayroll(accountant))).toBeNull();
     expect(code(() => assertCanReviewPayroll(employee))).toBe('FORBIDDEN');
+  });
+
+  it('lets only the owner in person finalize a month with the ledger of its charge', () => {
+    expect(canFinalizePayroll(owner)).toBe(true);
+    expect(canFinalizePayroll({ ...owner, isAgent: true })).toBe(false);
+    expect(canFinalizePayroll(accountant)).toBe(false);
+    expect(canFinalizePayroll(employee)).toBe(false);
   });
 });
 

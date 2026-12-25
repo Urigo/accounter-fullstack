@@ -11,11 +11,10 @@ import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax
 import {
   attachPayrollToCharge,
   incomeTaxCarryOfCharge,
-  refundsOfCharge,
+  payrollForLedger,
 } from '../../../payroll/helpers/charge-payroll.helper.js';
 import { EmployeesProvider } from '../../../salaries/providers/employees.provider.js';
 import { FundsProvider } from '../../../salaries/providers/funds.provider.js';
-import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { validateExchangeRate } from '../../helpers/exchange-ledger.helper.js';
 import {
@@ -46,29 +45,39 @@ import { generateLedgerRecordsForCommonCharge } from './common-ledger-generation
 
 export const generateLedgerRecordsForSalary: LedgerGenerator = async (
   charge,
-  { insertLedgerRecordsIfNotExists },
+  { insertLedgerRecordsIfNotExists, storedByCaller },
   context,
   _info,
 ) => {
   const { injector } = context;
   // A salary charge with no salary records gets its month's payroll when that payroll pays
-  // exactly what the charge paid (see attachPayrollToCharge); otherwise it stays as it is.
-  const ownRecords = await injector
-    .get(SalariesProvider)
-    .getSalaryRecordsByChargeIdLoader.load(charge.id);
-  if (!ownRecords.length && (await attachPayrollToCharge(injector, charge))) {
-    injector.get(SalariesProvider).clearCache();
+  // exactly what the charge paid. Attaching it finalizes the month, so only a ledger that is going
+  // to be stored does that. One that is only read is generated from the same payroll, calculated.
+  const isStored = insertLedgerRecordsIfNotExists || !!storedByCaller;
+  if (isStored) {
+    const attachment = await attachPayrollToCharge(injector, charge);
+    if (attachment.outcome === 'NOT_ALLOWED') {
+      // Without the salaries the stored ledger would be wrong, and it would keep the charge from
+      // getting them when the business owner opens it.
+      return {
+        __typename: 'CommonError',
+        message: `The payroll of ${attachment.month} pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
+      };
+    }
   }
   const { allBusinessIds } = await getChargeBusinesses(charge.id, injector);
   if (allBusinessIds.length === 1) {
     // for one business, use the default ledger generation
     return generateLedgerRecordsForCommonCharge(
       charge,
-      { insertLedgerRecordsIfNotExists },
+      { insertLedgerRecordsIfNotExists, storedByCaller },
       context,
       _info,
     );
   }
+  const { salaryRecords, refunds } = await payrollForLedger(injector, charge, {
+    calculate: !isStored,
+  });
   const chargeId = charge.id;
   const errors: Set<string> = new Set();
   const {
@@ -88,10 +97,6 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
     const foreignCurrencySalaryBusinesses = new Set<string>();
 
     // Get relevant data for generation
-    const salaryRecordsPromise = injector
-      .get(SalariesProvider)
-      .getSalaryRecordsByChargeIdLoader.load(chargeId);
-
     const transactionsPromise = injector
       .get(TransactionsProvider)
       .transactionsByChargeIDLoader.load(chargeId);
@@ -104,21 +109,13 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
       .get(BalanceCancellationProvider)
       .getBalanceCancellationByChargesIdLoader.load(chargeId);
 
-    const [
-      salaryRecords,
-      transactions,
-      unbalancedBusinesses,
-      balanceCancellations,
-      adminContext,
-      refunds,
-    ] = await Promise.all([
-      salaryRecordsPromise,
-      transactionsPromise,
-      unbalancedBusinessesPromise,
-      chargeBallanceCancellationsPromise,
-      injector.get(AdminContextProvider).getVerifiedAdminContext(),
-      refundsOfCharge(injector, chargeId),
-    ]);
+    const [transactions, unbalancedBusinesses, balanceCancellations, adminContext] =
+      await Promise.all([
+        transactionsPromise,
+        unbalancedBusinessesPromise,
+        chargeBallanceCancellationsPromise,
+        injector.get(AdminContextProvider).getVerifiedAdminContext(),
+      ]);
 
     // generate ledger from salary records
     try {
@@ -552,7 +549,7 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
           ?.amount
       : undefined;
     if (taxDeductionsBusinessId && taxBalance && Math.abs(taxBalance) >= 0.005) {
-      const { deferred, carried } = await incomeTaxCarryOfCharge(injector, chargeId);
+      const { deferred, carried } = await incomeTaxCarryOfCharge(injector, chargeId, salaryRecords);
       const carry = deferred || carried;
       if (carry && Math.abs(Math.abs(taxBalance) - carry) <= 1) {
         allowedUnbalancedBusinesses.add(taxDeductionsBusinessId);

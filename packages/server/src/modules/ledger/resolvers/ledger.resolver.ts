@@ -226,7 +226,7 @@ async function regenerateSingleChargeLedgerRecords(
     // reconciles it with the lock and stores what is missing, under the charge's lock.
     const generated = await generateChargeLedger(
       charge,
-      { insertLedgerRecordsIfNotExists: false },
+      { insertLedgerRecordsIfNotExists: false, storedByCaller: true },
       context,
       info,
     );

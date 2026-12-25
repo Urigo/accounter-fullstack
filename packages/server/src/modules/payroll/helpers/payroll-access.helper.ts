@@ -10,12 +10,17 @@ import { GraphQLError } from 'graphql';
  * - `accountant` (the payroll provider who reviews): reads everything, comments on and approves
  *   runs. Changes nothing else.
  * - `employee` (and any other member): only their own worker record, through self-service.
+ *
+ * An AI agent has the role of the user it works for, but never moves a payroll run: those
+ * mutations are not marked `@agent`, and `canFinalizePayroll` refuses it.
  */
 export interface PayrollCaller {
   /** the caller's local user id in this business; null for an API key */
   userId: string | null;
   roleId: string;
   businessId: string;
+  /** an AI agent sent the request on the user's behalf (it carries `X-Agent-Client`) */
+  isAgent?: boolean;
 }
 
 export type PayrollFormKind = 'FORM_101' | 'FORM_106' | 'FORM_102' | 'FORM_126' | 'PAYSLIP';
@@ -40,6 +45,15 @@ export function isOwner(caller: PayrollCaller): boolean {
 
 export function canReviewPayroll(caller: PayrollCaller): boolean {
   return caller.roleId === 'business_owner' || caller.roleId === 'accountant';
+}
+
+/**
+ * Whether the caller may finalize a month's payroll by generating the ledger of the salary charge
+ * that paid it (`attachPayrollToCharge`). The same people as `finalizePayrollRun`: the business
+ * owner in person, not the accountant, who reviews, and not an agent.
+ */
+export function canFinalizePayroll(caller: PayrollCaller): boolean {
+  return isOwner(caller) && !caller.isAgent;
 }
 
 export function assertCanManagePayroll(caller: PayrollCaller): void {

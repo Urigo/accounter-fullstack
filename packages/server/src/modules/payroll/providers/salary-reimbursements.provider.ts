@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -120,14 +122,17 @@ export class SalaryReimbursementsProvider {
     return this.byReimbursedCharge.load(reimbursedChargeId);
   }
 
-  public async upsert(params: {
-    ownerId: string;
-    salaryChargeId: string;
-    employeeId: string;
-    reimbursedChargeId: string;
-    amount: number;
-  }): Promise<SalaryReimbursementRow> {
-    const [row] = await upsertSalaryReimbursement.run(params, this.db);
+  public async upsert(
+    params: {
+      ownerId: string;
+      salaryChargeId: string;
+      employeeId: string;
+      reimbursedChargeId: string;
+      amount: number;
+    },
+    client?: PoolClient,
+  ): Promise<SalaryReimbursementRow> {
+    const [row] = await upsertSalaryReimbursement.run(params, client ?? this.db);
     this.clearCache();
     return row;
   }

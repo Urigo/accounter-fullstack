@@ -1,9 +1,17 @@
 // @vitest-environment happy-dom
 
 import { describe, expect, it } from 'vitest';
-import { PayrollReconciliationKind } from '../../../gql/schema-types.js';
+import {
+  ChargePayrollSource,
+  ChargePayrollStatus,
+  PayrollReconciliationKind,
+} from '../../../gql/schema-types.js';
+import { UserContext, type UserInfo } from '../../../providers/user-context.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
-import { ReconciliationTable } from '../../charges/extended-info/payroll-reconciliation.js';
+import {
+  CalculatedPayroll,
+  ReconciliationTable,
+} from '../../charges/extended-info/payroll-reconciliation.js';
 
 const fund = { __typename: 'LtdFinancialEntity' as const, id: 'f1', name: 'Example Pension Fund' };
 const employee = { __typename: 'PersonalFinancialEntity' as const, id: 'w1', name: 'Noa Example' };
@@ -88,4 +96,42 @@ describe('Salary charge reconciliation', () => {
     expect(container.textContent).toContain('Next month');
     expect(container.querySelectorAll('[data-testid="reconciliation-mismatch"]')).toHaveLength(0);
   });
+});
+
+describe('Payroll that matches a salary charge', () => {
+  const matchesFor = (role: string, source: ChargePayrollSource) => {
+    const userContext = {
+      context: { adminBusinessId: 'b1', memberships: [{ businessId: 'b1', role }] },
+    } as unknown as UserInfo;
+    const { container } = renderWithRouter(
+      <UserContext.Provider value={{ userContext, setUserContext: () => {} }}>
+        <CalculatedPayroll
+          calculated={{
+            month: '2026-06',
+            status: ChargePayrollStatus.Matches,
+            source,
+            reason: null,
+            reconciliation: null,
+          }}
+        />
+      </UserContext.Provider>,
+    );
+    return container.querySelector('[data-testid="calculated-payroll-matches"]')?.textContent;
+  };
+
+  it.each([
+    [ChargePayrollSource.ApprovedRun, 'the approved payroll run'],
+    [ChargePayrollSource.Calculated, 'the payroll Accounter calculates'],
+  ])(
+    'tells the business owner how to attach it, and others that the owner does (%s)',
+    (source, payroll) => {
+      const forOwner = matchesFor('business_owner', source);
+      expect(forOwner).toContain(`The payments match ${payroll}`);
+      expect(forOwner).toContain('Generating the ledger of this charge writes its salary records.');
+
+      const forAccountant = matchesFor('accountant', source);
+      expect(forAccountant).toContain(`The payments match ${payroll}`);
+      expect(forAccountant).toContain('The business owner attaches it to this charge');
+    },
+  );
 });
