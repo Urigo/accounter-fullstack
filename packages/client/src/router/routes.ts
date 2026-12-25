@@ -276,6 +276,7 @@ export const ROUTES = {
     ALL: (filter?: ChargeFilter | null, page?: number) =>
       `/charges${getAllChargesParams(filter, page)}`,
     MISSING_INFO: '/charges/missing-info',
+    MISSING_RECURRING: '/charges/missing-recurring',
     LEDGER_VALIDATION: '/charges/ledger-validation',
     MATCHING: '/charges/matching',
     /** The Discussions page: the open issues, or with `tab` every discussion. */

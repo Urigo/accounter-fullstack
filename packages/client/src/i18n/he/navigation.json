@@ -107,5 +107,7 @@
   "Year": "שנה",
   "Month": "חודש",
   "Tax Category": "קטגוריית מס",
-  "Language": "שפה"
+  "Language": "שפה",
+  "Missing Recurring Charges": "חיובים קבועים חסרים",
+  "Missing Recurring": "קבועים חסרים"
 }

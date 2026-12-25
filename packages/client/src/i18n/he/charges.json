@@ -807,5 +807,20 @@
   "Other side of a transfer between your accounts": "הצד השני של העברה בין החשבונות שלך",
   "Why this match is suggested": "למה ההתאמה הזו מוצעת",
   "In common": "במשותף",
-  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה."
+  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה.",
+  "Vendors that bill on a regular cadence, and the periods where their charge or its document has not arrived": "ספקים שמחייבים בתדירות קבועה, והתקופות שבהן החיוב או המסמך שלו לא הגיעו",
+  "Could not load the missing recurring charges": "לא ניתן לטעון את החיובים הקבועים החסרים",
+  "Vendor": "ספק",
+  "Cadence": "תדירות",
+  "Expected on": "צפוי בתאריך",
+  "Usual amount": "סכום רגיל",
+  "Last charge": "חיוב אחרון",
+  "Every two months": "דו-חודשי",
+  "No charge": "אין חיוב",
+  "No document": "אין מסמך",
+  "Paid on {date}, no document": "שולם ב-{date}, ללא מסמך",
+  "Last paid on {date}": "שולם לאחרונה ב-{date}",
+  "No recurring vendor is missing a charge or a document.": "לא חסר חיוב או מסמך לאף ספק קבוע.",
+  "A vendor is recurring when its payments repeat on the same day every month, two months, quarter or year. A period is listed once its expected day has passed, counted up to the last import of the account that pays the vendor. A vendor that stopped charging drops off the list.": "ספק נחשב קבוע כשהתשלומים אליו חוזרים באותו יום בכל חודש, חודשיים, רבעון או שנה. תקופה מופיעה כאן אחרי שהיום הצפוי שלה עבר, עד לייבוא האחרון של החשבון שממנו משולם הספק. ספק שהפסיק לחייב יורד מהרשימה.",
+  "Showing periods since {date}, after the ledger lock.": "מוצגות תקופות מאז {date}, אחרי נעילת הנהלת החשבונות."
 }

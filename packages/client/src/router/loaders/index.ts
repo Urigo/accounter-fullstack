@@ -22,6 +22,7 @@ export {
   workersLoader,
 } from './payroll-loaders.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
+export { missingRecurringChargesLoader } from './missing-recurring-charges-loader.js';
 export {
   shouldRevalidateVatMonthlyReport,
   vatMonthlyReportLoader,
