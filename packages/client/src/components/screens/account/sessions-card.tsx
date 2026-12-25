@@ -71,12 +71,8 @@ export function SessionsCard({ account }: { account: SessionsCard_account$key })
           <AccountRow
             key={session.id}
             icon={<MonitorSmartphone />}
-            title={
-              <>
-                {browserName(session)}
-                {session.isCurrent ? <Badge variant="secondary">{t('This browser')}</Badge> : null}
-              </>
-            }
+            title={browserName(session)}
+            mark={session.isCurrent ? <Badge variant="secondary">{t('This browser')}</Badge> : null}
             facts={[
               t('Signed in {date}', { date: showDay(session.signedInAt) }),
               t('Last seen {date}', { date: showTime(session.lastSeenAt) }),

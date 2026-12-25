@@ -54,13 +54,11 @@ export function AccessTokensCard({
             <AccountRow
               key={id}
               icon={<SquareTerminal />}
-              title={
-                <>
-                  <bdi>{name}</bdi>
-                  <code dir="ltr" className="text-xs font-normal text-muted-foreground">
-                    …{hint}
-                  </code>
-                </>
+              title={<bdi>{name}</bdi>}
+              mark={
+                <code dir="ltr" className="text-xs font-normal text-muted-foreground">
+                  …{hint}
+                </code>
               }
               facts={[
                 ACCESS_LABELS[access],

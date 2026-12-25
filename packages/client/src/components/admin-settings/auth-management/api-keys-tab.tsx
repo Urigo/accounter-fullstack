@@ -157,7 +157,7 @@ export function ApiKeysTab(): ReactElement {
                 <TableCell className="font-medium">
                   {key.name}
                   {key.hint ? (
-                    <code dir="ltr" className="ms-2 text-xs font-normal text-muted-foreground">
+                    <code dir="ltr" className="mx-2 text-xs font-normal text-muted-foreground">
                       …{key.hint}
                     </code>
                   ) : null}

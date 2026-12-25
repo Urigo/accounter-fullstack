@@ -37,11 +37,14 @@ export function AccountCard({
 export function AccountRow({
   icon,
   title,
+  mark,
   facts,
   children,
 }: {
   icon?: ReactNode;
   title: ReactNode;
+  /** Stands beside the title. */
+  mark?: ReactNode;
   facts: ReadonlyArray<ReactNode>;
   children?: ReactNode;
 }): ReactElement {
@@ -50,7 +53,11 @@ export function AccountRow({
       <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
         {icon ? <span className="mt-0.5 text-muted-foreground [&>svg]:size-5">{icon}</span> : null}
         <div className="min-w-0 space-y-1">
-          <p className="flex flex-wrap items-center gap-2 font-medium wrap-anywhere">{title}</p>
+          <p className="flex flex-wrap items-center gap-2 font-medium wrap-anywhere">
+            {/* In a box of its own, a long address would align by its own direction, not the page's. */}
+            <span>{title}</span>
+            {mark}
+          </p>
           <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
             {facts.map((fact, index) => (fact ? <span key={index}>{fact}</span> : null))}
           </p>
