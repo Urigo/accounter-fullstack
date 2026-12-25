@@ -149,6 +149,23 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             charge {
               id
             }
+            possibleDuplicates {
+              reasons
+              document {
+                id
+                documentType
+                charge {
+                  id
+                }
+                ... on FinancialDocument {
+                  serialNumber
+                  date
+                  amount {
+                    formatted
+                  }
+                }
+              }
+            }
             ... on FinancialDocument {
               amount {
                 raw

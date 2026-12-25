@@ -3,12 +3,17 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
+import { getLogger } from '../../../observability/log.js';
 import { DocumentType } from '../../../shared/enums.js';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import {
+  findPossibleDuplicates,
+  type PossibleDuplicate,
+} from '../helpers/possible-duplicates.helper.js';
 import type {
   IDeleteDocumentParams,
   IDeleteDocumentQuery,
@@ -28,6 +33,8 @@ import type {
   IGetDocumentsByIdsQuery,
   IGetDocumentsByMissingRequiredInfoQuery,
   IGetIssuedInvoicesByNumbersQuery,
+  IGetPossibleDuplicateCandidatesQuery,
+  IGetPossibleDuplicateCandidatesResult,
   IInsertDocumentsParams,
   IInsertDocumentsQuery,
   IReplaceDocumentsChargeIdParams,
@@ -35,6 +42,8 @@ import type {
   IUpdateDocumentParams,
   IUpdateDocumentQuery,
 } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 const getAllDocuments = sql<IGetAllDocumentsQuery>`
   SELECT *
@@ -86,6 +95,51 @@ const getDocumentsByHashes = sql<IGetDocumentsByHashesQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE file_hash IN $$hashes;
+`;
+
+// The documents that may be the same paper as each of the given ones: for every subject, the
+// documents of its owner that share its file hash, its serial number key, or its date, currency
+// and total. It only narrows: `findPossibleDuplicates` decides which are duplicates and why, and
+// what it matches is always among these rows. Each arm is an equality join that an index serves
+// (idx_documents_owner_file_hash, idx_documents_owner_serial_key, idx_documents_owner_date), and
+// the pairs are collected by id before the rows are read once. The serial key is the expression of
+// idx_documents_owner_serial_key and of `serialNumberKey`: change the three together.
+const getPossibleDuplicateCandidates = sql<IGetPossibleDuplicateCandidatesQuery>`
+  WITH subjects AS (
+    SELECT id, owner_id, file_hash, serial_number, date, currency_code, total_amount
+    FROM accounter_schema.documents
+    WHERE id = ANY($documentIds!::UUID[])
+  ),
+  pairs AS (
+    SELECT s.id AS subject_id, c.id AS candidate_id
+    FROM subjects s
+    JOIN accounter_schema.documents c
+      ON c.owner_id = s.owner_id
+      AND c.file_hash = s.file_hash
+    WHERE c.id <> s.id
+    UNION
+    SELECT s.id, c.id
+    FROM subjects s
+    JOIN accounter_schema.documents c
+      ON c.owner_id = s.owner_id
+      AND NULLIF(LTRIM(UPPER(REGEXP_REPLACE(c.serial_number, '[^A-Za-z0-9]', '', 'g')), '0'), '')
+        = NULLIF(LTRIM(UPPER(REGEXP_REPLACE(s.serial_number, '[^A-Za-z0-9]', '', 'g')), '0'), '')
+    WHERE c.id <> s.id
+    UNION
+    SELECT s.id, c.id
+    FROM subjects s
+    JOIN accounter_schema.documents c
+      ON c.owner_id = s.owner_id
+      AND c.date = s.date
+      AND c.currency_code = s.currency_code
+      AND ABS(c.total_amount - s.total_amount) < 0.01
+    WHERE c.id <> s.id
+  )
+  SELECT p.subject_id AS "subject_id!", d.*
+  FROM pairs p
+  JOIN accounter_schema.documents d
+    ON d.id = p.candidate_id
+  ORDER BY d.created_at DESC, d.id;
 `;
 
 const getDocumentsByMissingRequiredInfo = sql<IGetDocumentsByMissingRequiredInfoQuery>`
@@ -610,6 +664,49 @@ export class DocumentsProvider {
     this.batchDocumentsByHash(hashes),
   );
 
+  private async batchPossibleDuplicatesByDocumentIds(
+    documentIds: readonly string[],
+  ): Promise<PossibleDuplicate<IGetPossibleDuplicateCandidatesResult>[][]> {
+    try {
+      const uniqueIds = [...new Set(documentIds)];
+      const [subjects, candidates] = await Promise.all([
+        this.getDocumentsByIdLoader.loadMany(uniqueIds),
+        getPossibleDuplicateCandidates.run({ documentIds: uniqueIds }, this.db),
+      ]);
+      const subjectById = new Map(
+        subjects.flatMap(subject =>
+          subject && !(subject instanceof Error) ? [[subject.id, subject] as const] : [],
+        ),
+      );
+      const candidatesBySubject = filterByKeys(
+        documentIds,
+        candidates,
+        candidate => candidate.subject_id,
+      );
+      return documentIds.map((id, index) => {
+        const subject = subjectById.get(id);
+        return subject ? findPossibleDuplicates(subject, candidatesBySubject[index]) : [];
+      });
+    } catch (error) {
+      // A warning that cannot be computed must not take the documents it sits on down with it:
+      // the field is non-null, so an error here would null every document that asked for it.
+      log('error', 'possible-duplicate-documents-lookup-failed', {
+        documents: documentIds.length,
+        error,
+      });
+      return documentIds.map(() => []);
+    }
+  }
+
+  /**
+   * The documents of the same owner that look like the same paper as a document, each with the
+   * reasons, newest created first; empty for a document with none, or one outside the read scope.
+   * The rules are in `possible-duplicates.helper.ts`.
+   */
+  public getPossibleDuplicatesByDocumentIdLoader = new DataLoader(
+    (documentIds: readonly string[]) => this.batchPossibleDuplicatesByDocumentIds(documentIds),
+  );
+
   public async getDocumentsByMissingRequiredInfo() {
     return getDocumentsByMissingRequiredInfo.run(undefined, this.db);
   }
@@ -681,7 +778,13 @@ export class DocumentsProvider {
         ownerId,
       ),
     );
-    return insertDocuments.run({ documents: documentsWithOwnerId }, dbConnection ?? this.db);
+    const inserted = await insertDocuments.run(
+      { documents: documentsWithOwnerId },
+      dbConnection ?? this.db,
+    );
+    // a new document can be a duplicate of one whose duplicates were already read
+    this.getPossibleDuplicatesByDocumentIdLoader.clearAll();
+    return inserted;
   }
 
   public async replaceDocumentsChargeId(
@@ -707,6 +810,8 @@ export class DocumentsProvider {
     }
     this.getDocumentsByIdLoader.clear(id);
     this.getAllocationStatusByDocumentIdLoader.clear(id);
+    // a change to one document can change what every other one duplicates
+    this.getPossibleDuplicatesByDocumentIdLoader.clearAll();
     this.allDocumentsCache = null;
   }
 
@@ -719,6 +824,7 @@ export class DocumentsProvider {
       if (doc.creditor_id) this.getDocumentsByBusinessIdLoader.clear(doc.creditor_id);
     });
     this.getDocumentsByChargeIdLoader.clear(chargeId);
+    this.getPossibleDuplicatesByDocumentIdLoader.clearAll();
     this.allDocumentsCache = null;
   }
 
@@ -728,6 +834,7 @@ export class DocumentsProvider {
     this.getDocumentsByBusinessIdLoader.clearAll();
     this.getDocumentByHash.clearAll();
     this.getAllocationStatusByDocumentIdLoader.clearAll();
+    this.getPossibleDuplicatesByDocumentIdLoader.clearAll();
     this.allDocumentsCache = null;
   }
 }

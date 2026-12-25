@@ -90,7 +90,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Uploads one file to file storage (Cloudinary) and stores it as an UNPROCESSED document. OCR does not run here, so type, amounts and parties stay empty until updateDocument or reprocessDocumentOcr fills them. Prefer batchUploadDocuments, which can run OCR and create the charge. Any failure comes back as a CommonError with a generic message. "
+    " Uploads one file to file storage (Cloudinary) and stores it as an UNPROCESSED document. OCR does not run here, so type, amounts and parties stay empty until updateDocument or reprocessDocumentOcr fills them. Prefer batchUploadDocuments, which can run OCR and create the charge. A file that is already stored as a document is stored again, not refused: the returned document lists the earlier one in possibleDuplicates. Any failure comes back as a CommonError with a generic message. "
     uploadDocument(
       file: FileScalar!
       " The charge to attach the document to. Omitted: the document is stored with no charge "
@@ -99,7 +99,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(external: true)
-    " Uploads files and attaches them to a charge as documents (invoices, receipts). Each file goes to file storage (Cloudinary); with isSensitive false it is also read by OCR (Anthropic), which fills the document type, serial number, date, amount, currency, VAT, allocation number, description and parties. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. An existing charge drops from APPROVED to PENDING accountant status. Results are positional: one entry per input file, a CommonError for a file that failed. "
+    " Uploads files and attaches them to a charge as documents (invoices, receipts). Each file goes to file storage (Cloudinary); with isSensitive false it is also read by OCR (Anthropic), which fills the document type, serial number, date, amount, currency, VAT, allocation number, description and parties. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. An existing charge drops from APPROVED to PENDING accountant status. A file that is already stored as a document, or an invoice that is already booked from another file, is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input file, a CommonError for a file that failed. "
     batchUploadDocuments(
       documents: [FileScalar!]!
       " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
@@ -122,7 +122,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
+    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. A fileUrl from createDocumentUploadTarget (a file you uploaded yourself) is attached as stored, and only by the business it was uploaded for. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. A document that is already stored is stored again and not refused: select possibleDuplicates on each returned document, and tell the user when it lists any. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
     batchUploadDocumentsFromUrls(
       urls: [String!]!
       " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
@@ -243,6 +243,26 @@ export default gql`
     remarks: String
     " owning business (financial entity) of this document "
     ownerId: UUID!
+    " Other documents of the same business that look like the same paper as this one, each with the reasons: a duplicate upload, a re-scan, or a copy that also arrived by email or from the invoicing provider. An invoice booked twice has its VAT claimed twice, so check a document that lists any. Two documents match when they were stored from the same file, or have the same issuer and kind and either the same serial number or, when one has no serial number, the same total, currency and date. A receipt is never matched with the invoice it pays, nor a credit invoice with the invoice it cancels, nor a proforma with the tax invoice that follows it. Empty when there are none. It only reports: nothing is deleted or merged, and a pair that is two real documents stays listed "
+    possibleDuplicates: [PossibleDuplicateDocument!]!
+  }
+
+  " Another document of the same business that looks like the same paper as a document; see Document.possibleDuplicates "
+  type PossibleDuplicateDocument {
+    " the other document. Its charge field tells where it is booked "
+    document: Document!
+    " why the two look like the same paper, most telling first. Never empty "
+    reasons: [DocumentDuplicateReason!]!
+  }
+
+  " Why two documents of one business look like the same paper "
+  enum DocumentDuplicateReason {
+    " both were stored from the same file "
+    SAME_FILE
+    " same issuer, same kind of document and the same serial number, ignoring punctuation, case and leading zeros "
+    SAME_SERIAL_NUMBER
+    " same issuer and kind, the same total amount, currency and date, and at least one of the two has no serial number "
+    SAME_AMOUNT_AND_DATE
   }
 
   " A document that is not classified as a financial document: type UNPROCESSED (not classified yet) or OTHER (non-financial). It can already carry amounts and dates, described on FinancialDocument, but has no validation "
@@ -265,6 +285,7 @@ export default gql`
     noVatAmount: Float
     allocationNumber: String
     exchangeRateOverride: Float
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Never returned: a document of type OTHER is resolved as Unprocessed "
@@ -287,6 +308,7 @@ export default gql`
     noVatAmount: Float
     allocationNumber: String
     exchangeRateOverride: Float
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " result of a single document validation check "
@@ -342,6 +364,7 @@ export default gql`
     exchangeRateOverride: Float
     " aggregated validation info combining all document validations "
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Tax invoice: the document that creates the obligation and carries the VAT. Fields are described on FinancialDocument "
@@ -364,6 +387,7 @@ export default gql`
     allocationNumber: String
     exchangeRateOverride: Float
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Proforma invoice: a pre-invoice with no tax effect. Fields are described on FinancialDocument "
@@ -386,6 +410,7 @@ export default gql`
     allocationNumber: String
     exchangeRateOverride: Float
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Receipt: proof of payment. Fields are described on FinancialDocument "
@@ -407,6 +432,7 @@ export default gql`
     description: String
     remarks: String
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Invoice receipt document - חשבונית מס קבלה "
@@ -429,6 +455,7 @@ export default gql`
     allocationNumber: String
     exchangeRateOverride: Float
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " Credit invoice document - חשבונית זיכוי "
@@ -451,6 +478,7 @@ export default gql`
     allocationNumber: String
     exchangeRateOverride: Float
     validation: DocumentValidationInfo
+    possibleDuplicates: [PossibleDuplicateDocument!]!
   }
 
   " The fields updateDocument can set. A field that is omitted or null is left as is, so none of them can be cleared "
@@ -591,7 +619,7 @@ export default gql`
 
   " result type for uploadDocument"
   type UploadDocumentSuccessfulResult {
-    " the stored document "
+    " the stored document. Its possibleDuplicates lists documents already stored from the same file, or that look like the same invoice or receipt "
     document: Document
   }
 

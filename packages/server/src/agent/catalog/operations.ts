@@ -564,6 +564,10 @@ mutation uploadDocumentsFromUrls(
     ... on UploadDocumentSuccessfulResult {
       document {${DOCUMENT_FIELDS}
       charge { id }
+      possibleDuplicates {
+        reasons
+        document { id documentType charge { id } }
+      }
       }
     }
     ... on CommonError { message }
