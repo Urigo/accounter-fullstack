@@ -1,11 +1,21 @@
 import { createPool as createSlonikPool, type DatabasePool } from 'slonik';
-import { assertTestDatabaseIsLocal, testDbConfig, testDbSchema } from './test-db-config.js';
+import {
+  assertTestDatabaseIsLocal,
+  TEST_DATABASE_NAME,
+  testDbConfig,
+  testDbSchema,
+  type TestDatabaseName,
+} from './test-db-config.js';
 import { runPGMigrations, LATEST_MIGRATION_NAME } from '../../../../migrations/src/run-pg-migrations.js';
 import { debugLog, emitMetrics } from './diagnostics.js';
 import { TestDbMigrationError } from './errors.js';
 import type { Pool } from 'pg';
 
-export async function runMigrationsIfNeeded(pgPool: Pool): Promise<void> {
+/** Bring `database`, the one `pgPool` is connected to, to the latest migration. */
+export async function runMigrationsIfNeeded(
+  pgPool: Pool,
+  database: TestDatabaseName = TEST_DATABASE_NAME,
+): Promise<void> {
   // This opens its own slonik pool from testDbConfig below and can apply DDL, so it does not
   // inherit connectTestDb's check.
   assertTestDatabaseIsLocal();
@@ -40,7 +50,7 @@ export async function runMigrationsIfNeeded(pgPool: Pool): Promise<void> {
   }
 
   const slonikPool: DatabasePool = await createSlonikPool(
-    `postgres://${testDbConfig.user}:${testDbConfig.password}@${testDbConfig.host}:${testDbConfig.port}/${testDbConfig.database}`,
+    `postgres://${testDbConfig.user}:${testDbConfig.password}@${testDbConfig.host}:${testDbConfig.port}/${database}`,
     { statementTimeout: 10 * 60 * 1000 },
   );
 
