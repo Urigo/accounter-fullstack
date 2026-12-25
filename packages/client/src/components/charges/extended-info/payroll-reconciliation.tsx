@@ -8,6 +8,7 @@ import {
   PayrollReconciliationKind,
 } from '../../../gql/schema-types.js';
 import { formatIls, formatMonth } from '../../../helpers/payroll.js';
+import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
@@ -271,26 +272,43 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
 
 type Calculated = SalaryChargeData['calculatedPayroll'];
 
+/** What to do about a payroll that matches: only the business owner attaches it to the charge. */
+function matchingPayrollText(approved: boolean, isOwner: boolean, month: string): string {
+  if (isOwner) {
+    return approved
+      ? t(
+          'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.',
+          { month },
+        )
+      : t(
+          'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.',
+          { month },
+        );
+  }
+  return approved
+    ? t(
+        'The payments match the approved payroll run of {month}. The business owner attaches it to this charge by generating its ledger, which finalizes the month.',
+        { month },
+      )
+    : t(
+        'The payments match the payroll Accounter calculates for {month}. The business owner attaches it to this charge by generating its ledger, which finalizes the month.',
+        { month },
+      );
+}
+
 /**
  * A salary charge with no salary records: the payroll of its month against what it paid. A
- * payroll that matches is attached when the charge's ledger is generated.
+ * payroll that matches is attached when the business owner generates the charge's ledger.
  */
-function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactElement {
+export function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactElement {
+  const { isOwner } = usePayrollRole();
   const month = calculated.month ? formatMonth(calculated.month) : null;
   const approved = calculated.source === ChargePayrollSource.ApprovedRun;
   return (
     <div className="flex flex-col gap-2" data-testid="calculated-payroll">
       {calculated.status === ChargePayrollStatus.Matches && (
-        <p className="text-sm">
-          {approved
-            ? t(
-                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.',
-                { month: month ?? '' },
-              )
-            : t(
-                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.',
-                { month: month ?? '' },
-              )}
+        <p className="text-sm" data-testid="calculated-payroll-matches">
+          {matchingPayrollText(approved, isOwner, month ?? '')}
         </p>
       )}
       {calculated.status === ChargePayrollStatus.Differs && (

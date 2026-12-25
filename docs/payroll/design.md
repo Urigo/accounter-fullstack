@@ -96,6 +96,23 @@ default, so the reserve is the vacation pay alone, as before.
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.
 
+### Attaching the payroll of a month that was already paid
+
+A salary charge with no salary records gets the payroll of its month without anyone choosing the
+charge: when that payroll (the month's approved run, else a calculation) pays exactly what the
+charge paid, storing the charge's ledger finalizes it onto the charge. The payslips, the salary
+records and the refund links are written in one transaction.
+
+- **Only a ledger that is stored does it**: `regenerateLedgerRecords`, or opening a charge with no
+  ledger, which stores its first one. Queries generate ledgers too, to compare them with the stored
+  ones (the charge's validation and balance, the charges with ledger changes, the ledger lock check,
+  the VAT report's other charges, the R&D ruling report). For such a charge they calculate the same
+  payslips, show the ledger that attaching them gives, and store nothing.
+- **Only the business owner does it**, as with the finalize step above. For the accountant or an AI
+  agent, storing the ledger of such a charge is refused with a message that says the payroll is
+  ready for the owner: a ledger stored without the salaries would be wrong, and would keep the
+  charge from getting them when the owner opens it.
+
 ### Expenses refunded with the salary
 
 An employee who paid an expense for the business out of pocket (a taxi on a business trip, say) is

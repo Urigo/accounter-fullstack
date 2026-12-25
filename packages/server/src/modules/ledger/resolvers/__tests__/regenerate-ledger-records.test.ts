@@ -97,6 +97,26 @@ describe('regenerateLedgerRecords', () => {
     setLogWriter();
   });
 
+  it('generates the ledger as one that is going to be stored', async () => {
+    const context = contextWith({
+      lockChargeLedger: async () => [],
+      deleteLedgerRecordsOnClient: async () => {},
+      insertLedgerRecords: vi.fn(),
+      clearCache: () => {},
+    });
+
+    await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    // The resolver stores the records itself, so nothing else tells the generator that it is not
+    // read only: a salary charge gets its month's payroll by it.
+    expect(generateChargeLedger).toHaveBeenLastCalledWith(
+      { id: chargeId },
+      { insertLedgerRecordsIfNotExists: false, storedByCaller: true },
+      context,
+      info,
+    );
+  });
+
   it('logs a storage failure and answers with a generic message', async () => {
     const databaseError = Object.assign(
       new Error(

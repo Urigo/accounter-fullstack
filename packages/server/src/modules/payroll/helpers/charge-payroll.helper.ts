@@ -2,8 +2,10 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import type { IGetSalaryRecordsByChargeIdsResult } from '../../salaries/types.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
 import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
@@ -22,7 +24,11 @@ import {
   type SalaryRecordFromPayslip,
 } from './finalize-mapping.helper.js';
 import { pickEffective, previousMonth, type YearMonth } from './month.helper.js';
-import { canReviewPayroll } from './payroll-access.helper.js';
+import {
+  canFinalizePayroll,
+  canReviewPayroll,
+  type PayrollCaller,
+} from './payroll-access.helper.js';
 import { fundAccountInMonth } from './payroll-calculation.helper.js';
 import type { PayslipResult } from './payroll-engine.js';
 import {
@@ -105,25 +111,61 @@ export function payrollMonthOfTransactions(
   return previousMonth(dates[0].slice(0, 7) as YearMonth);
 }
 
-/** A salary record about to be written, in the shape the reconciliation reads. */
-export function salaryRecordAsReconciliationRow(
+const asText = (value: number | null) => (value == null ? null : String(value));
+
+/**
+ * The row a salary record is once it is stored, as `SalariesProvider` reads it (Postgres answers
+ * amounts as text): to read the payroll of a charge it is not attached to yet as if it were.
+ */
+export function salaryRecordAsStoredRow(
   record: SalaryRecordFromPayslip,
-): ReconciliationSalaryRow {
+): IGetSalaryRecordsByChargeIdsResult {
   return {
+    owner_id: record.ownerId,
+    charge_id: record.chargeId,
     employee_id: record.employeeId,
-    direct_payment_amount: record.directPaymentAmount,
-    tax_amount: record.taxAmount,
-    social_security_amount_employee: record.socialSecurityAmountEmployee,
-    social_security_amount_employer: record.socialSecurityAmountEmployer,
-    health_payment_amount: record.healthPaymentAmount,
-    pension_employee_amount: record.pensionEmployeeAmount,
-    pension_employer_amount: record.pensionEmployerAmount,
-    compensations_employer_amount: record.compensationsEmployerAmount,
-    training_fund_employee_amount: record.trainingFundEmployeeAmount,
-    training_fund_employer_amount: record.trainingFundEmployerAmount,
+    employer: record.employer,
+    employee: record.employee,
+    month: record.month,
+    direct_payment_amount: String(record.directPaymentAmount),
+    base_salary: String(record.baseSalary),
+    global_additional_hours: asText(record.globalAdditionalHours),
+    bonus: asText(record.bonus),
+    gift: asText(record.gift),
+    recovery: asText(record.recovery),
+    vacation_takeout: asText(record.vacationTakeout),
+    reserve_duty_pay: asText(record.reserveDutyPay),
+    voluntary_deductions: asText(record.voluntaryDeductions),
+    travel_and_subsistence: asText(record.travelAndSubsistence),
+    tax_amount: asText(record.taxAmount),
+    social_security_amount_employee: asText(record.socialSecurityAmountEmployee),
+    social_security_amount_employer: asText(record.socialSecurityAmountEmployer),
+    health_payment_amount: asText(record.healthPaymentAmount),
+    pension_employee_amount: asText(record.pensionEmployeeAmount),
+    pension_employee_percentage: record.pensionEmployeePercentage,
+    pension_employer_amount: asText(record.pensionEmployerAmount),
+    pension_employer_percentage: record.pensionEmployerPercentage,
+    compensations_employer_amount: asText(record.compensationsEmployerAmount),
+    compensations_employer_percentage: record.compensationsEmployerPercentage,
     pension_fund_id: record.pensionFundId,
+    training_fund_employee_amount: asText(record.trainingFundEmployeeAmount),
+    training_fund_employee_percentage: record.trainingFundEmployeePercentage,
+    training_fund_employer_amount: asText(record.trainingFundEmployerAmount),
+    training_fund_employer_percentage: record.trainingFundEmployerPercentage,
     training_fund_id: record.trainingFundId,
-    voluntary_deductions: record.voluntaryDeductions,
+    zkufot: record.zkufot,
+    work_days: asText(record.workDays),
+    hours: asText(record.hours),
+    hourly_rate: asText(record.hourlyRate),
+    job_percentage: String(record.jobPercentage),
+    source: record.source,
+    vacation_days_accrued: asText(record.vacationDaysAccrued),
+    vacation_days_taken: asText(record.vacationDaysTaken),
+    vacation_days_redeemed: asText(record.vacationDaysRedeemed),
+    vacation_days_balance: asText(record.vacationDaysBalance),
+    sickness_days_accrued: asText(record.sicknessDaysAccrued),
+    sickness_days_taken: asText(record.sicknessDaysTaken),
+    sickness_days_balance: asText(record.sicknessDaysBalance),
   };
 }
 
@@ -154,23 +196,24 @@ async function carriedIncomeTax(
   return unpaidIncomeTax({ salaryRows: previousRows, transactions, taxDeductionsBusinessId });
 }
 
-/**
- * The expenses a salary charge refunded with its transfers, per employee, in the local currency
- * (see `salary_reimbursements`).
- */
-export async function refundsOfCharge(
-  injector: Injector,
-  chargeId: string,
-): Promise<Map<string, number>> {
+/** An expense refunded to an employee with a salary, in the local currency. */
+interface Refund {
+  employeeId: string;
+  amount: number;
+}
+
+/** The expenses a salary charge refunded with its transfers (see `salary_reimbursements`). */
+async function recordedRefunds(injector: Injector, chargeId: string): Promise<Refund[]> {
   const rows = await injector.get(SalaryReimbursementsProvider).getBySalaryChargeId(chargeId);
-  const refunds = new Map<string, number>();
-  for (const row of rows) {
-    refunds.set(
-      row.employee_id,
-      Math.round(((refunds.get(row.employee_id) ?? 0) + Number(row.amount)) * 100) / 100,
-    );
+  return rows.map(row => ({ employeeId: row.employee_id, amount: Number(row.amount) }));
+}
+
+function refundPerEmployee(refunds: readonly Refund[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const { employeeId, amount } of refunds) {
+    totals.set(employeeId, Math.round(((totals.get(employeeId) ?? 0) + amount) * 100) / 100);
   }
-  return refunds;
+  return totals;
 }
 
 async function reconcile(
@@ -203,7 +246,7 @@ export async function reconcileChargePayroll(
   const [salaryRows, transactions, refunds] = await Promise.all([
     injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
     injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
-    refundsOfCharge(injector, charge.id),
+    recordedRefunds(injector, charge.id).then(refundPerEmployee),
   ]);
   const month = (salaryRows[0]?.month as YearMonth | undefined) ?? null;
   return reconcile(
@@ -218,14 +261,15 @@ export async function reconcileChargePayroll(
 /**
  * Income tax a salary charge leaves to another charge, for an employer that pays the tax every
  * two months: the month's tax when the charge pays none (`deferred`), or the previous month's
- * unpaid tax that the charge pays with its own (`carried`). Zero for a charge with no records.
+ * unpaid tax that the charge pays with its own (`carried`). `salaryRows` are the records its
+ * ledger is generated from (see `payrollForLedger`); zero when there are none.
  */
 export async function incomeTaxCarryOfCharge(
   injector: Injector,
   chargeId: string,
+  salaryRows: readonly IGetSalaryRecordsByChargeIdsResult[],
 ): Promise<{ deferred: number; carried: number }> {
-  const [salaryRows, transactions, adminContext] = await Promise.all([
-    injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(chargeId),
+  const [transactions, adminContext] = await Promise.all([
     injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(chargeId),
     injector.get(AdminContextProvider).getVerifiedAdminContext(),
   ]);
@@ -283,7 +327,7 @@ export interface ChargePayrollCalculation {
     calculated: { rulesVersion: string; payslips: PayslipResult[]; totals: object } | null;
     records: SalaryRecordFromPayslip[];
     /** each worker's refund lines on the payslip, for workers with any */
-    payslipRefunds: Array<{ employeeId: string; amount: number }>;
+    payslipRefunds: Refund[];
   } | null;
 }
 
@@ -381,7 +425,7 @@ export async function calculateChargePayroll(
 
   // what is transferred besides the net salary: the refunds recorded on the charge, else the
   // payslip's own refund lines (the records carry the voluntary deductions themselves)
-  const refunds = await refundsOfCharge(injector, charge.id);
+  const refunds = refundPerEmployee(await recordedRefunds(injector, charge.id));
   const adjustments = new Map(
     payslips.map(payslip => [
       payslip.workerId,
@@ -393,7 +437,7 @@ export async function calculateChargePayroll(
     ownerId,
     month,
     records.map(record => ({
-      ...salaryRecordAsReconciliationRow(record),
+      ...salaryRecordAsStoredRow(record),
       net_adjustment: adjustments.get(record.employeeId) ?? 0,
     })),
     transactions,
@@ -416,38 +460,99 @@ export async function calculateChargePayroll(
   };
 }
 
+/** A payroll that pays exactly what a salary charge paid. */
+interface AttachablePayroll extends NonNullable<ChargePayrollCalculation['attach']> {
+  month: YearMonth;
+  source: ChargePayrollCalculation['source'];
+}
+
+/** The payroll of a salary charge's month when it can be attached to the charge, or null. */
+async function attachablePayroll(
+  injector: Injector,
+  charge: ChargeRow,
+): Promise<AttachablePayroll | null> {
+  if (charge.type !== 'PAYROLL') {
+    return null;
+  }
+  const { status, month, source, attach } = await calculateChargePayroll(injector, charge);
+  return status === 'MATCHES' && month && attach ? { month, source, ...attach } : null;
+}
+
+/** Who is asking, when they act for the charge's business; null for anyone else, or for nobody. */
+async function callerOfChargeBusiness(
+  injector: Injector,
+  charge: ChargeRow,
+): Promise<PayrollCaller | null> {
+  try {
+    const caller = await injector.get(PayrollAccessProvider).getCaller();
+    return caller.businessId === charge.owner_id ? caller : null;
+  } catch {
+    return null;
+  }
+}
+
+export type PayrollAttachment =
+  /** the payroll of the charge's month is on the charge now */
+  | { outcome: 'ATTACHED' }
+  /** the charge has its records, or no payroll pays exactly what it paid: it stays as it is */
+  | { outcome: 'NOTHING_TO_ATTACH' }
+  /** the payroll of `month` is ready to be attached, but not by this caller */
+  | { outcome: 'NOT_ALLOWED'; month: YearMonth };
+
 /**
  * Gives a salary charge with no salary records the payroll of its month, when that payroll pays
  * exactly what the charge paid: finalizes the month's approved run onto the charge, or a run
- * calculated for it. Leaves the charge as it is otherwise, and when the caller may not review
- * payroll. Returns whether it attached.
+ * calculated for it. Leaves the charge as it is otherwise, and when the caller may not finalize
+ * payroll (`canFinalizePayroll`).
+ *
+ * Call it only for a ledger that is going to be stored. Queries generate ledgers too, and reading
+ * must not close a month: they take `payrollForLedger`.
  */
 export async function attachPayrollToCharge(
   injector: Injector,
   charge: ChargeRow,
-): Promise<boolean> {
-  if (charge.type !== 'PAYROLL') {
-    return false;
-  }
-  let caller;
+): Promise<PayrollAttachment> {
   try {
-    caller = await injector.get(PayrollAccessProvider).getCaller();
-  } catch {
-    return false;
+    const payroll = await attachablePayroll(injector, charge);
+    if (!payroll) {
+      return { outcome: 'NOTHING_TO_ATTACH' };
+    }
+    const caller = await callerOfChargeBusiness(injector, charge);
+    if (!caller || !canFinalizePayroll(caller)) {
+      return { outcome: 'NOT_ALLOWED', month: payroll.month };
+    }
+    const refunds = await refundsToRecord(injector, charge, payroll.payslipRefunds);
+    try {
+      await finalizeOntoCharge(injector, charge, payroll, refunds);
+    } catch (error) {
+      // Another request attached the month first, or the run changed: leave the charge as it is.
+      if (error instanceof GraphQLError) {
+        return { outcome: 'NOTHING_TO_ATTACH' };
+      }
+      throw error;
+    }
+  } finally {
+    // The ledger stands on what is stored now: what was attached here, or meanwhile by another
+    // request that generated the same ledger. Read before that, the charge has no payroll.
+    injector.get(SalariesProvider).clearCache();
+    injector.get(SalaryReimbursementsProvider).clearCache();
   }
-  if (!canReviewPayroll(caller) || caller.businessId !== charge.owner_id) {
-    return false;
-  }
-  const result = await calculateChargePayroll(injector, charge);
-  if (result.status !== 'MATCHES' || !result.attach || !result.month) {
-    return false;
-  }
-  const { calculated, records } = result.attach;
+  await degradeChargesAccountantApproval(injector, [charge.id]);
+  return { outcome: 'ATTACHED' };
+}
+
+/** Writes what attaching a payroll stores, in one transaction: the run and the refunds. */
+async function finalizeOntoCharge(
+  injector: Injector,
+  charge: ChargeRow,
+  { month, source, calculated, records }: AttachablePayroll,
+  refunds: ReadonlyArray<Refund & { reimbursedChargeId: string }>,
+): Promise<void> {
   const byWorker = new Map(records.map(record => [record.employeeId, record]));
-  try {
+  await injector.get(TenantAwareDBClient).transaction(async client => {
     await injector.get(PayrollRunsProvider).finalizeAutomatically({
       ownerId: charge.owner_id,
-      month: result.month,
+      month,
       chargeId: charge.id,
       calculated: calculated
         ? {
@@ -457,7 +562,7 @@ export async function attachPayrollToCharge(
           }
         : null,
       comment:
-        result.source === 'APPROVED_RUN'
+        source === 'APPROVED_RUN'
           ? `Finalized automatically onto charge ${charge.id}: the approved payslips pay what it paid`
           : `Calculated and finalized automatically onto charge ${charge.id}: the payslips pay what it paid`,
       buildSalaryRecords: payslips =>
@@ -471,55 +576,94 @@ export async function attachPayrollToCharge(
           return record;
         }),
     });
-  } catch (error) {
-    // another request attached the month first, or the run changed: leave the charge as it is
-    if (error instanceof GraphQLError) {
-      return false;
+    for (const refund of refunds) {
+      await injector
+        .get(SalaryReimbursementsProvider)
+        .upsert({ ownerId: charge.owner_id, salaryChargeId: charge.id, ...refund }, client);
     }
-    throw error;
-  }
-  injector.get(SalariesProvider).clearCache();
-  await linkPayslipRefunds(injector, charge, result.attach.payslipRefunds);
-  await degradeChargesAccountantApproval(injector, [charge.id]);
-  return true;
+  });
 }
 
 /**
- * Records the refund lines of attached payslips as refunds of the employees' open expenses, for
- * an employee whose open expenses come to the refund (within a shekel) and who has no refund
- * recorded on the charge yet. Anything else is left for a person to link on the charge.
+ * The refund lines of a charge's payslips as refunds of the employees' open expenses, for an
+ * employee whose open expenses come to the refund (within a shekel) and who has no refund recorded
+ * on the charge yet. Anything else is left for a person to link on the charge. Writes nothing.
  */
-async function linkPayslipRefunds(
+async function refundsToRecord(
   injector: Injector,
   charge: ChargeRow,
-  payslipRefunds: ReadonlyArray<{ employeeId: string; amount: number }>,
-): Promise<void> {
+  payslipRefunds: readonly Refund[],
+): Promise<Array<Refund & { reimbursedChargeId: string }>> {
   if (!payslipRefunds.length) {
-    return;
+    return [];
   }
-  const provider = injector.get(SalaryReimbursementsProvider);
   const recorded = new Set(
-    (await provider.getBySalaryChargeId(charge.id)).map(row => row.employee_id),
+    (await recordedRefunds(injector, charge.id)).map(({ employeeId }) => employeeId),
   );
   const pending = payslipRefunds.filter(({ employeeId }) => !recorded.has(employeeId));
-  const open = await provider.getOpenEmployeeExpenses(
+  const open = await injector.get(SalaryReimbursementsProvider).getOpenEmployeeExpenses(
     charge.owner_id,
     pending.map(({ employeeId }) => employeeId),
   );
-  for (const { employeeId, amount } of pending) {
+  return pending.flatMap(({ employeeId, amount }) => {
     const expenses = open.filter(row => row.employee_id === employeeId);
     const owed = expenses.reduce((sum, row) => sum + Number(row.open_amount), 0);
     if (!expenses.length || Math.abs(owed - amount) > 1) {
-      continue;
+      return [];
     }
-    for (const expense of expenses) {
-      await provider.upsert({
-        ownerId: charge.owner_id,
-        salaryChargeId: charge.id,
-        employeeId,
-        reimbursedChargeId: expense.charge_id!,
-        amount: Math.round(Number(expense.open_amount) * 100) / 100,
-      });
-    }
+    return expenses.map(expense => ({
+      employeeId,
+      reimbursedChargeId: expense.charge_id!,
+      amount: Math.round(Number(expense.open_amount) * 100) / 100,
+    }));
+  });
+}
+
+/** What the ledger of a salary charge books, besides its payments. */
+export interface LedgerPayroll {
+  salaryRecords: IGetSalaryRecordsByChargeIdsResult[];
+  /** the expenses refunded with the salaries, per employee, in the local currency */
+  refunds: Map<string, number>;
+}
+
+/**
+ * The salary records a salary charge's ledger is generated from, and the expenses refunded with
+ * them. Writes nothing.
+ *
+ * With `calculate`, a charge with no records answers those `attachPayrollToCharge` would store, so
+ * that a query shows the ledger that generating it for real gives. Only for a ledger that is read,
+ * never for one that is going to be stored: that one stands on stored records. A caller who may not
+ * read payroll gets no calculated salaries.
+ */
+export async function payrollForLedger(
+  injector: Injector,
+  charge: ChargeRow,
+  { calculate }: { calculate: boolean },
+): Promise<LedgerPayroll> {
+  const [salaryRecords, refunds] = await Promise.all([
+    injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
+    recordedRefunds(injector, charge.id),
+  ]);
+  const stored: LedgerPayroll = { salaryRecords, refunds: refundPerEmployee(refunds) };
+  if (salaryRecords.length || !calculate) {
+    return stored;
   }
+  const caller = await callerOfChargeBusiness(injector, charge);
+  if (!caller || !canReviewPayroll(caller)) {
+    return stored;
+  }
+  const payroll = await attachablePayroll(injector, charge);
+  if (!payroll) {
+    return stored;
+  }
+  return {
+    // In the order they would be stored in, by employee: the ledger adds the amounts up in it.
+    salaryRecords: payroll.records
+      .map(salaryRecordAsStoredRow)
+      .sort((a, b) => (a.employee_id < b.employee_id ? -1 : 1)),
+    refunds: refundPerEmployee([
+      ...refunds,
+      ...(await refundsToRecord(injector, charge, payroll.payslipRefunds)),
+    ]),
+  };
 }

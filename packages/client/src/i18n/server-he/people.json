@@ -55,6 +55,7 @@
   "Nobody is on the payroll of {0}": "אין עובדים בשכר של {0}",
   "The approved payroll of {0} does not pay what the charge paid": "השכר המאושר של {0} אינו תואם לסכום ששולם בחיוב",
   "The calculated payroll of {0} does not pay what the charge paid": "השכר המחושב של {0} אינו תואם לסכום ששולם בחיוב",
+  "The payroll of {0} pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner can do it, by generating the ledger of this charge in the app. Nothing was stored.": "השכר של {0} תואם בדיוק לסכום ששולם בחיוב הזה ומוכן לשיוך אליו. השיוך סוגר סופית את החודש, ולכן רק בעל העסק יכול לעשות זאת, על ידי יצירת הנהלת החשבונות של החיוב הזה באפליקציה. לא נשמר דבר.",
   "The payroll run changed while finalizing; try again": "הרצת השכר השתנתה במהלך הסגירה הסופית; נסו שוב",
   "Worker {0} has pension contributions in {1} but no pension fund": "לעובד {0} יש הפרשות לפנסיה ב-{1} אך אין קרן פנסיה",
   "Worker {0} has training fund contributions in {1} but no training fund": "לעובד {0} יש הפרשות לקרן השתלמות ב-{1} אך אין קרן השתלמות",
