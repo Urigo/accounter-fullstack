@@ -376,7 +376,8 @@ WHERE ua.auth0_user_id IS NULL
   AND EXISTS (SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id);
 ```
 
-They sign up on Auth0's login page, with that address or with Google. Once User Management → Users
+They sign up on Auth0's login page, with that address or with Google. For a password,
+[sign-ups have to be allowed](./auth0-runbook.md#invite-new-user). Once User Management → Users
 shows the address as verified, connect the login to the account that they have here:
 
 ```sql

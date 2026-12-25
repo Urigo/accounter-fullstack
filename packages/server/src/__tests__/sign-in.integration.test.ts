@@ -880,6 +880,25 @@ describe('a token of Auth0', () => {
     });
   });
 
+  it('opens an account made without Auth0 once an operator connects the two', async () => {
+    const email = newEmail();
+    await signInByEmail(app, app.openBrowser(), email);
+    await addToBusiness(email);
+    const sub = `auth0|${email}`;
+    profileIs(email);
+    const statusOf = async () =>
+      (await askWith(await sign({ sub }), '{ viewer { status } }')).data.viewer.status;
+    expect(await statusOf()).toBe('NO_WORKSPACE');
+
+    // As "Going back to Auth0" in the runbook says.
+    await pool().query(
+      `UPDATE ${qualifyTable('user_accounts')} SET auth0_user_id = $1
+       WHERE id = $2 AND auth0_user_id IS NULL`,
+      [sub, await userIdOf(pool(), email)],
+    );
+    expect(await statusOf()).toBe('ACTIVE');
+  });
+
   it('is worth nothing a few minutes after it was issued', async () => {
     const email = newEmail();
     const sub = `auth0|${email}`;
