@@ -31,5 +31,8 @@ describe('the store keys', () => {
     // an asset has the same id in every year's depreciation report.
     expect(getDataID({ id: 'account-1' }, 'DynamicReportNode')).toBeUndefined();
     expect(getDataID({ id: 'asset-1' }, 'DepreciationReportRecord')).toBeUndefined();
+    // A security held at a year's end has its own id in every year, with other units and prices.
+    expect(getDataID({ id: 'security-1' }, 'SecurityYearEndHolding')).toBeUndefined();
+    expect(getDataID({ id: 'security-1' }, 'SecuritiesFairValueMissingPrice')).toBeUndefined();
   });
 });

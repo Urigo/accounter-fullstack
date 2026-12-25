@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,23 +7,20 @@ import {
   Loader2,
   PlusCircle,
 } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { useAssignYearEndFinancialCharge } from '@/hooks/use-assign-year-end-financial-charge.js';
 import {
   FinancialChargeEnum,
   useGenerateFinancialCharge,
 } from '@/hooks/use-generate-financial-charge.js';
 import { ROUTES } from '@/router/routes.js';
-import {
-  AnnualAuditStepStatus,
-  AnnualFinancialChargesDocument,
-  AnnualSecuritiesFairValueChargeStatusDocument,
-  YearEndFinancialChargeKind,
-  type AnnualFinancialChargesQuery,
-} from '../../../../../gql/graphql.js';
+import { YearEndFinancialChargeKind } from '../../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { requestErrorMessage } from '../../../../../helpers/response-error.js';
 import { t } from '../../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../../providers/urql-error-handler.js';
+import type { Step04FinancialChargesFairValueQuery } from '../../../../../relay/__generated__/Step04FinancialChargesFairValueQuery.graphql.js';
+import type { Step04FinancialChargesQuery } from '../../../../../relay/__generated__/Step04FinancialChargesQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { SecuritiesFairValueChargeStatusAlert } from '../../../../charges/securities-fair-value-charge-status.js';
 import {
   CHARGE_EXPLANATIONS,
@@ -36,12 +33,12 @@ import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../../ui/collapsible.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { savedStep } from '../step-statuses.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualFinancialCharges($ownerId: UUID, $year: TimelessDate!) {
+const financialChargesQuery = graphql`
+  query Step04FinancialChargesQuery($ownerId: UUID, $year: TimelessDate!) {
     annualFinancialCharges(ownerId: $ownerId, year: $year) {
       id
       revaluationCharge {
@@ -81,19 +78,16 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
 // The securities fair value charge checked against the current holdings and 31/12 prices. A query
 // of its own: it measures every holding, so it is not repeated when another charge is generated,
 // and a failure in it leaves the other charges' state alone
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualSecuritiesFairValueChargeStatus($ownerId: UUID, $year: TimelessDate!) {
+const fairValueQuery = graphql`
+  query Step04FinancialChargesFairValueQuery($ownerId: UUID, $year: TimelessDate!) {
     annualFinancialCharges(ownerId: $ownerId, year: $year) {
       id
-      securitiesFairValueCharge {
-        id
-      }
       securitiesFairValueChargeStatus {
         id
+        chargeId
         upToDate
         final
-        ...SecuritiesFairValueChargeStatusFields
+        ...SecuritiesFairValueChargeStatus_status
       }
     }
   }
@@ -105,6 +99,7 @@ interface Step04Props extends BaseStepProps {
 }
 
 type ChargeKey = ExplainedChargeKey;
+type YearCharges = Step04FinancialChargesQuery['response']['annualFinancialCharges'];
 
 /** The slot each kind fills, to place the charges waiting to be assigned to it */
 const SLOT_OF_KIND: Record<YearEndFinancialChargeKind, ChargeKey> = {
@@ -142,7 +137,7 @@ interface ChargeItem {
    * Whether the year's step needs the charge: always, never, or as the year's charges answer
    * (a securities fair value charge is needed once the business set up its tax categories)
    */
-  required: boolean | ((charges: AnnualFinancialChargesQuery['annualFinancialCharges']) => boolean);
+  required: boolean | ((charges: YearCharges) => boolean);
 }
 
 const CHARGE_ITEMS: ChargeItem[] = [
@@ -190,65 +185,46 @@ const CHARGE_ITEMS: ChargeItem[] = [
   },
 ];
 
-export function Step04FinancialCharges(props: Step04Props) {
-  const [status, setStatus] = useState<StepStatus>('loading');
+export function Step04FinancialCharges(props: Step04Props): ReactElement {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
   const { adminBusinessId, id, onStatusChange, year } = props;
+  const { status: savedStatus, approval } = savedStep(props.savedSteps, id);
   const yearEndDate = `${year}-12-31` as TimelessDateString;
   const { fetching: generatingCharge, generateFinancialCharge } = useGenerateFinancialCharge();
   const { fetching: assigningCharge, assignYearEndFinancialCharge } =
     useAssignYearEndFinancialCharge();
 
-  const [{ data, fetching, error }, refetchFinancialCharges] = useQuery({
-    query: AnnualFinancialChargesDocument,
-    variables: {
+  const [{ data, fetching, error }, refetchFinancialCharges] =
+    useSectionQuery<Step04FinancialChargesQuery>(financialChargesQuery, {
       ownerId: adminBusinessId,
       year: yearEndDate,
-    },
-  });
+    });
 
   const securitiesChargeId = data?.annualFinancialCharges.securitiesFairValueCharge?.id;
+  // `quiet`: the charge's row shows a failure itself
   const [
     { data: fairValueData, fetching: fairValueFetching, error: fairValueError },
-    refetchFairValueStatus,
-  ] = useQuery({
-    query: AnnualSecuritiesFairValueChargeStatusDocument,
-    variables: { ownerId: adminBusinessId, year: yearEndDate },
-    pause: !securitiesChargeId,
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-  });
-  const refreshFairValueStatus = useCallback(
-    () => refetchFairValueStatus({ requestPolicy: 'network-only' }),
-    [refetchFairValueStatus],
-  );
-  // the status read for the charge the step shows, not one from before it was replaced
-  const fairValueChecked =
-    !!securitiesChargeId &&
-    fairValueData?.annualFinancialCharges.securitiesFairValueCharge?.id === securitiesChargeId;
-  const fairValueStatus = fairValueChecked
-    ? fairValueData?.annualFinancialCharges.securitiesFairValueChargeStatus
-    : undefined;
-  const fairValueChecking = !!securitiesChargeId && !fairValueChecked && !fairValueError;
-  useEffect(() => {
-    // another charge filled the slot since the status was read: read it again
-    if (
-      securitiesChargeId &&
-      fairValueData &&
-      !fairValueChecked &&
-      !fairValueFetching &&
-      !fairValueError
-    ) {
-      refreshFairValueStatus();
-    }
-  }, [
-    fairValueChecked,
-    fairValueData,
-    fairValueError,
-    fairValueFetching,
     refreshFairValueStatus,
-    securitiesChargeId,
-  ]);
+  ] = useSectionQuery<Step04FinancialChargesFairValueQuery>(
+    fairValueQuery,
+    { ownerId: adminBusinessId, year: yearEndDate },
+    { pause: !securitiesChargeId, quiet: true },
+  );
+  const lastFairValueStatus = fairValueData?.annualFinancialCharges.securitiesFairValueChargeStatus;
+  // Another charge filled the slot since the status was read: it is read again
+  const isStatusOfAnotherCharge =
+    !!securitiesChargeId &&
+    !!lastFairValueStatus &&
+    lastFairValueStatus.chargeId !== securitiesChargeId;
+  const fairValueStatus =
+    securitiesChargeId && !isStatusOfAnotherCharge ? lastFairValueStatus : undefined;
+  const fairValueChecking =
+    !!securitiesChargeId && (!fairValueData || isStatusOfAnotherCharge) && !fairValueError;
+  useEffect(() => {
+    if (isStatusOfAnotherCharge && !fairValueFetching && !fairValueError) {
+      void refreshFairValueStatus();
+    }
+  }, [isStatusOfAnotherCharge, fairValueError, fairValueFetching, refreshFairValueStatus]);
 
   // the tax categories and businesses the charges book to, for their explanations. A query of its
   // own: a role that fails to load must not block the step's status
@@ -272,34 +248,6 @@ export function Step04FinancialCharges(props: Step04Props) {
       return next;
     });
   }, []);
-
-  const persistedStepRecord = useMemo(() => {
-    if (!Array.isArray(props.manualData)) return undefined;
-    return props.manualData.find(record => record.stepId === id);
-  }, [props.manualData, id]);
-
-  const persistedManualStatus = useMemo<StepStatus | undefined>(() => {
-    const persistedStatus = persistedStepRecord?.status;
-    if (!persistedStatus) return undefined;
-    return gqlStatusToStepStatus(persistedStatus as AnnualAuditStepStatus);
-  }, [persistedStepRecord]);
-
-  const persistedManualNotes = persistedStepRecord?.notes ?? null;
-
-  // Apply persisted override if it exists
-  useEffect(() => {
-    if (persistedManualStatus) {
-      setOverriddenStatus(persistedManualStatus);
-    }
-  }, [persistedManualStatus]);
-
-  // Report status changes to parent
-  useEffect(() => {
-    const finalStatus = overriddenStatus ?? status;
-    if (onStatusChange) {
-      onStatusChange(id, finalStatus);
-    }
-  }, [status, overriddenStatus, onStatusChange, id]);
 
   const chargeRows = useMemo(() => {
     const result = data?.annualFinancialCharges;
@@ -327,35 +275,25 @@ export function Step04FinancialCharges(props: Step04Props) {
     });
   }, [data, fairValueChecking, fairValueStatus]);
 
-  useEffect(() => {
+  const status = useMemo<StepStatus>(() => {
     if (!adminBusinessId) {
-      setStatus('blocked');
-      return;
+      return 'blocked';
     }
-
     if (fetching || generatingCharge || assigningCharge || fairValueChecking) {
-      setStatus('loading');
-      return;
+      return 'loading';
     }
-
-    if (error || !data?.annualFinancialCharges) {
-      setStatus('blocked');
-      return;
+    if (error || !data) {
+      return 'blocked';
     }
-
     const requiredRows = chargeRows.filter(item => item.required);
     // a charge that is out of date, or leaves out a holding with no price, is not done
     const requiredCompleted = requiredRows.filter(item => item.exists && !item.notFinal).length;
     // a charge waiting to be assigned leaves the step open, required slot or not
     const hasUnassigned = chargeRows.some(item => item.unassigned.length > 0);
-
     if (requiredCompleted === requiredRows.length && !hasUnassigned) {
-      setStatus('completed');
-    } else if (requiredCompleted > 0 || hasUnassigned) {
-      setStatus('in-progress');
-    } else {
-      setStatus('pending');
+      return 'completed';
     }
+    return requiredCompleted > 0 || hasUnassigned ? 'in-progress' : 'pending';
   }, [
     adminBusinessId,
     assigningCharge,
@@ -366,6 +304,12 @@ export function Step04FinancialCharges(props: Step04Props) {
     fetching,
     generatingCharge,
   ]);
+  const finalStatus = savedStatus ?? status;
+
+  // Report status changes to parent
+  useEffect(() => {
+    onStatusChange?.(id, finalStatus);
+  }, [finalStatus, onStatusChange, id]);
 
   const onGenerateClicked = useCallback(
     async (type: FinancialChargeEnum) => {
@@ -436,8 +380,7 @@ export function Step04FinancialCharges(props: Step04Props) {
     }
     return <Badge variant="secondary">{t('Optional')}</Badge>;
   };
-  const finalStatus = overriddenStatus ?? status;
-  const statusMismatch = overriddenStatus && overriddenStatus !== status;
+  const statusMismatch = savedStatus && savedStatus !== status;
 
   return (
     <BaseStepCard
@@ -556,9 +499,8 @@ export function Step04FinancialCharges(props: Step04Props) {
                           <div className="pt-2">
                             <SecuritiesFairValueChargeStatusAlert
                               status={fairValueStatus}
-                              chargeId={item.chargeId}
                               year={year}
-                              onRegenerated={refreshFairValueStatus}
+                              onRegenerated={() => void refreshFairValueStatus()}
                             />
                           </div>
                         ) : fairValueError ? (
@@ -566,10 +508,14 @@ export function Step04FinancialCharges(props: Step04Props) {
                             <span>
                               {t(
                                 'Could not check whether the securities fair value charge is up to date: {message}',
-                                { message: fairValueError.message },
+                                { message: requestErrorMessage(fairValueError) },
                               )}
                             </span>
-                            <Button variant="outline" size="sm" onClick={refreshFairValueStatus}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void refreshFairValueStatus()}
+                            >
                               {t('Check again')}
                             </Button>
                           </div>
@@ -591,16 +537,7 @@ export function Step04FinancialCharges(props: Step04Props) {
             </CardContent>
             {adminBusinessId && (
               <div className="px-6 pb-4 pt-2 border-t">
-                <ApprovalControl
-                  ownerId={adminBusinessId}
-                  year={year}
-                  stepId={id}
-                  initialStatus={
-                    (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
-                  }
-                  initialNotes={persistedManualNotes}
-                  onSaved={status => setOverriddenStatus(status)}
-                />
+                <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
               </div>
             )}
           </CollapsibleContent>

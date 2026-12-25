@@ -74,7 +74,7 @@ export default gql`
     MIGRATING
     " the audited year is after the business's first year in Accounter: the previous year's books are already here "
     CONTINUING
-    " the audited year is before the business's first year in Accounter "
+    " the step cannot be judged: the audited year is before the business's first year in Accounter, or the business's settings lack the first Accounter year or the date established; errorMessage says which "
     ERROR
   }
 
@@ -94,7 +94,7 @@ export default gql`
   type AnnualAuditOpeningBalanceStatusInfo {
     " the owner ID and the year "
     id: ID!
-    " how the business relates to the audited year. Not resolvable when the admin context lacks the first Accounter year or the date established: the query then fails "
+    " how the business relates to the audited year "
     userType: AnnualAuditOpeningBalanceUserType!
     " Only relevant for MIGRATING users: a financial charge with balance in its description whose ledger records span 31 December of the year before the audited one; null when none is found "
     balanceChargeId: UUID

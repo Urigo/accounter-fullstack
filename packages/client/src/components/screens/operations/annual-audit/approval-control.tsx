@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { useSetAnnualAuditStepStatus } from '@/hooks/use-set-annual-audit-step-status.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
-import { AnnualAuditStepStatus } from '../../../../gql/graphql.js';
+import { AnnualAuditStepStatus } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Label } from '../../../ui/label.js';
@@ -14,20 +14,6 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { Textarea } from '../../../ui/textarea.js';
-import { type StepStatus } from './step-base.js';
-
-export function gqlStatusToStepStatus(status: AnnualAuditStepStatus): StepStatus {
-  switch (status) {
-    case AnnualAuditStepStatus.Completed:
-      return 'completed';
-    case AnnualAuditStepStatus.InProgress:
-      return 'in-progress';
-    case AnnualAuditStepStatus.Blocked:
-      return 'blocked';
-    default:
-      return 'pending';
-  }
-}
 
 /** The status as it reads on screen: the enum value in words */
 const STATUS_LABELS: Record<string, string> = {
@@ -48,20 +34,18 @@ export function ApprovalControl({
   year,
   initialStatus,
   initialNotes,
-  onSaved,
 }: {
   ownerId: string;
   stepId: string;
   year: number;
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
-  onSaved: (status: StepStatus) => void;
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AnnualAuditStepStatus>(
     initialStatus ?? AnnualAuditStepStatus.Pending,
   );
   const [notes, setNotes] = useState(initialNotes ?? '');
-  // What is stored: the props, or this control's own last save if the parent does not reload them
+  // What is stored: the props, or this control's own last save until it reaches them
   const [saved, setSaved] = useState({
     status: initialStatus ?? AnnualAuditStepStatus.Pending,
     notes: initialNotes ?? '',
@@ -88,9 +72,8 @@ export function ApprovalControl({
     });
     if (result) {
       setSaved({ status: selectedStatus, notes });
-      onSaved(gqlStatusToStepStatus(result.status));
     }
-  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved]);
+  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId]);
 
   return (
     <Card className="mt-3 ps-4">

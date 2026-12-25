@@ -4,6 +4,7 @@
 
 export { chargeLoader } from './charge-loader.js';
 export { businessLoader, loadBusinessScreen } from './business-loader.js';
+export { annualAuditLoader, yearEndPricesLoader } from './annual-audit-loader.js';
 export { rootLoader, shouldRevalidateRoot } from './root-loader.js';
 export { loadTaxCategoryScreen, taxCategoryLoader } from './tax-category-loader.js';
 export {

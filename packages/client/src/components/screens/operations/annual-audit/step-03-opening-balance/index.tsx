@@ -1,23 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { AlertCircle, Calculator, Info } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { ROUTES } from '@/router/routes.js';
 import {
-  AnnualAuditOpeningBalanceStatusDocument,
   AnnualAuditOpeningBalanceUserType,
-  AnnualAuditStepStatus,
-} from '../../../../../gql/graphql.js';
+  type AnnualAuditStepStatus,
+} from '../../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { requestErrorMessage } from '../../../../../helpers/response-error.js';
 import { t } from '../../../../../i18n/index.js';
+import { serverText } from '../../../../../i18n/server-text.js';
+import type { Step03OpeningBalanceQuery } from '../../../../../relay/__generated__/Step03OpeningBalanceQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { ApprovalControl } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { gqlStatusToStepStatus, savedStep } from '../step-statuses.js';
 import { MigratingSubsteps } from './migrating-substep.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualAuditOpeningBalanceStatus($ownerId: UUID!, $year: Int!) {
+const openingBalanceQuery = graphql`
+  query Step03OpeningBalanceQuery($ownerId: UUID!, $year: Int!) {
     annualAuditOpeningBalanceStatus(ownerId: $ownerId, year: $year) {
       id
       userType
@@ -33,50 +36,36 @@ interface Step03Props extends BaseStepProps {
   adminBusinessId?: string;
 }
 
-export function Step03OpeningBalance(props: Step03Props) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [approvalStatus, setApprovalStatus] = useState<StepStatus | null>(null);
-
+export function Step03OpeningBalance(props: Step03Props): ReactElement {
   const { adminBusinessId, id, onStatusChange, year } = props;
+  const { status: savedStatus, approval } = savedStep(props.savedSteps, id);
+  const [isExpanded, setIsExpanded] = useState(false);
 
-  const [{ data, fetching, error }] = useQuery({
-    query: AnnualAuditOpeningBalanceStatusDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
+  // `quiet`: the step shows a failure itself
+  const [{ data, fetching, error }] = useSectionQuery<Step03OpeningBalanceQuery>(
+    openingBalanceQuery,
+    { ownerId: adminBusinessId ?? '', year },
+    { pause: !adminBusinessId, quiet: true },
+  );
+  const statusInfo = data?.annualAuditOpeningBalanceStatus;
 
-  const persistedStep03Record = useMemo(() => {
-    if (!Array.isArray(props.manualData)) return undefined;
-    return props.manualData.find(record => record.stepId === id);
-  }, [props.manualData, id]);
-
-  const persistedManualStatus = useMemo<StepStatus | undefined>(() => {
-    const persistedStatus = persistedStep03Record?.status;
-    if (!persistedStatus) return undefined;
-    return gqlStatusToStepStatus(persistedStatus as AnnualAuditStepStatus);
-  }, [persistedStep03Record]);
-
-  const persistedManualNotes = persistedStep03Record?.notes ?? null;
-
-  useEffect(() => {
-    setApprovalStatus(persistedManualStatus ?? null);
-  }, [persistedManualStatus]);
-
-  const derivedStatus = useMemo<StepStatus>(() => {
-    if (!adminBusinessId) return 'blocked';
-    if (fetching) return 'loading';
-    if (error || !data?.annualAuditOpeningBalanceStatus) return 'pending';
-    return gqlStatusToStepStatus(data.annualAuditOpeningBalanceStatus.derivedStatus);
-  }, [adminBusinessId, fetching, error, data]);
-
-  // Final status: manual approval overrides derived
-  const finalStatus = approvalStatus ?? derivedStatus;
+  // What someone approved stands over what the books say
+  let finalStatus: StepStatus;
+  if (savedStatus) {
+    finalStatus = savedStatus;
+  } else if (!adminBusinessId) {
+    finalStatus = 'blocked';
+  } else if (fetching) {
+    finalStatus = 'loading';
+  } else {
+    finalStatus = statusInfo
+      ? gqlStatusToStepStatus(statusInfo.derivedStatus as AnnualAuditStepStatus)
+      : 'pending';
+  }
 
   useEffect(() => {
     onStatusChange?.(id, finalStatus);
   }, [finalStatus, onStatusChange, id]);
-
-  const statusInfo = data?.annualAuditOpeningBalanceStatus;
 
   return (
     <>
@@ -96,7 +85,9 @@ export function Step03OpeningBalance(props: Step03Props) {
               <Alert variant="destructive" className="ms-8">
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>{t('Configuration Error')}</AlertTitle>
-                <AlertDescription>{statusInfo.errorMessage}</AlertDescription>
+                <AlertDescription>
+                  {statusInfo.errorMessage && serverText(statusInfo.errorMessage)}
+                </AlertDescription>
               </Alert>
             )}
 
@@ -113,16 +104,12 @@ export function Step03OpeningBalance(props: Step03Props) {
               </Alert>
             )}
 
-            {/* ── Missing config ── */}
-            {!statusInfo && !fetching && (
-              <Alert className="ms-8">
-                <Info className="h-4 w-4" />
-                <AlertTitle>{t('Configuration Incomplete')}</AlertTitle>
-                <AlertDescription>
-                  {t("Could not determine user type. Please verify the admin context's")}{' '}
-                  <strong>initialAccounterYear</strong> {t("is set, and the business's")}{' '}
-                  <strong>{t('registration date')}</strong> {t('on its Admin tab.')}
-                </AlertDescription>
+            {/* ── Failed read ── */}
+            {!statusInfo && error && (
+              <Alert variant="destructive" className="ms-8">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>{t('Could not check the opening balance')}</AlertTitle>
+                <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
               </Alert>
             )}
 
@@ -139,10 +126,8 @@ export function Step03OpeningBalance(props: Step03Props) {
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
-                    stepId={props.id}
-                    initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
-                    initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
+                    stepId={id}
+                    {...approval}
                   />
                 </div>
               </>
@@ -176,10 +161,8 @@ export function Step03OpeningBalance(props: Step03Props) {
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
-                    stepId={props.id}
-                    initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
-                    initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
+                    stepId={id}
+                    {...approval}
                   />
                 </div>
               </>

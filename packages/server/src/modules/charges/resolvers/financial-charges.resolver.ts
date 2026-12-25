@@ -298,6 +298,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
   },
   SecuritiesFairValueChargeStatus: {
     id: ({ chargeId }) => `${chargeId}-securities-fair-value-status`,
+    chargeId: ({ chargeId }) => chargeId,
     upToDate: ({ upToDate }) => upToDate,
     final: ({ final }) => final,
     addedSecurities: ({ addedSecurities }) => addedSecurities,

@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Info, Save, TriangleAlert } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  SecuritiesFairValueChargeOfYearDocument,
-  SecuritiesYearEndPricesScreenDocument,
-  type SecuritiesYearEndPricesScreenQuery,
-} from '../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useSetSecuritiesYearEndPrices } from '../../../../hooks/use-set-securities-year-end-prices.js';
 import {
   confirmDiscardUnsavedChanges,
   useUnsavedChangesGuard,
 } from '../../../../hooks/use-unsaved-changes-guard.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { YearEndPricesChargeQuery } from '../../../../relay/__generated__/YearEndPricesChargeQuery.graphql.js';
+import type { YearEndPricesQuery } from '../../../../relay/__generated__/YearEndPricesQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { SecuritiesFairValueChargeStatusAlert } from '../../../charges/securities-fair-value-charge-status.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -51,11 +50,9 @@ import {
   type PriceRow,
 } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SecuritiesYearEndPricesScreen($year: Int!) {
+const pricesQuery = graphql`
+  query YearEndPricesQuery($year: Int!) {
     securitiesYearEndPrices(year: $year) {
-      year
       date
       localCurrency
       holdings {
@@ -102,22 +99,18 @@ import {
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SecuritiesFairValueChargeOfYear($yearEnd: TimelessDate!) {
+const chargeQuery = graphql`
+  query YearEndPricesChargeQuery($yearEnd: TimelessDate!) {
     annualFinancialCharges(year: $yearEnd) {
       id
-      securitiesFairValueCharge {
-        id
-      }
       securitiesFairValueChargeStatus {
-        ...SecuritiesFairValueChargeStatusFields
+        ...SecuritiesFairValueChargeStatus_status
       }
     }
   }
 `;
 
-type Holding = SecuritiesYearEndPricesScreenQuery['securitiesYearEndPrices']['holdings'][number];
+type Holding = YearEndPricesQuery['response']['securitiesYearEndPrices']['holdings'][number];
 
 /** The bank's price, when the charge would measure the holding at it: in the holding's currency */
 function usableBankPrice(holding: Holding): number | null {
@@ -200,8 +193,7 @@ function describeRates(holdings: readonly Holding[], localCurrency: string): str
     .join(' · ');
 }
 
-// The page shows its own errors inline: skip the client-wide error toast
-const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
+const NO_HOLDINGS: readonly Holding[] = [];
 
 /**
  * The 31/12 prices of every Marketable security held at the end of a year, entered in one place for
@@ -209,6 +201,14 @@ const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
  * errors can link to the year they need. The server lists the active business's holdings.
  */
 export function SecuritiesYearEndPrices(): ReactElement {
+  return (
+    <RelayProvider>
+      <YearEndPrices />
+    </RelayProvider>
+  );
+}
+
+function YearEndPrices(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const yearParam = searchParams.get('year');
@@ -221,32 +221,24 @@ export function SecuritiesYearEndPrices(): ReactElement {
     }
   }, [yearParam, year, navigate]);
 
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: SecuritiesYearEndPricesScreenDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
+  // `quiet`: the page shows a failure itself
+  const [{ data, fetching, error }, refetch] = useSectionQuery<YearEndPricesQuery>(
+    pricesQuery,
+    { year },
+    { quiet: true },
+  );
   // the year's booked charge, checked against the saved prices: a query of its own, so a failure
   // (or a role that cannot read the year's charges) leaves the prices screen working
   const yearEnd = `${year}-12-31` as TimelessDateString;
-  const [{ data: chargeData }, refetchCharge] = useQuery({
-    query: SecuritiesFairValueChargeOfYearDocument,
-    variables: { yearEnd },
-    context: QUERY_CONTEXT,
-  });
-  const chargeOfYear =
-    chargeData?.annualFinancialCharges.id === `${yearEnd}-financial-charges`
-      ? chargeData.annualFinancialCharges
-      : undefined;
-  const refreshCharge = useCallback(
-    () => refetchCharge({ requestPolicy: 'network-only' }),
-    [refetchCharge],
+  const [{ data: chargeData }, refreshCharge] = useSectionQuery<YearEndPricesChargeQuery>(
+    chargeQuery,
+    { yearEnd },
+    { quiet: true },
   );
+  const chargeStatus = chargeData?.annualFinancialCharges.securitiesFairValueChargeStatus;
 
-  // urql keeps the previous result while another year loads: never show one year as another
-  const report =
-    data?.securitiesYearEndPrices.year === year ? data.securitiesYearEndPrices : undefined;
-  const holdings = useMemo(() => report?.holdings ?? [], [report]);
+  const report = data?.securitiesYearEndPrices;
+  const holdings = report?.holdings ?? NO_HOLDINGS;
 
   // typed prices by security id; a security with no entry shows its saved price
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -305,8 +297,8 @@ export function SecuritiesYearEndPrices(): ReactElement {
     const saved = await setSecuritiesYearEndPrices({ year, prices: changes });
     if (saved) {
       setDrafts({});
-      refetch({ requestPolicy: 'network-only' });
-      refreshCharge();
+      void refetch();
+      void refreshCharge();
     }
   }, [changes, invalid, refetch, refreshCharge, setSecuritiesYearEndPrices, year]);
 
@@ -371,22 +363,20 @@ export function SecuritiesYearEndPrices(): ReactElement {
         <Alert variant="destructive">
           <TriangleAlert className="size-4" />
           <AlertTitle>{t('Could not load the year-end holdings')}</AlertTitle>
-          <AlertDescription>{error.message}</AlertDescription>
+          <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
         </Alert>
       )}
       {!report && fetching && <AccounterBarSpinner className="mx-auto w-40" />}
       {report && (
         <div className="flex flex-col gap-4">
-          {chargeOfYear?.securitiesFairValueCharge &&
-            chargeOfYear.securitiesFairValueChargeStatus && (
-              <SecuritiesFairValueChargeStatusAlert
-                status={chargeOfYear.securitiesFairValueChargeStatus}
-                chargeId={chargeOfYear.securitiesFairValueCharge.id}
-                year={year}
-                onRegenerated={refreshCharge}
-                hidePricesLink
-              />
-            )}
+          {chargeStatus && (
+            <SecuritiesFairValueChargeStatusAlert
+              status={chargeStatus}
+              year={year}
+              onRegenerated={() => void refreshCharge()}
+              hidePricesLink
+            />
+          )}
           <Alert>
             <Info className="size-4" />
             <AlertDescription>

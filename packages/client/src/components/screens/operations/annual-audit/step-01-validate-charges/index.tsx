@@ -1,30 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { AlertCircle, Eye, Loader2 } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { ROUTES } from '@/router/routes.js';
-import {
-  AccountantApprovalStatusDocument,
-  AccountantStatus,
-  AnnualAuditStepStatus,
-  ChargeSortByField,
-} from '../../../../../gql/graphql.js';
+import { AccountantStatus, ChargeSortByField } from '../../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
+import type { Step01ValidateChargesQuery } from '../../../../../relay/__generated__/Step01ValidateChargesQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { ApprovalControl } from '../approval-control.js';
 import {
   BaseStepCard,
   type BaseStepProps,
   type StepAction,
   type StepStatus,
 } from '../step-base.js';
+import { savedStep } from '../step-statuses.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AccountantApprovalStatus($fromDate: TimelessDate!, $toDate: TimelessDate!) {
+const approvalStatusQuery = graphql`
+  query Step01ValidateChargesQuery($fromDate: TimelessDate!, $toDate: TimelessDate!) {
     accountantApprovalStatus(from: $fromDate, to: $toDate) {
       totalCharges
       approvedCount
@@ -34,14 +31,29 @@ import {
   }
 `;
 
-interface ChargeValidationData {
-  approvedPercentage: number;
-  pendingPercentage: number;
-  unapprovedPercentage: number;
-  totalCharges: number;
-  approvedCount: number;
-  pendingCount: number;
-  unapprovedCount: number;
+type ApprovalCounts = Step01ValidateChargesQuery['response']['accountantApprovalStatus'];
+
+function percentages({
+  totalCharges,
+  approvedCount,
+  pendingCount,
+  unapprovedCount,
+}: ApprovalCounts) {
+  const share = (count: number) => (count / totalCharges) * 100 || 0;
+  return {
+    approvedPercentage: share(approvedCount),
+    pendingPercentage: share(pendingCount),
+    unapprovedPercentage: share(unapprovedCount),
+  };
+}
+
+/** Where the step stands by the counts alone: done, nearly (under 30% left), or not */
+function statusOf(counts: ApprovalCounts): StepStatus {
+  const { pendingPercentage, unapprovedPercentage } = percentages(counts);
+  if (pendingPercentage === 0 && unapprovedPercentage === 0) {
+    return 'completed';
+  }
+  return pendingPercentage + unapprovedPercentage < 30 ? 'in-progress' : 'pending';
 }
 
 interface Step01Props extends BaseStepProps {
@@ -49,114 +61,49 @@ interface Step01Props extends BaseStepProps {
   adminBusinessId?: string;
 }
 
-export function Step01ValidateCharges(props: Step01Props) {
-  const [status, setStatus] = useState<StepStatus>('loading');
-  // `null` until the counts are actually fetched. While a manual override is
-  // persisted the query is not run automatically, and showing placeholder
-  // counts would claim charges need attention when none were checked.
-  const [chargeData, setChargeData] = useState<ChargeValidationData | null>(null);
-  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
-  const [hasReportedCompletion, setHasReportedCompletion] = useState(false);
-  const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
-
+export function Step01ValidateCharges(props: Step01Props): ReactElement {
   const { adminBusinessId, id, onStatusChange, year } = props;
+  const { status: savedStatus, approval } = savedStep(props.savedSteps, id);
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+  // A step with a saved status is counted only when asked to
+  const [isCounting, setIsCounting] = useState(!savedStatus);
 
-  const [{ data, fetching, error }, fetchStatus] = useQuery({
-    query: AccountantApprovalStatusDocument,
-    variables: {
+  const [{ data, fetching, error }, refetch] = useSectionQuery<Step01ValidateChargesQuery>(
+    approvalStatusQuery,
+    {
       fromDate: `${year}-01-01` as TimelessDateString,
       toDate: `${year}-12-31` as TimelessDateString,
     },
-    pause: true,
-  });
+    { pause: !adminBusinessId || !isCounting },
+  );
+  const refreshData = useCallback(() => {
+    setIsCounting(true);
+    void refetch();
+  }, [refetch]);
 
-  const refreshData = useCallback(async () => {
-    await fetchStatus();
-  }, [fetchStatus]);
+  // No counts until they are fetched: placeholders would claim charges need attention when none
+  // were checked
+  const chargeData = useMemo(() => {
+    const counts = data?.accountantApprovalStatus;
+    return counts && { ...counts, ...percentages(counts) };
+  }, [data]);
+  const countedStatus = chargeData && statusOf(chargeData);
 
-  const persistedStep01Record = useMemo(() => {
-    if (!Array.isArray(props.manualData)) return undefined;
-    return props.manualData.find(record => record.stepId === id);
-  }, [props.manualData, id]);
-
-  const persistedManualStatus = useMemo<StepStatus | undefined>(() => {
-    const persistedStatus = persistedStep01Record?.status;
-    if (!persistedStatus) {
-      return undefined;
-    }
-    return gqlStatusToStepStatus(persistedStatus as AnnualAuditStepStatus);
-  }, [persistedStep01Record]);
-
-  useEffect(() => {
-    if (adminBusinessId && !persistedManualStatus && !fetching && !data && !error) {
-      refreshData();
-    }
-  }, [adminBusinessId, persistedManualStatus, fetching, data, error, refreshData]);
-
-  const persistedManualNotes = persistedStep01Record?.notes ?? null;
-
-  // Apply persisted override if it exists
-  useEffect(() => {
-    if (persistedManualStatus) {
-      setOverriddenStatus(persistedManualStatus);
-    }
-  }, [persistedManualStatus]);
+  let finalStatus: StepStatus;
+  if (savedStatus) {
+    finalStatus = savedStatus;
+  } else if (!adminBusinessId) {
+    finalStatus = 'blocked';
+  } else if (fetching) {
+    finalStatus = 'loading';
+  } else {
+    finalStatus = countedStatus ?? (error ? 'pending' : 'loading');
+  }
 
   // Report status changes to parent
   useEffect(() => {
-    const finalStatus = overriddenStatus ?? status;
-    if (onStatusChange) {
-      onStatusChange(id, finalStatus);
-    }
-
-    // Track if we've reported completion to avoid double counting
-    if (finalStatus === 'completed' && !hasReportedCompletion) {
-      setHasReportedCompletion(true);
-    } else if (finalStatus !== 'completed' && hasReportedCompletion) {
-      setHasReportedCompletion(false);
-    }
-  }, [status, overriddenStatus, onStatusChange, id, hasReportedCompletion]);
-
-  useEffect(() => {
-    if (!adminBusinessId) {
-      setStatus('blocked');
-    } else if (fetching && !persistedManualStatus) {
-      setStatus('loading');
-    }
-  }, [adminBusinessId, fetching, persistedManualStatus]);
-
-  useEffect(() => {
-    if (data?.accountantApprovalStatus) {
-      const { totalCharges, approvedCount, pendingCount, unapprovedCount } =
-        data.accountantApprovalStatus;
-      const accountantApprovalStatus: ChargeValidationData = {
-        approvedPercentage: (approvedCount / totalCharges) * 100 || 0,
-        pendingPercentage: (pendingCount / totalCharges) * 100 || 0,
-        unapprovedPercentage: (unapprovedCount / totalCharges) * 100 || 0,
-        totalCharges,
-        approvedCount,
-        pendingCount,
-        unapprovedCount,
-      };
-
-      setChargeData(accountantApprovalStatus);
-
-      // Determine status based on data
-      if (
-        accountantApprovalStatus.pendingPercentage === 0 &&
-        accountantApprovalStatus.unapprovedPercentage === 0
-      ) {
-        setStatus('completed');
-      } else if (
-        accountantApprovalStatus.pendingPercentage + accountantApprovalStatus.unapprovedPercentage <
-        30
-      ) {
-        setStatus('in-progress');
-      } else {
-        setStatus('pending');
-      }
-    }
-  }, [data]);
+    onStatusChange?.(id, finalStatus);
+  }, [finalStatus, onStatusChange, id]);
 
   const href = useMemo(() => {
     return ROUTES.CHARGES.ALL({
@@ -172,17 +119,16 @@ export function Step01ValidateCharges(props: Step01Props) {
   }, [adminBusinessId, year]);
 
   const actions = useMemo((): StepAction[] => {
-    if (persistedManualStatus) {
+    if (savedStatus) {
       return [
         { label: t('Review Charges'), href, openInNewTab: true },
         { label: t('Revalidate'), onClick: refreshData, disabled: fetching },
       ];
     }
     return [{ label: t('Review Charges'), href, openInNewTab: true }];
-  }, [persistedManualStatus, href, refreshData, fetching]);
+  }, [savedStatus, href, refreshData, fetching]);
 
-  const finalStatus = overriddenStatus ?? status;
-  const statusMismatch = overriddenStatus && overriddenStatus !== status;
+  const statusMismatch = savedStatus && savedStatus !== countedStatus;
 
   return (
     <BaseStepCard
@@ -336,16 +282,7 @@ export function Step01ValidateCharges(props: Step01Props) {
           </CardContent>
           {adminBusinessId && (
             <div className="px-6 pb-4 pt-2 border-t">
-              <ApprovalControl
-                ownerId={adminBusinessId}
-                year={year}
-                stepId={id}
-                initialStatus={
-                  (persistedStep01Record?.status as AnnualAuditStepStatus | undefined) ?? undefined
-                }
-                initialNotes={persistedManualNotes}
-                onSaved={status => setOverriddenStatus(status)}
-              />
+              <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
             </div>
           )}
         </CollapsibleContent>

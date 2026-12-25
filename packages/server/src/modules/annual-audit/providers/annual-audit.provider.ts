@@ -220,7 +220,7 @@ export class AnnualAuditProvider {
     if (initialAccounterYear == null || dateEstablished == null) {
       return {
         id: `${ownerId}:${year}`,
-        userType: 'BLOCKED' as AnnualAuditOpeningBalanceUserType,
+        userType: 'ERROR',
         balanceChargeId: null,
         derivedStatus: 'BLOCKED',
         errorMessage:

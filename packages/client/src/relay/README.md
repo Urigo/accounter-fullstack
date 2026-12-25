@@ -1,12 +1,13 @@
 # Relay in the client
 
-All Charges, the business page, the tax category page, every report under `/reports` and the payroll
-screens (payroll, workers, pensions, salaries, an employee's own payroll) read the server through
-[Relay](https://relay.dev). So do the accountant approvals, the app around every screen (the user
-context, the header's counts), the lists the pickers offer (see "Picker lists and the user context"
-below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as described in
-`packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
-and its own store, and they share the endpoint, the session and the business scope.
+All Charges, the business page, the tax category page, every report under `/reports`, the payroll
+screens (payroll, workers, pensions, salaries, an employee's own payroll), the annual audit and the
+year-end prices read the server through [Relay](https://relay.dev). So do the accountant approvals,
+the app around every screen (the user context, the header's counts), the lists the pickers offer
+(see "Picker lists and the user context" below) and the edit dialogs (see "Edit dialogs").
+Everything else uses urql, as described in `packages/client/CLAUDE.md`. The two live side by side:
+each has its own documents, its own compiler and its own store, and they share the endpoint, the
+session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the
@@ -293,7 +294,9 @@ and why.
 the row under it. A press on the row (touch) and focus moving into it (keyboard) count too. A
 pointer moving faster than 1.2 px per ms is crossing the list, and fetches nothing. At most two
 prefetches wait for their first part at a time, and a charge is not fetched again within 30 seconds.
-A prefetch that fails raises no toast; opening the row asks again and reports.
+A prefetch that fails raises no toast; opening the row asks again and reports. A section that joins
+a prefetch still on its way gets the toast from that request (`reportFailureOf`), unless it is
+`quiet` and shows the failure itself.
 
 The row then opens from the store. Details fetched less than 30 seconds ago are shown as they are (a
 request still in flight is joined); older ones show at once while a request brings them up to date.
@@ -339,8 +342,10 @@ its screen.
 - **What the store learns.** An object the answer returns with its `id` is filed by itself, and
   everything on screen that reads it repaints. So a mutation that hands back a charge selects its
   row (`...ChargeRows_charges`) and nothing is read again. One that hands back a bare value sets it
-  with an `updater` (see `use-update-charge-accountant-approval.ts`). After any other edit, the row
-  reads its charge again by id (`ChargeRowsRefetchQuery`).
+  with an `updater` (see `use-update-charge-accountant-approval.ts`). One that hands back an item a
+  list on screen may not have yet adds it to that list (`file-step-status.ts`, for the steps of an
+  annual audit). After any other edit, the row reads its charge again by id
+  (`ChargeRowsRefetchQuery`).
 - Do not write an object into the store by hand. Relay keeps "is this type a Charge" per type, and a
   write without its marker makes `node(id:)` read every charge of the type as not being one.
 - **Variables are plain JSON.** `use-mutation.ts` puts a `Date`, `URL` or `bigint` in its text form,

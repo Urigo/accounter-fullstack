@@ -1,4 +1,4 @@
-import type { AnnualAuditSetupTarget } from '@/gql/graphql.js';
+import type { AnnualAuditSetupTarget } from '@/gql/schema-types.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../../../../i18n/index.js';
 

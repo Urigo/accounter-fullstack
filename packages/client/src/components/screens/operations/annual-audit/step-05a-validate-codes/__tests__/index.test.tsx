@@ -9,14 +9,13 @@ const { markDoneMock, useAnnualAuditStepMock } = vi.hoisted(() => {
     useAnnualAuditStepMock: vi.fn((_options: { stepId: string; year: number }) => ({
       status: 'pending',
       saving: false,
-      fetchingStatus: false,
       handleMarkDone: markDoneMock,
       handleUnmark: vi.fn(),
     })),
   };
 });
 
-vi.mock('../../../../../../hooks/use-annual-audit-step.js', () => ({
+vi.mock('../../use-annual-audit-step.js', () => ({
   useAnnualAuditStep: useAnnualAuditStepMock,
 }));
 
@@ -45,7 +44,7 @@ describe('Step05aValidateCodes', () => {
           title="Validate Tax Categories & Business Codes"
           year={2025}
           adminBusinessId="owner"
-          manualData={[]}
+          savedSteps={[]}
         />,
       );
     });

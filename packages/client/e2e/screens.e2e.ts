@@ -85,13 +85,16 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/pensions',
     '/me/payroll',
   ],
-  'trips, securities and the rest': () => [
+  'annual audit': () => [
     '/workflows/annual-audit',
     `/workflows/annual-audit/${year}`,
+    '/securities/year-end-prices',
+    `/securities/year-end-prices?year=${year}`,
+  ],
+  'trips, securities and the rest': () => [
     '/business-trips',
     '/bank-deposits',
     '/securities',
-    '/securities/year-end-prices',
     '/charts',
     '/charts/monthly-income-expense',
     '/admin',
@@ -100,7 +103,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
 };
 
 /** The groups whose screens read everything through Relay (`src/relay/README.md`): none may go back. */
-const ON_RELAY: ReadonlySet<string> = new Set(['reports', 'payroll']);
+const ON_RELAY: ReadonlySet<string> = new Set(['reports', 'payroll', 'annual audit']);
 
 /** What the server answers for setup the seeded business does not have; the screens say so. */
 const NOT_SEEDED = [

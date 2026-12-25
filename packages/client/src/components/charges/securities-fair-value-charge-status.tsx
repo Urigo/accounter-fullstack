@@ -1,19 +1,18 @@
 import { useCallback, type ReactElement } from 'react';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import { SecuritiesFairValueChargeStatusFieldsFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { t } from '../../i18n/index.js';
 import { serverText } from '../../i18n/server-text.js';
+import type { SecuritiesFairValueChargeStatus_status$key } from '../../relay/__generated__/SecuritiesFairValueChargeStatus_status.graphql.js';
 import { ROUTES } from '../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 import { Button } from '../ui/button.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SecuritiesFairValueChargeStatusFields on SecuritiesFairValueChargeStatus {
-    id
+const statusFragment = graphql`
+  fragment SecuritiesFairValueChargeStatus_status on SecuritiesFairValueChargeStatus {
+    chargeId
     upToDate
     final
     addedSecurities
@@ -31,8 +30,7 @@ import { Button } from '../ui/button.js';
 `;
 
 type Props = {
-  status: FragmentType<typeof SecuritiesFairValueChargeStatusFieldsFragmentDoc>;
-  chargeId: string;
+  status: SecuritiesFairValueChargeStatus_status$key;
   year: number;
   /** Called once the charge's ledger was regenerated, to read its status again */
   onRegenerated?: () => void;
@@ -47,13 +45,13 @@ type Props = {
  * charge is final.
  */
 export function SecuritiesFairValueChargeStatusAlert({
-  status: statusProp,
-  chargeId,
+  status: statusKey,
   year,
   onRegenerated,
   hidePricesLink = false,
 }: Props): ReactElement | null {
-  const status = getFragmentData(SecuritiesFairValueChargeStatusFieldsFragmentDoc, statusProp);
+  const status = useFragment(statusFragment, statusKey);
+  const { chargeId } = status;
   const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
 
   const regenerate = useCallback(async () => {

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AnnualAuditSetupChecksQuery } from '@/gql/graphql.js';
+import type { Step00CompanySetupQuery } from '../../../../../../relay/__generated__/Step00CompanySetupQuery.graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { groupSetupChecks, Step00CompanySetup } from '../index.js';
 import { setupTargetHref } from '../setup-links.js';
@@ -11,12 +11,15 @@ const { useQueryMock, refetchMock } = vi.hoisted(() => ({
   refetchMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
-type Check = AnnualAuditSetupChecksQuery['annualAuditSetupChecks']['items'][number];
+type Check = Step00CompanySetupQuery['response']['annualAuditSetupChecks']['items'][number];
 
 const OWNER = '00000000-0000-0000-0000-0000000000aa';
 const YEAR = 2025;
@@ -46,7 +49,7 @@ afterEach(() => {
 
 function render(
   result: { status: 'COMPLETED' | 'PENDING'; items: Check[] } | undefined,
-  { fetching = false } = {},
+  { fetching = false, error }: { fetching?: boolean; error?: Error } = {},
 ) {
   useQueryMock.mockReturnValue([
     {
@@ -54,7 +57,7 @@ function render(
         ? { annualAuditSetupChecks: { id: `${OWNER}:${YEAR}`, ...result } }
         : undefined,
       fetching,
-      error: undefined,
+      error,
     },
     refetchMock,
   ]);
@@ -69,7 +72,7 @@ function render(
         title="Company and Year Setup"
         year={YEAR}
         adminBusinessId={OWNER}
-        manualData={undefined}
+        savedSteps={undefined}
         onStatusChange={(_, status) => statuses.push(status)}
       />,
     ),
@@ -81,7 +84,11 @@ describe('Step00CompanySetup', () => {
   it('asks for the audited year of the active business', () => {
     render({ status: 'COMPLETED', items: [] });
     expect(useQueryMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variables: { ownerId: OWNER, year: YEAR }, pause: false }),
+      expect.objectContaining({
+        query: 'Step00CompanySetupQuery',
+        variables: { ownerId: OWNER, year: YEAR },
+        pause: false,
+      }),
     );
   });
 
@@ -153,13 +160,19 @@ describe('Step00CompanySetup', () => {
     expect(statuses.at(-1)).toBe('loading');
   });
 
-  it('rechecks from the network', () => {
+  it('shows why the checks could not run, once, in the step', () => {
+    render(undefined, { error: new Error('The setup could not be read') });
+    expect(container!.textContent).toContain('The setup could not be read');
+    expect(useQueryMock).toHaveBeenCalledWith(expect.objectContaining({ quiet: true }));
+  });
+
+  it('rechecks', () => {
     render({ status: 'COMPLETED', items: [] });
     const recheck = [...container!.querySelectorAll('button')].find(
       button => button.textContent === 'Recheck',
     );
     act(() => recheck!.click());
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -9,9 +9,9 @@ const { useQueryMock, setWorkingTemplateMock } = vi.hoisted(() => ({
   setWorkingTemplateMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
-  useMutation: vi.fn(() => [{ fetching: false }, vi.fn()]),
+vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
 }));
 
 vi.mock('@/hooks/use-set-annual-audit-working-template.js', () => ({
@@ -21,17 +21,8 @@ vi.mock('@/hooks/use-set-annual-audit-working-template.js', () => ({
   }),
 }));
 
-vi.mock('@/gql/graphql.js', () => ({
-  Step05TemplatesDocument: {},
-  AnnualAuditReportType: {
-    BalanceSheet: 'BALANCE_SHEET',
-    ProfitAndLoss: 'PROFIT_AND_LOSS',
-  },
-}));
-
 vi.mock('../../approval-control.js', () => ({
   ApprovalControl: () => null,
-  gqlStatusToStepStatus: (status: string) => status.toLowerCase(),
 }));
 
 // Stub shadcn/ui Select to a native <select>
@@ -117,13 +108,11 @@ async function render(props: {
   /** This year's step 05 evidence (the working templates) */
   working?: Record<string, string> | null;
   templates?: Array<{ name: string; isLocked?: boolean }>;
-  refetchManualData?: () => void;
 }) {
   const { baseline = null, working = null, templates = [] } = props;
   useQueryMock.mockReturnValue([
     {
       data: {
-        annualAuditStepStatuses: baseline ? [statusRow('9', baseline)] : [],
         allDynamicReports: templates.map(t => ({
           id: t.name,
           name: t.name,
@@ -146,8 +135,8 @@ async function render(props: {
         title: 'Audit Main Process',
         year: 2025,
         adminBusinessId: OWNER,
-        manualData: (working ? [statusRow('5', working)] : []) as never,
-        refetchManualData: props.refetchManualData,
+        savedSteps: (working ? [statusRow('5', working)] : []) as never,
+        previousYearSteps: baseline ? [statusRow('9', baseline)] : [],
       }),
     );
     await Promise.resolve();
@@ -180,14 +169,6 @@ function datesOf(container: HTMLElement, testId: string) {
 describe('Step05MainProcess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('asks for the previous year as the baseline', async () => {
-    const { cleanup } = await render({});
-    expect(useQueryMock).toHaveBeenCalledWith(
-      expect.objectContaining({ variables: { ownerId: OWNER, prevYear: 2024 } }),
-    );
-    await cleanup();
   });
 
   it('opens each report with its working template', async () => {
@@ -259,12 +240,10 @@ describe('Step05MainProcess', () => {
     await cleanup();
   });
 
-  it('saves a working template change for that report and refreshes step data', async () => {
-    const refetchManualData = vi.fn();
+  it('saves a working template change for that report', async () => {
     setWorkingTemplateMock.mockResolvedValue({});
     const { container, cleanup } = await render({
       templates: [{ name: 'wip' }, { name: 'locked-elsewhere', isLocked: true }],
-      refetchManualData,
     });
 
     const pnlRow = container.querySelector(`[data-testid="slot-${PNL}"]`)!;
@@ -281,31 +260,6 @@ describe('Step05MainProcess', () => {
     expect(setWorkingTemplateMock).toHaveBeenCalledWith({
       input: { ownerId: OWNER, year: 2025, templateName: 'wip', reportType: PNL },
     });
-    expect(refetchManualData).toHaveBeenCalled();
-
-    await cleanup();
-  });
-
-  it('does not refetch after a failed save', async () => {
-    const refetchManualData = vi.fn();
-    // The hook resolves to nothing when the mutation fails (it shows the error itself)
-    setWorkingTemplateMock.mockResolvedValue(undefined);
-    const { container, cleanup } = await render({
-      templates: [{ name: 'wip' }],
-      refetchManualData,
-    });
-
-    const select = container
-      .querySelector(`[data-testid="slot-${PNL}"]`)!
-      .querySelector('[data-testid="select-input"]') as HTMLSelectElement;
-    await act(async () => {
-      select.value = 'wip';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    expect(setWorkingTemplateMock).toHaveBeenCalled();
-    expect(refetchManualData).not.toHaveBeenCalled();
 
     await cleanup();
   });

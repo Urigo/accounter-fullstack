@@ -21,7 +21,7 @@ async function renderActions(actions: Parameters<typeof BaseStepCard>[0]['action
   const root = createRoot(container);
   await act(async () => {
     root.render(
-      <BaseStepCard id="15" title="Step" status="pending" manualData={undefined} actions={actions} />,
+      <BaseStepCard id="15" title="Step" status="pending" savedSteps={undefined} actions={actions} />,
     );
   });
   cleanup = () =>

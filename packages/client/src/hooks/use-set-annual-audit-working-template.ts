@@ -2,6 +2,7 @@ import { graphql } from 'react-relay';
 import { t } from '../i18n/index.js';
 import type { UseSetAnnualAuditWorkingTemplateMutation } from '../relay/__generated__/UseSetAnnualAuditWorkingTemplateMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
+import { fileStepStatus } from './file-step-status.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 
@@ -40,6 +41,7 @@ export const useSetAnnualAuditWorkingTemplate = (): UseSetAnnualAuditWorkingTemp
     loadingMessage: t('Saving working template...'),
     errorMessage: t('Error saving working dynamic report template'),
     select: data => data.setAnnualAuditWorkingTemplate,
+    updater: ({ input }) => fileStepStatus('setAnnualAuditWorkingTemplate', input),
     successToast: (_result, { input }) => ({
       title: t('Working template updated'),
       description: input.templateName
