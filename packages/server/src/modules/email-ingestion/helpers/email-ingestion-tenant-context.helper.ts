@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
 
 const { log } = getLogger(import.meta.url);
 
@@ -164,14 +165,16 @@ async function runInTenantTransaction<T>(
   tenantId: string,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
+  const { client, isLost, release } = await holdConnection(pool);
   let committing = false;
   let brokenConnection: Error | undefined;
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [tenantId]);
     const result = await fn(client);
-    committing = true;
+    // On a connection known to be lost, pg fails the COMMIT without sending it. Nothing is in
+    // doubt then: the transaction was not committed.
+    committing = !isLost();
     await client.query('COMMIT');
     return result;
   } catch (err) {
@@ -196,6 +199,6 @@ async function runInTenantTransaction<T>(
     }
     throw err;
   } finally {
-    client.release(brokenConnection);
+    release(brokenConnection);
   }
 }

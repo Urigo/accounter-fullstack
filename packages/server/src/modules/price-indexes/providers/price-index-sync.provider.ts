@@ -2,6 +2,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { CbsPriceIndexClient } from '../../app-providers/cbs-price-index-client.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
 import { addMonths, CPI_INDEX_CODE, periodToYearMonth } from '../helpers/price-index.helper.js';
 import {
   assertChainsMatchKnownBases,
@@ -137,7 +138,7 @@ export class PriceIndexSyncProvider {
       : await this.cbsClient.fetchLatestWithChain(indexCode);
     const chains = chainSource ? computeChainFactors(chainSource) : new Map();
 
-    const client = await this.dbProvider.pool.connect();
+    const { client, release } = await holdConnection(this.dbProvider.pool);
     try {
       await client.query('BEGIN');
       const [{ locked } = { locked: false }] = await tryLockPriceIndexSync.run(undefined, client);
@@ -188,7 +189,7 @@ export class PriceIndexSyncProvider {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      release();
     }
   }
 }

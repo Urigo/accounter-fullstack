@@ -39,7 +39,7 @@ function makeDbProvider(
   return {
     pool: {
       query,
-      connect: vi.fn().mockResolvedValue({ query, release }),
+      connect: vi.fn(done => done(undefined, { query, release, on: vi.fn(), off: vi.fn() })),
     },
   } as unknown as DBProvider;
 }

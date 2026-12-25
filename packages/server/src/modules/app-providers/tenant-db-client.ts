@@ -92,6 +92,13 @@ function transactionEnded(): GraphQLError {
   );
 }
 
+/** The error for work whose commit did not happen, or no longer can: its connection was lost. */
+function transactionNotCommitted(): GraphQLError {
+  return new GraphQLError('The transaction could not be committed; nothing was saved.', {
+    extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+  });
+}
+
 /**
  * Clients currently holding a checked-out pooled connection, so a leaked one
  * can be found and reclaimed. A client that is never disposed holds that
@@ -460,6 +467,10 @@ export class TenantAwareDBClient {
       // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
       throw transactionEnded();
     }
+    if (scope && !scope.root.ended && this.transactionLost) {
+      // The way below waits for the session's lock, which this very scope holds until it ends.
+      throw transactionNotCommitted();
+    }
     if (scope && this.activeClient) {
       const client = this.activeClient;
       const run = async () => {
@@ -492,11 +503,15 @@ export class TenantAwareDBClient {
     return this.mutex.runExclusive(async () => {
       this.ensureNotDisposed(text);
       const client = await this.ensureSession();
+      const generation = this.sessionGeneration;
       try {
         this.markActivity(text);
         const result = await client.query<T>(text, params);
         this.markActivity(text);
-        if (this.autoRelease || isDataModifyingQuery(text)) {
+        if (isDataModifyingQuery(text)) {
+          await this.commitSession(client, generation);
+        } else if (this.autoRelease) {
+          // A read has its answer already, whatever becomes of the session.
           await this.endSession('COMMIT');
         }
         return { ...result, rowCount: result.rowCount ?? 0 };
@@ -603,6 +618,14 @@ export class TenantAwareDBClient {
   }
 
   /**
+   * Whether the running `transaction()` has lost its connection. Postgres has rolled it back by
+   * then, and nothing more can join it: a statement or a nested scope that belongs to it fails.
+   */
+  private get transactionLost(): boolean {
+    return this.transactionDepth > 0 && !this.activeClient;
+  }
+
+  /**
    * Execute a function within a transaction block.
    * Handles nested transactions using SAVEPOINTs. The outermost scope is
    * committed immediately on success.
@@ -626,11 +649,15 @@ export class TenantAwareDBClient {
       // Nested scopes opened side by side (`Promise.all` of two transactional provider calls) run
       // one after the other. Their savepoints live on one connection and are named by depth, so
       // interleaved they would release or roll back each other's work.
-      return parent.siblings.runExclusive(() =>
-        this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
+      return parent.siblings.runExclusive(() => {
+        if (this.transactionLost) {
+          // It would open a session of its own, outside the transaction it is part of.
+          throw transactionNotCommitted();
+        }
+        return this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
           this.executeTransactionInternal(fn),
-        ),
-      );
+        );
+      });
     }
 
     const root = { ended: false };
@@ -674,21 +701,8 @@ export class TenantAwareDBClient {
       } else {
         result = await fn(trackedClient);
         // Outermost scope: commit promptly — explicit transactions are used by
-        // mutations whose success response must reflect durable state. So a commit that did not
-        // happen is an error, never a success: the caller would report work that was not saved.
-        //
-        // The session to commit must be the one this scope opened. If the connection was lost
-        // while the callback ran, Postgres has already rolled the work back, and there is no
-        // open session left to say so: `endSession` would have nothing to do and report success.
-        const lost =
-          this.activeClient !== client ||
-          !this.sessionOpen ||
-          this.sessionGeneration !== generation;
-        if (lost || !(await this.endSession('COMMIT'))) {
-          throw new GraphQLError('The transaction could not be committed; nothing was saved.', {
-            extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
-          });
-        }
+        // mutations whose success response must reflect durable state.
+        await this.commitSession(client, generation);
       }
 
       return result;
@@ -808,6 +822,22 @@ export class TenantAwareDBClient {
       });
       this.releaseClient(true);
       return false;
+    }
+  }
+
+  /**
+   * Commit what a stand-alone write or an outermost `transaction()` did. A commit that did not
+   * happen is an error, never a success: the caller would report work that was not saved.
+   *
+   * The session to commit must be the one the work ran on, `generation` of `client`. If the
+   * connection was lost in the meantime, Postgres has already rolled the work back, and there is
+   * no open session left to say so: `endSession` would have nothing to do and report success.
+   */
+  private async commitSession(client: PoolClient, generation: number): Promise<void> {
+    const lost =
+      this.activeClient !== client || !this.sessionOpen || this.sessionGeneration !== generation;
+    if (lost || !(await this.endSession('COMMIT'))) {
+      throw transactionNotCommitted();
     }
   }
 
