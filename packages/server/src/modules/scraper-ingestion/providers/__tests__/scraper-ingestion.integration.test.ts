@@ -3,16 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb, closeTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import type {
-  AmexTransactionInput,
   CalTransactionInput,
   DiscountTransactionInput,
-  IsracardTransactionInput,
   MaxTransactionInput,
-  PoalimForeignTransactionInput,
-  PoalimIlsTransactionInput,
-  PoalimSwiftTransactionInput,
 } from '../../../../__generated__/types.js';
-import { Currency } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';

@@ -525,6 +525,7 @@
   "Balances at the end of a month, in full working days: for example the opening balance from the previous payroll provider's last payslip. Needed when salary records start after the start of work.": "יתרות לסוף חודש, בימי עבודה מלאים: למשל יתרת הפתיחה מתלוש השכר האחרון של ספק השכר הקודם. נדרשות כשרשומות השכר מתחילות אחרי תחילת העבודה.",
   "Add a balance": "הוספת יתרה",
   "the leave balances": "את יתרות ההיעדרות",
+  "the salary records": "רשומות המשכורת",
   "End of month": "סוף חודש",
   "No balances entered": "לא הוזנו יתרות",
   "Edit {name}": "עריכת {name}",

@@ -1,21 +1,27 @@
 import { act } from 'react';
-import { useQuery } from 'urql';
-import { useMutation } from '../../../relay/use-mutation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TaxProfileTab_worker$data } from '../../../relay/__generated__/TaxProfileTab_worker.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
+import { useMutation } from '../../../relay/use-mutation.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { TaxProfileTab } from '../worker/tax-profile-tab.js';
-import type { TaxProfileVersion } from '../worker/types.js';
 import { CreateWorkerDialog } from '../workers/create-worker-dialog.js';
 
-vi.mock('urql', async importOriginal => ({
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useQuery: vi.fn(),
+  useSectionQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
 }));
 vi.mock('../../../relay/use-mutation.js', () => ({ useMutation: vi.fn() }));
 vi.mock('../../../hooks/use-unsaved-changes-guard.js', () => ({ useUnsavedChangesGuard: vi.fn() }));
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
+
+type TaxProfileVersion = TaxProfileTab_worker$data['taxProfiles'][number];
 
 /* All ids and figures below are made up. */
 const profile = (overrides: Partial<TaxProfileVersion>): TaxProfileVersion => ({
@@ -45,7 +51,6 @@ const profile = (overrides: Partial<TaxProfileVersion>): TaxProfileVersion => ({
   otherIncomeKind: null,
   coordinationCertificates: [],
   authorityCreditPoints: null,
-  signedDocumentId: null,
   signedAt: null,
   notes: null,
   ...overrides,
@@ -58,7 +63,6 @@ const save = vi.fn(async (_variables: unknown, _config?: unknown) => ({
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15') });
   save.mockClear();
-  vi.mocked(useQuery).mockReturnValue([{ data: undefined, fetching: false, stale: false }] as never);
   vi.mocked(useMutation).mockReturnValue([{ fetching: false }, save] as never);
 });
 
@@ -75,7 +79,11 @@ const buttonWith = (root: ParentNode, text: string) =>
 
 function openForm(profiles: TaxProfileVersion[]): HTMLElement {
   const { container } = renderWithRouter(
-    <TaxProfileTab workerId="w1" profiles={profiles} canEdit onChange={vi.fn()} />,
+    <TaxProfileTab
+      worker={fragmentKey({ id: 'w1', taxProfiles: profiles })}
+      canEdit
+      onChange={vi.fn()}
+    />,
   );
   act(() => buttonWith(container, profiles[0].taxYear === 2026 ? 'New version' : 'Add 2026').click());
   return container;

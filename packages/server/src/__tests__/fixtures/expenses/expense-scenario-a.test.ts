@@ -6,8 +6,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { assertValidFixture, validateFixture } from '../../helpers/fixture-validation';
-import { expenseScenarioA } from './expense-scenario-a';
+import { assertValidFixture, validateFixture } from '../../helpers/fixture-validation.js';
+import { expenseScenarioA } from './expense-scenario-a.js';
 import { Currency } from '../../../shared/enums.js';
 
 describe('Expense Scenario A Fixture', () => {

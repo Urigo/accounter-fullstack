@@ -24,8 +24,7 @@ import * as guard from '../../packages/migrations/src/local-db-guard.js';
  * The names come from `PER_COMMAND_OPT_INS`, so an opt-in that is added there is covered here
  * without anyone having to remember this file.
  *
- * Not an ESLint rule because `eslint.config.mjs` ignores `**\/__tests__/`, which is exactly
- * where the offending code lived.
+ * A test and not a lint rule, so that the names can come from that list.
  */
 
 const repoRoot = join(import.meta.dirname, '../..');

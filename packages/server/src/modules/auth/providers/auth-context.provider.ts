@@ -400,7 +400,6 @@ export class AuthContextProvider {
 
     const expectedToken = this.env.gatewayControlPlane?.token;
     if (!expectedToken) {
-      // oxlint-disable-next-line no-console
       console.warn(
         'AuthContext: GATEWAY_CP_TOKEN is not configured; rejecting gateway control-plane auth attempt',
       );

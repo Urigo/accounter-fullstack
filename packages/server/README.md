@@ -200,7 +200,8 @@ Full seed-and-validate pipeline test that:
 - `ALLOW_DEMO_SEED=1` environment variable; without it the test is skipped. The test passes it
   through to the seed script and never sets it itself
 
-It seeds and resets the test database, `accounter_test`, never the database `POSTGRES_DB` names.
+It seeds and resets a database of its own, `accounter_demo_seed_test`, which its setup creates and
+migrates. It never uses the database `POSTGRES_DB` names, or the one the other tests share.
 
 **Graceful Failure**: If the test database could not be brought to the latest migration, the test
 fails with a pointer to the setup's output, rather than hanging or producing cryptic errors.
@@ -231,8 +232,8 @@ This package includes a Vitest-friendly PostgreSQL test harness with:
 
 The tests have a database of their own, `accounter_test`, on the server that `POSTGRES_HOST` and
 `POSTGRES_PORT` name. They never use the database `POSTGRES_DB` names. That one is your dev
-database, and tests commit migrations and reference data, while the demo seed test resets what it
-reaches.
+database, and tests commit migrations and reference data. The demo seed test uses a second one,
+`accounter_demo_seed_test`, because it empties the domain tables and leaves a demo company behind.
 
 There is nothing to prepare. Before any test runs, the vitest global setup
 (`scripts/vitest-global-setup.ts`):

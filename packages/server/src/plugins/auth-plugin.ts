@@ -39,7 +39,6 @@ export const authPlugin = ({
   allowDevAuth?: boolean;
 } = {}): Plugin<{ rawAuth: RawAuth }> => {
   if (allowDevAuth) {
-    // oxlint-disable-next-line no-console
     console.warn('⚠️ DEV AUTH BYPASS ENABLED');
   }
 

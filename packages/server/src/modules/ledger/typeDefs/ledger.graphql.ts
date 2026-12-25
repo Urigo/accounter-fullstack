@@ -19,6 +19,7 @@ export default gql`
       " Last invoice date to include "
       toDate: TimelessDate!
     ): [LedgerRecord!]! @requiresAuth
+    " The ledger records that debit or credit one business or tax category "
     ledgerRecordsByFinancialEntity(financialEntityId: UUID!): [LedgerRecord!]!
       @requiresAuth
       @deprecated(reason: "use ledgerRecordsByFilters")

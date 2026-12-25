@@ -12,7 +12,6 @@
  * it is down), so a shared test database is the caller's business; wrap the command in whatever
  * lock your setup uses.
  */
-/* eslint-disable no-console */
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,8 +148,8 @@ function vitestStep(project: 'client' | 'unit'): Step {
   };
 }
 
-const eslint: Step = {
-  id: 'eslint',
+const oxlint: Step = {
+  id: 'oxlint',
   kind: 'lint',
   plan: ({ changed }) => {
     const files = lintableFiles(changed().files);
@@ -159,15 +158,7 @@ const eslint: Step = {
     }
     return {
       type: 'run',
-      args: [
-        'eslint',
-        '--cache',
-        '--cache-location',
-        'node_modules/.cache/.eslintcache',
-        '--no-warn-ignored',
-        ...files,
-      ],
-      env: { NODE_OPTIONS: '--max-old-space-size=8192' },
+      args: ['oxlint', '--format', 'stylish', '--no-error-on-unmatched-pattern', ...files],
       detail: plural(files.length, 'file'),
     };
   },
@@ -275,12 +266,12 @@ function stepsFor(options: CheckOptions): Step[] {
       clientTsc,
       e2eTypecheck,
       vitestStep('client'),
-      eslint,
+      oxlint,
       prettier,
       ...(options.build ? [clientBuild] : []),
     ];
   }
-  return [codegen, serverTypecheck, vitestStep('unit'), eslint, prettier];
+  return [codegen, serverTypecheck, vitestStep('unit'), oxlint, prettier];
 }
 
 // --- Running -----------------------------------------------------------------------------------

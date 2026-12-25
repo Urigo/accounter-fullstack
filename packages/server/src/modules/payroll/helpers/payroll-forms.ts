@@ -43,6 +43,7 @@ import {
   type MasavCreditFileInput,
   type MasavPayment,
 } from '@accounter/masav-generator';
+import type { RecordedFormMonth } from './form106-salary-records.helper.js';
 import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
 import type { PayrollFormKind } from './payroll-access.helper.js';
 import {
@@ -446,6 +447,23 @@ function childCounts(birthDates: readonly string[], taxYear: number): Form101Chi
   return counts;
 }
 
+/**
+ * Whether a child is claimed in section 7 of Form 101 rather than in section 8. The form keeps
+ * section 7 for a married woman, and for a parent in a single-parent family (single, divorced,
+ * widowed or separated) who receives the child allowance for the child. Every other parent, a
+ * married father among them, fills section 8, also for children who live with them.
+ */
+function isSection7Child(
+  child: EngineTaxProfile['children'][number],
+  gender: 'male' | 'female' | undefined,
+  marital: MaritalStatus | undefined,
+): boolean {
+  if (!child.inCustody) {
+    return false;
+  }
+  return marital === 'married' ? gender === 'female' : child.receivesChildAllowance;
+}
+
 function serviceStart(release: string, months: number): string {
   const date = new Date(`${release}T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() - months);
@@ -455,6 +473,9 @@ function serviceStart(release: string, months: number): string {
 /**
  * A pre-filled Form 101 from the worker and the tax profile. Children are given as counts by age
  * group (the profile keeps no names or ids), so the employee adds them when signing.
+ *
+ * Section 5 (a spouse without income) is left for the employee to tick: the form allows it only
+ * when the spouse is of retirement age, disabled or blind, which the profile does not say.
  */
 export function form101FormData(params: {
   employer: PayrollEmployer;
@@ -483,25 +504,24 @@ export function form101FormData(params: {
         arrivalDate: profile.returningResidentSince,
       };
     }
-    if (marital === 'married' && profile.spouseHasIncome === false) {
-      exemptions.spouseWithoutIncome = true;
-    }
     if (profile.singleParent) exemptions.singleParentFamily = true;
-    const inCustody = profile.children.filter(child => child.inCustody);
-    const notInCustody = profile.children.filter(child => !child.inCustody);
-    if (profile.soleParent && inCustody.length) exemptions.soleParent = true;
-    if (profile.childMaintenancePercent && notInCustody.length) {
+    if (profile.soleParent && profile.children.some(child => child.inCustody)) {
+      exemptions.soleParent = true;
+    }
+    if (profile.childMaintenancePercent && profile.children.some(child => !child.inCustody)) {
       exemptions.supportingChildrenNotInCustody = true;
     }
-    if (inCustody.length) {
+    const section7 = profile.children.filter(child => isSection7Child(child, gender, marital));
+    const section8 = profile.children.filter(child => !section7.includes(child));
+    if (section7.length) {
       exemptions.childrenInCustody = childCounts(
-        inCustody.map(child => child.birthDate),
+        section7.map(child => child.birthDate),
         year,
       );
     }
-    if (notInCustody.length) {
+    if (section8.length) {
       exemptions.childrenNotInCustody = childCounts(
-        notInCustody.map(child => child.birthDate),
+        section8.map(child => child.birthDate),
         year,
       );
     }
@@ -590,14 +610,18 @@ const engineOf = (payslips: readonly PayslipResult[]): EnginePayslip[] =>
 const sumOf = (payslips: readonly PayslipResult[], pick: (payslip: PayslipResult) => number) =>
   round2(payslips.reduce((total, payslip) => total + pick(payslip), 0));
 
-/** Form 106 of a worker and tax year, from the year's finalized payslips. */
+/**
+ * Form 106 of a worker and tax year: the year's finalized payslips, and the salary records of the
+ * months that were not paid through a payroll run.
+ */
 export function form106FormData(params: {
   employer: PayrollEmployer;
   worker: FormWorker;
   year: number;
   payslips: readonly PayslipResult[];
+  recordedMonths?: readonly RecordedFormMonth[];
 }): Form106Data {
-  const { worker, year, payslips } = params;
+  const { worker, year, payslips, recordedMonths = [] } = params;
   const employer = employerDetails(params.employer, 'Form 106');
   const form = buildForm106({
     employee: engineEmployeeOf(worker),
@@ -606,6 +630,10 @@ export function form106FormData(params: {
     employer: { name: employer.name, withholdingFileNumber: employer.deductionFileNumber },
   });
   const { values, other } = form;
+  /** the payslips' amount and the salary records' */
+  const withRecords = (amount: number, pick: (month: RecordedFormMonth) => number) =>
+    round2(recordedMonths.reduce((total, month) => total + pick(month), amount));
+  const insuredIncome = withRecords(values.insuredIncome, m => m.pensionWage);
   return {
     taxYear: year,
     employer,
@@ -615,31 +643,54 @@ export function form106FormData(params: {
       ...(workerAddress(worker) ? { address: workerAddress(worker) } : {}),
       ...(worker.kibbutzMember ? { kibbutzMember: true } : {}),
     },
-    monthsWorked: form.monthsWorked,
+    monthsWorked: [...form.monthsWorked, ...recordedMonths.map(m => monthNumberOf(m.month))].sort(
+      (x, y) => x - y,
+    ),
     payments: {
-      taxableSalary: values.salary,
-      insuredIncome: values.insuredIncome,
-      pensionSalary: values.insuredIncome,
-      pensionEmployerAmount: sumOf(payslips, p => p.engine.pension.employer),
-      pensionTaxableExcess: sumOf(payslips, p => p.engine.imputed.employerPension),
-      severanceEmployerAmount: other.severanceEmployer,
-      severanceTaxablePart: sumOf(payslips, p => p.engine.imputed.severance),
-      employerPensionContributionsTotal: values.employerPensionDeposits,
-      trainingFundSalary: values.trainingFundSalary,
-      trainingFundEmployerAmount: other.trainingFundEmployer,
-      trainingFundTaxableExcess: sumOf(payslips, p => p.engine.imputed.trainingFund),
+      taxableSalary: withRecords(values.salary, m => m.taxableSalary),
+      insuredIncome,
+      pensionSalary: insuredIncome,
+      pensionEmployerAmount: withRecords(
+        sumOf(payslips, p => p.engine.pension.employer),
+        m => m.pensionEmployer,
+      ),
+      pensionTaxableExcess: withRecords(
+        sumOf(payslips, p => p.engine.imputed.employerPension),
+        m => m.excess.employerPension,
+      ),
+      severanceEmployerAmount: withRecords(other.severanceEmployer, m => m.severance),
+      severanceTaxablePart: withRecords(
+        sumOf(payslips, p => p.engine.imputed.severance),
+        m => m.excess.severance,
+      ),
+      employerPensionContributionsTotal: withRecords(
+        values.employerPensionDeposits,
+        m => m.pensionEmployer + m.severance,
+      ),
+      trainingFundSalary: withRecords(values.trainingFundSalary, m => m.trainingFundWage),
+      trainingFundEmployerAmount: withRecords(
+        other.trainingFundEmployer,
+        m => m.trainingFundEmployer,
+      ),
+      trainingFundTaxableExcess: withRecords(
+        sumOf(payslips, p => p.engine.imputed.trainingFund),
+        m => m.excess.trainingFund,
+      ),
       disabilityInsuranceEmployer: other.disabilityInsuranceEmployer,
     },
     deductions: {
-      incomeTaxWithheld: values.taxWithheld,
-      employeePensionContribution: values.employeePensionDeposits,
-      nationalInsurance: other.nationalInsurance,
-      healthInsurance: other.healthInsurance,
+      incomeTaxWithheld: withRecords(values.taxWithheld, m => m.incomeTax),
+      employeePensionContribution: withRecords(
+        values.employeePensionDeposits,
+        m => m.pensionEmployee,
+      ),
+      nationalInsurance: withRecords(other.nationalInsurance, m => m.nationalInsurance),
+      healthInsurance: withRecords(other.healthInsurance, m => m.health),
       ...(values.convalescenceReduction
         ? { recuperationReduction: values.convalescenceReduction }
         : {}),
     },
-    credits: { creditPoints: other.creditPoints },
+    credits: { creditPoints: withRecords(other.creditPoints, m => m.creditPoints) },
   };
 }
 
@@ -895,6 +946,8 @@ export type PayrollFormRequest =
       worker: FormWorker;
       year: number;
       payslips: readonly PayslipResult[];
+      /** the months paid outside payroll runs, from their salary records */
+      recordedMonths: readonly RecordedFormMonth[];
     }
   | {
       form: 'FORM_102';

@@ -18,7 +18,12 @@ import {
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
+  myPayrollLoader,
+  payrollAuditLoader,
+  payrollMonthLoader,
+  pensionsLoader,
   rootLoader,
+  salariesLoader,
   shouldRevalidateAllCharges,
   shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
@@ -26,6 +31,8 @@ import {
   shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
   vatMonthlyReportLoader,
+  workerLoader,
+  workersLoader,
 } from './loaders/index.js';
 import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
 import type { BreadcrumbContext } from './types.js';
@@ -914,6 +921,8 @@ export const routes: RouteObject[] = [
               },
               {
                 path: 'salaries',
+                loader: salariesLoader,
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(Salaries, <TableSkeleton />),
                 handle: { title: t('Salaries'), breadcrumb: t('Salaries') },
               },
@@ -924,11 +933,15 @@ export const routes: RouteObject[] = [
                 children: [
                   {
                     index: true,
+                    loader: workersLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(Workers, <TableSkeleton />),
                     handle: { title: t('Workers') },
                   },
                   {
                     path: ':workerId',
+                    loader: workerLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(WorkerScreen, <TableSkeleton />),
                     handle: { title: t('Worker'), breadcrumb: t('Worker') },
                   },
@@ -940,16 +953,22 @@ export const routes: RouteObject[] = [
                 children: [
                   {
                     index: true,
+                    loader: payrollMonthLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(PayrollScreen, <TableSkeleton />),
                     handle: { title: t('Payroll') },
                   },
                   {
                     path: 'audit',
+                    loader: payrollAuditLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(PayrollAuditScreen, <TableSkeleton />),
                     handle: { title: t('Payroll Audit'), breadcrumb: t('Audit') },
                   },
                   {
                     path: ':month',
+                    loader: payrollMonthLoader,
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     element: withSuspense(PayrollScreen, <TableSkeleton />),
                     handle: {
                       title: t('Payroll'),
@@ -960,11 +979,15 @@ export const routes: RouteObject[] = [
               },
               {
                 path: 'pensions',
+                loader: pensionsLoader,
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(Pensions, <TableSkeleton />),
                 handle: { title: t('Pensions'), breadcrumb: t('Pensions') },
               },
               {
                 path: 'me/payroll',
+                loader: myPayrollLoader,
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(MyPayroll, <TableSkeleton />),
                 handle: { title: t('My Payroll'), breadcrumb: t('My Payroll') },
               },

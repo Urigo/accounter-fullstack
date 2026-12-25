@@ -44,7 +44,7 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import { ProviderKey } from '@/gql/graphql.js';
+import { ProviderKey } from '@/gql/schema-types.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import type { ProviderCredentialStatus } from '@/hooks/use-provider-credentials.js';

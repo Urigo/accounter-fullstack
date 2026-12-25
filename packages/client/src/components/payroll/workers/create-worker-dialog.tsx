@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/graphql.js';
+import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/schema-types.js';
 import { FIAT_CURRENCIES } from '../../../helpers/currency.js';
 import { isValidIsraeliId } from '../../../helpers/israeli-id.js';
 import {

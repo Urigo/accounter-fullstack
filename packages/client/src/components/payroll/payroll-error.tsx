@@ -1,12 +1,11 @@
 import type { ReactElement } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
-import type { CombinedError } from 'urql';
 import { describePayrollError, isUnavailableError } from '../../helpers/payroll.js';
 import { t } from '../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 
 type Props = {
-  error: CombinedError | undefined;
+  error: Error | undefined;
   /** what was being loaded, e.g. "the payroll preview" */
   subject: string;
 };

@@ -1,13 +1,13 @@
 import type { ReactElement } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import {
-  PayrollPayslipFieldsFragmentDoc,
-  type PayrollPayslipFieldsFragment,
-} from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
 import { t, tc } from '../../i18n/index.js';
 import { serverText } from '../../i18n/server-text.js';
+import type {
+  PayslipView_payslip$data,
+  PayslipView_payslip$key,
+} from '../../relay/__generated__/PayslipView_payslip.graphql.js';
 import {
   Table,
   TableBody,
@@ -18,10 +18,8 @@ import {
   TableRow,
 } from '../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment PayrollPayslipFields on Payslip {
-    id
+const payslipFragment = graphql`
+  fragment PayslipView_payslip on Payslip {
     month
     gross
     taxableIncome
@@ -88,7 +86,7 @@ import {
   }
 `;
 
-type Line = PayrollPayslipFieldsFragment['earnings'][number];
+type Line = PayslipView_payslip$data['earnings'][number];
 
 function LinesTable({
   title,
@@ -96,7 +94,7 @@ function LinesTable({
   total,
 }: {
   title: string;
-  lines: Line[];
+  lines: readonly Line[];
   total: number;
 }): ReactElement {
   return (
@@ -165,17 +163,18 @@ function Fact({
   );
 }
 
-const sum = (lines: Line[]): number => lines.reduce((total, line) => total + line.amount, 0);
+const sum = (lines: readonly Line[]): number =>
+  lines.reduce((total, line) => total + line.amount, 0);
 
 type Props = {
-  data: FragmentType<typeof PayrollPayslipFieldsFragmentDoc>;
+  payslip: PayslipView_payslip$key;
   /** extra controls, e.g. a PDF download */
   actions?: ReactElement;
 };
 
 /** One payslip: earnings, deductions, employer contributions, balances and year-to-date. */
-export function PayslipView({ data, actions }: Props): ReactElement {
-  const payslip = getFragmentData(PayrollPayslipFieldsFragmentDoc, data);
+export function PayslipView({ payslip: payslipKey, actions }: Props): ReactElement {
+  const payslip = useFragment(payslipFragment, payslipKey);
   const { ytd } = payslip;
 
   return (

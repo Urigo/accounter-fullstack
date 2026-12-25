@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { PayrollLeaveKind, PayrollMonthInputsStatus } from '../../../gql/graphql.js';
+import { PayrollLeaveKind, PayrollMonthInputsStatus } from '../../../gql/schema-types.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { employeeSidelinks, sidelinks, sidelinksFor } from '../../layout/sidelinks.js';
 import { MyPayroll } from '../my-payroll/index.js';
@@ -15,7 +15,17 @@ const { useQueryMock, consentMock, logMock, removeMock } = vi.hoisted(() => ({
   removeMock: vi.fn(async () => true),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+vi.mock('../../../relay/relay-provider.js', () => ({
+  RelayProvider: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock('../../../hooks/use-download-payroll-form.js', () => ({
   useDownloadPayrollForm: () => ({ downloading: false, downloadForm: vi.fn() }),
 }));

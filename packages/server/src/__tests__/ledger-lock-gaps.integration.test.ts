@@ -82,7 +82,6 @@ const SPANNING_TRANSACTION = makeUUID('transaction', 'ledger-lock-gaps-spanning'
 /** A charge of March 2024 whose ledger was never generated. */
 const UNBOOKED_CHARGE = makeUUID('charge', 'ledger-lock-gaps-unbooked');
 const UNBOOKED_DOCUMENT = makeUUID('document', 'ledger-lock-gaps-unbooked');
-const CHARGES = [LOCKED_CHARGE, SPANNING_CHARGE, UNBOOKED_CHARGE];
 
 function invoice(
   id: string,

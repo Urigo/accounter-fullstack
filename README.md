@@ -235,7 +235,7 @@ The test suite is organized into three projects for efficiency:
 
 `yarn check:client` runs the local checks a client change needs, in order, and stops at the first
 failure (`--keep-going` runs them all): the GraphQL and Relay codegen, `tsc --noEmit` on the client,
-the Playwright suite's typecheck, the client vitest project, then ESLint and `prettier --check` on
+the Playwright suite's typecheck, the client vitest project, then Oxlint and `prettier --check` on
 the files that differ from `origin/main`. Each step prints one line (name, PASS/FAIL, duration, and
 the file and test counts for vitest). The full output goes to
 `node_modules/.cache/check/<target>/<step>.log`; a failing step prints that path and the last ~30
@@ -244,14 +244,14 @@ lines that say what went wrong, such as the failing test names and assertion dif
 ```sh
 yarn check:client                    # the whole client suite
 yarn check:client --related          # only tests related to the files changed against origin/main
-yarn check:client --changed <base>   # the same, against another base (also used for ESLint/Prettier)
+yarn check:client --changed <base>   # the same, against another base (also used for Oxlint/Prettier)
 yarn check:client --build            # also run the production build
 yarn check:client --keep-going       # do not stop at the first failure
 ```
 
 `yarn check:server` is the same for the server: codegen,
 `yarn workspace @accounter/server typecheck`, the unit tests related to the change (`--full` runs
-them all, integration tests never run here), then ESLint and Prettier. The e2e typecheck and the
+them all, integration tests never run here), then Oxlint and Prettier. The e2e typecheck and the
 server typecheck need `yarn build:tools` and the SQL types from `yarn generate`; a missing one is
 reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
 needs no database; the server's `unit` project does connect to the local `accounter_test` database
@@ -292,14 +292,15 @@ Integration and demo-seed tests require:
 1. **PostgreSQL running locally**: Start with
    `docker compose -f docker/docker-compose.dev.yml up -d db`
 2. **Demo seed only**: Set `ALLOW_DEMO_SEED=1` for the command; without it the demo-seed test is
-   skipped. The test resets the test database, so it never sets the variable itself and refuses any
-   server that is not local.
+   skipped. The test empties the database it reaches, so it never sets the variable itself and
+   refuses any server that is not local.
 
 There is nothing to create or migrate by hand. The tests have a database of their own,
 `accounter_test`, on the server that `POSTGRES_HOST` and `POSTGRES_PORT` name. The test setup
 creates it there when it is missing and brings it to the latest migration before any test runs.
-Tests never use the database `POSTGRES_DB` names: a test run does not change your dev data, and the
-demo seed test resets `accounter_test`, not your dev database.
+Tests never use the database `POSTGRES_DB` names, so a test run does not change your dev data. The
+demo seed test has another one, `accounter_demo_seed_test`, created the same way: it empties the
+domain tables and leaves a demo company behind.
 
 If the test database cannot be brought to the latest migration, the setup prints why, and the
 demo-seed test fails with that pointer instead of starting the seed.
@@ -350,7 +351,7 @@ The tooling also checks its target, as a second line of defence. The checks are 
 or blank.
 
 DB-backed tests take only the server and the credentials from `POSTGRES_*`. The database they use is
-always their own, `accounter_test` (see [Testing](#testing)), whatever `POSTGRES_DB` names.
+always their own (see [Testing](#testing)), whatever `POSTGRES_DB` names.
 
 `yarn seed:staging-demo` truncates the domain tables before it inserts, so being allowed to reach a
 host is not enough for it. It also decides by the name of the database it is about to reset

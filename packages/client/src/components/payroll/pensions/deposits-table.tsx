@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
-import { PensionDepositSource, type PayrollPensionOverviewQuery } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PensionDepositSource } from '../../../gql/schema-types.js';
 import { formatIls, formatMonth, monthsOfYear } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type { DepositsTable_worker$key } from '../../../relay/__generated__/DepositsTable_worker.graphql.js';
 import { Badge } from '../../ui/badge.js';
 import {
   Table,
@@ -14,12 +16,33 @@ import {
   TableRow,
 } from '../../ui/table.js';
 
-export type PensionOverviewWorker =
-  PayrollPensionOverviewQuery['pensionOverview']['workers'][number];
+const workerFragment = graphql`
+  fragment DepositsTable_worker on PensionOverviewWorker {
+    months {
+      month
+      source
+      pensionEmployee
+      pensionEmployer
+      severance
+      trainingFundEmployee
+      trainingFundEmployer
+      total
+    }
+    totals {
+      pensionEmployee
+      pensionEmployer
+      severance
+      trainingFundEmployee
+      trainingFundEmployer
+      total
+    }
+    missingMonths
+  }
+`;
 
 type Props = {
   year: number;
-  worker: PensionOverviewWorker;
+  worker: DepositsTable_worker$key;
 };
 
 const AMOUNT_COLUMNS = [
@@ -32,7 +55,8 @@ const AMOUNT_COLUMNS = [
 ] as const;
 
 /** One worker's deposits month by month; a month with no deposit is highlighted. */
-export function DepositsTable({ year, worker }: Props): ReactElement {
+export function DepositsTable({ year, worker: workerKey }: Props): ReactElement {
+  const worker = useFragment(workerFragment, workerKey);
   const byMonth = new Map(worker.months.map(month => [month.month, month]));
   const missing = new Set(worker.missingMonths);
   // Every month of the year that has a deposit or should have one.

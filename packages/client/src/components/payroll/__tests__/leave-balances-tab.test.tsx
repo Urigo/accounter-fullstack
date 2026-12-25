@@ -1,13 +1,14 @@
 import { act } from 'react';
-import { useQuery } from 'urql';
 import { useMutation } from '../../../relay/use-mutation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { LeaveBalancesTab } from '../worker/leave-balances-tab.js';
 
-vi.mock('urql', async importOriginal => ({
+const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
+
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useQuery: vi.fn(),
+  useSectionQuery: (await import('../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
 }));
 vi.mock('../../../relay/use-mutation.js', () => ({ useMutation: vi.fn() }));
 vi.mock('sonner', () => ({
@@ -34,7 +35,7 @@ const refetch = vi.fn();
 beforeEach(() => {
   remove.mockClear();
   refetch.mockClear();
-  vi.mocked(useQuery).mockReturnValue([{ data, fetching: false, stale: false }, refetch] as never);
+  useQueryMock.mockReturnValue([{ data, fetching: false }, refetch]);
   vi.mocked(useMutation).mockReturnValue([{ fetching: false }, remove] as never);
 });
 

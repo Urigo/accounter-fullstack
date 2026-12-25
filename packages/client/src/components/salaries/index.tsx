@@ -1,37 +1,35 @@
-import { useCallback, useContext, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import { z } from 'zod';
-import { AllEmployeesByEmployerDocument, SalaryScreenRecordsDocument } from '../../gql/graphql.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
-import {
-  addMonths,
-  formatIls,
-  splitMonth,
-  toPayrollMonth,
-  type PayrollMonth,
-} from '../../helpers/payroll.js';
+import { addMonths, formatIls } from '../../helpers/payroll.js';
+import { useGetEmployees } from '../../hooks/use-get-employees.js';
 import { t } from '../../i18n/index.js';
-import { UserContext } from '../../providers/user-context.js';
-import { decodeFilters, encodeFilters, normalizeFilter } from '../../router/routes.js';
+import type { SalariesQuery } from '../../relay/__generated__/SalariesQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
+import { encodeFilters, normalizeFilter } from '../../router/routes.js';
 import { EditSalaryRecordModal, InsertSalaryRecordModal } from '../common/index.js';
 import { NegatableMultiSelect } from '../common/inputs/negatable-multi-select.js';
 import { PageLayout } from '../layout/page-layout.js';
+import { PayrollErrorAlert } from '../payroll/payroll-error.js';
 import { PayrollMonthInput } from '../payroll/period-pickers.js';
 import { SalaryCostXlsxButton } from '../reports/shared/report-xlsx-button.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
+import {
+  lastDayOf,
+  readSalariesFilter,
+  SALARIES_FILTER_PARAM,
+  salariesMonths,
+  salariesVariables,
+  type SalariesFilter,
+} from './salaries-filter.js';
 import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-month-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SalaryScreenRecords(
-    $fromDate: TimelessDate!
-    $toDate: TimelessDate!
-    $employeeIDs: [UUID!]
-  ) {
+const salariesQuery = graphql`
+  query SalariesQuery($fromDate: TimelessDate!, $toDate: TimelessDate!, $employeeIDs: [UUID!]) {
     salaryRecordsByDates(fromDate: $fromDate, toDate: $toDate, employeeIDs: $employeeIDs) {
       month
       employee {
@@ -39,15 +37,12 @@ import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-mo
         name
       }
       baseAmount {
-        formatted
         raw
       }
       directAmount {
-        formatted
         raw
       }
       globalAdditionalHoursAmount {
-        formatted
         raw
       }
       bonus {
@@ -79,19 +74,15 @@ import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-mo
         raw
       }
       incomeTaxAmount {
-        formatted
         raw
       }
       socialSecurityEmployeeAmount {
-        formatted
         raw
       }
       socialSecurityEmployerAmount {
-        formatted
         raw
       }
       healthInsuranceAmount {
-        formatted
         raw
       }
       pensionFund {
@@ -99,17 +90,14 @@ import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-mo
         name
       }
       pensionEmployeeAmount {
-        formatted
         raw
       }
       pensionEmployeePercentage
       pensionEmployerAmount {
-        formatted
         raw
       }
       pensionEmployerPercentage
       compensationsAmount {
-        formatted
         raw
       }
       trainingFund {
@@ -117,56 +105,19 @@ import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-mo
         name
       }
       trainingFundEmployeeAmount {
-        formatted
         raw
       }
       trainingFundEmployerAmount {
-        formatted
         raw
       }
     }
   }
 `;
 
-/** The URL parameter the filter is kept in, as before the rebuild, so old links still work. */
-const FILTER_PARAM = 'salariesFilters';
-
-const filterSchema = z.object({
-  fromDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  toDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  employeeIDs: z.array(z.string()).optional(),
-});
-type SalariesFilter = z.infer<typeof filterSchema>;
-
-/** From January of this year to the current month. */
-export function defaultSalariesRange(today = new Date()): { from: PayrollMonth; to: PayrollMonth } {
-  return {
-    from: toPayrollMonth(new Date(today.getFullYear(), 0, 1)),
-    to: toPayrollMonth(today),
-  };
-}
-
-export function lastDayOf(month: PayrollMonth): TimelessDateString {
-  const [year, monthNumber] = splitMonth(month);
-  const day = new Date(year, monthNumber, 0).getDate();
-  return `${month}-${String(day).padStart(2, '0')}` as TimelessDateString;
-}
-
 export const Salaries = (): ReactElement => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const filter = useMemo(
-    () => decodeFilters(searchParams.get(FILTER_PARAM), filterSchema),
-    [searchParams],
-  );
-  const defaults = defaultSalariesRange();
-  const fromMonth = (filter.fromDate?.slice(0, 7) ?? defaults.from) as PayrollMonth;
-  const toMonth = (filter.toDate?.slice(0, 7) ?? defaults.to) as PayrollMonth;
+  const filter = useMemo(() => readSalariesFilter(searchParams), [searchParams]);
+  const { fromMonth, toMonth } = salariesMonths(filter);
   const employeeIDs = useMemo(() => filter.employeeIDs ?? [], [filter.employeeIDs]);
 
   const setFilter = useCallback(
@@ -176,9 +127,9 @@ export const Salaries = (): ReactElement => {
           const params = new URLSearchParams(previous);
           const encoded = encodeFilters(normalizeFilter(next));
           if (encoded) {
-            params.set(FILTER_PARAM, encoded);
+            params.set(SALARIES_FILTER_PARAM, encoded);
           } else {
-            params.delete(FILTER_PARAM);
+            params.delete(SALARIES_FILTER_PARAM);
           }
           return params;
         },
@@ -188,29 +139,16 @@ export const Salaries = (): ReactElement => {
     [setSearchParams],
   );
 
-  const [{ data, fetching }, refetch] = useQuery({
-    query: SalaryScreenRecordsDocument,
-    variables: {
-      fromDate: `${fromMonth}-01` as TimelessDateString,
-      toDate: lastDayOf(toMonth),
-      employeeIDs: employeeIDs.length > 0 ? employeeIDs : undefined,
-    },
-  });
-  const refresh = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
+  const [{ data, fetching, error }, refresh] = useSectionQuery<SalariesQuery>(
+    salariesQuery,
+    salariesVariables(filter),
+    { keepPreviousData: true, quiet: true },
+  );
 
-  const { userContext } = useContext(UserContext);
-  const adminBusinessId = userContext?.context.adminBusinessId;
-  const [{ data: employeesData, fetching: employeesFetching }] = useQuery({
-    query: AllEmployeesByEmployerDocument,
-    variables: { employerId: adminBusinessId ?? '' },
-    pause: !adminBusinessId,
-  });
+  const { employees, fetching: employeesFetching } = useGetEmployees();
   const employeeOptions = useMemo(
-    () =>
-      (employeesData?.employeesByEmployerId ?? [])
-        .map(employee => ({ value: employee.id, label: employee.name }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [employeesData],
+    () => employees.map(({ id, name }) => ({ value: id, label: name })),
+    [employees],
   );
 
   const [editRecord, setEditRecord] = useState<{ month: string; employeeId: string }>();
@@ -278,18 +216,20 @@ export const Salaries = (): ReactElement => {
         <Button
           variant="ghost"
           onClick={() => setFilter({})}
-          disabled={!searchParams.get(FILTER_PARAM)}
+          disabled={!searchParams.get(SALARIES_FILTER_PARAM)}
         >
           {t('Reset')}
         </Button>
       </div>
+
+      <PayrollErrorAlert error={error} subject={t('the salary records')} />
 
       {fetching && !data ? (
         <div className="flex justify-center">
           <AccounterBarSpinner />
         </div>
       ) : months.length === 0 ? (
-        <p className="text-gray-500">{t('No salary records in this period.')}</p>
+        !error && <p className="text-gray-500">{t('No salary records in this period.')}</p>
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-4">
@@ -317,7 +257,7 @@ export const Salaries = (): ReactElement => {
         recordVariables={editRecord}
         onDone={(): void => {
           setEditRecord(undefined);
-          refresh();
+          void refresh();
         }}
       />
       {insertRecord && (
@@ -325,7 +265,7 @@ export const Salaries = (): ReactElement => {
           insertSalaryRecordParams={insertRecord}
           setInsertSalaryRecord={next => {
             setInsertRecord(next);
-            refresh();
+            void refresh();
           }}
         />
       )}

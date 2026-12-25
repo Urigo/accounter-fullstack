@@ -203,14 +203,14 @@ export default gql`
     payslips(year: Int): [Payslip!]!
   }
 
-  " a worker's bank account for salary transfers " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Worker
+  " a worker's bank account for salary transfers "
   type WorkerBankAccount {
     bankNumber: Int
     branchNumber: Int
     accountNumber: Int
   }
 
-  " a recorded consent to digital payslips " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Worker
+  " a recorded consent to digital payslips "
   type PayslipConsent {
     consentedAt: DateTime!
     method: PayslipConsentMethod!
@@ -240,7 +240,7 @@ export default gql`
     createdAt: DateTime!
   }
 
-  " a paid pay component " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of terms and month inputs
+  " a paid pay component "
   type PayComponent {
     " e.g. BONUS, DIFFERENCE, GIFT, TRAVEL, PHONE, MEALS, OTHER "
     code: String!
@@ -252,7 +252,7 @@ export default gql`
     taxable: Boolean!
   }
 
-  " a benefit in kind: not paid, but its value is taxable income (Hebrew: זקיפת שווי) " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of terms and month inputs
+  " a benefit in kind: not paid, but its value is taxable income (Hebrew: זקיפת שווי) "
   type BenefitInKind {
     " e.g. CAR, PHONE, MEALS, OTHER "
     code: String!
@@ -336,7 +336,7 @@ export default gql`
     notes: String
   }
 
-  " a child on the tax profile " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a child on the tax profile "
   type TaxProfileChild {
     birthDate: TimelessDate!
     inCustody: Boolean!
@@ -344,13 +344,13 @@ export default gql`
     disabled: Boolean!
   }
 
-  " a degree on the tax profile " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a degree on the tax profile "
   type TaxProfileDegree {
     kind: AcademicDegreeKind!
     completedOn: TimelessDate!
   }
 
-  " a tax coordination certificate (Hebrew: אישור תיאום מס) " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a tax coordination certificate (Hebrew: אישור תיאום מס) "
   type TaxCoordinationCertificate {
     reference: String
     validFrom: TimelessDate!
@@ -364,14 +364,14 @@ export default gql`
     notes: String
   }
 
-  " result of inviteEmployee " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
+  " result of inviteEmployee "
   type InviteEmployeePayload {
     worker: Worker!
     " the invitation, with its one-time token for the link "
     invitation: InvitationPayload!
   }
 
-  " result of setUpWorkerSelfService " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
+  " result of setUpWorkerSelfService "
   type WorkerSelfServicePayload {
     worker: Worker!
     " the invitation, with its one-time token for the link /accept-invitation/<token>. Accounter does not email it: give the link to the worker. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
@@ -563,7 +563,7 @@ export default gql`
     totals: PensionDepositTotals!
   }
 
-  " one worker's deposits in the year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PensionOverview
+  " one worker's deposits in the year "
   type PensionOverviewWorker {
     worker: Worker!
     " the pension fund account in force at the end of the year (or today) "
@@ -582,7 +582,7 @@ export default gql`
     SALARY_RECORD
   }
 
-  " deposits of one month " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PensionOverviewWorker
+  " deposits of one month "
   type PensionMonthDeposit {
     " YYYY-MM "
     month: String!
@@ -597,7 +597,7 @@ export default gql`
     total: Float!
   }
 
-  " sums of deposits " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value
+  " sums of deposits "
   type PensionDepositTotals {
     pensionEmployee: Float!
     pensionEmployer: Float!

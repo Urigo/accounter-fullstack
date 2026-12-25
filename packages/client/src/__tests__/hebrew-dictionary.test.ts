@@ -17,7 +17,6 @@ afterEach(() => {
 
 /** The script as the browser runs it. */
 function run(script: string): void {
-  // eslint-disable-next-line no-new-func, sonarjs/code-eval -- the script under test
   new Function(script)();
 }
 
