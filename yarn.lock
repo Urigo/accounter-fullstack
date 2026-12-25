@@ -37,7 +37,7 @@ __metadata:
   resolution: "@accounter-helper/migrations@workspace:packages/migrations"
   dependencies:
     pg-promise: "npm:12.9.0"
-    slonik: "npm:49.15.0"
+    slonik: "npm:49.17.2"
     tslib: "npm:2.9.1"
     zod: "npm:4.6.7"
   languageName: unknown
@@ -356,7 +356,7 @@ __metadata:
     pino-pretty: "npm:13.2.0"
     reflect-metadata: "npm:0.2.2"
     rimraf: "npm:6.1.6"
-    slonik: "npm:49.15.0"
+    slonik: "npm:49.17.2"
     tslib: "npm:2.9.1"
     tsx: "npm:4.23.16"
     typescript: "npm:7.1.2"
@@ -8135,100 +8135,82 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@slonik/driver@npm:^49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/driver@npm:49.15.0"
+"@slonik/driver@npm:^49.17.2, @slonik/driver@npm:^49.18.0":
+  version: 49.18.0
+  resolution: "@slonik/driver@npm:49.18.0"
   dependencies:
-    "@slonik/types": "npm:^49.15.0"
-    "@slonik/utilities": "npm:^49.15.0"
+    "@slonik/types": "npm:^49.18.0"
+    "@slonik/utilities": "npm:^49.18.0"
     roarr: "npm:^7.21.7"
     serialize-error: "npm:^12.0.0"
     strict-event-emitter-types: "npm:^2.0.0"
   peerDependencies:
     zod: ^3.25 || ^4
-  checksum: 10c0/bf586d9b0cb3cb774681b949df710afe75fea9c0147f1612ce9dc734415cd4199ca31bbd01c904174d907c9e5d861224038e06fe38132f977c1937cc9db13396
+  checksum: 10c0/87c544df55577c874dfe0d12f6e67a8ba18de62dec97c63c5fc4f9c8f75f64ae38f30cfa2fc027a869add004dbfc090f1904478485576411825086ef80f0257a
   languageName: node
   linkType: hard
 
-"@slonik/errors@npm:^49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/errors@npm:49.15.0"
+"@slonik/errors@npm:^49.17.2, @slonik/errors@npm:^49.18.0":
+  version: 49.18.0
+  resolution: "@slonik/errors@npm:49.18.0"
   dependencies:
-    "@slonik/types": "npm:^49.15.0"
-  checksum: 10c0/f31b85f7e37c5353c123c043574955979a91a9c2f8122d928a8cafcbdac743b8343ee1a8a5c9282dbad1e6704b0cf0a4fbc41f7904c65ef2d19eed22f85f5f2a
+    "@slonik/types": "npm:^49.18.0"
+  checksum: 10c0/7dd5fd79dca21c388ab94338a78c959dc3d2748d8d8b9ade8fd2c669405c32af38a5d19df4cf430043cc1ee74b4db8f205843791a225f4184dffaaad628fd51e
   languageName: node
   linkType: hard
 
-"@slonik/pg-driver@npm:49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/pg-driver@npm:49.15.0"
+"@slonik/pg-driver@npm:^49.17.2":
+  version: 49.18.0
+  resolution: "@slonik/pg-driver@npm:49.18.0"
   dependencies:
-    "@slonik/driver": "npm:^49.15.0"
-    "@slonik/errors": "npm:^49.15.0"
-    "@slonik/sql-tag": "npm:^49.15.0"
-    "@slonik/types": "npm:^49.15.0"
-    "@slonik/utilities": "npm:^49.15.0"
+    "@slonik/driver": "npm:^49.18.0"
+    "@slonik/errors": "npm:^49.18.0"
+    "@slonik/sql-tag": "npm:^49.18.0"
+    "@slonik/types": "npm:^49.18.0"
+    "@slonik/utilities": "npm:^49.18.0"
+    "@types/pg": "npm:^8.16.0"
     pg: "npm:^8.22.0"
     pg-query-stream: "npm:^4.12.0"
     pg-types: "npm:^4.1.0"
     postgres-array: "npm:^3.0.4"
   peerDependencies:
     zod: ^3.25 || ^4
-  checksum: 10c0/2aca8fb5373d51f93ba458cc194dd99e0e48c1b0929961893c9fa5aaa5bc97bb1163347b80e4e084b8980d9f6f1566263701c2fb1b28b8be5ff7bb58bac7a2b7
+  checksum: 10c0/a1de4416093b81e4696fd1b54f17da37e74f246ea2eed254a1146b81c52a772c285d029b50bf6206d63febaf0a508d98557e7873dd4b59f2f4235b5f27a0514b
   languageName: node
   linkType: hard
 
-"@slonik/pg-driver@patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch":
-  version: 49.15.0
-  resolution: "@slonik/pg-driver@patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch::version=49.15.0&hash=d2537d"
+"@slonik/sql-tag@npm:^49.17.2, @slonik/sql-tag@npm:^49.18.0":
+  version: 49.18.0
+  resolution: "@slonik/sql-tag@npm:49.18.0"
   dependencies:
-    "@slonik/driver": "npm:^49.15.0"
-    "@slonik/errors": "npm:^49.15.0"
-    "@slonik/sql-tag": "npm:^49.15.0"
-    "@slonik/types": "npm:^49.15.0"
-    "@slonik/utilities": "npm:^49.15.0"
-    pg: "npm:^8.22.0"
-    pg-query-stream: "npm:^4.12.0"
-    pg-types: "npm:^4.1.0"
-    postgres-array: "npm:^3.0.4"
-  peerDependencies:
-    zod: ^3.25 || ^4
-  checksum: 10c0/28e65c945ebd38b106b177677c252fe0f881f897b93c7696270bbe6072862d2c8dc2922fc80549210cd26dcd253f23f89a534c9c5b4e06cdfb91e6372881252a
-  languageName: node
-  linkType: hard
-
-"@slonik/sql-tag@npm:^49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/sql-tag@npm:49.15.0"
-  dependencies:
-    "@slonik/errors": "npm:^49.15.0"
-    "@slonik/types": "npm:^49.15.0"
+    "@slonik/errors": "npm:^49.18.0"
+    "@slonik/types": "npm:^49.18.0"
     roarr: "npm:^7.21.7"
     safe-stable-stringify: "npm:^2.5.0"
     serialize-error: "npm:^12.0.0"
     zod: "npm:^4.3.6"
-  checksum: 10c0/07d6a0de75eaee038c860444b021023b00d0f5642c02193713f192c40149f33f837b1d041da962dcdaf3d3d899cf044c0cc12c65f814ec93e641cb05c752f6b9
+  checksum: 10c0/ae126d69a9e04cc8520ea8cd60f13fb7a261940cc3d9830e02b08398321bed4a1e7bf1df33eb25786265de21ed172fdc4a85a06a01c1366fbd11cc47574d605c
   languageName: node
   linkType: hard
 
-"@slonik/types@npm:^49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/types@npm:49.15.0"
+"@slonik/types@npm:^49.18.0":
+  version: 49.18.0
+  resolution: "@slonik/types@npm:49.18.0"
   peerDependencies:
     zod: ^3.25 || ^4
-  checksum: 10c0/054b8b6800d794d7ae4c9f9522898923866a3a4c5a29b7ba15e274c01066f9c9a7fe0afcbf9f196d0dd6f0eff88248771a9847bd3dd6dd192fd04852440ef46a
+  checksum: 10c0/b194e8886f990e3e5e0a8a612f9e319330188caa34b4e3b240ca5c387a7884c9453fdbb1d3ec6bed915d18f79e1d1ddf4fdce11a1c42b7116fc91c423207ba60
   languageName: node
   linkType: hard
 
-"@slonik/utilities@npm:^49.15.0":
-  version: 49.15.0
-  resolution: "@slonik/utilities@npm:49.15.0"
+"@slonik/utilities@npm:^49.17.2, @slonik/utilities@npm:^49.18.0":
+  version: 49.18.0
+  resolution: "@slonik/utilities@npm:49.18.0"
   dependencies:
-    "@slonik/errors": "npm:^49.15.0"
-    "@slonik/types": "npm:^49.15.0"
+    "@slonik/errors": "npm:^49.18.0"
+    "@slonik/types": "npm:^49.18.0"
   peerDependencies:
     zod: ^3.25 || ^4
-  checksum: 10c0/da5aa5b2ccc87daed01e552914b6c45440a265f7856f02a071e7a6ea958f4f7b15f8c99bc1c44ff5141407d6a0ee1deda7e36114c1f7c80902c7c403d8e2b0a7
+  checksum: 10c0/f9e5fca30acd7cb42111e94a02c4bdc1a646b1ead360612f360bd7e52ce09a05785fb7b0bfb2dd2cb6ca16a7235fbdc5d1d70231a8c2aea43f733bb777dabe44
   languageName: node
   linkType: hard
 
@@ -8901,7 +8883,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/pg@npm:*, @types/pg@npm:8.23.1":
+"@types/pg@npm:*, @types/pg@npm:8.23.1, @types/pg@npm:^8.16.0":
   version: 8.23.1
   resolution: "@types/pg@npm:8.23.1"
   dependencies:
@@ -16453,16 +16435,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"slonik@npm:49.15.0":
-  version: 49.15.0
-  resolution: "slonik@npm:49.15.0"
+"slonik@npm:49.17.2":
+  version: 49.17.2
+  resolution: "slonik@npm:49.17.2"
   dependencies:
     "@opentelemetry/api": "npm:^1.9.0"
-    "@slonik/driver": "npm:^49.15.0"
-    "@slonik/errors": "npm:^49.15.0"
-    "@slonik/pg-driver": "npm:^49.15.0"
-    "@slonik/sql-tag": "npm:^49.15.0"
-    "@slonik/utilities": "npm:^49.15.0"
+    "@slonik/driver": "npm:^49.17.2"
+    "@slonik/errors": "npm:^49.17.2"
+    "@slonik/pg-driver": "npm:^49.17.2"
+    "@slonik/sql-tag": "npm:^49.17.2"
+    "@slonik/utilities": "npm:^49.17.2"
     "@standard-schema/spec": "npm:^1.0.0"
     iso8601-duration: "npm:^2.1.3"
     p-queue: "npm:^9.3.0"
@@ -16471,7 +16453,7 @@ __metadata:
     serialize-error: "npm:^12.0.0"
     strict-event-emitter-types: "npm:^2.0.0"
     zod: "npm:^4.3.6"
-  checksum: 10c0/824c53ba785ec4f8cba0f96de6b03005983371bfc8a319ff6b6a45402e685c19c4c61578434b059b0cceebad9c40b98432e48b73a018ed3c9cb53359ba910ef0
+  checksum: 10c0/c38b68f658f470b353424e4039124288e2360dfb49a5cf1e39db5b06f8c40cc9687faff6c23833ca0b8745a9a434c721b408381bdb916c15f3457242469369a5
   languageName: node
   linkType: hard
 
