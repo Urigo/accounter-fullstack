@@ -2,6 +2,10 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../__tests__/helpers/db-migrations.js';
+import {
+  createDroppablePool,
+  uncaughtExceptionsDuring,
+} from '../../../__tests__/helpers/lost-connection.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type {
   BoiExchangeRate,
@@ -172,5 +176,23 @@ describe('ExchangeRatesSyncProvider', () => {
       await holder.query('ROLLBACK');
       holder.release();
     }
+  });
+
+  it('fails the sync, not the process, when Postgres drops its connection', async () => {
+    const droppable = createDroppablePool({ before: 'COMMIT' });
+    const sync = new ExchangeRatesSyncProvider(new DBProvider(droppable), {
+      fetchRates: async () => HISTORY,
+    } as unknown as BoiExchangeRatesClient);
+
+    const uncaught = await uncaughtExceptionsDuring(() =>
+      expect(sync.sync({ full: true, now: NOW })).rejects.toThrow(/connection/),
+    );
+    expect(uncaught).toEqual([]);
+    expect(await testRows()).toEqual([]);
+
+    // The next run gets a connection that works
+    await sync.sync({ full: true, now: NOW });
+    expect(await testRows()).not.toEqual([]);
+    await droppable.end();
   });
 });

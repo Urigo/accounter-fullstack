@@ -37,7 +37,10 @@ function makeDbProvider(
     return { ...result, rowCount: result.rows.length };
   });
   const dbProvider = {
-    pool: { query, connect: vi.fn().mockResolvedValue({ query, release: vi.fn() }) },
+    pool: {
+      query,
+      connect: vi.fn(done => done(undefined, { query, release: vi.fn(), on: vi.fn(), off: vi.fn() })),
+    },
   } as unknown as DBProvider;
   return { dbProvider, calls, control };
 }

@@ -58,7 +58,9 @@ function makeProvider(
   });
 
   const release = vi.fn();
-  const connect = vi.fn().mockResolvedValue({ query: queryFn, release });
+  const connect = vi.fn(done =>
+    done(undefined, { query: queryFn, release, on: vi.fn(), off: vi.fn() }),
+  );
   const pool = { query: queryFn, connect };
   return {
     provider: new EmailIngestionControlProvider({ pool } as never),

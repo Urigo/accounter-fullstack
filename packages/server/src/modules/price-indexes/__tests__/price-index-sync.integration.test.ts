@@ -2,6 +2,10 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../__tests__/helpers/db-migrations.js';
+import {
+  createDroppablePool,
+  uncaughtExceptionsDuring,
+} from '../../../__tests__/helpers/lost-connection.js';
 import type {
   CbsPriceIndexClient,
   CbsPriceIndexEntry,
@@ -196,5 +200,25 @@ describe('PriceIndexSyncProvider', () => {
       await holder.query('ROLLBACK');
       holder.release();
     }
+  });
+
+  it('fails the sync, not the process, when Postgres drops its connection', async () => {
+    const droppable = createDroppablePool({ before: 'COMMIT' });
+    const client = createClient(() => HISTORY, entry(2024, 12, 108.4, OLD_BASE));
+    const sync = new PriceIndexSyncProvider(
+      new DBProvider(droppable),
+      client as unknown as CbsPriceIndexClient,
+    );
+
+    const uncaught = await uncaughtExceptionsDuring(() =>
+      expect(sync.sync({ indexCodes: [TEST_INDEX_CODE] })).rejects.toThrow(/connection/),
+    );
+    expect(uncaught).toEqual([]);
+    expect(await countTestRows()).toBe(0);
+
+    // The next run gets a connection that works
+    const [again] = await sync.sync({ indexCodes: [TEST_INDEX_CODE] });
+    expect(again.inserted).toBe(2);
+    await droppable.end();
   });
 });
