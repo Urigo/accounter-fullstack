@@ -9,6 +9,7 @@ import {
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { getPcn874String, isSamePcn874Content } from '../helpers/pcn.helper.js';
 import { VatReportProvider } from '../providers/vat-report.provider.js';
 import type { ReportsModule } from '../types.js';
@@ -22,12 +23,16 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
         rawMonthDate,
       );
 
-      // if not exists, insert the report
+      // if not exists, insert the report. A read-only member stores nothing: the file is generated
+      // and returned all the same.
       try {
-        const existingContent = await injector
-          .get(VatReportProvider)
-          .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate]);
-        if (!existingContent && reportContent.split('\n').length > 2) {
+        const storesMissingReport = !(await injector.get(TenantAwareDBClient).isReadOnly());
+        const existingContent = storesMissingReport
+          ? await injector
+              .get(VatReportProvider)
+              .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate])
+          : null;
+        if (storesMissingReport && !existingContent && reportContent.split('\n').length > 2) {
           if (!validatePcn874(reportContent)) {
             throw new GraphQLError('Invalid PCN874 content');
           }
@@ -50,6 +55,8 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
     pcnByDate: async (_, { businessId, fromMonthDate, toMonthDate }, { injector }, __) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const financialEntityId = businessId || ownerId;
+      // A read-only member stores nothing: a month with no saved report is shown as generated.
+      const storesMissingReports = !(await injector.get(TenantAwareDBClient).isReadOnly());
       const months: TimelessDateString[] = [];
       const lastDay = endOfTimelessMonth(toMonthDate);
       for (
@@ -83,7 +90,7 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
                     : savedReport,
                 });
               } else {
-                if (generatedReport.split('\n').length > 2) {
+                if (storesMissingReports && generatedReport.split('\n').length > 2) {
                   if (!validatePcn874(generatedReport)) {
                     throw new GraphQLError('Invalid PCN874 content');
                   }

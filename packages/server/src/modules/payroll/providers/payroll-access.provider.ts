@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { isReadOnlyRole } from '../../../shared/helpers/read-only-role.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
   assertCanReadWorker,
@@ -61,6 +62,10 @@ export class PayrollAccessProvider {
       const linked = await this.workersProvider.getWorkerByUserId(caller.businessId, caller.userId);
       if (linked) {
         return linked;
+      }
+      // Linking writes. A read-only member stores nothing, and is nobody's invited worker.
+      if (isReadOnlyRole(caller.roleId)) {
+        return null;
       }
       return this.workersProvider.linkWorkerFromAcceptedInvitation(
         caller.businessId,

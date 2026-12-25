@@ -94,6 +94,29 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 Modules under `src/modules/auth/` handle authentication and authorization.
 
+## Read-only members
+
+`demo_viewer` reads what an accountant reads and changes nothing. It is step 1 of
+`docs/demo/public-demo.md`, whose "Step 1 as built" says what is not covered.
+
+- **One predicate**: `src/shared/helpers/read-only-role.ts`. Do not compare a role with
+  `'demo_viewer'` anywhere else, and do not add it to a list of roles.
+- **Mutations** are all refused before execution, with the code `READ_ONLY_ROLE`, by
+  `useReadOnlyRoles` (`src/plugins/read-only-role-plugin.ts`). A new mutation needs nothing.
+- **Reads**: the auth directives check the member as an accountant on `Query` and type fields. A
+  role check written in code does the same where it gates a read (`roleForReading`,
+  `canReadPayroll`) and stays strict where it gates a write or an outside call.
+- **The database**: `TenantAwareDBClient` opens the member's transactions `READ ONLY`, so Postgres
+  refuses any write a query makes. A query that stores something on the way must skip that step for
+  the member (`TenantAwareDBClient.isReadOnly()`, as `Charge.ledger(generateIfMissing: true)` does):
+  a refused statement rolls back the request's read transaction.
+  `src/__tests__/read-only-role.integration.test.ts` runs every query the web client sends as the
+  member and fails on a refused write.
+- **Not covered**: a write through the raw pool (`DBProvider`) that a query can reach needs a role
+  check of its own, as the end-of-day price fetch has.
+- **Granting**: the application never grants the role (`assertRoleCanBeGranted`); a seed or a test
+  writes the membership.
+
 ## Agent surface
 
 AI agents work through this API as it is; the MCP server (`packages/mcp-server`) is a thin adapter

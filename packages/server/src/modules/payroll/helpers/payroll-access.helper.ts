@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 
 /**
  * Who may do what in payroll. These checks run in the providers on top of the schema directives
@@ -9,6 +10,8 @@ import { GraphQLError } from 'graphql';
  * - `business_owner`: everything.
  * - `accountant` (the payroll provider who reviews): reads everything, comments on and approves
  *   runs. Changes nothing else.
+ * - a read-only member (`demo_viewer`): reads what the accountant reads (`canReadPayroll`), and is
+ *   not a reviewer (`canReviewPayroll`): it comments on nothing and approves nothing.
  * - `employee` (and any other member): only their own worker record, through self-service.
  */
 export interface PayrollCaller {
@@ -38,8 +41,20 @@ export function isOwner(caller: PayrollCaller): boolean {
   return caller.roleId === 'business_owner';
 }
 
+/**
+ * Whether the caller acts on payroll as its owner or its accountant: commenting on a run,
+ * approving it, attaching a run to a charge. For showing payroll, ask {@link canReadPayroll}.
+ */
 export function canReviewPayroll(caller: PayrollCaller): boolean {
   return caller.roleId === 'business_owner' || caller.roleId === 'accountant';
+}
+
+/**
+ * Whether the caller may see the payroll of the whole business: a reviewer, or a read-only member,
+ * who reads what the accountant reads. Only for checks in front of a read.
+ */
+export function canReadPayroll(caller: PayrollCaller): boolean {
+  return canReviewPayroll({ ...caller, roleId: roleForReading(caller.roleId) });
 }
 
 export function assertCanManagePayroll(caller: PayrollCaller): void {
@@ -50,6 +65,12 @@ export function assertCanManagePayroll(caller: PayrollCaller): void {
 
 export function assertCanReviewPayroll(caller: PayrollCaller): void {
   if (!canReviewPayroll(caller)) {
+    throw forbidden('Only the business owner or its accountant can see payroll');
+  }
+}
+
+export function assertCanReadPayroll(caller: PayrollCaller): void {
+  if (!canReadPayroll(caller)) {
     throw forbidden('Only the business owner or its accountant can see payroll');
   }
 }
@@ -73,7 +94,7 @@ export function assertCanReadWorker(caller: PayrollCaller, worker: WorkerOwnersh
   if (worker.owner_id !== caller.businessId) {
     throw forbidden('This worker belongs to another business');
   }
-  if (canReviewPayroll(caller) || isOwnWorker(caller, worker)) {
+  if (canReadPayroll(caller) || isOwnWorker(caller, worker)) {
     return;
   }
   throw forbidden('You can only see your own payroll');
@@ -110,13 +131,13 @@ export function assertCanDownloadForm(params: {
 }): void {
   const { caller, form, worker } = params;
   if (EMPLOYER_FORMS.has(form)) {
-    assertCanReviewPayroll(caller);
+    assertCanReadPayroll(caller);
     return;
   }
   if (!worker) {
     throw new GraphQLError(`${form} needs a worker`, { extensions: { code: 'BAD_USER_INPUT' } });
   }
-  if (canReviewPayroll(caller) && worker.owner_id === caller.businessId) {
+  if (canReadPayroll(caller) && worker.owner_id === caller.businessId) {
     return;
   }
   if (SELF_SERVICE_FORMS.has(form) && isOwnWorker(caller, worker)) {

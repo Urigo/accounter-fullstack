@@ -1,6 +1,7 @@
 # A public "try the demo" door: proposal
 
-**Status**: proposal. Nothing described here is built.  
+**Status**: proposal. Step 1 of the recommendation, the read-only role, is built (see "Step 1 as
+built"). Nothing else described here is.  
 **Written**: 2026-12-24
 
 The landing page now shows pictures of the app holding the books of an invented company. This
@@ -195,7 +196,7 @@ one seeded read-only user, and refuse writes twice: every mutation at the schema
 the database. In order:
 
 1. **The read-only role** (2a, 2b), with the tests that walk the schema. It is useful on its own: it
-   is also what an auditor or an investor would need.
+   is also what an auditor or an investor would need. Built: see "Step 1 as built".
 2. **The demo deployment** (1B): server, client and a database with `demo` in its name, with no
    integration keys and no MCP server, seeded on each deploy with the ledger generated.
 3. **The door** (3, option 2) and the client's banner, behind a demo-mode setting the server refuses
@@ -206,6 +207,62 @@ the database. In order:
 6. **Later**: a nightly reset with moving dates, the operation allowlist, a read-only assistant.
 
 Until then, the pictures on the landing page are the demo that cannot be abused.
+
+## Step 1 as built
+
+The role `demo_viewer` exists, and the server enforces it in the two places of section 2. Nothing
+signs anyone in with it: a membership with this role is written by a seed or a test, and the
+application refuses to grant it (an invitation, an API key, the bootstrap of a new tenant, and an
+invitation row that already carries it). The rules for server code are in "Read-only members" in
+`packages/server/CLAUDE.md`.
+
+How it is enforced:
+
+- **Every mutation is refused in one place**, before execution, with the error code
+  `READ_ONLY_ROLE`: the plugin `useReadOnlyRoles`. No resolver runs, no variable is read and no
+  transaction is opened. A new mutation needs nothing.
+- **Reads.** The auth directives check the member as an accountant on `Query` and type fields, and
+  as itself on `Mutation` fields.
+- **The database.** `TenantAwareDBClient` opens the member's transactions `READ ONLY`. Postgres
+  refuses whatever writes (a statement, a row lock, a function that writes), and the caller gets
+  `READ_ONLY_ROLE`.
+- **Reads that store skip that step for the member**, and do not run into the refusal:
+  `ledger(generateIfMissing: true)` answers the stored records, `pcnFile` and `pcnByDate` return the
+  generated file without saving it, and a crypto rate that is not stored is reported as missing.
+- **Tests.** One walks the schema and sends every `Mutation` field as the member. One runs every
+  query document of the web client as the member, against a tenant the test creates, and fails if
+  the database had to refuse a write. One writes inside the member's transaction and expects the
+  refusal.
+
+What the code asked for beyond sections 2a and 2b:
+
+- **Role checks written in code.** The directives are not the only place a role is checked: the
+  report-owner helper (the annual reports, tax incentives, Form 901a, the annual audit, the
+  spreadsheet downloads, the members of a discussion), payroll and the discussion counts compare
+  roles themselves. Where such a check gates a read, the member now passes as an accountant; where
+  it gates a write (approving or commenting on a payroll run, attaching a run to a charge), it does
+  not.
+- **Two more reads that store.** A security's end-of-day price that is not stored is fetched and
+  stored on a read, and a first `myPayroll` links the worker a member was invited as. The member's
+  read does neither.
+- **The new tenant's owner role is free text** (`bootstrapNewClient`), so the refusal to grant the
+  role is in the providers that write a membership or an invitation, not only in the list of roles
+  an invitation accepts.
+
+What step 1 does not cover:
+
+- Writes that bypass `TenantAwareDBClient`. Reachable without a mutation: storing fetched end-of-day
+  prices (kept from the member by a role check, not by the database), and linking a signed-in user
+  to an accepted invitation while authenticating. An API key's last-used time is written the same
+  way, but a key cannot carry this role.
+- Calls to outside services from a query: the last three rows of the table in "What exists today",
+  as far as an accountant can reach them (`listBusinessUsers` is the owner's). Section 2c is the
+  answer to those, and it is step 2.
+- Row-level security is unchanged: the member sees its tenant as an accountant does.
+- The role is the one of the membership a request acts in, as for the directives. A user who is a
+  read-only member of one business and an accountant of another is read-only while acting in the
+  first.
+- Anything about the visitor: no door, no session, no banner, no limits.
 
 ## What the owner has to decide
 

@@ -4,6 +4,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -160,6 +161,8 @@ export class InvitationsProvider {
     invitedByUserId: string;
     ownerId: string;
   }) {
+    // Before anything is written: an invitation is how a role is handed out.
+    assertRoleCanBeGranted(roleId);
     return this.db.transaction(async client => {
       const token = randomBytes(32).toString('hex');
       const tokenHash = createHash('sha256').update(token).digest('hex');

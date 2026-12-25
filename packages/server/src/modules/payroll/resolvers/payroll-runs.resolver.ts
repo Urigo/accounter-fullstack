@@ -31,7 +31,7 @@ import {
 } from '../helpers/month.helper.js';
 import {
   assertCanDownloadForm,
-  canReviewPayroll,
+  canReadPayroll,
   EMPLOYER_FORMS,
   forbidden,
 } from '../helpers/payroll-access.helper.js';
@@ -89,7 +89,13 @@ import type {
   PayrollTotalsProto,
   PayslipProto,
 } from '../types.js';
-import { blankToNull, ownerOnly, requireWorker, reviewerOnly } from './workers.resolver.js';
+import {
+  blankToNull,
+  ownerOnly,
+  payrollReaderOnly,
+  requireWorker,
+  reviewerOnly,
+} from './workers.resolver.js';
 
 const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
 const jsonArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
@@ -322,7 +328,7 @@ export async function generateRunFiles(
 export const payrollRunsResolvers: PayrollModule.Resolvers = {
   Query: {
     payrollPreview: async (_, { month }, { injector }): Promise<PayrollPreviewProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const target = parseYearMonth(month);
       const calculation = await injector
         .get(PayrollCalculationProvider)
@@ -343,15 +349,15 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       };
     },
     payrollRun: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, parseYearMonth(month));
     },
     payrollRuns: async (_, { year }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollRunsProvider).getPayrollRuns(ownerId, year ?? null);
     },
     payrollRunFiles: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const run = await injector
         .get(PayrollRunsProvider)
         .getPayrollRunByMonth(ownerId, parseYearMonth(month));
@@ -361,11 +367,11 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       return injector.get(PayrollRunsProvider).filesByRunLoader(ownerId).load(run.id);
     },
     payrollMonthSalaryCharges: async (_, { month }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return salaryChargesOfMonth(injector, ownerId, parseYearMonth(month));
     },
     payrollAudit: async (_, { fromMonth, toMonth }, { injector }): Promise<PayrollAuditProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const from = parseYearMonth(fromMonth, 'fromMonth');
       const to = parseYearMonth(toMonth, 'toMonth');
       const months = monthRange(from, to);
@@ -522,7 +528,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           const target = needMonth();
           const row = (await finalizedOfWorker(worker!)).find(r => r.month === target);
           let payslip: PayslipResult | null = row ? payslipOfRow(row) : null;
-          if (!payslip && canReviewPayroll(caller)) {
+          if (!payslip && canReadPayroll(caller)) {
             // a reviewer may print the payslip of a run that is not finalized yet
             const run = await runs.getPayrollRunByMonth(ownerId, target);
             const draft = run
@@ -615,7 +621,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       };
     },
     payrollForm126File: async (_, { year }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
       const found = await yearWorkers(injector, ownerId, year);
       const file = await form126File({ employer, year, workers: found.workers });
@@ -628,7 +634,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       };
     },
     payrollEmployerSettings: async (_, __, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return injector.get(PayrollEmployerSettingsProvider).getSettings(ownerId);
     },
   },
@@ -949,7 +955,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
     employeeNote: row => row.employee_note,
     ownerNote: async (row, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      return canReviewPayroll(caller) ? row.owner_note : null;
+      return canReadPayroll(caller) ? row.owner_note : null;
     },
     submittedAt: row => row.submitted_at,
     approvedAt: row => row.approved_at,
@@ -990,21 +996,21 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   SalaryCharge: {
     payrollRun: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         return null;
       }
       return injector.get(PayrollRunsProvider).runByChargeIdLoader(charge.owner_id).load(charge.id);
     },
     payrollReconciliation: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       return reconcileChargePayroll(injector, charge);
     },
     calculatedPayroll: async (charge, _, { injector }) => {
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      if (!canReviewPayroll(caller)) {
+      if (!canReadPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       const result = await calculateChargePayroll(injector, charge);

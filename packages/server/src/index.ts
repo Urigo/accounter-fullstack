@@ -44,6 +44,7 @@ import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
+import { useReadOnlyRoles } from './plugins/read-only-role-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -339,6 +340,9 @@ async function main() {
       useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
       ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
+      // Refuses every mutation of a read-only member. After the agent plugins and before
+      // useGraphQLModules: see there.
+      useReadOnlyRoles(),
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),

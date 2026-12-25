@@ -55,7 +55,7 @@ function setup({ existingTenant = false } = {}) {
     superAdmin as never,
     {} as never,
   );
-  return { provider, client, entityEnsure, adminBusinesses };
+  return { provider, client, db, entityEnsure, adminBusinesses };
 }
 
 describe('AdminOnboardingProvider.bootstrapNewClient', () => {
@@ -85,6 +85,22 @@ describe('AdminOnboardingProvider.bootstrapNewClient', () => {
     expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
     expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
     expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
+  });
+
+  it('refuses an owner role the application never grants, before opening the transaction', async () => {
+    const { provider, db, entityEnsure } = setup();
+
+    const error = await provider
+      .bootstrapNewClient({ ...INPUT, ownerRole: 'demo_viewer' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
+    expect((error as GraphQLError).message).toBe(
+      'The role demo_viewer cannot be granted through the application',
+    );
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
   });
 
   it('refuses a dateEstablished that differs from the registration date, before writing anything', async () => {

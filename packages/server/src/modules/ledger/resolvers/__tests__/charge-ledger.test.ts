@@ -34,7 +34,11 @@ const record = (id: string, invoiceDate: string) =>
   ({ id, charge_id: charge.id, invoice_date: invoiceDate }) as IGetLedgerRecordsByChargesIdsResult;
 
 /** One request: one LedgerProvider, whose stored records the generation fills in. */
-function request(initial: IGetLedgerRecordsByChargesIdsResult[], headers: HeadersInit = {}) {
+function request(
+  initial: IGetLedgerRecordsByChargesIdsResult[],
+  headers: HeadersInit = {},
+  { readOnly = false } = {},
+) {
   let stored = initial;
   const provider = new LedgerProvider({} as never, {} as never);
   provider.getLedgerRecordsByChargesIdLoader = {
@@ -48,6 +52,8 @@ function request(initial: IGetLedgerRecordsByChargesIdsResult[], headers: Header
           : {
               getVerifiedAdminContext: async () => ({ ownerId: 'owner' }),
               adminContextByOwnerIdLoader: { load: async () => null },
+              // TenantAwareDBClient: whether the caller is a read-only member
+              isReadOnly: async () => readOnly,
             },
     },
     request: new Request('http://localhost/graphql', { headers }),
@@ -120,6 +126,21 @@ describe('Charge.ledger', () => {
     vi.mocked(ledgerGenerationByCharge).mockRejectedValue(new Error('missing exchange rate'));
     const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
     expect(result.records).toEqual([]);
+  });
+
+  describe('for a read-only member', () => {
+    it('ignores generateIfMissing: answers the stored records, none included, and stores nothing', async () => {
+      const { context } = request([], {}, { readOnly: true });
+      const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
+      expect(result.records).toEqual([]);
+      expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
+    });
+
+    it('answers a charge that has records like anyone', async () => {
+      const { context } = request([record('a', '2024-01-01')], {}, { readOnly: true });
+      const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
+      expect(result.records.map(r => r.id)).toEqual(['a']);
+    });
   });
 
   describe('for an agent', () => {

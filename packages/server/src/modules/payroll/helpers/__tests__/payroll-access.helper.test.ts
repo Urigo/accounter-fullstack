@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertCanDownloadForm,
   assertCanManagePayroll,
+  assertCanReadPayroll,
   assertCanReadWorker,
   assertCanReviewPayroll,
   assertCanSubmitOwnInputs,
@@ -24,6 +25,11 @@ const accountant: PayrollCaller = {
 };
 const employee: PayrollCaller = { userId: EMPLOYEE_USER, roleId: 'employee', businessId: BUSINESS };
 const apiKey: PayrollCaller = { userId: null, roleId: 'employee', businessId: BUSINESS };
+const viewer: PayrollCaller = {
+  userId: '00000000-0000-4000-8000-000000000105',
+  roleId: 'demo_viewer',
+  businessId: BUSINESS,
+};
 
 const ownWorker = {
   business_id: '00000000-0000-4000-8000-000000000201',
@@ -167,5 +173,44 @@ describe('assertRunTransition', () => {
     expect(
       code(() => assertRunTransition({ caller: owner, from: 'FINALIZED', to: 'IN_REVIEW' })),
     ).toBe('PAYROLL_MONTH_FINALIZED');
+  });
+});
+
+describe('a read-only member', () => {
+  it('reads payroll as the accountant does', () => {
+    expect(code(() => assertCanReadPayroll(owner))).toBeNull();
+    expect(code(() => assertCanReadPayroll(accountant))).toBeNull();
+    expect(code(() => assertCanReadPayroll(viewer))).toBeNull();
+    expect(code(() => assertCanReadPayroll(employee))).toBe('FORBIDDEN');
+
+    expect(code(() => assertCanReadWorker(viewer, ownWorker))).toBeNull();
+    expect(code(() => assertCanReadWorker(viewer, colleague))).toBeNull();
+    // Another business's worker stays out of reach, as for everyone.
+    expect(code(() => assertCanReadWorker(viewer, foreignWorker))).toBe('FORBIDDEN');
+
+    expect(
+      code(() => assertCanDownloadForm({ caller: viewer, form: 'FORM_102', worker: null })),
+    ).toBeNull();
+    expect(
+      code(() => assertCanDownloadForm({ caller: viewer, form: 'PAYSLIP', worker: colleague })),
+    ).toBeNull();
+    expect(
+      code(() => assertCanDownloadForm({ caller: viewer, form: 'PAYSLIP', worker: foreignWorker })),
+    ).toBe('FORBIDDEN');
+  });
+
+  it('does not review, manage or submit', () => {
+    // These gate writes: approving a run, commenting on it, attaching a run to a charge.
+    expect(code(() => assertCanReviewPayroll(viewer))).toBe('FORBIDDEN');
+    expect(code(() => assertCanManagePayroll(viewer))).toBe('FORBIDDEN');
+    expect(
+      code(() => assertRunTransition({ caller: viewer, from: 'IN_REVIEW', to: 'APPROVED' })),
+    ).toBe('FORBIDDEN');
+    expect(code(() => assertRunTransition({ caller: viewer, from: 'DRAFT', to: 'IN_REVIEW' }))).toBe(
+      'FORBIDDEN',
+    );
+    expect(
+      code(() => assertCanSubmitOwnInputs({ caller: viewer, worker: ownWorker, runStatus: null })),
+    ).toBe('FORBIDDEN');
   });
 });

@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { makeUUID } from '../../../shared/helpers/deterministic-uuid.js';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
@@ -119,6 +120,10 @@ export class AdminOnboardingProvider {
 
   async bootstrapNewClient(input: BootstrapClientInput): Promise<BootstrapClientResult> {
     const superAdmin = await this.superAdminProvider.requireSuperAdmin();
+    // `ownerRole` is free text. Checked before anything is created, here and at Auth0: the
+    // providers that write the membership and the invitation refuse the same roles, but by then
+    // the invited user may exist.
+    assertRoleCanBeGranted(input.ownerRole);
 
     return this.db.transaction(async client => {
       const {

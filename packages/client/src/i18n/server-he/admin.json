@@ -336,5 +336,8 @@
   "Failed to save the view": "שמירת התצוגה נכשלה",
   "This saved view was not found": "התצוגה השמורה לא נמצאה",
   "Failed to delete the view": "מחיקת התצוגה נכשלה",
-  "Saving a report view returned no row": "שמירת התצוגה לא החזירה תוצאה"
+  "Saving a report view returned no row": "שמירת התצוגה לא החזירה תוצאה",
+  "The role {0} cannot be granted through the application": "לא ניתן להעניק את התפקיד {0} דרך האפליקציה",
+  "Mutation.{0} is not available: your role in this business can read its books and cannot change them": "הפעולה Mutation.{0} אינה זמינה: התפקיד שלכם בעסק זה מאפשר לקרוא את הספרים ולא לשנות אותם",
+  "Nothing was saved: your role in this business can read its books and cannot change them": "דבר לא נשמר: התפקיד שלכם בעסק זה מאפשר לקרוא את הספרים ולא לשנות אותם"
 }

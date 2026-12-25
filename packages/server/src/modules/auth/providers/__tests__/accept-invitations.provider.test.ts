@@ -230,6 +230,27 @@ describe('AcceptInvitationsProvider', () => {
     expect(dbClient.release).toHaveBeenCalledOnce();
   });
 
+  it('refuses an invitation that carries a role the application never grants', async () => {
+    // No invitation is created with such a role. One written straight into the table is not
+    // turned into a membership either.
+    getInvitationForAcceptanceRun.mockResolvedValue([
+      { ...activeInvitation(), role_id: 'demo_viewer' },
+    ]);
+    getUserIdByAuth0UserIdRun.mockResolvedValue([{ user_id: 'existing-user' }]);
+
+    await expect(
+      provider.acceptInvitation('token-1', 'auth0|caller', 'invitee@example.com'),
+    ).rejects.toMatchObject({
+      message: 'The role demo_viewer cannot be granted through the application',
+    });
+
+    expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
+    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(updateInvitationAcceptanceRun).not.toHaveBeenCalled();
+    expect(dbClient.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(dbClient.query).not.toHaveBeenCalledWith('COMMIT');
+  });
+
   it('updates pending business user when caller is authenticated but not found in business_users', async () => {
     getInvitationForAcceptanceRun.mockResolvedValue([activeInvitation()]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);

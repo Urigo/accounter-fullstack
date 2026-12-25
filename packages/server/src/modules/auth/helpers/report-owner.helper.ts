@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { ScopeProvider } from '../providers/scope.provider.js';
@@ -66,18 +67,25 @@ export async function isActiveReportOwner(injector: Injector, ownerId: string): 
  * non-throwing form of {@link assertReportOwnerRole}, for fields that return an empty value to a
  * caller without the role instead of failing. `ownerId` is compared case-insensitively. Still
  * throws `UNAUTHENTICATED` when there is no auth context, rather than returning `false`.
+ *
+ * For a `read`, a read-only member counts as the role it reads as (`roleForReading`). For a
+ * `write`, which is what a caller that does not say gets, the membership's own role is compared,
+ * so a read-only member never passes.
  */
 export async function hasReportOwnerRole(
   injector: Injector,
   ownerId: string,
   options: Pick<ReportOwnerOptions, 'allowedRoles'>,
+  access: ReportOwnerAccess = 'write',
 ): Promise<boolean> {
   const authContext = await requireAuthContext(injector);
   const normalizedOwnerId = ownerId.toLowerCase();
   return (authContext.memberships ?? []).some(
     member =>
       member.businessId.toLowerCase() === normalizedOwnerId &&
-      options.allowedRoles.includes(member.roleId),
+      options.allowedRoles.includes(
+        access === 'read' ? roleForReading(member.roleId) : member.roleId,
+      ),
   );
 }
 
@@ -92,8 +100,9 @@ export async function assertReportOwnerRole(
   injector: Injector,
   ownerId: string,
   options: ReportOwnerOptions,
+  access: ReportOwnerAccess = 'write',
 ): Promise<void> {
-  if (!(await hasReportOwnerRole(injector, ownerId, options))) {
+  if (!(await hasReportOwnerRole(injector, ownerId, options, access))) {
     throw new GraphQLError(
       `Your role in business ${ownerId.toLowerCase()} does not allow access to its ${options.subject}`,
       {
@@ -134,19 +143,19 @@ export async function resolveReportOwner(
   const ownerId = requestedOwnerId?.toLowerCase();
   if (!ownerId) {
     const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
-    await assertReportOwnerRole(injector, activeOwnerId, options);
+    await assertReportOwnerRole(injector, activeOwnerId, options, access);
     return activeOwnerId;
   }
 
   const scopeProvider = injector.get(ScopeProvider);
   if (access === 'read') {
     await scopeProvider.getReadScope([ownerId]);
-    await assertReportOwnerRole(injector, ownerId, options);
+    await assertReportOwnerRole(injector, ownerId, options, access);
     return ownerId;
   }
 
   await scopeProvider.resolveWriteTarget(ownerId);
-  await assertReportOwnerRole(injector, ownerId, options);
+  await assertReportOwnerRole(injector, ownerId, options, access);
   const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
   if (activeOwnerId !== ownerId) {
     throw new GraphQLError(
