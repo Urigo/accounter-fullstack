@@ -7,51 +7,59 @@ import { Ltr } from './landing-ui.js';
 
 const GUILD_URL = 'https://the-guild.dev';
 
+/** A compact footer: everything a visitor needs, nothing that repeats the page as decoration. */
 export function LandingFooter(): ReactElement {
   const { content } = useLandingContent();
   const { footer } = content;
+  const linkClass =
+    'inline-flex min-h-11 items-center gap-2 rounded-md text-sm text-[var(--pub-fg-2)] no-underline transition-colors hover:text-[var(--pub-fg)]';
 
   return (
-    <footer className="bg-hc-canvas text-hc-fg">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <img src="/icons/accounter-logo.svg" alt="" className="size-5 dark:invert" />
-            <span className="font-hc-serif text-lg">Accounter</span>
+    <footer data-pub-tone="ink" className="border-t border-[var(--pub-line)]">
+      <div className="pub-container py-12 lg:py-16">
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
+          <div className="max-w-sm">
+            <a
+              href="#top"
+              className="inline-flex min-h-11 items-center gap-2.5 rounded-lg no-underline"
+            >
+              <img
+                src="/icons/accounter-logo.svg"
+                alt=""
+                className="size-7 invert"
+                width={28}
+                height={28}
+              />
+              <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
+                Accounter
+              </span>
+            </a>
+            <p className="mt-3 text-sm leading-relaxed text-[var(--pub-fg-2)]">{footer.tagline}</p>
           </div>
-          <p className="hc-body-dense mt-2 text-hc-fg-2">{footer.tagline}</p>
-        </div>
 
-        <div className="hc-body-dense flex flex-wrap items-center gap-x-6 gap-y-3 text-hc-fg-2">
-          <a
-            href={`mailto:${ACCESS_REQUEST_EMAIL}`}
-            className="hc-focus rounded-hc-sm transition-colors hover:text-hc-fg"
-          >
-            <Ltr>{ACCESS_REQUEST_EMAIL}</Ltr>
-          </a>
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="hc-focus flex items-center gap-2 rounded-hc-sm transition-colors hover:text-hc-fg"
-          >
-            <BrandIcon mark={GITHUB_MARK} className="size-5 fill-current" />
-            GitHub
-          </a>
-          <a
-            href={GUILD_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="hc-focus flex items-center gap-2 rounded-hc-sm transition-colors hover:text-hc-fg"
-          >
-            {footer.maintainedBy}
-            {/* The mark is white: inverted on the light page, as it is on the dark one. */}
-            <img
-              src="/icons/guild-logo.svg"
-              alt="The Guild"
-              className="size-5 invert dark:invert-0"
-            />
-          </a>
+          <nav className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+            <a href={`mailto:${ACCESS_REQUEST_EMAIL}`} className={linkClass}>
+              <Ltr>{ACCESS_REQUEST_EMAIL}</Ltr>
+            </a>
+            <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={linkClass}>
+              <BrandIcon mark={GITHUB_MARK} className="size-4 fill-current" />
+              GitHub
+            </a>
+            <a href={GUILD_URL} target="_blank" rel="noreferrer" className={linkClass}>
+              {footer.maintainedBy}
+              {/* The mark is white, at home on the ink footer. */}
+              <img
+                src="/icons/guild-logo.svg"
+                alt="The Guild"
+                className="size-5"
+                width={20}
+                height={20}
+              />
+            </a>
+            <a href="#faq" className={linkClass}>
+              {footer.faqLink}
+            </a>
+          </nav>
         </div>
       </div>
     </footer>

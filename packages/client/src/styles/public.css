@@ -1,0 +1,653 @@
+/*
+  Public site design system: Paper, Ink & Cobalt.
+
+  Scope: everything under `.public-site`, loaded only by the public chunks (landing, login, welcome).
+  The app's own screens keep Honeycomb untouched.
+
+  Direction: editorial fintech. White paper, true ink, one cobalt accent used for links, focus and
+  data. Real product screenshots carry the arguments; type and space carry the hierarchy. No
+  gradients, glows, glass, grain, floating badges or ambient motion.
+*/
+
+/* ---------------------------------------------------------------------------------------------
+   Palette and fonts
+   --------------------------------------------------------------------------------------------- */
+
+.public-site {
+  --pub-ink: #0a0d12;
+  --pub-ink-strong: #080a0e;
+  --pub-white: #ffffff;
+  --pub-mist: #f5f7fa;
+  --pub-mist-dark: #0e131a;
+  --pub-paper-dark: #0b0e13;
+  --pub-blue: #1d4ed8;
+  --pub-blue-light: #9db4ff;
+  --pub-blue-soft: #eef2ff;
+  --pub-danger-light: #b42318;
+  --pub-danger-dark: #fda29b;
+  --pub-ink-fg: #f5f7fa;
+  --pub-ink-fg-2: #b4bccb;
+  --pub-ink-fg-3: #98a2b3;
+
+  --pub-font-sans:
+    'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans Hebrew Variable', ui-sans-serif,
+    system-ui, sans-serif;
+  --pub-font-he:
+    'Noto Sans Hebrew Variable', 'Instrument Sans Variable', 'Instrument Sans', ui-sans-serif,
+    system-ui, sans-serif;
+  --pub-font-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', 'Noto Sans Hebrew Variable', ui-monospace,
+    'SFMono-Regular', 'Menlo', monospace;
+
+  min-height: 100vh;
+  overflow-x: clip;
+  font-family: var(--pub-font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  font-feature-settings: 'ss01' 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Tones
+
+   paper: white canvas (the default), goes deep charcoal in dark mode.
+   mist:  cool light-grey band for product moments, goes a slightly lighter charcoal in dark mode.
+   ink:   true dark band used once or twice, in both themes.
+   --------------------------------------------------------------------------------------------- */
+
+.public-site,
+.public-site [data-pub-tone='paper'],
+.public-site[data-pub-tone='paper'] {
+  --pub-bg: var(--pub-white);
+  --pub-bg-2: var(--pub-mist);
+  --pub-bg-3: #edf0f4;
+  --pub-fg: var(--pub-ink);
+  --pub-fg-2: #4b5563;
+  --pub-fg-3: #667085;
+  --pub-line: #e4e7ec;
+  --pub-line-strong: #cfd5de;
+  --pub-card: var(--pub-white);
+  --pub-card-solid: var(--pub-white);
+  --pub-card-2: var(--pub-mist);
+  --pub-tint: var(--pub-blue-soft);
+  --pub-accent: var(--pub-blue);
+  --pub-accent-fg: var(--pub-blue);
+  --pub-accent-ink: var(--pub-white);
+  --pub-ring: var(--pub-blue);
+  --pub-danger: var(--pub-danger-light);
+  --pub-b1-bg: var(--pub-ink);
+  --pub-b1-fg: var(--pub-white);
+  --pub-b1-border: var(--pub-ink);
+  --pub-b1-hover: #1c2430;
+  --pub-b2-bg: transparent;
+  --pub-b2-fg: var(--pub-ink);
+  --pub-b2-border: var(--pub-line-strong);
+  --pub-b2-hover-bg: var(--pub-mist);
+  --pub-b2-hover-border: var(--pub-ink);
+  --pub-ghost-hover: var(--pub-mist);
+  color-scheme: light;
+}
+
+html.dark .public-site,
+html.dark .public-site [data-pub-tone='paper'],
+html.dark .public-site[data-pub-tone='paper'] {
+  --pub-bg: var(--pub-paper-dark);
+  --pub-bg-2: #11161e;
+  --pub-bg-3: #171e28;
+  --pub-fg: var(--pub-ink-fg);
+  --pub-fg-2: var(--pub-ink-fg-2);
+  --pub-fg-3: var(--pub-ink-fg-3);
+  --pub-line: rgb(255 255 255 / 0.12);
+  --pub-line-strong: rgb(255 255 255 / 0.24);
+  --pub-card: #10151d;
+  --pub-card-solid: #10151d;
+  --pub-card-2: #151b24;
+  --pub-tint: #111a2c;
+  --pub-accent: var(--pub-blue-light);
+  --pub-accent-fg: var(--pub-blue-light);
+  --pub-accent-ink: var(--pub-ink);
+  --pub-ring: var(--pub-blue-light);
+  --pub-danger: var(--pub-danger-dark);
+  --pub-b1-bg: var(--pub-ink-fg);
+  --pub-b1-fg: var(--pub-ink);
+  --pub-b1-border: var(--pub-ink-fg);
+  --pub-b1-hover: var(--pub-white);
+  --pub-b2-bg: transparent;
+  --pub-b2-fg: var(--pub-ink-fg);
+  --pub-b2-border: rgb(255 255 255 / 0.24);
+  --pub-b2-hover-bg: rgb(255 255 255 / 0.06);
+  --pub-b2-hover-border: var(--pub-ink-fg);
+  --pub-ghost-hover: rgb(255 255 255 / 0.07);
+  color-scheme: dark;
+}
+
+.public-site [data-pub-tone='mist'],
+.public-site[data-pub-tone='mist'] {
+  --pub-bg: var(--pub-mist);
+  --pub-bg-2: var(--pub-white);
+  --pub-bg-3: #eaeef3;
+  --pub-fg: var(--pub-ink);
+  --pub-fg-2: #4b5563;
+  --pub-fg-3: #637083;
+  --pub-line: #e0e4ea;
+  --pub-line-strong: #c8d0da;
+  --pub-card: var(--pub-white);
+  --pub-card-solid: var(--pub-white);
+  --pub-card-2: #eef1f5;
+  --pub-tint: var(--pub-blue-soft);
+  --pub-accent: var(--pub-blue);
+  --pub-accent-fg: var(--pub-blue);
+  --pub-accent-ink: var(--pub-white);
+  --pub-ring: var(--pub-blue);
+  --pub-danger: var(--pub-danger-light);
+  --pub-b1-bg: var(--pub-ink);
+  --pub-b1-fg: var(--pub-white);
+  --pub-b1-border: var(--pub-ink);
+  --pub-b1-hover: #1c2430;
+  --pub-b2-bg: transparent;
+  --pub-b2-fg: var(--pub-ink);
+  --pub-b2-border: var(--pub-line-strong);
+  --pub-b2-hover-bg: var(--pub-white);
+  --pub-b2-hover-border: var(--pub-ink);
+  --pub-ghost-hover: var(--pub-bg-3);
+  color-scheme: light;
+}
+
+html.dark .public-site [data-pub-tone='mist'],
+html.dark .public-site[data-pub-tone='mist'] {
+  --pub-bg: var(--pub-mist-dark);
+  --pub-bg-2: #121821;
+  --pub-bg-3: #18202b;
+  --pub-fg: var(--pub-ink-fg);
+  --pub-fg-2: var(--pub-ink-fg-2);
+  --pub-fg-3: var(--pub-ink-fg-3);
+  --pub-line: rgb(255 255 255 / 0.12);
+  --pub-line-strong: rgb(255 255 255 / 0.24);
+  --pub-card: #121821;
+  --pub-card-solid: #121821;
+  --pub-card-2: #18202b;
+  --pub-tint: #111a2c;
+  --pub-accent: var(--pub-blue-light);
+  --pub-accent-fg: var(--pub-blue-light);
+  --pub-accent-ink: var(--pub-ink);
+  --pub-ring: var(--pub-blue-light);
+  --pub-danger: var(--pub-danger-dark);
+  --pub-b1-bg: var(--pub-ink-fg);
+  --pub-b1-fg: var(--pub-ink);
+  --pub-b1-border: var(--pub-ink-fg);
+  --pub-b1-hover: var(--pub-white);
+  --pub-b2-bg: transparent;
+  --pub-b2-fg: var(--pub-ink-fg);
+  --pub-b2-border: rgb(255 255 255 / 0.24);
+  --pub-b2-hover-bg: rgb(255 255 255 / 0.06);
+  --pub-b2-hover-border: var(--pub-ink-fg);
+  --pub-ghost-hover: rgb(255 255 255 / 0.07);
+  color-scheme: dark;
+}
+
+.public-site [data-pub-tone='ink'],
+.public-site[data-pub-tone='ink'] {
+  --pub-bg: var(--pub-ink-strong);
+  --pub-bg-2: #0e131b;
+  --pub-bg-3: #141b25;
+  --pub-fg: var(--pub-ink-fg);
+  --pub-fg-2: var(--pub-ink-fg-2);
+  --pub-fg-3: var(--pub-ink-fg-3);
+  --pub-line: rgb(255 255 255 / 0.14);
+  --pub-line-strong: rgb(255 255 255 / 0.26);
+  --pub-card: #0f141c;
+  --pub-card-solid: #0f141c;
+  --pub-card-2: #141a23;
+  --pub-tint: #111a2c;
+  --pub-accent: var(--pub-blue-light);
+  --pub-accent-fg: var(--pub-blue-light);
+  --pub-accent-ink: var(--pub-ink);
+  --pub-ring: var(--pub-blue-light);
+  --pub-danger: var(--pub-danger-dark);
+  --pub-b1-bg: var(--pub-ink-fg);
+  --pub-b1-fg: var(--pub-ink);
+  --pub-b1-border: var(--pub-ink-fg);
+  --pub-b1-hover: var(--pub-white);
+  --pub-b2-bg: transparent;
+  --pub-b2-fg: var(--pub-ink-fg);
+  --pub-b2-border: rgb(255 255 255 / 0.26);
+  --pub-b2-hover-bg: rgb(255 255 255 / 0.07);
+  --pub-b2-hover-border: var(--pub-ink-fg);
+  --pub-ghost-hover: rgb(255 255 255 / 0.07);
+  color-scheme: dark;
+}
+
+.public-site,
+.public-site [data-pub-tone],
+.public-site[data-pub-tone] {
+  background-color: var(--pub-bg);
+  color: var(--pub-fg);
+  font-family: var(--pub-font-sans);
+}
+
+/*
+  Honeycomb and shadcn tokens, narrowed to the public site so the shared `ui/*` controls used by
+  the workspace request form sit in the same palette without changing `ui/*` itself.
+*/
+.public-site,
+.public-site [data-pub-tone],
+.public-site[data-pub-tone] {
+  --hc-bg-canvas: var(--pub-bg);
+  --hc-bg-surface: var(--pub-card-solid);
+  --hc-bg-raised: var(--pub-card-solid);
+  --hc-bg-inset: var(--pub-bg-2);
+  --hc-bg-hover: var(--pub-card-2);
+  --hc-bg-pressed: var(--pub-card-2);
+  --hc-bg-selected: var(--pub-bg-3);
+  --hc-text-primary: var(--pub-fg);
+  --hc-text-secondary: var(--pub-fg-2);
+  --hc-text-tertiary: var(--pub-fg-3);
+  --hc-border-default: var(--pub-line);
+  --hc-border-subtle: var(--pub-line);
+  --hc-border-strong: var(--pub-line-strong);
+  --hc-border-emphasis: var(--pub-line-strong);
+  --hc-border-control: var(--pub-line-strong);
+  --hc-fill-primary: var(--pub-b1-bg);
+  --hc-fill-primary-hover: var(--pub-b1-hover);
+  --hc-fill-primary-pressed: var(--pub-b1-hover);
+  --hc-fill-primary-edge: var(--pub-b1-bg);
+  --hc-on-primary: var(--pub-b1-fg);
+  --hc-fill-neutral: var(--pub-card-2);
+  --hc-fill-neutral-pressed: var(--pub-bg-3);
+  --hc-fill-inverse: var(--pub-fg);
+  --hc-on-inverse: var(--pub-bg);
+  --hc-focus-ring: var(--pub-ring);
+  --hc-accent-text: var(--pub-accent-fg);
+  --hc-accent-line: var(--pub-accent);
+  --hc-fill-accent-soft: var(--pub-card-2);
+  --hc-accent-soft-edge: var(--pub-line-strong);
+  --hc-on-accent-soft: var(--pub-fg);
+  --hc-status-danger: var(--pub-danger);
+  --hc-status-danger-bg: var(--pub-card-2);
+  --hc-status-success: var(--pub-accent-fg);
+  --hc-status-success-bg: var(--pub-card-2);
+  --hc-status-warning: var(--pub-fg);
+  --hc-status-warning-bg: var(--pub-card-2);
+
+  --color-background: var(--pub-bg);
+  --color-foreground: var(--pub-fg);
+  --color-card: var(--pub-card-solid);
+  --color-card-foreground: var(--pub-fg);
+  --color-popover: var(--pub-card-solid);
+  --color-popover-foreground: var(--pub-fg);
+  --color-primary: var(--pub-b1-bg);
+  --color-primary-foreground: var(--pub-b1-fg);
+  --color-secondary: var(--pub-card-2);
+  --color-secondary-foreground: var(--pub-fg);
+  --color-muted: var(--pub-card-2);
+  --color-muted-foreground: var(--pub-fg-2);
+  --color-accent: var(--pub-card-2);
+  --color-accent-foreground: var(--pub-fg);
+  --color-destructive: var(--pub-danger);
+  --color-destructive-foreground: var(--pub-bg);
+  --color-border: var(--pub-line);
+  --color-input: var(--pub-line-strong);
+  --color-ring: var(--pub-ring);
+
+  --color-white: var(--pub-card-solid);
+  --color-black: var(--pub-fg);
+  --color-gray-50: var(--pub-bg-2);
+  --color-gray-100: var(--pub-card-2);
+  --color-gray-200: var(--pub-line);
+  --color-gray-500: var(--pub-fg-3);
+  --color-gray-900: var(--pub-fg);
+  --color-gray-950: var(--pub-fg);
+  --color-red-500: var(--pub-danger);
+  --color-red-600: var(--pub-danger);
+  --color-red-700: var(--pub-danger);
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Typography
+   --------------------------------------------------------------------------------------------- */
+
+.pub-display,
+.pub-h2,
+.pub-h3 {
+  font-family: var(--pub-font-sans);
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.public-site[dir='rtl'] .pub-display,
+.public-site[dir='rtl'] .pub-h2,
+.public-site[dir='rtl'] .pub-h3,
+.public-site:lang(he) .pub-display,
+.public-site:lang(he) .pub-h2,
+.public-site:lang(he) .pub-h3 {
+  font-family: var(--pub-font-he);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pub-display {
+  font-size: clamp(2.75rem, 6vw, 5.25rem);
+  line-height: 0.96;
+}
+
+.pub-h2 {
+  font-size: clamp(1.9rem, 3.8vw, 3.5rem);
+  line-height: 1.04;
+}
+
+.pub-h3 {
+  font-size: clamp(1.25rem, 1.7vw, 1.5rem);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.public-site[dir='rtl'] .pub-display,
+.public-site:lang(he) .pub-display {
+  font-size: clamp(2.2rem, 4.4vw, 4rem);
+  line-height: 1.08;
+}
+
+.public-site[dir='rtl'] .pub-h2,
+.public-site:lang(he) .pub-h2 {
+  line-height: 1.1;
+}
+
+.public-site[dir='rtl'] .pub-h3,
+.public-site:lang(he) .pub-h3 {
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.pub-lede {
+  font-size: clamp(1.0625rem, 1.25vw, 1.1875rem);
+  line-height: 1.55;
+  color: var(--pub-fg-2);
+  text-wrap: pretty;
+}
+
+.pub-hero-lede {
+  max-width: 34rem;
+}
+
+.pub-body {
+  font-size: 1rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.pub-small {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.pub-caption {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--pub-fg-3);
+}
+
+.pub-mono {
+  font-family: var(--pub-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'zero' 1;
+}
+
+.pub-accent-text {
+  color: var(--pub-accent-fg);
+}
+
+.pub-text-2 {
+  color: var(--pub-fg-2);
+}
+
+.pub-text-3 {
+  color: var(--pub-fg-3);
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Layout, surfaces
+   --------------------------------------------------------------------------------------------- */
+
+.pub-container {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .pub-container {
+    padding-inline: 2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pub-container {
+    padding-inline: 3rem;
+  }
+}
+
+.pub-card {
+  background-color: var(--pub-card-solid);
+  border: 1px solid var(--pub-line);
+  border-radius: 16px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Buttons, links, focus
+   --------------------------------------------------------------------------------------------- */
+
+.pub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.15s ease-out,
+    color 0.15s ease-out,
+    border-color 0.15s ease-out,
+    transform 0.12s ease-out;
+}
+
+.pub-btn:active {
+  transform: scale(0.98);
+}
+
+.pub-btn:focus-visible {
+  outline: 2px solid var(--pub-ring);
+  outline-offset: 2px;
+}
+
+.pub-btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.pub-btn svg {
+  width: 1.05em;
+  height: 1.05em;
+  flex: none;
+}
+
+.pub-btn--primary {
+  background-color: var(--pub-b1-bg);
+  color: var(--pub-b1-fg);
+  border-color: var(--pub-b1-border);
+}
+
+.pub-btn--primary:hover {
+  background-color: var(--pub-b1-hover);
+  border-color: var(--pub-b1-hover);
+}
+
+.pub-btn--secondary {
+  background-color: var(--pub-b2-bg);
+  color: var(--pub-b2-fg);
+  border-color: var(--pub-b2-border);
+}
+
+.pub-btn--secondary:hover {
+  background-color: var(--pub-b2-hover-bg);
+  border-color: var(--pub-b2-hover-border);
+}
+
+.pub-btn--ghost {
+  background-color: transparent;
+  color: var(--pub-fg-2);
+  border-color: transparent;
+}
+
+.pub-btn--ghost:hover {
+  background-color: var(--pub-ghost-hover);
+  color: var(--pub-fg);
+}
+
+.pub-btn--lg {
+  min-height: 3rem;
+  padding-inline: 1.4rem;
+  font-size: 1rem;
+}
+
+.pub-btn--sm {
+  min-height: 2.75rem;
+  padding-inline: 0.9rem;
+  font-size: 0.875rem;
+}
+
+.pub-btn--compact {
+  padding-inline: 0.7rem;
+}
+
+.pub-btn--icon {
+  width: 2.75rem;
+  padding-inline: 0;
+}
+
+.pub-link {
+  color: var(--pub-fg);
+  text-decoration: underline;
+  text-decoration-color: var(--pub-accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease-out;
+}
+
+.pub-link:hover {
+  color: var(--pub-accent-fg);
+}
+
+.public-site :where(a, button, summary, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--pub-ring);
+  outline-offset: 2px;
+}
+
+.pub-skip {
+  position: fixed;
+  inset-inline-start: 1rem;
+  top: 0.75rem;
+  z-index: 200;
+  transform: translateY(-200%);
+  border-radius: 8px;
+  background-color: var(--pub-ink);
+  color: var(--pub-white);
+  padding: 0.65rem 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.15s ease-out;
+}
+
+.pub-skip:focus {
+  transform: translateY(0);
+}
+
+.pub-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+  border-radius: 8px;
+  color: var(--pub-fg-2);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s ease-out;
+}
+
+.pub-nav-link:hover {
+  color: var(--pub-fg);
+}
+
+.pub-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.125rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--pub-fg-2);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+
+.pub-tab:hover {
+  color: var(--pub-fg);
+}
+
+.pub-tab[data-state='active'] {
+  color: var(--pub-fg);
+  border-bottom-color: var(--pub-fg);
+}
+
+.pub-tab:focus-visible {
+  outline: 2px solid var(--pub-ring);
+  outline-offset: 4px;
+}
+
+.pub-scrollbar-none {
+  scrollbar-width: none;
+}
+
+.pub-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Reduced motion: colour feedback stays, movement stops.
+   --------------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .public-site *,
+  .public-site *::before,
+  .public-site *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .public-site .pub-btn:active {
+    transform: none;
+  }
+}

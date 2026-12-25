@@ -40,11 +40,38 @@ export type TitledText = {
   description: string;
 };
 
+export type ComplianceGroupId = 'ongoing' | 'annual' | 'payroll';
+
 export type ComplianceRow = {
   /** The form or file as the Tax Authority names it. Set left to right, in mono. */
   code: string;
   title: string;
   description: string;
+  group: ComplianceGroupId;
+};
+
+export type ComplianceGroup = {
+  id: ComplianceGroupId;
+  title: string;
+  note: string;
+};
+
+export type HowStageId = 'transactions' | 'documents' | 'ledger' | 'tax' | 'reports';
+
+export type HowStage = {
+  id: HowStageId;
+  label: string;
+  caption: string;
+};
+
+export type FeatureTier = 'large' | 'medium' | 'compact';
+
+/** The live visual a feature tile shows. `null` when the tile is text only. */
+export type FeatureVisualId = 'matching' | 'reports' | 'discussions' | 'securities' | 'customer';
+
+export type FeatureItem = TitledText & {
+  tier: FeatureTier;
+  visual: FeatureVisualId | null;
 };
 
 export type LedgerRow = { side: 'debit' | 'credit'; account: string; amount: string };
@@ -69,6 +96,11 @@ export type LandingContent = {
    */
   screens: Record<ScreenName, { alt: string; caption: string }>;
   nav: {
+    label: string;
+    skipToContent: string;
+    openMenu: string;
+    closeMenu: string;
+    menuTitle: string;
     sections: LandingSection[];
     login: string;
     requestAccess: string;
@@ -78,13 +110,22 @@ export type LandingContent = {
     themeToLight: string;
   };
   hero: {
+    /** The whole headline, as search engines and the page's test read it. */
     title: string;
+    /** The two lines the headline is drawn on. */
+    titleLines: [string, string];
     subtitle: string;
     requestAccess: string;
     seeHow: string;
     /** Who can sign in today, next to the buttons: the question visitors arrive with. */
     accessNote: string;
     login: string;
+    /** One quiet, factual line under the buttons. */
+    proof: string;
+  };
+  ticker: {
+    label: string;
+    items: string[];
   };
   /** One charge with its three parts, the way the app keeps it. */
   example: {
@@ -99,13 +140,20 @@ export type LandingContent = {
   };
   how: {
     heading: SectionHeadingContent;
-    stages: { label: string; caption: string }[];
+    stages: HowStage[];
     /** Rendered under the stages: the whole thing runs live, not in batches. */
     note: string;
+    live: string;
+    visuals: {
+      columns: { date: string; details: string; amount: string };
+      extracted: string;
+      balanced: string;
+    };
   };
   compliance: {
     heading: SectionHeadingContent;
-    columns: { code: string; what: string };
+    ready: string;
+    groups: ComplianceGroup[];
     rows: ComplianceRow[];
   };
   payroll: {
@@ -123,7 +171,16 @@ export type LandingContent = {
   };
   features: {
     heading: SectionHeadingContent;
-    items: TitledText[];
+    items: FeatureItem[];
+    visuals: {
+      matched: string;
+      review: string;
+      openIssue: string;
+      resolved: string;
+      comment: string;
+      savedSnapshot: string;
+      gain: string;
+    };
   };
   roles: {
     heading: SectionHeadingContent;
@@ -137,6 +194,8 @@ export type LandingContent = {
     guards: string[];
     connectBefore: string;
     connectAfter: string;
+    copy: string;
+    copied: string;
     transcriptTitle: string;
     transcript: TranscriptLine[];
     speakers: { you: string; agent: string };
@@ -178,6 +237,7 @@ export type LandingContent = {
     tagline: string;
     /** Short lead-in rendered next to The Guild's logo. */
     maintainedBy: string;
+    faqLink: string;
   };
 };
 
@@ -216,13 +276,17 @@ const EN: LandingContent = {
     },
   },
   nav: {
+    label: 'Main',
+    skipToContent: 'Skip to content',
+    openMenu: 'Open menu',
+    closeMenu: 'Close menu',
+    menuTitle: 'Menu',
     sections: [
       { id: 'how-it-works', label: 'How it works' },
       { id: 'compliance', label: 'Tax forms' },
       { id: 'payroll', label: 'Payroll' },
       { id: 'agents', label: 'AI agents' },
       { id: 'open-source', label: 'Open source' },
-      { id: 'faq', label: 'Questions' },
     ],
     login: 'Log in',
     requestAccess: 'Request access',
@@ -231,14 +295,33 @@ const EN: LandingContent = {
     themeToLight: 'Switch to the light theme',
   },
   hero: {
-    title: 'Accounting software that does the bookkeeping.',
+    title: 'Your books, on autopilot.',
+    titleLines: ['Your books,', 'on autopilot.'],
     subtitle:
-      'Accounter reads your banks, cards and email every day, matches each transaction to its invoice and writes the ledger entries. VAT, payroll, the annual forms and your reports come out of the same books. It is open source, and built for Israeli companies.',
+      'Banks, cards and email become one ledger — and with it VAT, payroll, reports and every tax form. Open source, for Israeli companies.',
     requestAccess: 'Request access',
-    seeHow: 'How it works',
+    seeHow: 'See it in action',
     accessNote:
       'To get in, create a login and request a workspace for your company. Already have a login?',
     login: 'Log in',
+    proof: 'Open source under the MIT licence, with 11 tax forms and an API for AI agents.',
+  },
+  ticker: {
+    label: 'Banks, cards, forms and open-source licence',
+    items: [
+      'Bank Hapoalim',
+      'Bank Leumi',
+      'Discount',
+      'Payoneer',
+      'Isracard',
+      'American Express',
+      'CAL',
+      'Max',
+      'PCN874',
+      'Form 6111',
+      'Form 1214',
+      'MIT licence',
+    ],
   },
   example: {
     caption: 'One charge, as Accounter keeps it',
@@ -266,13 +349,23 @@ const EN: LandingContent = {
         'Two kinds of raw input become ledger records. The ledger becomes the files you file and the reports you read.',
     },
     stages: [
-      { label: 'Transactions', caption: 'banks · cards · crypto · securities · deposits' },
-      { label: 'Documents', caption: 'invoices · receipts · email · Drive' },
-      { label: 'Ledger', caption: 'matched, generated and validated' },
-      { label: 'Tax files', caption: 'VAT · PCN874 · 6111 · 1214 · uniform' },
-      { label: 'Reports', caption: 'P&L · balance · annual audit' },
+      {
+        id: 'transactions',
+        label: 'Transactions',
+        caption: 'banks · cards · crypto · securities · deposits',
+      },
+      { id: 'documents', label: 'Documents', caption: 'invoices · receipts · email · Drive' },
+      { id: 'ledger', label: 'Ledger', caption: 'matched, generated and validated' },
+      { id: 'tax', label: 'Tax files', caption: 'VAT · PCN874 · 6111 · 1214 · uniform' },
+      { id: 'reports', label: 'Reports', caption: 'P&L · balance · annual audit' },
     ],
     note: 'Every stage updates when new data arrives, not once a month.',
+    live: 'Updating live',
+    visuals: {
+      columns: { date: 'Date', details: 'Details', amount: 'Amount' },
+      extracted: 'Fields read from the document',
+      balanced: 'Debits equal credits',
+    },
   },
   compliance: {
     heading: {
@@ -280,62 +373,90 @@ const EN: LandingContent = {
       description:
         'Each of these comes out of your own books, in the format the authority specifies.',
     },
-    columns: { code: 'Form or file', what: 'What Accounter does' },
+    ready: 'Ready to file',
+    groups: [
+      {
+        id: 'ongoing',
+        title: 'VAT and ongoing filing',
+        note: 'What goes out every month, or whenever a document needs one.',
+      },
+      {
+        id: 'annual',
+        title: 'Annual and audit',
+        note: 'The year-end returns, the codes that go with them and the reports behind them.',
+      },
+      {
+        id: 'payroll',
+        title: 'Payroll and forms',
+        note: 'What a payroll run produces for the bank and for each employee.',
+      },
+    ],
     rows: [
       {
+        group: 'ongoing',
         code: 'PCN874',
         title: 'Periodic VAT file',
         description: 'Built from the month as it stands, validated, then locked.',
       },
       {
-        code: '6111',
-        title: 'Annual financial report codes',
-        description: 'Generated, parsed and validated, with correct Hebrew encoding.',
-      },
-      {
+        group: 'ongoing',
         code: 'קובץ אחיד',
         title: 'Uniform format',
         description: 'INI.TXT and BKMVDATA.TXT to SHAAM specification 1.31.',
       },
       {
-        code: '1214',
-        title: 'Annual corporate tax return',
-        description: 'An editor for the form, and the file the authority takes.',
-      },
-      {
-        code: '973 · 901א',
-        title: 'Tax-incentive forms',
-        description: 'For preferred and technological enterprises, from your incentive regimes.',
-      },
-      {
-        code: '1342',
-        title: 'Depreciation schedule',
-        description: 'Across years, to print or as a spreadsheet.',
-      },
-      {
-        code: '102 · 126',
-        title: 'Employer withholding reports',
-        description: 'Monthly and annual, from the payroll runs.',
-      },
-      {
-        code: '101 · 106',
-        title: 'Employee forms',
-        description: 'The employee card and the annual statement, as PDFs.',
-      },
-      {
-        code: 'מס״ב',
-        title: 'MASAV credit transfers',
-        description: 'The file your bank takes for salaries and suppliers.',
-      },
-      {
+        group: 'ongoing',
         code: 'מספרי הקצאה',
         title: 'Allocation numbers',
         description: 'Tracked on every document that needs one.',
       },
       {
+        group: 'ongoing',
         code: 'Ruling',
         title: 'Tax-ruling compliance',
         description: 'A report for a business that operates under a tax ruling.',
+      },
+      {
+        group: 'annual',
+        code: '6111',
+        title: 'Annual financial report codes',
+        description: 'Generated, parsed and validated, with correct Hebrew encoding.',
+      },
+      {
+        group: 'annual',
+        code: '1214',
+        title: 'Annual corporate tax return',
+        description: 'An editor for the form, and the file the authority takes.',
+      },
+      {
+        group: 'annual',
+        code: '973 · 901א',
+        title: 'Tax-incentive forms',
+        description: 'For preferred and technological enterprises, from your incentive regimes.',
+      },
+      {
+        group: 'annual',
+        code: '1342',
+        title: 'Depreciation schedule',
+        description: 'Across years, to print or as a spreadsheet.',
+      },
+      {
+        group: 'payroll',
+        code: '102 · 126',
+        title: 'Employer withholding reports',
+        description: 'Monthly and annual, from the payroll runs.',
+      },
+      {
+        group: 'payroll',
+        code: '101 · 106',
+        title: 'Employee forms',
+        description: 'The employee card and the annual statement, as PDFs.',
+      },
+      {
+        group: 'payroll',
+        code: 'מס״ב',
+        title: 'MASAV credit transfers',
+        description: 'The file your bank takes for salaries and suppliers.',
       },
     ],
   },
@@ -390,62 +511,95 @@ const EN: LandingContent = {
         title: 'One view of every charge',
         description:
           'Transaction, document and ledger records tied together, in a list that loads as you scroll.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'Matching',
         description:
           'Documents and transactions find each other. Anything uncertain is flagged for review.',
+        tier: 'large',
+        visual: 'matching',
       },
       {
         title: 'One-click clean-ups',
         description:
           'Bank fees merged into their transfers and invoices into the payments that name them, as suggestions you approve.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'Discussions on anything',
         description:
           'Open an issue on a charge, a document or a transaction. Mention a colleague, resolve it, filter by what is open.',
+        tier: 'large',
+        visual: 'discussions',
       },
       {
         title: 'Annual audit, step by step',
         description:
           'A guided year-end: company setup, validations, working templates, then locked final ones.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'Reports with a history',
         description:
           'Build a report, save it as a template, snapshot it, and see exactly what changed since the accountant approved it.',
+        tier: 'large',
+        visual: 'reports',
       },
       {
         title: 'Securities',
         description:
           'Holdings, FIFO capital gains, year-end fair value and the semi-annual securities tax report.',
+        tier: 'large',
+        visual: 'securities',
       },
       {
         title: 'Deposits and depreciation',
         description:
           'Bank deposits with their tax events on a timeline. Assets with disposals and foreign-currency cost.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'Monthly VAT',
         description:
           'The PCN874 file assembles itself as documents arrive. Fix what is flagged, validate and lock.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'Foreign currency and crypto',
         description:
           'Official and bank rates side by side, year-end revaluation and CPI linkage from the statistics bureau.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'Customers and suppliers',
         description:
           'Contracts, recurring billing and Green Invoice issuing, with allocation numbers handled for you.',
+        tier: 'medium',
+        visual: 'customer',
       },
       {
         title: 'Several businesses',
         description: 'More than one business in a workspace, each with its own ledger and filings.',
+        tier: 'compact',
+        visual: null,
       },
     ],
+    visuals: {
+      matched: 'Matched',
+      review: 'Flagged for review',
+      openIssue: 'Open issue',
+      resolved: 'Resolved',
+      comment: 'Can you check this invoice?',
+      savedSnapshot: 'Snapshot saved',
+      gain: 'FIFO gain',
+    },
   },
   roles: {
     heading: {
@@ -506,6 +660,8 @@ const EN: LandingContent = {
     ],
     connectBefore: 'Connect it at ',
     connectAfter: ' once you have a workspace.',
+    copy: 'Copy MCP address',
+    copied: 'Copied',
     transcriptTitle: 'An example conversation',
     speakers: { you: 'You', agent: 'Agent' },
     transcript: [
@@ -673,11 +829,15 @@ const EN: LandingContent = {
     },
   },
   faq: {
-    heading: { title: 'Common questions' },
+    heading: {
+      title: 'Common questions',
+      description: 'Access, AI agents, accountants and running it yourself.',
+    },
   },
   footer: {
     tagline: 'Open-source accounting software for Israeli companies.',
     maintainedBy: 'Maintained by',
+    faqLink: 'Questions',
   },
 };
 
@@ -704,13 +864,17 @@ const HE: LandingContent = {
     },
   },
   nav: {
+    label: 'ניווט ראשי',
+    skipToContent: 'דילוג לתוכן',
+    openMenu: 'פתיחת תפריט',
+    closeMenu: 'סגירת תפריט',
+    menuTitle: 'תפריט',
     sections: [
       { id: 'how-it-works', label: 'איך זה עובד' },
       { id: 'compliance', label: 'טפסים ודיווחים' },
       { id: 'payroll', label: 'שכר' },
       { id: 'agents', label: 'סוכני AI' },
       { id: 'open-source', label: 'קוד פתוח' },
-      { id: 'faq', label: 'שאלות' },
     ],
     login: 'התחברות',
     requestAccess: 'בקשת גישה',
@@ -719,13 +883,32 @@ const HE: LandingContent = {
     themeToLight: 'מעבר לתצוגה בהירה',
   },
   hero: {
-    title: 'תוכנת הנהלת חשבונות שעושה את העבודה בעצמה.',
+    title: 'הספרים שלכם. על טייס אוטומטי.',
+    titleLines: ['הספרים שלכם.', 'על טייס אוטומטי.'],
     subtitle:
-      'Accounter קורא כל יום את הבנקים, הכרטיסים והמייל, מצליב כל תנועה לחשבונית שלה וכותב את פקודות היומן. המע״מ, השכר, הטפסים השנתיים והדוחות יוצאים מאותם ספרים. המערכת בקוד פתוח, ובנויה לחברות ישראליות.',
+      'בנקים, כרטיסים ומייל ליומן אחד — וממנו מע״מ, שכר, דוחות וטפסי המס. קוד פתוח, לחברות ישראליות.',
     requestAccess: 'בקשת גישה',
-    seeHow: 'איך זה עובד',
+    seeHow: 'ראו את זה עובד',
     accessNote: 'כדי להיכנס, צרו משתמש ובקשו סביבת עבודה לחברה שלכם. כבר יש לכם משתמש?',
     login: 'התחברות',
+    proof: 'קוד פתוח ברישיון MIT, עם 11 טפסים ו-API לסוכני AI.',
+  },
+  ticker: {
+    label: 'בנקים, כרטיסים, טפסים ורישיון קוד פתוח',
+    items: [
+      'בנק הפועלים',
+      'בנק לאומי',
+      'דיסקונט',
+      'Payoneer',
+      'ישראכרט',
+      'אמריקן אקספרס',
+      'כאל',
+      'מקס',
+      'PCN874',
+      'טופס 6111',
+      'טופס 1214',
+      'רישיון MIT',
+    ],
   },
   example: {
     caption: 'תנועה אחת, כפי ש־Accounter שומר אותה',
@@ -753,75 +936,113 @@ const HE: LandingContent = {
         'שני סוגי קלט גולמי הופכים לפקודות יומן. היומן הופך לקבצים שמגישים ולדוחות שקוראים.',
     },
     stages: [
-      { label: 'תנועות', caption: 'בנקים · כרטיסים · קריפטו · ני״ע · פיקדונות' },
-      { label: 'מסמכים', caption: 'חשבוניות · קבלות · מייל · דרייב' },
-      { label: 'יומן', caption: 'מוצלב, נוצר ומאומת' },
-      { label: 'קבצי מס', caption: 'מע״מ · PCN874 · 6111 · 1214 · קובץ אחיד' },
-      { label: 'דוחות', caption: 'רווח והפסד · מאזן · ביקורת שנתית' },
+      {
+        id: 'transactions',
+        label: 'תנועות',
+        caption: 'בנקים · כרטיסים · קריפטו · ני״ע · פיקדונות',
+      },
+      { id: 'documents', label: 'מסמכים', caption: 'חשבוניות · קבלות · מייל · דרייב' },
+      { id: 'ledger', label: 'יומן', caption: 'מוצלב, נוצר ומאומת' },
+      { id: 'tax', label: 'קבצי מס', caption: 'מע״מ · PCN874 · 6111 · 1214 · קובץ אחיד' },
+      { id: 'reports', label: 'דוחות', caption: 'רווח והפסד · מאזן · ביקורת שנתית' },
     ],
     note: 'כל שלב מתעדכן כשמגיעים נתונים חדשים, לא פעם בחודש.',
+    live: 'מתעדכן חי',
+    visuals: {
+      columns: { date: 'תאריך', details: 'פרטים', amount: 'סכום' },
+      extracted: 'שדות שנקראו מהמסמך',
+      balanced: 'חובה שווה לזכות',
+    },
   },
   compliance: {
     heading: {
       title: 'הטפסים והקבצים שרשות המסים מבקשת',
       description: 'כל אחד מאלה יוצא מהספרים שלכם, בפורמט שהרשות מגדירה.',
     },
-    columns: { code: 'טופס או קובץ', what: 'מה Accounter עושה' },
+    ready: 'מוכן להגשה',
+    groups: [
+      {
+        id: 'ongoing',
+        title: 'מע״מ ודיווח שוטף',
+        note: 'מה שיוצא כל חודש, או בכל פעם שמסמך צריך מספר.',
+      },
+      {
+        id: 'annual',
+        title: 'שנתי וביקורת',
+        note: 'הדוחות השנתיים, הקידודים שמתלווים אליהם והדוחות שמאחוריהם.',
+      },
+      {
+        id: 'payroll',
+        title: 'שכר וטפסים',
+        note: 'מה שריצת שכר מפיקה לבנק ולכל עובד.',
+      },
+    ],
     rows: [
       {
+        group: 'ongoing',
         code: 'PCN874',
         title: 'קובץ הדיווח התקופתי למע״מ',
         description: 'נבנה מהחודש כפי שהוא, מאומת, ואז ננעל.',
       },
       {
-        code: '6111',
-        title: 'קידוד הדוחות הכספיים',
-        description: 'נוצר, מפוענח ומאומת, עם קידוד עברית תקין.',
-      },
-      {
+        group: 'ongoing',
         code: 'קובץ אחיד',
         title: 'מבנה אחיד',
         description: 'INI.TXT ו־BKMVDATA.TXT לפי מפרט שע״ם 1.31.',
       },
       {
-        code: '1214',
-        title: 'הדוח השנתי לחברה',
-        description: 'עורך לטופס, והקובץ שהרשות מקבלת.',
-      },
-      {
-        code: '973 · 901א',
-        title: 'טופסי הטבות מס',
-        description: 'למפעל מועדף ולמפעל טכנולוגי, מתוך מסלולי ההטבות שלכם.',
-      },
-      {
-        code: '1342',
-        title: 'טופס הפחת',
-        description: 'לאורך שנים, להדפסה או כגיליון.',
-      },
-      {
-        code: '102 · 126',
-        title: 'דיווחי ניכויים של מעסיק',
-        description: 'חודשי ושנתי, מתוך ריצות השכר.',
-      },
-      {
-        code: '101 · 106',
-        title: 'טופסי עובד',
-        description: 'כרטיס העובד והאישור השנתי, כקובצי PDF.',
-      },
-      {
-        code: 'מס״ב',
-        title: 'זיכויים במס״ב',
-        description: 'הקובץ שהבנק מקבל למשכורות ולספקים.',
-      },
-      {
+        group: 'ongoing',
         code: 'מספרי הקצאה',
         title: 'חשבוניות ישראל',
         description: 'במעקב על כל מסמך שדורש מספר.',
       },
       {
+        group: 'ongoing',
         code: 'רולינג',
         title: 'עמידה בהחלטת מיסוי',
         description: 'דוח לעסק שפועל תחת החלטת מיסוי.',
+      },
+      {
+        group: 'annual',
+        code: '6111',
+        title: 'קידוד הדוחות הכספיים',
+        description: 'נוצר, מפוענח ומאומת, עם קידוד עברית תקין.',
+      },
+      {
+        group: 'annual',
+        code: '1214',
+        title: 'הדוח השנתי לחברה',
+        description: 'עורך לטופס, והקובץ שהרשות מקבלת.',
+      },
+      {
+        group: 'annual',
+        code: '973 · 901א',
+        title: 'טופסי הטבות מס',
+        description: 'למפעל מועדף ולמפעל טכנולוגי, מתוך מסלולי ההטבות שלכם.',
+      },
+      {
+        group: 'annual',
+        code: '1342',
+        title: 'טופס הפחת',
+        description: 'לאורך שנים, להדפסה או כגיליון.',
+      },
+      {
+        group: 'payroll',
+        code: '102 · 126',
+        title: 'דיווחי ניכויים של מעסיק',
+        description: 'חודשי ושנתי, מתוך ריצות השכר.',
+      },
+      {
+        group: 'payroll',
+        code: '101 · 106',
+        title: 'טופסי עובד',
+        description: 'כרטיס העובד והאישור השנתי, כקובצי PDF.',
+      },
+      {
+        group: 'payroll',
+        code: 'מס״ב',
+        title: 'זיכויים במס״ב',
+        description: 'הקובץ שהבנק מקבל למשכורות ולספקים.',
       },
     ],
   },
@@ -872,55 +1093,88 @@ const HE: LandingContent = {
       {
         title: 'תצוגה אחת לכל תנועה',
         description: 'תנועה, מסמך ופקודות יומן מחוברים יחד, ברשימה שנטענת תוך כדי גלילה.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'הצלבה',
         description: 'מסמכים ותנועות מוצאים זה את זה. מה שלא בטוח מסומן לבדיקה.',
+        tier: 'large',
+        visual: 'matching',
       },
       {
         title: 'סידור בלחיצה',
         description:
           'עמלות בנק ממוזגות להעברות שלהן וחשבוניות לתשלומים שמזכירים אותן, כהצעות שאתם מאשרים.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'דיונים על כל דבר',
         description:
           'פותחים נושא על תנועה, מסמך או העברה. מתייגים עמית, סוגרים, ומסננים לפי מה שפתוח.',
+        tier: 'large',
+        visual: 'discussions',
       },
       {
         title: 'ביקורת שנתית, שלב אחרי שלב',
         description: 'סוף שנה מודרך: הגדרות החברה, בדיקות, תבניות עבודה, ואז תבניות סופיות נעולות.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'דוחות עם היסטוריה',
         description:
           'בונים דוח, שומרים כתבנית, מצלמים מצב, ורואים בדיוק מה השתנה מאז שרואה החשבון אישר.',
+        tier: 'large',
+        visual: 'reports',
       },
       {
         title: 'ניירות ערך',
         description: 'אחזקות, רווחי הון בשיטת FIFO, שווי הוגן לסוף שנה והדוח החצי־שנתי.',
+        tier: 'large',
+        visual: 'securities',
       },
       {
         title: 'פיקדונות ופחת',
         description: 'פיקדונות עם אירועי המס שלהם על ציר זמן. נכסים עם מימושים ועלות במטבע חוץ.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'מע״מ חודשי',
         description: 'קובץ PCN874 נבנה מעצמו כשהמסמכים מגיעים. מתקנים מה שסומן, מאמתים ונועלים.',
+        tier: 'medium',
+        visual: null,
       },
       {
         title: 'מטבע חוץ וקריפטו',
         description: 'שער יציג ושער בנק זה לצד זה, שערוך לסוף שנה והצמדה למדד מהלמ״ס.',
+        tier: 'compact',
+        visual: null,
       },
       {
         title: 'לקוחות וספקים',
         description: 'חוזים, חיוב חוזר והפקה בחשבונית ירוקה, כשמספרי ההקצאה מטופלים בשבילכם.',
+        tier: 'medium',
+        visual: 'customer',
       },
       {
         title: 'כמה עסקים',
         description: 'יותר מעסק אחד בסביבת עבודה, לכל אחד יומן ודיווחים משלו.',
+        tier: 'compact',
+        visual: null,
       },
     ],
+    visuals: {
+      matched: 'הוצלב',
+      review: 'מסומן לבדיקה',
+      openIssue: 'נושא פתוח',
+      resolved: 'נסגר',
+      comment: 'אפשר לבדוק את החשבונית?',
+      savedSnapshot: 'תמונת מצב נשמרה',
+      gain: 'רווח FIFO',
+    },
   },
   roles: {
     heading: {
@@ -978,6 +1232,8 @@ const HE: LandingContent = {
     ],
     connectBefore: 'מחברים אותו ב־',
     connectAfter: ' ברגע שיש לכם סביבת עבודה.',
+    copy: 'העתקת כתובת MCP',
+    copied: 'הועתק',
     transcriptTitle: 'שיחה לדוגמה',
     speakers: { you: 'אתם', agent: 'הסוכן' },
     transcript: [
@@ -1140,11 +1396,15 @@ const HE: LandingContent = {
     },
   },
   faq: {
-    heading: { title: 'שאלות נפוצות' },
+    heading: {
+      title: 'שאלות נפוצות',
+      description: 'גישה, סוכני AI, רואי חשבון והרצה עצמית.',
+    },
   },
   footer: {
     tagline: 'תוכנת הנהלת חשבונות בקוד פתוח לחברות בישראל.',
     maintainedBy: 'מנוהל על ידי',
+    faqLink: 'שאלות',
   },
 };
 

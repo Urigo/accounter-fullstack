@@ -1,21 +1,15 @@
-import { useEffect, useState, type ReactElement } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Copy } from 'lucide-react';
+import type { ReactElement } from 'react';
 import { ACCESS_REQUEST_EMAIL, accessRequestMailto } from '@/lib/access-request.js';
 import { useLogin } from '../../hooks/use-login.js';
-import { BrandIcon, GITHUB_MARK } from './landing-brand-icons.js';
+import { CopyButton, PublicButton, PublicLinkButton } from '../public/primitives.js';
 import { GITHUB_URL } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
-import { buttonClass, ButtonLink, Ltr, Section, SectionHeading } from './landing-ui.js';
+import { LandingIntro, LandingSection, Ltr } from './landing-ui.js';
 
 /**
- * Who can get in, and what happens next. Visitors used to meet two buttons, "Log in" and "Request
- * access", with nothing saying which was theirs: signing in without an invitation ends on a screen
- * with no workspace, and the request was a blank email. Each of the three people who arrive here
- * gets their own way in, and the one that takes days says what the days are for.
- *
- * A company's request is sent from the app, by the person who will own the workspace: they create
- * a login, and the screen they land on has the form. The email is still here, for someone who
- * would rather write first.
+ * Who can get in, and what happens next. A company's request is sent from the app, by the person
+ * who will own the workspace: they create a login, and the screen they land on has the form. The
+ * email is here for someone who would rather write first.
  */
 export function LandingAccess(): ReactElement {
   const login = useLogin();
@@ -23,115 +17,83 @@ export function LandingAccess(): ReactElement {
   const { access } = content;
 
   return (
-    <Section id="get-started" tone="surface">
-      <SectionHeading {...access.heading} />
+    <LandingSection id="get-started" tone="paper" className="border-t border-[var(--pub-line)]">
+      <LandingIntro heading={access.heading} />
 
-      <div className="mt-12 grid gap-6 lg:grid-cols-12">
-        <article className="rounded-hc-lg bg-hc-raised p-6 shadow-hc-panel sm:p-8 lg:col-span-7">
-          <h3 className="font-hc-serif text-2xl text-hc-fg">{access.company.title}</h3>
-          <p className="hc-voice-body mt-2 text-hc-fg-2">{access.company.description}</p>
+      <div className="mt-10 grid gap-12 lg:mt-14 lg:grid-cols-12 lg:gap-14">
+        <div className="min-w-0 lg:col-span-7">
+          <h3 className="pub-h3 text-[var(--pub-fg)]">{access.company.title}</h3>
+          <p className="mt-3 max-w-xl text-base leading-relaxed text-[var(--pub-fg-2)]">
+            {access.company.description}
+          </p>
 
-          <ol className="mt-6 border-b border-hc-line-subtle">
+          <ol className="mt-8 grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {access.company.steps.map((step, index) => (
-              <li
-                key={step}
-                className="hc-voice-body flex gap-4 border-t border-hc-line-subtle py-3 text-hc-fg"
-              >
-                <Ltr className="hc-code pt-0.5 text-hc-fg-3">{index + 1}</Ltr>
-                {step}
+              <li key={step} className="flex gap-3 border-t border-[var(--pub-line)] pt-4">
+                <span
+                  aria-hidden="true"
+                  className="pub-mono text-xs font-medium text-[var(--pub-accent-fg)]"
+                >
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <p className="text-sm leading-relaxed text-[var(--pub-fg-2)]">{step}</p>
               </li>
             ))}
           </ol>
 
-          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <button
-              type="button"
-              className={buttonClass('primary', 'lg')}
-              onClick={() => void login({ signUp: true })}
-            >
+          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-4">
+            <PublicButton className="pub-btn--lg" onClick={() => void login({ signUp: true })}>
               {access.company.action}
-              <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
-            </button>
+            </PublicButton>
             {/* The link needs a mail program. The address can be copied by everyone else. */}
-            <p className="hc-body-dense flex flex-wrap items-center gap-x-2 gap-y-1 text-hc-fg-2">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--pub-fg-2)]">
               {access.company.orWrite}
               <a
                 href={accessRequestMailto(lang)}
-                className="hc-focus rounded-hc-sm underline underline-offset-4"
+                className="pub-mono rounded-sm font-medium text-[var(--pub-fg)] underline decoration-[var(--pub-accent)] decoration-[1.5px] underline-offset-[3px]"
               >
-                <Ltr className="hc-code text-hc-fg">{ACCESS_REQUEST_EMAIL}</Ltr>
+                <Ltr>{ACCESS_REQUEST_EMAIL}</Ltr>
               </a>
-              <CopyAddress copy={access.company.copy} copied={access.company.copied} />
+              <CopyButton
+                value={ACCESS_REQUEST_EMAIL}
+                label={access.company.copy}
+                copiedLabel={access.company.copied}
+              />
             </p>
           </div>
-        </article>
+        </div>
 
-        <div className="flex flex-col gap-6 lg:col-span-5">
-          <article className="flex grow flex-col rounded-hc-lg p-6 inset-ring inset-ring-hc-line">
-            <h3 className="font-hc-serif text-2xl text-hc-fg">{access.invited.title}</h3>
-            <p className="hc-voice-body mt-2 grow text-hc-fg-2">{access.invited.description}</p>
+        <div className="flex min-w-0 flex-col gap-8 lg:col-span-5">
+          <section className="border-t border-[var(--pub-line)] pt-5">
+            <h3 className="text-lg font-semibold text-[var(--pub-fg)]">{access.invited.title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--pub-fg-2)]">
+              {access.invited.description}
+            </p>
             <div className="mt-5">
-              <button
-                type="button"
-                className={buttonClass('secondary')}
-                onClick={() => void login()}
-              >
+              <PublicButton variant="secondary" onClick={() => void login()}>
                 {access.invited.action}
-              </button>
+              </PublicButton>
             </div>
-          </article>
+          </section>
 
-          <article className="flex grow flex-col rounded-hc-lg p-6 inset-ring inset-ring-hc-line">
-            <h3 className="font-hc-serif text-2xl text-hc-fg">{access.selfHost.title}</h3>
-            <p className="hc-voice-body mt-2 grow text-hc-fg-2">{access.selfHost.description}</p>
+          <section className="border-t border-[var(--pub-line)] pt-5">
+            <h3 className="text-lg font-semibold text-[var(--pub-fg)]">{access.selfHost.title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--pub-fg-2)]">
+              {access.selfHost.description}
+            </p>
             <div className="mt-5">
-              <ButtonLink href={GITHUB_URL} target="_blank" rel="noreferrer" variant="secondary">
-                <BrandIcon mark={GITHUB_MARK} className="size-4 fill-current" />
+              <PublicLinkButton
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noreferrer"
+                variant="secondary"
+              >
                 {access.selfHost.action}
-                <ArrowUpRight className="rtl:-scale-x-100" aria-hidden="true" />
-              </ButtonLink>
+              </PublicLinkButton>
             </div>
-          </article>
+          </section>
         </div>
       </div>
-    </Section>
-  );
-}
-
-/** Copies the address, and says so for a moment. Where the clipboard is refused it does nothing. */
-function CopyAddress({ copy, copied }: { copy: string; copied: string }): ReactElement {
-  const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    if (!done) {
-      return;
-    }
-    const timer = window.setTimeout(() => setDone(false), 2000);
-    return (): void => window.clearTimeout(timer);
-  }, [done]);
-
-  const label = done ? copied : copy;
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className="hc-focus flex size-7 cursor-pointer items-center justify-center rounded-hc-sm text-hc-fg-3 transition-colors hover:bg-hc-neutral hover:text-hc-fg"
-      onClick={() => {
-        void navigator.clipboard?.writeText(ACCESS_REQUEST_EMAIL).then(
-          () => setDone(true),
-          () => undefined,
-        );
-      }}
-    >
-      {done ? (
-        <Check className="size-4 text-hc-success" aria-hidden="true" />
-      ) : (
-        <Copy className="size-4" aria-hidden="true" />
-      )}
-      <span aria-live="polite" className="sr-only">
-        {done ? copied : ''}
-      </span>
-    </button>
+    </LandingSection>
   );
 }

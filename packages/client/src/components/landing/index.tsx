@@ -14,9 +14,9 @@ import { LandingNav } from './landing-nav.js';
 import { LandingOpenSource } from './landing-open-source.js';
 import { LandingPayroll } from './landing-payroll.js';
 import { LandingRoadmap } from './landing-roadmap.js';
-import { LandingRoles } from './landing-roles.js';
 import { landingLangOfPath } from './landing-seo.js';
-import './landing.css';
+import { LandingTicker } from './landing-ticker.js';
+import '../../styles/public.css';
 
 /**
  * Public marketing page, served to visitors without a session: Hebrew at `/`
@@ -27,11 +27,8 @@ import './landing.css';
  * beyond the Log in button.
  *
  * Direction is set on the page root as well as on the document, so the page
- * reads right from its first render.
- *
- * Drawn with Honeycomb, the design system of GraphQL Hive's console: the tokens
- * and fonts are loaded for the whole app, and the page follows the app's light
- * or dark theme (the switch is in the nav). See `styles/honeycomb/README.md`.
+ * reads right from its first render. Its visual language is Paper, Ink & Cobalt
+ * (`styles/public.css`), scoped under `.public-site`.
  */
 export function LandingPage(): ReactElement {
   // One component for both addresses, so moving between the languages updates the page in place.
@@ -72,16 +69,20 @@ function LandingDocument(): ReactElement {
     <div
       dir={content.dir}
       lang={lang}
-      className="min-h-screen bg-hc-canvas font-hc-sans tracking-normal text-hc-fg antialiased"
+      data-pub-tone="paper"
+      className="public-site relative min-h-screen overflow-x-clip antialiased"
     >
+      <a href="#main" className="pub-skip">
+        {content.nav.skipToContent}
+      </a>
       <LandingNav />
-      <main>
+      <main id="main">
         <LandingHero />
+        <LandingTicker />
         <LandingHowItWorks />
         <LandingCompliance />
         <LandingPayroll />
         <LandingFeatures />
-        <LandingRoles />
         <LandingAgents />
         <LandingIntegrations />
         <LandingOpenSource />

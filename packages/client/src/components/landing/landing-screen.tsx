@@ -33,7 +33,7 @@ export function LandingScreen({
 
   return (
     <figure className={className} data-screen={name}>
-      <div className="overflow-hidden rounded-hc-lg bg-hc-raised shadow-hc-panel inset-ring inset-ring-hc-line">
+      <div className="overflow-hidden rounded-[20px] border border-[var(--pub-line)] bg-[var(--pub-card-solid)] p-1.5 shadow-[0_1px_2px_rgb(10_13_18/0.04),0_16px_40px_rgb(10_13_18/0.08)]">
         <img
           src={screenUrl(name, lang, theme, SCREEN_WIDTHS[0])}
           srcSet={SCREEN_WIDTHS.map(
@@ -45,10 +45,10 @@ export function LandingScreen({
           alt={alt}
           loading="lazy"
           decoding="async"
-          className="block h-auto w-full"
+          className="block h-auto w-full rounded-[14px]"
         />
       </div>
-      <figcaption className="hc-body-dense mt-3 text-hc-fg-3">
+      <figcaption className="pub-caption mt-3">
         {caption} {content.screenNote}
       </figcaption>
     </figure>

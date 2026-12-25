@@ -49,7 +49,7 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
     description:
       'Accounter קורא כל יום את הבנקים, כרטיסי האשראי והמייל, מצליב כל תנועה לחשבונית שלה וכותב את פקודות היומן. מע״מ, שכר והדוחות השנתיים יוצאים מאותם ספרים.',
     image: '/og-he.png',
-    imageAlt: 'Accounter: תוכנת הנהלת חשבונות שעושה את העבודה בעצמה',
+    imageAlt: 'Accounter: הספרים שלכם. על טייס אוטומטי.',
     faq: [
       {
         question: 'אפשר פשוט להירשם?',
@@ -89,7 +89,7 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
     description:
       'Accounter reads your banks, cards and email every day, matches each transaction to its invoice and writes the ledger. Israeli VAT, payroll and tax forms included.',
     image: '/og-en.png',
-    imageAlt: 'Accounter: accounting software that does the bookkeeping',
+    imageAlt: 'Accounter: Your books, on autopilot.',
     faq: [
       {
         question: 'Can I sign up on my own?',

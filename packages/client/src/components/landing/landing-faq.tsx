@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
 import { Plus } from 'lucide-react';
+import { DisplayHeading, Lede } from '../public/primitives.js';
 import { useLandingContent } from './landing-i18n.js';
 import { LANDING_SEO } from './landing-seo.js';
-import { SplitSection } from './landing-ui.js';
+import { LandingSection } from './landing-ui.js';
 
 /**
  * The questions are the ones search engines are given as structured data (`landing-seo.ts`), so
@@ -12,27 +13,41 @@ import { SplitSection } from './landing-ui.js';
 export function LandingFaq(): ReactElement {
   const { lang, content } = useLandingContent();
   const entries = LANDING_SEO[lang].faq;
+  const { heading } = content.faq;
 
   return (
-    <SplitSection id="faq" heading={content.faq.heading}>
-      <div className="border-b border-hc-line">
-        {entries.map((entry, index) => (
-          <details
-            key={entry.question}
-            open={index === 0}
-            className="group border-t border-hc-line"
-          >
-            <summary className="hc-focus flex cursor-pointer list-none items-center justify-between gap-4 rounded-hc-sm py-4 font-hc-serif text-xl text-hc-fg [&::-webkit-details-marker]:hidden">
-              {entry.question}
-              <Plus
-                className="size-4 shrink-0 text-hc-fg-3 transition-transform group-open:rotate-45"
-                aria-hidden="true"
-              />
-            </summary>
-            <p className="hc-voice-body max-w-2xl pb-5 text-hc-fg-2">{entry.answer}</p>
-          </details>
-        ))}
+    <LandingSection id="faq" tone="mist">
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-12">
+        <div className="lg:sticky lg:top-24 lg:col-span-4 lg:self-start">
+          <DisplayHeading as="h2" size="h2">
+            {heading.title}
+          </DisplayHeading>
+          {heading.description ? (
+            <Lede className="mt-4 max-w-md">{heading.description}</Lede>
+          ) : null}
+        </div>
+
+        <div className="border-b border-[var(--pub-line)] lg:col-span-8">
+          {entries.map((entry, index) => (
+            <details
+              key={entry.question}
+              open={index === 0}
+              className="group border-t border-[var(--pub-line)]"
+            >
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-5 text-start text-lg leading-snug font-semibold text-[var(--pub-fg)] sm:text-xl [&::-webkit-details-marker]:hidden">
+                {entry.question}
+                <Plus
+                  className="size-5 shrink-0 text-[var(--pub-fg-3)] transition-transform duration-200 group-open:rotate-45"
+                  aria-hidden="true"
+                />
+              </summary>
+              <p className="max-w-2xl pb-6 text-base leading-relaxed text-[var(--pub-fg-2)]">
+                {entry.answer}
+              </p>
+            </details>
+          ))}
+        </div>
       </div>
-    </SplitSection>
+    </LandingSection>
   );
 }
