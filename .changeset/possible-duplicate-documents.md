@@ -1,7 +1,6 @@
 ---
 '@accounter/server': patch
 '@accounter/client': patch
-'@accounter-helper/migrations': patch
 ---
 
 Warn about possible duplicate documents. A document now lists the other documents of the same
