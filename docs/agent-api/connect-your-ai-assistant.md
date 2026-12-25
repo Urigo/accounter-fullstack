@@ -42,7 +42,8 @@ yet too. You can tell by the menu under your initials in Accounter: it has an **
      then `/mcp` in a session.
    - **Cursor:** as [below](#cursor), without the `auth` part.
    - **Others:** as in [the list below](#assistants-that-are-not-set-up-yet).
-2. Connect, and sign in to Accounter in the window that opens, unless you are signed in there.
+2. Connect, and sign in to Accounter in the window that opens. It asks for that even if you are
+   signed in already, unless you did so in the last 15 minutes.
 3. Accounter shows the name the app gives itself and where your answer goes. Choose **Only read** or
    **Read and make changes**. Select **Allow** only if you have just started this yourself.
 

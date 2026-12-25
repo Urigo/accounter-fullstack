@@ -10,19 +10,24 @@ const request = zod.object({
   redirect_uris: zod.array(zod.string().min(1).max(2000)).min(1).max(20),
 });
 
-/** Schemes that run or open something in the browser itself, instead of an app. */
-const BROWSER_SCHEMES = new Set([
-  'about:',
-  'blob:',
-  'data:',
-  'file:',
-  'filesystem:',
-  'javascript:',
-  'vbscript:',
-  'view-source:',
+/**
+ * The schemes of apps that take answers at an address such as `cursor://`. Any other has to be a
+ * domain name in reverse, such as `com.example.app` (RFC 8252, sections 7.1 and 8.4): plenty of
+ * short ones belong to a browser or the system and open whatever website they are given, and the
+ * page where a person decides could not tell them which.
+ */
+const APP_SCHEMES = new Set([
+  'claude:',
+  'cursor:',
+  'raycast:',
+  'vscode:',
+  'vscode-insiders:',
+  'warp:',
+  'windsurf:',
+  'zed:',
 ]);
 
-/** Whether an answer sent there reaches the app, and nobody on the way. */
+/** Whether an answer sent there reaches the app that the person is told of, and nobody else. */
 function isSafeRedirect(uri: string): boolean {
   const url = URL.parse(uri);
   if (!url || uri.includes('#') || url.username || url.password) {
@@ -34,8 +39,7 @@ function isSafeRedirect(uri: string): boolean {
     case 'http:':
       return isLoopbackUrl(uri);
     default:
-      // An app on the person's computer or phone, such as `cursor://`.
-      return !BROWSER_SCHEMES.has(url.protocol);
+      return url.protocol.includes('.') || APP_SCHEMES.has(url.protocol);
   }
 }
 
@@ -79,7 +83,7 @@ export async function readRegistration(
       refused: {
         error: 'invalid_redirect_uri',
         error_description:
-          'Each redirect URI must use https, http on localhost, or a scheme of the app, and have no fragment',
+          'Each redirect URI must use https, http on localhost, or a scheme of the app that is a domain name in reverse, such as com.example.app, and have no fragment',
       },
     };
   }

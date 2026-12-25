@@ -4,7 +4,7 @@ import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limi
 import type { Browser } from '../modules/auth/providers/sign-in.provider.js';
 import { UserSessionsProvider } from '../modules/auth/providers/user-sessions.provider.js';
 import { getLogger, serializeError } from '../observability/log.js';
-import { clientInfoOf } from './client-info.js';
+import { clientInfoOf, placeOf } from './client-info.js';
 import type { SignInConfig } from './config.js';
 import { readCookie, sessionCookieName } from './cookies.js';
 import { SignInError } from './sign-in-error.js';
@@ -40,7 +40,7 @@ export function pageCalls(config: SignInConfig, injector: Pick<Injector, 'get'>)
     try {
       // Generous, since an office shares one address. Emails have a tighter limit of their own.
       const allowed = await rateLimits.allow([
-        { action: 'auth', key: client.ipAddress ?? 'unknown', limit: 100, windowSeconds: 5 * 60 },
+        { action: 'auth', key: placeOf(client), limit: 100, windowSeconds: 5 * 60 },
       ]);
       if (!allowed) {
         throw new SignInError('RATE_LIMITED');

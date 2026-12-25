@@ -147,8 +147,8 @@ export default gql`
     id: ID!
     " The name the app gave itself, which nobody checked; null when it gave none "
     name: String
-    " Where the app takes the caller after they allow it, such as claude.ai; null when that is a program on their own computer "
-    host: String
+    " Where the app took the caller after they allowed it: a website, such as claude.ai, or the address of an app, such as cursor://anysphere.cursor-mcp/oauth/callback. Null when that is a program on their own computer "
+    address: String
     " What the caller allowed it to do "
     access: AccessTokenAccess!
     connectedAt: DateTime!

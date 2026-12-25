@@ -11,7 +11,7 @@ import {
   fetchConnectionRequest,
   type ConnectionRequest,
 } from '../../lib/auth-api.js';
-import { opensSignedIn } from '../../lib/cookie-session.js';
+import { onSignedInElsewhere, opensSignedIn } from '../../lib/cookie-session.js';
 import { ROUTES } from '../../router/routes.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
 import { Alert, AlertDescription } from '../ui/alert.js';
@@ -24,8 +24,8 @@ import { Spinner } from '../ui/spinner.js';
  * Where a person decides whether an AI assistant, or another app, may work in their books. The
  * server sends them here in the middle of connecting it, and both answers lead back to the app.
  *
- * An app can call itself anything, so what stands first is where its answer goes: the website the
- * person would be sent back to, or a program on this computer.
+ * An app can call itself anything, so what stands first is where its answer goes: the website or the
+ * app that the person would be sent back to, or a program on this computer.
  */
 export function ConnectPage(): ReactElement {
   const { uid = '' } = useParams<{ uid: string }>();
@@ -35,6 +35,7 @@ export function ConnectPage(): ReactElement {
   const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback((): void => {
+    setRequest(null);
     setFailure(null);
     fetchConnectionRequest(uid).then(setRequest, (reason: unknown) =>
       setFailure(authErrorCode(reason)),
@@ -45,26 +46,28 @@ export function ConnectPage(): ReactElement {
       load();
     }
   }, [load]);
+  // Somebody else is signed in now, and it would be their books.
+  useEffect(() => onSignedInElsewhere(load), [load]);
 
   if (!opensSignedIn) {
     return <Navigate to={ROUTES.LOGIN} state={{ returnTo: ROUTES.CONNECT(uid) }} replace />;
-  }
-  const refused = error ?? failure;
-  if (refused === 'UNAUTHENTICATED') {
-    return <Navigate to={signInAgain(uid)} replace />;
-  }
-  if (refused === 'LINK_EXPIRED') {
-    return (
-      <Frame title={t('This request is over')}>
-        <p>{t('It waited too long, or was already answered. Start again from the app.')}</p>
-      </Frame>
-    );
   }
   if (answered) {
     // Most apps take the page away now. One on this computer may leave it standing.
     return (
       <Frame title={answered === 'allow' ? t('Connected') : t('Not connected')}>
         <p>{t('Go back to the app. This tab can be closed.')}</p>
+      </Frame>
+    );
+  }
+  const refused = error ?? failure;
+  if (refused === 'UNAUTHENTICATED' || refused === 'REAUTH_REQUIRED') {
+    return <Navigate to={signInAgain(uid)} replace />;
+  }
+  if (refused === 'LINK_EXPIRED') {
+    return (
+      <Frame title={t('This request is over')}>
+        <p>{t('It waited too long, or was already answered. Start again from the app.')}</p>
       </Frame>
     );
   }
@@ -99,7 +102,9 @@ export function ConnectPage(): ReactElement {
       request={request}
       pending={pending}
       error={error}
-      onAllow={access => answer('allow', () => allowConnection(uid, access))}
+      onAllow={access =>
+        answer('allow', () => allowConnection(uid, { access, accountId: request.account.id }))
+      }
       onDeny={() => answer('deny', () => denyConnection(uid))}
     />
   );
@@ -145,8 +150,8 @@ function Decision({
   return (
     <Frame
       title={
-        app.host
-          ? t('{app} wants to work in your books', { app: app.host })
+        app.address
+          ? t('{app} wants to work in your books', { app: app.address })
           : t('A program on your computer wants to work in your books')
       }
     >
@@ -163,7 +168,7 @@ function Decision({
           </Fact>
         ) : null}
         <Fact term={t('Your account')}>
-          <bdi className="break-words">{account.email}</bdi>
+          <bdi className="break-words">{account.email ?? t('No email address')}</bdi>
           <Link className="ms-2 font-normal underline underline-offset-4" to={signInAgain(uid)}>
             {t('Use another one')}
           </Link>

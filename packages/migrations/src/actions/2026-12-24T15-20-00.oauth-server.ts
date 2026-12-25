@@ -7,6 +7,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   wait for a person, codes, grants, refresh tokens), one row per record. `id` is the SHA-256 of the
  *   record's identifier, because for a code or a refresh token the identifier is the secret itself.
  *   `user_id` ties a person's grants and tokens to their account, to list and revoke them.
+ *   `redirect_uri`, on a grant, is where the person saw their answer go when they allowed the app: an
+ *   app may register several such addresses, and only this one tells the person which app it is.
  * - `oauth_signing_keys`: the keys access tokens are signed with, encrypted with
  *   CREDENTIALS_ENCRYPTION_KEY. The server creates the first one itself, so there is nothing to set up.
  *
@@ -27,6 +29,7 @@ export default {
                               CONSTRAINT oauth_records_user_id_fk
                                 REFERENCES accounter_schema.user_accounts (id)
                                 ON UPDATE CASCADE ON DELETE CASCADE,
+      redirect_uri TEXT,
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       consumed_at TIMESTAMPTZ,
       expires_at  TIMESTAMPTZ NOT NULL,
@@ -42,6 +45,8 @@ export default {
       'Records of the OAuth server that AI assistants sign in through: clients, codes, grants and refresh tokens';
     COMMENT ON COLUMN accounter_schema.oauth_records.id IS
       'SHA-256 of the identifier of the record, in hex: for codes and tokens the identifier is the secret';
+    COMMENT ON COLUMN accounter_schema.oauth_records.redirect_uri IS
+      'On a grant: where the app sent the person back to when they allowed it';
 
     CREATE TABLE accounter_schema.oauth_signing_keys (
       kid                   TEXT        NOT NULL CONSTRAINT oauth_signing_keys_pk PRIMARY KEY,

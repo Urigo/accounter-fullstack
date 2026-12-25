@@ -10,7 +10,7 @@ const { api, session } = vi.hoisted(() => {
   vi.stubEnv('VITE_AUTH_SESSIONS', '1');
   return {
     api: { fetchConnectionRequest: vi.fn(), allowConnection: vi.fn(), denyConnection: vi.fn() },
-    session: { opensSignedIn: true },
+    session: { opensSignedIn: true, onSignedInElsewhere: vi.fn() },
   };
 });
 
@@ -23,9 +23,9 @@ vi.mock('../../../lib/cookie-session.js', () => session);
 import { ConnectPage } from '../connect-page.js';
 
 const REQUEST: ConnectionRequest = {
-  app: { name: 'Totally Your Bank', host: 'assistant.example' },
+  app: { name: 'Totally Your Bank', address: 'assistant.example' },
   access: 'READ_WRITE',
-  account: { email: 'dana@example.com' },
+  account: { id: 'account-1', email: 'dana@example.com' },
   businesses: ['Example Ltd.', 'Another Ltd.'],
 };
 
@@ -34,6 +34,7 @@ const assign = vi.fn<(address: string) => void>();
 beforeEach(() => {
   vi.clearAllMocks();
   session.opensSignedIn = true;
+  session.onSignedInElsewhere.mockReturnValue(() => {});
   api.fetchConnectionRequest.mockResolvedValue(REQUEST);
   api.allowConnection.mockResolvedValue('https://assistant.example/callback?code=1');
   api.denyConnection.mockResolvedValue('https://assistant.example/callback?error=access_denied');
@@ -84,13 +85,36 @@ describe('the question', () => {
   });
 
   it('says when the app is a program on this computer', async () => {
-    api.fetchConnectionRequest.mockResolvedValue({ ...REQUEST, app: { name: null, host: null } });
+    api.fetchConnectionRequest.mockResolvedValue({
+      ...REQUEST,
+      app: { name: null, address: null },
+    });
     const container = await open();
 
     expect(container.querySelector('h1')?.textContent).toBe(
       'A program on your computer wants to work in your books',
     );
     expect(fact(container, 'It calls itself')).toBeUndefined();
+  });
+
+  it('is asked anew when somebody else signs in in another tab', async () => {
+    const container = await open();
+    const [onSignedIn] = session.onSignedInElsewhere.mock.calls[0];
+    api.fetchConnectionRequest.mockResolvedValue({
+      ...REQUEST,
+      account: { id: 'account-2', email: 'noa@example.com' },
+      businesses: ['Third Ltd.'],
+    });
+
+    await act(async () => onSignedIn({ email: 'noa@example.com' }));
+
+    expect(fact(container, 'Your account')).toContain('noa@example.com');
+    expect(container.textContent).not.toContain('Example Ltd.');
+    await clickOn(container, 'Allow');
+    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', {
+      access: 'READ_WRITE',
+      accountId: 'account-2',
+    });
   });
 
   it('lets the person sign in to another account first', async () => {
@@ -108,7 +132,10 @@ describe('the answer', () => {
 
     await clickOn(container, 'Allow');
 
-    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', 'READ_WRITE');
+    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', {
+      access: 'READ_WRITE',
+      accountId: 'account-1',
+    });
     expect(assign).toHaveBeenCalledExactlyOnceWith('https://assistant.example/callback?code=1');
     // A program on this computer may leave the page standing.
     expect(container.textContent).toContain('Go back to the app. This tab can be closed.');
@@ -123,7 +150,10 @@ describe('the answer', () => {
     await act(async () => onlyRead.querySelector('input')!.click());
     await clickOn(container, 'Allow');
 
-    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', 'READ');
+    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', {
+      access: 'READ',
+      accountId: 'account-1',
+    });
   });
 
   it('cannot allow more than the app asked for', async () => {
@@ -133,7 +163,10 @@ describe('the answer', () => {
     expect(fact(container, 'What it may do')).toBe('Only read');
     expect(container.querySelector('input')).toBeNull();
     await clickOn(container, 'Allow');
-    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith('request-1', 'READ');
+    expect(api.allowConnection).toHaveBeenCalledExactlyOnceWith(
+      'request-1',
+      expect.objectContaining({ access: 'READ' }),
+    );
   });
 
   it('refuses, and tells the app so', async () => {
@@ -146,6 +179,17 @@ describe('the answer', () => {
     expect(assign).toHaveBeenCalledExactlyOnceWith(
       'https://assistant.example/callback?error=access_denied',
     );
+  });
+
+  it('stands, also when somebody signs in in another tab afterwards', async () => {
+    const container = await open();
+    const [onSignedIn] = session.onSignedInElsewhere.mock.calls[0];
+    await clickOn(container, 'Allow');
+    api.fetchConnectionRequest.mockRejectedValue(new AuthApiError('LINK_EXPIRED'));
+
+    await act(async () => onSignedIn({ email: 'dana@example.com' }));
+
+    expect(container.querySelector('h1')?.textContent).toBe('Connected');
   });
 
   it('stays, with the reason, when the server did not take it', async () => {
@@ -181,13 +225,20 @@ describe('a request that cannot be answered here', () => {
     expect(api.fetchConnectionRequest).not.toHaveBeenCalled();
   });
 
-  it('has somebody whose session ended sign in again, and comes back', async () => {
-    api.fetchConnectionRequest.mockRejectedValue(new AuthApiError('UNAUTHENTICATED'));
+  it.each(['UNAUTHENTICATED', 'REAUTH_REQUIRED'])(
+    'has somebody who is refused with %s sign in again, and comes back',
+    async code => {
+      const signInAgain = '/login?reauth=1&returnTo=%2Fconnect%2Frequest-1';
+      api.fetchConnectionRequest.mockRejectedValueOnce(new AuthApiError(code));
+      expect((await open()).textContent).toContain(signInAgain);
 
-    expect((await open()).textContent).toContain(
-      '/login?reauth=1&returnTo=%2Fconnect%2Frequest-1',
-    );
-  });
+      // They thought about it for long.
+      api.allowConnection.mockRejectedValue(new AuthApiError(code));
+      const container = await open();
+      await clickOn(container, 'Allow');
+      expect(container.textContent).toContain(signInAgain);
+    },
+  );
 
   it('is over when it waited too long', async () => {
     api.allowConnection.mockRejectedValue(new AuthApiError('LINK_EXPIRED'));

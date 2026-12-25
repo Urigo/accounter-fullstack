@@ -14,7 +14,7 @@ const accountFragment = graphql`
     connectedApps {
       id
       name
-      host
+      address
       access
       connectedAt
       lastUsedAt
@@ -39,35 +39,37 @@ export function ConnectedAppsCard({
     >
       {connectedApps.length ? (
         <AccountList>
-          {connectedApps.map(({ id, name, host, access, connectedAt, lastUsedAt, expiresAt }) => {
-            const app = host ?? t('A program on your computer');
-            return (
-              <AccountRow
-                key={id}
-                icon={<Bot />}
-                title={<bdi>{app}</bdi>}
-                facts={[
-                  ACCESS_LABELS[access],
-                  // An app picks its own name, and nobody checks it.
-                  name ? t('Calls itself “{name}”', { name }) : null,
-                  t('Connected {date}', { date: showDay(connectedAt) }),
-                  showLastUse(lastUsedAt),
-                  t('Asks you again after {date}', { date: showDay(expiresAt) }),
-                ]}
-              >
-                <ConfirmationModal
-                  title={t('Disconnect "{name}"?', { name: app })}
-                  description={t('It loses access to your books at once.')}
-                  labels={{ confirm: t('Disconnect'), cancel: t('Cancel') }}
-                  onConfirm={() => void disconnectApp(id)}
+          {connectedApps.map(
+            ({ id, name, address, access, connectedAt, lastUsedAt, expiresAt }) => {
+              const app = address ?? t('A program on your computer');
+              return (
+                <AccountRow
+                  key={id}
+                  icon={<Bot />}
+                  title={<bdi className="break-words">{app}</bdi>}
+                  facts={[
+                    ACCESS_LABELS[access],
+                    // An app picks its own name, and nobody checks it.
+                    name ? t('Calls itself “{name}”', { name }) : null,
+                    t('Connected {date}', { date: showDay(connectedAt) }),
+                    showLastUse(lastUsedAt),
+                    t('Asks you again after {date}', { date: showDay(expiresAt) }),
+                  ]}
                 >
-                  <Button variant="outline" size="sm" disabled={fetching}>
-                    {t('Disconnect')}
-                  </Button>
-                </ConfirmationModal>
-              </AccountRow>
-            );
-          })}
+                  <ConfirmationModal
+                    title={t('Disconnect "{name}"?', { name: app })}
+                    description={t('It loses access to your books at once.')}
+                    labels={{ confirm: t('Disconnect'), cancel: t('Cancel') }}
+                    onConfirm={() => void disconnectApp(id)}
+                  >
+                    <Button variant="outline" size="sm" disabled={fetching}>
+                      {t('Disconnect')}
+                    </Button>
+                  </ConfirmationModal>
+                </AccountRow>
+              );
+            },
+          )}
         </AccountList>
       ) : (
         <p className="text-sm text-muted-foreground">{t('No app is connected.')}</p>

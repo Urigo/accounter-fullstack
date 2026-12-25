@@ -1,7 +1,6 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type { ClientInfo } from '../../../auth/client-info.js';
-import { isLoopbackUrl } from '../../../auth/config.js';
 import { WRITE_SCOPE } from '../../../auth/oauth/scopes.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type { IDisconnectAppQuery, IListConnectedAppsQuery } from '../types.js';
@@ -9,11 +8,12 @@ import type { AccessTokenAccess } from './access-tokens.provider.js';
 import { UserAccountsProvider } from './user-accounts.provider.js';
 
 // A grant is what a person allowed an app. Its refresh tokens carry its id, and each use makes one.
+// One without an address was never finished, so no token came of it.
 const listConnectedApps = sql<IListConnectedAppsQuery>`
   SELECT g.id, g.created_at, g.expires_at AS "expires_at!",
+    g.redirect_uri AS "redirect_uri!",
     g.payload -> 'resources' AS allowed_scopes,
     c.payload ->> 'client_name' AS client_name,
-    c.payload -> 'redirect_uris' AS redirect_uris,
     (
       SELECT MAX(t.created_at)
       FROM accounter_schema.oauth_records t
@@ -26,6 +26,7 @@ const listConnectedApps = sql<IListConnectedAppsQuery>`
     AND c.id = ENCODE(SHA256(CONVERT_TO(g.payload ->> 'clientId', 'UTF8')), 'hex')
   WHERE g.model = $grantModel!
     AND g.user_id = $userId!
+    AND g.redirect_uri IS NOT NULL
     AND g.expires_at > NOW()
   ORDER BY g.created_at DESC;
 `;
@@ -40,7 +41,7 @@ const disconnectApp = sql<IDisconnectAppQuery>`
 export type ConnectedApp = {
   id: string;
   name: string | null;
-  host: string | null;
+  address: string | null;
   access: AccessTokenAccess;
   connectedAt: Date;
   lastUsedAt: Date | null;
@@ -63,7 +64,7 @@ export class ConnectedAppsProvider {
     return rows.map(row => ({
       id: row.id,
       name: row.client_name,
-      host: webHostOf(row.redirect_uris as string[] | null),
+      address: addressOf(row.redirect_uri),
       access: accessOf(row.allowed_scopes as Record<string, string>),
       connectedAt: row.created_at,
       lastUsedAt: row.last_used_at,
@@ -94,8 +95,15 @@ function accessOf(allowedScopes: Record<string, string>): AccessTokenAccess {
   return scopes.includes(WRITE_SCOPE) ? 'READ_WRITE' : 'READ';
 }
 
-/** The website an app sends people back to; null when it is a program on their own computer. */
-export function webHostOf(redirectUris: readonly string[] | null): string | null {
-  const website = redirectUris?.map(uri => new URL(uri)).find(url => url.protocol === 'https:');
-  return website && !isLoopbackUrl(website.href) ? website.host : null;
+/**
+ * Where an app sends people back to, as they are told: the name of a website, or the whole address
+ * of an app that has a scheme of its own. Null when it is a program on their own computer.
+ */
+export function addressOf(redirectUri: string): string | null {
+  const { protocol, host, href } = new URL(redirectUri);
+  if (protocol === 'http:') {
+    // Which an app can register only on localhost.
+    return null;
+  }
+  return protocol === 'https:' ? host : href;
 }

@@ -68,6 +68,11 @@ export async function openRequest(browser: TestBrowser, url: string): Promise<st
   return page.split('/').at(-1)!;
 }
 
+/** What the page shows the person. */
+export async function readRequest(browser: TestBrowser, uid: string) {
+  return (await browser.request(`/oauth/interaction/${uid}/details`)).json();
+}
+
 /** Sends the person's answer and follows the browser back. Returns the address it ends on. */
 export async function answerRequest(
   browser: TestBrowser,
@@ -77,7 +82,9 @@ export async function answerRequest(
 ): Promise<URL> {
   const { status, body } = await browser.post(
     `/oauth/interaction/${uid}/${answer}`,
-    answer === 'allow' ? { access } : {},
+    answer === 'allow'
+      ? { access, accountId: (await readRequest(browser, uid)).account.id }
+      : {},
   );
   expect({ status, body }).toMatchObject({ status: 200 });
   const back = await browser.request(body.redirectTo);

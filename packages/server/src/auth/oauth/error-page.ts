@@ -1,22 +1,43 @@
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 
+/** The code is of OAuth, or `rate_limited`. */
+export type OAuthError = { error: string; error_description?: string };
+
+type Advice = { en: string; he: string };
+
+const UNKNOWN_APP: Advice = {
+  en: 'Accounter does not know this app any more. Remove the connection in the app and add it again.',
+  he: 'Accounter כבר לא מכיר את האפליקציה הזו. הסירו את החיבור באפליקציה והוסיפו אותו מחדש.',
+};
+const TOO_MANY: Advice = {
+  en: 'There were too many attempts from here. Wait an hour, then go back to the app and connect again.',
+  he: 'היו יותר מדי ניסיונות מכאן. המתינו שעה, ואז חזרו לאפליקציה והתחברו שוב.',
+};
+const OUR_FAULT: Advice = {
+  en: 'Accounter has a problem right now. Wait a minute, then go back to the app and connect again.',
+  he: 'יש כרגע תקלה ב-Accounter. המתינו דקה, ואז חזרו לאפליקציה והתחברו שוב.',
+};
+const NOT_VALID: Advice = {
+  en: 'The request is not valid or has expired. Go back to the app and connect again.',
+  he: 'הבקשה אינה תקינה או שפג תוקפה. חזרו לאפליקציה והתחברו שוב.',
+};
+
+const ADVICE = new Map([
+  ['invalid_client', UNKNOWN_APP],
+  ['rate_limited', TOO_MANY],
+  ['server_error', OUR_FAULT],
+  ['temporarily_unavailable', OUR_FAULT],
+]);
+
 /**
- * What a person sees when an app sent them here with a request that cannot be answered: there is no
- * safe address to send them back to. The API has no other page, so this one stands on its own.
+ * What a person sees when an app sent them here with a request that cannot be answered: nobody
+ * checked that the app is a safe place to send them back to. The API has no other page, so this one
+ * stands on its own.
  */
-export function oauthErrorPage(error: { error: string; error_description?: string }): string {
-  const isUnknownApp = error.error === 'invalid_client';
-  const advice = isUnknownApp
-    ? {
-        en: 'Accounter does not know this app any more. Remove the connection in the app and add it again.',
-        he: 'Accounter כבר לא מכיר את האפליקציה הזו. הסירו את החיבור באפליקציה והוסיפו אותו מחדש.',
-      }
-    : {
-        en: 'The request is not valid or has expired. Go back to the app and connect again.',
-        he: 'הבקשה אינה תקינה או שפג תוקפה. חזרו לאפליקציה והתחברו שוב.',
-      };
-  const detail = [error.error, error.error_description].filter(Boolean).join(': ');
+export function oauthErrorPage({ error, error_description }: OAuthError): string {
+  const advice = ADVICE.get(error) ?? NOT_VALID;
+  const detail = [error, error_description].filter(Boolean).join(': ');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -42,6 +63,10 @@ small { color: #666; }
 `;
 }
 
-/** For the page above: nothing may load, run or frame. */
-export const ERROR_PAGE_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** For the page above: nothing may load, run, frame or keep it. */
+export const ERROR_PAGE_HEADERS = {
+  'Cache-Control': 'no-store',
+  'Content-Type': 'text/html; charset=utf-8',
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};

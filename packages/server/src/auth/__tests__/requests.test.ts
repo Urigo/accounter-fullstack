@@ -1,5 +1,6 @@
+import type { IncomingMessage } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { clientInfoOf } from '../client-info.js';
+import { clientInfoOf, clientInfoOfNodeRequest, placeOf } from '../client-info.js';
 import { clearedCookieHeader, cookieHeader, readCookie, sessionCookieName } from '../cookies.js';
 import { safeReturnTo } from '../return-to.js';
 import { describeUserAgent } from '../user-agent.js';
@@ -80,9 +81,48 @@ describe('clientInfoOf', () => {
     });
   });
 
+  it.each([
+    ['::ffff:192.0.2.7', '192.0.2.7'],
+    ['::FFFF:192.0.2.7', '192.0.2.7'],
+    ['fe80::1%en0', 'fe80::1'],
+    ['2001:db8::7', '2001:db8::7'],
+  ])('writes %s as %s', (remoteAddress, ipAddress) => {
+    const context = { req: { socket: { remoteAddress } } };
+    expect(clientInfoOf(requestWith({}), context).ipAddress).toBe(ipAddress);
+  });
+
+  it('is the same for a request that Node hands over', () => {
+    const headers = { 'x-forwarded-for': '192.0.2.2, 192.0.2.3', 'user-agent': 'curl/8.7.1' };
+    const request = { headers, ...nodeContext.req } as unknown as IncomingMessage;
+    expect(clientInfoOfNodeRequest(request)).toEqual(
+      clientInfoOf(requestWith(headers), nodeContext),
+    );
+  });
+
   it('cuts a long user agent to what the database holds', () => {
     const { userAgent } = clientInfoOf(requestWith({ 'user-agent': 'a'.repeat(5000) }), undefined);
     expect(userAgent).toHaveLength(400);
+  });
+});
+
+describe('the place that rate limits count by', () => {
+  const place = (ipAddress: string | null) => placeOf({ ipAddress, userAgent: null });
+
+  it('is an IPv4 address, and the network of an IPv6 one', () => {
+    expect(place('192.0.2.1')).toBe('192.0.2.1');
+    expect(place('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64');
+    expect(place('2001:0DB8:0001:0002::1')).toBe('2001:db8:1:2::/64');
+  });
+
+  it('is told apart also where an address leaves out its zeros', () => {
+    expect(place('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(place('2001:db8:0:0:ffff::')).toBe('2001:db8:0:0::/64');
+    expect(place('::1')).toBe('0:0:0:0::/64');
+    expect(place('2001:db8:0:1::')).toBe('2001:db8:0:1::/64');
+  });
+
+  it('is one for everybody without an address', () => {
+    expect(place(null)).toBe('unknown');
   });
 });
 

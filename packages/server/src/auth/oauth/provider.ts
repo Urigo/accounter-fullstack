@@ -8,7 +8,7 @@ import { getLogger, serializeError } from '../../observability/log.js';
 import type { McpConfig } from '../config.js';
 import { hashSecret } from '../secrets.js';
 import { oauthAdapter } from './adapter.js';
-import { ERROR_PAGE_CSP, oauthErrorPage } from './error-page.js';
+import { ERROR_PAGE_HEADERS, oauthErrorPage, type OAuthError } from './error-page.js';
 import { GRANT_CLAIM, parseScopes, READ_SCOPE, WRITE_SCOPE } from './scopes.js';
 
 const { log } = getLogger(import.meta.url);
@@ -17,22 +17,27 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+export const AUTHORIZATION_PATH = '/oauth/authorize';
 export const REGISTRATION_PATH = '/oauth/register';
 export const INTERACTION_PATH = '/oauth/interaction';
 
-const AUTHORIZATION_PATH = '/oauth/authorize';
 const DISCOVERY_PATHS = new Set([
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
 ]);
 
-/** Whether `oidc-provider` answers this path. The rest of `/oauth/` is ours. */
+/** Where the browser goes on to the app once the person answered: the id of the request at the end. */
+const RESUME_PATH = new RegExp(`^${AUTHORIZATION_PATH}/[\\w-]+$`);
+
+/**
+ * Whether `oidc-provider` answers this path. The rest of `/oauth/` is ours. Written out in full: the
+ * library's router also takes a slash at the end, which what is checked of a path here would miss.
+ */
 export function isProviderPath(path: string): boolean {
   return (
     DISCOVERY_PATHS.has(path) ||
-    path === AUTHORIZATION_PATH ||
-    path.startsWith(`${AUTHORIZATION_PATH}/`) ||
-    ['/oauth/token', '/oauth/jwks', '/oauth/revoke'].includes(path)
+    RESUME_PATH.test(path) ||
+    [AUTHORIZATION_PATH, '/oauth/token', '/oauth/jwks', '/oauth/revoke'].includes(path)
   );
 }
 
@@ -44,6 +49,8 @@ export function isProviderPath(path: string): boolean {
  * - Tokens only for the MCP server. They last an hour, and refresh tokens change with every use.
  * - It asks the person every time, on a page of the web app. That they allowed the app before is no
  *   reason to connect it again without them.
+ * - Until they answered, nobody is sent to the app. Anyone can register one, so a link to us would
+ *   otherwise lead to any website, past a person who looks at where it goes.
  */
 export function createProvider(params: {
   publicUrl: string;
@@ -142,11 +149,7 @@ export function createProvider(params: {
       },
     },
 
-    renderError: async (ctx, out) => {
-      ctx.type = 'html';
-      ctx.set('Content-Security-Policy', ERROR_PAGE_CSP);
-      ctx.body = oauthErrorPage(out);
-    },
+    renderError: async (ctx, out) => showError(ctx, out),
   });
 
   // Trusts the headers that `createOAuthServer` sets, and only those.
@@ -158,6 +161,15 @@ export function createProvider(params: {
       ctx.query = { ...ctx.query, scope: [...access, ...other].join(' ') };
     }
     await next();
+    // 404 is a method that the library does not answer there.
+    if (ctx.path === AUTHORIZATION_PATH && ctx.status !== 404 && !asksPerson(ctx)) {
+      // By the protocol the app would be told, which sends the browser there (RFC 9700, 4.11.2).
+      const refusal = ctx.state['refusal'] as errors.OIDCProviderError | undefined;
+      ctx.remove('Location');
+      // What it would redirect for, the library also gives the status of a redirect.
+      ctx.status = refusal?.expose ? Math.max(refusal.statusCode, 400) : 500;
+      showError(ctx, refusal?.expose ? refusal : { error: 'server_error' });
+    }
     if (DISCOVERY_PATHS.has(ctx.path) && ctx.status === 200) {
       // The library lists only the scopes of OAuth itself.
       ctx.body = {
@@ -173,7 +185,10 @@ export function createProvider(params: {
       code: error.error,
       reason: error.error_detail ?? error.error_description,
     });
-  provider.on('authorization.error', logRefusal);
+  provider.on('authorization.error', (ctx, error) => {
+    ctx.state['refusal'] = error;
+    logRefusal(ctx, error);
+  });
   provider.on('grant.error', logRefusal);
   provider.on('revocation.error', logRefusal);
   provider.on('server_error', (ctx, error) =>
@@ -185,6 +200,17 @@ export function createProvider(params: {
     log('error', 'oauth-server-failed', { error: serializeError(error) }),
   );
   return provider;
+}
+
+type Context = Parameters<Parameters<Provider['use']>[0]>[0];
+
+/** Whether the answer leads to the page where the person decides. */
+const asksPerson = (ctx: Context) =>
+  ctx.status === 303 && ctx.response.get('Location').startsWith(`${INTERACTION_PATH}/`);
+
+function showError(ctx: Context, error: OAuthError): void {
+  ctx.set(ERROR_PAGE_HEADERS);
+  ctx.body = oauthErrorPage(error);
 }
 
 /** Apps name the MCP server by its endpoint or by its origin, with or without a slash at the end. */

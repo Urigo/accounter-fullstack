@@ -83,7 +83,7 @@ const TOKEN = {
 const APP = {
   id: 'app-1',
   name: 'Totally Your Bank',
-  host: 'assistant.example',
+  address: 'assistant.example',
   access: 'READ_WRITE',
   connectedAt: '2026-01-02T10:00:00.000Z',
   lastUsedAt: null,
@@ -360,7 +360,7 @@ describe('connected apps', () => {
   it('says what an app may do', async () => {
     account = {
       ...ACCOUNT,
-      connectedApps: [APP, { ...APP, id: 'app-2', host: 'reader.example', access: 'READ' }],
+      connectedApps: [APP, { ...APP, id: 'app-2', address: 'reader.example', access: 'READ' }],
     };
     const container = await open();
 

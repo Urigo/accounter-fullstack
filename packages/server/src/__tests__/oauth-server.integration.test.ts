@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { get } from 'node:http';
+import { get, type OutgoingHttpHeaders } from 'node:http';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 import * as oauth from 'openid-client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -7,10 +7,12 @@ import { oauthAdapter } from '../auth/oauth/adapter.js';
 import { hashSecret } from '../auth/secrets.js';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { cleanUpSignInData } from '../jobs/clean-up-sign-in-data.js';
+import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { OAuthRecordsProvider } from '../modules/auth/providers/oauth-records.provider.js';
-import { Assistant, answerRequest, openRequest } from './helpers/assistant.js';
+import { Assistant, answerRequest, openRequest, readRequest } from './helpers/assistant.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import {
+  ageSessions,
   deleteTestAccounts,
   MCP_CONFIG,
   newEmail,
@@ -103,7 +105,7 @@ async function callApi(
 }
 
 const connectedApps = async (browser: TestBrowser) =>
-  (await browser.graphql('{ myAccount { connectedApps { id name host access lastUsedAt } } }')).data
+  (await browser.graphql('{ myAccount { connectedApps { id name address access lastUsedAt } } }')).data
     ?.myAccount.connectedApps;
 
 const register = (body: unknown, headers: Record<string, string> = {}) =>
@@ -115,6 +117,21 @@ const register = (body: unknown, headers: Record<string, string> = {}) =>
 
 const errorOf = (code: string) => expect.objectContaining({ error: code });
 
+/** A random part of an IPv6 address. */
+const hex = () => randomUUID().slice(0, 4);
+
+/** Expects a page of ours, which leads nowhere. Returns its text. */
+async function expectErrorPage(response: Response, status = 400): Promise<string> {
+  const page = await response.text();
+  expect({ status: response.status, page }).toMatchObject({ status });
+  expect(response.headers.get('location')).toBeNull();
+  expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  // Not even as a form or a script, which other response modes would send the browser there with.
+  expect(page).not.toContain(APP_HOST);
+  return page;
+}
+
 beforeAll(async () => {
   db = new TestDatabase();
   await db.connect();
@@ -123,7 +140,7 @@ beforeAll(async () => {
   app = await startOAuthApp(pool());
   // The assistants all register from this computer, so a few runs within an hour reach the limit.
   await pool().query(
-    `DELETE FROM ${qualifyTable('auth_rate_limits')} WHERE bucket LIKE 'oauth-register:%'`,
+    `DELETE FROM ${qualifyTable('auth_rate_limits')} WHERE bucket LIKE 'oauth-%'`,
   );
 });
 
@@ -162,7 +179,10 @@ describe('what the server says about itself', () => {
   it('does not take its address from the request', async () => {
     const { port } = new URL(app.publicUrl);
     const body = await new Promise<string>((resolve, reject) => {
-      const headers = { host: 'evil.example', 'x-forwarded-host': 'evil.example' };
+      const headers: OutgoingHttpHeaders = {
+        host: 'evil.example',
+        'x-forwarded-host': 'evil.example',
+      };
       get({ port, path: '/.well-known/oauth-authorization-server', headers }, async response => {
         response.setEncoding('utf8');
         resolve((await response.toArray()).join(''));
@@ -186,11 +206,10 @@ describe('connecting an assistant', () => {
     const assistant = await registerAssistant();
     const uid = await openRequest(browser, await assistant.authorizationUrl());
 
-    const details = await browser.request(`/oauth/interaction/${uid}/details`);
-    expect(await details.json()).toEqual({
-      app: { name: 'Assistant', host: APP_HOST },
+    expect(await readRequest(browser, uid)).toEqual({
+      app: { name: 'Assistant', address: APP_HOST },
       access: 'READ_WRITE',
-      account: { email },
+      account: { id: userId, email },
       businesses: ['Admin Business'],
     });
 
@@ -217,7 +236,7 @@ describe('connecting an assistant', () => {
       {
         id: expect.any(String),
         name: 'Assistant',
-        host: APP_HOST,
+        address: APP_HOST,
         access: 'READ_WRITE',
         lastUsedAt: expect.any(String),
       },
@@ -229,7 +248,7 @@ describe('connecting an assistant', () => {
     );
     expect(rows).toEqual([
       {
-        details: { name: 'Assistant', host: APP_HOST, access: 'READ_WRITE' },
+        details: { name: 'Assistant', address: APP_HOST, access: 'READ_WRITE' },
         ip: browser.ipAddress,
       },
     ]);
@@ -245,8 +264,50 @@ describe('connecting an assistant', () => {
 
     const email = newEmail();
     await signInByEmail(app, browser, email);
-    const details = await browser.request(`${path}/details`);
-    expect(await details.json()).toMatchObject({ account: { email }, businesses: [] });
+    expect(await readRequest(browser, uid)).toMatchObject({ account: { email }, businesses: [] });
+  });
+
+  it('has them sign in again when they did so a while ago', async () => {
+    const { browser, email, userId } = await openMember();
+    const assistant = await registerAssistant();
+    const uid = await openRequest(browser, await assistant.authorizationUrl());
+    // It is not enough that the page was opened in time.
+    await readRequest(browser, uid);
+    await ageSessions(pool(), userId, 16);
+
+    const refused = { error: { code: 'REAUTH_REQUIRED' } };
+    expect(await readRequest(browser, uid)).toMatchObject(refused);
+    const answer = { access: 'READ', accountId: userId };
+    expect(await browser.post(`/oauth/interaction/${uid}/allow`, answer)).toMatchObject({
+      status: 403,
+      body: refused,
+    });
+    expect(await connectedApps(browser)).toEqual([]);
+
+    await signInByEmail(app, browser, email);
+    expect((await assistant.trade(await answerRequest(browser, uid, 'allow'))).scope).toBeTruthy();
+  });
+
+  it('opens only the account that the page showed', async () => {
+    const { browser, userId } = await openMember();
+    const assistant = await registerAssistant();
+    const uid = await openRequest(browser, await assistant.authorizationUrl());
+    const { account } = await readRequest(browser, uid);
+    expect(account.id).toBe(userId);
+
+    // Somebody else signs in in another tab meanwhile.
+    const other = newEmail();
+    await signInByEmail(app, browser, other);
+    const allow = `/oauth/interaction/${uid}/allow`;
+    for (const answer of [{ access: 'READ', accountId: userId }, { access: 'READ' }]) {
+      expect(await browser.post(allow, answer)).toMatchObject({
+        status: 400,
+        body: { error: { code: 'BAD_REQUEST' } },
+      });
+    }
+    expect(await connectedApps(browser)).toEqual([]);
+    const accountId = await userIdOf(pool(), other);
+    expect((await browser.post(allow, { access: 'READ', accountId })).status).toBe(200);
   });
 
   it('tells the app when the person says no', async () => {
@@ -289,7 +350,7 @@ describe('connecting an assistant', () => {
   });
 
   it('keeps the answer to the browser the app opened, and to our own pages', async () => {
-    const { browser } = await openMember();
+    const { browser, userId } = await openMember();
     const assistant = await registerAssistant();
     const path = `/oauth/interaction/${await openRequest(browser, await assistant.authorizationUrl())}`;
 
@@ -314,7 +375,8 @@ describe('connecting an assistant', () => {
       status: 403,
       body: { error: { code: 'FORBIDDEN_ORIGIN' } },
     });
-    expect((await browser.post(`${path}/allow`, { access: 'READ' })).status).toBe(200);
+    const answer = { access: 'READ', accountId: userId };
+    expect((await browser.post(`${path}/allow`, answer)).status).toBe(200);
   });
 
   it('answers a request once', async () => {
@@ -325,6 +387,62 @@ describe('connecting an assistant', () => {
     expect((await browser.post(`/oauth/interaction/${uid}/allow`, { access: 'READ' })).status).toBe(
       410,
     );
+  });
+});
+
+/** Anyone can register an app, so a link to us would otherwise lead to any website. */
+describe('before the person answered, nobody is sent to the app', () => {
+  it.each<[string, Record<string, string>, RegExp]>([
+    ['without a page to ask on', { prompt: 'none' }, /login_required/],
+    ['in a form', { prompt: 'none', response_mode: 'form_post' }, /login_required/],
+    ['behind a #', { prompt: 'none', response_mode: 'fragment' }, /login_required/],
+    ['for another kind of answer', { response_type: 'token' }, /unsupported_response_type/],
+    ['for another server', { resource: 'https://other.example/mcp' }, /invalid_target/],
+    ['with a challenge that is none', { code_challenge: 'short' }, /invalid_request/],
+  ])('not %s', async (_, params, reason) => {
+    const { browser } = await openMember();
+    const url = await (await registerAssistant()).authorizationUrl(params);
+    const page = await expectErrorPage(await browser.request(url));
+    expect(page).toMatch(reason);
+    expect(page).toContain('Go back to the app and connect again');
+  });
+
+  it('nor by an address that only the library takes for the same', async () => {
+    const { browser } = await openMember();
+    const url = await (await registerAssistant()).authorizationUrl({ prompt: 'none' });
+    for (const path of ['/oauth/authorize/', '/OAuth/Authorize', '/oauth//authorize']) {
+      const response = await browser.request(url.replace('/oauth/authorize', path));
+      expect(response.status).toBe(404);
+      expect(response.headers.get('location')).toBeNull();
+    }
+    const posted = await fetch(url, { method: 'POST', redirect: 'manual' });
+    expect(posted.status).toBe(404);
+  });
+
+  it('says what to do when the server cannot answer', async () => {
+    const { browser } = await openMember();
+    const url = await (await registerAssistant()).authorizationUrl();
+    const limits = vi.spyOn(app.injector.get(AuthRateLimitsProvider), 'allow');
+    limits.mockRejectedValueOnce(new Error('The database is down'));
+    const page = await expectErrorPage(await browser.request(url), 503);
+    expect(page).toContain('Accounter has a problem right now');
+    limits.mockRestore();
+    await openRequest(browser, url);
+  });
+
+  it('stops for a place that keeps on asking, and not for others', async () => {
+    const network = `2001:db8:${hex()}:${hex()}`;
+    const url = `${app.publicUrl}/oauth/authorize?client_id=nobody`;
+    const attempt = (address: string) =>
+      fetch(url, { headers: { 'x-forwarded-for': address }, redirect: 'manual' });
+
+    const answers = await Promise.all(
+      Array.from({ length: 101 }, (_value, index) => attempt(`${network}::${index.toString(16)}`)),
+    );
+    const stopped = answers.filter(({ status }) => status !== 400);
+    expect(stopped.map(({ status }) => status)).toEqual([429]);
+    expect(await expectErrorPage(stopped[0], 429)).toContain('There were too many attempts');
+    await expectErrorPage(await attempt(`2001:db8:${hex()}:${hex()}::1`));
   });
 });
 
@@ -344,8 +462,7 @@ describe('access to only read', () => {
     const assistant = await registerAssistant();
     const url = await assistant.authorizationUrl({ scope: 'accounter:read offline_access' });
     const uid = await openRequest(browser, url);
-    const details = await browser.request(`/oauth/interaction/${uid}/details`);
-    expect(await details.json()).toMatchObject({ access: 'READ' });
+    expect(await readRequest(browser, uid)).toMatchObject({ access: 'READ' });
     const tokens = await assistant.trade(await answerRequest(browser, uid, 'allow', 'READ_WRITE'));
     expect(tokens.scope).toBe('accounter:read');
   });
@@ -396,15 +513,9 @@ describe('a token', () => {
     expect(rows).toEqual([{ entity_id: id }]);
   });
 
-  it('is only for the MCP server', async () => {
+  it('is for the MCP server, also when the app names it by its origin', async () => {
     const { browser } = await openMember();
     const assistant = await registerAssistant();
-    const url = await assistant.authorizationUrl({ resource: 'https://other.example/mcp' });
-    const response = await browser.request(url);
-    const answer = new URL(response.headers.get('location')!);
-    expect(answer.searchParams.get('error')).toBe('invalid_target');
-
-    // Some apps name the server by its origin. The token is the same.
     const { origin } = new URL(MCP_CONFIG.resourceUrl);
     const uid = await openRequest(browser, await assistant.authorizationUrl({ resource: origin }));
     const tokens = await assistant.trade(await answerRequest(browser, uid, 'allow'), origin);
@@ -460,9 +571,8 @@ describe('a code', () => {
     const url = new URL(await (await registerAssistant()).authorizationUrl());
     url.searchParams.delete('code_challenge');
     url.searchParams.delete('code_challenge_method');
-    const response = await browser.request(url.href);
-    const answer = new URL(response.headers.get('location')!);
-    expect(answer.searchParams.get('error')).toBe('invalid_request');
+    const page = await expectErrorPage(await browser.request(url.href));
+    expect(page).toContain('invalid_request');
   });
 });
 
@@ -543,10 +653,40 @@ describe('registering', () => {
     'https://user:password@assistant.example/callback',
     'https://localhost/callback',
     'not an address',
+    // A browser takes these and opens whatever website they name.
+    'microsoft-edge:https://assistant.example/callback',
+    'googlechromes://assistant.example/callback',
+    'intent://assistant.example/callback#Intent;scheme=https;end',
+    'intent://assistant.example/callback',
+    // Any app may take a scheme that is not its own domain name.
+    'my-app://callback',
   ])('refuses to send answers to %s', async uri => {
     const response = await register({ redirect_uris: [CALLBACK, uri] });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: 'invalid_redirect_uri' });
+  });
+
+  it.each([
+    [`https://other.${APP_HOST}:8443/callback`, `other.${APP_HOST}:8443`],
+    [`com.example.app:/${APP_HOST}`, `com.example.app:/${APP_HOST}`],
+    [`cursor://${APP_HOST}/oauth/callback`, `cursor://${APP_HOST}/oauth/callback`],
+  ])('takes answers at %s, and the person is told of that one', async (uri, address) => {
+    const { browser, userId } = await openMember();
+    // The first address would be the one to trust, and gets nothing.
+    const assistant = await registerAssistant({ redirect_uris: [CALLBACK, uri] }, uri);
+    const uid = await openRequest(browser, await assistant.authorizationUrl());
+    expect((await readRequest(browser, uid)).app).toEqual({ name: 'Assistant', address });
+
+    const answer = await answerRequest(browser, uid, 'allow');
+    expect(answer.href.startsWith(`${uri}?code=`)).toBe(true);
+    await assistant.trade(answer);
+    expect(await connectedApps(browser)).toMatchObject([{ name: 'Assistant', address }]);
+    const { rows } = await pool().query(
+      `SELECT details->>'address' AS address FROM ${qualifyTable('audit_logs')}
+       WHERE user_id = $1 AND action = 'APP_CONNECTED'`,
+      [userId],
+    );
+    expect(rows).toEqual([{ address }]);
   });
 
   it.each([[null], [{}], [{ redirect_uris: [] }], [{ redirect_uris: CALLBACK }]])(
@@ -558,17 +698,17 @@ describe('registering', () => {
     },
   );
 
-  it('stops for an address that keeps on registering, and not for others', async () => {
-    const [busy, other] = ['a', 'b'].map(
-      part => `2001:db8::${part}:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`,
-    );
+  it('stops for a place that keeps on registering, and not for others', async () => {
+    const network = `2001:db8:${hex()}:${hex()}`;
     const attempt = (address: string) => register({}, { 'x-forwarded-for': address });
 
-    const answers = await Promise.all(Array.from({ length: 201 }, () => attempt(busy)));
+    const answers = await Promise.all(
+      Array.from({ length: 201 }, (_value, index) => attempt(`${network}::${index.toString(16)}`)),
+    );
     const stopped = answers.filter(({ status }) => status !== 400);
     expect(stopped.map(({ status }) => status)).toEqual([429]);
     expect(await stopped[0].json()).toMatchObject({ error: 'temporarily_unavailable' });
-    expect((await attempt(other)).status).toBe(400);
+    expect((await attempt(`2001:db8:${hex()}:${hex()}::1`)).status).toBe(400);
   });
 
   it('lets a program on the computer use any free port', async () => {
@@ -578,8 +718,7 @@ describe('registering', () => {
       `http://127.0.0.1:53682/${APP_HOST}`,
     );
     const uid = await openRequest(browser, await assistant.authorizationUrl());
-    const details = await browser.request(`/oauth/interaction/${uid}/details`);
-    expect(await details.json()).toMatchObject({ app: { name: 'Assistant', host: null } });
+    expect((await readRequest(browser, uid)).app).toEqual({ name: 'Assistant', address: null });
     const answer = await answerRequest(browser, uid, 'allow');
     expect(answer.host).toBe('127.0.0.1:53682');
     expect((await assistant.trade(answer)).access_token).toBeTruthy();
@@ -611,9 +750,7 @@ describe('registering', () => {
     expect(await daysLeft(used)).toBe(209);
 
     // The person sees a page of ours: there is no address left that is safe to send them to.
-    const response = await browser.request(await unused.authorizationUrl());
-    expect(response.status).toBe(400);
-    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-    expect(await response.text()).toContain('Remove the connection in the app and add it again');
+    const page = await expectErrorPage(await browser.request(await unused.authorizationUrl()));
+    expect(page).toContain('Remove the connection in the app and add it again');
   });
 });

@@ -10,6 +10,7 @@ import type {
   IDeleteOtherOAuthGrantsQuery,
   IFindOAuthRecordQuery,
   IKeepOAuthRecordQuery,
+  INoteOAuthRedirectQuery,
   ISaveOAuthRecordQuery,
   Json,
 } from '../types.js';
@@ -54,6 +55,13 @@ const keepOAuthRecord = sql<IKeepOAuthRecordQuery>`
   SET expires_at = GREATEST(expires_at, NOW() + $ttlSeconds!::int * INTERVAL '1 second')
   WHERE model = $model!
     AND id = $id!;
+`;
+
+const noteOAuthRedirect = sql<INoteOAuthRedirectQuery>`
+  UPDATE accounter_schema.oauth_records
+  SET redirect_uri = $redirectUri!
+  WHERE model = $grantModel!
+    AND id = $grantId!;
 `;
 
 const deleteOAuthRecord = sql<IDeleteOAuthRecordQuery>`
@@ -143,6 +151,17 @@ export class OAuthRecordsProvider {
 
   public async delete(model: string, identifier: string): Promise<void> {
     await deleteOAuthRecord.run({ model, id: hashSecret(identifier) }, this.db.pool);
+  }
+
+  /**
+   * Notes where a grant sends the person back to. The library keeps that only until the app has its
+   * tokens, and an app may register several addresses, of which the person was shown this one.
+   */
+  public async noteRedirect(grant: string, redirectUri: string): Promise<void> {
+    await noteOAuthRedirect.run(
+      { grantModel: 'Grant', grantId: hashSecret(grant), redirectUri },
+      this.db.pool,
+    );
   }
 
   /** Deletes a grant with every code and token that came of it. */
