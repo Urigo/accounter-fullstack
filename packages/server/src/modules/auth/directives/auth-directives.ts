@@ -1,5 +1,6 @@
 import { defaultFieldResolver, GraphQLError, GraphQLSchema } from 'graphql';
 import { getDirective, MapperKind, mapSchema } from '@graphql-tools/utils';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 
 type RoleDirectiveArgs = {
@@ -102,8 +103,10 @@ function throwAuthInfrastructureError(reason: string): never {
 }
 
 export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
+  const mutationTypeName = schema.getMutationType()?.name;
+
   return mapSchema(schema, {
-    [MapperKind.OBJECT_FIELD]: fieldConfig => {
+    [MapperKind.OBJECT_FIELD]: (fieldConfig, _fieldName, typeName) => {
       const requiresAuthDirective = getDirective(schema, fieldConfig, 'requiresAuth')?.[0];
       const requiresRoleDirective = getDirective(schema, fieldConfig, 'requiresRole')?.[0] as
         RoleDirectiveArgs | undefined;
@@ -116,6 +119,11 @@ export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
 
       const { resolve = defaultFieldResolver } = fieldConfig;
       const moduleId = extractModuleIdFromResolver(resolve);
+      // A field of `Query` or of any other type reads. There a read-only member is checked as the
+      // role it reads as (see `roleForReading`). A `Mutation` field is checked against the member's
+      // own role, which no directive names, so it stays closed here as well as in the plugin that
+      // refuses the whole operation (`useReadOnlyRoles`).
+      const reads = typeName !== mutationTypeName;
 
       return {
         ...fieldConfig,
@@ -158,9 +166,13 @@ export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
             });
           }
 
+          const callerRole = reads
+            ? roleForReading(authContext.user.roleId)
+            : authContext.user.roleId;
+
           if (requiresRoleDirective) {
             const role = requiresRoleDirective.role;
-            if (authContext.user.roleId !== role) {
+            if (callerRole !== role) {
               throw new GraphQLError(`Requires role: ${role}`, {
                 extensions: { code: 'FORBIDDEN' },
               });
@@ -169,7 +181,7 @@ export function authDirectiveTransformer(schema: GraphQLSchema): GraphQLSchema {
 
           if (requiresAnyRoleDirective) {
             const roles = requiresAnyRoleDirective.roles;
-            if (!roles.includes(authContext.user.roleId)) {
+            if (!roles.includes(callerRole)) {
               throw new GraphQLError(`Requires one of roles: ${roles.join(', ')}`, {
                 extensions: { code: 'FORBIDDEN' },
               });

@@ -441,3 +441,23 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
     expect(mockDb.query).not.toHaveBeenCalled();
   });
 });
+
+describe('BusinessUsersProvider.insertBusinessUser', () => {
+  it('refuses a role the application never grants, before the database is reached', async () => {
+    const db = { query: vi.fn() };
+    const provider = new BusinessUsersProvider(db as never, {} as never, {} as never, {} as never);
+
+    await expect(
+      provider.insertBusinessUser({
+        userId: 'user-1',
+        auth0UserId: null,
+        ownerId: 'business-1',
+        roleId: 'demo_viewer',
+      } as never),
+    ).rejects.toMatchObject({
+      message: 'The role demo_viewer cannot be granted through the application',
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    expect(db.query).not.toHaveBeenCalled();
+  });
+});

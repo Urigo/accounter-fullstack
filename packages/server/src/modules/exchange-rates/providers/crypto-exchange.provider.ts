@@ -179,8 +179,11 @@ export class CryptoExchangeProvider {
             if (res.length > 0) {
               return res[0];
             }
-            // If not found in DB, fetch from API
-            const rate = await this.getCryptoExchangeRatesFromAPI(cryptoCurrency, date);
+            // If not found in DB, fetch from API. Not for a read-only member, who neither calls
+            // the price service nor stores what it answers: a rate that is not stored is missing.
+            const rate = (await this.db.isReadOnly())
+              ? null
+              : await this.getCryptoExchangeRatesFromAPI(cryptoCurrency, date);
             if (rate == null) {
               return new GraphQLError(
                 `No data found for ${cryptoCurrency} on ${format(date, 'dd-MM-yyyy')}`,

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import {
@@ -300,6 +301,10 @@ export class AcceptInvitationsProvider {
     auth0UserId: string,
     method: InvitationAcceptanceMethod,
   ) {
+    // An invitation cannot be created with such a role; one written straight into the database
+    // is not accepted either. Thrown inside the caller's transaction, which rolls back.
+    assertRoleCanBeGranted(invitation.role_id);
+
     const assignAuth0UserToInvitedUser = async () => {
       await updateBusinessUserAuth0Id.run(
         {

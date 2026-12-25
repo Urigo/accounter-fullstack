@@ -8,6 +8,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { UUID_REGEX } from '../../../shared/constants.js';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
@@ -289,6 +290,10 @@ export async function requestBusinesses(
  * is what its mentions hold: one Auth0 subject can have a different local user id in each
  * business. Null for a caller with no user behind it, such as an API key, whom no message can
  * mention.
+ *
+ * Only reads take their scope from here, so a read-only member counts as the role it reads as
+ * (`roleForReading`): it sees the discussions an accountant sees. It is not a member of them: it
+ * is not listed by `discussionMembersOf`, cannot be mentioned, and writes nothing.
  */
 export function discussionCountScopes(
   authContext: AuthContext,
@@ -309,7 +314,7 @@ export function discussionCountScopes(
     const membership = memberships.find(
       member => member.businessId.toLowerCase() === businessId.toLowerCase(),
     );
-    if (!membership || !DISCUSSION_MEMBER_ROLES.includes(membership.roleId)) {
+    if (!membership || !DISCUSSION_MEMBER_ROLES.includes(roleForReading(membership.roleId))) {
       return [];
     }
     return [{ businessId, userId: asUserId(membership.userId ?? authContext.user?.userId) }];

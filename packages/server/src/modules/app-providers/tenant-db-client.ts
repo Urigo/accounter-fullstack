@@ -5,6 +5,11 @@ import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { RequestAbandonedError } from '../../observability/abandoned-request.js';
 import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
+import {
+  isReadOnlyAuth,
+  isReadOnlyTransactionError,
+  readOnlyWriteError,
+} from '../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
@@ -263,6 +268,16 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  * - `dispose()` (invoked by dbCleanupPlugin at request/stream end) commits any
  *   open read session and releases the connection back to the pool.
  *
+ * Read-only members:
+ * - When the caller's role is read-only (`demo_viewer`, see `read-only-role.ts`), every
+ *   transaction this client opens is `READ ONLY`. Postgres then refuses whatever writes: a
+ *   statement, a function that writes, a row lock. This is the second layer under the plugin
+ *   that refuses mutations, and the one that covers a query that stores something on the way.
+ * - Such a refusal reaches the caller as a `READ_ONLY_ROLE` error ({@link readOnlyWriteError}),
+ *   with the database's own error as its cause.
+ * - It covers only what goes through this client. A provider that takes the pool itself
+ *   (`DBProvider`) is not covered.
+ *
  * Transaction Management:
  * - Supports nested transactions via SAVEPOINTs
  * - Automatically rolls back on error
@@ -504,7 +519,7 @@ export class TenantAwareDBClient {
         // The failed statement aborted the transaction; roll back so the next
         // query gets a fresh session instead of 25P02 errors.
         await this.endSession('ROLLBACK');
-        throw error;
+        throw this.asRefusedWrite(error);
       } finally {
         if (this.autoRelease) {
           this.releaseClient();
@@ -572,7 +587,8 @@ export class TenantAwareDBClient {
       });
       return this.readOnSession<T>(text, params, retries + 1);
     }
-    throw failure;
+    // A statement that reads by its text can still write: a function, a row lock.
+    throw this.asRefusedWrite(failure);
   }
 
   /**
@@ -698,7 +714,7 @@ export class TenantAwareDBClient {
       if (this.transactionDepth === 1) {
         await this.endSession('ROLLBACK');
       }
-      throw error;
+      throw this.asRefusedWrite(error);
     } finally {
       this.transactionDepth--;
 
@@ -765,7 +781,9 @@ export class TenantAwareDBClient {
     if (!this.sessionOpen) {
       const client = this.activeClient;
       try {
-        await client.query('BEGIN');
+        // A read-only member's transactions cannot write, whatever the code inside them tries.
+        // Setting the RLS variables below is not a write: `set_config` is allowed here.
+        await client.query(isReadOnlyAuth(this.authContext) ? 'BEGIN READ ONLY' : 'BEGIN');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
         this.sessionGeneration++;
@@ -826,6 +844,26 @@ export class TenantAwareDBClient {
       }
       this.activeClient = null;
     }
+  }
+
+  /**
+   * Whether the caller is a read-only member, whose transactions here are `READ ONLY`. For a read
+   * that would store something on the way (a ledger generated on first view, a rate fetched on a
+   * miss) to skip that step, instead of running into the database's refusal.
+   */
+  public async isReadOnly(): Promise<boolean> {
+    await this.ensureAuthContext();
+    return isReadOnlyAuth(this.authContext);
+  }
+
+  /**
+   * A write that Postgres refused in a read-only member's transaction, as the error the caller is
+   * meant to see; any other error as it is.
+   */
+  private asRefusedWrite(error: unknown): unknown {
+    return isReadOnlyAuth(this.authContext) && isReadOnlyTransactionError(error)
+      ? readOnlyWriteError(error)
+      : error;
   }
 
   /**

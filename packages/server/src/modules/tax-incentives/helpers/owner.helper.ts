@@ -36,5 +36,5 @@ export function resolveTaxIncentivesOwner(
  * returns an `AdminBusiness` is `@requiresAuth`, so the field is only reached authenticated).
  */
 export function canReadTaxIncentives(injector: Injector, ownerId: string): Promise<boolean> {
-  return hasReportOwnerRole(injector, ownerId, TAX_INCENTIVES_OPTIONS);
+  return hasReportOwnerRole(injector, ownerId, TAX_INCENTIVES_OPTIONS, 'read');
 }

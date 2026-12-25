@@ -15,8 +15,9 @@ import {
 } from '../helpers/month.helper.js';
 import {
   assertCanManagePayroll,
+  assertCanReadPayroll,
   assertCanReviewPayroll,
-  canReviewPayroll,
+  canReadPayroll,
 } from '../helpers/payroll-access.helper.js';
 import {
   fundAccountInMonth,
@@ -55,10 +56,20 @@ export async function ownerOnly(injector: Injector) {
   return { caller, ownerId: caller.businessId };
 }
 
-/** The caller, checked to be the owner or the accountant, and the business. */
+/** The caller, checked to be the owner or the accountant, and the business. For what writes. */
 export async function reviewerOnly(injector: Injector) {
   const caller = await injector.get(PayrollAccessProvider).getCaller();
   assertCanReviewPayroll(caller);
+  return { caller, ownerId: caller.businessId };
+}
+
+/**
+ * The caller, checked to be someone who may see the whole payroll (a reviewer, or a read-only
+ * member), and the business. For queries.
+ */
+export async function payrollReaderOnly(injector: Injector) {
+  const caller = await injector.get(PayrollAccessProvider).getCaller();
+  assertCanReadPayroll(caller);
   return { caller, ownerId: caller.businessId };
 }
 
@@ -109,7 +120,7 @@ async function requireUnlinkedWorker(injector: Injector, workerId: string): Prom
 export const workersResolvers: PayrollModule.Resolvers = {
   Query: {
     workers: async (_, { filter }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       const rows = await injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId);
       const search = filter?.search?.trim().toLowerCase();
       const types = filter?.employmentTypes?.length
@@ -139,13 +150,13 @@ export const workersResolvers: PayrollModule.Resolvers = {
       });
     },
     worker: async (_, { id }, { injector }) => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       return (
         (await injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId).load(id)) ?? null
       );
     },
     pensionOverview: async (_, { year }, { injector }): Promise<PensionOverviewProto> => {
-      const { ownerId } = await reviewerOnly(injector);
+      const { ownerId } = await payrollReaderOnly(injector);
       if (year < 2000 || year > 2100) {
         throw new GraphQLError('year is out of range', { extensions: { code: 'BAD_USER_INPUT' } });
       }
@@ -547,7 +558,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
     notes: async (worker, _, { injector }) => {
       // the owner's notes about a worker are not shown to the worker
       const caller = await injector.get(PayrollAccessProvider).getCaller();
-      return canReviewPayroll(caller) ? worker.notes : null;
+      return canReadPayroll(caller) ? worker.notes : null;
     },
     bankAccount: worker =>
       worker.bank_number || worker.branch_number || worker.account_number

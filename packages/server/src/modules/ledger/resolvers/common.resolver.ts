@@ -1,6 +1,7 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { getChargeLedgerContext } from '../helpers/charge-business.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
@@ -37,6 +38,10 @@ function refuseAgentLedgerGeneration(
  * The generation runs once per charge per request, however many fields ask (the charge view reads
  * `ledger` under two aliases), and the provider stores it under the charge's lock, so requests that
  * run at once store it once.
+ *
+ * A read-only member (`demo_viewer`) cannot store anything, so for that caller the argument is
+ * ignored and the answer is the stored records, which may be none. The client sends the argument
+ * on every charge it opens, so this is not an error.
  */
 async function loadChargeLedgerRecords(
   charge: IGetChargesByIdsResult,
@@ -50,6 +55,9 @@ async function loadChargeLedgerRecords(
   const ledgerProvider = context.injector.get(LedgerProvider);
   const stored = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(charge.id);
   if (!generateIfMissing || stored.length > 0) {
+    return stored;
+  }
+  if (await context.injector.get(TenantAwareDBClient).isReadOnly()) {
     return stored;
   }
 

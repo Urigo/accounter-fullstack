@@ -55,6 +55,36 @@ describe('InvitationsProvider', () => {
     vi.clearAllMocks();
   });
 
+  describe('insertInvitation', () => {
+    it('refuses a role the application never grants, before anything is written', async () => {
+      const insertBusinessUser = vi.fn();
+      const provider = new InvitationsProvider(
+        mockDb as never,
+        {} as never,
+        { insertBusinessUser } as never,
+        mockAuditProvider as never,
+        mockAuthProvider as never,
+      );
+
+      await expect(
+        provider.insertInvitation({
+          email: 'someone@example.com',
+          roleId: 'demo_viewer',
+          auth0UserId: 'auth0|someone',
+          auth0UserCreated: true,
+          invitedByUserId: 'owner-user-id',
+          ownerId: 'business-123',
+        }),
+      ).rejects.toMatchObject({
+        message: 'The role demo_viewer cannot be granted through the application',
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+      expect(mockDb.query).not.toHaveBeenCalled();
+      expect(insertBusinessUser).not.toHaveBeenCalled();
+    });
+  });
+
   describe('listInvitations', () => {
     it('returns pending invitations scoped to the caller tenant', async () => {
       mockDb.query.mockResolvedValueOnce({

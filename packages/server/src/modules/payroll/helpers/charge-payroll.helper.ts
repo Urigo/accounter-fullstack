@@ -435,6 +435,9 @@ export async function attachPayrollToCharge(
   } catch {
     return false;
   }
+  // Attaching writes (the run, its payslips, the salary records), and it is reached from reads
+  // that generate a ledger. So the check is the strict one: a read-only member, who may see
+  // payroll, is not a reviewer and attaches nothing.
   if (!canReviewPayroll(caller) || caller.businessId !== charge.owner_id) {
     return false;
   }

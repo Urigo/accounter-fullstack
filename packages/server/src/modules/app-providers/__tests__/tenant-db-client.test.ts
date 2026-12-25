@@ -192,6 +192,97 @@ describe('TenantAwareDBClient', () => {
     });
   });
 
+  describe('a read-only member', () => {
+    const refusal = () =>
+      Object.assign(new Error('cannot execute INSERT in a read-only transaction'), {
+        code: '25006',
+      });
+    const refuseInserts = () =>
+      vi.mocked(mockPoolClient.query).mockImplementation(((text: string) =>
+        text.startsWith('INSERT')
+          ? Promise.reject(refusal())
+          : Promise.resolve({ rows: [] })) as any);
+
+    beforeEach(() => {
+      mockAuthContext.user!.roleId = 'demo_viewer';
+    });
+
+    it('gets a READ ONLY transaction, with the tenant variables set in it', async () => {
+      vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [] } as any);
+
+      expect(await tenantDBClient.isReadOnly()).toBe(true);
+      await tenantDBClient.query('SELECT 1');
+
+      const statements = vi.mocked(mockPoolClient.query).mock.calls.map(call => call[0]);
+      expect(statements[0]).toBe('BEGIN READ ONLY');
+      expect(statements).not.toContain('BEGIN');
+      expect(mockPoolClient.query).toHaveBeenCalledWith(
+        expect.stringContaining("set_config('app.current_business_id', $1, true)"),
+        expect.anything(),
+      );
+    });
+
+    it('gets a READ ONLY transaction for a transaction scope too', async () => {
+      vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [] } as any);
+
+      await tenantDBClient.transaction(client => client.query('SELECT 1'));
+
+      const statements = vi.mocked(mockPoolClient.query).mock.calls.map(call => call[0]);
+      expect(statements).toContain('BEGIN READ ONLY');
+      expect(statements).not.toContain('BEGIN');
+    });
+
+    it("is told its role cannot write when Postgres refuses, and reads on afterwards", async () => {
+      refuseInserts();
+
+      const error = await tenantDBClient
+        .query('INSERT INTO accounter_schema.tags (name) VALUES ($1)', ['x'])
+        .catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject({
+        message:
+          'Nothing was saved: your role in this business can read its books and cannot change them',
+        extensions: { code: 'READ_ONLY_ROLE' },
+        originalError: { code: '25006' },
+      });
+      expect(mockPoolClient.query).toHaveBeenCalledWith('ROLLBACK');
+
+      await tenantDBClient.query('SELECT 1');
+      const begins = vi
+        .mocked(mockPoolClient.query)
+        .mock.calls.filter(call => call[0] === 'BEGIN READ ONLY');
+      expect(begins).toHaveLength(2);
+    });
+
+    it('is told the same when the refused write is inside a transaction scope', async () => {
+      refuseInserts();
+
+      await expect(
+        tenantDBClient.transaction(client =>
+          client.query('INSERT INTO accounter_schema.tags (name) VALUES ($1)', ['x']),
+        ),
+      ).rejects.toMatchObject({ extensions: { code: 'READ_ONLY_ROLE' } });
+      expect(mockPoolClient.query).toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    it('leaves the transaction of every other member as it was', async () => {
+      mockAuthContext.user!.roleId = 'accountant';
+      refuseInserts();
+
+      expect(await tenantDBClient.isReadOnly()).toBe(false);
+      // The same refusal from Postgres (a standby, say) is not this rule's and stays as it is.
+      const error = await tenantDBClient
+        .query('INSERT INTO accounter_schema.tags (name) VALUES ($1)', ['x'])
+        .catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject({ code: '25006' });
+      expect((error as { extensions?: unknown }).extensions).toBeUndefined();
+      const statements = vi.mocked(mockPoolClient.query).mock.calls.map(call => call[0]);
+      expect(statements).toContain('BEGIN');
+      expect(statements).not.toContain('BEGIN READ ONLY');
+    });
+  });
+
   describe('transaction', () => {
     it('should throw if auth context is missing', async () => {
         tenantDBClient = new TenantAwareDBClient(mockDBProvider, null as any);
