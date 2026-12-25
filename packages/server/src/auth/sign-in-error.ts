@@ -6,6 +6,11 @@ import { GraphQLError } from 'graphql';
  */
 const SIGN_IN_ERRORS = {
   BAD_REQUEST: { status: 400, message: 'The request is missing something or has a wrong value.' },
+  EMAIL_UNCONFIRMED: {
+    status: 403,
+    message:
+      'The email address of this login has to be confirmed first, and this server sends no email.',
+  },
   EMAIL_UNVERIFIED: {
     status: 403,
     message: 'The email address of this login is not verified, so it cannot be used here.',

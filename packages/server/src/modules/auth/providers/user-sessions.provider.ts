@@ -1,4 +1,5 @@
 import { Injectable, Scope } from 'graphql-modules';
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { ClientInfo } from '../../../auth/client-info.js';
 import { hashSecret, newSecret } from '../../../auth/secrets.js';
@@ -118,11 +119,10 @@ export class UserSessionsProvider {
   constructor(private db: DBProvider) {}
 
   /** Signs a browser in. The secret is returned once, for the cookie; the database has its hash. */
-  public async start(params: {
-    userId: string;
-    method: SignInMethod;
-    client: ClientInfo;
-  }): Promise<{ id: string; secret: string; maxAgeSeconds: number }> {
+  public async start(
+    params: { userId: string; method: SignInMethod; from: ClientInfo },
+    client?: PoolClient,
+  ): Promise<{ id: string; secret: string; maxAgeSeconds: number }> {
     const secret = newSecret();
     const [row] = await insertSession.run(
       {
@@ -130,10 +130,10 @@ export class UserSessionsProvider {
         userId: params.userId,
         method: params.method,
         maxAgeDays: SESSION_MAX_AGE_DAYS,
-        ipAddress: params.client.ipAddress,
-        userAgent: params.client.userAgent,
+        ipAddress: params.from.ipAddress,
+        userAgent: params.from.userAgent,
       },
-      this.db.pool,
+      client ?? this.db.pool,
     );
     return { id: row.id, secret, maxAgeSeconds: SESSION_MAX_AGE_DAYS * 24 * 60 * 60 };
   }
@@ -167,8 +167,8 @@ export class UserSessionsProvider {
   }
 
   /** Ends one of the person's own sessions. False when there is no such open session. */
-  public async end(userId: string, id: string): Promise<boolean> {
-    const rows = await endSession.run({ userId, id }, this.db.pool);
+  public async end(userId: string, id: string, client?: PoolClient): Promise<boolean> {
+    const rows = await endSession.run({ userId, id }, client ?? this.db.pool);
     return rows.length > 0;
   }
 
@@ -178,8 +178,12 @@ export class UserSessionsProvider {
   }
 
   /** Ends every session of the person but one, or all of them. Returns how many there were. */
-  public async endOthers(userId: string, exceptId: string | null): Promise<number> {
-    const rows = await endOtherSessions.run({ userId, exceptId }, this.db.pool);
+  public async endOthers(
+    userId: string,
+    exceptId: string | null,
+    client?: PoolClient,
+  ): Promise<number> {
+    const rows = await endOtherSessions.run({ userId, exceptId }, client ?? this.db.pool);
     return rows.length;
   }
 

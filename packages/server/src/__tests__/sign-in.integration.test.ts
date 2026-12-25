@@ -1,11 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
+import { AuthRateLimitsProvider } from '../modules/auth/providers/auth-rate-limits.provider.js';
 import { Auth0ManagementProvider } from '../modules/auth/providers/auth0-management.provider.js';
+import { EmailProvider } from '../modules/auth/providers/email.provider.js';
 import {
   GoogleSignInProvider,
   type GoogleProfile,
 } from '../modules/auth/providers/google-sign-in.provider.js';
+import { UserAccountsProvider } from '../modules/auth/providers/user-accounts.provider.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { PasskeyAuthenticator } from './helpers/passkey-authenticator.js';
 import {
@@ -48,10 +52,14 @@ let app: SignInApp;
 const pool = () => db.getPool();
 
 async function addToBusiness(email: string, roleId = 'business_owner') {
+  await makeMember(await userIdOf(pool(), email), roleId);
+}
+
+async function makeMember(userId: string, roleId = 'business_owner') {
   await pool().query(
     `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
      VALUES ($1, $2, $3)`,
-    [await userIdOf(pool(), email), BUSINESS_ID, roleId],
+    [userId, BUSINESS_ID, roleId],
   );
 }
 
@@ -68,6 +76,24 @@ const viewerOf = async (browser: TestBrowser) => (await browser.graphql(VIEWER))
 
 const methodsOf = async (browser: TestBrowser): Promise<{ id: string; kind: string }[]> =>
   (await browser.graphql(METHODS)).data?.myAccount.signInMethods;
+
+const kindsOf = async (browser: TestBrowser) => (await methodsOf(browser)).map(({ kind }) => kind);
+
+const accountOf = async (browser: TestBrowser): Promise<string> =>
+  (await browser.graphql('{ myAccount { id } }')).data?.myAccount.id;
+
+const REMOVE = 'mutation ($id: ID!) { removeSignInMethod(id: $id) { signInMethods { kind } } }';
+
+/** Removes the way to sign in that has this label or is of this kind. */
+async function removeMethod(browser: TestBrowser, which: string) {
+  const { data } = await browser.graphql(METHODS);
+  const methods: { id: string; kind: string; label: string }[] = data?.myAccount.signInMethods;
+  const method = methods.find(({ kind, label }) => kind === which || label === which);
+  return browser.graphql(REMOVE, { id: method?.id });
+}
+
+const noticesTo = (email: string) =>
+  app.outbox.filter(({ to, text }) => to === email && !text.includes('#token=')).length;
 
 /** Makes Google answer the next sign-in with this profile. */
 function googleSays(profile: Partial<GoogleProfile> & { subject: string; email: string }) {
@@ -172,13 +198,34 @@ describe('a link by email', () => {
     expect((await browser.post('/auth/email/finish', outside)).body.returnTo).toBe('/');
   });
 
-  it('stops sending to one address after a few', async () => {
+  it('stops sending to one address after a while, and sooner to whoever asks from one place', async () => {
     const email = newEmail();
-    const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      statuses.push((await app.openBrowser().post('/auth/email/start', { email })).status);
+    const ask = async (browser: TestBrowser) =>
+      (await browser.post('/auth/email/start', { email })).status;
+
+    const somebody = app.openBrowser();
+    const answers: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      answers.push(await ask(somebody));
     }
-    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(answers).toEqual([200, 200, 200, 200, 200, 429, 429, 429]);
+    // They cannot keep the owner of the address out.
+    for (let i = 0; i < 10; i++) {
+      expect(await ask(app.openBrowser())).toBe(200);
+    }
+    expect(await ask(app.openBrowser())).toBe(429);
+  });
+
+  it('does not count what is refused against others', async () => {
+    const limits = app.injector.get(AuthRateLimitsProvider);
+    const window = { key: randomUUID(), windowSeconds: 900 };
+    const ofOne = { action: 'test-of-one', limit: 1, ...window };
+    const ofAll = { action: 'test-of-all', limit: 2, ...window };
+    expect(await limits.allow([ofOne, ofAll])).toBe(true);
+    expect(await limits.allow([ofOne, ofAll])).toBe(false);
+    expect(await limits.allow([ofOne, ofAll])).toBe(false);
+    expect(await limits.allow([ofAll])).toBe(true);
+    expect(await limits.allow([ofAll])).toBe(false);
   });
 
   it('refuses what is not an address', async () => {
@@ -340,7 +387,32 @@ describe('Google', () => {
     // Its owner opens the link, and from then on the Google account signs in.
     await browser.post('/auth/email/finish', readLink(app, email));
     expect(await viewerOf(browser)).toMatchObject({ email });
+    expect(await accountOf(browser)).toBe(await accountOf(owner));
     expect(await throughGoogle(app.openBrowser())).toBe('/');
+  });
+
+  it('adds the Google account only for the browser that signed in with it', async () => {
+    const email = newEmail();
+    const owner = app.openBrowser();
+    await signInByEmail(app, owner, email);
+    // Somebody who once read the mailbox made a Google account with it. The owner gets the link.
+    googleSays({ subject: `google-${email}`, email, vouchesForEmail: false });
+    const somebody = app.openBrowser();
+    await throughGoogle(somebody);
+
+    const { body } = await owner.post('/auth/email/finish', readLink(app, email));
+    expect(body.status).toBe('SIGNED_IN');
+    expect(await kindsOf(owner)).toEqual(['EMAIL']);
+    expect(await throughGoogle(somebody)).toBe(`/login#confirm=${encodeURIComponent(email)}`);
+    expect(await viewerOf(somebody)).toBeNull();
+  });
+
+  it('is refused for such an address where no email can be sent', async () => {
+    const isConfigured = vi.spyOn(app.injector.get(EmailProvider), 'isConfigured', 'get');
+    isConfigured.mockReturnValue(false);
+    googleSays({ subject: 'unconfirmed', email: newEmail(), vouchesForEmail: false });
+    expect(await throughGoogle(app.openBrowser())).toBe('/login?error=EMAIL_UNCONFIRMED');
+    isConfigured.mockRestore();
   });
 
   it('cannot finish in a browser that did not start it', async () => {
@@ -417,8 +489,6 @@ describe('a passkey', () => {
 });
 
 describe('changing the ways to sign in', () => {
-  const REMOVE = 'mutation ($id: ID!) { removeSignInMethod(id: $id) { signInMethods { kind } } }';
-
   it('adds another address, only in the browser that asked', async () => {
     const [email, second] = [newEmail(), newEmail()];
     const browser = app.openBrowser();
@@ -446,14 +516,107 @@ describe('changing the ways to sign in', () => {
     const byGoogle = app.openBrowser();
     await throughGoogle(byGoogle);
 
-    const google = (await methodsOf(browser)).find(({ kind }) => kind === 'GOOGLE');
-    const { data } = await browser.graphql(REMOVE, { id: google?.id });
+    const { data } = await removeMethod(browser, 'GOOGLE');
     expect(data?.removeSignInMethod.signInMethods).toEqual([{ kind: 'EMAIL' }]);
     expect(await viewerOf(byGoogle)).toBeNull();
     expect(await viewerOf(browser)).not.toBeNull();
     // Not even through the address, which is still one of the account's own.
     expect(await throughGoogle(app.openBrowser())).toBe('/login?error=METHOD_REMOVED');
     expect(await auditOf(email, 'SIGN_IN_METHOD_REMOVED')).toHaveLength(1);
+  });
+
+  it('leaves no session of a sign-in that was under way when its login was removed', async () => {
+    const email = newEmail();
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    googleSays({ subject: `google-${email}`, email });
+    await throughGoogle(browser);
+    const userId = await userIdOf(pool(), email);
+
+    // The removal as `removeWayIn` does it, held just before it is saved.
+    const removal = await pool().connect();
+    try {
+      await removal.query('BEGIN');
+      await removal.query(`SELECT 1 FROM ${qualifyTable('user_accounts')} WHERE id = $1 FOR UPDATE`, [
+        userId,
+      ]);
+      await removal.query(
+        `UPDATE ${qualifyTable('user_identities')} SET removed_at = NOW()
+         WHERE user_id = $1 AND provider = 'GOOGLE'`,
+        [userId],
+      );
+      const { rows } = await removal.query<{ pid: number }>('SELECT PG_BACKEND_PID() AS pid');
+      const late = app.openBrowser();
+      const page = throughGoogle(late);
+      await vi.waitFor(async () => {
+        const waiting = await pool().query(
+          'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (PG_BLOCKING_PIDS(pid))',
+          [rows[0].pid],
+        );
+        expect(waiting.rowCount).toBe(1);
+      });
+      await removal.query('COMMIT');
+      expect(await page).toBe('/login?error=METHOD_REMOVED');
+      expect(await viewerOf(late)).toBeNull();
+    } finally {
+      removal.release();
+    }
+  });
+
+  it('moves on to another address when the main one goes, and tells both', async () => {
+    const [email, second] = [newEmail(), newEmail()];
+    const browser = app.openBrowser();
+    await signInByEmail(app, browser, email);
+    const link = await requestLink(app, browser, second, { add: true });
+    await browser.post('/auth/email/finish', link);
+    await vi.waitFor(() => expect([noticesTo(email), noticesTo(second)]).toEqual([1, 1]));
+
+    await removeMethod(browser, email);
+    expect(await viewerOf(browser)).toMatchObject({ email: second });
+    await vi.waitFor(() => expect([noticesTo(email), noticesTo(second)]).toEqual([2, 2]));
+  });
+
+  it('keeps out a mailbox that was removed, also by way of another account', async () => {
+    const email = newEmail();
+    const owner = app.openBrowser();
+    await signInByEmail(app, owner, email);
+    googleSays({ subject: `google-${email}`, email });
+    await throughGoogle(owner);
+    await removeMethod(owner, 'EMAIL');
+
+    // Whoever reads the mailbox has an account too, and tries to add the address to it.
+    const reader = app.openBrowser();
+    await signInByEmail(app, reader, newEmail());
+    const link = await requestLink(app, reader, email, { add: true });
+    expect(await reader.post('/auth/email/finish', link)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'METHOD_IN_USE' } },
+    });
+    // They can also confirm the address for a Google account of their own.
+    googleSays({ subject: `another-${email}`, email, vouchesForEmail: false });
+    await throughGoogle(reader);
+    await reader.post('/auth/email/finish', readLink(app, email));
+    expect(await accountOf(reader)).not.toBe(await accountOf(owner));
+  });
+
+  it('lets a removed address go to another account once nothing here has it', async () => {
+    const [email, moving] = [newEmail(), newEmail()];
+    const [before, after] = [app.openBrowser(), app.openBrowser()];
+    await signInByEmail(app, before, email);
+    await before.post(
+      '/auth/email/finish',
+      await requestLink(app, before, moving, { add: true }),
+    );
+    await signInByEmail(app, after, newEmail());
+    const add = async () =>
+      (await after.post('/auth/email/finish', await requestLink(app, after, moving, { add: true })))
+        .status;
+
+    await addToBusiness(email);
+    expect(await add()).toBe(409);
+    await removeMethod(before, moving);
+    expect(await add()).toBe(200);
+    expect(await kindsOf(after)).toEqual(['EMAIL', 'EMAIL']);
   });
 
   it('keeps the last one', async () => {
@@ -501,6 +664,7 @@ describe('a token of Auth0', () => {
     aud?: string;
     /** The app it was given to. */
     azp?: string;
+    issuedAt?: string;
     expiresAt?: string;
   }) => Promise<string>;
   const fetchKeys = vi.fn<() => Promise<Response>>();
@@ -511,14 +675,14 @@ describe('a token of Auth0', () => {
     const key = { ...(await exportJWK(publicKey)), kid: 'test', alg: 'RS256' };
     fetchKeys.mockImplementation(async () => Response.json({ keys: [key] }));
     vi.stubGlobal('fetch', fetchKeys);
-    sign = ({ sub, aud = auth0.audience, azp = auth0.webClientId, expiresAt = '1h' }) =>
+    sign = ({ sub, aud = auth0.audience, azp = auth0.webClientId, ...times }) =>
       new SignJWT({ azp })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' })
         .setIssuer(`https://${auth0.domain}/`)
         .setAudience(aud)
         .setSubject(sub)
-        .setIssuedAt()
-        .setExpirationTime(expiresAt)
+        .setIssuedAt(times.issuedAt ?? '0s')
+        .setExpirationTime(times.expiresAt ?? '1h')
         .sign(privateKey);
   });
 
@@ -531,6 +695,27 @@ describe('a token of Auth0', () => {
       .spyOn(Auth0ManagementProvider.prototype, 'getUserEmailById')
       .mockResolvedValue({ email, emailVerified });
 
+  /** A member from before accounts knew more than the id Auth0 gave them. */
+  async function memberFromBefore(sub: string): Promise<string> {
+    const { rows } = await pool().query<{ id: string }>(
+      `INSERT INTO ${qualifyTable('user_accounts')} (id, auth0_user_id)
+       VALUES (gen_random_uuid(), $1) RETURNING id`,
+      [sub],
+    );
+    await makeMember(rows[0].id);
+    return rows[0].id;
+  }
+
+  /** Asks with the token itself, as the web app does while it signs people in with Auth0. */
+  const askWith = async (token: string, query: string, headers: Record<string, string> = {}) => {
+    const response = await withAuth0.fetch(`${API_URL}/graphql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...headers },
+      body: JSON.stringify({ query }),
+    });
+    return response.json();
+  };
+
   it('says that Auth0 is unreachable, instead of that the person is signed out', async () => {
     fetchKeys.mockRejectedValueOnce(new Error('connect ETIMEDOUT'));
     const answer = await withAuth0
@@ -542,17 +727,7 @@ describe('a token of Auth0', () => {
   it('is traded for a session of the same account, with the businesses it had', async () => {
     const email = newEmail();
     const sub = `auth0|${email}`;
-    // An account from before, which knows only the id Auth0 gave it.
-    const { rows } = await pool().query<{ id: string }>(
-      `INSERT INTO ${qualifyTable('user_accounts')} (id, auth0_user_id)
-       VALUES (gen_random_uuid(), $1) RETURNING id`,
-      [sub],
-    );
-    await pool().query(
-      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-       VALUES ($1, $2, 'business_owner')`,
-      [rows[0].id, BUSINESS_ID],
-    );
+    const userId = await memberFromBefore(sub);
     profileIs(email);
 
     const browser = withAuth0.openBrowser();
@@ -562,7 +737,7 @@ describe('a token of Auth0', () => {
       returnTo: '/charges',
     });
     expect(await viewerOf(browser)).toMatchObject({ email, status: 'ACTIVE' });
-    expect(await userIdOf(pool(), email)).toBe(rows[0].id);
+    expect(await userIdOf(pool(), email)).toBe(userId);
 
     // From now on the address alone is enough, with no Auth0.
     const later = app.openBrowser();
@@ -580,6 +755,101 @@ describe('a token of Auth0', () => {
       body: { error: { code: 'EMAIL_UNVERIFIED' } },
     });
     expect(await viewerOf(browser)).toBeNull();
+  });
+
+  // Auth0 calls an address verified once its mailbox was read, however long ago. A company gives the
+  // address of someone who left to the next person, and the old login still works.
+  it.each([
+    ['a password', 'auth0|'],
+    ['a Google account that somebody made with the address', 'google-oauth2|'],
+  ])('leads to no account by its address, with %s', async (_, prefix) => {
+    const email = newEmail();
+    const owner = app.openBrowser();
+    await signInByEmail(app, owner, email);
+    await addToBusiness(email);
+
+    profileIs(email);
+    const token = await sign({ sub: `${prefix}${email}` });
+    const { errors } = await askWith(token, '{ myMemberships { businessId } }');
+    expect(errors[0].extensions.code).toBe('ONBOARDING_REQUIRED');
+    const browser = withAuth0.openBrowser();
+    expect((await browser.post('/auth/auth0', { token })).body).toEqual({
+      status: 'CONFIRM_EMAIL',
+      email,
+    });
+    expect(await viewerOf(browser)).toBeNull();
+    expect(await kindsOf(owner)).toEqual(['EMAIL']);
+
+    // Unless they show that the mailbox is theirs today.
+    await browser.post('/auth/email/finish', readLink(withAuth0, email));
+    expect(await accountOf(browser)).toBe(await accountOf(owner));
+  });
+
+  it('leads to the account with its address when Google runs the mailbox', async () => {
+    const email = `${randomUUID()}@gmail.com`;
+    const owner = app.openBrowser();
+    await signInByEmail(app, owner, email);
+    profileIs(email);
+    const browser = withAuth0.openBrowser();
+    const token = await sign({ sub: `google-oauth2|${email}` });
+    expect((await browser.post('/auth/auth0', { token })).body.status).toBe('SIGNED_IN');
+    expect(await accountOf(browser)).toBe(await accountOf(owner));
+    await pool().query(`DELETE FROM ${qualifyTable('user_accounts')} WHERE email = $1`, [email]);
+  });
+
+  describe('of someone who joined while the web app used Auth0', () => {
+    /** Has an account that was opened on Auth0's word, and then used a link here first. */
+    async function joined(auth0Id: string) {
+      const email = newEmail();
+      const auth0UserId = `${auth0Id}${email}`;
+      const caller = { userId: null, auth0UserId, email, emailVerified: true };
+      const userId = await app.injector.get(UserAccountsProvider).openForCaller(caller, email);
+      await makeMember(userId);
+      const account = `account:${userId}`;
+
+      const browser = withAuth0.openBrowser();
+      await signInByEmail(withAuth0, browser, email);
+      // The link shows whose mailbox it is, and not that the account of Auth0 is theirs too.
+      expect(await accountOf(browser)).not.toBe(account);
+      return { email, auth0UserId, account, browser };
+    }
+
+    async function whereLinkLeads(email: string): Promise<string> {
+      const browser = withAuth0.openBrowser();
+      await signInByEmail(withAuth0, browser, email);
+      return accountOf(browser);
+    }
+
+    it('leads back to their account with Google, and then so does a link', async () => {
+      const { email, account, browser } = await joined('google-oauth2|');
+      googleSays({ subject: email, email });
+      await throughGoogle(browser);
+      expect(await accountOf(browser)).toBe(account);
+      expect(await whereLinkLeads(email)).toBe(account);
+    });
+
+    it('leads back to their account, and so does a link once they add the address', async () => {
+      const { email, auth0UserId, account, browser } = await joined('auth0|');
+      profileIs(email);
+      await browser.post('/auth/auth0', { token: await sign({ sub: auth0UserId }) });
+      expect(await accountOf(browser)).toBe(account);
+      expect(await whereLinkLeads(email)).not.toBe(account);
+
+      const link = await requestLink(withAuth0, browser, email, { add: true });
+      expect((await browser.post('/auth/email/finish', link)).body.status).toBe('ADDED');
+      expect(await whereLinkLeads(email)).toBe(account);
+    });
+  });
+
+  it('is worth nothing a few minutes after it was issued', async () => {
+    const email = newEmail();
+    const sub = `auth0|${email}`;
+    await memberFromBefore(sub);
+    profileIs(email);
+    const browser = withAuth0.openBrowser();
+    const answer = await browser.post('/auth/auth0', { token: await sign({ sub, issuedAt: '-6m' }) });
+    expect(answer).toMatchObject({ status: 401, body: { error: { code: 'UNAUTHENTICATED' } } });
+    expect((await browser.post('/auth/auth0', { token: await sign({ sub }) })).status).toBe(200);
   });
 
   it('is refused when it is expired, for something else, or made up', async () => {
@@ -608,34 +878,19 @@ describe('a token of Auth0', () => {
   describe('that an AI assistant has', () => {
     const AS_AGENT = { 'x-agent-client': 'vitest' };
     let token: string;
-    let email: string;
 
     beforeAll(async () => {
-      email = newEmail();
+      const email = newEmail();
       const sub = `auth0|${email}`;
       profileIs(email);
-      const browser = withAuth0.openBrowser();
-      await browser.post('/auth/auth0', { token: await sign({ sub }) });
-      await pool().query(
-        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-         VALUES ($1, $2, 'business_owner')`,
-        [await userIdOf(pool(), email), BUSINESS_ID],
-      );
+      await memberFromBefore(sub);
+      // Its first sign-in gives the account the address that the clean-up finds it by.
+      await withAuth0.openBrowser().post('/auth/auth0', { token: await sign({ sub }) });
       token = await sign({ sub, azp: 'an-assistant' });
     });
 
-    const ask = async (query: string, headers: Record<string, string> = AS_AGENT) => {
-      const response = await withAuth0.fetch(`${API_URL}/graphql`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
-          ...headers,
-        },
-        body: JSON.stringify({ query }),
-      });
-      return response.json();
-    };
+    const ask = (query: string, headers: Record<string, string> = AS_AGENT) =>
+      askWith(token, query, headers);
 
     it('cannot be traded for a session', async () => {
       const browser = withAuth0.openBrowser();

@@ -38,8 +38,11 @@ export type AuthFlowData = {
   EMAIL: {
     email: string;
     returnTo: string;
-    /** A Google account waiting for its address to be confirmed by this link. */
-    google?: { subject: string; displayName: string | null };
+    /**
+     * A Google account waiting for its address to be confirmed by this link. It counts only in the
+     * browser that signed in with it, which has the secret behind `browserHash`.
+     */
+    google?: { subject: string; displayName: string | null; browserHash: string };
   };
   PASSKEY_SIGN_IN: Record<string, never>;
   PASSKEY_REGISTRATION: Record<string, never>;

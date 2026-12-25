@@ -87,29 +87,58 @@ COMMIT;
 ```
 
 It works at once, but keeps nobody from signing in again. If someone else can read their email, also
-close that way in. Links to the address are then refused:
+close every way in that has the address, and stop sending notices there:
 
 ```sql
-INSERT INTO accounter_schema.user_identities (user_id, provider, subject, email, removed_at)
+BEGIN;
+
+-- Links to the address are refused, whether or not one was ever used
+INSERT INTO accounter_schema.user_identities AS login
+  (user_id, provider, subject, email, removed_at)
 VALUES ('<user id>', 'EMAIL', LOWER('<address>'), LOWER('<address>'), NOW())
 ON CONFLICT (provider, subject) DO UPDATE
-SET removed_at = NOW();
+SET removed_at = NOW()
+WHERE login.user_id = EXCLUDED.user_id;
+
+-- So are Google, and the login they had before, with the same address
+UPDATE accounter_schema.user_identities
+SET removed_at = NOW()
+WHERE user_id = '<user id>' AND email = LOWER('<address>') AND removed_at IS NULL;
+
+-- Their next proven address becomes the main one, if they have another
+UPDATE accounter_schema.user_accounts ua
+SET auth0_user_id = NULL,
+    email = CASE WHEN ua.email = LOWER('<address>') THEN (
+      SELECT ui.email FROM accounter_schema.user_identities ui
+      WHERE ui.user_id = ua.id AND ui.email_confirmed AND ui.removed_at IS NULL
+      ORDER BY ui.created_at
+      LIMIT 1
+    ) ELSE ua.email END
+WHERE ua.id = '<user id>';
+
+COMMIT;
 ```
+
+If that leaves them no way in, go on with [Someone lost every way in](#someone-lost-every-way-in).
 
 While Auth0 is in use, block them there as well: User Management → Users → the person → Block.
 
 ## Someone cannot sign in
 
-| What they see                                                | What it means                                                                                 | What to do                                                                                                                                        |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No email arrives                                             | It is in their spam folder, or the provider did not deliver it                                | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                            |
-| "This link was already used or has expired"                  | A link works once, for 15 minutes                                                             | They ask for a new one                                                                                                                            |
-| "Too many attempts"                                          | 5 links to one address, or 20 from one network, in 15 minutes                                 | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                             |
-| "This way to sign in was removed from the account"           | They removed it on their account page                                                         | They sign in another way and add it back there                                                                                                    |
-| "This passkey belongs to no Accounter account"               | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless             | They sign in another way and add a new one                                                                                                        |
-| After Google, a page asks them to open a link in their email | Google does not run the mailbox of that address, so its word is not enough the first time     | They open the link once. After that, Google alone will do                                                                                         |
-| They are signed in, but see no business                      | They signed in with another address than the one that was invited. The page names the address | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in" |
-| They are asked to sign in again on every page                | The browser leaves the cookie out                                                             | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                               |
+| What they see                                                                              | What it means                                                                                                                                                                        | What to do                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No email arrives                                                                           | It is in their spam folder, or the provider did not deliver it                                                                                                                       | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                          |
+| "This link was already used or has expired"                                                | A link works once, for 15 minutes                                                                                                                                                    | They ask for a new one                                                                                                                                          |
+| "Too many attempts"                                                                        | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere                                                                       | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                           |
+| "This way to sign in was removed from the account"                                         | They removed it on their account page. Or the address was removed by whoever had it before them                                                                                      | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else) |
+| "This passkey belongs to no Accounter account"                                             | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                                                                                                    | They sign in another way and add a new one                                                                                                                      |
+| After Google, or the login they had before, a page asks them to open a link in their email | The address was not proven yet: Google does not run its mailbox, or it was Auth0 that vouched for it                                                                                 | They open the link once, in the same browser. After that, Google alone will do                                                                                  |
+| "Accounter cannot send email here", after Google or the login they had before              | The same, but email is not set up                                                                                                                                                    | They sign in with a passkey. Or set up email                                                                                                                    |
+| They are signed in, but see no business                                                    | They signed in with another address than the one that was invited. The page names the address                                                                                        | They sign in with the right one. Or an owner invites this one. Or, once they are in with the right one, they add this one under "Ways to sign in"               |
+| The same, with the right address, while the web app uses Auth0                             | It is another login than the one they used, such as a password instead of Google. What Auth0 says about an address leads to no account, except for Google with a `gmail.com` address | They sign in the way they did before                                                                                                                            |
+| The same, with the right address, after the move from Auth0                                | They joined while the web app used Auth0, which never proved the address here ([why](../architecture/authentication.md#with-auth0))                                                  | They sign in with Google or with "Use the login you had before", and add the address under "Ways to sign in"                                                    |
+| Connecting an app asks them to sign in, though they are signed in                          | It needs a sign-in in the last 15 minutes                                                                                                                                            | They sign in, and come back to the same question                                                                                                                |
+| They are asked to sign in again on every page                                              | The browser leaves the cookie out                                                                                                                                                    | Look for `sign-in-across-sites` in the server's log: the API and the web app have to be on one site                                                             |
 
 ## Someone lost every way in
 
@@ -150,6 +179,51 @@ Then end their sessions, tokens and connected apps with the SQL in
 [Someone else is in their account](#someone-else-is-in-their-account). They ask for a sign-in link
 to the new address.
 
+## An address passed to someone else
+
+A company may give the address of someone who left to someone new. A link sent there then opens the
+account of whoever had it before, for as long as that account has the address. If they removed it
+from their account, links to it are refused instead.
+
+First make sure that the mailbox has a new owner, and that this is not the earlier one asking. Then
+take the address from the earlier account ([find it](#find-a-person)):
+
+```sql
+BEGIN;
+
+DELETE FROM accounter_schema.user_identities
+WHERE user_id = '<earlier user id>' AND provider = 'EMAIL' AND subject = LOWER('<address>');
+
+-- Their other logins go on opening their account, but the address leads there no more
+UPDATE accounter_schema.user_identities
+SET email_confirmed = FALSE
+WHERE user_id = '<earlier user id>' AND email = LOWER('<address>');
+
+UPDATE accounter_schema.user_accounts ua
+SET opened_at = COALESCE(ua.opened_at, NOW()),
+    email = CASE WHEN ua.email = LOWER('<address>') THEN (
+      SELECT ui.email FROM accounter_schema.user_identities ui
+      WHERE ui.user_id = ua.id AND ui.email_confirmed AND ui.removed_at IS NULL
+      ORDER BY ui.created_at
+      LIMIT 1
+    ) ELSE ua.email END
+WHERE ua.id = '<earlier user id>';
+
+INSERT INTO accounter_schema.audit_logs (user_id, action, entity, entity_id, details)
+VALUES (
+  '<earlier user id>', 'SIGN_IN_METHOD_REMOVED', 'UserAccount', '<earlier user id>',
+  '{"method": "EMAIL", "reason": "address_passed_to_someone_else"}'
+);
+
+COMMIT;
+```
+
+The new owner asks for a link and gets an account of their own. If they signed in before you did
+this, they were in the earlier account: also end its sessions, tokens and connected apps with the
+SQL in [Someone else is in their account](#someone-else-is-in-their-account). If the address was the
+earlier owner's only way in, and they still need theirs, see
+[Someone lost every way in](#someone-lost-every-way-in).
+
 ## Emails are not sent
 
 The server's log says why: `sign-in-refused` with the code `EMAIL_NOT_SENT`, or
@@ -174,10 +248,12 @@ again now:
 DELETE FROM accounter_schema.auth_rate_limits;
 ```
 
-If people who share one network hit the limit in ordinary use, raise it in
-`packages/server/src/modules/auth/providers/sign-in.provider.ts` (links) or
-`packages/server/src/auth/http.ts` (calls). If everyone hits it at once, the server does not see
-their own addresses: it reads them from `CF-Connecting-IP`, then from `X-Forwarded-For`.
+A network is one IPv4 address, or the first half of an IPv6 address, which is what a provider gives
+one customer. If people who share one hit the limit in ordinary use, raise it in
+`packages/server/src/modules/auth/providers/sign-in.provider.ts` (links),
+`packages/server/src/auth/http.ts` (calls) or `packages/server/src/auth/oauth/server.ts` (connecting
+apps). If everyone hits it at once, the server does not see their own addresses: it reads them from
+`CF-Connecting-IP`, then from `X-Forwarded-For`.
 
 ## Changing secrets
 

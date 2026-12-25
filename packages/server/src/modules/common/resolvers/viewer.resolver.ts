@@ -1,5 +1,5 @@
 import type { Injector } from 'graphql-modules';
-import { resolveCallerEmail } from '../../auth/helpers/caller-email.helper.js';
+import { resolveCallerAddresses } from '../../auth/helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../../auth/providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
@@ -8,14 +8,12 @@ import {
   type PendingInvitation,
 } from '../../auth/providers/pending-invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
+import { UserAccountsProvider } from '../../auth/providers/user-accounts.provider.js';
 import type { CommonModule } from '../types.js';
 
-async function hasPendingInvitation(injector: Injector, email: string | null): Promise<boolean> {
-  if (!email) {
-    return false;
-  }
+async function hasPendingInvitation(injector: Injector, addresses: string[]): Promise<boolean> {
   try {
-    return await injector.get(AcceptInvitationsProvider).hasPendingInvitationForEmail(email);
+    return await injector.get(AcceptInvitationsProvider).hasPendingInvitation(addresses);
   } catch (error) {
     // A hint for the welcome screen; never fail `viewer` (the boot request) over it.
     console.error('Failed to check pending invitations for viewer:', error);
@@ -24,18 +22,18 @@ async function hasPendingInvitation(injector: Injector, email: string | null): P
 }
 
 /**
- * The invitations a caller may claim. Only ever called with an address the identity provider
- * has verified: an unverified one proves nothing about who the caller is, and matching on it
- * would hand a victim's invitation to whoever signed up with their address first.
+ * The invitations a caller may claim. Only ever called with addresses that were shown to be
+ * theirs: another one proves nothing about who the caller is, and matching on it would hand a
+ * victim's invitation to whoever signed up with their address first.
  */
 async function listPendingInvitations(
   injector: Injector,
-  verifiedEmail: string,
+  addresses: string[],
 ): Promise<PendingInvitation[]> {
   try {
     return await injector
       .get(PendingInvitationsProvider)
-      .getPendingInvitationsByVerifiedEmail(verifiedEmail);
+      .getPendingInvitationsByVerifiedEmails(addresses);
   } catch (error) {
     // Never fail `viewer` (the boot request) over it; the welcome screen falls back to
     // asking for the invitation link.
@@ -87,8 +85,9 @@ export const viewerResolvers: CommonModule.Resolvers = {
         return null;
       }
 
-      const { email, emailVerified } = await resolveCallerEmail(
+      const { email, emailVerified, addresses } = await resolveCallerAddresses(
         injector.get(Auth0ManagementProvider),
+        injector.get(UserAccountsProvider),
         identity,
       );
 
@@ -100,12 +99,12 @@ export const viewerResolvers: CommonModule.Resolvers = {
           // Super-admin operations need a business membership (see `requireSuperAdmin`).
           isSuperAdmin: false,
           // Says only that an invitation exists, so the screen can point at the link.
-          hasPendingInvitation: await hasPendingInvitation(injector, email),
+          hasPendingInvitation: await hasPendingInvitation(injector, email ? [email] : []),
           pendingInvitations: [],
         };
       }
 
-      const pendingInvitations = await listPendingInvitations(injector, email);
+      const pendingInvitations = await listPendingInvitations(injector, addresses);
 
       return {
         email,
@@ -115,7 +114,7 @@ export const viewerResolvers: CommonModule.Resolvers = {
         // Asked separately when the list is empty, so a list that failed to load still sends
         // the caller to their invitation link instead of telling them they have none.
         hasPendingInvitation:
-          pendingInvitations.length > 0 || (await hasPendingInvitation(injector, email)),
+          pendingInvitations.length > 0 || (await hasPendingInvitation(injector, addresses)),
         pendingInvitations,
       };
     },

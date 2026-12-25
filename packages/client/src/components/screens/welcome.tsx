@@ -22,11 +22,11 @@ import { WorkspaceRequestSection, type WorkspaceRequestView } from './workspace-
  * When an invitation is waiting for the caller's verified email, this is also
  * where they accept it: the invitation link is no longer the only way in.
  *
- * Someone with no invitation at all is either waiting for one or wants a workspace
- * for a company of their own. The screen says what each of them does next. The second
- * sends the request from here (`WorkspaceRequestSection`): it is stored with the login
- * they signed in with, shows as received, and its approval is an invitation to that
- * login, which then appears on this same screen.
+ * Someone with no invitation at all is waiting for one, signed in another way than they
+ * did before, or wants a workspace for a company of their own. The screen says what each
+ * of them does next. The last one sends the request from here (`WorkspaceRequestSection`):
+ * it is stored with the login they signed in with, shows as received, and its approval is
+ * an invitation to that login, which then appears on this same screen.
  */
 export function WelcomePage(): ReactElement {
   const { status } = useSession();
@@ -98,6 +98,8 @@ export function WelcomePage(): ReactElement {
   // not verified yet was told a verification email had been sent, which nothing had done.
   const hasPendingInvitation = !canClaim && viewer?.hasPendingInvitation === true;
   const isEmailUnverified = viewer?.status === 'EMAIL_UNVERIFIED';
+  // Then no link to verify it was sent anywhere either.
+  const hasNoEmail = isEmailUnverified && !viewer?.email;
   const hasNoInvitation = !canClaim && !hasPendingInvitation && !isEmailUnverified;
   const workspaceRequest: WorkspaceRequestView | null =
     sentRequest ?? viewer?.workspaceRequest ?? null;
@@ -130,9 +132,11 @@ export function WelcomePage(): ReactElement {
     ? t("You've been invited")
     : hasPendingInvitation
       ? t('Open your invitation link')
-      : isEmailUnverified
-        ? t('Verify your email')
-        : t('No workspace yet');
+      : hasNoEmail
+        ? t('This login has no email address')
+        : isEmailUnverified
+          ? t('Verify your email')
+          : t('No workspace yet');
 
   return (
     <div className="flex items-center justify-center min-h-screen px-4 py-10">
@@ -193,6 +197,12 @@ export function WelcomePage(): ReactElement {
               'There is an invitation waiting for this email address, but signing in does not accept it. Open the invitation link you were given and accept it there. If you cannot find the link, ask the person who invited you to send it again.',
             )}
           </p>
+        ) : hasNoEmail ? (
+          <p className="text-muted-foreground">
+            {t(
+              'Invitations and workspaces belong to an email address, and we do not know one for this login. Sign out, then sign in with your email address.',
+            )}
+          </p>
         ) : isEmailUnverified ? (
           <p className="text-muted-foreground">
             {t(
@@ -210,6 +220,14 @@ export function WelcomePage(): ReactElement {
                 <p className="text-sm text-muted-foreground">
                   {t(
                     'An invitation belongs to the email address it was sent to, and stays open for seven days. If it was sent to another address, sign out and sign in with that one. Otherwise ask the person who invited you to send a new one, then check again.',
+                  )}
+                </p>
+              </section>
+              <section className="space-y-2 rounded-md border p-4">
+                <h2 className="font-medium">{t('You used Accounter before')}</h2>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'Your account opens with the way you signed in then, such as Google or a password. Sign out and sign in that way.',
                   )}
                 </p>
               </section>

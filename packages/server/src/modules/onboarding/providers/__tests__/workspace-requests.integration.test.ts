@@ -42,7 +42,12 @@ const person = (name: string): Person => ({
 });
 const ALICE = person('alice');
 const BOB = person('bob');
-const CAROL = person('carol');
+/** Her mailbox is one Google runs, so signing in with Google shows that it is hers. */
+const CAROL: Person = {
+  ...person('carol'),
+  auth0UserId: 'google-oauth2|workspace-requests-test-carol',
+  email: 'workspace-requests-test-carol@gmail.com',
+};
 
 const DETAILS = {
   companyName: 'Workspace Requests Test Ltd.',
@@ -65,6 +70,7 @@ async function known(somebody: Person): Promise<CallerIdentity> {
     provider: 'AUTH0',
     subject: somebody.auth0UserId,
     email: null,
+    emailProof: 'NONE',
   });
   return account ? { ...somebody, userId: account.userId } : somebody;
 }
@@ -154,7 +160,9 @@ async function cleanup() {
   // An account outlives its memberships, so a second run would find these linked already.
   const { rows } = await pool.query<{ id: string }>(
     `SELECT id FROM accounter_schema.user_accounts
-     WHERE id = ANY($1) OR email LIKE 'workspace-requests-test-%'`,
+     WHERE id = ANY($1)
+        OR email LIKE 'workspace-requests-test-%'
+        OR auth0_user_id LIKE '%|workspace-requests-test-%'`,
     [[SUPER_ADMIN_USER, MEMBER_USER, INVITED_USER]],
   );
   const ids = rows.map(({ id }) => id);
@@ -242,11 +250,10 @@ describe('requestWorkspace against the database', () => {
 
   it('is the same person, and the same request, whichever way they sign in', async () => {
     const byAuth0 = await requestsOf(CAROL).requestWorkspace(DETAILS);
-    const byEmail = await accounts.open({
-      provider: 'EMAIL',
-      subject: CAROL.email,
-      email: CAROL.email,
-    });
+    const byEmail = await accounts.open(
+      { provider: 'EMAIL', subject: CAROL.email, email: CAROL.email, emailProof: 'CURRENT' },
+      { ipAddress: null, userAgent: null },
+    );
     const { userId } = await known(CAROL);
     expect(byEmail).toEqual({ userId, connected: false });
     const again = await new WorkspaceRequestsProvider(
@@ -408,7 +415,7 @@ describe('an approved request, to the end', () => {
     // lists it on the welcome screen.
     const pending = await new PendingInvitationsProvider(
       new DBProvider(pool),
-    ).getPendingInvitationsByVerifiedEmail(BOB.email);
+    ).getPendingInvitationsByVerifiedEmails([BOB.email]);
     expect(pending).toEqual([
       expect.objectContaining({
         id: invitationId,

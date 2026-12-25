@@ -28,14 +28,21 @@ export function isBadTokenError(error: unknown): error is errors.JOSEError {
 /**
  * The claims of an access token Auth0 issued for this API. Throws an error `isBadTokenError` tells
  * apart when the token is not valid, and any other error when that could not be found out.
+ * `maxAgeSeconds` refuses one that was issued longer ago, though it has not expired.
  */
-export async function verifyAuth0Token(token: string, auth0: Auth0Config): Promise<JWTPayload> {
+export async function verifyAuth0Token(
+  token: string,
+  auth0: Auth0Config,
+  { maxAgeSeconds }: { maxAgeSeconds?: number } = {},
+): Promise<JWTPayload> {
   const keys = jwksCache.getOrInsertComputed(auth0.domain, () =>
     createRemoteJWKSet(new URL(`https://${auth0.domain}/.well-known/jwks.json`)),
   );
   const { payload } = await jwtVerify(token, keys, {
     issuer: `https://${auth0.domain}/`,
     audience: auth0.audience,
+    // The two servers' clocks may differ a little.
+    ...(maxAgeSeconds ? { maxTokenAge: maxAgeSeconds, clockTolerance: 30 } : {}),
   });
   return payload;
 }

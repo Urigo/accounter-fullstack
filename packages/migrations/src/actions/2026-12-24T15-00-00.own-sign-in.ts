@@ -6,8 +6,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * security, as in `user_accounts`. The server reads and writes these tables only through
  * `modules/auth/providers`, always for one user or one token.
  *
- * - `user_accounts.email` and `display_name`: the verified address and the name of the person, set
- *   when they sign in. The members list reads them, so it needs no call to Auth0.
+ * - `user_accounts.email` and `display_name`: the main address and the name of the person, set when they
+ *   sign in. The members list reads them, so it needs no call to Auth0.
+ * - `user_accounts.opened_at`: when a login first opened the account through these tables. NULL for one
+ *   from before them. Until then what Auth0 knows of it, and the invitation it accepted, say whose it
+ *   is; afterwards only its logins do.
  * - `user_accounts.is_placeholder`: nobody has signed in to the account yet, which is how the account
  *   of an invitation starts out. Computed, so there is one definition of it.
  * - `user_identities`: the ways a person can prove who they are. `subject` is Google's `sub` claim, the
@@ -15,6 +18,9 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   accounts. One the person removes stays, with `removed_at`: without it the next sign-in with the
  *   same address would add it back. The Auth0 id in `user_accounts` gets its row here the first time
  *   the person signs in, so a missing row means that nobody did yet.
+ * - `user_identities.email_confirmed`: whether the address was the person's when they signed in. A link
+ *   sent there shows that, and so does Google for a mailbox it runs. Google and Auth0 also call an
+ *   address verified that somebody could read years ago, so without this it leads nobody to the account.
  * - `user_passkeys`: WebAuthn credentials. Only public keys: nothing here can sign anyone in.
  * - `user_sessions`: one row per signed-in browser. The cookie holds a random token and the table its
  *   SHA-256, so reading the table gives nobody a session.
@@ -26,8 +32,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * The migrator runs forward only. To roll back by hand:
  * `DROP TABLE accounter_schema.auth_rate_limits, accounter_schema.auth_flows,
  *  accounter_schema.user_sessions, accounter_schema.user_passkeys, accounter_schema.user_identities;`
- * `ALTER TABLE accounter_schema.user_accounts DROP COLUMN is_placeholder, DROP COLUMN email,
- *  DROP COLUMN display_name;`
+ * `ALTER TABLE accounter_schema.user_accounts DROP COLUMN is_placeholder, DROP COLUMN opened_at,
+ *  DROP COLUMN email, DROP COLUMN display_name;`
  */
 export default {
   name: '2026-12-24T15-00-00.own-sign-in.sql',
@@ -38,13 +44,16 @@ export default {
           CHECK (email = LOWER(email) AND CHAR_LENGTH(email) BETWEEN 3 AND 320),
       ADD COLUMN display_name TEXT
         CONSTRAINT user_accounts_display_name_check
-          CHECK (CHAR_LENGTH(display_name) BETWEEN 1 AND 200);
+          CHECK (CHAR_LENGTH(display_name) BETWEEN 1 AND 200),
+      ADD COLUMN opened_at TIMESTAMPTZ;
     ALTER TABLE accounter_schema.user_accounts
       ADD COLUMN is_placeholder BOOLEAN
-        GENERATED ALWAYS AS (auth0_user_id IS NULL AND email IS NULL) VIRTUAL;
+        GENERATED ALWAYS AS (opened_at IS NULL AND auth0_user_id IS NULL AND email IS NULL) VIRTUAL;
 
     COMMENT ON COLUMN accounter_schema.user_accounts.email IS
-      'The main address of the person, verified, in lower case. NULL until they sign in without Auth0';
+      'The main address of the person, shown to be theirs, in lower case. NULL when no login has one';
+    COMMENT ON COLUMN accounter_schema.user_accounts.opened_at IS
+      'When a login first opened the account. NULL for one from before logins were kept here, and for a placeholder';
     COMMENT ON COLUMN accounter_schema.user_accounts.is_placeholder IS
       'Whether nobody has signed in to the account yet: the account of an invitation that waits';
     COMMENT ON COLUMN accounter_schema.user_accounts.display_name IS
@@ -65,6 +74,7 @@ export default {
       email        TEXT        NOT NULL
                                CONSTRAINT user_identities_email_check
                                  CHECK (email = LOWER(email) AND CHAR_LENGTH(email) BETWEEN 3 AND 320),
+      email_confirmed BOOLEAN  NOT NULL DEFAULT FALSE,
       created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       last_used_at TIMESTAMPTZ,
       removed_at   TIMESTAMPTZ,
@@ -78,7 +88,9 @@ export default {
     COMMENT ON COLUMN accounter_schema.user_identities.subject IS
       'What identifies the person to the provider: the sub claim of Google or Auth0, or the address in lower case';
     COMMENT ON COLUMN accounter_schema.user_identities.email IS
-      'The verified address of this identity when it was last used, in lower case';
+      'The address of this identity when it was last used, in lower case';
+    COMMENT ON COLUMN accounter_schema.user_identities.email_confirmed IS
+      'Whether the address was shown to be the person''s own. Only then do other logins with it open the account';
     COMMENT ON COLUMN accounter_schema.user_identities.removed_at IS
       'When the person removed this way of signing in. It opens no account until they add it back';
 

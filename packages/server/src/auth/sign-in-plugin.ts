@@ -60,18 +60,22 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
   const call = pageCalls(config, injector);
   const returnTo = (path: string | undefined) => safeReturnTo(path, config.frontendUrl);
 
-  const sessionCookie = (outcome: SignInOutcome): string[] =>
-    outcome.kind === 'SIGNED_IN'
-      ? [cookieHeader(config, sessionCookieName(config), outcome.secret, outcome.maxAgeSeconds)]
-      : [];
+  /** The secret of an outcome goes only into a cookie, where no script can read it. */
+  const outcomeCookies = (outcome: SignInOutcome): string[] => {
+    if (outcome.kind === 'ADDED') {
+      return [];
+    }
+    const cookieName = outcome.kind === 'SIGNED_IN' ? sessionCookieName : googleCookieName;
+    return [cookieHeader(config, cookieName(config), outcome.secret, outcome.maxAgeSeconds)];
+  };
 
-  /** The outcome for a page that called with `fetch`. The secret goes only into the cookie. */
+  /** The outcome for a page that called with `fetch`. */
   const answer = (outcome: SignInOutcome): Response =>
     json(
       outcome.kind === 'CONFIRM_EMAIL'
         ? { status: outcome.kind, email: outcome.email }
         : { status: outcome.kind, returnTo: outcome.returnTo },
-      { cookies: sessionCookie(outcome) },
+      { cookies: outcomeCookies(outcome) },
     );
 
   const routes: Record<string, Handler> = {
@@ -87,16 +91,19 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
     },
 
     [`GET ${GOOGLE_CALLBACK_PATH}`]: async ({ request, url, browser }) => {
-      const spent = clearedCookieHeader(config, googleCookieName(config));
       let page: string;
-      let cookies: string[] = [];
+      let cookies = [clearedCookieHeader(config, googleCookieName(config))];
       try {
         const outcome = await signIn.finishGoogle({
           query: url.search,
           state: readCookie(request, googleCookieName(config)),
           browser,
         });
-        cookies = sessionCookie(outcome);
+        // One to confirm an address replaces the spent one: a response sets a cookie only once.
+        cookies = [
+          ...(outcome.kind === 'CONFIRM_EMAIL' ? [] : cookies),
+          ...outcomeCookies(outcome),
+        ];
         page =
           outcome.kind === 'CONFIRM_EMAIL'
             ? `/login#${new URLSearchParams({ confirm: outcome.email })}`
@@ -108,7 +115,7 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
       }
       return withCookies(
         new Response(null, { status: 303, headers: { Location: `${config.frontendUrl}${page}` } }),
-        [spent, ...cookies],
+        cookies,
       );
     },
 
@@ -120,7 +127,8 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
 
     'POST /auth/email/finish': async ({ request, browser }) => {
       const body = await readBody(request, bodies.finishEmail);
-      return answer(await signIn.finishEmail({ ...body, browser }));
+      const browserSecret = readCookie(request, googleCookieName(config));
+      return answer(await signIn.finishEmail({ ...body, browserSecret, browser }));
     },
 
     'POST /auth/passkey/options': async ({ request, browser }) => {

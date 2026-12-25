@@ -107,11 +107,15 @@ export async function addPasskeyResponse(passkey: {
   await post('/auth/passkey/add', passkey);
 }
 
-/** Trades an access token of the login somebody had with Auth0 for a session. */
+/**
+ * Trades an access token of the login somebody had with Auth0 for a session. `CONFIRM_EMAIL` when
+ * nobody used that login here before: a link that signs in was sent to its address.
+ */
 export const tradeAuth0Token = (login: {
   token: string;
   returnTo: string;
-}): Promise<SignInOutcome> => post('/auth/auth0', login);
+}): Promise<SignInOutcome | { status: 'CONFIRM_EMAIL'; email: string }> =>
+  post('/auth/auth0', login);
 
 export async function endThisSession(): Promise<void> {
   await post('/auth/sign-out');
@@ -119,10 +123,14 @@ export async function endThisSession(): Promise<void> {
 
 /** What an assistant asks for, and of whom. */
 export type ConnectionRequest = {
-  /** `name` is what the app calls itself, which proves nothing. `host` is null for a local program. */
-  app: { name: string | null; host: string | null };
+  app: {
+    /** What the app calls itself, which proves nothing. */
+    name: string | null;
+    /** Where the answer goes: a website, or the address of an app. Null for a local program. */
+    address: string | null;
+  };
   access: 'READ' | 'READ_WRITE';
-  account: { email: string | null };
+  account: { id: string; email: string | null };
   /** The names of the businesses it would reach. */
   businesses: string[];
 };
@@ -136,9 +144,13 @@ export const fetchConnectionRequest = (uid: string): Promise<ConnectionRequest> 
 /** Both answers return the address, at the assistant, that finishes connecting. */
 export async function allowConnection(
   uid: string,
-  access: ConnectionRequest['access'],
+  allowed: {
+    access: ConnectionRequest['access'];
+    /** The account that the person was shown, which the server checks they are still signed in to. */
+    accountId: string;
+  },
 ): Promise<string> {
-  return (await post<{ redirectTo: string }>(interaction(uid, 'allow'), { access })).redirectTo;
+  return (await post<{ redirectTo: string }>(interaction(uid, 'allow'), allowed)).redirectTo;
 }
 
 export async function denyConnection(uid: string): Promise<string> {

@@ -8,6 +8,7 @@ import {
   type PendingInvitation,
 } from '../../auth/providers/pending-invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
+import { UserAccountsProvider } from '../../auth/providers/user-accounts.provider.js';
 import { viewerResolvers } from '../resolvers/viewer.resolver.js';
 
 type AuthContextValue = Awaited<ReturnType<AuthContextProvider['getAuthContext']>>;
@@ -17,6 +18,8 @@ type Options = {
   pendingInvitation?: boolean | Error;
   pendingInvitations?: PendingInvitation[] | Error;
   auth0Profile?: { email: string | null; emailVerified: boolean } | null | Error;
+  /** The addresses of the caller's account here. */
+  addresses?: string[];
 };
 
 async function runResolver(
@@ -33,12 +36,14 @@ async function runResolver(
   };
   const superAdminProvider = { isSuperAdmin: answer(options.superAdmin ?? false) };
   const acceptInvitationsProvider = {
-    hasPendingInvitationForEmail: answer(options.pendingInvitation ?? false),
+    hasPendingInvitation: answer(options.pendingInvitation ?? false),
   };
   const auth0Management = { getUserEmailById: answer(options.auth0Profile ?? null) };
   const pendingInvitationsProvider = {
-    getPendingInvitationsByVerifiedEmail: answer(options.pendingInvitations ?? []),
+    getPendingInvitationsByVerifiedEmails: answer(options.pendingInvitations ?? []),
   };
+
+  const accountsProvider = { listAddresses: answer(options.addresses ?? []) };
 
   const providers = new Map<unknown, unknown>([
     [AuthContextProvider, authProvider],
@@ -46,6 +51,7 @@ async function runResolver(
     [AcceptInvitationsProvider, acceptInvitationsProvider],
     [Auth0ManagementProvider, auth0Management],
     [PendingInvitationsProvider, pendingInvitationsProvider],
+    [UserAccountsProvider, accountsProvider],
   ]);
   const injector = {
     get: vi.fn((token: unknown) => {
@@ -101,7 +107,7 @@ describe('viewer resolver', () => {
     });
     // The context already says who they are.
     expect(authProvider.getCallerIdentity).not.toHaveBeenCalled();
-    expect(acceptInvitationsProvider.hasPendingInvitationForEmail).not.toHaveBeenCalled();
+    expect(acceptInvitationsProvider.hasPendingInvitation).not.toHaveBeenCalled();
   });
 
   it('reports a super-admin', async () => {
@@ -161,9 +167,9 @@ describe('viewer resolver', () => {
     );
 
     expect(result).toMatchObject({ status: 'EMAIL_UNVERIFIED', hasPendingInvitation: true });
-    expect(acceptInvitationsProvider.hasPendingInvitationForEmail).toHaveBeenCalledWith(
+    expect(acceptInvitationsProvider.hasPendingInvitation).toHaveBeenCalledWith([
       'invitee@example.com',
-    );
+    ]);
   });
 
   it('answers hasPendingInvitation false instead of failing when the lookup fails', async () => {
@@ -184,16 +190,16 @@ describe('viewer resolver', () => {
       { pendingInvitations: [invitation] },
     );
 
-    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmail).toHaveBeenCalledWith(
-      'New@Example.com',
-    );
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).toHaveBeenCalledWith([
+      'new@example.com',
+    ]);
     expect(result).toMatchObject({
       status: 'NO_WORKSPACE',
       hasPendingInvitation: true,
       pendingInvitations: [invitation],
     });
     // The list already answers whether one exists.
-    expect(acceptInvitationsProvider.hasPendingInvitationForEmail).not.toHaveBeenCalled();
+    expect(acceptInvitationsProvider.hasPendingInvitation).not.toHaveBeenCalled();
   });
 
   it('answers an empty list instead of failing when listing invitations fails', async () => {
@@ -223,7 +229,7 @@ describe('viewer resolver', () => {
       { pendingInvitation: true, pendingInvitations: [invitation] },
     );
 
-    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmail).not.toHaveBeenCalled();
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       status: 'EMAIL_UNVERIFIED',
       hasPendingInvitation: true,
@@ -313,12 +319,20 @@ describe('viewer resolver', () => {
     expect(result).toMatchObject({ status: 'ACTIVE', emailVerified: false });
   });
 
-  it('trusts the address of an account here, and asks Auth0 nothing', async () => {
-    const { result, auth0Management } = await runResolver(
+  it('trusts the addresses of an account here, and asks Auth0 nothing', async () => {
+    const { result, auth0Management, pendingInvitationsProvider } = await runResolver(
       null,
       { userId: 'user-1', auth0UserId: null, email: 'former@example.com', emailVerified: true },
-      { pendingInvitations: [invitation] },
+      {
+        pendingInvitations: [invitation],
+        addresses: ['former@example.com', 'second@example.com'],
+      },
     );
+
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmails).toHaveBeenCalledWith([
+      'former@example.com',
+      'second@example.com',
+    ]);
 
     expect(result).toMatchObject({
       email: 'former@example.com',

@@ -1,10 +1,12 @@
 import { Injectable, Scope } from 'graphql-modules';
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
+import { normalizeEmail } from '../helpers/caller-email.helper.js';
 import type {
   IGetInvitedBusinessNameQuery,
-  IGetPendingInvitationsByEmailQuery,
+  IGetPendingInvitationsByEmailsQuery,
   ISetInvitedBusinessContextQuery,
 } from '../types.js';
 
@@ -21,10 +23,10 @@ export type PendingInvitation = {
 // `invitations` has no row-level security, so this answers without a business context. Business
 // names are not joined in here: `financial_entities` is under RLS, and with no business context its
 // policies raise instead of filtering, which would fail the whole list.
-const getPendingInvitationsByEmail = sql<IGetPendingInvitationsByEmailQuery>`
+const getPendingInvitationsByEmails = sql<IGetPendingInvitationsByEmailsQuery>`
   SELECT id, business_id, role_id, expires_at
   FROM accounter_schema.invitations
-  WHERE lower(email) = $email!
+  WHERE LOWER(email) = ANY ($emails!::text[])
     AND accepted_at IS NULL
     AND expires_at > NOW()
   ORDER BY created_at DESC;
@@ -49,8 +51,8 @@ const getInvitedBusinessName = sql<IGetInvitedBusinessNameQuery>`
  * Deliberately uses the raw pool rather than `TenantAwareDBClient`: the callers
  * this exists for have no tenant at all, so the tenant-scoped client would throw
  * UNAUTHENTICATED. That makes this a privileged read, and the only thing keeping
- * it safe is the email filter — so every entry point must pass an address the
- * identity provider has verified, never one supplied by the client.
+ * it safe is the email filter — so every entry point must pass addresses that were
+ * shown to be the caller's, never one supplied by the client.
  */
 @Injectable({
   scope: Scope.Singleton,
@@ -59,18 +61,15 @@ const getInvitedBusinessName = sql<IGetInvitedBusinessNameQuery>`
 export class PendingInvitationsProvider {
   constructor(private dbProvider: DBProvider) {}
 
-  public async getPendingInvitationsByVerifiedEmail(
-    verifiedEmail: string,
+  public async getPendingInvitationsByVerifiedEmails(
+    verifiedEmails: string[],
   ): Promise<PendingInvitation[]> {
-    const normalizedEmail = verifiedEmail.trim().toLowerCase();
-    if (!normalizedEmail) {
+    const emails = verifiedEmails.map(normalizeEmail).filter(email => email !== null);
+    if (!emails.length) {
       return [];
     }
 
-    const rows = await getPendingInvitationsByEmail.run(
-      { email: normalizedEmail },
-      this.dbProvider.pool,
-    );
+    const rows = await getPendingInvitationsByEmails.run({ emails }, this.dbProvider.pool);
 
     if (rows.length === 0) {
       return [];
@@ -104,27 +103,22 @@ export class PendingInvitationsProvider {
    */
   public async getBusinessNames(businessIds: string[]): Promise<Map<string, string>> {
     const names = new Map<string, string>();
-    let client;
-    try {
-      client = await this.dbProvider.pool.connect();
-      await client.query('BEGIN READ ONLY');
+    const readNames = async (client: PoolClient) => {
       for (const businessId of businessIds) {
         await setInvitedBusinessContext.run(
           { businessId, businessScope: `{${businessId}}` },
           client,
         );
         const [row] = await getInvitedBusinessName.run({ businessId }, client);
-        const name = row?.name;
-        if (name) {
-          names.set(businessId, name);
+        if (row?.name) {
+          names.set(businessId, row.name);
         }
       }
-      await client.query('ROLLBACK');
+    };
+    try {
+      await this.dbProvider.transaction(readNames, { readOnly: true });
     } catch (error) {
       log('error', 'invited-business-names-failed', { error: serializeError(error) });
-      await client?.query('ROLLBACK').catch(() => null);
-    } finally {
-      client?.release();
     }
     return names;
   }

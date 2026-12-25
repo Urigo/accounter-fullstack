@@ -12,7 +12,7 @@ const cookieName = (config: CookieConfig, name: string) =>
 
 /** Holds the session's secret. */
 export const sessionCookieName = (config: CookieConfig) => cookieName(config, 'session');
-/** Ties a sign-in with Google to the browser that started it. */
+/** Ties a sign-in with Google to the browser that started it, until its address is confirmed. */
 export const googleCookieName = (config: CookieConfig) => cookieName(config, 'google');
 
 export function readCookie(request: Request, name: string): string | null {

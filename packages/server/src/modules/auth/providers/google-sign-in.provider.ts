@@ -3,6 +3,7 @@ import * as oidc from 'openid-client';
 import { SignInError } from '../../../auth/sign-in-error.js';
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment } from '../../../shared/types/index.js';
+import { isGmailAddress } from '../helpers/caller-email.helper.js';
 
 /** Who issues the identities. Replaced only in tests, by a server that stands in for Google. */
 export const GOOGLE_ISSUER = new InjectionToken<string>('GOOGLE_ISSUER');
@@ -92,7 +93,7 @@ export class GoogleSignInProvider {
       subject: claims.sub,
       email,
       displayName: typeof claims['name'] === 'string' ? claims['name'] : null,
-      vouchesForEmail: /@(gmail|googlemail)\.com$/.test(email) || typeof claims['hd'] === 'string',
+      vouchesForEmail: isGmailAddress(email) || typeof claims['hd'] === 'string',
     };
   }
 

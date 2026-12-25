@@ -51,8 +51,10 @@ export class PasskeysProvider {
     return options;
   }
 
-  /** The account whose passkey answered the challenge. */
-  public async signIn(response: AuthenticationResponseJSON): Promise<{ userId: string }> {
+  /** The passkey that answered the challenge. {@link UserAccountsProvider.usePasskey} signs in with it. */
+  public async verify(
+    response: AuthenticationResponseJSON,
+  ): Promise<{ id: string; userId: string; counter: number }> {
     const passkey = await this.accounts.findPasskey(String(response.id));
     if (!passkey) {
       throw new SignInError('PASSKEY_UNKNOWN');
@@ -74,8 +76,7 @@ export class PasskeysProvider {
       });
       return verified ? authenticationInfo : null;
     });
-    await this.accounts.markPasskeyUsed(passkey.id, newCounter);
-    return { userId: passkey.user_id };
+    return { id: passkey.id, userId: passkey.user_id, counter: newCounter };
   }
 
   /** For a signed-in person who adds a passkey. */

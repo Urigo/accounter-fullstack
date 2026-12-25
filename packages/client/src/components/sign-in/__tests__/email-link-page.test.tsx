@@ -72,6 +72,15 @@ describe('a link that signs in', () => {
     expect(address(container)).toBe(ROUTES.SIGN_IN_EMAIL);
   });
 
+  it('says when it also adds a Google account, which somebody else may have used', async () => {
+    const container = open(`${LINK}&google=1`);
+
+    expect(container.textContent).toContain(
+      'If you have just used a Google account in this browser, it will sign you in from now on.',
+    );
+    expect(control(container, 'Sign in')).not.toBeNull();
+  });
+
   it('is used by the click, which opens the app where the person was going', async () => {
     redeemSignInLink.mockResolvedValue({ status: 'SIGNED_IN', returnTo: '/reports/vat' });
     const container = open(LINK);

@@ -41,17 +41,22 @@ export type RateLimit = {
 export class AuthRateLimitsProvider {
   constructor(private db: DBProvider) {}
 
-  /** Counts one attempt against every limit. False when it goes over any of them. */
+  /**
+   * Counts one attempt against each limit, in their order. False when it goes over one. The limits
+   * after that one are not counted: put those that others share last, and a caller who is refused
+   * cannot use them up.
+   */
   public async allow(limits: readonly RateLimit[]): Promise<boolean> {
-    let allowed = true;
     for (const { action, key, limit, windowSeconds } of limits) {
       const [row] = await countAttempt.run(
         { bucket: `${action}:${hashSecret(key)}`, windowSeconds },
         this.db.pool,
       );
-      allowed &&= !!row && row.hits <= limit;
+      if (!row || row.hits > limit) {
+        return false;
+      }
     }
-    return allowed;
+    return true;
   }
 
   public async deleteOld(): Promise<void> {

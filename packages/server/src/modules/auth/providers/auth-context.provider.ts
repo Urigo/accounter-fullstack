@@ -345,12 +345,13 @@ export class AuthContextProvider {
     if (member) {
       return { ...identity, ...member };
     }
-    // Nobody has used this login here yet, or its account has no workspace. The same verified
-    // address leads to the person's account, and connects the login to it.
+    // Nobody has used this login here yet, or its account has no workspace. An address that is
+    // certainly theirs leads to the person's account, and connects the login to it.
     const account = await this.accounts.find({
       provider: 'AUTH0',
       subject: auth0UserId,
-      email: emailVerified ? email : null,
+      email,
+      emailProof: emailVerified ? 'EARLIER' : 'NONE',
     });
     return {
       ...identity,

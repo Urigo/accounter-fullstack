@@ -67,23 +67,28 @@ It is connected to the account that already has its email address, or it opens a
 is how someone who was invited by email, or who used Auth0 before, comes in with Google and finds
 their businesses. These rules keep it safe:
 
-1. **The address must be proven.** A link sent to the address proves it. Google's word counts only
-   for addresses that Google runs itself: `gmail.com`, and the domains of Google Workspace. For any
-   other address the person first opens a link sent to it. Otherwise whoever once made a Google
-   account with someone else's address would get into that person's books.
+1. **The address must be proven, and now.** A link sent to the address proves it. Google's word
+   counts only for mailboxes that Google runs: `gmail.com`, and the domains of Google Workspace.
+   Everyone else first opens a link sent to their address. An address can pass to somebody else,
+   while a Google account or a login at Auth0 that was once made with it goes on saying that it was
+   verified, and would open the books of whoever has the address today. So what Auth0 says about an
+   address leads to no account, except for a Google login with a `gmail.com` address.
 2. **It is decided once.** From then on the login belongs to that account by its id, so two logins
    with one address cannot take the account from each other. The one exception is an account that
    nobody works in: a login moves from it to the account with the same address that belongs to a
    business. That is for people who signed in before they accepted their invitation.
 3. **The person is told**, by email, and the audit log has an entry (`SIGN_IN_METHOD_ADDED`).
 4. **A login the person removed stays out** until they add it back from their account page. When
-   they removed their email address, no other login with that address leads to the account either.
+   they removed their email address, no other login with that address leads to the account either,
+   and nobody else can use the address here until an operator
+   [frees it](../operations/sign-in-runbook.md#an-address-passed-to-someone-else).
 
 ### Changing the ways to sign in
 
 People do it on their account page. It needs a sign-in in the last 15 minutes, so an open laptop is
-not enough. The last way in cannot be removed. Removing one ends every other session, and the person
-gets an email about each change.
+not enough. The last way in cannot be removed. Removing one ends every other session. Each change is
+told by email to every address of the account, the removed one included, because whoever got in may
+be reading one of them.
 
 ### Super-admins
 
@@ -93,7 +98,9 @@ removes people. See the [super-admin runbook](../super-user/super-admin-runbook.
 ## Signing in
 
 - **Google.** OpenID Connect with PKCE, a state and a nonce. A cookie ties Google's answer to the
-  browser that asked, for 10 minutes.
+  browser that asked, for 10 minutes. When the address still has to be proven, a link is sent to it.
+  That link adds the Google account only in the browser that came from Google. Anywhere else it just
+  signs in, so nobody can get their own Google account added by the owner of a mailbox.
 - **A link by email.** It works once, for 15 minutes. The page it opens names the address and waits
   for a click, because mail scanners open links too. The secret comes after the `#`, so it reaches
   no server log and no other site. Whoever asks for a link gets the same answer whether or not the
@@ -101,7 +108,8 @@ removes people. See the [super-admin runbook](../super-user/super-admin-runbook.
 - **A passkey.** WebAuthn. The device has to check its user (a fingerprint, a face, a PIN), so a
   passkey is two factors in one step. It works only on our own domain, so a look-alike site gets
   nothing.
-- **The earlier login at Auth0**, traded for a session, as long as Auth0 is set up.
+- **The earlier login at Auth0**, traded for a session, as long as Auth0 is set up. The token has to
+  be new, at most 5 minutes old, so one that somebody took earlier does not become a session.
 
 **Why there are no passwords.** Passwords get reused, guessed and typed into the wrong site, and
 they need a way to reset them, which is a link by email anyway. Someone who had a password at Auth0
@@ -136,9 +144,10 @@ with a token or a key, but not with someone's cookie.
 An owner invites an address with a role, and the server emails a link that works once, for 7 days.
 Where no email provider is set up, or sending fails, the owner gets the link to pass on.
 
-To accept, the person signs in, in any way, with the address that was invited. The link alone opens
-nothing. Without the link they find the invitation on `/welcome` after signing in. Until someone
-accepts, a placeholder account holds the role in `business_users`.
+To accept, the person signs in, in any way, to an account that has the invited address: as its main
+one, or as the proven address of one of its logins. The link alone opens nothing. Without the link
+they find the invitation on `/welcome` after signing in. Until someone accepts, a placeholder
+account holds the role in `business_users`.
 
 No user is created in Auth0 any more. Earlier invitations left blocked users there, which kept the
 owner of the address from signing up with a password; they are deleted when the invitation is
@@ -170,7 +179,7 @@ sequenceDiagram
 - **There is one flow:** an authorization code with PKCE. Apps get no secret.
 - **The person is asked every time**, on a page of the web app: which app asks, where their answer
   goes, and in which businesses it will work. They can allow only reading when the app asked for
-  more.
+  more. It needs a sign-in in the last 15 minutes, because a connection outlives the session.
 - **An access token lasts an hour.** The refresh token lasts 30 days and is replaced whenever it is
   used. If a used one comes back, two parties have it, and the connection ends for both. (Within 30
   seconds it is taken for a retry.)
@@ -185,11 +194,20 @@ Assistants register themselves ([RFC 7591](https://www.rfc-editor.org/rfc/rfc759
 vouches for them, and anyone can call their app "Claude". That is acceptable because registering
 gives an app nothing. It gets an id, and no access until a person allows it. The page that asks them
 says that the name is only what the app calls itself, and shows the one thing an app cannot make up:
-the address that receives the answer. That address must match a registered one exactly, and must be
-`https`, a program on the person's own computer, or an app's own scheme.
+the address that receives the answer. That address must match a registered one, and be one of these:
 
-200 apps an hour can register from one IP address, and an app that nobody connects is forgotten
-after 30 days.
+- an `https` website;
+- a program on the person's own computer (`http://localhost`, on any port);
+- an app, by a scheme that is a domain name in reverse (`com.example.app:`), or by one of the short
+  ones that assistants are known to use, such as `cursor:`. The list is in
+  `packages/server/src/auth/oauth/registration.ts`. Other short schemes are refused: many belong to
+  a browser or to the system, and open whatever website they are given.
+
+Until the person has answered, nobody is sent to an app's address: an error is shown on a page of
+our own. Otherwise a link to Accounter could lead to any website.
+
+One network can register 200 apps and start 100 connections an hour. What expired is deleted every
+hour, and an app that nobody connects after 30 days.
 
 ### Why the MCP server passes the token on
 
@@ -225,7 +243,11 @@ still work.
    a program. That last one is on everything that changes who has access: invitations, roles,
    removing members, API keys, access tokens, the ways to sign in, and what super-admins do.
 2. **Read-only credentials** run no mutation, whatever its directives. The one exception is
-   `submitAgentFeedback`, which changes nobody's books.
+   `submitAgentFeedback`, which changes nobody's books. A few queries store something on the side: a
+   month's first VAT report, a crypto rate, the salary records that a salary charge lacks, an
+   employee's link to their login. For these credentials they answer without storing it, and
+   `ledger(generateIfMissing: true)` is refused. Postgres refuses what was missed, because their
+   queries run in a `READ ONLY` transaction.
 3. **The rules for agents**, when the request is one of an agent
    ([The schema is the agent API](../agent-api/README.md)).
 4. **Row-level security in Postgres**, the last line of defence for the books. A query sees only
@@ -265,23 +287,27 @@ their sign-ins are in Auth0's log only.
 
 ## What can go wrong
 
-| What happens                                           | What it opens                                                                                                                                 | What limits it                                                                                                                                                                                                  |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A foreign script runs in the web app                   | It acts as the person while the page is open                                                                                                  | It cannot take the session away with it. The Content-Security-Policy keeps out scripts from other addresses                                                                                                     |
-| Someone copies a session cookie from a computer        | What the person can do, until the session ends                                                                                                | The person sees the session on their account page and can end it. The ways to sign in, and new access tokens, need a sign-in in the last 15 minutes                                                             |
-| Someone gets into a person's mailbox                   | They can ask for a link and sign in                                                                                                           | A person with another way to sign in can remove their email address: links to it are then refused                                                                                                               |
-| Someone makes a Google account with another's address  | Nothing                                                                                                                                       | Google's word is not enough for an address Google does not run                                                                                                                                                  |
-| Someone sends a person their own sign-in link          | The person would work in the sender's account                                                                                                 | The page names the address before they click                                                                                                                                                                    |
-| An invitation link is forwarded                        | Nothing                                                                                                                                       | Accepting needs a sign-in with the invited address                                                                                                                                                              |
-| An access token leaks                                  | What it was made for, until it ends                                                                                                           | Only reading by default; an end date; it cannot invite, make keys or tokens, or act as a super-admin; revoking it works at once                                                                                 |
-| An API key leaks                                       | What the scraper or the email listener may do, in one business                                                                                | An end date; revoking it works at once                                                                                                                                                                          |
-| An assistant's access token leaks                      | What the person allowed the assistant, at the MCP server only, for up to an hour                                                              | The API itself refuses it without `MCP_SERVER_SECRET`; disconnecting works at once                                                                                                                              |
-| A refresh token leaks                                  | New access tokens, until the assistant next renews its own                                                                                    | Two parties using one token ends the connection                                                                                                                                                                 |
-| An app pretends to be another                          | What the person allows it                                                                                                                     | The page shows where the answer goes, and says the name is the app's own claim                                                                                                                                  |
-| Someone takes over the MCP server                      | The tokens that pass through it: those of assistants, for up to an hour each, and access tokens that people gave an assistant, until they end | It holds no key to make tokens with. Changing `MCP_SERVER_SECRET` on the GraphQL server stops the tokens of assistants; access tokens have to be revoked                                                        |
-| A copy of the database leaks                           | The books in it, but no way in                                                                                                                | Sessions, links, tokens and keys are stored as hashes. Signing keys and the credentials of connected services are encrypted with `CREDENTIALS_ENCRYPTION_KEY`, which is not in the database                     |
-| Someone guesses, or floods the sign-in                 | Nothing: every secret is 256 random bits                                                                                                      | Per 15 minutes, 5 links to one address and 20 from one IP address; per 5 minutes, 100 calls from one IP address. The IP address can be trusted only behind Cloudflare, so the limit per address is the firm one |
-| While Auth0 is on: an assistant's token of Auth0 leaks | The books of its person. Auth0 gives assistants and the web app tokens for the same audience, so the API takes it directly                    | With `AUTH0_FRONTEND_CLIENT_ID` set, such a token never counts as the person, and works only as an agent's. **Set it on every server that uses Auth0**                                                          |
+| What happens                                                                                         | What it opens                                                                                                                                 | What limits it                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A foreign script runs in the web app                                                                 | It acts as the person while the page is open                                                                                                  | It cannot take the session away with it. The Content-Security-Policy keeps out scripts from other addresses                                                                                                                                                                                              |
+| Someone copies a session cookie from a computer                                                      | What the person can do, until the session ends                                                                                                | The person sees the session on their account page and can end it. Changing the ways to sign in, making an access token and connecting an app need a sign-in in the last 15 minutes                                                                                                                       |
+| Someone gets into a person's mailbox                                                                 | They can ask for a link and sign in                                                                                                           | A person with another way to sign in can remove their email address: links to it are then refused                                                                                                                                                                                                        |
+| Someone has a login that was once made with an address                                               | Nothing                                                                                                                                       | Only a link sent to the address today, or Google for a mailbox it runs, leads to an account                                                                                                                                                                                                              |
+| An address passes to someone else                                                                    | The account of whoever had it, for as long as that account has the address                                                                    | People remove an address that they lose on their account page, and an operator can [free it](../operations/sign-in-runbook.md#an-address-passed-to-someone-else)                                                                                                                                         |
+| Someone sends a person their own sign-in link                                                        | The person would work in the sender's account                                                                                                 | The page names the address before they click                                                                                                                                                                                                                                                             |
+| Someone signs in with their own Google account, and the link that confirms it goes to another person | Nothing: the link signs that person in to their own account                                                                                   | It adds the Google account only in the browser that came from Google                                                                                                                                                                                                                                     |
+| An invitation link is forwarded                                                                      | Nothing                                                                                                                                       | Accepting needs a sign-in with the invited address                                                                                                                                                                                                                                                       |
+| An access token leaks                                                                                | What it was made for, until it ends                                                                                                           | Only reading by default, which Postgres enforces too; an end date; it cannot invite, make keys or tokens, or act as a super-admin; revoking it works at once                                                                                                                                             |
+| An API key leaks                                                                                     | What the scraper or the email listener may do, in one business                                                                                | An end date; revoking it works at once                                                                                                                                                                                                                                                                   |
+| An assistant's access token leaks                                                                    | What the person allowed the assistant, at the MCP server only, for up to an hour                                                              | The API itself refuses it without `MCP_SERVER_SECRET`; disconnecting works at once                                                                                                                                                                                                                       |
+| A refresh token leaks                                                                                | New access tokens, until the assistant next renews its own                                                                                    | Two parties using one token ends the connection                                                                                                                                                                                                                                                          |
+| An app pretends to be another                                                                        | What the person allows it                                                                                                                     | The page shows the whole address that the answer goes to, and says the name is the app's own claim                                                                                                                                                                                                       |
+| A link to Accounter is made to lead to another website                                               | Nothing                                                                                                                                       | Nobody is sent to an app's address before they answered                                                                                                                                                                                                                                                  |
+| Someone takes over the MCP server                                                                    | The tokens that pass through it: those of assistants, for up to an hour each, and access tokens that people gave an assistant, until they end | It holds no key to make tokens with. Changing `MCP_SERVER_SECRET` on the GraphQL server stops the tokens of assistants; access tokens have to be revoked                                                                                                                                                 |
+| A copy of the database leaks                                                                         | The books in it, but no way in                                                                                                                | Sessions, links, tokens and keys are stored as hashes. Signing keys and the credentials of connected services are encrypted with `CREDENTIALS_ENCRYPTION_KEY`, which is not in the database                                                                                                              |
+| Someone guesses, or floods the sign-in                                                               | Nothing: every secret is 256 random bits                                                                                                      | Per 15 minutes, 20 links from one network, 5 of them to one address, and 15 to one address from everywhere; per 5 minutes, 100 calls from one network. A network is an IPv4 address or the first half of an IPv6 one. It can be trusted only behind Cloudflare, so the limit per address is the firm one |
+| Someone uses up the links of a person's address                                                      | The person gets no link for 15 minutes                                                                                                        | One network can take only 5 of the 15. Google and passkeys go on working                                                                                                                                                                                                                                 |
+| While Auth0 is on: an assistant's token of Auth0 leaks                                               | The books of its person. Auth0 gives assistants and the web app tokens for the same audience, so the API takes it directly                    | With `AUTH0_FRONTEND_CLIENT_ID` set, such a token never counts as the person, and works only as an agent's. **Set it on every server that uses Auth0**                                                                                                                                                   |
 
 ## Decisions
 
@@ -306,8 +332,19 @@ every request. The server checks its signature with Auth0's public keys, its iss
 audience, and finds the account by the token's subject.
 
 The accounts are the same ones, so people can move between the two without losing anything: a Google
-login is one login whether Google or Auth0 vouches for it, and any other login of Auth0 leads to the
-account with its verified address.
+login is one login whether Google or Auth0 vouches for it, and any other login of Auth0 goes on
+opening the account it opened before.
+
+What Auth0 says about an address still counts when someone it signed in accepts an invitation that
+was sent there, or asks for a workspace: they have no other way to show that it is theirs. That is
+one more reason not to stay on Auth0 longer than needed.
+
+People who join while the web app still uses Auth0, with a password or with a Google account whose
+address is not `gmail.com`, have an address that was never proven here. If they use a link by email
+first after the move, it opens an empty account. They find theirs with Google, or with the login
+they had before. An address that Google runs is then known, and any other they add on their account
+page, so that a link leads there too. Whoever joined before this version was deployed does not have
+this: the invitation that they accepted leads to their account.
 
 ## Turning it on
 

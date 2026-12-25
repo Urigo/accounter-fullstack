@@ -17,13 +17,17 @@ type EmailedLink = {
   token: string;
   /** The address becomes a way into the account that asked for the link. */
   add: boolean;
+  /** Somebody signed in with Google to get the link, which adds that login where they did so. */
+  google: boolean;
 };
 
 function readLink(hash: string): EmailedLink | null {
   const params = new URLSearchParams(hash.slice(1));
   const email = params.get('email');
   const token = params.get('token');
-  return email && token ? { email, token, add: params.get('add') === '1' } : null;
+  return email && token
+    ? { email, token, add: params.get('add') === '1', google: params.get('google') === '1' }
+    : null;
 }
 
 /** Refusals that did not use the link up, so the same button may work the next time. */
@@ -74,7 +78,7 @@ export function EmailLinkPage(): ReactElement {
     );
   }
 
-  const { email, token, add } = link;
+  const { email, token, add, google } = link;
   const use = async (): Promise<'leaving'> => {
     const { returnTo } = await redeemSignInLink({ email, token });
     if (!add) {
@@ -90,7 +94,12 @@ export function EmailLinkPage(): ReactElement {
       description={
         add
           ? t('{email} will be able to sign in to your account.', { email })
-          : t('You are signing in as {email}.', { email })
+          : google
+            ? t(
+                'You are signing in as {email}. If you have just used a Google account in this browser, it will sign you in from now on.',
+                { email },
+              )
+            : t('You are signing in as {email}.', { email })
       }
       error={error && authErrorText(error)}
     >

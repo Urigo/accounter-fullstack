@@ -75,7 +75,12 @@ async function cleanup() {
 function createProvider() {
   const asRole = {
     query: roleClient.query.bind(roleClient),
-    connect: async () => ({ query: roleClient.query.bind(roleClient), release: () => undefined }),
+    connect: async () => ({
+      query: roleClient.query.bind(roleClient),
+      on: () => undefined,
+      off: () => undefined,
+      release: () => undefined,
+    }),
   };
   return new PendingInvitationsProvider(new DBProvider(asRole as unknown as Pool));
 }
@@ -116,13 +121,16 @@ afterEach(async () => {
 });
 
 describe('PendingInvitationsProvider under row-level security', () => {
-  it('lists open invitations for the email, with the inviting business names', async () => {
+  it('lists open invitations for every address, with the inviting business names', async () => {
     await seedInvitation(FIRST_PLACEHOLDER_USER_ID, FIRST_BUSINESS_ID);
-    await seedInvitation(SECOND_PLACEHOLDER_USER_ID, SECOND_BUSINESS_ID);
+    await seedInvitation(SECOND_PLACEHOLDER_USER_ID, SECOND_BUSINESS_ID, {
+      email: 'the-same-person@example.com',
+    });
 
-    const invitations = await createProvider().getPendingInvitationsByVerifiedEmail(
+    const invitations = await createProvider().getPendingInvitationsByVerifiedEmails([
       ' Pending-Invitations-Integration@Example.com ',
-    );
+      'the-same-person@example.com',
+    ]);
 
     expect(invitations.map(i => [i.businessId, i.businessName]).sort()).toEqual([
       [FIRST_BUSINESS_ID, 'Pending Invitations First Ltd'],
@@ -137,7 +145,7 @@ describe('PendingInvitationsProvider under row-level security', () => {
     });
 
     await expect(
-      createProvider().getPendingInvitationsByVerifiedEmail(INVITEE_EMAIL),
+      createProvider().getPendingInvitationsByVerifiedEmails([INVITEE_EMAIL]),
     ).resolves.toEqual([]);
 
     await cleanup();
@@ -146,14 +154,14 @@ describe('PendingInvitationsProvider under row-level security', () => {
     });
 
     await expect(
-      createProvider().getPendingInvitationsByVerifiedEmail(INVITEE_EMAIL),
+      createProvider().getPendingInvitationsByVerifiedEmails([INVITEE_EMAIL]),
     ).resolves.toEqual([]);
   });
 
   it('leaves no business context on the connection', async () => {
     await seedInvitation(FIRST_PLACEHOLDER_USER_ID, FIRST_BUSINESS_ID);
 
-    await createProvider().getPendingInvitationsByVerifiedEmail(INVITEE_EMAIL);
+    await createProvider().getPendingInvitationsByVerifiedEmails([INVITEE_EMAIL]);
 
     const { rows } = await roleClient.query<{ id: string | null; scope: string | null }>(
       `SELECT current_setting('app.current_business_id', true) AS id,

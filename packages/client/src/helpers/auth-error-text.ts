@@ -7,6 +7,9 @@ import { t } from '../i18n/index.js';
  */
 const AUTH_ERROR_TEXT: Record<string, string> = {
   BAD_REQUEST: t('Something in the request was not right. Reload the page and try again.'),
+  EMAIL_UNCONFIRMED: t(
+    'We could not check that the email address of this login is yours: Accounter cannot send email here. Sign in another way.',
+  ),
   EMAIL_UNVERIFIED: t(
     'The email address of this login is not verified, so it cannot be used here. Sign in another way.',
   ),

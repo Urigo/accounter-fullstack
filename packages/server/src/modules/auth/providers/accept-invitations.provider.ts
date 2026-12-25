@@ -6,7 +6,7 @@ import { DBProvider } from '../../app-providers/db.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import {
   normalizeEmail,
-  resolveCallerEmail,
+  resolveCallerAddresses,
   type CallerIdentity,
 } from '../helpers/caller-email.helper.js';
 import {
@@ -21,7 +21,7 @@ import {
 import type {
   IGetInvitationByIdQuery,
   IGetInvitationByTokenQuery,
-  IHasPendingInvitationForEmailQuery,
+  IHasPendingInvitationQuery,
   IInsertAcceptedBusinessUserQuery,
   ILockOpenInvitationQuery,
   IUpdateInvitationAcceptanceQuery,
@@ -66,11 +66,11 @@ const updateInvitationAcceptance = sql<IUpdateInvitationAcceptanceQuery>`
   WHERE id = $id!;
 `;
 
-const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
+const hasPendingInvitation = sql<IHasPendingInvitationQuery>`
   SELECT EXISTS (
     SELECT 1
     FROM accounter_schema.invitations
-    WHERE lower(email) = lower($email)
+    WHERE LOWER(email) = ANY ($emails!::text[])
       AND accepted_at IS NULL
       AND expires_at > NOW()
   ) AS "exists!";
@@ -99,43 +99,39 @@ export class AcceptInvitationsProvider {
   ) {}
 
   /**
-   * Whether any business has an open (not accepted, not expired) invitation for `email`.
+   * Whether any business has an open (not accepted, not expired) invitation for one of `addresses`.
    *
-   * Used for a signed-in caller who belongs to no business yet, about their own address, so
+   * Used for a signed-in caller who belongs to no business yet, about their own addresses, so
    * the app can tell them to open their invitation link. Says nothing about which business.
    */
-  public async hasPendingInvitationForEmail(email: string): Promise<boolean> {
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail) {
+  public async hasPendingInvitation(addresses: string[]): Promise<boolean> {
+    const emails = addresses.map(normalizeEmail).filter(email => email !== null);
+    if (!emails.length) {
       return false;
     }
-    const [row] = await hasPendingInvitationForEmail.run(
-      { email: normalizedEmail },
-      this.dbProvider.pool,
-    );
+    const [row] = await hasPendingInvitation.run({ emails }, this.dbProvider.pool);
     return row?.exists === true;
   }
 
   /**
    * Accept the invitation of an invitation link, for the signed-in caller. The link alone is not
-   * enough: the caller's verified email must be the one that was invited.
+   * enough: the address that was invited must be the caller's.
    */
   public async acceptInvitation(
     token: string,
     caller: CallerIdentity,
   ): Promise<AcceptedInvitation> {
     const invitation = await this.getOpenInvitationByToken(token);
-    const { email, emailVerified } = await resolveCallerEmail(this.auth0ManagementProvider, caller);
-    const callerEmail = normalizeEmail(email);
-    if (!callerEmail || !emailVerified) {
-      throw emailNotVerifiedError(callerEmail);
+    const { email, addresses } = await this.resolveAddresses(caller);
+    if (!addresses.length) {
+      throw emailNotVerifiedError(normalizeEmail(email));
     }
     const invitedEmail = normalizeEmail(invitation.email);
-    if (invitedEmail !== callerEmail) {
-      throw emailMismatchError(invitation.email, callerEmail);
+    if (!invitedEmail || !addresses.includes(invitedEmail)) {
+      throw emailMismatchError(invitation.email, addresses[0]);
     }
 
-    const accepted = await this.accept(invitation.id, caller, callerEmail, 'token');
+    const accepted = await this.accept(invitation.id, caller, invitedEmail, 'token');
     if (!accepted) {
       // Someone accepted it, or it expired, a moment ago. Reading it again says which.
       await this.getOpenInvitationByToken(token);
@@ -145,13 +141,13 @@ export class AcceptInvitationsProvider {
   }
 
   /**
-   * Accept an invitation the caller was matched to by verified email, without the
+   * Accept an invitation the caller was matched to by an address of theirs, without the
    * invitation link.
    *
    * Invitation tokens are stored hashed, so a listed invitation cannot be turned back
    * into its token: this is the way in for a caller who never had the link, or lost it.
-   * Where `acceptInvitation` also takes the token, here the *only* proof is the verified
-   * email, so the caller must have a verified address and it must be the invitation's.
+   * Where `acceptInvitation` also takes the token, here the *only* proof is the address: the
+   * invitation's must be one that was shown to be the caller's.
    *
    * Every rejection is the same `unavailableInvitationError`: an unverified email, a
    * wrong recipient, an accepted or expired invitation and an unknown id all look
@@ -161,20 +157,24 @@ export class AcceptInvitationsProvider {
     invitationId: string,
     caller: CallerIdentity,
   ): Promise<AcceptedInvitation> {
-    const { email, emailVerified } = await resolveCallerEmail(this.auth0ManagementProvider, caller);
-    const callerEmail = emailVerified ? normalizeEmail(email) : null;
-    if (!callerEmail) {
+    const { addresses } = await this.resolveAddresses(caller);
+    if (!addresses.length) {
       throw unavailableInvitationError();
     }
     const [invitation] = await getInvitationById.run({ id: invitationId }, this.dbProvider.pool);
-    if (!invitation || normalizeEmail(invitation.email) !== callerEmail) {
+    const invitedEmail = normalizeEmail(invitation?.email);
+    if (!invitation || !invitedEmail || !addresses.includes(invitedEmail)) {
       throw unavailableInvitationError();
     }
-    const accepted = await this.accept(invitation.id, caller, callerEmail, 'verified_email');
+    const accepted = await this.accept(invitation.id, caller, invitedEmail, 'verified_email');
     if (!accepted) {
       throw unavailableInvitationError();
     }
     return accepted;
+  }
+
+  private resolveAddresses(caller: CallerIdentity) {
+    return resolveCallerAddresses(this.auth0ManagementProvider, this.accounts, caller);
   }
 
   private async getOpenInvitationByToken(token: string) {

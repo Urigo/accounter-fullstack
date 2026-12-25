@@ -105,6 +105,16 @@ describe('on the way back', () => {
     expect(goTo).toHaveBeenCalledExactlyOnceWith('/reports/vat');
   });
 
+  it('says where a link went when nobody used that login here before', async () => {
+    keepReturnTo('/reports/vat');
+    tradeAuth0Token.mockResolvedValue({ status: 'CONFIRM_EMAIL', email: 'dana+1@example.com' });
+
+    await open('?code=abc&state=xyz');
+
+    expect(goTo).toHaveBeenCalledExactlyOnceWith('/login#confirm=dana%2B1%40example.com');
+    expect(auth0.logout).toHaveBeenCalledExactlyOnceWith({ openUrl: false });
+  });
+
   it('says why the server did not take the login', async () => {
     tradeAuth0Token.mockRejectedValue(new AuthApiError('EMAIL_UNVERIFIED'));
 

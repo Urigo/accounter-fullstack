@@ -409,6 +409,7 @@
         "packages/server/src/modules/auth/providers/oauth-records.provider.ts",
         "packages/server/src/modules/auth/providers/oauth-signing-keys.provider.ts",
         "packages/server/src/modules/auth/providers/pending-invitations.provider.ts",
+        "packages/server/src/modules/auth/providers/sign-in.provider.ts",
         "packages/server/src/modules/auth/providers/user-accounts.provider.ts",
         "packages/server/src/modules/auth/providers/user-sessions.provider.ts",
         "packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts",

@@ -161,8 +161,13 @@ describe('people by account migration', () => {
   it('knows which accounts nobody has signed in to', async () => {
     const placeholders = await testPool.transaction(async connection => {
       await connection.query(sql.unsafe`
-        INSERT INTO accounter_schema.user_accounts (id, email)
-        VALUES (${id(50)}, NULL), (${id(51)}, 'dana@example.com')
+        INSERT INTO accounter_schema.user_accounts (id, email, auth0_user_id, opened_at)
+        VALUES
+          (${id(50)}, NULL, NULL, NULL),
+          (${id(51)}, 'dana@example.com', NULL, NULL),
+          (${id(52)}, NULL, 'auth0|noa', NULL),
+          -- With a login whose address may not be theirs any more
+          (${id(53)}, NULL, NULL, NOW())
       `);
       return connection.anyFirst(
         sql.type(z.object({ id: z.string() }))`

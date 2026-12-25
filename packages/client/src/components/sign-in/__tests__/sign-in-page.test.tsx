@@ -210,11 +210,11 @@ describe('what brought the person here', () => {
     expect((await open()).textContent).toContain('New here?');
   });
 
-  it('is an address that Google does not vouch for, which was sent a link', async () => {
+  it('is an address that may not be theirs, which was sent a link', async () => {
     const container = await open('/login#confirm=dana%40example.com');
 
     expect(container.textContent).toContain(
-      'Google does not vouch for dana@example.com, so we sent a link there.',
+      'To make sure that dana@example.com is yours, we sent a link there. Open it in this browser',
     );
     await clickOn(container, 'Sign in another way');
     expect(control(container, 'Email me a sign-in link')).not.toBeNull();

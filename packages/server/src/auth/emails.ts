@@ -96,14 +96,14 @@ export function confirmGoogleEmail(params: {
     link,
     en: {
       paragraphs: [
-        `Someone signed in to Accounter with a Google account that uses ${to}. If it was you, confirm that the address is yours.`,
+        `Someone signed in to Accounter with a Google account that uses ${to}. If it was you, open this link in the same browser to confirm that the address is yours.`,
       ],
       button: 'Confirm and sign in',
       footnote: `The link works once, for ${minutes} minutes. If it was not you, ignore this email and the Google account gets no access.`,
     },
     he: {
       paragraphs: [
-        `התקבלה כניסה ל-Accounter עם חשבון Google שמשתמש בכתובת ${to}. אם זה היה ביוזמתך, צריך לאשר שהכתובת שלך.`,
+        `התקבלה כניסה ל-Accounter עם חשבון Google שמשתמש בכתובת ${to}. אם זה היה ביוזמתך, צריך לפתוח את הקישור באותו דפדפן כדי לאשר שהכתובת שלך.`,
       ],
       button: 'אישור וכניסה',
       footnote: `הקישור עובד פעם אחת, במשך ${minutes} דקות. אם זה לא היה ביוזמתך, אפשר להתעלם מהמייל, וחשבון ה-Google לא יקבל גישה.`,

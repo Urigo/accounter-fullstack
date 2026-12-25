@@ -25,7 +25,7 @@ import { NewcomerNote, SignInFrame } from './sign-in-frame.js';
  *
  * Its address carries what brought the person here: `returnTo`, where they go afterwards; `reauth`,
  * when they are asked to sign in again; `error`, the code of a sign-in that failed on another page;
- * and `#confirm`, an address Google does not vouch for, which was sent a link.
+ * and `#confirm`, an address that the login does not prove to be theirs now, which was sent a link.
  */
 export function SignInPage(): ReactElement {
   const { search, hash, state } = useLocation();
@@ -250,7 +250,7 @@ function ConfirmAddress({ email, returnTo }: { email: string; returnTo: string }
     <SignInFrame
       title={t('Check your email')}
       description={t(
-        'Google does not vouch for {email}, so we sent a link there. Open it to finish.',
+        'To make sure that {email} is yours, we sent a link there. Open it in this browser to finish.',
         { email },
       )}
     >

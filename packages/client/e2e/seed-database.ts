@@ -240,12 +240,14 @@ async function insertMember(client: pg.Client, ownerId: string, email: string): 
   const {
     rows: [account],
   } = await client.query<{ id: string }>(
-    'INSERT INTO accounter_schema.user_accounts (email) VALUES ($1) RETURNING id',
+    `INSERT INTO accounter_schema.user_accounts (email, opened_at) VALUES ($1, NOW())
+     RETURNING id`,
     [email],
   );
   await client.query(
-    `INSERT INTO accounter_schema.user_identities (user_id, provider, subject, email)
-     VALUES ($1, 'EMAIL', $2, $2)`,
+    `INSERT INTO accounter_schema.user_identities
+       (user_id, provider, subject, email, email_confirmed)
+     VALUES ($1, 'EMAIL', $2, $2, TRUE)`,
     [account!.id, email],
   );
   await client.query(

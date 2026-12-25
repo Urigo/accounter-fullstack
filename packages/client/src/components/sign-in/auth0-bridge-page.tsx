@@ -71,11 +71,16 @@ function TradeLogin(): null {
       }
       // Clears what the SDK noted about this login. It does not go to Auth0.
       await logout({ openUrl: false });
-      const { returnTo } = await tradeAuth0Token({
+      const outcome = await tradeAuth0Token({
         token,
         returnTo: keptReturnTo() ?? ROUTES.APP_HOME,
       });
-      enter(returnTo);
+      if (outcome.status === 'CONFIRM_EMAIL') {
+        const confirm = new URLSearchParams({ confirm: outcome.email });
+        window.location.replace(`${ROUTES.LOGIN}#${confirm}`);
+        return;
+      }
+      enter(outcome.returnTo);
     };
     trade().catch(giveUp);
   }, [isLoading, error, getAccessTokenSilently, logout]);

@@ -84,7 +84,7 @@ describe('the sign-in endpoints', () => {
 
 describe('connecting an app', () => {
   it('names the request in the address, whatever it is made of', async () => {
-    fetchMock.mockResolvedValue(answer({ app: { name: null, host: null } }));
+    fetchMock.mockResolvedValue(answer({ app: { name: null, address: null } }));
 
     await fetchConnectionRequest('../sign-out?');
 
@@ -96,9 +96,10 @@ describe('connecting an app', () => {
   it('sends the access the person chose, or that they refuse', async () => {
     fetchMock.mockImplementation(async () => answer({ redirectTo: 'https://app.example/cb' }));
 
-    await expect(allowConnection('uid-1', 'READ')).resolves.toBe('https://app.example/cb');
+    const allowed = { access: 'READ', accountId: 'account-1' } as const;
+    await expect(allowConnection('uid-1', allowed)).resolves.toBe('https://app.example/cb');
     expect(lastCall().address).toBe('https://api.example.test/oauth/interaction/uid-1/allow');
-    expect(lastCall().body).toEqual({ access: 'READ' });
+    expect(lastCall().body).toEqual(allowed);
 
     await expect(denyConnection('uid-1')).resolves.toBe('https://app.example/cb');
     expect(lastCall().address).toBe('https://api.example.test/oauth/interaction/uid-1/deny');
