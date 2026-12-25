@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { Currency, WorkerEmploymentType, WorkerProvider } from '../../../gql/schema-types.js';
 import { FIAT_CURRENCIES } from '../../../helpers/currency.js';
+import { isValidIsraeliId } from '../../../helpers/israeli-id.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
@@ -25,6 +26,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
+import { InvalidNationalId } from '../invalid-national-id.js';
 
 export const PROVIDER_LABELS: Record<WorkerProvider, string> = {
   [WorkerProvider.Deel]: 'Deel',
@@ -86,7 +88,9 @@ export function CreateWorkerDialog({
     setForm(previous => ({ ...previous, [key]: value }));
 
   const name = `${form.firstName.trim()} ${form.lastName.trim()}`.trim();
-  const canSave = !!name && !!form.startDate && !fetching;
+  const nationalId = form.nationalId.trim();
+  const invalidId = isIsraeli && !!nationalId && !isValidIsraeliId(nationalId);
+  const canSave = !!name && !!form.startDate && !invalidId && !fetching;
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -201,7 +205,9 @@ export function CreateWorkerDialog({
                     inputMode="numeric"
                     value={form.nationalId}
                     onChange={event => set('nationalId', event.target.value)}
+                    aria-invalid={invalidId}
                   />
+                  {invalidId && <InvalidNationalId />}
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="worker-birth-date">{t('Birth date')}</Label>

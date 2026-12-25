@@ -48,9 +48,11 @@ past month can be recalculated exactly as it was:
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
   employee / employer / severance percentages, section 14, fund start dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
-  birth dates and custody, disabled children, single parent, degrees, discharged soldier, new
-  immigrant, eligible town, other income and tax coordination (תיאום מס) certificates, credit points
-  granted by the Tax Authority, signed Form 101 document.
+  birth dates and custody, disabled children, single parent, sole parent, share in the cost of
+  children who live with the other parent, combat reserve days in the previous year, alimony to a
+  former spouse, degrees, discharged soldier, new immigrant, eligible town, other income and tax
+  coordination (תיאום מס) certificates, credit points granted by the Tax Authority, signed Form 101
+  document.
 - **Monthly inputs** (`payroll_month_inputs`): work days, vacation, sickness and reserve-duty days
   (submitted by the employee, approved by the owner), one-off payments (bonus, differences), benefit
   values, other-employer salary for coordination, reserve-duty pay from Bituach Leumi.

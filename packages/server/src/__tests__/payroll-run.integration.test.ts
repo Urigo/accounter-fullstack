@@ -1192,3 +1192,86 @@ describe('requests that declare an agent client', () => {
     expect(result.errors?.[0]?.message).toContain(`Mutation.${field}`);
   });
 });
+
+describe('the facts of an employee', () => {
+  async function asOwner(query: string, variables = {}) {
+    const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return (await response.json()) as GraphQLResponse<Record<string, unknown>>;
+  }
+
+  it('keep the parent, child cost and combat reserve facts of a tax profile', async () => {
+    const add = (input: string) =>
+      asOwner(`mutation {
+        addEmployeeTaxProfile(
+          workerId: "${WORKER_A}"
+          input: { taxYear: 2027, effectiveFrom: "2027-01", ${input} }
+        ) { soleParent childMaintenancePercent combatReserveDaysPreviousYear }
+      }`);
+
+    const facts = { soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62 };
+    const added = await add(
+      'soleParent: true, childMaintenancePercent: 37.5, combatReserveDaysPreviousYear: 62',
+    );
+    expect(added.errors).toBeUndefined();
+    expect(added.data).toEqual({ addEmployeeTaxProfile: facts });
+
+    // the same month again replaces it, and a fact left out is not stated
+    const replaced = await add('maritalStatus: SINGLE');
+    expect(replaced.data).toEqual({
+      addEmployeeTaxProfile: {
+        soleParent: false,
+        childMaintenancePercent: null,
+        combatReserveDaysPreviousYear: null,
+      },
+    });
+
+    for (const input of ['childMaintenancePercent: 101', 'combatReserveDaysPreviousYear: 367']) {
+      expect((await add(input)).errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    }
+  });
+
+  it('need an Israeli ID number with a valid check digit', async () => {
+    const update = (id: string, nationalId: string, more = '') =>
+      asOwner(
+        `mutation { updateWorker(id: "${id}", input: { nationalId: "${nationalId}" ${more} }) { nationalId } }`,
+      );
+    const valid = validIsraeliId('12345678');
+    const mistyped = `${valid.slice(0, 8)}${(Number(valid[8]) + 1) % 10}`;
+
+    const refused = await update(WORKER_A, mistyped);
+    expect(refused.errors?.[0]).toMatchObject({
+      message: expect.stringContaining('not a valid Israeli ID number'),
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    const spaced = await update(WORKER_A, `${valid.slice(0, 3)} ${valid.slice(3, 8)}-${valid[8]}`);
+    expect(spaced.data).toEqual({ updateWorker: { nationalId: valid } });
+
+    // a new employee is checked too, before anything is stored
+    const created = await asOwner(`mutation {
+      createWorker(input: {
+        name: "Mistyped Example", employmentType: ISRAELI_EMPLOYEE, startDate: "2026-01-01",
+        nationalId: "${mistyped}"
+      }) { id }
+    }`);
+    expect(created.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+
+    // an ID stored before the check stays, so that another detail can still be changed
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('employees')} SET national_id = $2 WHERE business_id = $1`,
+        [WORKER_A, mistyped],
+      ),
+    );
+    const kept = await update(WORKER_A, mistyped, 'phone: "0522222222"');
+    expect(kept.errors).toBeUndefined();
+    expect(kept.data).toEqual({ updateWorker: { nationalId: mistyped } });
+
+    // a worker who is not an Israeli employee may have a foreign ID
+    const foreign = await update(WORKER_A, 'AB-1234 X', 'employmentType: FOREIGN_CONTRACTOR');
+    expect(foreign.data).toEqual({ updateWorker: { nationalId: 'AB-1234 X' } });
+  });
+});

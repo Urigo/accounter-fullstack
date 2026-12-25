@@ -117,6 +117,40 @@ describe('buildPayslipInput', () => {
     });
   });
 
+  it('gives a sole parent, shared child costs and combat reserve days as Form 101 facts', () => {
+    const { input } = buildPayslipInput(
+      workerMonth({
+        taxProfile: taxProfile({
+          maritalStatus: 'WIDOWED',
+          soleParent: true,
+          childMaintenancePercent: 50,
+          combatReserveDaysPreviousYear: 62,
+        }),
+      }),
+      ytd2026,
+    );
+    expect(input.form101).toMatchObject({
+      soleParent: true,
+      childMaintenanceShare: 0.5,
+      combatReserveDaysPreviousYear: 62,
+    });
+  });
+
+  it('gives a point for alimony only to an employee who is married now, and says so otherwise', () => {
+    const built = (maritalStatus: string | null) =>
+      buildPayslipInput(
+        workerMonth({ taxProfile: taxProfile({ maritalStatus, paysAlimony: true }) }),
+        ytd2026,
+      );
+    const alimony = expect.stringContaining('Alimony gives no credit point');
+    expect(built('MARRIED').input.form101).toMatchObject({ paysAlimonyRemarried: true });
+    expect(built('MARRIED').warnings).not.toContainEqual(alimony);
+    for (const status of ['DIVORCED', null]) {
+      expect(built(status).input.form101).not.toHaveProperty('paysAlimonyRemarried');
+      expect(built(status).warnings).toContainEqual(alimony);
+    }
+  });
+
   it('uses the credit points the Tax Authority granted instead of Form 101', () => {
     const { input } = buildPayslipInput(
       workerMonth({ taxProfile: taxProfile({ authorityCreditPoints: 4 }) }),

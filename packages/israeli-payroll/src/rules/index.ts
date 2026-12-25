@@ -22,7 +22,7 @@ import { RULES_2026 } from './years/y2026.js';
  * Version of the law data. Bump it whenever a parameter changes, so a stored payslip can say which
  * rules computed it. Format: `<latest tax year>.<release>`.
  */
-export const RULES_VERSION = '2026.1';
+export const RULES_VERSION = '2026.2';
 
 export const YEAR_RULES: Readonly<Record<number, YearRules>> = {
   2021: RULES_2021,
