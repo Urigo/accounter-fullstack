@@ -58,6 +58,10 @@ WHERE a.action = 'API_KEY_CREATED'
 An owner revokes them under **Access Management → API Keys** and makes new ones for the programs
 that used them.
 
+If somebody new gets their address, [take it from their account](#an-address-passed-to-someone-else)
+before that person is invited. Otherwise both of them could accept the invitation. The web app asks
+an owner who invites such an address whether it is still the same person.
+
 ### Someone else is in their account
 
 For a lost laptop or a mailbox that someone broke into. The person does this on their account page,
@@ -182,11 +186,13 @@ to the new address.
 ## An address passed to someone else
 
 A company may give the address of someone who left to someone new. A link sent there then opens the
-account of whoever had it before, for as long as that account has the address. If they removed it
-from their account, links to it are refused instead.
+account of whoever had it before, for as long as that account has the address, and that person can
+accept what the new one is invited to. If they removed the address from their account, links to it
+are refused instead.
 
-First make sure that the mailbox has a new owner, and that this is not the earlier one asking. Then
-take the address from the earlier account ([find it](#find-a-person)):
+So do this before the new owner is invited. First make sure that the mailbox has a new owner, and
+that this is not the earlier one asking. Then take the address from the earlier account
+([find it](#find-a-person)):
 
 ```sql
 BEGIN;
@@ -217,6 +223,10 @@ VALUES (
 
 COMMIT;
 ```
+
+While Auth0 is in use, delete the earlier person's login with this address there as well: User
+Management → Users → the person → Delete. What Auth0 says about an address
+[can still count](../architecture/authentication.md#with-auth0) when someone accepts an invitation.
 
 The new owner asks for a link and gets an account of their own. If they signed in before you did
 this, they were in the earlier account: also end its sessions, tokens and connected apps with the
@@ -282,42 +292,98 @@ WHERE revoked_at IS NULL;
 
 Before you remove the `AUTH0_*` variables:
 
-1. **People.** Whoever signed in with "Use the login you had before" in the last 90 days:
+1. **Members who have no other way in:**
 
    ```sql
-   SELECT ua.email, MAX(a.created_at) AS last_sign_in
+   WITH members AS (
+     SELECT ua.id, ua.auth0_user_id, ua.opened_at, COALESCE(ua.email, (
+       SELECT LOWER(i.email) FROM accounter_schema.invitations i
+       WHERE i.user_id = ua.id AND i.accepted_at IS NOT NULL
+       ORDER BY i.accepted_at
+       LIMIT 1
+     )) AS email
+     FROM accounter_schema.user_accounts ua
+     WHERE NOT ua.is_placeholder
+       AND EXISTS (SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id)
+   )
+   SELECT m.id, m.email, m.auth0_user_id, m.opened_at
+   FROM members m
+   WHERE NOT EXISTS (
+       SELECT 1 FROM accounter_schema.user_identities ui
+       WHERE ui.user_id = m.id AND ui.provider <> 'AUTH0' AND ui.removed_at IS NULL
+     )
+     AND NOT EXISTS (SELECT 1 FROM accounter_schema.user_passkeys p WHERE p.user_id = m.id)
+     -- Before the first sign-in here, Google leads to the account too, and so does a link to its
+     -- address, unless that opens another account
+     AND (
+       m.opened_at IS NOT NULL
+       OR (
+         m.auth0_user_id NOT LIKE 'google-oauth2|%'
+         AND (m.email IS NULL OR EXISTS (
+           SELECT 1 FROM accounter_schema.user_identities ui
+           WHERE ui.provider = 'EMAIL' AND ui.subject = m.email
+         ))
+       )
+     )
+   ORDER BY m.opened_at;
+   ```
+
+   Those with an `opened_at` add another way on their account page while the earlier login still
+   works. An address that opens another account cannot be added, but a passkey or Google can.
+
+   The others sign in here once with "Use the login you had before". That makes their address known.
+   Or find it in Auth0 and set it for them, as `user_accounts.email`. Then run the query again.
+
+2. **People who are used to it.** Whoever signed in with "Use the login you had before" in the last
+   90 days, and what else opens their account:
+
+   ```sql
+   SELECT ua.id, MAX(a.created_at) AS last_sign_in, (
+     SELECT STRING_AGG(login.name, ', ') FROM (
+       SELECT ui.provider || ' ' || ui.email AS name
+       FROM accounter_schema.user_identities ui
+       WHERE ui.user_id = ua.id AND ui.provider <> 'AUTH0' AND ui.removed_at IS NULL
+       UNION ALL
+       SELECT 'PASSKEY ' || p.name FROM accounter_schema.user_passkeys p WHERE p.user_id = ua.id
+     ) login
+   ) AS other_ways
    FROM accounter_schema.audit_logs a
    JOIN accounter_schema.user_accounts ua ON ua.id = a.user_id
    WHERE a.action = 'USER_LOGIN'
      AND a.details ->> 'method' = 'AUTH0'
      AND a.created_at > NOW() - INTERVAL '90 days'
-   GROUP BY ua.email
+   GROUP BY ua.id
    ORDER BY last_sign_in DESC;
    ```
 
-   They lose nothing: a link to the same address opens the same account.
-
-2. **Accounts without an address.** Nobody signed in to them here yet, and only their Auth0 login
-   leads to them:
-
-   ```sql
-   SELECT ua.id, ua.auth0_user_id
-   FROM accounter_schema.user_accounts ua
-   WHERE ua.email IS NULL
-     AND NOT ua.is_placeholder
-     AND EXISTS (SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id)
-     AND NOT EXISTS (
-       SELECT 1 FROM accounter_schema.invitations i
-       WHERE i.user_id = ua.id AND i.accepted_at IS NOT NULL
-     );
-   ```
-
-   One whose `auth0_user_id` starts with `google-oauth2|` opens with "Continue with Google" too. For
-   any other, find the address in Auth0 and set it as `user_accounts.email`, or have the person sign
-   in here once.
+   Tell them which of those to use from now on.
 
 3. **Assistants.** See
    [Moving over from Auth0](../../packages/mcp-server/docs/connecting-clients.md#moving-over-from-auth0).
+
+## Going back to Auth0
+
+That is
+[building the web app without `AUTH_SESSIONS`](../architecture/authentication.md#turning-it-on).
+Members who joined since with a link or a passkey have no login at Auth0. Before you do it, find
+them:
+
+```sql
+SELECT ua.id, ua.email
+FROM accounter_schema.user_accounts ua
+WHERE ua.auth0_user_id IS NULL
+  AND NOT ua.is_placeholder
+  AND EXISTS (SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id);
+```
+
+They sign up on Auth0's login page, with that address or with Google. Once User Management → Users
+shows the address as verified, connect the login to the account that they have here:
+
+```sql
+UPDATE accounter_schema.user_accounts
+SET auth0_user_id = '<user_id at Auth0>'
+WHERE id = '<user id>' AND auth0_user_id IS NULL;
+```
 
 ## What happened to an account
 
