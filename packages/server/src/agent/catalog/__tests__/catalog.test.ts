@@ -39,6 +39,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   documentFilePages: 'at most 5 pages of one document, with nextPage',
   findChargeMatches: 'at most 5 matches',
   miscExpensesByCharge: 'the misc expenses of one charge',
+  recurringVendorGaps: 'a few expected periods per recurring vendor',
   myBusinesses: "the caller's own memberships",
   vatReport: 'the documents of one business in one month',
   vatReportSummary: 'the charges of one business in one month',

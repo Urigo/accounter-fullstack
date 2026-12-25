@@ -155,7 +155,7 @@ function groupByCounterparty(rows: IGetCounterpartyExpenseHistoryResult[]): Coun
     );
     counterparty.charges.push({
       id: row.charge_id,
-      date: row.charge_date as TimelessDateString,
+      date: row.charge_date,
       amount: row.amount,
       currency: row.currency,
       // until the charge validation is asked, a charge with no document counts as missing one
@@ -165,7 +165,7 @@ function groupByCounterparty(rows: IGetCounterpartyExpenseHistoryResult[]): Coun
     });
     // rows come ordered by day, so the last paid row of a counterparty is its latest payment
     if (!row.unpaid) {
-      counterparty.importedUntil = row.imported_until as TimelessDateString | null;
+      counterparty.importedUntil = row.imported_until;
     }
   }
   return [...counterparties.values()];
@@ -241,7 +241,7 @@ export class RecurringChargesProvider {
           ? detectRecurringSchedule(charges, asOf)
           : schedule;
         return (confirmed?.missing ?? []).map(({ kind, expectedDate, lastCharge }) => ({
-          id: `${ownerId}:${counterpartyId}:${expectedDate}`,
+          id: `missing-recurring-charge:${ownerId}:${counterpartyId}:${expectedDate}`,
           ownerId,
           counterpartyId,
           cadence: schedule.cadence,

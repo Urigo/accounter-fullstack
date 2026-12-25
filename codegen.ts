@@ -252,6 +252,7 @@ const config: CodegenConfig = {
           Ledger: '../shared/types#LedgerParentProto',
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
+          MissingRecurringCharge: '../modules/charges/types.js#MissingRecurringChargeProto',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           OtherDocument: '../modules/documents/types.js#IGetAllDocumentsResult',
           PersonalFinancialEntity:
