@@ -1,16 +1,18 @@
 import { useState, type ReactElement } from 'react';
 import { ChevronDown, FileDown, MailPlus, ShieldCheck } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import {
   PayrollFormKind,
   PayslipConsentMethod,
   WorkerEmploymentType,
-} from '../../../gql/graphql.js';
+} from '../../../gql/schema-types.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import {
   useInviteEmployee,
   useRecordPayslipConsent,
 } from '../../../hooks/use-payroll-worker-mutations.js';
 import { t, tc } from '../../../i18n/index.js';
+import type { WorkerActions_worker$key } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
 import { InvitationLink } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -31,9 +33,22 @@ import {
 } from '../../ui/dropdown-menu.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
-import type { WorkerDetails } from './types.js';
 
-export const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
+const workerFragment = graphql`
+  fragment WorkerActions_worker on Worker {
+    id
+    name
+    employmentType
+    email
+    hasLogin
+    invitationPending
+    payslipConsent {
+      consentedAt
+    }
+  }
+`;
+
+const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
   [PayslipConsentMethod.SelfService]: t('In self-service'),
   [PayslipConsentMethod.SignedForm]: t('Signed form'),
   [PayslipConsentMethod.Email]: t('By email'),
@@ -41,13 +56,18 @@ export const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
 };
 
 type Props = {
-  worker: WorkerDetails;
+  worker: WorkerActions_worker$key;
   isOwner: boolean;
   onChange: () => void;
 };
 
 /** Self-service invitation, payslip consent and the worker's forms. */
-export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElement | null {
+export function WorkerActions({
+  worker: workerKey,
+  isOwner,
+  onChange,
+}: Props): ReactElement | null {
+  const worker = useFragment(workerFragment, workerKey);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState(worker.email ?? '');
   // the invitation just created, whose link is shown once: the server keeps only its hash

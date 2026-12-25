@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Check, Pencil, Plus } from 'lucide-react';
-import { PayrollMonthInputsStatus } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PayrollMonthInputsStatus } from '../../../gql/schema-types.js';
 import {
   defaultPayrollMonth,
   formatIls,
@@ -14,6 +15,10 @@ import {
   useSetPayrollMonthInputs,
 } from '../../../hooks/use-payroll-run-mutations.js';
 import { t } from '../../../i18n/index.js';
+import type {
+  MonthInputsTab_worker$data,
+  MonthInputsTab_worker$key,
+} from '../../../relay/__generated__/MonthInputsTab_worker.graphql.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -29,20 +34,48 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../../ui/textarea.js';
 import { InputsStatusBadge } from '../status-badges.js';
 import { Cell, ListEditor } from './list-editor.js';
-import type { MonthInputs } from './types.js';
+
+const workerFragment = graphql`
+  fragment MonthInputsTab_worker on Worker {
+    id
+    monthInputs(fromMonth: $inputsFrom) {
+      id
+      month
+      status
+      workDays
+      vacationDays
+      sickDays
+      reserveDays
+      payItems {
+        code
+        label
+        amount
+        pensionable
+        taxable
+      }
+      otherEmployerSalary
+      otherEmployerTax
+      reserveDutyPay
+      employeeNote
+      ownerNote
+    }
+  }
+`;
+
+type MonthInputs = MonthInputsTab_worker$data['monthInputs'][number];
 
 type Props = {
-  workerId: string;
-  inputs: MonthInputs[];
+  worker: MonthInputsTab_worker$key;
   canEdit: boolean;
   onChange: () => void;
 };
 
 /** Days and one-off items per month: what the employee submitted and the owner approved. */
-export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): ReactElement {
+export function MonthInputsTab({ worker, canEdit, onChange }: Props): ReactElement {
+  const { id: workerId, monthInputs: inputs } = useFragment(workerFragment, worker);
   const [editing, setEditing] = useState<{ month: string; current?: MonthInputs } | null>(null);
   const { fetching: approving, execute: approve } = useApproveMonthInputs();
-  const sorted = [...inputs].sort((a, b) => b.month.localeCompare(a.month));
+  const sorted = inputs.toSorted((a, b) => b.month.localeCompare(a.month));
 
   return (
     <div className="flex flex-col gap-4">

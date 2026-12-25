@@ -8,14 +8,16 @@ import {
   type OperationDescriptor,
   type OperationType,
 } from 'relay-runtime';
+import { answerError } from '../helpers/response-error.js';
 import { useCurrentRelayEnvironment } from './environment.js';
+import { errorsInAnswer } from './network.js';
 
 export type FormQueryResult<Data> = {
   /** What the server answered; undefined until it has. */
   data: Data | undefined;
   /** Whether the answer is still awaited. */
   fetching: boolean;
-  /** Why there is no answer. */
+  /** Why there is no answer, or why a part of it is missing (a field that is null for its error). */
   error: Error | undefined;
 };
 
@@ -59,8 +61,14 @@ export function useFormQuery<TQuery extends OperationType>(
     const request = fetchQuery(environment, query, operation.request.variables, {
       fetchPolicy: 'network-only',
     }).subscribe({
-      next: () =>
-        setAnswer({ operation, data: environment.lookup(operation.fragment).data ?? undefined }),
+      next: () => {
+        const errors = errorsInAnswer(query, operation.request.variables);
+        setAnswer({
+          operation,
+          data: environment.lookup(operation.fragment).data ?? undefined,
+          error: errors.length > 0 ? answerError(errors) : undefined,
+        });
+      },
       error: (error: Error) => setAnswer({ operation, error }),
     });
     return () => {

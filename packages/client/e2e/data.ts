@@ -150,6 +150,9 @@ export const DISCUSSED: ChargeGroup = {
   ],
 };
 
+/** An employee of the admin business, with every tab a worker's page has. */
+export const WORKER = { firstName: 'Tuvia', lastName: 'Seeded', startDate: '2025-01-01' };
+
 export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;
 
 export function addDays(date: string, days: number): string {

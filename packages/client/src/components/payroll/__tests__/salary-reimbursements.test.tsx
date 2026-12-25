@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 
 import { act } from 'react';
-import { useQuery } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { useMutation } from '../../../relay/use-mutation.js';
 import { SalaryChargeReimbursements } from '../../charges/extended-info/salary-reimbursements.js';
 
-vi.mock('urql', async importOriginal => ({
+const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
+
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useQuery: vi.fn(),
+  useSectionQuery: (await import('../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
 }));
 vi.mock('../../../relay/use-mutation.js', () => ({ useMutation: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -45,7 +46,7 @@ const refetch = vi.fn();
 beforeEach(() => {
   reimburse.mockClear();
   remove.mockClear();
-  vi.mocked(useQuery).mockReturnValue([{ data, fetching: false, stale: false }, refetch] as never);
+  useQueryMock.mockReturnValue([{ data, fetching: false }, refetch]);
   vi.mocked(useMutation).mockImplementation(
      (mutation: unknown) =>
       [

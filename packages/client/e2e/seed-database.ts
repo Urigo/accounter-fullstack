@@ -13,7 +13,7 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, MEMBERS, TAGGABLE, type ChargeGroup } from './data.js';
+import { addDays, CHARGE_GROUPS, MEMBERS, TAGGABLE, WORKER, type ChargeGroup } from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -257,6 +257,18 @@ async function insertMember(client: pg.Client, ownerId: string, email: string): 
   );
 }
 
+async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
+  const { firstName, lastName, startDate } = WORKER;
+  const id = await insertBusiness(client, ownerId, `${firstName} ${lastName}`);
+  await client.query(
+    `INSERT INTO accounter_schema.employees (
+       business_id, owner_id, employer, first_name, last_name, start_work_date
+     )
+     VALUES ($1, $2, $2, $3, $4, $5)`,
+    [id, ownerId, firstName, lastName, startDate],
+  );
+}
+
 async function seed(): Promise<void> {
   const client = new pg.Client(e2eDatabase);
   await client.connect();
@@ -303,6 +315,7 @@ async function seed(): Promise<void> {
       await seedGroup(client, ownerId, accountId, tagIds, group);
     }
     await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
+    await seedWorker(client, ownerId);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

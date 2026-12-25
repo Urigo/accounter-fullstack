@@ -4,7 +4,7 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
 /**
  * Saves made through the app's own forms, on records these tests create: each is shown once it is
  * saved, is still there after a reload, raises no error, and goes out through Relay. Saves on
- * charges are in `all-charges.e2e.ts` and `vat-report.e2e.ts`.
+ * charges are in `all-charges.e2e.ts` and `vat-report.e2e.ts`, payroll's in `payroll.e2e.ts`.
  */
 
 /** Unique, so that a second run against the same database finds its own records. */
@@ -135,19 +135,6 @@ test('a deposit: added, then renamed without losing its dates', async ({ page })
   await expect(main(page).getByText(`${name} renamed`)).toBeVisible();
   await edit();
   await expect(dialog(page).getByRole('textbox').nth(1)).toHaveValue('2026-03-05');
-});
-
-test('a worker: added', async ({ page }) => {
-  await page.goto('/workers');
-  await main(page).getByRole('button', { name: 'Add worker' }).click();
-  await dialog(page).getByRole('textbox', { name: 'First name' }).fill('Worker');
-  await dialog(page).getByRole('textbox', { name: 'Last name' }).fill(run);
-  await dialog(page).getByRole('textbox', { name: 'Start date' }).fill('2026-01-01');
-  await saves(page, 'UsePayrollWorkerMutationsCreateWorkerMutation', () =>
-    dialog(page).getByRole('button', { name: 'Add worker' }).click(),
-  );
-  await page.goto('/workers');
-  await expect(main(page).getByText(`Worker ${run}`)).toBeVisible();
 });
 
 test('a business: added', async ({ page }) => {

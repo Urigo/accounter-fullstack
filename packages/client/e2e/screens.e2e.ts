@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
-import { GLOBEX, TAGGABLE } from './data.js';
+import { GLOBEX, TAGGABLE, WORKER } from './data.js';
 import { e2eDatabase } from './env.js';
 import { graphqlOperation, isRelayRequest, onBlocked } from './helpers.js';
 
@@ -14,7 +14,13 @@ import { graphqlOperation, isRelayRequest, onBlocked } from './helpers.js';
  * as a shared hook or a dependency upgrade. A new address belongs in `SCREENS`.
  */
 
-type Ids = { owner: string; business: string; taxCategory: string; charge: string };
+type Ids = {
+  owner: string;
+  business: string;
+  taxCategory: string;
+  charge: string;
+  worker: string;
+};
 
 const month = TAGGABLE.firstDate.slice(0, 7);
 const year = month.slice(0, 4);
@@ -70,16 +76,19 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/reports/securities-semi-annual',
     '/reports/validate-reports',
   ],
-  'payroll, trips, securities and the rest': () => [
-    '/workflows/annual-audit',
-    `/workflows/annual-audit/${year}`,
+  payroll: ({ worker }) => [
     '/salaries',
     '/workers',
+    `/workers/${worker}`,
     '/payroll',
     '/payroll/audit',
     `/payroll/${month}`,
     '/pensions',
     '/me/payroll',
+  ],
+  'trips, securities and the rest': () => [
+    '/workflows/annual-audit',
+    `/workflows/annual-audit/${year}`,
     '/business-trips',
     '/bank-deposits',
     '/securities',
@@ -93,7 +102,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
 };
 
 /** The groups whose screens read everything through Relay (`src/relay/README.md`): none may go back. */
-const ON_RELAY: ReadonlySet<string> = new Set(['reports']);
+const ON_RELAY: ReadonlySet<string> = new Set(['reports', 'payroll']);
 
 /** What the server answers for setup the seeded business does not have; the screens say so. */
 const NOT_SEEDED = [
@@ -117,9 +126,10 @@ test.beforeAll(async () => {
          (SELECT id FROM accounter_schema.financial_entities
           WHERE name = $2 AND type = 'business') AS business,
          (SELECT id FROM accounter_schema.financial_entities
-          WHERE owner_id = c.owner_id AND type = 'tax_category' ORDER BY name LIMIT 1) AS "taxCategory"
+          WHERE owner_id = c.owner_id AND type = 'tax_category' ORDER BY name LIMIT 1) AS "taxCategory",
+         (SELECT business_id FROM accounter_schema.employees WHERE last_name = $3) AS worker
        FROM accounter_schema.charges c WHERE c.user_description = $1 LIMIT 1`,
-      [TAGGABLE.descriptions[0], GLOBEX.counterparty],
+      [TAGGABLE.descriptions[0], GLOBEX.counterparty, WORKER.lastName],
     );
     ids = rows[0];
   } finally {

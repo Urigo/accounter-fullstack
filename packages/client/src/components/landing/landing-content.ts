@@ -236,7 +236,8 @@ const EN: LandingContent = {
       'Accounter reads your banks, cards and email every day, matches each transaction to its invoice and writes the ledger entries. VAT, payroll, the annual forms and your reports come out of the same books. It is open source, and built for Israeli companies.',
     requestAccess: 'Request access',
     seeHow: 'How it works',
-    accessNote: 'Hosted workspaces are opened by invitation. Already have one?',
+    accessNote:
+      'To get in, create a login and request a workspace for your company. Already have a login?',
     login: 'Log in',
   },
   example: {
@@ -723,7 +724,7 @@ const HE: LandingContent = {
       'Accounter קורא כל יום את הבנקים, הכרטיסים והמייל, מצליב כל תנועה לחשבונית שלה וכותב את פקודות היומן. המע״מ, השכר, הטפסים השנתיים והדוחות יוצאים מאותם ספרים. המערכת בקוד פתוח, ובנויה לחברות ישראליות.',
     requestAccess: 'בקשת גישה',
     seeHow: 'איך זה עובד',
-    accessNote: 'סביבות עבודה בשירות המנוהל נפתחות בהזמנה. כבר יש לכם?',
+    accessNote: 'כדי להיכנס, צרו משתמש ובקשו סביבת עבודה לחברה שלכם. כבר יש לכם משתמש?',
     login: 'התחברות',
   },
   example: {

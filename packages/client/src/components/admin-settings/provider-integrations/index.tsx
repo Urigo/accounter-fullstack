@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { ProviderKey } from '@/gql/graphql.js';
+import { ProviderKey } from '@/gql/schema-types.js';
 import { useProviderCredentials } from '@/hooks/use-provider-credentials.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { DeelCard } from './deel-card.js';
