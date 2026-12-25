@@ -1,9 +1,9 @@
 import { useEffect, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { useAnnualAuditStep } from '../../../../hooks/use-annual-audit-step.js';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps } from './step-base.js';
+import { useAnnualAuditStep } from './use-annual-audit-step.js';
 
 export interface StepLink {
   label: string;
@@ -40,13 +40,13 @@ export function StepWithLink({
   const {
     status: manualStatus,
     saving,
-    fetchingStatus,
     handleMarkDone,
     handleUnmark,
   } = useAnnualAuditStep({
     stepId,
     adminBusinessId,
     year,
+    savedSteps: props.savedSteps,
   });
   const status = !ready && manualStatus === 'completed' ? 'in-progress' : manualStatus;
 
@@ -55,7 +55,7 @@ export function StepWithLink({
 
   return (
     <BaseStepCard {...props} status={status}>
-      {adminBusinessId && !fetchingStatus && (
+      {adminBusinessId && (
         <div className="px-6 pb-4">
           <div className="flex flex-wrap items-center gap-3">
             {links.map(link => (

@@ -1,24 +1,21 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { AlertCircle, AlertTriangle, Building2, ExternalLink, Info } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible.js';
-import {
-  AnnualAuditSetupChecksDocument,
-  type AnnualAuditSetupArea,
-  type AnnualAuditSetupChecksQuery,
-  type AnnualAuditSetupSeverity,
-} from '@/gql/graphql.js';
+import type { AnnualAuditSetupArea, AnnualAuditSetupSeverity } from '@/gql/schema-types.js';
+import { requestErrorMessage } from '@/helpers/response-error.js';
 import { t } from '../../../../../i18n/index.js';
 import { serverText } from '../../../../../i18n/server-text.js';
+import type { Step00CompanySetupQuery } from '../../../../../relay/__generated__/Step00CompanySetupQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Spinner } from '../../../../ui/spinner.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { SETUP_TARGET_LABELS, setupTargetHref } from './setup-links.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AnnualAuditSetupChecks($ownerId: UUID!, $year: Int!) {
+const setupChecksQuery = graphql`
+  query Step00CompanySetupQuery($ownerId: UUID!, $year: Int!) {
     annualAuditSetupChecks(ownerId: $ownerId, year: $year) {
       id
       status
@@ -35,7 +32,7 @@ import { SETUP_TARGET_LABELS, setupTargetHref } from './setup-links.js';
   }
 `;
 
-type SetupCheck = AnnualAuditSetupChecksQuery['annualAuditSetupChecks']['items'][number];
+type SetupCheck = Step00CompanySetupQuery['response']['annualAuditSetupChecks']['items'][number];
 
 /** The areas in the order the forms need them, each with its heading. */
 export const SETUP_AREAS: ReadonlyArray<{ area: AnnualAuditSetupArea; label: string }> = [
@@ -67,7 +64,7 @@ export function groupSetupChecks(items: readonly SetupCheck[]): SetupAreaGroup[]
     label,
     items: items
       .filter(item => item.area === area)
-      .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
+      .toSorted((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
   })).filter(group => group.items.length > 0);
   const worst = (group: SetupAreaGroup) => SEVERITY_RANK[group.items[0].severity];
   return groups
@@ -140,11 +137,12 @@ interface Step00Props extends BaseStepProps {
  */
 export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Props): ReactElement {
   const { id, onStatusChange } = props;
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: AnnualAuditSetupChecksDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
+  // `quiet`: the step shows a failure itself
+  const [{ data, fetching, error }, recheck] = useSectionQuery<Step00CompanySetupQuery>(
+    setupChecksQuery,
+    { ownerId: adminBusinessId ?? '', year },
+    { pause: !adminBusinessId, quiet: true },
+  );
   const [isExpanded, setIsExpanded] = useState(true);
 
   const result = data?.annualAuditSetupChecks;
@@ -166,8 +164,6 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
       warnings: items.filter(item => item.severity === 'WARNING').length,
     };
   }, [result]);
-
-  const recheck = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
 
   return (
     <BaseStepCard
@@ -194,7 +190,13 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
           </div>
         ) : undefined
       }
-      actions={[{ label: t('Recheck'), onClick: recheck, disabled: fetching || !adminBusinessId }]}
+      actions={[
+        {
+          label: t('Recheck'),
+          onClick: () => void recheck(),
+          disabled: fetching || !adminBusinessId,
+        },
+      ]}
       isExpanded={isExpanded}
       onToggleExpanded={() => setIsExpanded(prev => !prev)}
     >
@@ -204,7 +206,7 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
             {error && (
               <Alert variant="destructive">
                 <AlertTitle>{t('Could not check the company and year setup')}</AlertTitle>
-                <AlertDescription>{error.message}</AlertDescription>
+                <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
               </Alert>
             )}
             {result && counts.errors === 0 && counts.warnings === 0 && (

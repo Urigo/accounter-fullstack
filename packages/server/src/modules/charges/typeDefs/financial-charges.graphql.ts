@@ -189,6 +189,8 @@ export default gql`
   type SecuritiesFairValueChargeStatus {
     " synthetic id built from the charge's id; not a charge id "
     id: ID!
+    " the securities fair value charge this is about "
+    chargeId: UUID!
     " the stored ledger matches a fresh generation record for record. False means the charge is out of date "
     upToDate: Boolean!
     " up to date, and every holding is measured (none lacks a 31/12 price or has another issue): the charge is final "

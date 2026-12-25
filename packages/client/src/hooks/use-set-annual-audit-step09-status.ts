@@ -3,6 +3,7 @@ import { AnnualAuditReportType } from '../gql/schema-types.js';
 import { t } from '../i18n/index.js';
 import type { UseSetAnnualAuditStep09StatusMutation } from '../relay/__generated__/UseSetAnnualAuditStep09StatusMutation.graphql.js';
 import type { MutationNode } from '../relay/use-mutation.js';
+import { fileStepStatus } from './file-step-status.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 const mutation: MutationNode<UseSetAnnualAuditStep09StatusMutation> = graphql`
@@ -52,6 +53,7 @@ export const useSetAnnualAuditStep09Status = (): UseSetAnnualAuditStep09Status =
     loadingMessage: t('Locking template...'),
     errorMessage: t('Error saving final dynamic report template selection'),
     select: data => data.setAnnualAuditStep09Status,
+    updater: ({ input }) => fileStepStatus('setAnnualAuditStep09Status', input),
     successToast: (_result, { input }) => ({
       title: t('Template locked'),
       description: t('"{templateName}" locked as the final {reportType} template', {

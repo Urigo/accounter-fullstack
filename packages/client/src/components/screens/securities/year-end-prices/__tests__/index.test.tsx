@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Currency, SecuritiesFairValueChargeOfYearDocument } from '../../../../../gql/graphql.js';
+import { Currency } from '../../../../../gql/schema-types.js';
 import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
 import {
   answerUnsavedChanges,
@@ -18,7 +18,15 @@ const { useQueryMock, setPricesMock, regenerateMock } = vi.hoisted(() => ({
   regenerateMock: vi.fn(async (_chargeIds: string[]) => [] as unknown[]),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
+// The fair value alert reads its fragment: it gets the data itself
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 vi.mock('../../../../../hooks/use-regenerate-ledger-records.js', () => ({
   useRegenerateLedgerRecords: () => ({ fetching: false, regenerateLedgerRecords: regenerateMock }),
 }));
@@ -74,7 +82,6 @@ const holding = (
 
 const DATA = {
   securitiesYearEndPrices: {
-    year: 2025,
     date: '2025-12-31',
     localCurrency: Currency.Ils,
     holdings: [
@@ -91,7 +98,7 @@ const DATA = {
 };
 
 const FINAL_STATUS = {
-  id: 'fair-value-charge-securities-fair-value-status',
+  chargeId: 'fair-value-charge',
   upToDate: true,
   final: true,
   addedSecurities: [] as string[],
@@ -108,7 +115,6 @@ const chargeOfYear = (status: typeof FINAL_STATUS | null) => ({
   data: {
     annualFinancialCharges: {
       id: '2025-12-31-financial-charges',
-      securitiesFairValueCharge: status ? { id: 'fair-value-charge' } : null,
       securitiesFairValueChargeStatus: status,
     },
   },
@@ -121,7 +127,7 @@ const refetchCharge = vi.fn();
 /** Answers the prices query with the result, and the charge query with `chargeResult` */
 function mockPricesQuery(result: unknown) {
   useQueryMock.mockImplementation(({ query }: { query: unknown }) =>
-    query === SecuritiesFairValueChargeOfYearDocument ? [chargeResult, refetchCharge] : result,
+    query === 'YearEndPricesChargeQuery' ? [chargeResult, refetchCharge] : result,
   );
 }
 
@@ -388,7 +394,7 @@ describe('SecuritiesYearEndPrices', () => {
         { securityId: 'unpriced', price: 55.5, currency: Currency.Usd },
       ],
     });
-    expect(refetch).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('asks before leaving with typed prices, and not once they are saved', async () => {
@@ -462,7 +468,7 @@ describe('SecuritiesYearEndPrices', () => {
     )!;
     await act(async () => regenerate.click());
     expect(regenerateMock).toHaveBeenCalledWith(['fair-value-charge']);
-    expect(refetchCharge).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchCharge).toHaveBeenCalledTimes(1);
   });
 
   it('reads the charge status again after saving prices', async () => {
@@ -471,6 +477,6 @@ describe('SecuritiesYearEndPrices', () => {
     await type(priceInput('Unpriced Fund'), '95');
     await act(async () => saveButton().click());
 
-    expect(refetchCharge).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchCharge).toHaveBeenCalledTimes(1);
   });
 });

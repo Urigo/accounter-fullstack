@@ -1,45 +1,25 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { useQuery } from 'urql';
-import type { AnnualAuditStepStatus } from '@/gql/graphql.js';
-import { Step05TemplatesDocument } from '@/gql/graphql.js';
 import { AnnualAuditReportType } from '@/gql/schema-types.js';
 import type { TimelessDateString } from '@/helpers/index.js';
 import { useSetAnnualAuditWorkingTemplate } from '@/hooks/use-set-annual-audit-working-template.js';
 import { ROUTES } from '@/router/routes.js';
 import { t, tc } from '../../../../../i18n/index.js';
+import type { AnnualAuditQuery } from '../../../../../relay/__generated__/AnnualAuditQuery.graphql.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { ApprovalControl } from '../approval-control.js';
 import { balanceSheetHref, profitAndLossHref } from '../report-links.js';
-import {
-  BaseStepCard,
-  type BaseStepProps,
-  type StepAction,
-  type StepStatus,
-} from '../step-base.js';
+import { BaseStepCard, type BaseStepProps, type StepAction } from '../step-base.js';
+import { savedStep } from '../step-statuses.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import { findStepEvidence, parseFinalTemplates, parseWorkingTemplates } from '../template-slots.js';
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Step05Templates($ownerId: UUID!, $prevYear: Int!) {
-    annualAuditStepStatuses(ownerId: $ownerId, year: $prevYear) {
-      id
-      stepId
-      status
-      evidence
-    }
-    allDynamicReports {
-      id
-      name
-      isLocked
-    }
-  }
-`;
+import { useReportTemplates } from '../use-report-templates.js';
 
 interface Step05Props extends BaseStepProps {
   year: number;
   adminBusinessId?: string;
+  /** The steps saved for the year before, whose final templates (step 09) are the baseline */
+  previousYearSteps: AnnualAuditQuery['response']['previousYear'] | undefined;
 }
 
 interface SlotRowProps {
@@ -123,72 +103,40 @@ function SlotRow({
   );
 }
 
-export function Step05MainProcess(props: Step05Props) {
-  const [status, setStatus] = useState<StepStatus>('pending');
+export function Step05MainProcess(props: Step05Props): ReactElement {
+  const { adminBusinessId, id, onStatusChange, year, savedSteps, previousYearSteps } = props;
+  const { status = 'pending', approval } = savedStep(savedSteps, id);
   const [isExpanded, setIsExpanded] = useState(false);
-  const { adminBusinessId, id, onStatusChange, year, manualData, refetchManualData } = props;
   const { fetching: saving, setWorkingTemplate } = useSetAnnualAuditWorkingTemplate();
-
-  // Previous year's statuses (baseline = its step 09 final templates) + the template list
-  const [{ data }, refetchTemplates] = useQuery({
-    query: Step05TemplatesDocument,
-    variables: { ownerId: adminBusinessId ?? '', prevYear: year - 1 },
-    pause: !adminBusinessId,
-  });
+  const { templates, refetch: refetchTemplates } = useReportTemplates();
 
   const baseline = useMemo(
-    () => parseFinalTemplates(findStepEvidence(data?.annualAuditStepStatuses, '9')),
-    [data],
+    () => parseFinalTemplates(findStepEvidence(previousYearSteps, '9')),
+    [previousYearSteps],
   );
   // This year's working templates live on this step's own status row
   const working = useMemo(
-    () => parseWorkingTemplates(findStepEvidence(manualData, id)),
-    [manualData, id],
+    () => parseWorkingTemplates(findStepEvidence(savedSteps, id)),
+    [savedSteps, id],
   );
-  const templates = useMemo(() => data?.allDynamicReports ?? [], [data]);
 
   const onWorkingChange = useCallback(
     async (reportType: AnnualAuditReportType, templateName: string | null) => {
       if (!adminBusinessId) return;
-      const saved = await setWorkingTemplate({
+      await setWorkingTemplate({
         input: { ownerId: adminBusinessId, year, templateName, reportType },
       });
-      // A failed save already showed its error; nothing changed to refetch
-      if (saved) refetchManualData?.();
     },
-    [adminBusinessId, year, setWorkingTemplate, refetchManualData],
+    [adminBusinessId, year, setWorkingTemplate],
   );
 
   // The template list may change in another tab (a new working copy saved), so re-read it on open
-  const onPickerOpen = useCallback(
-    () => refetchTemplates({ requestPolicy: 'network-only' }),
-    [refetchTemplates],
-  );
-
-  const persistedStepRecord = useMemo(() => {
-    if (!Array.isArray(manualData)) return undefined;
-    return manualData.find(record => record.stepId === id);
-  }, [manualData, id]);
-
-  const persistedManualStatus = useMemo<StepStatus | undefined>(() => {
-    const persistedStatus = persistedStepRecord?.status;
-    if (!persistedStatus) {
-      return undefined;
-    }
-    return gqlStatusToStepStatus(persistedStatus as AnnualAuditStepStatus);
-  }, [persistedStepRecord]);
-
-  const persistedManualNotes = persistedStepRecord?.notes ?? null;
-
-  // Apply persisted override if it exists
-  useEffect(() => {
-    if (persistedManualStatus) {
-      setStatus(persistedManualStatus);
-    }
-  }, [persistedManualStatus]);
+  const onPickerOpen = useCallback(() => void refetchTemplates(), [refetchTemplates]);
 
   // Report status changes to parent
-  useEffect(() => onStatusChange?.(id, status), [status, onStatusChange, id]);
+  useEffect(() => {
+    onStatusChange?.(id, status);
+  }, [status, onStatusChange, id]);
 
   const bsHref = useCallback(
     (name: string) => balanceSheetHref(adminBusinessId, year, name),
@@ -281,16 +229,7 @@ export function Step05MainProcess(props: Step05Props) {
           <Collapsible open={isExpanded}>
             <CollapsibleContent>
               <div className="px-6 pb-4 pt-2 border-t">
-                <ApprovalControl
-                  ownerId={adminBusinessId}
-                  year={year}
-                  stepId={id}
-                  initialStatus={
-                    (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
-                  }
-                  initialNotes={persistedManualNotes}
-                  onSaved={status => setStatus(status)}
-                />
+                <ApprovalControl ownerId={adminBusinessId} year={year} stepId={id} {...approval} />
               </div>
             </CollapsibleContent>
           </Collapsible>

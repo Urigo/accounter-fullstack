@@ -12,7 +12,7 @@ import {
 } from 'relay-runtime';
 import { answerError } from '../helpers/response-error.js';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
-import { errorsInAnswer, wasSentRecently } from './network.js';
+import { errorsInAnswer, reportFailureOf, wasSentRecently } from './network.js';
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
@@ -44,7 +44,8 @@ const QUIET = { metadata: { quiet: true } };
  * it from the store with no request of its own (`useSectionQuery` takes data sent for less than
  * `FRESH_MS` as it is). Nothing is sent when the same query and variables went out a moment ago,
  * or are on their way: then it returns null. Otherwise it resolves once the data has arrived, or
- * the request failed, which raises no toast: the section asks again when it opens, and reports.
+ * the request failed, which raises no toast unless a section that reports by one joined it: any
+ * other asks again when it opens, and reports.
  */
 export function prefetchSectionQuery<TQuery extends OperationType>(
   query: GraphQLTaggedNode,
@@ -230,12 +231,16 @@ export function useSectionQuery<TQuery extends OperationType>(
               hasNext: false,
             })),
         });
+    if (request && !quiet) {
+      // It may have joined a prefetch, which was sent to fail in silence.
+      reportFailureOf(query, operation.request.variables);
+    }
     return () => {
       request?.unsubscribe();
       updates?.dispose();
       hold.dispose();
     };
-  }, [environment, query, current, pause, networkCacheConfig, asAnswered]);
+  }, [environment, query, current, pause, quiet, networkCacheConfig, asAnswered]);
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;

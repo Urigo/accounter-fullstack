@@ -12,6 +12,7 @@ import { RootLayout } from './layouts/root-layout.js';
 import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
+  annualAuditLoader,
   balanceReportLoader,
   businessLoader,
   chargeLoader,
@@ -33,6 +34,7 @@ import {
   vatMonthlyReportLoader,
   workerLoader,
   workersLoader,
+  yearEndPricesLoader,
 } from './loaders/index.js';
 import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
 import type { BreadcrumbContext } from './types.js';
@@ -889,11 +891,15 @@ export const routes: RouteObject[] = [
                     children: [
                       {
                         index: true,
+                        loader: annualAuditLoader,
+                        shouldRevalidate: shouldRevalidateEntityScreen,
                         element: withSuspense(AnnualAudit),
                         handle: { title: t('Annual Audit') },
                       },
                       {
                         path: ':year',
+                        loader: annualAuditLoader,
+                        shouldRevalidate: shouldRevalidateEntityScreen,
                         element: withSuspense(AnnualAudit),
                         handle: {
                           title: (data: { year?: string }) =>
@@ -1002,6 +1008,7 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'year-end-prices',
+                    loader: yearEndPricesLoader,
                     element: withSuspense(SecuritiesYearEndPrices, <TableSkeleton />),
                     handle: { title: t('Year-End Prices'), breadcrumb: t('Year-End Prices') },
                   },

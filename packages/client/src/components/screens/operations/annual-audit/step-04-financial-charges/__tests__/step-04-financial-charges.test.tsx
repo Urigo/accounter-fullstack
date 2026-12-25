@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
-import { AnnualSecuritiesFairValueChargeStatusDocument, YearEndFinancialChargeKind } from '../../../../../../gql/graphql.js';
+import { YearEndFinancialChargeKind } from '../../../../../../gql/schema-types.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 
@@ -20,7 +20,11 @@ vi.mock('@/hooks/use-regenerate-ledger-records.js', () => ({
   useRegenerateLedgerRecords: () => ({ fetching: false, regenerateLedgerRecords: regenerateMock }),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The fair value alert reads its fragment: it gets the data itself
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 vi.mock('../../../../../../relay/section-query.js', async importOriginal => ({
   ...(await importOriginal<object>()),
   useSectionQuery: (await import('../../../../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
@@ -60,6 +64,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const FAIR_VALUE_QUERY = 'Step04FinancialChargesFairValueQuery';
+
 type Charges = {
   revaluationCharge?: { id: string } | null;
   taxExpensesCharge?: { id: string } | null;
@@ -75,6 +81,7 @@ type Charges = {
 
 type FairValueStatus = {
   id: string;
+  chargeId: string;
   upToDate: boolean;
   final: boolean;
   addedSecurities: string[];
@@ -88,6 +95,7 @@ type FairValueStatus = {
 
 const FINAL_STATUS: FairValueStatus = {
   id: 'fair-value-securities-fair-value-status',
+  chargeId: 'fair-value',
   upToDate: true,
   final: true,
   addedSecurities: [],
@@ -162,7 +170,6 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
         : {
             annualFinancialCharges: {
               id: '2024-12-31-financial-charges',
-              securitiesFairValueCharge: charges.securitiesFairValueCharge ?? null,
               securitiesFairValueChargeStatus: charges.securitiesFairValueCharge
                 ? (fairValue.status ?? FINAL_STATUS)
                 : null,
@@ -174,7 +181,7 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
     vi.fn(),
   ];
   useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
-    if (query === AnnualSecuritiesFairValueChargeStatusDocument) {
+    if (query === FAIR_VALUE_QUERY) {
       return fairValueResult;
     }
     if (query === 'YearEndChargeExplanationsContextQuery') {
@@ -198,7 +205,7 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
           title="Financial charges"
           year={2024}
           adminBusinessId="owner"
-          manualData={undefined}
+          savedSteps={undefined}
           onStatusChange={(_, status) => statuses.push(status)}
         />
       </MemoryRouter>,
@@ -571,10 +578,10 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
   it('checks the charge in a query of its own, without the error toast, only once it exists', () => {
     render({ ...WITH_FAIR_VALUE, securitiesFairValueCharge: null });
     const call = useQueryMock.mock.calls.find(
-      ([options]) => options.query === AnnualSecuritiesFairValueChargeStatusDocument,
+      ([options]) => options.query === FAIR_VALUE_QUERY,
     )![0];
     expect(call.pause).toBe(true);
-    expect(call.context).toEqual({ suppressErrorToast: true });
+    expect(call.quiet).toBe(true);
   });
 
   it('completes the step when the charge is final', () => {
@@ -584,6 +591,15 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     expand();
     expect(rowOf('Securities Fair Value Charge').textContent).toContain('Exists');
     expect(container!.textContent).not.toContain('out of date');
+  });
+
+  it('reads the check again, and claims nothing, when it is about another charge', () => {
+    const { lastStatus, refetchFairValueStatus } = render(WITH_FAIR_VALUE, undefined, {
+      status: { ...FINAL_STATUS, chargeId: 'deleted-fair-value' },
+    });
+
+    expect(refetchFairValueStatus).toHaveBeenCalledTimes(1);
+    expect(lastStatus()).toBe('loading');
   });
 
   it('reports an out-of-date charge instead of done, says what changed, and regenerates it', async () => {
@@ -615,7 +631,7 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     await act(async () => regenerate.click());
     expect(regenerateMock).toHaveBeenCalledWith(['fair-value']);
     // only the check is read again, not every charge
-    expect(refetchFairValueStatus).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchFairValueStatus).toHaveBeenCalledTimes(1);
     expect(refetchCharges).not.toHaveBeenCalled();
   });
 
@@ -669,6 +685,6 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
       button => button.textContent === 'Check again',
     )!;
     act(() => checkAgain.click());
-    expect(refetchFairValueStatus).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchFairValueStatus).toHaveBeenCalledTimes(1);
   });
 });

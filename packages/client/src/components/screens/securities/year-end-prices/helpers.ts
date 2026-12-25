@@ -1,5 +1,4 @@
-import type { Currency } from '../../../../gql/graphql.js';
-import type { SecurityYearEndPriceInput } from '../../../../gql/schema-types.js';
+import type { Currency, SecurityYearEndPriceInput } from '../../../../gql/schema-types.js';
 
 /** The first year the screen offers */
 export const MIN_YEAR_END_PRICES_YEAR = 2015;

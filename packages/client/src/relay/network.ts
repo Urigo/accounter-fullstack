@@ -83,14 +83,19 @@ async function* readParts(response: Response): AsyncGenerator<ResponsePart> {
 }
 
 /**
- * When each query was last sent, how many mutations had been answered by then, and the GraphQL
- * errors its answer brought, so far.
+ * When each query was last sent, how many mutations had been answered by then, the GraphQL errors
+ * its answer brought, so far, and whether a reader waits for it who leaves its failure to a toast.
  */
-type Sent = { at: number; generation: number; errors: GraphQLError[] };
+type Sent = { at: number; generation: number; errors: GraphQLError[]; needsToast: boolean };
 const sentTimes = new Map<string, Sent>();
 
 const noteSent = (key: string): Sent => {
-  const sent: Sent = { at: Date.now(), generation: mutationGeneration(), errors: [] };
+  const sent: Sent = {
+    at: Date.now(),
+    generation: mutationGeneration(),
+    errors: [],
+    needsToast: false,
+  };
   sentTimes.set(key, sent);
   return sent;
 };
@@ -139,6 +144,17 @@ export function errorsInAnswer(
 }
 
 /**
+ * Has a failure of the request on its way for the query raise a toast, whoever sent it. A reader
+ * that joins a prefetch would otherwise wait for data that never comes, and not be told.
+ */
+export function reportFailureOf(query: GraphQLTaggedNode, variables: Variables): void {
+  const sent = sentTimes.get(sentKey(query, variables));
+  if (sent) {
+    sent.needsToast = true;
+  }
+}
+
+/**
  * Forgets when the query was last sent with these variables, so that what the store has of it no
  * longer counts as recent: its next reader shows it and asks the server again.
  */
@@ -155,7 +171,8 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 /**
  * `networkCacheConfig` for a request nobody is waiting for (a prefetch): its failure raises no
- * toast. Whoever reads the data later asks again, and that request reports.
+ * toast. Whoever reads the data later asks again, and that request reports; a reader that joins it
+ * on its way asks for the toast (`reportFailureOf`).
  */
 export const QUIET_REQUEST = { metadata: { quiet: true } } as const;
 
@@ -260,7 +277,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
               break;
             }
             const withoutData = !emitted && part.data == null;
-            if (!quiet && !(quietWithoutData && withoutData)) {
+            if (sent.needsToast || (!quiet && !(quietWithoutData && withoutData))) {
               reportGraphQLErrors(errors, request.operationKind === 'mutation');
             }
             if (errors.length > 0) {
@@ -296,7 +313,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
             // It may have run before the connection failed.
             noteMutationAnswered();
           }
-          if (!quietWithoutData) {
+          if (sent.needsToast || !quietWithoutData) {
             reportNetworkError(error);
           }
           sink.error(error instanceof Error ? error : new Error(String(error)));
