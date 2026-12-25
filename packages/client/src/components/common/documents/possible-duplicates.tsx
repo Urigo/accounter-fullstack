@@ -86,7 +86,11 @@ export function PossibleDuplicatesList({ duplicates, className }: ListProps): Re
             <span className="font-medium">
               {documentName(document)}
               {details.length > 0 && (
-                <bdi className="ms-1 font-normal text-gray-700">{details.join(' · ')}</bdi>
+                <>
+                  {/* A space, not a margin: the details are numbers, so the <bdi> is left-to-right
+                      even on a Hebrew page and its inline-start margin would sit on the far side. */}{' '}
+                  <bdi className="font-normal text-gray-700">{details.join(' · ')}</bdi>
+                </>
               )}
             </span>
             <span className="text-xs text-gray-600">{reasons.map(reasonLabel).join(', ')}</span>

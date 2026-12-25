@@ -9,7 +9,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   hash that had no index: email ingestion's skip of an attachment it already stored, and
  *   `getDocumentByHash`.
  * - `(owner_id, <serial key>)`: documents with the same serial number, compared by its Latin
- *   letters and digits, upper-cased and without leading zeros, so "INV-0042" and "inv 42" meet.
+ *   letters and digits, upper-cased and without the zeros it starts with, so "INV-0042" meets
+ *   "inv 0042" and "0042" meets "42".
  *   The key is NULL when nothing is left, so documents without a usable number never meet here.
  *   The expression must stay the one the server's query joins on, and the one `serialNumberKey`
  *   (`possible-duplicates.helper.ts`) computes: if they drift the query still answers, by scanning.

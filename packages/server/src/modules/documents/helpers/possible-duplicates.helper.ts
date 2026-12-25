@@ -13,8 +13,9 @@ import type { IGetAllDocumentsResult } from '../types.js';
  *    evidence, so this holds for every type, UNPROCESSED and OTHER included, and whatever else is
  *    filled in. The hash is 32 bits of the file's text, so two different files can share one, rarely.
  * 2. `SAME_SERIAL_NUMBER`: they are comparable (below) and carry the same serial number. Serial
- *    numbers are compared by their Latin letters and digits, ignoring case and leading zeros: OCR
- *    and an issuer's API write the same number differently ("INV-0042", "inv 42").
+ *    numbers are compared by their Latin letters and digits, ignoring case and the zeros the whole
+ *    number starts with: OCR and an issuer's API write the same number differently ("INV-0042" and
+ *    "inv 0042", "0042" and "42"). Zeros after a prefix are kept: "INV-0042" is not "INV-42".
  * 3. `SAME_AMOUNT_AND_DATE`: they are comparable, at least one of them has no serial number, and
  *    they have the same total amount, currency and date. Two documents that each have a serial
  *    number, and not the same one, are two documents, however alike the rest is.
