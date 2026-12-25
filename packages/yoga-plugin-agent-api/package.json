@@ -1,6 +1,6 @@
 {
   "name": "@accounter/yoga-plugin-agent-api",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "GraphQL Yoga plugins that make a GraphQL API usable by AI agents as it is: schema search, the @agent rule, dry-run and atomic mutations, preview-then-confirm for destructive ones, and operation limits.",
   "repository": {

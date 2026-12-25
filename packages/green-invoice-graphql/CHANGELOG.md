@@ -1,5 +1,181 @@
 # @accounter-toolkit/green-invoice-graphql
 
+## 0.9.0
+
+### Minor Changes
+
+- [#5986](https://github.com/Urigo/accounter-fullstack/pull/5986) [`9f8a50e`](https://github.com/Urigo/accounter-fullstack/commit/9f8a50ea38bb95be3b823902d3d71eda9b870dd6) Thanks [@Urigo](https://github.com/Urigo)! - The package is now ESM only and needs Node.js 22.12 or later (`green-invoice-graphql`: 22.15, as
+  before). The API is unchanged. CommonJS code can still `require()` it on those versions; the separate
+  CommonJS build is gone. Files under `dist` moved: `dist/esm`, `dist/cjs` and `dist/typings` are now
+  just `dist`, so import from the package name. The npm package holds only the build, no longer the
+  tests and sources.
+
+- [#5924](https://github.com/Urigo/accounter-fullstack/pull/5924) [`2679c4f`](https://github.com/Urigo/accounter-fullstack/commit/2679c4f228fdce6f9dd4bb620b25c53946bafb4a) Thanks [@Urigo](https://github.com/Urigo)! - Move to graphql 17. Responses are the same; the wording of some validation and variable errors is
+  graphql 17's (for example `Argument "Query.node(id:)" of type "ID!" is required, but it was not
+  provided.`). `@accounter/green-invoice-graphql` now depends on graphql 17.1.0.
+
+- [#4632](https://github.com/Urigo/accounter-fullstack/pull/4632) [`0aecf53`](https://github.com/Urigo/accounter-fullstack/commit/0aecf535d624a3f4c233075e8fde6faac67f4053) Thanks [@renovate](https://github.com/apps/renovate)! - Generate the SDK with GraphQL Code Generator v6 (`typescript` 6, `typescript-operations` 6). Schema
+  types now live in their own generated module (still re-exported from the package root), and operation
+  result types follow the v6 nullability rules: a nullable field is typed `T | null` and is always
+  present, instead of optional (`field?: T | null`).
+
+- [#4592](https://github.com/Urigo/accounter-fullstack/pull/4592) [`66402a5`](https://github.com/Urigo/accounter-fullstack/commit/66402a500987c81b2d3fc530694b0f996430983c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Type the Green Invoice `Date` scalar as a `yyyy-mm-dd` string pattern
+  (`` `${number}-${number}-${number}` ``) instead of `string`, matching the server's
+  `TimelessDateString`, so document dates need no type assertion downstream.
+
+- [#529](https://github.com/Urigo/accounter-fullstack/pull/529) [`abd0493`](https://github.com/Urigo/accounter-fullstack/commit/abd0493a80c7da683ac67ac268a45abec9e8f936) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Migrate from GraphQL Mesh v0 to v1. The REST API is now composed with `mesh-compose` into a supergraph,
+  the typed SDK is generated with GraphQL Code Generator, and operations run in-process through
+  `@graphql-mesh/fusion-runtime`. The public API is unchanged (`init`, `getMeshSDK`, `Sdk` and the
+  generated type names), and the runtime Mesh dependencies drop from eight packages to two.
+  `getMeshSDK` also accepts an optional `fetch` in its context, for example to run tests offline.
+  The `GreenInvoiceNew` source is split into `GreenInvoiceFileUpload` and `GreenInvoiceOpenBanking`
+  so that each sets its `queryStringOptions` at source level, the only level Mesh's config accepts
+  (this also removes the `Configuration file is not valid!` warnings v0's `mesh build` printed). The
+  query strings sent to the API are unchanged.
+
+- [#5700](https://github.com/Urigo/accounter-fullstack/pull/5700) [`712acd2`](https://github.com/Urigo/accounter-fullstack/commit/712acd22b34698e470330d68df587b0051e7fd07) Thanks [@Urigo](https://github.com/Urigo)! - Move to `@graphql-mesh/transport-connect` 0.13.5 (the renamed `@graphql-mesh/transport-rest`) and `@omnigraph/json-schema` 0.114, which run on graphql 16 and 17 and Mesh's v2 logger.
+  
+  What changes for callers:
+  
+  - Path arguments are URL-encoded, and query strings encode spaces as `%20`.
+  - A non-JSON error response (a 5xx HTML page) throws `Upstream HTTP Error` instead of returning the page as data.
+  - `format: date` inputs (`fromDate`, `toDate`) are sent as given, `2026-12-16`, not converted to a timestamp.
+  - At `debug` and `trace`, the client logs each request's method and URL, and no longer headers or bodies.
+
+- [#4948](https://github.com/Urigo/accounter-fullstack/pull/4948) [`46dacae`](https://github.com/Urigo/accounter-fullstack/commit/46dacaedb5b1c3f47db731b88f207072ee1a2974) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Reuse Green Invoice access tokens across requests. The package adds `GreenInvoiceTokenCache`, which
+  caches a token per API key ID until 5 minutes before it expires and shares one token request between
+  concurrent callers, and `createGreenInvoiceSdk`, an SDK that takes its token from that cache on each
+  call and, if the API answers 401, drops the token and retries once with a new one (a replacement that
+  is rejected too is dropped as well). The cache keeps only a hash of each secret, and
+  `invalidate(id)` evicts a removed key entirely. `obtainAccessToken` and `isUnauthorizedError` are
+  exported too; `init` is unchanged. The server now keeps one app-wide token cache instead of
+  requesting a new token for every GraphQL operation that calls Green Invoice, and clears it when
+  Green Invoice credentials are replaced or deleted. Each eviction (`invalidate(id)` or `clear()`)
+  advances the cache's `epoch`; an SDK built from credentials read before an eviction
+  (`createGreenInvoiceSdk`'s `epoch` option) gets uncached tokens, so a removed key can't put its token
+  back.
+
+### Patch Changes
+
+- [#4634](https://github.com/Urigo/accounter-fullstack/pull/4634) [`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.12.3` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.12.3) (from `1.12.1`, in `dependencies`)
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/transport-rest@0.12.3` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-rest/v/0.12.3) (from `0.12.2`, in `dependencies`)
+
+- [#4725](https://github.com/Urigo/accounter-fullstack/pull/4725) [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/transport-rest@0.12.4` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-rest/v/0.12.4) (from `0.12.3`, in `dependencies`)
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.0) (from `1.12.3`, in `dependencies`)
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.0) (from `1.12.3`, in `dependencies`)
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.0) (from `1.12.3`, in `dependencies`)
+
+- [#4801](https://github.com/Urigo/accounter-fullstack/pull/4801) [`66464f8`](https://github.com/Urigo/accounter-fullstack/commit/66464f894b95cc5abb558c3a73bdb1ddc243ff14) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.0) (from `1.12.3`, in `dependencies`)
+
+- [#4874](https://github.com/Urigo/accounter-fullstack/pull/4874) [`1dec193`](https://github.com/Urigo/accounter-fullstack/commit/1dec19379335c45fe21a7d4bd7667921783ac8da) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.1) (from `1.13.0`, in `dependencies`)
+
+- [#4894](https://github.com/Urigo/accounter-fullstack/pull/4894) [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.1) (from `1.13.0`, in `dependencies`)
+
+- [#4895](https://github.com/Urigo/accounter-fullstack/pull/4895) [`22fa0ec`](https://github.com/Urigo/accounter-fullstack/commit/22fa0ec02054f9286449c18253315fdad8394650) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.1) (from `1.13.0`, in `dependencies`)
+
+- [#4896](https://github.com/Urigo/accounter-fullstack/pull/4896) [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.1) (from `1.13.0`, in `dependencies`)
+
+- [#4898](https://github.com/Urigo/accounter-fullstack/pull/4898) [`e02265e`](https://github.com/Urigo/accounter-fullstack/commit/e02265e2e2d4f6dd1a1139aa786cdb14a3304b36) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.2` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.2) (from `1.13.1`, in `dependencies`)
+
+- [#4913](https://github.com/Urigo/accounter-fullstack/pull/4913) [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.2` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.2) (from `1.13.1`, in `dependencies`)
+
+- [#4914](https://github.com/Urigo/accounter-fullstack/pull/4914) [`89ae7a9`](https://github.com/Urigo/accounter-fullstack/commit/89ae7a990e6c9bc2c24843b7c26b7eeb3fdbd404) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.4` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.4) (from `1.13.2`, in `dependencies`)
+
+- [#4923](https://github.com/Urigo/accounter-fullstack/pull/4923) [`40572a6`](https://github.com/Urigo/accounter-fullstack/commit/40572a61467039821782104d41c45ed10faa2448) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`graphql@16.15.0` ↗︎](https://www.npmjs.com/package/graphql/v/16.15.0) (from `16.14.2`, in `dependencies`)
+
+- [#4947](https://github.com/Urigo/accounter-fullstack/pull/4947) [`6acbc70`](https://github.com/Urigo/accounter-fullstack/commit/6acbc70c0c9a955a7547cbcb2ee6d2ae21d9cfbc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Added dependency [`@graphql-hive/logger@1.1.1` ↗︎](https://www.npmjs.com/package/@graphql-hive/logger/v/1.1.1) (to `dependencies`)
+
+- [#4959](https://github.com/Urigo/accounter-fullstack/pull/4959) [`2d25547`](https://github.com/Urigo/accounter-fullstack/commit/2d2554794b59f3e252bdf0b7f3d7c2de3c779b17) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.13.5` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.13.5) (from `1.13.4`, in `dependencies`)
+
+- [#5034](https://github.com/Urigo/accounter-fullstack/pull/5034) [`94dc10f`](https://github.com/Urigo/accounter-fullstack/commit/94dc10f32833c2d3f406c890c57e5e40a57b0005) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/logger@1.2.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/logger/v/1.2.0) (from `1.1.1`, in `dependencies`)
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.14.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.14.0) (from `1.13.5`, in `dependencies`)
+
+- [#5084](https://github.com/Urigo/accounter-fullstack/pull/5084) [`f8d5f8c`](https://github.com/Urigo/accounter-fullstack/commit/f8d5f8c22452c685f97b3e267642625cca5d4147) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/transport-rest@0.12.5` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-rest/v/0.12.5) (from `0.12.4`, in `dependencies`)
+
+- [#5111](https://github.com/Urigo/accounter-fullstack/pull/5111) [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.14.2` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.14.2) (from `1.14.0`, in `dependencies`)
+
+- [#5157](https://github.com/Urigo/accounter-fullstack/pull/5157) [`3430297`](https://github.com/Urigo/accounter-fullstack/commit/343029747ec96ba642aeba28c7ed89ef99680d6e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@1.15.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.15.0) (from `1.14.2`, in `dependencies`)
+
+- [#5163](https://github.com/Urigo/accounter-fullstack/pull/5163) [`19f2757`](https://github.com/Urigo/accounter-fullstack/commit/19f27572836c7636c0203f9466acd60f7ceae9a1) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/logger@2.0.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/logger/v/2.0.0) (from `1.2.0`, in `dependencies`)
+    - Updated dependency [`@graphql-mesh/fusion-runtime@2.0.0` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/2.0.0) (from `1.15.0`, in `dependencies`)
+
+- [#529](https://github.com/Urigo/accounter-fullstack/pull/529) [`abd0493`](https://github.com/Urigo/accounter-fullstack/commit/abd0493a80c7da683ac67ac268a45abec9e8f936) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Added dependency [`@graphql-mesh/fusion-runtime@1.12.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/1.12.1) (to `dependencies`)
+    - Added dependency [`@graphql-mesh/transport-rest@0.12.2` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-rest/v/0.12.2) (to `dependencies`)
+    - Removed dependency [`@graphql-mesh/config@0.111.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/config/v/0.111.1) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/cross-helpers@0.4.16` ↗︎](https://www.npmjs.com/package/@graphql-mesh/cross-helpers/v/0.4.16) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/http@0.109.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/http/v/0.109.1) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/json-schema@0.112.4` ↗︎](https://www.npmjs.com/package/@graphql-mesh/json-schema/v/0.112.4) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/runtime@0.109.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/runtime/v/0.109.1) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/store@0.107.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/store/v/0.107.1) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/types@0.107.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/types/v/0.107.1) (from `dependencies`)
+    - Removed dependency [`@graphql-mesh/utils@0.107.1` ↗︎](https://www.npmjs.com/package/@graphql-mesh/utils/v/0.107.1) (from `dependencies`)
+    - Removed dependency [`path@0.12.7` ↗︎](https://www.npmjs.com/package/path/v/0.12.7) (from `dependencies`)
+
+- [#5700](https://github.com/Urigo/accounter-fullstack/pull/5700) [`712acd2`](https://github.com/Urigo/accounter-fullstack/commit/712acd22b34698e470330d68df587b0051e7fd07) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@3.0.8` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/3.0.8) (from `2.0.0`, in `dependencies`)
+    - Added dependency [`@graphql-mesh/transport-connect@0.13.5` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-connect/v/0.13.5) (to `dependencies`)
+    - Removed dependency [`@graphql-mesh/transport-rest@0.12.5` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-rest/v/0.12.5) (from `dependencies`)
+
+- [#5924](https://github.com/Urigo/accounter-fullstack/pull/5924) [`2679c4f`](https://github.com/Urigo/accounter-fullstack/commit/2679c4f228fdce6f9dd4bb620b25c53946bafb4a) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`graphql@17.1.0` ↗︎](https://www.npmjs.com/package/graphql/v/17.1.0) (from `16.15.0`, in `dependencies`)
+
+- [#5929](https://github.com/Urigo/accounter-fullstack/pull/5929) [`1a60ad0`](https://github.com/Urigo/accounter-fullstack/commit/1a60ad076d08daf28dfb435687ef6628d4d86727) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`@graphql-mesh/fusion-runtime@3.0.16` ↗︎](https://www.npmjs.com/package/@graphql-mesh/fusion-runtime/v/3.0.16) (from `3.0.8`, in `dependencies`)
+    - Updated dependency [`@graphql-mesh/transport-connect@0.14.2` ↗︎](https://www.npmjs.com/package/@graphql-mesh/transport-connect/v/0.14.2) (from `0.13.5`, in `dependencies`)
+
+- [#4947](https://github.com/Urigo/accounter-fullstack/pull/4947) [`6acbc70`](https://github.com/Urigo/accounter-fullstack/commit/6acbc70c0c9a955a7547cbcb2ee6d2ae21d9cfbc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop logging credentials and personal data:
+  
+  - The Green Invoice Mesh client sets its transport log level from a new `GREEN_INVOICE_LOG_LEVEL`
+    env var (`trace` | `debug` | `info` | `warn` | `error`, default `info`; an unknown value warns
+    and falls back to `info`). The generic `DEBUG` / `LOG_LEVEL` no longer turn on the REST
+    transport's request dumps (`Authorization: Bearer …` headers and response bodies). Adds
+    `@graphql-hive/logger` as a dependency.
+  - The server's log level comes from a new, validated `SERVER_LOG_LEVEL` (`debug` | `info` | `warn` |
+    `error`, default `info`; an unknown value fails startup). It is one setting for Yoga and Hive,
+    which forwards its logs to Yoga's logger, and `DEBUG=1` no longer adds per-request debug lines.
+  - Recovery-reserve calculation no longer prints employee first names or reserve amounts.
+  - A rejected JWT logs only its jose `code` and `message`, never the claims; an expired one isn't
+    logged.
+  - A failed document upload from a URL logs only the URL's host and the error class, and `Not a valid
+    URL` no longer echoes the value.
+  - `formatFinancialIntAmount` rounds without warning, and the VAT report rounds its pre-VAT amounts
+    before formatting them.
+  - Removed per-render `no image url` / `no file url` logs, and the `console.error`s ahead of
+    accommodation `BusinessTripError`s. Updating a business that isn't a Green Invoice client no
+    longer warns.
+  - `business(id)` for a missing business is a `NOT_FOUND` `GraphQLError`, instead of a masked
+    `Unexpected error.`
+
+- [#5813](https://github.com/Urigo/accounter-fullstack/pull/5813) [`54d0bc8`](https://github.com/Urigo/accounter-fullstack/commit/54d0bc8fb9d2a88fb5a504c4fd78208eacce5235) Thanks [@Urigo](https://github.com/Urigo)! - Build with TypeScript 7.1 (`tsc` 7.1.2). The emitted JavaScript is unchanged apart from where a few
+  comments land; declaration files differ only in union member order and quote style.
+
 ## 0.8.7
 
 ### Patch Changes
