@@ -8,6 +8,7 @@ import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -495,8 +496,24 @@ describe('payroll self-service', () => {
   });
 
   it('links an invited employee to their worker record on first use', async () => {
-    const data = await execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+    const linkedUser = () =>
+      withSuperuserClient(async client => {
+        const { rows } = await client.query<{ user_id: string | null }>(
+          `SELECT user_id FROM ${qualifyTable('employees')} WHERE business_id = $1`,
+          [WORKER_C],
+        );
+        return rows[0].user_id;
+      });
+    const readMyPayroll = () => execute<MyPayrollData>(EMPLOYEE_C_USER, MY_PAYROLL);
+
+    // Access that only reads finds the record as well, and leaves the link for later.
+    const read = await withReadOnlyAccess(readMyPayroll);
+    expect(read.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBeNull();
+
+    const data = await readMyPayroll();
     expect(data.myPayroll?.worker).toMatchObject({ id: WORKER_C, hasLogin: true });
+    expect(await linkedUser()).toBe(EMPLOYEE_C_USER);
   });
 
   it("stores submitted days on the caller's own record, awaiting approval", async () => {

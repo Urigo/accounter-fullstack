@@ -2,6 +2,7 @@ import { defaultFieldResolver, GraphQLError, type GraphQLSchema } from 'graphql'
 import { getDirective, MapperKind, mapSchema } from '@graphql-tools/utils';
 import { operationInjectorOf } from '../../../agent/operation-injector.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import { readOnlyAccessError } from '../helpers/read-only-access.helper.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 
 const { log } = getLogger(import.meta.url);
@@ -56,10 +57,7 @@ async function assertMeets(requirements: Requirements, auth: AuthContextProvider
   const context = await auth.getAuthContext();
 
   if (requirements.write && context?.readOnly) {
-    throw new GraphQLError(
-      'This access is only for reading. To make changes, the person it belongs to has to create an access token that allows them, or connect the app again and allow changes.',
-      { extensions: { code: 'FORBIDDEN' } },
-    );
+    throw readOnlyAccessError();
   }
   if (requirements.signIn && !(await auth.getCallerIdentity())) {
     throw context?.user

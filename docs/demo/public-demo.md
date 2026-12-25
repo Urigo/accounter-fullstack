@@ -38,14 +38,16 @@ visitor: the demo needs a role that may read and may not write.
 **Reads that write or call out.** A read-only role has to account for the queries that do more than
 read:
 
-| Query                                                | What it does besides reading                     |
-| ---------------------------------------------------- | ------------------------------------------------ |
-| `ledger(generateIfMissing: true)`                    | Writes the charge's ledger records               |
-| `pcnFile`, `pcnByDate`                               | Inserts the VAT report record when it is missing |
-| Exchange rates of a crypto currency with no rate yet | Fetches it from a price service and stores it    |
-| Green Invoice fields of a document or a business     | Call Green Invoice                               |
-| `viewer`, `listBusinessUsers`                        | Read the member's profile from Auth0             |
-| The business page's company lookup                   | Calls the Israeli Corporations Registry          |
+| Query                                                | What it does besides reading                              |
+| ---------------------------------------------------- | --------------------------------------------------------- |
+| `ledger(generateIfMissing: true)`                    | Writes the charge's ledger records                        |
+| `pcnFile`, `pcnByDate`                               | Inserts the VAT report record when it is missing          |
+| Exchange rates of a crypto currency with no rate yet | Fetches it from a price service and stores it             |
+| Validating the ledger of a salary charge             | Attaches the month's payroll when it matches the payments |
+| `myPayroll` of an invited employee                   | Links their worker record to their login                  |
+| Green Invoice fields of a document or a business     | Call Green Invoice                                        |
+| `viewer`, `listBusinessUsers`                        | Read the member's profile from Auth0                      |
+| The business page's company lookup                   | Calls the Israeli Corporations Registry                   |
 
 **Agents.** The MCP server forwards the user's own token, so the same roles apply. On top of them a
 mutation is closed to an agent until its field is marked `@agent`, and the MCP server limits each
@@ -94,15 +96,16 @@ Cost: small. The risk is in the reading half: letting the viewer read what an ac
 the viewer sees everything in the tenant, which is the point of a demo and a reason to keep the
 tenant invented.
 
-**b. At the database: a read-only transaction.** When the caller is a `demo_viewer`,
-`TenantAwareDBClient` opens its transaction as `READ ONLY`. Postgres then refuses any write the
-first layer missed, including the ones inside queries. Those queries have to be taught to cope: the
-viewer's `generateIfMissing` is ignored (the reset generates the ledger beforehand), the VAT report
-record is not inserted, and a missing crypto rate is not fetched.
+**b. At the database: a read-only transaction.** `TenantAwareDBClient` already does this for access
+tokens and assistants that may only read: it opens their queries' transaction as `READ ONLY`, so
+Postgres refuses any write the first layer missed. The queries in the table above cope with it
+(`isReadOnlyAccess`): they answer without storing anything, and `generateIfMissing` is refused. A
+`demo_viewer` needs the same flag, `readOnly`, in its auth context. The reset generates the ledger
+beforehand.
 
-Cost: small to medium. It does not cover the few writes that bypass this client, such as bookkeeping
-done while authenticating. In option A a stronger form would be wanted: a separate database role
-with `SELECT` only and its own pool.
+Cost: small. It does not cover the few writes that bypass this client, such as bookkeeping done
+while authenticating. In option A a stronger form would be wanted: a separate database role with
+`SELECT` only and its own pool.
 
 **c. Outside the database: nothing to call.** In a deployment of its own, the demo has no Green
 Invoice key, no Anthropic key, no file storage, no Auth0 management client, no scraper and no email

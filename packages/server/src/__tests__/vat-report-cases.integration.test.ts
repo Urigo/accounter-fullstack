@@ -26,6 +26,7 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { clientQuery, fewestStatements } from './helpers/statement-count.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture, FixtureDepreciationRecords } from './helpers/fixture-types.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -717,6 +718,22 @@ const PCN_FILE_QUERY = /* GraphQL */ `
   }
 `;
 
+const PCN_BY_DATE_QUERY = /* GraphQL */ `
+  query VatReportCasesPcnByDate(
+    $businessId: UUID
+    $fromMonthDate: TimelessDate!
+    $toMonthDate: TimelessDate!
+  ) {
+    pcnByDate(
+      businessId: $businessId
+      fromMonthDate: $fromMonthDate
+      toMonthDate: $toMonthDate
+    ) {
+      content
+    }
+  }
+`;
+
 type Raw = { raw: number } | null;
 type VatRecord = {
   id: string;
@@ -801,6 +818,17 @@ async function withOwnerClient<T>(fn: (client: PoolClient) => Promise<T>): Promi
   } finally {
     client.release();
   }
+}
+
+/** The stored PCN874 files of a month: one at most */
+async function savedReports(monthDate: string): Promise<string[]> {
+  const { rows } = await withOwnerClient(client =>
+    client.query<{ content: string }>(
+      `SELECT content FROM ${qualifyTable('pcn874')} WHERE business_id = $1 AND month_date = $2`,
+      [OWNER_ID, monthDate],
+    ),
+  );
+  return rows.map(row => row.content);
 }
 
 /** Removes the owner and everything it owns (the cases' rows included) */
@@ -1208,17 +1236,31 @@ describe('VAT report cases, March 2019 (17%)', () => {
     // the same documents always give the same file
     expect((await pcnFile(MARCH_2019)).reportContent).toBe(file.reportContent);
     // and the first file of the month is saved, as the baseline pcnByDate compares against
-    const saved = await withOwnerClient(client =>
-      client.query<{ content: string }>(
-        `SELECT content FROM ${qualifyTable('pcn874')} WHERE business_id = $1 AND month_date = $2`,
-        [OWNER_ID, MARCH_2019],
-      ),
-    );
-    expect(saved.rows.map(row => row.content)).toEqual([file.reportContent]);
+    expect(await savedReports(MARCH_2019)).toEqual([file.reportContent]);
   });
 });
 
 describe('VAT report cases, March 2025 (18%)', () => {
+  it('gives access that only reads the same file, and stores nothing', async () => {
+    const byDate = async () => {
+      const { pcnByDate } = await execute<{ pcnByDate: Array<{ content: string }> }>(
+        PCN_BY_DATE_QUERY,
+        { businessId: OWNER_ID, fromMonthDate: MARCH_2025, toMonthDate: MARCH_2025 },
+      );
+      return pcnByDate.map(({ content }) => content);
+    };
+    const { reportContent, months } = await withReadOnlyAccess(async () => ({
+      reportContent: (await pcnFile(MARCH_2025)).reportContent,
+      months: await byDate(),
+    }));
+    expect(parsePcn874HeaderTotals(reportContent)).toMatchObject({ salesRecordCount: 5 });
+    expect(months).toEqual([reportContent]);
+    expect(await savedReports(MARCH_2025)).toEqual([]);
+
+    expect(await byDate()).toEqual([reportContent]);
+    expect(await savedReports(MARCH_2025)).toEqual([reportContent]);
+  });
+
   it('puts each case in the list it belongs to, with its record type', async () => {
     const report = await vatReport(MARCH_2025);
     for (const record of report.expenses) {

@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { cleanUpSignInData } from '../jobs/clean-up-sign-in-data.js';
+import { TagsProvider } from '../modules/tags/providers/tags.provider.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import {
   ageSessions,
@@ -194,6 +196,50 @@ describe('an access token', () => {
     const { token } = await createToken(browser, { access: 'READ_WRITE' });
     const writing = await call(token, CHANGE);
     expect(JSON.stringify(writing.body)).not.toMatch(/only for reading|FORBIDDEN|UNAUTHENTICATED/);
+  });
+
+  it('that only reads changes nothing through a query that writes, either', async () => {
+    const { browser } = await openMember();
+    const name = `access-tokens-${randomUUID()}`;
+    // What a query might come to do on the side: no query stores a tag.
+    vi.spyOn(TagsProvider.prototype, 'getAllTags').mockImplementation(async function (
+      this: TagsProvider,
+    ) {
+      await this.addNewTag({ name, parentId: null });
+      return [];
+    });
+    const storedTags = async () => {
+      const table = qualifyTable('tags');
+      return (await pool().query(`SELECT id FROM ${table} WHERE name = $1`, [name])).rowCount;
+    };
+    try {
+      const reading = await call((await createToken(browser)).token, '{ allTags { id } }');
+      expect(reading.body.errors).toHaveLength(1);
+      expect(await storedTags()).toBe(0);
+
+      const { token } = await createToken(browser, { access: 'READ_WRITE' });
+      expect((await call(token, '{ allTags { id } }')).body).toEqual({ data: { allTags: [] } });
+      expect(await storedTags()).toBe(1);
+    } finally {
+      vi.mocked(TagsProvider.prototype.getAllTags).mockRestore();
+      await pool().query(`DELETE FROM ${qualifyTable('tags')} WHERE name = $1`, [name]);
+    }
+  });
+
+  it('that only reads can still send feedback about the API', async () => {
+    const { browser } = await openMember();
+    const { token } = await createToken(browser);
+    const summary = `access-tokens-${randomUUID()}`;
+    const { body } = await call(
+      token,
+      `mutation { submitAgentFeedback(input: { kind: BUG, summary: "${summary}" }) { summary } }`,
+    );
+    expect(body).toEqual({ data: { submitAgentFeedback: { summary } } });
+    const { rowCount } = await pool().query(
+      `DELETE FROM ${qualifyTable('agent_feedback')} WHERE summary = $1`,
+      [summary],
+    );
+    expect(rowCount).toBe(1);
   });
 
   // Or whoever gets hold of a token could keep a way in after it is revoked.

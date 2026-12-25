@@ -108,6 +108,9 @@ sessions, tokens and keys are the `auth` module. What that means for server code
 - **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
 - **"Not signed in" and "cannot tell" are two answers.** When the database or a key server is down,
   throw `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
+- **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side
+  asks `isReadOnlyAccess` first and answers without storing it. Their queries run in a `READ ONLY`
+  transaction, so a write that does not ask fails.
 - **Secrets come from `src/auth/secrets.ts`**: `newSecret` makes one, `hashSecret` is what is
   stored. Give a new kind of token a prefix there.
 

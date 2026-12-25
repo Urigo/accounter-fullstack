@@ -262,6 +262,8 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  *   uncommitted read-only work is discarded — writes were already committed.
  * - `dispose()` (invoked by dbCleanupPlugin at request/stream end) commits any
  *   open read session and releases the connection back to the pool.
+ * - A query sent with credentials that only read runs in `READ ONLY` transactions: Postgres
+ *   refuses a write with 25006.
  *
  * Transaction Management:
  * - Supports nested transactions via SAVEPOINTs
@@ -350,6 +352,15 @@ export class TenantAwareDBClient {
   /** The request that owns this client, for log lines. */
   public get requestId(): string | null {
     return this.request?.requestId ?? null;
+  }
+
+  /**
+   * Credentials that only read (an access token, an assistant) get read-only transactions, so a
+   * query that also stores something cannot change the books with them. Their mutations are refused
+   * by the auth directives, except the few that such credentials may run, which do write.
+   */
+  private get mayWrite(): boolean {
+    return !this.authContext?.readOnly || this.request?.operationType === 'mutation';
   }
 
   /** Names the request this client belongs to, on every log line it writes. */
@@ -765,7 +776,7 @@ export class TenantAwareDBClient {
     if (!this.sessionOpen) {
       const client = this.activeClient;
       try {
-        await client.query('BEGIN');
+        await client.query(this.mayWrite ? 'BEGIN' : 'BEGIN READ ONLY');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
         this.sessionGeneration++;
