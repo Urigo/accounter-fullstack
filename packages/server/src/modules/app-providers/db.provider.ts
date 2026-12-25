@@ -82,18 +82,32 @@ export class DBProvider {
    * **WARNING**: like `pool`, this bypasses Row-Level Security (RLS). For what belongs to a business,
    * use `TenantAwareDBClient.transaction`.
    */
-  public async transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+  public async transaction<T>(
+    run: (client: PoolClient) => Promise<T>,
+    options: { readOnly?: boolean } = {},
+  ): Promise<T> {
     const client = await this.pool.connect();
+    let broken: Error | undefined;
+    const onError = (error: Error) => {
+      broken = error;
+    };
+    // The pool listens only to the connections it holds. A lost one that nobody listens to would
+    // stop the whole process.
+    client.on('error', onError);
     try {
-      await client.query('BEGIN');
+      await client.query(options.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
       const result = await run(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => null);
+      await client.query('ROLLBACK').catch((rollbackError: Error) => {
+        broken ??= rollbackError;
+      });
       throw error;
     } finally {
-      client.release();
+      // The pool closes a broken connection instead of handing it to the next request.
+      client.release(broken);
+      client.off('error', onError);
     }
   }
 
