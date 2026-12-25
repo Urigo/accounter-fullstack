@@ -167,12 +167,20 @@ export const notes: readonly Note[] = [
       'charge; without one a single new charge is created for the batch. Results come one per ' +
       'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
       'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
-      'An upload is never refused as a duplicate: a file or an invoice that is already stored is ' +
-      'stored again, and possibleDuplicates on the new document names the earlier one and why ' +
-      '(the same file, the same serial number, or the same amount and date). Tell the user, who ' +
-      'decides which to delete. Any document has that field, so it also answers whether an ' +
-      'invoice is booked twice. ' +
       'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
+  },
+  {
+    id: 'duplicate-documents',
+    title: 'Duplicate documents: the same invoice or receipt stored or booked twice',
+    body:
+      'Every document has possibleDuplicates: the other documents of the same business that look ' +
+      'like the same paper, each with its reasons. SAME_FILE: the same file stored twice. ' +
+      'SAME_SERIAL_NUMBER: the same issuer, kind and serial number. SAME_AMOUNT_AND_DATE: the ' +
+      'same issuer, kind, total, currency and date, where one of the two has no serial number. A ' +
+      'receipt is never matched with its invoice, nor a credit invoice or proforma with a tax ' +
+      'invoice. An upload is never refused as a duplicate: the file is stored again and the new ' +
+      'document lists the earlier one. An invoice booked twice claims its VAT twice, so tell the ' +
+      'user, who decides which to keep. Delete one with deleteDocument only when they ask.',
   },
   {
     id: 'tags-tax-categories-sort-codes',
