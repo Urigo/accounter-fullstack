@@ -28,6 +28,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
   'charges and documents': ({ charge }) => [
     '/charges',
     '/charges/missing-info',
+    '/charges/missing-recurring',
     '/charges/ledger-validation',
     '/charges/discussions',
     '/charges/matching',

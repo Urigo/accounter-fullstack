@@ -208,6 +208,31 @@ query chargesMissingInfo(
   {
     document: `
 """
+Gaps of recurring vendors (subscriptions, rent, utilities, any supplier that bills on a regular
+cadence): an expected period with no charge, or whose charge has no invoice or receipt. kind says
+which. lastCharge is the charge to attach the invoice to (NO_DOCUMENT) or the vendor's latest
+payment (NO_CHARGE). $fromDate leaves out periods expected before it. Read-only, not paginated.
+"""
+query recurringVendorGaps($fromDate: TimelessDate) {
+  missingRecurringCharges(fromDate: $fromDate) {
+    id
+    kind
+    cadence
+    expectedDate
+    usualAmount { raw currency }
+    counterparty { id name }
+    lastCharge {
+      id
+      minEventDate
+      minDocumentsDate
+      totalAmount { raw currency }
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
 One or a few charges by id with everything attached to them: own fields, what is missing, bank
 and card transactions, documents (invoices, receipts), stored ledger records and misc expenses.
 An unknown id gives null in its place, not an error. Heavy, so ask for a handful of charges and
