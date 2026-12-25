@@ -1,5 +1,69 @@
 # @accounter/shaam6111-generator
 
+## 0.2.0
+
+### Minor Changes
+
+- [#5986](https://github.com/Urigo/accounter-fullstack/pull/5986) [`9f8a50e`](https://github.com/Urigo/accounter-fullstack/commit/9f8a50ea38bb95be3b823902d3d71eda9b870dd6) Thanks [@Urigo](https://github.com/Urigo)! - The package is now ESM only and needs Node.js 22.12 or later (`green-invoice-graphql`: 22.15, as
+  before). The API is unchanged. CommonJS code can still `require()` it on those versions; the separate
+  CommonJS build is gone. Files under `dist` moved: `dist/esm`, `dist/cjs` and `dist/typings` are now
+  just `dist`, so import from the package name. The npm package holds only the build, no longer the
+  tests and sources.
+
+- [#5351](https://github.com/Urigo/accounter-fullstack/pull/5351) [`23b3a0d`](https://github.com/Urigo/accounter-fullstack/commit/23b3a0d0bcd9a7e7054eb09e0b47c7b5e805b593) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a `@accounter/shaam6111-generator/code-names` entry point exporting `BALANCE_SHEET_CODE_NAMES`,
+  `PROFIT_LOSS_CODE_NAMES` and `TAX_ADJUSTMENT_CODE_NAMES` without the generators, parsers or
+  `iconv-lite`, so browser code can use the code lists.
+
+- [#5647](https://github.com/Urigo/accounter-fullstack/pull/5647) [`3c736db`](https://github.com/Urigo/accounter-fullstack/commit/3c736dbc6df52c1098d9f2bb352cc281ccca4b33) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The `code-names` entry point also exports the `SECTION_1_*` code lists of the profit and loss,
+  balance sheet and tax adjustment records.
+
+- [#5482](https://github.com/Urigo/accounter-fullstack/pull/5482) [`d3caade`](https://github.com/Urigo/accounter-fullstack/commit/d3caade0f214d9379bc453fabffe614a5a3e175b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The browser-safe `code-names` entry point also exports the summary-code lists:
+  `BALANCE_SHEET_SUMMARY_CODES`, `PROFIT_LOSS_SUMMARY_CODES` and `TAX_ADJUSTMENT_SUMMARY_CODES`.
+
+- [#5028](https://github.com/Urigo/accounter-fullstack/pull/5028) [`aaedde4`](https://github.com/Urigo/accounter-fullstack/commit/aaedde4f33c006636c52536359ecc43f16ef8ae4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - New `frameReportFile` / `encodeReportFile`: each record followed by CR LF, the file closed with
+  X'0D0A1A', at most 10 reports of exactly 8612 characters each, encoded as Windows-1255, per the
+  SHAAM specification. `convertReportToFile` now writes the framed file (8615 bytes for one report
+  instead of the bare 8612-byte record). `isValidIsraeliID` and `REPORT_RECORD_LENGTH` are exported.
+
+### Patch Changes
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`zod@4.6.7` ↗︎](https://www.npmjs.com/package/zod/v/4.6.7) (from `4.6.5`, in `dependencies`)
+
+- [#5100](https://github.com/Urigo/accounter-fullstack/pull/5100) [`0704737`](https://github.com/Urigo/accounter-fullstack/commit/0704737c549842534b132d2f557216220620227a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111: the header is read from where each fact already lives, and unset facts are flagged.
+  The industry code, business type and reporting, accounting and bookkeeping methods are new admin
+  business fields (business page, admin tab); the currency follows the admin context's local
+  currency; IFRS and partnership come from the year's form 1214 declarations (882, 876); the
+  software registration number is Accounter's. Only what is the 6111's own (the audit opinion, which
+  is required, amounts in thousands, the IFRS option and partnership shares) is stored per business
+  and year, and edited on the 6111 header tab. The business description comes from the year's form
+  1214 profile, and the file numbers from the company identity.
+  
+  Tax-adjustment lines 120/130 (depreciation), 182 (financing expenses on tax debts) and 183
+  (donations, from a new `donationsTaxCategoryId` admin-context category) are computed alongside the
+  gross 190/200 lines. Donations are added back on 183 only: the tax computation leaves them out of
+  taxable income until the section 46 credit is computed. Any non-total line takes a manual,
+  audit-logged amount through the new `updateShaam6111Settings` mutation, with a warning when that
+  moves taxable income (400, 500) away from the tax computation; the never-implemented
+  `updateShaam6111` and `shaam6111ByYear` are kept, deprecated. The tax computation uses the reported
+  business's admin context and sort codes. Annual audit step 16 can only be marked done once the year's 6111
+  validates, and is not ready when the report cannot be computed. The generator right-aligns the
+  business description, per the spec. The MCP `accounter_update_admin_context` tool sets the
+  donations category too.
+
+- [#5027](https://github.com/Urigo/accounter-fullstack/pull/5027) [`7c85ab4`](https://github.com/Urigo/accounter-fullstack/commit/7c85ab4a473223d6df6d61051f45283e4090dd2e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Align the code labels and formulas with the 2025 Form 6111:
+  
+  - The labels of P&L codes 2030-2085, 3020-3120 and 3600-3632 did not match the form's rows (e.g.
+    "כיבודים, מתנות, תרומות, קנסות" is 3625, not 3620, and 3040 "תמלוגים (זכויות הפצה)" was
+    missing), 2570 read "תגמולים" instead of "תמלוגים", and several tax-adjustment labels had their
+    words out of order.
+  - Code 6666 subtracts financing expenses (5000) per rule 3.1; it added them, so any report with
+    financing expenses failed validation.
+  - Code 370 subtracts 184, as the specification requires.
+
+- [#5813](https://github.com/Urigo/accounter-fullstack/pull/5813) [`54d0bc8`](https://github.com/Urigo/accounter-fullstack/commit/54d0bc8fb9d2a88fb5a504c4fd78208eacce5235) Thanks [@Urigo](https://github.com/Urigo)! - Build with TypeScript 7.1 (`tsc` 7.1.2). The emitted JavaScript is unchanged apart from where a few
+  comments land; declaration files differ only in union member order and quote style.
+
 ## 0.1.9
 
 ### Patch Changes
