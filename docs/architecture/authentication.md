@@ -244,10 +244,11 @@ still work.
    removing members, API keys, access tokens, the ways to sign in, and what super-admins do.
 2. **Read-only credentials** run no mutation, whatever its directives. The one exception is
    `submitAgentFeedback`, which changes nobody's books. A few queries store something on the side: a
-   month's first VAT report, a crypto rate, the salary records that a salary charge lacks, an
-   employee's link to their login. For these credentials they answer without storing it, and
-   `ledger(generateIfMissing: true)` is refused. Postgres refuses what was missed, because their
-   queries run in a `READ ONLY` transaction.
+   month's first VAT report, a crypto rate, a security's price, the salary records that a salary
+   charge lacks, an employee's link to their login. For these credentials they answer without
+   storing it, and `ledger(generateIfMissing: true)` is refused. Postgres refuses what was missed,
+   because their queries run in a `READ ONLY` transaction. That does not cover a query that writes
+   on a connection of its own, as the one for a security's price does.
 3. **The rules for agents**, when the request is one of an agent
    ([The schema is the agent API](../agent-api/README.md)).
 4. **Row-level security in Postgres**, the last line of defence for the books. A query sees only

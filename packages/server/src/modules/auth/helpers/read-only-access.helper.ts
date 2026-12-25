@@ -11,8 +11,9 @@ export function readOnlyAccessError(): GraphQLError {
 
 /**
  * Whether the caller's credentials allow only reading. Some queries also store what they worked
- * out, like the first VAT report of a month. Such a caller gets the same answer, and nothing is
- * stored. Postgres refuses what a query forgets here: see `TenantAwareDBClient`.
+ * out, like the first VAT report of a month. Such a caller gets an answer too, and nothing is
+ * stored. Postgres refuses what a query forgets here (see `TenantAwareDBClient`), unless it writes
+ * on a connection of its own.
  */
 export async function isReadOnlyAccess(
   auth: Pick<AuthContextProvider, 'getAuthContext'>,
