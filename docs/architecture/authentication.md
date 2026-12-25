@@ -151,7 +151,8 @@ account holds the role in `business_users`.
 
 Someone who was removed from the business keeps their account. If they could accept an invitation to
 the address, the server asks the owner first (`REMOVED_MEMBER`): the address may belong to somebody
-else by now, and then both could accept.
+else by now, and then both could accept. Removals from before this check name no address, so they
+count only once the person has signed in here.
 
 No user is created in Auth0 any more. Earlier invitations left blocked users there, which kept the
 owner of the address from signing up with a password; they are deleted when the invitation is
