@@ -7,18 +7,20 @@ import { Ltr } from './landing-ui.js';
 
 const GUILD_URL = 'https://the-guild.dev';
 
-/** A compact footer: everything a visitor needs, nothing that repeats the page as decoration. */
+/** A full, quiet footer: brand and licence on one side, a map of the page and the project on the other. */
 export function LandingFooter(): ReactElement {
   const { content } = useLandingContent();
-  const { footer } = content;
+  const { footer, nav } = content;
   const linkClass =
-    'inline-flex min-h-11 items-center gap-2 rounded-md text-sm text-[var(--pub-fg-2)] no-underline transition-colors hover:text-[var(--pub-fg)]';
+    'inline-flex min-h-11 items-center text-sm text-[var(--pub-fg-2)] no-underline transition-colors hover:text-[var(--pub-fg)]';
+  const externalLinkClass =
+    'inline-flex min-h-11 items-center gap-2 text-sm text-[var(--pub-fg-2)] no-underline transition-colors hover:text-[var(--pub-fg)]';
 
   return (
     <footer data-pub-tone="ink" className="border-t border-[var(--pub-line)]">
-      <div className="pub-container py-12 lg:py-16">
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
-          <div className="max-w-sm">
+      <div className="pub-container py-14 lg:py-20">
+        <div className="grid gap-12 lg:grid-cols-12">
+          <div className="lg:col-span-5">
             <a
               href="#top"
               className="inline-flex min-h-11 items-center gap-2.5 rounded-lg no-underline"
@@ -34,32 +36,80 @@ export function LandingFooter(): ReactElement {
                 Accounter
               </span>
             </a>
-            <p className="mt-3 text-sm leading-relaxed text-[var(--pub-fg-2)]">{footer.tagline}</p>
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--pub-fg-2)]">
+              {footer.tagline}
+            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--pub-fg-3)]">
+              {footer.maintainedBy}
+              <a
+                href={GUILD_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center gap-1.5 text-[var(--pub-fg-2)] no-underline transition-colors hover:text-[var(--pub-fg)]"
+              >
+                {/* The mark is white, at home on the ink footer. */}
+                <img
+                  src="/icons/guild-logo.svg"
+                  alt="The Guild"
+                  className="size-5"
+                  width={20}
+                  height={20}
+                />
+              </a>
+            </div>
           </div>
 
-          <nav className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-            <a href={`mailto:${ACCESS_REQUEST_EMAIL}`} className={linkClass}>
-              <Ltr>{ACCESS_REQUEST_EMAIL}</Ltr>
-            </a>
-            <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={linkClass}>
-              <BrandIcon mark={GITHUB_MARK} className="size-4 fill-current" />
-              GitHub
-            </a>
-            <a href={GUILD_URL} target="_blank" rel="noreferrer" className={linkClass}>
-              {footer.maintainedBy}
-              {/* The mark is white, at home on the ink footer. */}
-              <img
-                src="/icons/guild-logo.svg"
-                alt="The Guild"
-                className="size-5"
-                width={20}
-                height={20}
-              />
-            </a>
-            <a href="#faq" className={linkClass}>
-              {footer.faqLink}
-            </a>
+          <nav aria-label={footer.explore} className="lg:col-span-3">
+            <p className="text-sm font-semibold text-[var(--pub-fg)]">{footer.explore}</p>
+            <ul className="mt-3 grid">
+              {nav.sections.map(section => (
+                <li key={section.id}>
+                  <a href={`#${section.id}`} className={linkClass}>
+                    {section.label}
+                  </a>
+                </li>
+              ))}
+              <li>
+                <a href="#get-started" className={linkClass}>
+                  {nav.requestAccess}
+                </a>
+              </li>
+              <li>
+                <a href="#faq" className={linkClass}>
+                  {footer.faqLink}
+                </a>
+              </li>
+            </ul>
           </nav>
+
+          <nav aria-label={footer.resources} className="lg:col-span-4">
+            <p className="text-sm font-semibold text-[var(--pub-fg)]">{footer.resources}</p>
+            <ul className="mt-3 grid">
+              <li>
+                <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={externalLinkClass}>
+                  <BrandIcon mark={GITHUB_MARK} className="size-4 fill-current" />
+                  GitHub
+                </a>
+              </li>
+              <li>
+                <a href="#roadmap" className={linkClass}>
+                  {footer.roadmapLink}
+                </a>
+              </li>
+              <li>
+                <a href={`mailto:${ACCESS_REQUEST_EMAIL}`} className={linkClass}>
+                  <Ltr>{ACCESS_REQUEST_EMAIL}</Ltr>
+                </a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+
+        <div className="mt-12 flex flex-col gap-2 border-t border-[var(--pub-line)] pt-6 text-xs text-[var(--pub-fg-3)] sm:flex-row sm:items-center sm:justify-between">
+          <p>{footer.license}</p>
+          <p>
+            <Ltr>© {new Date().getFullYear()} Accounter</Ltr>
+          </p>
         </div>
       </div>
     </footer>

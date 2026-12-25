@@ -14,11 +14,12 @@ export function LandingHowItWorks(): ReactElement {
 
   return (
     <LandingSection id="how-it-works" tone="paper">
-      <LandingIntro heading={how.heading} />
+      <LandingIntro heading={how.heading} align="center" />
 
       <ProductTabs
         className="mt-10"
         ariaLabel={how.heading.title}
+        tabListClassName="sm:justify-center"
         tabs={how.stages.map(stage => ({
           id: stage.id,
           label: stage.label,

@@ -16,7 +16,7 @@ export function LandingFaq(): ReactElement {
   const { heading } = content.faq;
 
   return (
-    <LandingSection id="faq" tone="mist">
+    <LandingSection id="faq" tone="paper">
       <div className="grid gap-x-12 gap-y-10 lg:grid-cols-12">
         <div className="lg:sticky lg:top-24 lg:col-span-4 lg:self-start">
           <DisplayHeading as="h2" size="h2">

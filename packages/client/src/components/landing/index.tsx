@@ -69,7 +69,7 @@ function LandingDocument(): ReactElement {
     <div
       dir={content.dir}
       lang={lang}
-      data-pub-tone="paper"
+      data-pub-tone="mist"
       className="public-site relative min-h-screen overflow-x-clip antialiased"
     >
       <a href="#main" className="pub-skip">

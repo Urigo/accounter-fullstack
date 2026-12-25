@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { useTheme } from 'next-themes';
+import { cn } from '@/lib/utils.js';
 import { useLandingContent } from './landing-i18n.js';
 import {
   SCREEN_SIZE,
@@ -22,9 +23,11 @@ import {
 export function LandingScreen({
   name,
   className,
+  centered = false,
 }: {
   name: ScreenName;
   className?: string;
+  centered?: boolean;
 }): ReactElement {
   const { lang, content } = useLandingContent();
   const { resolvedTheme } = useTheme();
@@ -33,7 +36,7 @@ export function LandingScreen({
 
   return (
     <figure className={className} data-screen={name}>
-      <div className="overflow-hidden rounded-[20px] border border-[var(--pub-line)] bg-[var(--pub-card-solid)] p-1.5 shadow-[0_1px_2px_rgb(10_13_18/0.04),0_16px_40px_rgb(10_13_18/0.08)]">
+      <div className="overflow-hidden rounded-[24px] border border-[var(--pub-line)] bg-[var(--pub-card-solid)] p-1.5 shadow-[0_2px_4px_rgb(10_13_18/0.04),0_24px_60px_rgb(37_58_120/0.12)]">
         <img
           src={screenUrl(name, lang, theme, SCREEN_WIDTHS[0])}
           srcSet={SCREEN_WIDTHS.map(
@@ -45,10 +48,10 @@ export function LandingScreen({
           alt={alt}
           loading="lazy"
           decoding="async"
-          className="block h-auto w-full rounded-[14px]"
+          className="block h-auto w-full rounded-[18px]"
         />
       </div>
-      <figcaption className="pub-caption mt-3">
+      <figcaption className={cn('pub-caption mt-3', centered && 'text-center')}>
         {caption} {content.screenNote}
       </figcaption>
     </figure>

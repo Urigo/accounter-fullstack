@@ -173,18 +173,18 @@ describe.each(TONES)('the %s tone', toneName => {
 describe('the tones themselves', () => {
   it('uses white and ink, with mist between them and separate dark versions', () => {
     expect(resolve('bg', { ...rawPalette, ...toneBlocks.paper })).toBe('#ffffff');
-    expect(resolve('bg', { ...rawPalette, ...toneBlocks.mist })).toBe('#f5f7fa');
+    expect(resolve('bg', { ...rawPalette, ...toneBlocks.mist })).toBe('#f4f7fc');
     expect(resolve('bg', { ...rawPalette, ...toneBlocks.ink })).toBe('#080a0e');
     expect(resolve('bg', { ...rawPalette, ...toneBlocks['paper-dark'] })).toBe('#0b0e13');
-    expect(resolve('bg', { ...rawPalette, ...toneBlocks['mist-dark'] })).toBe('#0e131a');
+    expect(resolve('bg', { ...rawPalette, ...toneBlocks['mist-dark'] })).toBe('#0e141d');
     expect(resolve('bg', { ...rawPalette, ...toneBlocks.paper })).not.toBe(
       resolve('bg', { ...rawPalette, ...toneBlocks['paper-dark'] }),
     );
   });
 
   it('keeps one cobalt accent: darker on light tones, lighter on dark ones', () => {
-    expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks.paper })).toBe('#1d4ed8');
-    expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks.mist })).toBe('#1d4ed8');
+    expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks.paper })).toBe('#3562bd');
+    expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks.mist })).toBe('#3562bd');
     expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks['paper-dark'] })).toBe('#9db4ff');
     expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks.ink })).toBe('#9db4ff');
     expect(resolve('accent-fg', { ...rawPalette, ...toneBlocks['mist-dark'] })).toBe('#9db4ff');

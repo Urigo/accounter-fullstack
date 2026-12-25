@@ -125,6 +125,8 @@ export type LandingContent = {
   };
   ticker: {
     label: string;
+    heading: string;
+    note: string;
     items: string[];
   };
   /** One charge with its three parts, the way the app keeps it. */
@@ -238,6 +240,10 @@ export type LandingContent = {
     /** Short lead-in rendered next to The Guild's logo. */
     maintainedBy: string;
     faqLink: string;
+    explore: string;
+    resources: string;
+    roadmapLink: string;
+    license: string;
   };
 };
 
@@ -308,6 +314,8 @@ const EN: LandingContent = {
   },
   ticker: {
     label: 'Banks, cards, forms and open-source licence',
+    heading: '12 banks, cards and forms. One list.',
+    note: 'Transactions come straight from your bank, cards and payroll files. The rest is forwarded by email.',
     items: [
       'Bank Hapoalim',
       'Bank Leumi',
@@ -838,6 +846,10 @@ const EN: LandingContent = {
     tagline: 'Open-source accounting software for Israeli companies.',
     maintainedBy: 'Maintained by',
     faqLink: 'Questions',
+    explore: 'Explore',
+    resources: 'Project',
+    roadmapLink: 'Roadmap',
+    license: 'Open source under the MIT licence.',
   },
 };
 
@@ -895,6 +907,8 @@ const HE: LandingContent = {
   },
   ticker: {
     label: 'בנקים, כרטיסים, טפסים ורישיון קוד פתוח',
+    heading: '12 בנקים, כרטיסים וטפסים. רשימה אחת.',
+    note: 'התנועות מגיעות ישירות מהבנק, מהכרטיס ומקבצי השכר. את השאר שולחים במייל.',
     items: [
       'בנק הפועלים',
       'בנק לאומי',
@@ -1405,6 +1419,10 @@ const HE: LandingContent = {
     tagline: 'תוכנת הנהלת חשבונות בקוד פתוח לחברות בישראל.',
     maintainedBy: 'מנוהל על ידי',
     faqLink: 'שאלות',
+    explore: 'ניווט',
+    resources: 'הפרויקט',
+    roadmapLink: 'מפת דרכים',
+    license: 'קוד פתוח ברישיון MIT.',
   },
 };
 

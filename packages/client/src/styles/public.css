@@ -17,12 +17,12 @@
   --pub-ink: #0a0d12;
   --pub-ink-strong: #080a0e;
   --pub-white: #ffffff;
-  --pub-mist: #f5f7fa;
-  --pub-mist-dark: #0e131a;
+  --pub-mist: #f4f7fc;
+  --pub-mist-dark: #0e141d;
   --pub-paper-dark: #0b0e13;
-  --pub-blue: #1d4ed8;
+  --pub-blue: #3562bd;
   --pub-blue-light: #9db4ff;
-  --pub-blue-soft: #eef2ff;
+  --pub-tint: #e8f0ff;
   --pub-danger-light: #b42318;
   --pub-danger-dark: #fda29b;
   --pub-ink-fg: #f5f7fa;
@@ -72,7 +72,7 @@
   --pub-card: var(--pub-white);
   --pub-card-solid: var(--pub-white);
   --pub-card-2: var(--pub-mist);
-  --pub-tint: var(--pub-blue-soft);
+  --pub-tint: #e8f0ff;
   --pub-accent: var(--pub-blue);
   --pub-accent-fg: var(--pub-blue);
   --pub-accent-ink: var(--pub-white);
@@ -105,7 +105,7 @@ html.dark .public-site[data-pub-tone='paper'] {
   --pub-card: #10151d;
   --pub-card-solid: #10151d;
   --pub-card-2: #151b24;
-  --pub-tint: #111a2c;
+  --pub-tint: #111b2e;
   --pub-accent: var(--pub-blue-light);
   --pub-accent-fg: var(--pub-blue-light);
   --pub-accent-ink: var(--pub-ink);
@@ -137,7 +137,7 @@ html.dark .public-site[data-pub-tone='paper'] {
   --pub-card: var(--pub-white);
   --pub-card-solid: var(--pub-white);
   --pub-card-2: #eef1f5;
-  --pub-tint: var(--pub-blue-soft);
+  --pub-tint: #e8f0ff;
   --pub-accent: var(--pub-blue);
   --pub-accent-fg: var(--pub-blue);
   --pub-accent-ink: var(--pub-white);
@@ -169,7 +169,7 @@ html.dark .public-site[data-pub-tone='mist'] {
   --pub-card: #121821;
   --pub-card-solid: #121821;
   --pub-card-2: #18202b;
-  --pub-tint: #111a2c;
+  --pub-tint: #111b2e;
   --pub-accent: var(--pub-blue-light);
   --pub-accent-fg: var(--pub-blue-light);
   --pub-accent-ink: var(--pub-ink);
@@ -201,7 +201,7 @@ html.dark .public-site[data-pub-tone='mist'] {
   --pub-card: #0f141c;
   --pub-card-solid: #0f141c;
   --pub-card-2: #141a23;
-  --pub-tint: #111a2c;
+  --pub-tint: #111b2e;
   --pub-accent: var(--pub-blue-light);
   --pub-accent-fg: var(--pub-blue-light);
   --pub-accent-ink: var(--pub-ink);
@@ -447,8 +447,8 @@ html.dark .public-site[data-pub-tone='mist'] {
   justify-content: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0.65rem 1.15rem;
-  border-radius: 10px;
+  padding: 0.7rem 1.35rem;
+  border-radius: 999px;
   border: 1px solid transparent;
   font-family: inherit;
   font-size: 0.9375rem;
@@ -520,7 +520,7 @@ html.dark .public-site[data-pub-tone='mist'] {
 
 .pub-btn--lg {
   min-height: 3rem;
-  padding-inline: 1.4rem;
+  padding-inline: 1.6rem;
   font-size: 1rem;
 }
 
@@ -563,7 +563,7 @@ html.dark .public-site[data-pub-tone='mist'] {
   top: 0.75rem;
   z-index: 200;
   transform: translateY(-200%);
-  border-radius: 8px;
+  border-radius: 999px;
   background-color: var(--pub-ink);
   color: var(--pub-white);
   padding: 0.65rem 1rem;
@@ -634,6 +634,14 @@ html.dark .public-site[data-pub-tone='mist'] {
 
 .pub-scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+.pub-hero-wash {
+  background: radial-gradient(64% 58% at 50% 4%, rgb(255 255 255 / 0.95), transparent 72%);
+}
+
+html.dark .pub-hero-wash {
+  background: radial-gradient(64% 58% at 50% 4%, rgb(28 44 72 / 0.5), transparent 72%);
 }
 
 /* ---------------------------------------------------------------------------------------------

@@ -9,7 +9,7 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
 
   if (stage.id === 'transactions') {
     return (
-      <div className="overflow-hidden rounded-[12px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
+      <div className="overflow-hidden rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
         <div className="grid grid-cols-[auto_1fr_auto] items-baseline gap-6 border-b border-[var(--pub-line)] px-4 py-2.5 text-[13px] text-[var(--pub-fg-3)]">
           <span>{how.visuals.columns.date}</span>
           <span>{how.visuals.columns.details}</span>
@@ -32,7 +32,7 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
   if (stage.id === 'documents') {
     return (
       <div className="grid gap-4">
-        <div className="rounded-[12px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5">
+        <div className="rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5">
           <div className="flex items-baseline justify-between gap-4">
             <span className="text-[13px] text-[var(--pub-fg-3)]">{example.document.label}</span>
             <span className="pub-mono text-xs text-[var(--pub-fg-3)]">
@@ -57,7 +57,7 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
   if (stage.id === 'ledger') {
     return (
       <div className="grid gap-4">
-        <div className="overflow-hidden rounded-[12px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
+        <div className="overflow-hidden rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
           <div className="grid grid-cols-[3rem_1fr_auto] gap-4 border-b border-[var(--pub-line)] px-4 py-2.5 text-[13px] text-[var(--pub-fg-3)]">
             <span aria-hidden="true" />
             <span>{example.ledger.label}</span>
@@ -86,7 +86,7 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
     const uniformCode = compliance.rows[1]?.code ?? 'קובץ אחיד';
     const codes = ['PCN874', '6111', '1214', uniformCode];
     return (
-      <ul className="overflow-hidden rounded-[12px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
+      <ul className="overflow-hidden rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)]">
         {codes.map(code => (
           <li
             key={code}
@@ -113,7 +113,7 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
   const reportNames = stage.caption.split('·').map(part => part.trim());
   const bars = [44, 58, 50, 72, 64, 88, 76, 96];
   return (
-    <div className="rounded-[12px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5">
+    <div className="rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5">
       <div className="flex h-32 items-end gap-2.5" aria-hidden="true">
         {bars.map((height, index) => (
           <span
@@ -149,7 +149,7 @@ export function StageVisuals({
 }): ReactElement {
   return (
     <figure className={className}>
-      <div className="min-h-[280px] rounded-[20px] border border-[var(--pub-line)] bg-[var(--pub-bg-2)] p-5 sm:p-8">
+      <div className="min-h-[280px] rounded-[28px] border border-[var(--pub-line)] bg-[var(--pub-bg-2)] p-5 sm:p-10">
         <p className="text-sm font-semibold text-[var(--pub-fg)]">{stage.label}</p>
         <div className="mt-5">
           <StageBody stage={stage} content={content} />
@@ -174,7 +174,7 @@ export function PayslipCard({
 }): ReactElement {
   return (
     <figure className={className}>
-      <div className="rounded-[20px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-6 sm:p-7">
+      <div className="rounded-[24px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-6 shadow-[0_1px_2px_rgb(10_13_18/0.03),0_12px_32px_rgb(37_58_120/0.06)] sm:p-8">
         <div className="flex items-baseline justify-between gap-4">
           <h3 className="text-lg font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
             {slip.title}
@@ -221,7 +221,7 @@ export function AgentTerminal({
 }): ReactElement {
   return (
     <figure className={className}>
-      <div className="rounded-[20px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5 sm:p-7">
+      <div className="rounded-[24px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5 shadow-[0_1px_2px_rgb(10_13_18/0.03),0_12px_32px_rgb(37_58_120/0.06)] sm:p-8">
         <p className="text-sm font-semibold text-[var(--pub-fg)]">{agents.transcriptTitle}</p>
         <ol className="mt-5 flex flex-col gap-5">
           {agents.transcript.map(line =>

@@ -16,7 +16,7 @@ export function LandingFeatures(): ReactElement {
 
   return (
     <LandingSection id="features" tone="mist">
-      <LandingIntro heading={features.heading} />
+      <LandingIntro heading={features.heading} align="center" />
 
       {customer ? (
         <div className="mt-10 grid items-center gap-10 lg:mt-14 lg:grid-cols-12 lg:gap-12">

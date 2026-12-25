@@ -70,7 +70,7 @@ const STYLES = `
   }
   .site {
     margin-top: 30px; direction: ltr;
-    font: 500 15px 'JetBrains Mono', monospace; letter-spacing: 0.02em; color: #1d4ed8;
+    font: 500 15px 'JetBrains Mono', monospace; letter-spacing: 0.02em; color: #3562bd;
   }
   .shot {
     background: #ffffff; border: 1px solid #e4e7ec; border-radius: 20px; padding: 6px;
