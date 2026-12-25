@@ -56,6 +56,17 @@ export function alreadyMemberError(): GraphQLError {
 }
 
 /**
+ * Somebody who was removed from the business still signs in with the address. Only the owner knows
+ * whether it is theirs today or was given to someone else, who would be let in together with them.
+ */
+export function removedMemberError(email: string): GraphQLError {
+  return new GraphQLError(
+    `Someone who was removed from this business still signs in with ${email}. If it is still their address, confirm that to invite them again. If somebody else has it now, invite them with another address, because the earlier person could accept this invitation too.`,
+    { extensions: { code: 'REMOVED_MEMBER' } },
+  );
+}
+
+/**
  * The signed-in account's email is not the one the invitation was sent to.
  *
  * Names both addresses. Only a signed-in caller holding the invitation's secret token reaches this,

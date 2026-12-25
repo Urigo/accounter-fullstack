@@ -36,9 +36,12 @@ export default gql`
 
   extend type Mutation {
     " Invite a person to the current business with a role, and email them the invitation, valid for 7 days. When emailSent is false, give them the link /accept-invitation/<token> yourself: the token is returned only here "
-    createInvitation(email: String!, roleId: String!): InvitationPayload!
-      @requiresSignIn
-      @requiresRole(role: "business_owner")
+    createInvitation(
+      email: String!
+      roleId: String!
+      " true to invite again somebody who was removed from the business. Without it, an address that such a person still signs in with is refused with the code REMOVED_MEMBER: if somebody else has the address now, both of them could accept the invitation "
+      inviteRemovedMember: Boolean
+    ): InvitationPayload! @requiresSignIn @requiresRole(role: "business_owner")
     " Join the business that invited the caller, with the token of the invitation link. The caller's verified email must be the invited one "
     acceptInvitation(token: String!): AcceptInvitationPayload! @requiresSignIn
     " claim an invitation listed on viewer.pendingInvitations, for a caller who does not have the emailed token; authorized by the caller's verified email matching the invitation's "

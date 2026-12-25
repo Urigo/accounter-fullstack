@@ -14,6 +14,7 @@ import {
 import { t, tc } from '../../../i18n/index.js';
 import type { WorkerActions_worker$key } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
 import { InvitationLink } from '../../common/invitation-link.js';
+import { RemovedMemberQuestion } from '../../common/removed-member-question.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -76,6 +77,8 @@ export function WorkerActions({
     email: string;
     isEmailed: boolean;
   } | null>(null);
+  // somebody who was removed signs in with the address, and we ask whether this is the same person
+  const [isQuestioned, setIsQuestioned] = useState(false);
   const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
@@ -85,6 +88,27 @@ export function WorkerActions({
     return null;
   }
 
+  const inviteToSelfService = async (inviteRemovedMember = false): Promise<void> => {
+    const outcome = await invite({
+      workerId: worker.id,
+      email: email.trim(),
+      inviteRemovedMember,
+    });
+    if (!outcome) {
+      return;
+    }
+    if (outcome.kind === 'removed-member') {
+      setIsQuestioned(true);
+      return;
+    }
+    onChange();
+    if (outcome.kind === 'invitation') {
+      setInvitation(outcome);
+    } else {
+      setInviteOpen(false);
+    }
+  };
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       {isOwner && !worker.hasLogin && (
@@ -93,6 +117,7 @@ export function WorkerActions({
           onClick={() => {
             setEmail(worker.email ?? '');
             setInvitation(null);
+            setIsQuestioned(false);
             setInviteOpen(true);
           }}
         >
@@ -204,21 +229,19 @@ export function WorkerActions({
                 </Button>
               </DialogFooter>
             </div>
+          ) : isQuestioned ? (
+            <RemovedMemberQuestion
+              email={email.trim()}
+              inviting={inviting}
+              onInvite={() => void inviteToSelfService(true)}
+              onBack={() => setIsQuestioned(false)}
+            />
           ) : (
             <form
               className="flex flex-col gap-4"
-              onSubmit={async event => {
+              onSubmit={event => {
                 event.preventDefault();
-                const outcome = await invite({ workerId: worker.id, email: email.trim() });
-                if (!outcome) {
-                  return;
-                }
-                onChange();
-                if (outcome.kind === 'invitation') {
-                  setInvitation(outcome);
-                } else {
-                  setInviteOpen(false);
-                }
+                void inviteToSelfService();
               }}
             >
               <DialogHeader>

@@ -149,6 +149,10 @@ one, or as the proven address of one of its logins. The link alone opens nothing
 they find the invitation on `/welcome` after signing in. Until someone accepts, a placeholder
 account holds the role in `business_users`.
 
+Someone who was removed from the business keeps their account. If they could accept an invitation to
+the address, the server asks the owner first (`REMOVED_MEMBER`): the address may belong to somebody
+else by now, and then both could accept.
+
 No user is created in Auth0 any more. Earlier invitations left blocked users there, which kept the
 owner of the address from signing up with a password; they are deleted when the invitation is
 accepted, revoked, sent again or expires.
@@ -294,7 +298,7 @@ their sign-ins are in Auth0's log only.
 | Someone copies a session cookie from a computer                                                      | What the person can do, until the session ends                                                                                                | The person sees the session on their account page and can end it. Changing the ways to sign in, making an access token and connecting an app need a sign-in in the last 15 minutes                                                                                                                       |
 | Someone gets into a person's mailbox                                                                 | They can ask for a link and sign in                                                                                                           | A person with another way to sign in can remove their email address: links to it are then refused                                                                                                                                                                                                        |
 | Someone has a login that was once made with an address                                               | Nothing                                                                                                                                       | Only a link sent to the address today, or Google for a mailbox it runs, leads to an account                                                                                                                                                                                                              |
-| An address passes to someone else                                                                    | The account of whoever had it, for as long as that account has the address                                                                    | People remove an address that they lose on their account page, and an operator can [free it](../operations/sign-in-runbook.md#an-address-passed-to-someone-else)                                                                                                                                         |
+| An address passes to someone else                                                                    | The account of whoever had it, for as long as that account has the address                                                                    | People remove an address that they lose on their account page, and an operator can [free it](../operations/sign-in-runbook.md#an-address-passed-to-someone-else). An owner is asked before inviting one that someone who was removed from the business still has                                         |
 | Someone sends a person their own sign-in link                                                        | The person would work in the sender's account                                                                                                 | The page names the address before they click                                                                                                                                                                                                                                                             |
 | Someone signs in with their own Google account, and the link that confirms it goes to another person | Nothing: the link signs that person in to their own account                                                                                   | It adds the Google account only in the browser that came from Google                                                                                                                                                                                                                                     |
 | An invitation link is forwarded                                                                      | Nothing                                                                                                                                       | Accepting needs a sign-in with the invited address                                                                                                                                                                                                                                                       |
@@ -381,7 +385,8 @@ variable.
    remove the `AUTH0_*` variables of the server and the web app.
 
 **Going back** from step 5 is building the web app without `AUTH_SESSIONS`. People sign in with
-Auth0 again and find the same account.
+Auth0 again and find the same account. Whoever joined since with a link or a passkey
+[needs a login there first](../operations/sign-in-runbook.md#going-back-to-auth0).
 
 ## Where the code is
 

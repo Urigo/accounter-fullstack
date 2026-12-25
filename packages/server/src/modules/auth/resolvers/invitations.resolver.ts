@@ -53,8 +53,8 @@ export const invitationsResolvers: AuthModule.Resolvers = {
     },
   },
   Mutation: {
-    createInvitation: (_, { email, roleId }, { injector }) =>
-      createInvitationForCurrentBusiness(injector, email, roleId),
+    createInvitation: (_, { email, roleId, inviteRemovedMember }, { injector }) =>
+      createInvitationForCurrentBusiness(injector, email, roleId, inviteRemovedMember),
     acceptInvitation: async (_, { token }, { injector }) => {
       // Asked before the invitation is looked up, so that an anonymous caller learns nothing of it.
       const caller = await requireCaller(injector);

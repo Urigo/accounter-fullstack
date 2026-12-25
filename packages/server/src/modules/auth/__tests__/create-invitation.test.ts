@@ -16,7 +16,7 @@ const INVITATION = {
 };
 
 const authContext = { getAuthContext: vi.fn() };
-const businessUsers = { getMemberIdByEmail: vi.fn() };
+const businessUsers = { getMemberIdByEmail: vi.fn(), isRemovedMember: vi.fn() };
 const delivery = { deliver: vi.fn() };
 const invitations = { getInvitationByEmailLoader: { load: vi.fn() }, insertInvitation: vi.fn() };
 
@@ -27,17 +27,17 @@ const providers = new Map<unknown, unknown>([
   [InvitationsProvider, invitations],
 ]);
 
-const createInvitation = (email: string, roleId = 'employee') =>
+const createInvitation = (email: string, roleId = 'employee', inviteRemovedMember?: boolean) =>
   (
     invitationsResolvers.Mutation?.createInvitation as unknown as (
       source: unknown,
-      args: { email: string; roleId: string },
+      args: { email: string; roleId: string; inviteRemovedMember?: boolean },
       context: { injector: { get(token: unknown): unknown } },
       info: GraphQLResolveInfo,
     ) => Promise<unknown>
   )(
     {},
-    { email, roleId },
+    { email, roleId, inviteRemovedMember },
     { injector: { get: token => providers.get(token) } },
     {} as GraphQLResolveInfo,
   );
@@ -52,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   as('business_owner');
   businessUsers.getMemberIdByEmail.mockResolvedValue(null);
+  businessUsers.isRemovedMember.mockResolvedValue(false);
   delivery.deliver.mockResolvedValue(true);
   invitations.getInvitationByEmailLoader.load.mockResolvedValue([]);
   invitations.insertInvitation.mockResolvedValue(INVITATION);
@@ -101,6 +102,21 @@ describe('createInvitation', () => {
     });
     expect(businessUsers.getMemberIdByEmail).toHaveBeenCalledWith('business-1', 'member@example.com');
     expect(invitations.insertInvitation).not.toHaveBeenCalled();
+  });
+
+  it('asks first when somebody who was removed still signs in with the address', async () => {
+    businessUsers.isRemovedMember.mockResolvedValue(true);
+    await expect(createInvitation('Former@example.com')).rejects.toMatchObject({
+      message: expect.stringContaining('former@example.com'),
+      extensions: { code: 'REMOVED_MEMBER' },
+    });
+    expect(businessUsers.isRemovedMember).toHaveBeenCalledWith('business-1', 'former@example.com');
+    expect(invitations.insertInvitation).not.toHaveBeenCalled();
+
+    await createInvitation('Former@example.com', 'employee', true);
+    expect(invitations.insertInvitation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ email: 'former@example.com' }),
+    );
   });
 
   it('is for owners, and for roles that exist', async () => {

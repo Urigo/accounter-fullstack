@@ -5,6 +5,7 @@ import { graphql } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { InvitationLink } from '@/components/common/invitation-link.js';
+import { RemovedMemberQuestion } from '@/components/common/removed-member-question.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
@@ -177,6 +178,8 @@ function InviteUserDialog({ onInvited }: { onInvited: () => Promise<void> }): Re
     email: string;
     isEmailed: boolean;
   } | null>(null);
+  // who it was that they wanted to invite, while we ask whether that is still the same person
+  const [questioned, setQuestioned] = useState<FormValues | null>(null);
   const { createInvitation, fetching } = useCreateInvitation();
 
   const form = useForm<FormValues>({
@@ -184,12 +187,15 @@ function InviteUserDialog({ onInvited }: { onInvited: () => Promise<void> }): Re
     defaultValues: { email: '', roleId: 'employee' },
   });
 
-  const onSubmit = useCallback(
-    async (values: FormValues) => {
-      const result = await createInvitation(values);
-      if (result) {
+  const invite = useCallback(
+    async (values: FormValues, inviteRemovedMember = false) => {
+      const result = await createInvitation({ ...values, inviteRemovedMember });
+      if (result === 'REMOVED_MEMBER') {
+        setQuestioned(values);
+      } else if (result) {
         void onInvited();
         setCreated({ token: result.token, email: result.email, isEmailed: result.emailSent });
+        setQuestioned(null);
         form.reset();
       }
     },
@@ -202,6 +208,7 @@ function InviteUserDialog({ onInvited }: { onInvited: () => Promise<void> }): Re
       if (!next) {
         form.reset();
         setCreated(null);
+        setQuestioned(null);
       }
     },
     [form],
@@ -231,6 +238,13 @@ function InviteUserDialog({ onInvited }: { onInvited: () => Promise<void> }): Re
               </Button>
             </DialogFooter>
           </>
+        ) : questioned ? (
+          <RemovedMemberQuestion
+            email={questioned.email}
+            inviting={fetching}
+            onInvite={() => void invite(questioned, true)}
+            onBack={() => setQuestioned(null)}
+          />
         ) : (
           <>
             <DialogHeader>
@@ -242,7 +256,10 @@ function InviteUserDialog({ onInvited }: { onInvited: () => Promise<void> }): Re
               </DialogDescription>
             </DialogHeader>
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4">
+              <form
+                onSubmit={form.handleSubmit(values => invite(values))}
+                className="flex flex-col gap-4"
+              >
                 <FormField
                   control={form.control}
                   name="email"

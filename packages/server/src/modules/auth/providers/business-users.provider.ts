@@ -18,6 +18,7 @@ import type {
   IGetMemberByEmailQuery,
   IInsertBusinessUserParams,
   IInsertBusinessUserQuery,
+  IIsRemovedMemberQuery,
   IListBusinessUsersQuery,
   ILockBusinessMembersQuery,
   IUpdateBusinessUserRoleQuery,
@@ -146,6 +147,35 @@ const getMemberByEmail = sql<IGetMemberByEmailQuery>`
   LIMIT 1;
 `;
 
+// Whoever was removed keeps their account, and can accept what is sent to an address that counts as
+// theirs. For an account with no address of its own that is what Auth0 says, so the address of any
+// login, or the one in the audit log when nobody signed in to it since logins are kept here.
+const isRemovedMember = sql<IIsRemovedMemberQuery>`
+  SELECT EXISTS (
+    SELECT 1
+    FROM accounter_schema.audit_logs removal
+    JOIN accounter_schema.user_accounts ua ON ua.id::TEXT = removal.entity_id
+    WHERE removal.business_id = $businessId!
+      AND removal.action = 'BUSINESS_USER_REMOVED'
+      AND NOT ua.is_placeholder
+      AND NOT EXISTS (
+        SELECT 1 FROM accounter_schema.business_users bu
+        WHERE bu.user_id = ua.id AND bu.business_id = removal.business_id
+      )
+      AND (
+        ua.email = $email!
+        OR (ua.opened_at IS NULL AND removal.details ->> 'email' = $email!)
+        OR EXISTS (
+          SELECT 1 FROM accounter_schema.user_identities ui
+          WHERE ui.user_id = ua.id
+            AND ui.email = $email!
+            AND ui.removed_at IS NULL
+            AND (ui.email_confirmed OR ua.email IS NULL)
+        )
+      )
+  ) AS "removed!";
+`;
+
 // All of them, so that two owners who change each other at once take turns.
 const lockBusinessMembers = sql<ILockBusinessMembersQuery>`
   SELECT user_id, role_id
@@ -197,11 +227,24 @@ const listBusinessUsers = sql<IListBusinessUsersQuery>`
 
 // Strictly tenant-scoped: the business id guard prevents removing a membership
 // that belongs to another tenant even if a valid user id is supplied.
+// Their invitation goes with the membership, so this is the last chance to read its address.
 const deleteBusinessUser = sql<IDeleteBusinessUserQuery>`
-  DELETE FROM accounter_schema.business_users
-  WHERE user_id = $userId
-    AND business_id = $ownerId
-  RETURNING user_id;
+  DELETE FROM accounter_schema.business_users bu
+  USING accounter_schema.user_accounts ua
+  WHERE ua.id = bu.user_id
+    AND bu.user_id = $userId
+    AND bu.business_id = $ownerId
+  RETURNING COALESCE(
+    ua.email,
+    (
+      SELECT LOWER(i.email)
+      FROM accounter_schema.invitations i
+      WHERE i.user_id = bu.user_id
+        AND i.business_id = bu.business_id
+      ORDER BY i.created_at DESC
+      LIMIT 1
+    )
+  ) AS email;
 `;
 
 function businessUserKey({ userId, businessId }: BusinessUserKey): string {
@@ -325,6 +368,12 @@ export class BusinessUsersProvider {
   public async getMemberIdByEmail(businessId: string, email: string): Promise<string | null> {
     const [member] = await getMemberByEmail.run({ businessId, email }, this.db);
     return member?.user_id ?? null;
+  }
+
+  /** Whether somebody who was removed from the business could accept an invitation to the address. */
+  public async isRemovedMember(businessId: string, email: string): Promise<boolean> {
+    const [{ removed }] = await isRemovedMember.run({ businessId, email }, this.db);
+    return removed;
   }
 
   /**
@@ -459,8 +508,7 @@ export class BusinessUsersProvider {
     const ownerId = authContext.tenant.businessId;
     return this.db.transaction(async client => {
       await this.lockMember(client, { userId, ownerId, actingUserId: authContext.user.userId });
-      const rows = await deleteBusinessUser.run({ userId, ownerId }, client);
-      const removed = rows.length > 0;
+      const [removed] = await deleteBusinessUser.run({ userId, ownerId }, client);
       if (!removed) {
         return false;
       }
@@ -473,9 +521,7 @@ export class BusinessUsersProvider {
           action: 'BUSINESS_USER_REMOVED',
           entity: 'BusinessUser',
           entityId: userId,
-          details: {
-            removed: true,
-          },
+          details: { removed: true, email: removed.email },
         },
         client,
       );

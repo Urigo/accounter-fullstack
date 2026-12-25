@@ -114,6 +114,7 @@
   "Only a person who is signed in can do this. API keys, access tokens and AI assistants cannot.": "רק אדם שמחובר למערכת יכול לעשות זאת. מפתחות API, אסימוני גישה ועוזרי AI אינם יכולים.",
   "Checking who is signed in failed. Try again in a moment.": "בדיקת ההתחברות נכשלה. נסו שוב בעוד רגע.",
   "This person already belongs to the business. An owner can change their role in the settings.": "האדם הזה כבר שייך לעסק. בעלים של העסק יכולים לשנות את התפקיד שלו בהגדרות.",
+  "Someone who was removed from this business still signs in with {0}. If it is still their address, confirm that to invite them again. If somebody else has it now, invite them with another address, because the earlier person could accept this invitation too.": "מישהו שהוסר מהעסק הזה עדיין מתחבר עם הכתובת {0}. אם היא עדיין שלו, אשרו זאת כדי להזמין אותו שוב. אם היא שייכת היום לאדם אחר, הזמינו אותו עם כתובת אחרת, כי גם מי שהוסר יוכל לאשר את ההזמנה הזו.",
   "You cannot change your own role. Another owner has to do it.": "אי אפשר לשנות את התפקיד של עצמכם. בעלים אחרים של העסק צריכים לעשות זאת.",
   "Failed to change the role of the business user": "שינוי התפקיד של המשתמש בעסק נכשל",
   "An API key must expire within 1 to {0} days": "מפתח API חייב לפוג תוך 1 עד {0} ימים",

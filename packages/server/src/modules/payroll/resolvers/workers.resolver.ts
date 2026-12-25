@@ -495,7 +495,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
         .setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },
-    setUpWorkerSelfService: async (_, { workerId, email }, { injector }) => {
+    setUpWorkerSelfService: async (_, { workerId, email, inviteRemovedMember }, { injector }) => {
       const { ownerId } = await ownerOnly(injector);
       await requireUnlinkedWorker(injector, workerId);
       const workers = injector.get(PayrollWorkersProvider);
@@ -513,7 +513,12 @@ export const workersResolvers: PayrollModule.Resolvers = {
         await workers.linkWorkerToUser(ownerId, workerId, memberUserId);
         return { worker: await requireWorker(injector, workerId), invitation: null };
       }
-      const invitation = await createInvitationForCurrentBusiness(injector, email, 'employee');
+      const invitation = await createInvitationForCurrentBusiness(
+        injector,
+        email,
+        'employee',
+        inviteRemovedMember,
+      );
       await workers.setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },

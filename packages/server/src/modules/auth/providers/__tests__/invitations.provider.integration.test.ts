@@ -191,6 +191,121 @@ describe('inviting someone', () => {
   });
 });
 
+describe('an address of somebody who was removed', () => {
+  const NEXT_EMAIL = 'someone.else@example.com';
+
+  /** A member whose account is as `account` says, with one login for each address in `logins`. */
+  async function addMember(
+    account: { email?: string; auth0UserId?: string; opened?: boolean },
+    logins: { email: string; confirmed: boolean }[] = [],
+  ): Promise<string> {
+    const userId = randomUUID();
+    await pool.query(
+      `INSERT INTO accounter_schema.user_accounts (id, email, auth0_user_id, opened_at)
+       VALUES ($1, $2, $3, CASE WHEN $4 THEN NOW() END)`,
+      [userId, account.email ?? null, account.auth0UserId ?? null, account.opened ?? true],
+    );
+    await join(userId);
+    for (const { email, confirmed } of logins) {
+      await pool.query(
+        `INSERT INTO accounter_schema.user_identities
+           (user_id, provider, subject, email, email_confirmed)
+         VALUES ($1, 'GOOGLE', $2, $3, $4)`,
+        [userId, randomUUID(), email, confirmed],
+      );
+    }
+    removed.push(userId);
+    return userId;
+  }
+
+  const join = (userId: string) =>
+    pool.query(
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       VALUES ($1, $2, 'employee')`,
+      [userId, BUSINESS_ID],
+    );
+
+  const remove = async (userId: string) =>
+    expect(await createProviders().businessUsers.removeBusinessUser(userId)).toBe(true);
+
+  const isRemovedMember = (email: string, businessId = BUSINESS_ID) =>
+    createProviders().businessUsers.isRemovedMember(businessId, email);
+
+  /** Accounts outlive the membership, so they are not cleaned up with the members. */
+  const removed: string[] = [];
+
+  afterEach(async () => {
+    await pool.query(
+      `DELETE FROM accounter_schema.business_users WHERE business_id = $1 AND user_id = ANY($2)`,
+      [BUSINESS_ID, removed],
+    );
+    await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = ANY($1)', [
+      removed.splice(0),
+    ]);
+  });
+
+  it('is any that is still theirs', async () => {
+    const userId = await addMember({ email: EMAIL }, [
+      { email: 'private@example.com', confirmed: true },
+      // An operator took this one from the account. The login itself still opens it.
+      { email: NEXT_EMAIL, confirmed: false },
+    ]);
+    expect(await isRemovedMember(EMAIL)).toBe(false);
+    await remove(userId);
+
+    expect(await isRemovedMember(EMAIL)).toBe(true);
+    expect(await isRemovedMember('private@example.com')).toBe(true);
+    expect(await isRemovedMember(NEXT_EMAIL)).toBe(false);
+    // To another business they are nobody.
+    expect(await isRemovedMember(EMAIL, randomUUID())).toBe(false);
+
+    await pool.query(
+      `UPDATE accounter_schema.user_identities SET removed_at = NOW() WHERE user_id = $1`,
+      [userId],
+    );
+    expect(await isRemovedMember('private@example.com')).toBe(false);
+  });
+
+  it('is what Auth0 may say, when the account has no address of its own', async () => {
+    await remove(await addMember({}, [{ email: EMAIL, confirmed: false }]));
+    expect(await isRemovedMember(EMAIL)).toBe(true);
+  });
+
+  it('is the one they were invited at, while nobody signed in to the account here', async () => {
+    const userId = await addMember({ auth0UserId: `auth0|${randomUUID()}`, opened: false });
+    await pool.query(
+      `INSERT INTO accounter_schema.invitations
+         (user_id, business_id, email, role_id, token_hash, expires_at, accepted_at)
+       VALUES ($1, $2, 'Invitee@Example.com', 'employee', $3, NOW(), NOW())`,
+      [userId, BUSINESS_ID, randomUUID()],
+    );
+    await remove(userId);
+    // The invitation is gone, and only the audit log still knows.
+    expect(await openInvitations()).toEqual([]);
+    expect(await isRemovedMember(EMAIL)).toBe(true);
+
+    await pool.query(
+      `UPDATE accounter_schema.user_accounts SET opened_at = NOW(), email = $2 WHERE id = $1`,
+      [userId, NEXT_EMAIL],
+    );
+    expect(await isRemovedMember(EMAIL)).toBe(false);
+    expect(await isRemovedMember(NEXT_EMAIL)).toBe(true);
+  });
+
+  it('is free when they came back, or never came', async () => {
+    const back = await addMember({ email: EMAIL });
+    await remove(back);
+    await join(back);
+    expect(await isRemovedMember(EMAIL)).toBe(false);
+
+    await invite(NEXT_EMAIL);
+    const [{ user_id: placeholder }] = await openInvitations();
+    removed.push(placeholder);
+    await remove(placeholder);
+    expect(await isRemovedMember(NEXT_EMAIL)).toBe(false);
+  });
+});
+
 describe('delivering an invitation', () => {
   it('emails the link and remembers when', async () => {
     const invitation = await invite();

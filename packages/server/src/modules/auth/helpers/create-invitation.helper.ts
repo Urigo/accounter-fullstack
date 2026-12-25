@@ -4,17 +4,26 @@ import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { BusinessUsersProvider } from '../providers/business-users.provider.js';
 import { InvitationDeliveryProvider } from '../providers/invitation-delivery.provider.js';
 import { InvitationsProvider } from '../providers/invitations.provider.js';
-import { ALLOWED_ROLES, alreadyMemberError, invitationPendingError } from './invitations.helper.js';
+import {
+  ALLOWED_ROLES,
+  alreadyMemberError,
+  invitationPendingError,
+  removedMemberError,
+} from './invitations.helper.js';
 
 /**
  * Invite `email` to the caller's business with `roleId`: the createInvitation mutation, also used
  * by payroll's inviteEmployee. Only a business owner may invite. Returns the stored invitation
  * with its one-time token, and whether it was emailed.
+ *
+ * An address that somebody who was removed still signs in with is refused, unless the owner said
+ * that it is still theirs (`inviteRemovedMember`).
  */
 export async function createInvitationForCurrentBusiness(
   injector: Injector,
   email: string,
   roleId: string,
+  inviteRemovedMember?: boolean | null,
 ) {
   const authContext = await injector.get(AuthContextProvider).getAuthContext();
 
@@ -44,8 +53,12 @@ export async function createInvitationForCurrentBusiness(
   if (existingInvitation.length > 0) {
     throw invitationPendingError();
   }
-  if (await injector.get(BusinessUsersProvider).getMemberIdByEmail(businessId, normalizedEmail)) {
+  const businessUsers = injector.get(BusinessUsersProvider);
+  if (await businessUsers.getMemberIdByEmail(businessId, normalizedEmail)) {
     throw alreadyMemberError();
+  }
+  if (!inviteRemovedMember && (await businessUsers.isRemovedMember(businessId, normalizedEmail))) {
+    throw removedMemberError(normalizedEmail);
   }
 
   const invitation = await invitations.insertInvitation({

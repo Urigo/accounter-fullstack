@@ -6,7 +6,9 @@ People can sign in at Accounter itself, beside Auth0 or instead of it: with Goog
 emailed link. Off until `AUTH_PUBLIC_URL` is set; see `docs/architecture/authentication.md`.
 
 - Invitations are emailed when `EMAIL_PROVIDER` is set, create no Auth0 user any more, and can be
-  accepted by someone who signs up with a password.
+  accepted by someone who signs up with a password. When someone who was removed from the business
+  could accept it too, `createInvitation` answers `REMOVED_MEMBER` until the owner confirms with
+  `inviteRemovedMember` that the address is still theirs.
 - People can make access tokens for their own programs. New API keys expire, after a year unless
   another time is chosen, and start with `acct_key_`. Existing keys keep working.
 - The server can issue the tokens of AI assistants (`MCP_RESOURCE_URL`, `MCP_SERVER_SECRET`).

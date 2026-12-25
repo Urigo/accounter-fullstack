@@ -649,6 +649,45 @@ describe('changing the ways to sign in', () => {
   });
 });
 
+describe('someone who was removed from a business', () => {
+  const INVITE = `mutation ($email: String!, $inviteRemovedMember: Boolean) {
+    createInvitation(
+      email: $email
+      roleId: "employee"
+      inviteRemovedMember: $inviteRemovedMember
+    ) { id }
+  }`;
+
+  it('gets back in only when an owner says that the address is still theirs', async () => {
+    const [owner, person] = [app.openBrowser(), app.openBrowser()];
+    const [ownerEmail, email] = [newEmail(), newEmail()];
+    await signInByEmail(app, owner, ownerEmail);
+    await signInByEmail(app, person, email);
+    await addToBusiness(ownerEmail);
+    await addToBusiness(email, 'employee');
+    const userId = await userIdOf(pool(), email);
+
+    const removal = await owner.graphql(
+      'mutation ($userId: ID!) { removeBusinessUser(userId: $userId) }',
+      { userId },
+    );
+    expect(removal.data).toEqual({ removeBusinessUser: true });
+    expect(await viewerOf(person)).toMatchObject({ status: 'NO_WORKSPACE' });
+
+    // Whoever has the address today may be somebody else, whom the owner means to invite.
+    const refused = await owner.graphql(INVITE, { email });
+    expect(refused.errors?.[0].extensions?.code).toBe('REMOVED_MEMBER');
+
+    const invited = await owner.graphql(INVITE, { email, inviteRemovedMember: true });
+    const claimed = await person.graphql(
+      'mutation ($id: UUID!) { claimInvitation(invitationId: $id) { success } }',
+      { id: invited.data?.createInvitation.id },
+    );
+    expect(claimed.data).toEqual({ claimInvitation: { success: true } });
+    expect(await viewerOf(person)).toMatchObject({ status: 'ACTIVE' });
+  });
+});
+
 describe('a token of Auth0', () => {
   const auth0 = {
     domain: 'accounter.auth0.test',

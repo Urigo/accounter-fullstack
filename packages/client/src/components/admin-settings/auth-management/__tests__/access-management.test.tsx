@@ -51,15 +51,22 @@ vi.mock('../../../ui/select.js', () => ({
 
 let asked: { operation: string; variables: object }[];
 let answers: Record<string, TestPayload['data']>;
+/** What the server says to the first changes, one each, before it answers as in `answers`. */
+let refusals: TestPayload[];
 
 beforeEach(() => {
   vi.clearAllMocks();
   resetMutationDedupe();
   asked = [];
   answers = {};
+  refusals = [];
   current.environment = createTestEnvironment((operation, variables) => {
     if (operation.endsWith('Mutation')) {
       asked.push({ operation, variables });
+      const refusal = refusals.shift();
+      if (refusal) {
+        return refusal;
+      }
     }
     return { data: answers[operation] };
   });
@@ -197,11 +204,49 @@ describe('invitations', () => {
     await fillIn(dialog(), 'input[type="email"]', 'noa@example.com');
     await settle();
 
-    expect(asked[0]?.variables).toEqual({ email: 'noa@example.com', roleId: 'accountant' });
+    expect(asked[0]?.variables).toEqual({
+      email: 'noa@example.com',
+      roleId: 'accountant',
+      inviteRemovedMember: false,
+    });
     expect(dialog().textContent).toContain(text);
     expect(dialog().querySelector('input')?.value).toBe(
       `${window.location.origin}/accept-invitation/invitation-token`,
     );
+  });
+
+  it('asks whose address it is, when somebody who was removed signs in with it', async () => {
+    const refusal = {
+      data: null,
+      errors: [{ message: 'Removed before', extensions: { code: 'REMOVED_MEMBER' } }],
+    };
+    refusals = [refusal, refusal];
+    answers.UseCreateInvitationMutation = invited(true);
+    const container = await open(<InvitationsTab />);
+
+    await clickOn(container, 'Invite User');
+    await choose('accountant');
+    await fillIn(dialog(), 'input[type="email"]', 'noa@example.com');
+    await settle();
+    expect(dialog().textContent).toContain('Is noa@example.com still the same person?');
+    expect(toast.error).not.toHaveBeenCalled();
+
+    // Back to what they typed, which asks the same again.
+    await clickOn(dialog(), 'Back');
+    expect(dialog().querySelector('input')?.value).toBe('noa@example.com');
+    await clickOn(dialog(), 'Create Invitation');
+    await settle();
+
+    await clickOn(dialog(), 'Yes, invite them');
+    await settle();
+    expect(asked.map(({ variables }) => variables)).toEqual(
+      [false, false, true].map(inviteRemovedMember => ({
+        email: 'noa@example.com',
+        roleId: 'accountant',
+        inviteRemovedMember,
+      })),
+    );
+    expect(dialog().textContent).toContain('We emailed the invitation to noa@example.com.');
   });
 });
 

@@ -57,9 +57,12 @@ export default gql`
         reason: "Use setUpWorkerSelfService, which also links a worker whose email already signs in to this business"
       )
     " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise they are invited by email "
-    setUpWorkerSelfService(workerId: UUID!, email: String!): WorkerSelfServicePayload!
-      @requiresSignIn
-      @requiresRole(role: "business_owner")
+    setUpWorkerSelfService(
+      workerId: UUID!
+      email: String!
+      " true to invite again somebody who was removed from the business, as in createInvitation "
+      inviteRemovedMember: Boolean
+    ): WorkerSelfServicePayload! @requiresSignIn @requiresRole(role: "business_owner")
   }
 
   " kind of worker, by how they are paid "

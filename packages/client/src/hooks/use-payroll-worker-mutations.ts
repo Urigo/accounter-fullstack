@@ -1,5 +1,6 @@
 import { graphql } from 'react-relay';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { refusedWith } from '../helpers/refused-with.js';
 import { t } from '../i18n/index.js';
 import type { UsePayrollWorkerMutationsAddEmployeeFundAccountMutation } from '../relay/__generated__/UsePayrollWorkerMutationsAddEmployeeFundAccountMutation.graphql.js';
 import type { UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation } from '../relay/__generated__/UsePayrollWorkerMutationsAddEmployeeTaxProfileMutation.graphql.js';
@@ -86,8 +87,13 @@ const setUpWorkerSelfServiceMutation: MutationNode<UsePayrollWorkerMutationsSetU
   mutation UsePayrollWorkerMutationsSetUpWorkerSelfServiceMutation(
     $workerId: UUID!
     $email: String!
+    $inviteRemovedMember: Boolean
   ) {
-    setUpWorkerSelfService(workerId: $workerId, email: $email) {
+    setUpWorkerSelfService(
+      workerId: $workerId
+      email: $email
+      inviteRemovedMember: $inviteRemovedMember
+    ) {
       worker {
         id
         invitationPending
@@ -208,9 +214,14 @@ export function useRecordPayslipConsent(): Mutation<
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-/** What an invitation came to: one for the worker to accept, or a login linked at once. */
+/**
+ * What an invitation came to: one for the worker to accept, or a login linked at once. Or nothing
+ * yet, because somebody who was removed from the business still signs in with the address.
+ */
 export type InviteEmployeeOutcome =
-  { kind: 'invitation'; token: string; email: string; isEmailed: boolean } | { kind: 'linked' };
+  | { kind: 'invitation'; token: string; email: string; isEmailed: boolean }
+  | { kind: 'linked' }
+  | { kind: 'removed-member' };
 
 export function useInviteEmployee(): {
   fetching: boolean;
@@ -234,11 +245,13 @@ export function useInviteEmployee(): {
             isEmailed: data.setUpWorkerSelfService.invitation.emailSent,
           }
         : { kind: 'linked' },
+    refusal: (error): InviteEmployeeOutcome | undefined =>
+      refusedWith('REMOVED_MEMBER')(error) && { kind: 'removed-member' },
     successToast: (outcome, variables) => ({
       description:
         outcome.kind === 'linked'
           ? t('Linked to the existing login of {email}', { email: variables.email })
-          : outcome.isEmailed
+          : outcome.kind === 'invitation' && outcome.isEmailed
             ? t('Invitation emailed to {email}', { email: variables.email })
             : t('Invitation created for {email}: copy the link and send it to them', {
                 email: variables.email,
