@@ -210,6 +210,36 @@ describe('UpstreamGraphQLClient.query — x-agent-client', () => {
   });
 });
 
+describe('UpstreamGraphQLClient.query — what the server answered', () => {
+  it('keeps the status of a failure', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({}, 401));
+    await expect(
+      client(fetchImpl as unknown as typeof fetch).query({ query: 'query { x }' }, ctx),
+    ).rejects.toMatchObject({ answer: { status: 401 } });
+  });
+
+  it('keeps the code of a GraphQL error', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        data: null,
+        errors: [{ message: 'No workspace', extensions: { code: 'ONBOARDING_REQUIRED' } }],
+      }),
+    );
+    await expect(
+      client(fetchImpl as unknown as typeof fetch).query({ query: 'query { x }' }, ctx),
+    ).rejects.toMatchObject({ answer: { graphqlCode: 'ONBOARDING_REQUIRED' } });
+  });
+
+  it('has neither when the server did not answer', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(
+      client(fetchImpl as unknown as typeof fetch, 0).query({ query: 'query { x }' }, ctx),
+    ).rejects.toMatchObject({ answer: {} });
+  });
+});
+
 describe('UpstreamGraphQLClient.query — GraphQL errors', () => {
   it('sanitizes GraphQL errors and does not retry them', async () => {
     const fetchImpl = vi.fn(async () =>

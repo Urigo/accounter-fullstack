@@ -350,9 +350,10 @@ its screen.
 
 ## The network layer
 
-`network.ts` sends what urql sends: the same URL, the same `Authorization` or dev-auth header, the
-same `x-business-scope`. A refused token is refreshed once through the same code path as urql's
-(`refreshAuth`), and a query that got no answer is sent again twice; a mutation never is.
+`network.ts` sends what urql sends: the same URL, the same session cookie, `Authorization` or
+dev-auth header, the same `x-business-scope`. A request refused because nobody is signed in any more
+goes through the same code path as urql's (`refreshAuth`) and is sent once more after it. A query
+that got no answer is sent again twice; a mutation never is.
 
 The server answers an operation with deferred parts as `multipart/mixed`. Relay takes each deferred
 fragment as a response of its own, with a `path` and a `label`, which is how it knows which fragment

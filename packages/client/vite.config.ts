@@ -10,6 +10,7 @@ import { landingHeadPlugin } from './landing-head.js';
 import { preconnectHints } from './preconnect-hints.js';
 import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
+import { securityHeaders } from './security-headers.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
@@ -54,8 +55,13 @@ export default defineConfig({
         },
       ],
       // Every signed-in page waits for the user context, read by a chunk that brings Relay.
-      { except: ['/', '/en', '/login'], module: 'src/providers/signed-in-user-provider.tsx' },
+      {
+        except: ['/', '/en', '/login', '/sign-in/email'],
+        module: 'src/providers/signed-in-user-provider.tsx',
+      },
     ),
+    // What a page may load, connect to and be shown in: `_headers` in the build.
+    securityHeaders(),
   ],
   resolve: {
     alias: {
@@ -80,6 +86,13 @@ export default defineConfig({
     // no longer weigh on the entry chunk: `splitGraphqlDocuments` above gives each its own module.
     // The limit is kept low enough to still flag a genuine regression.
     chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      treeshake: {
+        // Auth0's packages do not say that loading them does nothing by itself, so without this
+        // the first chunk would carry them in a build that signs people in without Auth0.
+        moduleSideEffects: [{ test: /node_modules[\\/]@auth0[\\/]/, sideEffects: false }],
+      },
+    },
   },
   optimizeDeps: {
     include: ['react-hook-form'],

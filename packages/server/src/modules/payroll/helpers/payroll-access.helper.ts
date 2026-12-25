@@ -16,6 +16,8 @@ export interface PayrollCaller {
   userId: string | null;
   roleId: string;
   businessId: string;
+  /** the caller's credentials allow only reading: what a read would store on the way is left out */
+  readOnly?: boolean;
 }
 
 export type PayrollFormKind = 'FORM_101' | 'FORM_106' | 'FORM_102' | 'FORM_126' | 'PAYSLIP';

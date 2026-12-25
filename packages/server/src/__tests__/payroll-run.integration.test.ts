@@ -10,6 +10,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { withReadOnlyAccess } from './helpers/read-only-access.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -804,6 +805,18 @@ describe('a salary charge paid outside Accounter', () => {
       source: 'CALCULATED',
       reconciliation: { balanced: true },
     });
+    expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
+
+    // Validating the ledger generates it, which attaches as well: not for access that only reads.
+    const { charge } = await withReadOnlyAccess(() =>
+      execute<{ charge: { ledger: { validate: { errors: string[] } } } }>(
+        OWNER_USER,
+        `query { charge(chargeId: "${MARCH_CHARGE}") { ledger { validate { errors } } } }`,
+      ),
+    );
+    expect(charge.ledger.validate.errors).toContain(
+      `No salary records found for charge ${MARCH_CHARGE}`,
+    );
     expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
 
     await regenerate(MARCH_CHARGE);

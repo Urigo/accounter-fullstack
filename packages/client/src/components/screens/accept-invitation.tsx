@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { useAuth0 } from '@auth0/auth0-react';
 import { useAcceptInvitation } from '@/hooks/use-accept-invitation.js';
+import { useLogin } from '@/hooks/use-login.js';
 import { useLogout } from '@/hooks/use-logout.js';
+import { useSession } from '@/hooks/use-session.js';
 import { ROUTES } from '@/router/routes.js';
 import type { ResponseError } from '../../helpers/response-error.js';
 import { t } from '../../i18n/index.js';
@@ -39,7 +40,8 @@ export function describeAcceptInvitationError(error: AcceptInvitationError): {
 
 export function AcceptInvitationPage(): ReactElement {
   const { token } = useParams<{ token: string }>();
-  const { isAuthenticated, isLoading, loginWithRedirect } = useAuth0();
+  const { status } = useSession();
+  const login = useLogin();
   const navigate = useNavigate();
   const { fetching, error, acceptInvitation } = useAcceptInvitation();
   const handleLogout = useLogout();
@@ -58,7 +60,7 @@ export function AcceptInvitationPage(): ReactElement {
   }
 
   // While Auth0 is resolving authentication state, show a loading/skeleton view.
-  if (isLoading) {
+  if (status === 'loading') {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
@@ -72,7 +74,7 @@ export function AcceptInvitationPage(): ReactElement {
   }
 
   // Unauthenticated users must log in first, then return to this tokenized route.
-  if (!isAuthenticated) {
+  if (status === 'signed-out') {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
@@ -83,17 +85,9 @@ export function AcceptInvitationPage(): ReactElement {
           <Button
             onClick={() => {
               const returnTo = ROUTES.ACCEPT_INVITATION(token);
-              sessionStorage.setItem('auth:returnTo', returnTo);
+              // Kept apart from where other sign-ins lead: the invitation comes first.
               sessionStorage.setItem('auth:invitationReturnTo', returnTo);
-
-              return loginWithRedirect({
-                authorizationParams: {
-                  audience: import.meta.env.VITE_AUTH0_AUDIENCE,
-                  scope: 'openid profile email offline_access',
-                  redirect_uri: `${window.location.origin}${ROUTES.AUTH_CALLBACK}`,
-                },
-                appState: { returnTo },
-              });
+              return login({ returnTo });
             }}
           >
             {t('Login / Create Account')}

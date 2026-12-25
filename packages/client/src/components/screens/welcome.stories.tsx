@@ -241,6 +241,20 @@ export const EmailUnverified: Story = {
     }),
 };
 
+/** A login we know no address of, so nothing can belong to it. */
+export const NoEmailAddress: Story = {
+  render: () =>
+    renderWelcome({
+      email: null,
+      emailVerified: false,
+      status: 'EMAIL_UNVERIFIED',
+      isSuperAdmin: false,
+      hasPendingInvitation: false,
+      pendingInvitations: [],
+      workspaceRequest: null,
+    }),
+};
+
 /**
  * An invitation is waiting, but the address is unproven, so the server lists nothing
  * to accept here: matching on an unverified email would hand someone else's invitation

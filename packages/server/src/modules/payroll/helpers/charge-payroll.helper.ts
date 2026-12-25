@@ -420,7 +420,8 @@ export async function calculateChargePayroll(
  * Gives a salary charge with no salary records the payroll of its month, when that payroll pays
  * exactly what the charge paid: finalizes the month's approved run onto the charge, or a run
  * calculated for it. Leaves the charge as it is otherwise, and when the caller may not review
- * payroll. Returns whether it attached.
+ * payroll or may only read (validating a charge's ledger gets here too). Returns whether it
+ * attached.
  */
 export async function attachPayrollToCharge(
   injector: Injector,
@@ -435,7 +436,7 @@ export async function attachPayrollToCharge(
   } catch {
     return false;
   }
-  if (!canReviewPayroll(caller) || caller.businessId !== charge.owner_id) {
+  if (caller.readOnly || !canReviewPayroll(caller) || caller.businessId !== charge.owner_id) {
     return false;
   }
   const result = await calculateChargePayroll(injector, charge);

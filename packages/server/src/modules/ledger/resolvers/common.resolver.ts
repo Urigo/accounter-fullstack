@@ -1,6 +1,11 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import {
+  isReadOnlyAccess,
+  readOnlyAccessError,
+} from '../../auth/helpers/read-only-access.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { getChargeLedgerContext } from '../helpers/charge-business.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
@@ -46,6 +51,9 @@ async function loadChargeLedgerRecords(
 ) {
   if (generateIfMissing) {
     refuseAgentLedgerGeneration(context, charge.id);
+    if (await isReadOnlyAccess(context.injector.get(AuthContextProvider))) {
+      throw readOnlyAccessError();
+    }
   }
   const ledgerProvider = context.injector.get(LedgerProvider);
   const stored = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(charge.id);

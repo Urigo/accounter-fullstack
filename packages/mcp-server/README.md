@@ -9,8 +9,8 @@ the server itself.
 - [`docs/agent-api`](../../docs/agent-api/README.md) — the design
 - [Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) — the
   guide for users: every assistant, step by step
-- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: the Auth0
-  app record for Claude and Cursor, and what each client that is not configured yet would need
+- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: how clients
+  sign in at Accounter, how to move over from Auth0, and the record of the Auth0 apps
 - [`docs/operations-runbook.md`](./docs/operations-runbook.md) — incident handling, metrics, log
   queries, rollback
 - [`docs/local-development.md`](./docs/local-development.md) — a local server behind a tunnel, as a
@@ -101,6 +101,10 @@ own words to fix it. Every request carries the correlation id, the caller's `Aut
 token, the resolved business scope as `x-business-scope`, and `X-Agent-Client`, which is what makes
 the GraphQL server hold the request to its rules for agents.
 
+Both ways also send `X-MCP-Server-Secret` (`src/upstream/fetch.ts`) when `MCP_SERVER_SECRET` is set.
+The GraphQL server takes a token of an assistant only together with it, so a token that leaks from
+an assistant opens nothing when it is sent to the API directly.
+
 - A **query** is retried (twice at most) on a network failure or a 5xx, never on a 4xx or a
   GraphQL-level error. A **mutation** is never retried.
 - An operation gets the long budget, `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS`: an operation an agent
@@ -122,10 +126,14 @@ A verified token is mapped to an `McpAuthContext` — `userId`, `roles` (token s
 `memberships`, and a `defaultReadScope` (every business the user belongs to). Memberships are
 resolved from the Accounter GraphQL server by forwarding the caller's bearer token to a dedicated
 `myMemberships` query (`src/upstream/memberships.ts`) — never derived from token claims — so tenant
-membership is always authoritative from the server's database. The membership source is a pluggable
-seam (`MembershipSource`) for testing. A business a call names is resolved against the user's
-memberships: one outside them is refused, never silently dropped. These shapes and rules mirror the
-server package's tenant-isolation model (`packages/server/src/shared/helpers/auth-scope.ts`).
+membership is always authoritative from the server's database. That lookup is also what ends a
+connection at once: when the user has disconnected the assistant, or revoked the access token, the
+GraphQL server answers it with a `401`, and the assistant gets a `401` that makes it sign in again.
+Someone who belongs to no business yet can connect; the instructions tell the model that there is
+nothing to read. The membership source is a pluggable seam (`MembershipSource`) for testing. A
+business a call names is resolved against the user's memberships: one outside them is refused, never
+silently dropped. These shapes and rules mirror the server package's tenant-isolation model
+(`packages/server/src/shared/helpers/auth-scope.ts`).
 
 **RLS upstream is the enforcement point.** The resolved scope is forwarded with every operation as
 the `x-business-scope` header, which the Accounter server turns into `app.current_business_scope`
@@ -145,19 +153,41 @@ Two deliberate exceptions:
   the caller's memberships", so emitting an empty header would widen the scope rather than narrow it
   — the exact opposite of the intent.
 
-## OAuth discovery
+## Signing in
 
-`GET /.well-known/oauth-protected-resource` serves an
-[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected-resource metadata document so Claude
-clients can discover the authorization server:
+This server issues no tokens; it checks them (`src/auth/verifier.ts`). It accepts three kinds:
+
+| Token                                                                       | Accepted when             | Checked                                                                                         |
+| --------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------- |
+| Issued by Accounter's own authorization server (part of the GraphQL server) | `AUTH_PUBLIC_URL` is set  | Here: signature, issuer, expiry, and that it is for `<MCP_PUBLIC_BASE_URL>/mcp`. Then upstream. |
+| A personal access token (`acct_pat_…`) from the user's account page         | always                    | Upstream only: the membership lookup that starts every request fails for one that is not good.  |
+| Issued by Auth0                                                             | `AUTH0_ISSUER_URL` is set | Here: signature, issuer, expiry and `AUTH0_AUDIENCE`. Then upstream.                            |
+
+With both `AUTH_PUBLIC_URL` and `AUTH0_ISSUER_URL` set, new connections sign in at Accounter and
+those made with Auth0 keep working. How clients register and what users see is in
+[`docs/connecting-clients.md`](./docs/connecting-clients.md); how the authorization server works,
+and its threat model, in
+[`docs/architecture/authentication.md`](../../docs/architecture/authentication.md).
+
+### OAuth discovery
+
+`GET /.well-known/oauth-protected-resource/mcp` serves an
+[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) protected-resource metadata document so clients
+can discover the authorization server. The root path `GET /.well-known/oauth-protected-resource`
+serves the same document for clients that probe the origin; the 401 `WWW-Authenticate` pointer uses
+the path-suffixed URL.
 
 ```json
 {
-  "resource": "<MCP_PUBLIC_BASE_URL>",
-  "authorization_servers": ["<AUTH0_ISSUER_URL>"],
+  "resource": "<MCP_PUBLIC_BASE_URL>/mcp",
+  "authorization_servers": ["<AUTH_PUBLIC_URL>"],
+  "scopes_supported": ["accounter:read", "accounter:write"],
   "bearer_methods_supported": ["header"]
 }
 ```
+
+It names one authorization server: Accounter's when it is configured, otherwise Auth0's
+(`AUTH0_ISSUER_URL`, and then without `scopes_supported`).
 
 The document is fully config-driven (no hardcoded URLs). `bearer_methods_supported: ["header"]`
 signals that tokens are accepted only via the `Authorization` header, never query params.
@@ -342,17 +372,17 @@ a grace period).
 To connect an assistant to the production server, see
 [Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) (users)
 and [`docs/connecting-clients.md`](./docs/connecting-clients.md) (operators). To connect a local
-server to Claude Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fields,
-and a troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note
-that Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
+server to Claude Desktop as a custom connector — HTTPS tunnel, sign-in, connector fields, and a
+troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note that
+Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
 
-### Local dev-auth mode (no Auth0)
+### Local dev-auth mode (no sign-in)
 
-To drive the tools against a GraphQL server on your own machine without an Auth0 token, for example
-from a local agent, set `MCP_LOCAL_DEV_AUTH_USER_ID` to a `business_users.user_id`. Every
-`POST /mcp` request is then served as that user with **no token check**. The membership lookup and
-every operation go upstream with `X-Dev-Auth: <user id>` instead of `Authorization`; anything the
-caller sends in `Authorization` is ignored and never forwarded.
+To drive the tools against a GraphQL server on your own machine without a token, for example from a
+local agent, set `MCP_LOCAL_DEV_AUTH_USER_ID` to a `business_users.user_id`. Every `POST /mcp`
+request is then served as that user with **no token check**. The membership lookup and every
+operation go upstream with `X-Dev-Auth: <user id>` instead of `Authorization`; anything the caller
+sends in `Authorization` is ignored and never forwarded.
 
 It is off by default, and the server refuses to start with it unless all of these hold:
 
@@ -367,26 +397,25 @@ root) creates a local tenant and prints a user id and the command to start that 
 
 ```bash
 MCP_PUBLIC_BASE_URL=http://localhost:3100 GRAPHQL_UPSTREAM_URL=http://localhost:4000/graphql \
-  AUTH0_ISSUER_URL=https://unused.invalid/ AUTH0_AUDIENCE=unused \
+  AUTH_PUBLIC_URL=http://localhost:4000 MCP_SERVER_SECRET=for-local-development-only-change-me \
   MCP_LOCAL_DEV_AUTH_USER_ID=1bb10fc7-90de-5fe9-9e2a-102fb80b9bee \
   yarn workspace @accounter/mcp-server dev
 curl -sX POST http://127.0.0.1:3100/mcp -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"accounter_query","arguments":{"query":"query { allTags { id name } }"}}}'
 ```
 
-The Auth0 variables are still required by the configuration schema, but nothing contacts Auth0 in
-this mode, so any well-formed values do.
+The configuration still requires one of the two ways to sign in, but this mode uses neither, so any
+well-formed values do.
 
 ### MCP endpoint
 
-The transport lives at `POST /mcp` and accepts JSON-RPC 2.0. Requests **must** carry a valid Auth0
-bearer token in the `Authorization` header. The token is verified (signature via the tenant JWKS,
-plus `issuer`, `audience`, and expiry). A request with no token gets a `401` pointing at the
-protected-resource metadata document; a request with an invalid/expired token gets a `401` with
-`error="invalid_token"`. Supported methods: `initialize`, `ping`, `tools/list`, and `tools/call`
-(the four tools; the internal `accounter_smoke_ping` tool is dispatchable by name but is not
-advertised by `tools/list`). Unknown methods return a deterministic JSON-RPC `-32601` error;
-notifications receive `202 Accepted` with no body.
+The transport lives at `POST /mcp` and accepts JSON-RPC 2.0. Requests **must** carry a valid bearer
+token in the `Authorization` header (see [Signing in](#signing-in)). A request with no token gets a
+`401` pointing at the protected-resource metadata document; a request with an invalid, expired or
+revoked token gets a `401` with `error="invalid_token"`. Supported methods: `initialize`, `ping`,
+`tools/list`, and `tools/call` (the four tools; the internal `accounter_smoke_ping` tool is
+dispatchable by name but is not advertised by `tools/list`). Unknown methods return a deterministic
+JSON-RPC `-32601` error; notifications receive `202 Accepted` with no body.
 
 ```bash
 curl -sX POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
@@ -407,9 +436,11 @@ startup. The template documents every variable; the table below is the summary.
 | Variable                           | Required | Default                  | Description                                                        |
 | ---------------------------------- | -------- | ------------------------ | ------------------------------------------------------------------ |
 | `MCP_PUBLIC_BASE_URL`              | yes      | —                        | Public HTTPS origin of this MCP server (used in OAuth metadata)    |
-| `AUTH0_ISSUER_URL`                 | yes      | —                        | Auth0 issuer/tenant URL used to validate access tokens             |
-| `AUTH0_AUDIENCE`                   | yes      | —                        | Expected `aud` claim for incoming access tokens                    |
 | `GRAPHQL_UPSTREAM_URL`             | yes      | —                        | Base URL of the Accounter GraphQL server the tools call            |
+| `AUTH_PUBLIC_URL`                  | one pair | —                        | The GraphQL server's public address, to sign in at Accounter       |
+| `MCP_SERVER_SECRET`                | one pair | —                        | Secret shared with the GraphQL server, at least 32 characters      |
+| `AUTH0_ISSUER_URL`                 | one pair | —                        | Auth0 issuer/tenant URL, to accept tokens of Auth0                 |
+| `AUTH0_AUDIENCE`                   | one pair | —                        | Expected `aud` claim of the tokens of Auth0                        |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
@@ -445,15 +476,15 @@ yarn workspace @accounter/mcp-server bench:agent # real tasks through the tools 
 
 ## Smoke test
 
-With the four required env vars set and the server running
+With the required env vars set, and this server and the GraphQL server running
 (`yarn workspace @accounter/mcp-server dev`):
 
 ```bash
 # 1. Health (no auth) → 200 {"status":"ok",...}
 curl -s http://localhost:3100/health
 
-# 2. OAuth discovery (no auth) → resource + authorization_servers
-curl -s http://localhost:3100/.well-known/oauth-protected-resource
+# 2. OAuth discovery (no auth) → resource (<base>/mcp) + authorization_servers
+curl -s http://localhost:3100/.well-known/oauth-protected-resource/mcp
 
 # 3. Unauthenticated MCP call → 401 with a WWW-Authenticate resource_metadata pointer
 curl -si -X POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
@@ -462,7 +493,7 @@ curl -si -X POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
 # 4. Authenticated tool list → accounter_search, accounter_query, accounter_feedback
 #    (and accounter_mutate with MCP_ENABLE_WRITE_TOOLS=1; accounter_smoke_ping is
 #    dispatchable but intentionally not listed)
-TOKEN=eyJ-a-valid-Auth0-access-token-for-AUTH0_AUDIENCE
+TOKEN=acct_pat_an-access-token-from-your-account-page
 curl -s -X POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
@@ -494,16 +525,19 @@ curl -s -X POST http://localhost:3100/mcp -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"accounter_query","arguments":{"query":"mutation { addTag(name: \"smoke\") }"}}}'
 ```
 
-The automated equivalent (with the Auth0 verifier and the GraphQL server replaced) lives in
-`src/__tests__/mcp-e2e.test.ts` and runs with `yarn workspace @accounter/mcp-server test`.
+The automated equivalent (with the token check and the GraphQL server replaced) lives in
+`src/__tests__/mcp-e2e.test.ts` and runs with `yarn workspace @accounter/mcp-server test`. Signing
+in from registration to disconnecting, with this server and the GraphQL server as they are, is
+tested in `packages/server/src/__tests__/mcp-connector.integration.test.ts`.
 
 ## Troubleshooting
 
 | Symptom                                                                         | Likely cause / fix                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Process exits at startup with `[env] Invalid environment …`                     | A required env var is missing/malformed. The printed report lists each offending key; fix and restart. Required: `MCP_PUBLIC_BASE_URL`, `AUTH0_ISSUER_URL`, `AUTH0_AUDIENCE`, `GRAPHQL_UPSTREAM_URL`.                                                                                                                                                                                                 |
+| Process exits at startup with `[env] Invalid environment …`                     | A required env var is missing/malformed. The printed report lists each offending key; fix and restart. Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, and one of the pairs `AUTH_PUBLIC_URL` + `MCP_SERVER_SECRET` and `AUTH0_ISSUER_URL` + `AUTH0_AUDIENCE`.                                                                                                                               |
 | `POST /mcp` returns `401` with no `error`                                       | No bearer token. The `WWW-Authenticate` header points at the metadata document.                                                                                                                                                                                                                                                                                                                       |
-| `POST /mcp` returns `401` with `error="invalid_token"`                          | Token failed verification (signature/JWKS, `iss`, `aud`, or expiry). Confirm the token's audience matches `AUTH0_AUDIENCE` and the issuer matches `AUTH0_ISSUER_URL`.                                                                                                                                                                                                                                 |
+| `POST /mcp` returns `401` with `error="invalid_token"`                          | The token failed verification (signature, `iss`, `aud`, expiry), or the user disconnected the assistant or revoked the token. If every token fails, compare the settings: `AUTH_PUBLIC_URL` has to be the same here and on the GraphQL server, whose `MCP_RESOURCE_URL` has to be `<MCP_PUBLIC_BASE_URL>/mcp`.                                                                                        |
+| `POST /mcp` returns `500`, and the log says `Authentication required`           | The GraphQL server took the token for nobody's: `MCP_SERVER_SECRET` differs between the two servers.                                                                                                                                                                                                                                                                                                  |
 | `/mcp` and `/.well-known/...` return `404` (`/health` + `/metrics` still `200`) | The kill-switch is on (`MCP_ENABLED=0`) — only the MCP transport and its OAuth metadata route are disabled; `/health` and `/metrics` stay up. Set `MCP_ENABLED=1`.                                                                                                                                                                                                                                    |
 | Tool result `isError: true`, text starts `UPSTREAM_ERROR`/`TIMEOUT_ERROR`       | The Accounter GraphQL server was unreachable/slow. Check `GRAPHQL_UPSTREAM_URL`, `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` (an operation) and `GRAPHQL_UPSTREAM_TIMEOUT_MS` (the membership lookup, schema search). A query is retried on a network failure or a 5xx, not on a timeout of the long budget; a timed-out **mutation** is never sent again, and may still be running upstream, so verify first. |
 | Tool result text starts `AUTHORIZATION_ERROR`                                   | The caller has no business memberships. Verify the server-side `business_users` rows. (A refusal by the GraphQL server itself, such as a mutation that is not open to agents, comes back under `Errors:` in the server's own words.)                                                                                                                                                                  |

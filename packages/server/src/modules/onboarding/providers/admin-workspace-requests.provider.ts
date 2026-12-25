@@ -42,7 +42,7 @@ const declineWorkspaceRequest = sql<IDeclineWorkspaceRequestQuery>`
 // Locks the request for the transaction that creates its tenant, so a second approval or a decline
 // waits, and then finds it no longer open.
 const lockOpenWorkspaceRequest = sql<ILockOpenWorkspaceRequestQuery>`
-  SELECT id, auth0_user_id, email
+  SELECT id, email
   FROM accounter_schema.workspace_requests
   WHERE id = $id!
     AND status = 'PENDING'
@@ -63,9 +63,7 @@ const approveWorkspaceRequest = sql<IApproveWorkspaceRequestQuery>`
 /** Who asked, for the transaction that creates the tenant they asked for. */
 export type OpenWorkspaceRequest = {
   id: string;
-  /** The login that sent the request: the invitation is addressed to it. */
-  auth0UserId: string;
-  /** That login's verified email, in lower case. */
+  /** Their verified email, in lower case. */
   email: string;
 };
 
@@ -117,7 +115,7 @@ export class AdminWorkspaceRequestsProvider {
     if (!row) {
       throw workspaceRequestNotOpenError();
     }
-    return { id: row.id, auth0UserId: row.auth0_user_id, email: row.email };
+    return row;
   }
 
   /**

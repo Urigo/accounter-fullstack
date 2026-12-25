@@ -61,7 +61,6 @@ describe('buildAuthContext', () => {
   it('maps a user with multiple businesses to context + default scope', () => {
     const ctx = buildAuthContext(principal(), [M('b1'), M('b2')]);
     expect(ctx.userId).toBe('user-1');
-    expect(ctx.auth0UserId).toBe('user-1');
     expect(ctx.email).toBe('a@b.com');
     expect(ctx.roles).toEqual(['read:charges']);
     expect(ctx.memberships).toEqual([M('b1'), M('b2')]);

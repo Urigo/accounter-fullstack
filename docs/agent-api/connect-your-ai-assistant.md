@@ -14,7 +14,8 @@ connector, a custom MCP server, a custom app.
   and can work in the businesses you are a member of, with your role.
 - **The connector address:** `https://mcp.accounter.tax/mcp`
 - **A client ID for your assistant.** Accounter lets only known applications sign in, so each
-  assistant has an ID of its own. It is not a password and can be shared.
+  assistant has an ID of its own. It is not a password and can be shared. Where Accounter signs you
+  in itself, [none is needed](#where-no-client-id-is-needed).
 
 | Assistant                                          | Status                                                | Client ID                          |
 | -------------------------------------------------- | ----------------------------------------------------- | ---------------------------------- |
@@ -28,6 +29,32 @@ connector, a custom MCP server, a custom app.
 If you run your own Accounter, the address and the client IDs are your deployment's own. The
 operator guide, [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md),
 says how they are created.
+
+## Where no client ID is needed
+
+Accounter is getting a sign-in of its own, in place of Auth0. Where it is on, an assistant registers
+itself with Accounter, so nobody has to set it up first. That goes for the ones listed as not set up
+yet too. You can tell by the menu under your initials in Accounter: it has an **Account** page.
+
+1. Add the connector with its address alone, and leave the client ID and the secret empty:
+   - **Claude:** as [below](#claude), but keep the option it preselects under **OAuth client**.
+   - **Claude Code:** `claude mcp add --transport http accounter https://mcp.accounter.tax/mcp`,
+     then `/mcp` in a session.
+   - **Cursor:** as [below](#cursor), without the `auth` part.
+   - **Others:** as in [the list below](#assistants-that-are-not-set-up-yet).
+2. Connect, and sign in to Accounter in the window that opens. It asks for that even if you are
+   signed in already, unless you did so in the last 15 minutes.
+3. Accounter shows the name the app gives itself and where your answer goes. Choose **Only read** or
+   **Read and make changes**. Select **Allow** only if you have just started this yourself.
+
+If you connected the assistant earlier with a client ID, remove that connector first.
+
+An assistant that insists on a client secret, as Microsoft Copilot Studio does, cannot connect.
+
+**A program that cannot open a sign-in page**, such as a script, can use an access token. Make one
+on your **Account** page and have the program send it as `Authorization: Bearer …`. It only reads
+unless you choose otherwise, can be limited to some of your businesses, and has an end date. Whoever
+holds it can do what it allows, so treat it like a password.
 
 ## Claude
 
@@ -194,6 +221,8 @@ every send, sign and pay button yourself.
   can see in the app. It cannot reach another tenant's books.
 - **Only what was opened to assistants.** Accounter decides, change by change, what an assistant may
   do. Anything not opened is refused, whichever assistant asks.
+- **Reading alone, if you prefer.** Where [no client ID is needed](#where-no-client-id-is-needed),
+  you choose when you connect an assistant whether it may change anything at all.
 - **Deletes and merges need your word.** A change that cannot be put back does not run when the
   assistant asks for it. Accounter returns a preview of what would happen, and the change runs only
   when the assistant sends it again after you agree. Read the preview.
@@ -218,20 +247,25 @@ it ran into and never the contents of your books.
 
 - **Claude:** open **Customize → Connectors**, select Accounter, and disconnect or remove it.
 - **Cursor:** remove the `accounter` entry from `~/.cursor/mcp.json`.
+- **Any of them, from Accounter:** where [no client ID is needed](#where-no-client-id-is-needed),
+  your **Account** page lists the assistants you connected. Disconnect one there and it stops
+  working at once, wherever it runs.
 
 A sign-in lasts 30 days, or 15 days without use. After that the assistant asks you to connect again.
-That is expected.
+That is expected. Without a client ID it is 180 days, or 30 days without use.
 
 ## When something goes wrong
 
-| What you see                                   | Why                                                                     | What to do                                                                           |
-| ---------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Sign-in works, then "not authorized"           | The assistant connected without the client ID.                          | Remove the connector and add it again with the client ID from this guide.            |
-| The sign-in page says "Callback URL mismatch"  | The assistant is [not set up yet](#assistants-that-are-not-set-up-yet). | Tell your Accounter operator which assistant you tried.                              |
-| Signed in, but the assistant finds no business | Your account is not a member of a business.                             | Ask the person who manages your business in Accounter to invite you.                 |
-| The assistant asks you to connect again        | The sign-in ran out.                                                    | Connect again.                                                                       |
-| The assistant says it cannot make a change     | Changes are turned off, or that change is not open to assistants.       | Make the change in Accounter. Ask the assistant to report it with the feedback tool. |
-| It asks you to confirm a delete or a merge     | This is the preview step.                                               | Read what it will do. Agree only if it is what you meant.                            |
+| What you see                                   | Why                                                                                                                  | What to do                                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Sign-in works, then "not authorized"           | The assistant connected without the client ID.                                                                       | Remove the connector and add it again with the client ID from this guide.            |
+| The sign-in page says "Callback URL mismatch"  | The assistant is [not set up yet](#assistants-that-are-not-set-up-yet).                                              | Tell your Accounter operator which assistant you tried.                              |
+| "Accounter does not know this app any more"    | The assistant uses a client ID where [none is needed](#where-no-client-id-is-needed), or was connected too long ago. | Remove the connector and add it again without a client ID.                           |
+| "This access is only for reading"              | You chose **Only read** when you connected it.                                                                       | Connect it again and choose **Read and make changes**.                               |
+| Signed in, but the assistant finds no business | Your account is not a member of a business.                                                                          | Ask the person who manages your business in Accounter to invite you.                 |
+| The assistant asks you to connect again        | The sign-in ran out.                                                                                                 | Connect again.                                                                       |
+| The assistant says it cannot make a change     | Changes are turned off, or that change is not open to assistants.                                                    | Make the change in Accounter. Ask the assistant to report it with the feedback tool. |
+| It asks you to confirm a delete or a merge     | This is the preview step.                                                                                            | Read what it will do. Agree only if it is what you meant.                            |
 
 For anything else, operators have a longer table in
 [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#troubleshooting).

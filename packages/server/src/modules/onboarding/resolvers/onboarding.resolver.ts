@@ -61,11 +61,11 @@ export const onboardingResolvers: OnboardingModule.Resolvers = {
 
   Mutation: {
     bootstrapNewClient: async (_parent, { input }, { injector }) => {
-      const { business, invitationToken, adminContext } = await injector
+      const { business, invitationToken, invitationEmailSent, adminContext } = await injector
         .get(AdminOnboardingProvider)
         .bootstrapNewClient(input);
 
-      return { id: business.id, business, invitationToken, adminContext };
+      return { id: business.id, business, invitationToken, invitationEmailSent, adminContext };
     },
 
     importShaamFile: async (_parent, { bkmvdata, ini, ownerId }, { injector }) => {

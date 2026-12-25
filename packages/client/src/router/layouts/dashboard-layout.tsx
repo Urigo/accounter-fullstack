@@ -14,8 +14,9 @@ export function DashboardLayoutRoute(): ReactElement {
   const { isEmployee } = usePayrollRole();
   const { pathname } = useLocation();
 
-  // An employee has only their own payroll here. Cosmetic: the server refuses them everything else.
-  if (isEmployee && !pathname.startsWith('/me/')) {
+  // An employee has only their own payroll and account here. Cosmetic: the server refuses them
+  // everything else.
+  if (isEmployee && !pathname.startsWith('/me/') && pathname !== ROUTES.ACCOUNT) {
     return <Navigate to={ROUTES.MY_PAYROLL} replace />;
   }
 

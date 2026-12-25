@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROTECTED_RESOURCE_METADATA_PATH } from '../oauth/metadata.js';
+import { PROTECTED_RESOURCE_METADATA_PATH, protectedResourceMetadataPath } from '../oauth/metadata.js';
 
 // Silence structured log output during server tests.
 vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -73,7 +73,10 @@ describe('GET /health', () => {
 });
 
 describe('GET /.well-known/oauth-protected-resource', () => {
-  it('returns 200 with the config-driven metadata document', async () => {
+  async function getMetadata(url: string, vars: Record<string, string> = {}) {
+    for (const [name, value] of Object.entries(vars)) {
+      vi.stubEnv(name, value);
+    }
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
     vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
     vi.stubEnv('AUTH0_AUDIENCE', 'aud');
@@ -82,16 +85,45 @@ describe('GET /.well-known/oauth-protected-resource', () => {
     resetEnvCache();
 
     const res = mockRes();
-    await requestHandler(mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }), res);
-
-    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
-    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
-    expect(body.resource).toBe('https://mcp.example.com');
-    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
-    expect(body.bearer_methods_supported).toEqual(['header']);
+    await requestHandler(mockReq({ method: 'GET', url }), res);
 
     vi.unstubAllEnvs();
     resetEnvCache();
+    return res;
+  }
+
+  it('returns 200 with the config-driven metadata document at the root path', async () => {
+    const res = await getMetadata(PROTECTED_RESOURCE_METADATA_PATH);
+
+    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
+    expect(body.resource).toBe('https://mcp.example.com/mcp');
+    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
+    expect(body.bearer_methods_supported).toEqual(['header']);
+  });
+
+  it('sends people to Accounter alone, also while tokens of Auth0 still work', async () => {
+    const res = await getMetadata(PROTECTED_RESOURCE_METADATA_PATH, {
+      AUTH_PUBLIC_URL: 'https://api.example.com/',
+      MCP_SERVER_SECRET: 'a-secret-of-at-least-32-characters',
+    });
+
+    expect(JSON.parse(res.end.mock.calls.at(-1)?.[0] as string)).toEqual({
+      resource: 'https://mcp.example.com/mcp',
+      authorization_servers: ['https://api.example.com'],
+      scopes_supported: ['accounter:read', 'accounter:write'],
+      bearer_methods_supported: ['header'],
+    });
+  });
+
+  it('serves the same document at the RFC 9728 path-suffixed route', async () => {
+    const res = await getMetadata(protectedResourceMetadataPath());
+
+    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+    const body = JSON.parse(res.end.mock.calls.at(-1)?.[0] as string);
+    expect(body.resource).toBe('https://mcp.example.com/mcp');
+    expect(body.authorization_servers).toEqual(['https://tenant.auth0.com/']);
+    expect(body.bearer_methods_supported).toEqual(['header']);
   });
 });
 
@@ -126,12 +158,14 @@ describe('MCP kill-switch (MCP_ENABLED=0)', () => {
       await requestHandler(mockReq({ method: 'POST', url: '/mcp' }), mcpPost);
       expect(mcpPost.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
 
-      const meta = mockRes();
-      await requestHandler(
-        mockReq({ method: 'GET', url: PROTECTED_RESOURCE_METADATA_PATH }),
-        meta,
-      );
-      expect(meta.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
+      for (const metadataRoute of [
+        PROTECTED_RESOURCE_METADATA_PATH,
+        protectedResourceMetadataPath(),
+      ]) {
+        const meta = mockRes();
+        await requestHandler(mockReq({ method: 'GET', url: metadataRoute }), meta);
+        expect(meta.writeHead).toHaveBeenCalledWith(404, { 'Content-Type': 'application/json' });
+      }
     });
   });
 });

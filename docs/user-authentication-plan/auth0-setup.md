@@ -1,22 +1,19 @@
 # Auth0 Setup Guide
 
-This document describes the Auth0 setup required for the Accounter authentication flow. It is
-aligned with:
-
-- `docs/user-authentication-plan/blueprint.md` (Phase 4)
-- `docs/user-authentication-plan/prompt_plan.md` (Step 4.1-4.7)
-- Current implementation in `packages/server` and `packages/client`
+This document describes the setup that signing in with Auth0 needs. Accounter can also sign people
+in itself, beside Auth0 or instead of it: see
+[Turning it on](../architecture/authentication.md#turning-it-on).
 
 ## 1. Architecture Summary
 
-Auth0 is the identity provider for user authentication.
+Auth0 is the identity provider.
 
 - Auth0 responsibilities:
   - Login and session management
   - Password reset / email verification
   - JWT issuance
 - Accounter responsibilities:
-  - Map Auth0 `sub` (`auth0_user_id`) to local `business_users`
+  - Map Auth0 `sub` to a local account (`user_accounts`) and its memberships (`business_users`)
   - Tenant authorization and role resolution
   - API key auth (non-Auth0 flow)
 
@@ -79,15 +76,13 @@ Save:
 
 ### 2.3 Machine-to-Machine Application (Management API)
 
-Create a Machine-to-Machine application for server-side invitation/user lifecycle operations.
+Create a Machine-to-Machine application, with which the server reads the names and addresses of the
+people who sign in.
 
-Authorize it against `Auth0 Management API` with at least:
+Authorize it against `Auth0 Management API` with:
 
 - `read:users`
-- `create:users`
-- `update:users`
-- `delete:users`
-- `create:user_tickets` (required for password reset tickets)
+- `delete:users` (removes the blocked users that invitations used to create)
 
 Save:
 
@@ -96,11 +91,8 @@ Save:
 
 ### 2.4 Database Connection
 
-Enable `Username-Password-Authentication` connection.
-
-This is required because backend invitation flow creates blocked users with:
-
-- `connection: 'Username-Password-Authentication'`
+Enable the `Username-Password-Authentication` connection, with sign-ups allowed, if people may sign
+in with a password. Invitations do not need it.
 
 ## 3. Backend Environment Configuration
 
@@ -124,19 +116,22 @@ AUTH0_CLIENT_ID=<m2m-client-id>
 AUTH0_CLIENT_SECRET=<m2m-client-secret>
 AUTH0_MANAGEMENT_AUDIENCE=https://<tenant>.auth0.com/api/v2/
 
-# Optional but recommended for Auth0 password ticket redirect
-FRONTEND_URL=http://localhost:3001
+# The client ID of the frontend application (2.1)
+AUTH0_FRONTEND_CLIENT_ID=<spa-client-id>
 ```
 
 Notes:
 
 - `AUTH0_MANAGEMENT_AUDIENCE` must usually be `https://<tenant>.auth0.com/api/v2/`
 - If any Auth0 variable is set, all required Auth0 variables must be set (validated by zod)
+- `AUTH0_FRONTEND_CLIENT_ID` tells the token of a person at the web app from the token of an
+  assistant that they connected, which may not invite people or make keys. The server warns at
+  startup when it is not set
 - Server startup prints whether Auth0 is configured
 
 ## 4. Frontend Environment Configuration
 
-Auth0 frontend config is used in `packages/client/src/index.tsx`.
+Auth0 frontend config is used in `packages/client/src/auth0-app.tsx`.
 
 `AUTH0_DOMAIN` and `AUTH0_AUDIENCE` come from the root `.env` (section 3, shared with the server).
 Set the client ID in `packages/client/.env` (see `packages/client/.env.template`). `build-env.ts`
@@ -160,30 +155,21 @@ Backend auth context provider verifies:
 - Audience: `AUTH0_AUDIENCE`
 - Signature: JWKS from `https://<AUTH0_DOMAIN>/.well-known/jwks.json`
 
-The JWT `sub` claim must map to local `accounter_schema.business_users.auth0_user_id`. If not
-mapped, request remains unauthenticated for business operations.
+The JWT `sub` claim must lead to an account with at least one membership in `business_users`;
+otherwise the request remains unauthenticated for business operations. How it is looked up:
+[Identity model](../operations/auth0-runbook.md#identity-model).
 
 ## 6. Management API Usage (Current Backend Behavior)
 
-`Auth0ManagementService` supports:
+`Auth0ManagementProvider`
+(`packages/server/src/modules/auth/providers/auth0-management.provider.ts`):
 
-- `getUserByEmail(email)`
-- `createBlockedUser(email, password?)`
-- `unblockUser(auth0UserId)`
-- `blockUser(auth0UserId)`
-- `deleteUser(auth0UserId)`
-- `sendPasswordResetEmail(auth0UserId)`
+- reads the name and address of a person who signed in with Auth0, for the list of members, for
+  `/welcome` and to match them to an invitation
+- deletes the blocked users that invitations used to create, unless someone has signed in with them
 
-Operational implications:
-
-- Invitation pre-registration creates blocked Auth0 users
-- Invitation acceptance unblocks user and triggers password setup flow
-- Expired invitation cleanup can remove Auth0 user
-
-> Note (2026-10): acceptance does not trigger a password setup flow. `sendPasswordResetEmail` has no
-> callers, so no password-setup email is sent, and invitees currently sign in with Google using the
-> invited email; email/password invitees are an open gap. See
-> [Invite New User](../operations/auth0-runbook.md#invite-new-user).
+Invitations create nothing in Auth0: see
+[Invite New User](../operations/auth0-runbook.md#invite-new-user).
 
 ## 7. Setup Checklist
 
@@ -198,10 +184,10 @@ Use this checklist after configuration:
 - [ ] API exists with RS256 and expected identifier/audience
 - [ ] API `Allow Offline Access` is enabled
 - [ ] M2M app exists and has required Management API scopes
-- [ ] `Username-Password-Authentication` connection enabled
+- [ ] `Username-Password-Authentication` connection enabled, if people may use a password
 - [ ] Server Auth0 env vars set (`AUTH0_*`)
 - [ ] Client Auth0 env vars set (`AUTH0_DOMAIN`, `AUTH0_FRONTEND_CLIENT_ID`, `AUTH0_AUDIENCE`)
-- [ ] Local user mapping exists in `business_users.auth0_user_id`
+- [ ] The person has an account with a membership: they accepted an invitation
 
 ## 8. Validation Steps
 
@@ -226,10 +212,11 @@ Use this checklist after configuration:
   - Fix: Ensure API identifier equals backend audience and issuer matches tenant domain
 
 - Symptom: Login succeeds in Auth0 but API acts unauthenticated
-  - Cause: `sub` not mapped to `business_users.auth0_user_id`
-  - Fix: Link Auth0 user ID to local business user row
+  - Cause: `sub` leads to no account, or to one that is in no business
+  - Fix: Invite them, or [link the login](../operations/auth0-runbook.md#identity-model) to the one
+    they used before
 
-- Symptom: Invitation/password-reset operations fail
+- Symptom: The list of members shows no names or addresses
   - Cause: Missing Management API scopes or wrong management audience
   - Fix: Verify M2M scopes and `AUTH0_MANAGEMENT_AUDIENCE`
 

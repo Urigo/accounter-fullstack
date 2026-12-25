@@ -82,7 +82,7 @@ function named(membership: BusinessMembership): string {
 function businessesParagraph(auth: McpAuthContext, options: InstructionsOptions): string {
   const memberships = auth.memberships;
   if (memberships.length === 0) {
-    return 'This user does not belong to a business in Accounter yet, so there is no data to read.';
+    return 'This user cannot read the books of any business in Accounter yet, so there is no data to read.';
   }
   if (memberships.length === 1) {
     return `The user works in one business: ${named(memberships[0]!)}. Every call is about it; there is no need to pass "business".`;

@@ -13,7 +13,7 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, TAGGABLE, WORKER, type ChargeGroup } from './data.js';
+import { addDays, CHARGE_GROUPS, MEMBERS, TAGGABLE, WORKER, type ChargeGroup } from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -235,6 +235,28 @@ async function seedGroup(
   }
 }
 
+/** A member who can sign in by a link sent to their address, as if they had done it before. */
+async function insertMember(client: pg.Client, ownerId: string, email: string): Promise<void> {
+  const {
+    rows: [account],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.user_accounts (email, opened_at) VALUES ($1, NOW())
+     RETURNING id`,
+    [email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.user_identities
+       (user_id, provider, subject, email, email_confirmed)
+     VALUES ($1, 'EMAIL', $2, $2, TRUE)`,
+    [account!.id, email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'business_owner')`,
+    [account!.id, ownerId],
+  );
+}
+
 async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
   const { firstName, lastName, startDate } = WORKER;
   const id = await insertBusiness(client, ownerId, `${firstName} ${lastName}`);
@@ -264,11 +286,17 @@ async function seed(): Promise<void> {
       [ownerId],
     );
 
+    await client.query(`INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)`, [
+      E2E_USER_ID,
+    ]);
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
       [E2E_USER_ID, ownerId],
     );
+    for (const email of Object.values(MEMBERS)) {
+      await insertMember(client, ownerId, email);
+    }
 
     const accountId = randomUUID();
     await client.query(

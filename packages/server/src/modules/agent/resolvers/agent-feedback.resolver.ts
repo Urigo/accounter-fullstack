@@ -43,15 +43,9 @@ async function requireWriteTarget(injector: Injector): Promise<string> {
   return ownerId;
 }
 
-/**
- * Refuses everyone but a platform operator. A caller with no Auth0 identity (an API key) cannot be
- * one, and is refused the same way: it is signed in, so `UNAUTHENTICATED` would send it to sign in
- * again for nothing.
- */
+/** Refuses everyone but a platform operator, which a program with a key or a token never is. */
 async function requireSuperAdmin(injector: Injector): Promise<void> {
-  const authContext = await injector.get(AuthContextProvider).getAuthContext();
-  const auth0UserId = authContext?.user?.auth0UserId;
-  if (!auth0UserId || !(await injector.get(SuperAdminProvider).isSuperAdmin(auth0UserId))) {
+  if (!(await injector.get(SuperAdminProvider).isSuperAdmin())) {
     throw new GraphQLError(
       'Only platform operators (super admins) can set the status of agent feedback',
       { extensions: { code: 'FORBIDDEN' } },

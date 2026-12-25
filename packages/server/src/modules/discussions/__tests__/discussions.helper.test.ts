@@ -245,13 +245,12 @@ describe('discussionCountScopes: whose discussions the counts cover (V4, M2, B1)
   const A = '01900000-0000-7000-8000-00000000000a';
   const B = '01900000-0000-7000-8000-00000000000b';
   const C = '01900000-0000-7000-8000-00000000000c';
-  const USER_IN_A = '01900000-0000-7000-8000-0000000000a1';
-  const USER_IN_B = '01900000-0000-7000-8000-0000000000b1';
+  const CALLER = '01900000-0000-7000-8000-0000000000a1';
 
   const context = (overrides: Partial<AuthContext> = {}): AuthContext => ({
     authType: 'jwt',
     user: {
-      userId: USER_IN_A,
+      userId: CALLER,
       email: 'member@example.com',
       roleId: 'business_owner',
       permissions: [],
@@ -260,45 +259,32 @@ describe('discussionCountScopes: whose discussions the counts cover (V4, M2, B1)
     },
     tenant: { businessId: A, roleId: 'business_owner' },
     memberships: [
-      { businessId: A, roleId: 'business_owner', userId: USER_IN_A },
-      { businessId: B, roleId: 'accountant', userId: USER_IN_B },
-      { businessId: C, roleId: 'employee', userId: USER_IN_A },
+      { businessId: A, roleId: 'business_owner' },
+      { businessId: B, roleId: 'accountant' },
+      { businessId: C, roleId: 'employee' },
     ],
     activeReadScope: { businessIds: [A, B, C] },
     ...overrides,
   });
 
-  it("pairs each business read with the caller's own user id in it", () => {
+  it("pairs each business read with the caller's user id", () => {
     expect(discussionCountScopes(context())).toEqual([
-      { businessId: A, userId: USER_IN_A },
-      { businessId: B, userId: USER_IN_B },
+      { businessId: A, userId: CALLER },
+      { businessId: B, userId: CALLER },
     ]);
   });
 
   it('leaves out businesses outside the read scope, and those the caller is no member of', () => {
     expect(discussionCountScopes(context({ activeReadScope: { businessIds: [B] } }))).toEqual([
-      { businessId: B, userId: USER_IN_B },
+      { businessId: B, userId: CALLER },
     ]);
     expect(
-      discussionCountScopes(
-        context({ memberships: [{ businessId: B, roleId: 'accountant', userId: USER_IN_B }] }),
-      ),
-    ).toEqual([{ businessId: B, userId: USER_IN_B }]);
+      discussionCountScopes(context({ memberships: [{ businessId: B, roleId: 'accountant' }] })),
+    ).toEqual([{ businessId: B, userId: CALLER }]);
   });
 
   it('leaves out businesses where the caller is neither an owner nor an accountant', () => {
     expect(discussionCountScopes(context()).map(scope => scope.businessId)).not.toContain(C);
-  });
-
-  it("falls back to the request's user id when a membership names none", () => {
-    expect(
-      discussionCountScopes(
-        context({
-          memberships: [{ businessId: A, roleId: 'accountant' }],
-          activeReadScope: { businessIds: [A] },
-        }),
-      ),
-    ).toEqual([{ businessId: A, userId: USER_IN_A }]);
   });
 
   it('counts mentions of nobody for a caller with no user', () => {

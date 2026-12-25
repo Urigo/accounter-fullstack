@@ -48,7 +48,17 @@ vi.mock('../ui/dropdown-menu.js', () => ({
   DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuLabel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
-  DropdownMenuItem: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+  }: {
+    children?: React.ReactNode;
+    onSelect?: () => void;
+  }) => (
+    <div role="menuitem" tabIndex={-1} onClick={onSelect}>
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock('../common/modals/sync-green-invoice-documents-modal.js', () => ({
@@ -62,22 +72,6 @@ vi.mock('../common/modals/sync-green-invoice-documents-modal.js', () => ({
 
 vi.mock('../common/tooltip.js', () => ({
   Tooltip: ({ children }: { children?: React.ReactNode }) => children ?? null,
-}));
-
-vi.mock('../common/buttons/logout-button.js', () => ({
-  LogoutButton: () => (
-    <button
-      onClick={() =>
-        logoutMock({
-          logoutParams: {
-            returnTo: `${window.location.origin}${ROUTES.LOGIN}`,
-          },
-        })
-      }
-    >
-      Log out
-    </button>
-  ),
 }));
 
 (
@@ -265,6 +259,20 @@ describe('UserNav menu', () => {
     await cleanup();
   });
 
+  it('says an email address once when the person has no other name', async () => {
+    useAuth0Mock.mockReturnValue({
+      isAuthenticated: true,
+      user: { email: 'john@example.com' },
+      logout: logoutMock,
+    });
+
+    const { container, cleanup } = await renderUserNav();
+
+    expect(container.textContent?.split('john@example.com')).toHaveLength(2);
+
+    await cleanup();
+  });
+
   it('links to the manual automations screen instead of running the jobs from the menu', async () => {
     useAuth0Mock.mockReturnValue({
       isAuthenticated: true,
@@ -346,13 +354,14 @@ describe('UserNav menu', () => {
       await Promise.resolve();
     });
 
-    const logoutButton = Array.from(document.body.querySelectorAll('button')).find(button =>
-      /log out/i.test(button.textContent ?? ''),
+    // The menu item itself, not something in it: Enter picks the item, and it is wider than its text.
+    const logoutItem = [...document.body.querySelectorAll('[role="menuitem"]')].find(item =>
+      /log out/i.test(item.textContent ?? ''),
     );
-    expect(logoutButton).toBeTruthy();
+    expect(logoutItem).toBeTruthy();
 
     await act(async () => {
-      logoutButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      logoutItem?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
 

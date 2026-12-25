@@ -44,13 +44,15 @@ export class PayrollAccessProvider {
       userId: user.userId && UUID_REGEX.test(user.userId) ? user.userId : null,
       roleId: user.roleId,
       businessId,
+      readOnly: authContext.readOnly,
     };
   }
 
   /**
    * The caller's own worker record in the business they act for, or null. Matches the worker by
    * the caller's user id and business explicitly; a worker invited but not linked yet is linked
-   * here when the caller is the one who accepted its invitation.
+   * here when the caller is the one who accepted its invitation (a caller who may only read gets
+   * the worker all the same, and the link is left for later).
    */
   public getCallerWorker(): Promise<WorkerRow | null> {
     this.callerWorkerPromise ??= (async () => {
@@ -62,10 +64,19 @@ export class PayrollAccessProvider {
       if (linked) {
         return linked;
       }
-      return this.workersProvider.linkWorkerFromAcceptedInvitation(
+      const invited = await this.workersProvider.getWorkerByAcceptedInvitation(
         caller.businessId,
         caller.userId,
       );
+      if (!invited || caller.readOnly) {
+        return invited;
+      }
+      await this.workersProvider.linkWorkerToUser(
+        caller.businessId,
+        invited.business_id,
+        caller.userId,
+      );
+      return this.workersProvider.getWorkerByUserId(caller.businessId, caller.userId);
     })();
     return this.callerWorkerPromise;
   }

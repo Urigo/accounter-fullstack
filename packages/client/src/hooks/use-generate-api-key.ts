@@ -7,13 +7,15 @@ import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 const mutation: MutationNode<UseGenerateApiKeyMutation> = graphql`
-  mutation UseGenerateApiKeyMutation($name: String!, $roleId: String!) {
-    generateApiKey(name: $name, roleId: $roleId) {
+  mutation UseGenerateApiKeyMutation($name: String!, $roleId: String!, $expiresInDays: Int!) {
+    generateApiKey(name: $name, roleId: $roleId, expiresInDays: $expiresInDays) {
       apiKey
       record {
         id
         name
         roleId
+        hint
+        expiresAt
         lastUsedAt
         createdAt
       }
@@ -24,10 +26,9 @@ const mutation: MutationNode<UseGenerateApiKeyMutation> = graphql`
 type UseGenerateApiKey = {
   fetching: boolean;
   error: ResponseError | undefined;
-  generateApiKey: (input: {
-    name: string;
-    roleId: string;
-  }) => Promise<UseGenerateApiKeyMutation['response']['generateApiKey'] | void>;
+  generateApiKey: (
+    input: UseGenerateApiKeyMutation['variables'],
+  ) => Promise<UseGenerateApiKeyMutation['response']['generateApiKey'] | void>;
 };
 
 const NOTIFICATION_ID = 'generateApiKey';

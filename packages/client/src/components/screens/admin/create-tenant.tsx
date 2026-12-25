@@ -1,5 +1,4 @@
 import { useCallback, useState, type ReactElement } from 'react';
-import { Copy } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,7 +7,7 @@ import type { TimelessDateString } from '@/helpers/dates.js';
 import { useBootstrapNewClient } from '@/hooks/use-bootstrap-new-client.js';
 import { t, tc } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
-import { invitationLinkFor } from '../../common/invitation-link.js';
+import { InvitationLink } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -57,14 +56,13 @@ const DEFAULT_VALUES: FormValues = {
   initialAccounterYear: '',
 };
 
-export type CreatedTenant = {
-  businessId: string;
+/** The tenant just created, and its owner's invitation. */
+type CreatedTenant = {
   businessName: string;
   ownerEmail: string;
-  invitationLink: string;
+  invitationToken: string;
+  isInvitationEmailed: boolean;
 };
-
-export { invitationLinkFor };
 
 /** The workspace request a tenant is created for: creating the tenant approves it. */
 export type TenantRequest = {
@@ -85,7 +83,7 @@ type CreateTenantFormProps = {
    */
   request?: TenantRequest | null;
   /** Called once a tenant was created, e.g. to read the tenant list again. */
-  onCreated?: (tenant: CreatedTenant) => void;
+  onCreated?: () => void;
   /** Shown as a "Done" button next to the invitation link, e.g. to close the dialog. */
   onDone?: () => void;
 };
@@ -117,10 +115,9 @@ function RequestSummary({ request }: { request: TenantRequest }): ReactElement {
 }
 
 /**
- * Creates a client tenant (`bootstrapNewClient`) and shows the owner's invitation link to pass
- * on. Accounter sends no invitation email, so the link is the only way the owner gets in.
- * Super-admin only: the server refuses anyone else, and the dashboard that hosts this form is
- * shown to super-admins only.
+ * Creates a client tenant (`bootstrapNewClient`), which invites its owner, and shows the link of
+ * the invitation to pass on. Super-admin only: the server refuses anyone else, and the dashboard
+ * that hosts this form is shown to super-admins only.
  *
  * Given a workspace request, it is the request's approval: the tenant is created for the person
  * who asked, whose invitation then also shows on their welcome screen.
@@ -166,14 +163,13 @@ export function CreateTenantForm({
         },
       });
       if (result) {
-        const tenant = {
-          businessId: result.business.id,
+        setCreated({
           businessName: result.business.name,
           ownerEmail,
-          invitationLink: invitationLinkFor(result.invitationToken),
-        };
-        setCreated(tenant);
-        onCreated?.(tenant);
+          invitationToken: result.invitationToken,
+          isInvitationEmailed: result.invitationEmailSent,
+        });
+        onCreated?.();
       }
     },
     [bootstrapNewClient, onCreated, request],
@@ -190,41 +186,23 @@ export function CreateTenantForm({
         {request ? (
           <p className="text-sm" data-testid="tenant-request-approved">
             <strong>{created.businessName}</strong> {t('was created, and the request is approved.')}{' '}
-            {t(
-              '{email} finds the invitation on their welcome screen the next time they sign in, and can also open this link. Accounter does not email them, so tell them it is ready. The invitation is valid for 7 days.',
-              { email: created.ownerEmail },
-            )}
+            {t('{email} finds the invitation on their welcome screen the next time they sign in.', {
+              email: created.ownerEmail,
+            })}
           </p>
         ) : (
           <p className="text-sm">
-            <strong>{created.businessName}</strong> {t('was created. Send this invitation link to')}{' '}
-            <strong>{created.ownerEmail}</strong>.{' '}
-            {t(
-              'Accounter does not email it. The link is valid for 7 days and works only for someone signed in with that exact email address.',
-            )}
+            <strong>{created.businessName}</strong> {t('was created.')}
           </p>
         )}
-        <div className="flex gap-2">
-          <Input
-            readOnly
-            value={created.invitationLink}
-            aria-label={t('Invitation link')}
-            onFocus={event => event.currentTarget.select()}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void navigator.clipboard.writeText(created.invitationLink)}
-          >
-            <Copy className="size-4" />
-            {t('Copy link')}
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {t(
+        <InvitationLink
+          token={created.invitationToken}
+          email={created.ownerEmail}
+          isEmailed={created.isInvitationEmailed}
+          note={t(
             'This is the only time the link is shown: the server keeps a hash of it, not the link.',
           )}
-        </p>
+        />
         <div className="flex justify-end gap-2">
           {/* An approved request is answered: another tenant starts from the dashboard. */}
           {request ? null : (

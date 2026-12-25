@@ -3,6 +3,7 @@ import type { InlineConfig, Plugin } from 'vite';
 import storybook from '../../.storybook/main.js';
 import { preconnectHints } from '../../preconnect-hints.js';
 import { preloadRouteChunks } from '../../preload-route-chunks.js';
+import { securityHeaders } from '../../security-headers.js';
 
 type ViteFinal = (config: InlineConfig, options: never) => InlineConfig | Promise<InlineConfig>;
 
@@ -12,7 +13,17 @@ describe('Storybook config', () => {
     const nested: Plugin[] = [{ name: 'nested' }];
 
     const { plugins, base } = await (storybook.viteFinal as ViteFinal)(
-      { base: '/x/', plugins: [preloadRouteChunks([]), other, false, preconnectHints({}), nested] },
+      {
+        base: '/x/',
+        plugins: [
+          preloadRouteChunks([]),
+          other,
+          false,
+          preconnectHints({}),
+          nested,
+          securityHeaders({}),
+        ],
+      },
       undefined as never,
     );
 

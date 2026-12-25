@@ -27,6 +27,11 @@ document and the review into one place. This document keeps the analysis behind 
 **Still open: 1, 3, 4, 6. Closed: 2, 5, 7, 8** — kept below in condensed form, with the resolution,
 so they are not re-discovered as bugs. Gap numbers are stable; other docs reference them.
 
+> Update (2026-12-24): 1 and 3 are about Auth0, and end with it. Accounter now has an authorization
+> server of its own, which clients register with by themselves and which issues tokens for the MCP
+> server alone. They stay open for a deployment until it is moved over: see
+> [`connecting-clients.md`](./connecting-clients.md#moving-over-from-auth0).
+
 ### 1. Auth0 DCR is rejected by Claude — **critical, blocks production**
 
 `POST /oidc/register` returns `201 Created`, but Claude reports "Couldn't register with Accounter's
@@ -72,6 +77,11 @@ possible: Claude only sends `resource`, and Auth0 will keep substituting the ten
 also that Default Audience is tenant-wide and affects every application in the tenant.
 
 This is a design decision to make consciously, not a bug to fix.
+
+> Update (2026-12-19). The RFC 9728 resource/metadata mismatch is fixed: the document now names
+> `<origin>/mcp`, is served at `/.well-known/oauth-protected-resource/mcp` (the root path stays as
+> an alias), and the 401 pointer uses the path-suffixed URL. The shared-audience behavior described
+> above is unchanged and still open.
 
 ### 4. Ephemeral tunnel hostname — **medium (dev friction)**
 
@@ -287,3 +297,8 @@ reasoning had turned up.
    match it exactly.
 4. **Third-party posture.** If a published connector is the goal, the tenant changes above become
    permanent production requirements, not debugging artifacts. Decide deliberately.
+
+> Update (2026-12-24): 1, 2 and 4 are decided. Accounter runs its own authorization server
+> ([design](../../../docs/architecture/authentication.md#ai-assistants-and-programs)), in place of
+> Auth0 and not in front of it. Its tokens are for the MCP server alone, any client registers with
+> it by itself, and it needs nothing from the Auth0 tenant. 3 stays open.

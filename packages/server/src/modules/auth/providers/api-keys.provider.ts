@@ -1,13 +1,18 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { API_KEY_PREFIX, hashSecret, hintOf, newSecret } from '../../../auth/secrets.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { ALLOWED_API_KEY_ROLES } from '../helpers/api-keys.helper.js';
-import type { IInsertApiKeyQuery, IListApiKeysQuery, IRevokeApiKeyQuery } from '../types.js';
+import type {
+  IInsertApiKeyQuery,
+  IListApiKeysQuery,
+  IListApiKeysResult,
+  IRevokeApiKeyQuery,
+} from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
 
 // Define a more specific type for the context after validation
@@ -15,22 +20,37 @@ type ValidatedAuthContext = NoOptionalField<AuthContext, 'user'> & {
   tenant: NoOptionalField<TenantContext, 'businessId'>;
 };
 
+const DEFAULT_EXPIRY_DAYS = 365;
+const MAX_EXPIRY_DAYS = 730;
+
 export type ApiKeyRecord = {
   id: string;
   name: string;
   roleId: string;
+  /** Null for keys made before hints were kept. */
+  hint: string | null;
   lastUsedAt: Date | null;
   createdAt: Date;
+  /** Null for keys made before keys had to expire. */
+  expiresAt: Date | null;
 };
 
 const insertApiKey = sql<IInsertApiKeyQuery>`
-  INSERT INTO accounter_schema.api_keys (business_id, role_id, key_hash, name)
-  VALUES ($ownerId!, $roleId!, $keyHash!, $name!)
-  RETURNING id, name, role_id, last_used_at, created_at;
+  INSERT INTO accounter_schema.api_keys
+    (business_id, role_id, key_hash, key_hint, name, expires_at)
+  VALUES (
+    $ownerId!,
+    $roleId!,
+    $keyHash!,
+    $keyHint!,
+    $name!,
+    NOW() + $expiresInDays!::int * INTERVAL '1 day'
+  )
+  RETURNING id, name, role_id, key_hint, last_used_at, created_at, expires_at;
 `;
 
 const listApiKeys = sql<IListApiKeysQuery>`
-  SELECT id, name, role_id, last_used_at, created_at
+  SELECT id, name, role_id, key_hint, last_used_at, created_at, expires_at
   FROM accounter_schema.api_keys
   WHERE business_id = $ownerId
     AND revoked_at IS NULL
@@ -46,6 +66,16 @@ const revokeApiKey = sql<IRevokeApiKeyQuery>`
   RETURNING id;
 `;
 
+const toRecord = (row: IListApiKeysResult): ApiKeyRecord => ({
+  id: row.id,
+  name: row.name,
+  roleId: row.role_id,
+  hint: row.key_hint,
+  lastUsedAt: row.last_used_at,
+  createdAt: row.created_at,
+  expiresAt: row.expires_at,
+});
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -57,7 +87,11 @@ export class ApiKeysProvider {
     private auditLogsProvider: AuditLogsProvider,
   ) {}
 
-  public async generateApiKey(name: string, roleId: string) {
+  public async generateApiKey(
+    name: string,
+    roleId: string,
+    expiresInDays: number | null | undefined,
+  ) {
     const authContext = await this.requireBusinessOwner();
     if (!ALLOWED_API_KEY_ROLES.includes(roleId as (typeof ALLOWED_API_KEY_ROLES)[number])) {
       throw new GraphQLError(
@@ -74,16 +108,24 @@ export class ApiKeysProvider {
       });
     }
 
-    const plaintextKey = randomBytes(64).toString('hex');
-    const keyHash = createHash('sha256').update(plaintextKey).digest('hex');
+    const days = expiresInDays ?? DEFAULT_EXPIRY_DAYS;
+    if (days < 1 || days > MAX_EXPIRY_DAYS) {
+      throw new GraphQLError(`An API key must expire within 1 to ${MAX_EXPIRY_DAYS} days`, {
+        extensions: { code: 'INVALID_ARGUMENT' },
+      });
+    }
+
+    const plaintextKey = `${API_KEY_PREFIX}${newSecret()}`;
 
     return this.db.transaction(async client => {
       const result = await insertApiKey.run(
         {
           ownerId: authContext.tenant.businessId,
           roleId,
-          keyHash,
+          keyHash: hashSecret(plaintextKey),
+          keyHint: hintOf(plaintextKey),
           name: trimmedName,
+          expiresInDays: days,
         },
         client,
       );
@@ -95,13 +137,7 @@ export class ApiKeysProvider {
         });
       }
 
-      const record: ApiKeyRecord = {
-        id: row.id,
-        name: row.name,
-        roleId: row.role_id,
-        lastUsedAt: row.last_used_at,
-        createdAt: row.created_at,
-      };
+      const record = toRecord(row);
 
       await this.auditLogsProvider.log(
         {
@@ -114,6 +150,7 @@ export class ApiKeysProvider {
           details: {
             name: record.name,
             roleId: record.roleId,
+            expiresAt: record.expiresAt,
           },
         },
         client,
@@ -131,13 +168,7 @@ export class ApiKeysProvider {
 
     const rows = await listApiKeys.run({ ownerId: authContext.tenant.businessId }, this.db);
 
-    return rows.map(row => ({
-      id: row.id,
-      name: row.name,
-      roleId: row.role_id,
-      lastUsedAt: row.last_used_at,
-      createdAt: row.created_at,
-    }));
+    return rows.map(toRecord);
   }
 
   public async revokeApiKey(id: string): Promise<boolean> {

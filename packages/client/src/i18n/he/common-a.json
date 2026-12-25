@@ -22,9 +22,11 @@
   "Close": "סגירה",
   "Document page {page}": "עמוד {page} במסמך",
   "Document scan": "סריקת מסמך",
-  "Send this link to": "שלחו את הקישור הזה אל",
-  "Accounter does not email it. The link is valid for 7 days and works only for someone signed in with that exact email address.": "Accounter אינו שולח אותו באימייל. הקישור תקף ל-7 ימים ופועל רק עבור מי שמחובר עם כתובת האימייל המדויקת הזו.",
   "Invitation link": "קישור הזמנה",
+  "Is {email} still the same person?": "האם הכתובת {email} עדיין של אותו אדם?",
+  "Someone who was removed from this business still signs in with this address. If somebody else has it now, invite them with a different address: the earlier person could accept this invitation too.": "מישהו שהוסר מהעסק הזה עדיין מתחבר עם הכתובת הזו. אם היא שייכת היום לאדם אחר, הזמינו אותו עם כתובת אחרת: גם מי שהוסר יוכל לאשר את ההזמנה הזו.",
+  "Back": "חזרה",
+  "Yes, invite them": "כן, להזמין",
   "Copy link": "העתקת קישור",
   "This is the only time the link is shown. To get a new one, revoke the invitation in the settings, under Invitations, and invite again.": "זו הפעם היחידה שהקישור מוצג. כדי לקבל קישור חדש, בטלו את ההזמנה בהגדרות, תחת הזמנות, והזמינו שוב.",
   "Sort code default": "ברירת מחדל מקוד המיון",
@@ -271,5 +273,8 @@
   "Tags": "תגיות",
   "Invoices": "חשבוניות",
   "Description:": "תיאור:",
-  "Page {page} of {pages}": "עמוד {page} מתוך {pages}"
+  "Page {page} of {pages}": "עמוד {page} מתוך {pages}",
+  "We emailed the invitation to {email}. You can also send them this link yourself.": "שלחנו את ההזמנה באימייל אל {email}. אפשר גם לשלוח את הקישור הזה בעצמכם.",
+  "The invitation was not emailed: send this link to {email} yourself.": "ההזמנה לא נשלחה באימייל: שלחו את הקישור הזה אל {email} בעצמכם.",
+  "It is valid for 7 days and works only for someone signed in with that exact email address.": "הקישור תקף ל-7 ימים ופועל רק עבור מי שמחובר עם כתובת האימייל המדויקת הזו."
 }

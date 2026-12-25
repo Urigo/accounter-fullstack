@@ -27,6 +27,7 @@ describe('InvitationsProvider', () => {
   let mockDb: { query: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn> };
   let mockAuthProvider: { getAuthContext: ReturnType<typeof vi.fn> };
   let mockAuditProvider: { log: ReturnType<typeof vi.fn> };
+  let mockAuth0Provider: { deleteInvitationUser: ReturnType<typeof vi.fn> };
 
   function buildProvider() {
     return new InvitationsProvider(
@@ -35,6 +36,7 @@ describe('InvitationsProvider', () => {
       {} as never, // BusinessUsersProvider (unused by these methods)
       mockAuditProvider as never,
       mockAuthProvider as never,
+      mockAuth0Provider as never,
     );
   }
 
@@ -48,6 +50,9 @@ describe('InvitationsProvider', () => {
     };
     mockAuditProvider = {
       log: vi.fn().mockResolvedValue(undefined),
+    };
+    mockAuth0Provider = {
+      deleteInvitationUser: vi.fn().mockResolvedValue(undefined),
     };
   });
 
@@ -64,12 +69,14 @@ describe('InvitationsProvider', () => {
             email: 'newer@example.com',
             role_id: 'accountant',
             expires_at: new Date('2030-02-01T00:00:00.000Z'),
+            email_sent_at: new Date('2030-01-25T00:00:00.000Z'),
           },
           {
             id: 'inv-1',
             email: 'older@example.com',
             role_id: 'employee',
             expires_at: new Date('2030-01-01T00:00:00.000Z'),
+            email_sent_at: null,
           },
         ],
         rowCount: 2,
@@ -84,12 +91,14 @@ describe('InvitationsProvider', () => {
           email: 'newer@example.com',
           roleId: 'accountant',
           expiresAt: new Date('2030-02-01T00:00:00.000Z'),
+          emailSentAt: new Date('2030-01-25T00:00:00.000Z'),
         },
         {
           id: 'inv-1',
           email: 'older@example.com',
           roleId: 'employee',
           expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+          emailSentAt: null,
         },
       ]);
 
@@ -129,7 +138,9 @@ describe('InvitationsProvider', () => {
       mockDb.query
         // deleteInvitation
         .mockResolvedValueOnce({ rows: [{ id: 'inv-1', user_id: 'placeholder-user' }], rowCount: 1 })
-        // deletePendingInvitationPlaceholder
+        // deletePlaceholderMembership
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        // deletePlaceholderAccount
         .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
       const provider = buildProvider();
@@ -147,6 +158,11 @@ describe('InvitationsProvider', () => {
       expect(placeholderParams).toContain('placeholder-user');
       expect(placeholderParams).toContain(OWNER_BUSINESS_ID);
 
+      // Its account goes with it, unless something else still uses it.
+      const [accountQuery, accountParams] = mockDb.query.mock.calls[2];
+      expect(accountQuery).toContain('DELETE FROM accounter_schema.user_accounts');
+      expect(accountParams).toEqual(['placeholder-user']);
+
       expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
       expect(mockAuditProvider.log.mock.calls[0][0]).toEqual(
         expect.objectContaining({
@@ -156,6 +172,23 @@ describe('InvitationsProvider', () => {
           ownerId: OWNER_BUSINESS_ID,
           userId: 'owner-user-id',
         }),
+      );
+      expect(mockAuth0Provider.deleteInvitationUser).not.toHaveBeenCalled();
+    });
+
+    it('deletes the Auth0 user of an old invitation too, and is done even when that fails', async () => {
+      mockDb.query
+        .mockResolvedValueOnce({
+          rows: [{ id: 'inv-1', user_id: 'placeholder-user', auth0_user_id: 'auth0|invited' }],
+          rowCount: 1,
+        })
+        .mockResolvedValue({ rows: [], rowCount: 1 });
+      mockAuth0Provider.deleteInvitationUser.mockRejectedValue(new Error('Auth0 is down'));
+      vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+
+      await expect(buildProvider().revokeInvitation('inv-1')).resolves.toBe(true);
+      expect(mockAuth0Provider.deleteInvitationUser).toHaveBeenCalledExactlyOnceWith(
+        'auth0|invited',
       );
     });
 
