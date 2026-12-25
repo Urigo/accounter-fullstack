@@ -545,8 +545,9 @@ mutation deleteDocument($documentId: UUID!, $discussionsToDelete: Int) {
 Attach invoices or receipts to a charge from file URLs: a PDF or image link, or a Google Drive
 file link. The server fetches the files; results come one per URL, in order. Traps: $isSensitive
 true skips OCR and stores the file UNPROCESSED, so it defaults to false here; without $chargeId
-one new charge is created for the batch. It calls external services, so it cannot run under
-@dryRun.
+one new charge is created for the batch. A file or invoice that is already stored is stored
+again: possibleDuplicates then names the earlier document, so tell the user. It calls external
+services, so it cannot run under @dryRun.
 """
 mutation uploadDocumentsFromUrls(
   $urls: [String!]!
@@ -564,6 +565,10 @@ mutation uploadDocumentsFromUrls(
     ... on UploadDocumentSuccessfulResult {
       document {${DOCUMENT_FIELDS}
       charge { id }
+      possibleDuplicates {
+        reasons
+        document { id documentType charge { id } }
+      }
       }
     }
     ... on CommonError { message }

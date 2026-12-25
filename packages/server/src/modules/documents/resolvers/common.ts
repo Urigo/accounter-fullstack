@@ -34,6 +34,8 @@ export const commonDocumentsFields: DocumentsModule.DocumentResolvers = {
   description: documentRoot => documentRoot.description,
   remarks: documentRoot => documentRoot.remarks,
   ownerId: documentRoot => documentRoot.owner_id,
+  possibleDuplicates: (documentRoot, _, { injector }) =>
+    injector.get(DocumentsProvider).getPossibleDuplicatesByDocumentIdLoader.load(documentRoot.id),
 };
 
 export const commonFinancialDocumentsFields:

@@ -32,6 +32,23 @@ const mutation: MutationNode<UseUploadDocumentsFromGoogleDriveMutation> = graphq
               name
             }
           }
+          possibleDuplicates {
+            reasons
+            document {
+              id
+              documentType
+              charge {
+                id
+              }
+              ... on FinancialDocument {
+                serialNumber
+                date
+                amount {
+                  formatted
+                }
+              }
+            }
+          }
         }
       }
     }

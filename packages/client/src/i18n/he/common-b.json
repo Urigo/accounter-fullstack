@@ -458,5 +458,16 @@
   "Its tax-excluded tax categories are added back with the business trips' excess expenses": "קטגוריות המס שלו שהוחרגו ממס מתווספות בחזרה עם ההוצאות העודפות של נסיעות העסקים",
   "Its tax-excluded tax categories are added back with R&D for tax": "קטגוריות המס שלו שהוחרגו ממס מתווספות בחזרה עם המו\"פ לצורכי מס",
   "Today": "היום",
-  "Selected": "נבחר"
+  "Selected": "נבחר",
+  "Possible duplicate": "כפילות אפשרית",
+  "This document may be stored twice": "ייתכן שהמסמך שמור פעמיים",
+  "This document may be stored more than once": "ייתכן שהמסמך שמור יותר מפעם אחת",
+  "An invoice that is booked twice has its VAT claimed twice. Compare the documents and delete the one that is not needed.": "חשבונית שנרשמה פעמיים גורמת לדרישת המע\"מ פעמיים. השוו בין המסמכים ומחקו את המיותר.",
+  "Same file": "אותו קובץ",
+  "Same issuer and serial number": "אותו מנפיק ואותו מספר סידורי",
+  "Same issuer, amount and date": "אותו מנפיק, אותו סכום ואותו תאריך",
+  "Looks like the same document": "נראה כמו אותו מסמך",
+  "Open the charge of the other document": "פתיחת החיוב של המסמך השני",
+  "The other document is not on a charge": "המסמך השני אינו משויך לחיוב",
+  "Possible duplicate: this document may already be stored": "כפילות אפשרית: ייתכן שהמסמך כבר שמור"
 }

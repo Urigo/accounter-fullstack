@@ -167,6 +167,11 @@ export const notes: readonly Note[] = [
       'charge; without one a single new charge is created for the batch. Results come one per ' +
       'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
       'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
+      'An upload is never refused as a duplicate: a file or an invoice that is already stored is ' +
+      'stored again, and possibleDuplicates on the new document names the earlier one and why ' +
+      '(the same file, the same serial number, or the same amount and date). Tell the user, who ' +
+      'decides which to delete. Any document has that field, so it also answers whether an ' +
+      'invoice is booked twice. ' +
       'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
   },
   {
