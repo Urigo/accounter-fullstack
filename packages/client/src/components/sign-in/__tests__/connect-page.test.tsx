@@ -23,7 +23,11 @@ vi.mock('../../../lib/cookie-session.js', () => session);
 import { ConnectPage } from '../connect-page.js';
 
 const REQUEST: ConnectionRequest = {
-  app: { name: 'Totally Your Bank', address: 'assistant.example' },
+  app: {
+    name: 'Totally Your Bank',
+    address: 'assistant.example',
+    page: 'https://assistant.example/people/mallory/callback',
+  },
   access: 'READ_WRITE',
   account: { id: 'account-1', email: 'dana@example.com' },
   businesses: ['Example Ltd.', 'Another Ltd.'],
@@ -79,6 +83,10 @@ describe('the question', () => {
       'assistant.example wants to work in your books',
     );
     expect(fact(container, 'It calls itself')).toBe('Totally Your Bank');
+    // Whose page it is on a website that has pages of many people.
+    expect(fact(container, 'Full address')).toBe(
+      'https://assistant.example/people/mallory/callback',
+    );
     expect(fact(container, 'Your account')).toContain('dana@example.com');
     expect(fact(container, 'Businesses')).toBe('Example Ltd.Another Ltd.');
     expect(api.fetchConnectionRequest).toHaveBeenCalledWith('request-1');
@@ -87,7 +95,7 @@ describe('the question', () => {
   it('says when the app is a program on this computer', async () => {
     api.fetchConnectionRequest.mockResolvedValue({
       ...REQUEST,
-      app: { name: null, address: null },
+      app: { name: null, address: null, page: null },
     });
     const container = await open();
 
@@ -95,6 +103,7 @@ describe('the question', () => {
       'A program on your computer wants to work in your books',
     );
     expect(fact(container, 'It calls itself')).toBeUndefined();
+    expect(fact(container, 'Full address')).toBeUndefined();
   });
 
   it('is asked anew when somebody else signs in in another tab', async () => {

@@ -4,7 +4,7 @@ import type { Plugin } from 'graphql-yoga';
 import { errors, type Provider } from 'oidc-provider';
 import zod from 'zod';
 import { AuthRateLimitsProvider } from '../../modules/auth/providers/auth-rate-limits.provider.js';
-import { addressOf } from '../../modules/auth/providers/connected-apps.provider.js';
+import { addressOf, pageOf } from '../../modules/auth/providers/connected-apps.provider.js';
 import { OAuthRecordsProvider } from '../../modules/auth/providers/oauth-records.provider.js';
 import { OAuthSigningKeysProvider } from '../../modules/auth/providers/oauth-signing-keys.provider.js';
 import { PendingInvitationsProvider } from '../../modules/auth/providers/pending-invitations.provider.js';
@@ -323,8 +323,10 @@ async function appOf(library: Provider, interaction: Interaction) {
   if (!client) {
     throw new SignInError('LINK_EXPIRED');
   }
+  const redirectUri = redirectUriOf(interaction);
   return {
     name: client.clientName ?? null,
-    address: addressOf(redirectUriOf(interaction)),
+    address: addressOf(redirectUri),
+    page: pageOf(redirectUri),
   };
 }

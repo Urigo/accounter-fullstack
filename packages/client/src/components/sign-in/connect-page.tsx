@@ -25,7 +25,8 @@ import { Spinner } from '../ui/spinner.js';
  * server sends them here in the middle of connecting it, and both answers lead back to the app.
  *
  * An app can call itself anything, so what stands first is where its answer goes: the website or the
- * app that the person would be sent back to, or a program on this computer.
+ * app that the person would be sent back to, or a program on this computer. Some websites have pages
+ * of anybody's, so the page says which one it is too.
  */
 export function ConnectPage(): ReactElement {
   const { uid = '' } = useParams<{ uid: string }>();
@@ -165,6 +166,11 @@ function Decision({
         {app.name ? (
           <Fact term={t('It calls itself')}>
             <bdi className="break-words">{app.name}</bdi>
+          </Fact>
+        ) : null}
+        {app.page ? (
+          <Fact term={t('Full address')}>
+            <bdi className="break-all">{app.page}</bdi>
           </Fact>
         ) : null}
         <Fact term={t('Your account')}>

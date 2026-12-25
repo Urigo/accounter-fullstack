@@ -107,3 +107,12 @@ export function addressOf(redirectUri: string): string | null {
   }
   return protocol === 'https:' ? host : href;
 }
+
+/**
+ * The page of a website that an app sends people back to, null when it is no website. Anybody may
+ * have a page on some of them, `script.google.com` for one, so the name alone can mislead.
+ */
+export function pageOf(redirectUri: string): string | null {
+  const { protocol, href } = new URL(redirectUri);
+  return protocol === 'https:' ? href : null;
+}

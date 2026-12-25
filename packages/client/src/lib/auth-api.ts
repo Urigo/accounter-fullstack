@@ -128,6 +128,8 @@ export type ConnectionRequest = {
     name: string | null;
     /** Where the answer goes: a website, or the address of an app. Null for a local program. */
     address: string | null;
+    /** The page of the website that it goes to. Null when it is no website. */
+    page: string | null;
   };
   access: 'READ' | 'READ_WRITE';
   account: { id: string; email: string | null };

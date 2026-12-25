@@ -207,7 +207,7 @@ describe('connecting an assistant', () => {
     const uid = await openRequest(browser, await assistant.authorizationUrl());
 
     expect(await readRequest(browser, uid)).toEqual({
-      app: { name: 'Assistant', address: APP_HOST },
+      app: { name: 'Assistant', address: APP_HOST, page: CALLBACK },
       access: 'READ_WRITE',
       account: { id: userId, email },
       businesses: ['Admin Business'],
@@ -248,7 +248,7 @@ describe('connecting an assistant', () => {
     );
     expect(rows).toEqual([
       {
-        details: { name: 'Assistant', address: APP_HOST, access: 'READ_WRITE' },
+        details: { name: 'Assistant', address: APP_HOST, page: CALLBACK, access: 'READ_WRITE' },
         ip: browser.ipAddress,
       },
     ]);
@@ -675,7 +675,11 @@ describe('registering', () => {
     // The first address would be the one to trust, and gets nothing.
     const assistant = await registerAssistant({ redirect_uris: [CALLBACK, uri] }, uri);
     const uid = await openRequest(browser, await assistant.authorizationUrl());
-    expect((await readRequest(browser, uid)).app).toEqual({ name: 'Assistant', address });
+    expect((await readRequest(browser, uid)).app).toEqual({
+      name: 'Assistant',
+      address,
+      page: uri.startsWith('https:') ? uri : null,
+    });
 
     const answer = await answerRequest(browser, uid, 'allow');
     expect(answer.href.startsWith(`${uri}?code=`)).toBe(true);
@@ -718,7 +722,11 @@ describe('registering', () => {
       `http://127.0.0.1:53682/${APP_HOST}`,
     );
     const uid = await openRequest(browser, await assistant.authorizationUrl());
-    expect((await readRequest(browser, uid)).app).toEqual({ name: 'Assistant', address: null });
+    expect((await readRequest(browser, uid)).app).toEqual({
+      name: 'Assistant',
+      address: null,
+      page: null,
+    });
     const answer = await answerRequest(browser, uid, 'allow');
     expect(answer.host).toBe('127.0.0.1:53682');
     expect((await assistant.trade(answer)).access_token).toBeTruthy();
