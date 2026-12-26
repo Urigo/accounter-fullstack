@@ -1,5 +1,6 @@
 import { useEffect, type ReactElement } from 'react';
 import { useLocation } from 'react-router';
+import { AccounterMark } from '../public/accounter-mark.js';
 import { LandingAccess } from './landing-access.js';
 import { LandingAgents } from './landing-agents.js';
 import { LandingBackToTop } from './landing-back-to-top.js';
@@ -99,13 +100,7 @@ function LandingDocument(): ReactElement {
     >
       <div aria-hidden="true" className="pub-intro-curtain">
         <div className="pub-intro-mark">
-          <img
-            src="/icons/accounter-logo.svg"
-            alt=""
-            className="size-9 invert"
-            width={36}
-            height={36}
-          />
+          <AccounterMark className="size-9 invert" />
           <span>Accounter</span>
         </div>
         <div className="pub-door pub-door--left" />

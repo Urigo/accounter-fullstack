@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { ACCESS_REQUEST_EMAIL } from '@/lib/access-request.js';
+import { AccounterMark } from '../public/accounter-mark.js';
 import { BrandIcon, GITHUB_MARK } from './landing-brand-icons.js';
 import { GITHUB_URL } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
@@ -25,13 +26,7 @@ export function LandingFooter(): ReactElement {
               href="#top"
               className="inline-flex min-h-11 items-center gap-2.5 rounded-lg no-underline"
             >
-              <img
-                src="/icons/accounter-logo.svg"
-                alt=""
-                className="size-7 invert"
-                width={28}
-                height={28}
-              />
+              <AccounterMark className="size-7 invert" />
               <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
                 Accounter
               </span>

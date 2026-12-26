@@ -687,6 +687,16 @@ html.dark .pub-hero-wash {
   margin-bottom: -0.08em;
 }
 
+.pub-mark {
+  display: block;
+  overflow: visible;
+}
+
+.pub-mark-bead {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 .pub-shot-frame {
   clip-path: inset(-120px round 24px);
   transition:
@@ -831,6 +841,41 @@ html.dark .pub-hero-wash {
   }
 }
 
+@keyframes pub-bead-idle {
+  0%,
+  66%,
+  100% {
+    transform: translateX(0);
+  }
+  71%,
+  77% {
+    transform: translateX(var(--nudge, 0px));
+  }
+}
+
+@keyframes pub-bead-tap {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  42% {
+    transform: translateX(var(--nudge, 0px));
+  }
+}
+
+@keyframes pub-bead-intro {
+  0% {
+    transform: translateX(0);
+  }
+  38%,
+  62% {
+    transform: translateX(var(--nudge, 0px));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 .pub-intro .pub-intro-curtain {
   display: block;
   position: fixed;
@@ -886,6 +931,22 @@ html.dark .pub-hero-wash {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .pub-mark-bead {
+    animation: pub-bead-idle 15s var(--pub-out) infinite;
+    animation-delay: calc(var(--i, 0) * 55ms);
+  }
+
+  .pub-brand:hover .pub-mark-bead,
+  .pub-brand:focus-visible .pub-mark-bead {
+    animation: pub-bead-tap 0.62s var(--pub-out) both;
+    animation-delay: calc(var(--i, 0) * 35ms);
+  }
+
+  .pub-intro .pub-intro-mark .pub-mark-bead {
+    animation: pub-bead-intro 0.8s var(--pub-out) both;
+    animation-delay: calc(0.2s + var(--i, 0) * 55ms);
+  }
+
   .pub-stage-enter {
     animation: pub-up 0.5s var(--pub-out) both;
   }

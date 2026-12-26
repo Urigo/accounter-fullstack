@@ -4,6 +4,7 @@ import { Menu, Moon, Sun, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Link } from 'react-router';
 import { useLogin } from '../../hooks/use-login.js';
+import { AccounterMark } from '../public/accounter-mark.js';
 import { publicButtonClass, PublicLinkButton } from '../public/primitives.js';
 import { useLandingContent } from './landing-i18n.js';
 import { LANDING_PATHS, type LandingLang } from './landing-seo.js';
@@ -33,14 +34,8 @@ export function LandingNav(): ReactElement {
         aria-label={content.nav.label}
         className="pub-container flex h-16 items-center justify-between gap-4"
       >
-        <a href="#top" className="flex items-center gap-2.5 rounded-lg no-underline">
-          <img
-            src="/icons/accounter-logo.svg"
-            alt=""
-            className="size-7 dark:invert"
-            width={28}
-            height={28}
-          />
+        <a href="#top" className="pub-brand flex items-center gap-2.5 rounded-lg no-underline">
+          <AccounterMark className="size-7 dark:invert" />
           <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
             Accounter
           </span>
@@ -155,15 +150,9 @@ function MobileMenu({ lang, onLogin }: { lang: LandingLang; onLogin: () => void 
               <a
                 href="#top"
                 onClick={close}
-                className="flex min-h-11 items-center gap-2.5 rounded-lg no-underline"
+                className="pub-brand flex min-h-11 items-center gap-2.5 rounded-lg no-underline"
               >
-                <img
-                  src="/icons/accounter-logo.svg"
-                  alt=""
-                  className="size-7 dark:invert"
-                  width={28}
-                  height={28}
-                />
+                <AccounterMark className="size-7 dark:invert" />
                 <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
                   Accounter
                 </span>

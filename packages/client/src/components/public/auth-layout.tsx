@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { language, setLanguage, t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
+import { AccounterMark } from './accounter-mark.js';
 import { publicButtonClass } from './primitives.js';
 import '../../styles/public.css';
 
@@ -45,14 +46,11 @@ export function PublicAuthLayout({
       <div className="grid min-h-screen lg:grid-cols-2">
         <div className="flex min-w-0 flex-col px-6 py-5 sm:px-10 lg:px-16 lg:py-7">
           <header className="flex flex-wrap items-center justify-between gap-3">
-            <Link to={landingPath} className="flex items-center gap-2.5 rounded-lg no-underline">
-              <img
-                src="/icons/accounter-logo.svg"
-                alt=""
-                className="size-7 dark:invert"
-                width={28}
-                height={28}
-              />
+            <Link
+              to={landingPath}
+              className="pub-brand flex items-center gap-2.5 rounded-lg no-underline"
+            >
+              <AccounterMark className="size-7 dark:invert" />
               <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
                 Accounter
               </span>
