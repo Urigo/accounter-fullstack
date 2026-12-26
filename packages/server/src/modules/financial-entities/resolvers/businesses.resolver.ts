@@ -372,6 +372,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       await injector.get(FinancialEntitiesProvider).assertClassificationChangeAllowed(businessIds, {
         sortCode: fields.sortCode,
         ...irsCodeUpdateParams(fields),
+        fromYear: fields.classificationFromYear,
       });
       const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
       // sequential: the external green-invoice sync inside updateSingleBusiness is not behind

@@ -7,6 +7,8 @@ import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
  * The unrealized gain or loss of the year-end securities fair value charge is in the books but not
@@ -36,6 +38,8 @@ function mockInjector(
   rates = { tax_rate: '23', original_tax_rate: '23' },
 ): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {

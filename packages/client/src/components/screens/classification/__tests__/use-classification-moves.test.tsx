@@ -258,6 +258,35 @@ describe('useClassificationMoves', () => {
     expect(toastMock.success.mock.calls[0]?.[0]).toBe(`Moved 1 entity to ${formatIrsCode(7110)}`);
   });
 
+  it('offers to apply a refused move from the first open tax year, and writes it with that year', async () => {
+    await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({
+      failedIds: ['b1'],
+      error: 'refused',
+      lockRefused: true,
+      earliestFromYear: 2025,
+    });
+
+    await act(async () => result.move(['b1'], 7110));
+
+    const action = toastMock.error.mock.calls[0]?.[1]?.action;
+    expect(action?.label).toBe('Apply from 2025 on');
+
+    classifyMock.mockResolvedValueOnce({ failedIds: [] });
+    await act(async () => action.onClick());
+
+    expect(classifyMock).toHaveBeenLastCalledWith({
+      field: 'irsCode',
+      code: 7110,
+      businessIds: ['b1'],
+      taxCategoryIds: [],
+      fromYear: 2025,
+    });
+    expect(toastMock.success.mock.calls[0]?.[0]).toBe(
+      'Moved 1 entity from 2025 on; earlier years stay as they were reported',
+    );
+  });
+
   it('reverts everything, shows no success and still refetches when all writes fail', async () => {
     await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
     classifyMock.mockResolvedValueOnce({ failedIds: ['b1'], error: 'boom' });
