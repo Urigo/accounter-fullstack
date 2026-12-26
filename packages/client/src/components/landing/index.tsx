@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from 'react';
 import { useLocation } from 'react-router';
-import { AccounterMark } from '../public/accounter-mark.js';
+import { AccounterAbacus3D } from '../public/accounter-abacus-3d.js';
 import { LandingAccess } from './landing-access.js';
 import { LandingAgents } from './landing-agents.js';
 import { LandingBackToTop } from './landing-back-to-top.js';
@@ -65,16 +65,24 @@ export function LandingPage(): ReactElement {
       return;
     }
     let timer = 0;
+    const onMove = (event: PointerEvent): void => {
+      root.style.setProperty('--mx', ((event.clientX / window.innerWidth) * 2 - 1).toFixed(3));
+      root.style.setProperty('--my', ((event.clientY / window.innerHeight) * 2 - 1).toFixed(3));
+    };
     const finish = (): void => {
       root.classList.remove('pub-intro');
+      root.style.removeProperty('--mx');
+      root.style.removeProperty('--my');
       window.clearTimeout(timer);
       window.removeEventListener('pointerdown', finish);
+      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('keydown', finish);
       window.removeEventListener('wheel', finish);
       window.removeEventListener('touchmove', finish);
     };
-    timer = window.setTimeout(finish, 2900);
+    timer = window.setTimeout(finish, 3100);
     window.addEventListener('pointerdown', finish, { once: true, passive: true });
+    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('keydown', finish, { once: true });
     window.addEventListener('wheel', finish, { once: true, passive: true });
     window.addEventListener('touchmove', finish, { once: true, passive: true });
@@ -99,10 +107,7 @@ function LandingDocument(): ReactElement {
       className="public-site relative min-h-screen overflow-x-clip antialiased"
     >
       <div aria-hidden="true" className="pub-intro-curtain">
-        <div className="pub-intro-mark">
-          <AccounterMark className="size-9 invert" />
-          <span>Accounter</span>
-        </div>
+        <AccounterAbacus3D />
         <div className="pub-door pub-door--left" />
         <div className="pub-door pub-door--right" />
       </div>
