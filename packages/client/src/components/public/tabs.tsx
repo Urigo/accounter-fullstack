@@ -118,11 +118,12 @@ export function ProductTabs({
 
       {active ? (
         <div
+          key={active.id}
           role="tabpanel"
           id={`${baseId}-panel-${active.id}`}
           aria-labelledby={`${baseId}-tab-${active.id}`}
           tabIndex={0}
-          className={cn('min-w-0', panelClassName)}
+          className={cn('pub-stage-enter min-w-0', panelClassName)}
         >
           {active.panel}
         </div>

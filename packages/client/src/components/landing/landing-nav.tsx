@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { useTheme } from 'next-themes';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
@@ -14,9 +14,21 @@ export function LandingNav(): ReactElement {
   const login = useLogin();
   const { lang, content } = useLandingContent();
   const otherLang = OTHER_LANG[lang];
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = (): void => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return (): void => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[var(--pub-line)] bg-[var(--pub-bg)]">
+    <header
+      className={`sticky top-0 z-50 border-b border-[var(--pub-line)] bg-[var(--pub-bg)] transition-shadow duration-300 ${
+        scrolled ? 'shadow-[0_1px_0_var(--pub-line),0_10px_28px_rgb(10_13_18/0.06)]' : 'shadow-none'
+      }`}
+    >
       <nav
         aria-label={content.nav.label}
         className="pub-container flex h-16 items-center justify-between gap-4"
@@ -130,7 +142,7 @@ function MobileMenu({ lang, onLogin }: { lang: LandingLang; onLogin: () => void 
             data-pub-tone="paper"
             dir={content.dir}
             lang={lang}
-            className="public-site flex h-full flex-col overflow-y-auto px-5 py-4 sm:px-8"
+            className="public-site pub-sheet flex h-full flex-col overflow-y-auto px-5 py-4 sm:px-8"
           >
             <DialogPrimitive.Title className="sr-only">
               {content.nav.menuTitle}

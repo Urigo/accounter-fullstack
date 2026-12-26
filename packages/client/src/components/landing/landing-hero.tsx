@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { useLogin } from '../../hooks/use-login.js';
 import { Lede, PublicLinkButton } from '../public/primitives.js';
 import { useLandingContent } from './landing-i18n.js';
@@ -13,13 +13,26 @@ export function LandingHero(): ReactElement {
     <section id="top" data-pub-tone="mist" className="pub-hero-wash">
       <div className="pub-container pt-12 pb-16 text-center sm:pt-16 lg:pt-20 lg:pb-24">
         <h1 className="pub-display mx-auto max-w-[68rem] text-[var(--pub-fg)]">
-          <span className="block">{hero.titleLines[0]}</span>{' '}
-          <span className="block">{hero.titleLines[1]}</span>
+          <span className="pub-line-mask block">
+            <span className="pub-hero-rise block" style={{ '--d': '1000ms' } as CSSProperties}>
+              {hero.titleLines[0]}
+            </span>
+          </span>{' '}
+          <span className="pub-line-mask block">
+            <span className="pub-hero-rise block" style={{ '--d': '1080ms' } as CSSProperties}>
+              {hero.titleLines[1]}
+            </span>
+          </span>
         </h1>
 
-        <Lede className="mx-auto mt-6 max-w-[38rem]">{hero.subtitle}</Lede>
+        <div className="pub-hero-fade" style={{ '--d': '1200ms' } as CSSProperties}>
+          <Lede className="mx-auto mt-6 max-w-[38rem]">{hero.subtitle}</Lede>
+        </div>
 
-        <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6">
+        <div
+          className="pub-hero-fade mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6"
+          style={{ '--d': '1320ms' } as CSSProperties}
+        >
           <PublicLinkButton href="#get-started" className="pub-btn--lg w-full sm:w-auto">
             {hero.requestAccess}
           </PublicLinkButton>
@@ -29,7 +42,10 @@ export function LandingHero(): ReactElement {
         </div>
 
         {/* Who can sign in today, said where the visitor decides which button is theirs. */}
-        <p className="mx-auto mt-6 max-w-[34rem] text-sm leading-relaxed text-[var(--pub-fg-2)]">
+        <p
+          className="pub-hero-fade mx-auto mt-6 max-w-[34rem] text-sm leading-relaxed text-[var(--pub-fg-2)]"
+          style={{ '--d': '1420ms' } as CSSProperties}
+        >
           {hero.accessNote}{' '}
           <button
             type="button"
@@ -40,9 +56,14 @@ export function LandingHero(): ReactElement {
           </button>
         </p>
 
-        <p className="mt-4 text-sm text-[var(--pub-fg-3)]">{hero.proof}</p>
+        <p
+          className="pub-hero-fade mt-4 text-sm text-[var(--pub-fg-3)]"
+          style={{ '--d': '1500ms' } as CSSProperties}
+        >
+          {hero.proof}
+        </p>
 
-        <div className="relative mx-auto mt-12 max-w-6xl sm:mt-14">
+        <div className="pub-hero-shot relative mx-auto mt-12 max-w-6xl sm:mt-14">
           <LandingScreen name="charges" centered />
         </div>
       </div>

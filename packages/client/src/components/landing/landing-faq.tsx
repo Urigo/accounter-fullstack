@@ -41,7 +41,7 @@ export function LandingFaq(): ReactElement {
                   aria-hidden="true"
                 />
               </summary>
-              <p className="max-w-2xl pb-6 text-base leading-relaxed text-[var(--pub-fg-2)]">
+              <p className="pub-faq-answer max-w-2xl pb-6 text-base leading-relaxed text-[var(--pub-fg-2)]">
                 {entry.answer}
               </p>
             </details>

@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from 'react';
 import { useLocation } from 'react-router';
 import { LandingAccess } from './landing-access.js';
 import { LandingAgents } from './landing-agents.js';
+import { LandingBackToTop } from './landing-back-to-top.js';
 import { LandingCompliance } from './landing-compliance.js';
 import { LandingFaq } from './landing-faq.js';
 import { LandingFeatures } from './landing-features.js';
@@ -55,6 +56,30 @@ export function LandingPage(): ReactElement {
     }
   }, []);
 
+  // The one-time opening: the doors part, then anything the visitor does ends it early. The inline
+  // script in `index.html` only adds the class on a fresh landing visit without reduced motion.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!root.classList.contains('pub-intro')) {
+      return;
+    }
+    let timer = 0;
+    const finish = (): void => {
+      root.classList.remove('pub-intro');
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', finish);
+      window.removeEventListener('keydown', finish);
+      window.removeEventListener('wheel', finish);
+      window.removeEventListener('touchmove', finish);
+    };
+    timer = window.setTimeout(finish, 2900);
+    window.addEventListener('pointerdown', finish, { once: true, passive: true });
+    window.addEventListener('keydown', finish, { once: true });
+    window.addEventListener('wheel', finish, { once: true, passive: true });
+    window.addEventListener('touchmove', finish, { once: true, passive: true });
+    return finish;
+  }, []);
+
   return (
     <LandingLangProvider lang={lang}>
       <LandingDocument />
@@ -72,6 +97,20 @@ function LandingDocument(): ReactElement {
       data-pub-tone="mist"
       className="public-site relative min-h-screen overflow-x-clip antialiased"
     >
+      <div aria-hidden="true" className="pub-intro-curtain">
+        <div className="pub-intro-mark">
+          <img
+            src="/icons/accounter-logo.svg"
+            alt=""
+            className="size-9 invert"
+            width={36}
+            height={36}
+          />
+          <span>Accounter</span>
+        </div>
+        <div className="pub-door pub-door--left" />
+        <div className="pub-door pub-door--right" />
+      </div>
       <a href="#main" className="pub-skip">
         {content.nav.skipToContent}
       </a>
@@ -91,6 +130,7 @@ function LandingDocument(): ReactElement {
         <LandingFaq />
       </main>
       <LandingFooter />
+      <LandingBackToTop />
     </div>
   );
 }

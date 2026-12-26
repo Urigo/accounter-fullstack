@@ -108,6 +108,7 @@ export type LandingContent = {
     otherLanguage: string;
     themeToDark: string;
     themeToLight: string;
+    backToTop: string;
   };
   hero: {
     /** The whole headline, as search engines and the page's test read it. */
@@ -299,6 +300,7 @@ const EN: LandingContent = {
     otherLanguage: 'עברית',
     themeToDark: 'Switch to the dark theme',
     themeToLight: 'Switch to the light theme',
+    backToTop: 'Back to top',
   },
   hero: {
     title: 'Your books, on autopilot.',
@@ -893,6 +895,7 @@ const HE: LandingContent = {
     otherLanguage: 'English',
     themeToDark: 'מעבר לתצוגה כהה',
     themeToLight: 'מעבר לתצוגה בהירה',
+    backToTop: 'חזרה למעלה',
   },
   hero: {
     title: 'הספרים שלכם. על טייס אוטומטי.',

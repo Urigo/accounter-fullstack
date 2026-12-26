@@ -1,8 +1,9 @@
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { Check, FileCheck2 } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
 import type { HowStage, LandingContent } from '../landing/landing-content.js';
 import { FigureCaption, Ltr } from './primitives.js';
+import { useInView } from './use-in-view.js';
 
 function StageBody({ stage, content }: { stage: HowStage; content: LandingContent }): ReactElement {
   const { example, how, compliance, features } = content;
@@ -114,12 +115,18 @@ function StageBody({ stage, content }: { stage: HowStage; content: LandingConten
   const bars = [44, 58, 50, 72, 64, 88, 76, 96];
   return (
     <div className="rounded-[16px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5">
-      <div className="flex h-32 items-end gap-2.5" aria-hidden="true">
+      <div className="pub-bars flex h-32 items-end gap-2.5" aria-hidden="true">
         {bars.map((height, index) => (
           <span
             key={index}
             className="flex-1 rounded-t-[4px] bg-[var(--pub-accent)]"
-            style={{ height: `${height}%`, opacity: 0.35 + index * 0.08 }}
+            style={
+              {
+                height: `${height}%`,
+                opacity: 0.35 + index * 0.08,
+                '--i': index,
+              } as CSSProperties
+            }
           />
         ))}
       </div>
@@ -219,23 +226,26 @@ export function AgentTerminal({
   note: string;
   className?: string;
 }): ReactElement {
+  const { ref, inView } = useInView<HTMLOListElement>();
+
   return (
     <figure className={className}>
       <div className="rounded-[24px] border border-[var(--pub-line)] bg-[var(--pub-bg)] p-5 shadow-[0_1px_2px_rgb(10_13_18/0.03),0_12px_32px_rgb(37_58_120/0.06)] sm:p-8">
         <p className="text-sm font-semibold text-[var(--pub-fg)]">{agents.transcriptTitle}</p>
-        <ol className="mt-5 flex flex-col gap-5">
-          {agents.transcript.map(line =>
+        <ol ref={ref} className={cn('pub-turns mt-5 flex flex-col gap-5', inView && 'is-in')}>
+          {agents.transcript.map((line, index) =>
             line.who === 'tool' ? (
               <li
                 key={line.text}
                 dir="ltr"
+                style={{ '--i': index } as CSSProperties}
                 className="pub-mono border-s-2 border-[var(--pub-accent)] bg-[var(--pub-bg-2)] px-4 py-2.5 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-[var(--pub-fg-2)]"
               >
                 <span className="text-[var(--pub-accent-fg)]">→ </span>
                 {line.text}
               </li>
             ) : (
-              <li key={line.text} className="grid gap-1">
+              <li key={line.text} style={{ '--i': index } as CSSProperties} className="grid gap-1">
                 <span className="text-[13px] font-medium text-[var(--pub-fg-3)]">
                   {agents.speakers[line.who]}
                 </span>

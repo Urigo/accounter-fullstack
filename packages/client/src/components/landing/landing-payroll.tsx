@@ -30,7 +30,7 @@ export function LandingPayroll(): ReactElement {
 
       <div className="mt-12 rounded-[28px] border border-[var(--pub-line)] bg-[var(--pub-bg-2)] p-4 sm:p-8 lg:mt-16 lg:p-10">
         <div className="grid items-start gap-8 lg:grid-cols-12 lg:gap-10">
-          <LandingScreen name="payroll" className="min-w-0 lg:col-span-7" />
+          <LandingScreen name="payroll" className="min-w-0 lg:col-span-7" reveal />
           <div className="min-w-0 lg:col-span-5">
             <PayslipCard slip={payroll.slip} note={content.exampleNote} />
           </div>

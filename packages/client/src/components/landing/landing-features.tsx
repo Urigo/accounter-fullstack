@@ -27,7 +27,7 @@ export function LandingFeatures(): ReactElement {
             </p>
           </div>
           <div className="min-w-0 lg:col-span-7">
-            <LandingScreen name="business" />
+            <LandingScreen name="business" reveal />
           </div>
         </div>
       ) : null}

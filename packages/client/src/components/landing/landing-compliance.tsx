@@ -15,7 +15,7 @@ export function LandingCompliance(): ReactElement {
     <LandingSection id="compliance" tone="mist">
       <LandingIntro heading={compliance.heading} />
 
-      <LandingScreen name="vat-report" className="mt-10 lg:mt-14" />
+      <LandingScreen name="vat-report" className="mt-10 lg:mt-14" reveal />
 
       <div className="mt-14 grid gap-x-10 gap-y-12 md:grid-cols-2 lg:mt-20 lg:grid-cols-3">
         {compliance.groups.map(group => {

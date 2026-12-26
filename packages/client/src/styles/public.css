@@ -29,6 +29,10 @@
   --pub-ink-fg-2: #b4bccb;
   --pub-ink-fg-3: #98a2b3;
 
+  --pub-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --pub-io: cubic-bezier(0.77, 0, 0.175, 1);
+  --pub-ease: cubic-bezier(0.4, 0, 0.2, 1);
+
   --pub-font-sans:
     'Instrument Sans Variable', 'Instrument Sans', 'Noto Sans Hebrew Variable', ui-sans-serif,
     system-ui, sans-serif;
@@ -594,8 +598,10 @@ html.dark .public-site[data-pub-tone='mist'] {
 }
 
 .pub-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 0.45em;
   min-height: 2.75rem;
   padding: 0 0.125rem;
   border: 0;
@@ -610,8 +616,23 @@ html.dark .public-site[data-pub-tone='mist'] {
   white-space: nowrap;
   cursor: pointer;
   transition:
-    color 0.15s ease-out,
-    border-color 0.15s ease-out;
+    color 0.2s var(--pub-ease),
+    border-color 0.2s var(--pub-ease),
+    transform 0.3s var(--pub-out);
+}
+
+.pub-tab::before {
+  content: '';
+  width: 0.38em;
+  height: 0.38em;
+  flex: none;
+  border-radius: 999px;
+  background-color: var(--pub-accent);
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity 0.2s var(--pub-ease),
+    transform 0.28s var(--pub-out);
 }
 
 .pub-tab:hover {
@@ -621,6 +642,12 @@ html.dark .public-site[data-pub-tone='mist'] {
 .pub-tab[data-state='active'] {
   color: var(--pub-fg);
   border-bottom-color: var(--pub-fg);
+  transform: translateY(-1px);
+}
+
+.pub-tab[data-state='active']::before {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .pub-tab:focus-visible {
@@ -645,17 +672,297 @@ html.dark .pub-hero-wash {
 }
 
 /* ---------------------------------------------------------------------------------------------
-   Reduced motion: colour feedback stays, movement stops.
+   Motion, after Penny's homepage: a short one-time opening, scroll moments that earn it
+   (the trust grid, product screenshots, the example conversation), and micro-interactions.
+   Everything rests when motion is reduced or JavaScript is off.
    --------------------------------------------------------------------------------------------- */
+
+.pub-intro-curtain {
+  display: none;
+}
+
+.pub-line-mask {
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+.pub-shot-frame {
+  clip-path: inset(-120px round 24px);
+  transition:
+    clip-path 1.15s var(--pub-io),
+    opacity 0.55s var(--pub-out),
+    transform 0.95s var(--pub-out);
+}
+
+.pub-tiles {
+  isolation: isolate;
+}
+
+.pub-tiles::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  border-radius: 24px;
+  background-color: var(--pub-bg-2);
+  box-shadow: 0 30px 60px -36px rgb(37 58 120 / 0.45);
+  transition:
+    opacity 0.55s var(--pub-ease) 0.2s,
+    transform 0.7s var(--pub-out) 0.2s;
+}
+
+.pub-tiles li {
+  transition:
+    opacity 0.55s var(--pub-out),
+    transform 0.85s var(--pub-out);
+  transition-delay: calc(var(--i, 0) * 45ms);
+}
+
+.pub-js:not(.pub-calm) .pub-tiles:not(.is-in) li {
+  opacity: 0;
+  transform: translateX(calc(var(--dir, 1) * 34px)) translateY(8px);
+}
+
+.pub-js:not(.pub-calm) .pub-tiles:not(.is-in)::before {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.pub-js:not(.pub-calm) .pub-shot-reveal:not(.is-in) .pub-shot-frame {
+  clip-path: inset(0 50% 0 50% round 24px);
+  opacity: 0;
+  transform: translateY(22px) scale(0.96);
+}
+
+.pub-turns > li {
+  transition:
+    opacity 0.55s var(--pub-out),
+    transform 0.65s var(--pub-out);
+  transition-delay: calc(var(--i, 0) * 130ms);
+}
+
+.pub-js:not(.pub-calm) .pub-turns:not(.is-in) > li {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+.pub-to-top {
+  transition:
+    opacity 0.22s var(--pub-ease),
+    transform 0.28s var(--pub-out);
+}
+
+.pub-to-top.is-tucked {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+}
+
+.pub-to-top.is-shown {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes pub-door-left {
+  to {
+    transform: translateX(-101%);
+  }
+}
+
+@keyframes pub-door-right {
+  to {
+    transform: translateX(101%);
+  }
+}
+
+@keyframes pub-intro-mark {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  30%,
+  62% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes pub-line-rise {
+  from {
+    transform: translateY(113%);
+  }
+}
+
+@keyframes pub-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@keyframes pub-shot-open {
+  from {
+    opacity: 0;
+    clip-path: inset(0 50% 0 50% round 24px);
+    transform: translateY(28px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(-120px round 24px);
+    transform: none;
+  }
+}
+
+@keyframes pub-bar-grow {
+  from {
+    transform: scaleY(0.05);
+  }
+}
+
+@keyframes pub-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+.pub-intro .pub-intro-curtain {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+
+.pub-intro .pub-door {
+  position: absolute;
+  inset-block: 0;
+  width: 51%;
+  background-color: var(--pub-ink-strong);
+}
+
+.pub-intro .pub-door--left {
+  left: 0;
+  animation: pub-door-left 1s var(--pub-io) 0.8s both;
+}
+
+.pub-intro .pub-door--right {
+  right: 0;
+  animation: pub-door-right 1s var(--pub-io) 0.8s both;
+}
+
+.pub-intro .pub-intro-mark {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  color: var(--pub-white);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  animation: pub-intro-mark 0.85s var(--pub-out) 0.15s both;
+}
+
+.pub-intro .pub-hero-rise {
+  animation: pub-line-rise 0.95s var(--pub-out) both;
+  animation-delay: var(--d, 0ms);
+}
+
+.pub-intro .pub-hero-fade {
+  animation: pub-up 0.85s var(--pub-out) both;
+  animation-delay: var(--d, 0ms);
+}
+
+.pub-intro .pub-hero-shot .pub-shot-frame {
+  animation: pub-shot-open 1.2s var(--pub-out) 1.1s both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pub-stage-enter {
+    animation: pub-up 0.5s var(--pub-out) both;
+  }
+
+  .pub-bars > span {
+    transform-origin: bottom;
+    animation: pub-bar-grow 0.95s var(--pub-out) both;
+    animation-delay: calc(var(--i, 0) * 55ms + 90ms);
+  }
+
+  details[open] .pub-faq-answer {
+    animation: pub-up 0.32s var(--pub-out) both;
+  }
+
+  .pub-sheet {
+    animation: pub-sheet-in 0.28s var(--pub-out) both;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Reduced motion: everything rests at its final state, including when the visitor turned motion
+   off in the app's preference or the device asks for it.
+   --------------------------------------------------------------------------------------------- */
+
+html.pub-calm .public-site *,
+html.pub-calm .public-site *::before,
+html.pub-calm .public-site *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+html.pub-calm .pub-intro-curtain {
+  display: none !important;
+}
+
+html.pub-calm .pub-tiles li,
+html.pub-calm .pub-turns > li,
+html.pub-calm .pub-shot-frame {
+  opacity: 1 !important;
+  transform: none !important;
+  clip-path: none !important;
+}
+
+html.pub-calm .pub-tiles::before {
+  opacity: 1 !important;
+  transform: none !important;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .public-site *,
   .public-site *::before,
   .public-site *::after {
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 
-  .public-site .pub-btn:active {
-    transform: none;
+  .public-site .pub-intro .pub-intro-curtain {
+    display: none !important;
+  }
+
+  .public-site .pub-tiles li,
+  .public-site .pub-turns > li,
+  .public-site .pub-shot-frame {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+
+  .public-site .pub-tiles::before {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .public-site .pub-btn:active,
+  .public-site .pub-tab[data-state='active'] {
+    transform: none !important;
   }
 }
