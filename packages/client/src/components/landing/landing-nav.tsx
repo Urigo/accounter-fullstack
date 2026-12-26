@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useTheme } from 'next-themes';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { Languages, LogIn, Menu, Moon, Sun, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Link } from 'react-router';
 import { useLogin } from '../../hooks/use-login.js';
@@ -58,9 +58,11 @@ export function LandingNav(): ReactElement {
               to={LANDING_PATHS[otherLang]}
               lang={otherLang}
               hrefLang={otherLang}
-              className="pub-nav-link"
+              aria-label={content.nav.switchLanguage}
+              title={content.nav.otherLanguage}
+              className={publicButtonClass('ghost', 'pub-btn--icon')}
             >
-              {content.nav.otherLanguage}
+              <Languages className="size-5" aria-hidden="true" />
             </Link>
           </span>
           <ThemeSwitch />
@@ -68,10 +70,12 @@ export function LandingNav(): ReactElement {
           <span className="hidden md:inline-flex">
             <button
               type="button"
-              className={publicButtonClass('ghost', 'pub-btn--sm pub-btn--compact')}
+              aria-label={content.nav.login}
+              title={content.nav.login}
+              className={publicButtonClass('ghost', 'pub-btn--icon')}
               onClick={() => void login()}
             >
-              {content.nav.login}
+              <LogIn className="size-5 rtl:-scale-x-100" aria-hidden="true" />
             </button>
           </span>
           <span className="ms-1 hidden sm:inline-flex">
@@ -184,30 +188,34 @@ function MobileMenu({ lang, onLogin }: { lang: LandingLang; onLogin: () => void 
               </ul>
             </nav>
 
-            <div className="mt-8 grid gap-3 pb-4">
+            <div className="mt-8 flex items-center gap-3 pb-4">
               <Link
                 to={LANDING_PATHS[otherLang]}
                 lang={otherLang}
                 hrefLang={otherLang}
+                aria-label={content.nav.switchLanguage}
+                title={content.nav.otherLanguage}
                 onClick={close}
-                className={publicButtonClass('secondary', 'w-full')}
+                className={publicButtonClass('secondary', 'pub-btn--icon')}
               >
-                {content.nav.otherLanguage}
+                <Languages className="size-5" aria-hidden="true" />
               </Link>
               <button
                 type="button"
-                className={publicButtonClass('secondary', 'w-full')}
+                aria-label={content.nav.login}
+                title={content.nav.login}
+                className={publicButtonClass('secondary', 'pub-btn--icon')}
                 onClick={() => {
                   close();
                   onLogin();
                 }}
               >
-                {content.nav.login}
+                <LogIn className="size-5 rtl:-scale-x-100" aria-hidden="true" />
               </button>
               <a
                 href="#get-started"
                 onClick={close}
-                className={publicButtonClass('primary', 'w-full')}
+                className={publicButtonClass('primary', 'flex-1')}
               >
                 {content.nav.requestAccess}
               </a>

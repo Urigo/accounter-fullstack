@@ -30,6 +30,13 @@ export type LandingSection = {
   label: string;
 };
 
+export type TickerKind = 'bank' | 'card' | 'form' | 'licence';
+
+export type TickerItem = {
+  label: string;
+  kind: TickerKind;
+};
+
 export type SectionHeadingContent = {
   title: string;
   description?: string;
@@ -106,6 +113,7 @@ export type LandingContent = {
     requestAccess: string;
     /** The link to the other language's page, named in that language. */
     otherLanguage: string;
+    switchLanguage: string;
     themeToDark: string;
     themeToLight: string;
     backToTop: string;
@@ -128,7 +136,7 @@ export type LandingContent = {
     label: string;
     heading: string;
     note: string;
-    items: string[];
+    items: TickerItem[];
   };
   /** One charge with its three parts, the way the app keeps it. */
   example: {
@@ -298,6 +306,7 @@ const EN: LandingContent = {
     login: 'Log in',
     requestAccess: 'Request access',
     otherLanguage: 'עברית',
+    switchLanguage: 'Switch to עברית',
     themeToDark: 'Switch to the dark theme',
     themeToLight: 'Switch to the light theme',
     backToTop: 'Back to top',
@@ -319,18 +328,18 @@ const EN: LandingContent = {
     heading: '12 banks, cards and forms. One list.',
     note: 'Transactions come straight from your bank, cards and payroll files. The rest is forwarded by email.',
     items: [
-      'Bank Hapoalim',
-      'Bank Leumi',
-      'Discount',
-      'Payoneer',
-      'Isracard',
-      'American Express',
-      'CAL',
-      'Max',
-      'PCN874',
-      'Form 6111',
-      'Form 1214',
-      'MIT licence',
+      { label: 'Bank Hapoalim', kind: 'bank' },
+      { label: 'Bank Leumi', kind: 'bank' },
+      { label: 'Discount', kind: 'bank' },
+      { label: 'Payoneer', kind: 'card' },
+      { label: 'Isracard', kind: 'card' },
+      { label: 'American Express', kind: 'card' },
+      { label: 'CAL', kind: 'card' },
+      { label: 'Max', kind: 'card' },
+      { label: 'PCN874', kind: 'form' },
+      { label: 'Form 6111', kind: 'form' },
+      { label: 'Form 1214', kind: 'form' },
+      { label: 'MIT licence', kind: 'licence' },
     ],
   },
   example: {
@@ -893,6 +902,7 @@ const HE: LandingContent = {
     login: 'התחברות',
     requestAccess: 'בקשת גישה',
     otherLanguage: 'English',
+    switchLanguage: 'החלפת שפה ל-English',
     themeToDark: 'מעבר לתצוגה כהה',
     themeToLight: 'מעבר לתצוגה בהירה',
     backToTop: 'חזרה למעלה',
@@ -913,18 +923,18 @@ const HE: LandingContent = {
     heading: '12 בנקים, כרטיסים וטפסים. רשימה אחת.',
     note: 'התנועות מגיעות ישירות מהבנק, מהכרטיס ומקבצי השכר. את השאר שולחים במייל.',
     items: [
-      'בנק הפועלים',
-      'בנק לאומי',
-      'דיסקונט',
-      'Payoneer',
-      'ישראכרט',
-      'אמריקן אקספרס',
-      'כאל',
-      'מקס',
-      'PCN874',
-      'טופס 6111',
-      'טופס 1214',
-      'רישיון MIT',
+      { label: 'בנק הפועלים', kind: 'bank' },
+      { label: 'בנק לאומי', kind: 'bank' },
+      { label: 'דיסקונט', kind: 'bank' },
+      { label: 'Payoneer', kind: 'card' },
+      { label: 'ישראכרט', kind: 'card' },
+      { label: 'אמריקן אקספרס', kind: 'card' },
+      { label: 'כאל', kind: 'card' },
+      { label: 'מקס', kind: 'card' },
+      { label: 'PCN874', kind: 'form' },
+      { label: 'טופס 6111', kind: 'form' },
+      { label: 'טופס 1214', kind: 'form' },
+      { label: 'רישיון MIT', kind: 'licence' },
     ],
   },
   example: {

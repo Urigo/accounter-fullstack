@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useTheme } from 'next-themes';
-import { ArrowLeft, BookOpen, FileText, Landmark, Moon, Sun } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileText, Landmark, Languages, Moon, Sun } from 'lucide-react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { language, setLanguage, t } from '../../i18n/index.js';
@@ -71,10 +71,10 @@ export function PublicAuthLayout({
                 lang={otherLanguage}
                 aria-label={`${t('Language')}: ${otherLanguageName}`}
                 title={t('Language')}
-                className={publicButtonClass('ghost', 'pub-btn--sm pub-btn--compact')}
+                className={publicButtonClass('ghost', 'pub-btn--icon')}
                 onClick={() => setLanguage(otherLanguage)}
               >
-                {otherLanguageName}
+                <Languages className="size-5" aria-hidden="true" />
               </button>
               <button
                 type="button"
