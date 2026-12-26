@@ -106,7 +106,11 @@ function withStaticImports(chunks: Map<string, BundleChunk>, start: string[]): S
  */
 export function screenChunks(bundle: Bundle, module: string): string[] {
   const chunks = chunksOf(bundle);
-  const screen = [...chunks.values()].find(chunk => chunk.facadeModuleId === module);
+  // Rolldown reports module ids with forward slashes; Windows resolves them with backslashes.
+  const normalized = module.replaceAll('\\', '/');
+  const screen = [...chunks.values()].find(
+    chunk => chunk.facadeModuleId?.replaceAll('\\', '/') === normalized,
+  );
   if (!screen) {
     return [];
   }

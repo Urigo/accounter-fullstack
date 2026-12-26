@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="/icons/accounter-logo.svg" />
+    <link rel="icon" type="image/svg+xml" href="/icons/accounter-logo.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!--
       The theme, before the first paint. The app sets it too (`ThemeProvider`), but only once its
       code has loaded, and until then a dark-theme user would look at a white page. The key and the
@@ -21,6 +22,35 @@
       } catch {
         // Storage is blocked: the page stays light, as the app does.
       }
+    </script>
+    <!--
+      Motion, before the first paint: the public site's one-time opening and scroll motion are only
+      armed when JavaScript is here and the visitor has not asked for reduced motion. A visit that
+      lands on a section or has already seen the opening skips it. App screens ignore these classes.
+    -->
+    <script>
+      (function () {
+        var d = document.documentElement;
+        d.classList.add('pub-js');
+        var calm = false;
+        try {
+          calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        } catch {
+          calm = false;
+        }
+        if (calm) d.classList.add('pub-calm');
+        var path = location.pathname.replace(/\/+$/, '') || '/';
+        if (!calm && !location.hash && (path === '/' || path === '/en')) {
+          try {
+            if (!sessionStorage.getItem('accounter.site.intro')) {
+              d.classList.add('pub-intro');
+              sessionStorage.setItem('accounter.site.intro', '1');
+            }
+          } catch {
+            // No session storage: no opening, the page is whole on its own.
+          }
+        }
+      })();
     </script>
     <!-- The interface's font, on every screen: fetched with the stylesheet instead of after it. -->
     <link

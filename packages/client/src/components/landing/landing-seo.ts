@@ -47,9 +47,9 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
     locale: 'he_IL',
     title: 'Accounter: תוכנת הנהלת חשבונות בקוד פתוח לחברות בישראל',
     description:
-      'Accounter קורא כל יום את הבנקים, כרטיסי האשראי והמייל, מצליב כל תנועה לחשבונית שלה וכותב את פקודות היומן. מע״מ, שכר והדוחות השנתיים יוצאים מאותם ספרים.',
+      'הנהלת חשבונות בקוד פתוח לחברות ישראליות: Accounter הופך נתוני בנק, כרטיסים ומייל למע״מ, שכר, טפסי מס ודוחות — בלי הקלדות.',
     image: '/og-he.png',
-    imageAlt: 'Accounter: תוכנת הנהלת חשבונות שעושה את העבודה בעצמה',
+    imageAlt: 'Accounter: הספרים שלכם. על טייס אוטומטי.',
     faq: [
       {
         question: 'אפשר פשוט להירשם?',
@@ -85,11 +85,11 @@ export const LANDING_SEO: Record<LandingLang, LandingSeo> = {
   en: {
     dir: 'ltr',
     locale: 'en_US',
-    title: 'Accounter: open-source accounting software for Israeli companies',
+    title: 'Accounter: open-source accounting for Israeli companies',
     description:
-      'Accounter reads your banks, cards and email every day, matches each transaction to its invoice and writes the ledger. Israeli VAT, payroll and tax forms included.',
+      'Open-source accounting for Israeli companies: Accounter turns bank, card and email data into VAT, payroll, tax forms and reports — with no manual entry.',
     image: '/og-en.png',
-    imageAlt: 'Accounter: accounting software that does the bookkeeping',
+    imageAlt: 'Accounter: Your books, on autopilot.',
     faq: [
       {
         question: 'Can I sign up on my own?',

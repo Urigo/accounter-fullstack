@@ -6,9 +6,10 @@ import { useLogout } from '../../hooks/use-logout.js';
 import { useViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
+import { PublicAuthLayout } from '../public/auth-layout.js';
+import { PublicButton } from '../public/primitives.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
-import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
-import { Button } from '../ui/button.js';
+import { Alert, AlertDescription } from '../ui/alert.js';
 import { WorkspaceRequestSection, type WorkspaceRequestView } from './workspace-request.js';
 
 /**
@@ -54,9 +55,11 @@ export function WelcomePage(): ReactElement {
 
   if (isLoading || fetching) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <AccounterSpinner />
-      </div>
+      <PublicAuthLayout>
+        <div className="flex min-h-[36vh] items-center justify-center">
+          <AccounterSpinner className="size-16 text-[var(--pub-accent-fg)]" />
+        </div>
+      </PublicAuthLayout>
     );
   }
 
@@ -68,24 +71,27 @@ export function WelcomePage(): ReactElement {
   // asserting the user has no workspace — a network blip is not an entitlement.
   if (error) {
     return (
-      <div className="flex items-center justify-center h-screen px-4">
-        <div className="max-w-md space-y-6">
-          <Alert variant="destructive">
-            <AlertTitle>{t('Could not check your account')}</AlertTitle>
-            <AlertDescription>
+      <PublicAuthLayout>
+        <div className="flex flex-col gap-6">
+          <h1 className="pub-h2 text-[var(--pub-fg)]">{t('Could not check your account')}</h1>
+          <Alert
+            variant="destructive"
+            className="rounded-[22px] border-[var(--pub-danger)] bg-[var(--pub-card)] px-5 py-4 text-[var(--pub-danger)]"
+          >
+            <AlertDescription className="text-sm leading-relaxed text-[var(--pub-danger)]">
               {t(
                 'We could not reach the server to see which businesses you belong to. Check your connection and try again.',
               )}
             </AlertDescription>
           </Alert>
-          <div className="flex gap-2 justify-center">
-            <Button onClick={() => window.location.reload()}>{t('Try again')}</Button>
-            <Button variant="outline" onClick={handleLogout}>
+          <div className="flex flex-wrap gap-3">
+            <PublicButton onClick={() => window.location.reload()}>{t('Try again')}</PublicButton>
+            <PublicButton variant="secondary" onClick={handleLogout}>
               {t('Sign out')}
-            </Button>
+            </PublicButton>
           </div>
         </div>
-      </div>
+      </PublicAuthLayout>
     );
   }
 
@@ -135,108 +141,117 @@ export function WelcomePage(): ReactElement {
         : t('No workspace yet');
 
   return (
-    <div className="flex items-center justify-center min-h-screen px-4 py-10">
-      <div className="text-center max-w-md space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold">{title}</h1>
+    <PublicAuthLayout wide>
+      <div className="flex flex-col gap-8">
+        <header className="flex flex-col gap-3">
+          <h1 className="pub-h2 text-[var(--pub-fg)]">{title}</h1>
           {viewer?.email ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="pub-small text-[var(--pub-fg-3)]">
               {t('Signed in as {email}', { email: viewer.email })}
             </p>
           ) : null}
-        </div>
+        </header>
 
         {canClaim ? (
           <>
             {approvedInvitation && workspaceRequest ? (
-              <p className="font-medium" data-testid="workspace-request-approved-invitation">
+              <p
+                className="rounded-[12px] border border-[var(--pub-line-strong)] bg-[var(--pub-card)] px-4 py-3 text-sm font-semibold text-[var(--pub-fg)]"
+                data-testid="workspace-request-approved-invitation"
+              >
                 {t('Your request for {company} was approved.', {
                   company: workspaceRequest.companyName,
                 })}
               </p>
             ) : null}
-            <p className="text-muted-foreground">
+            <p className="pub-body text-[var(--pub-fg-2)]">
               {pendingInvitations.length === 1
                 ? t('An invitation is waiting for your email address. Accept it to get started.')
                 : t(
                     'These invitations are waiting for your email address. Accept one to get started.',
                   )}
             </p>
-            <ul className="space-y-2">
+            <ul className="flex flex-col gap-3">
               {pendingInvitations.map(invitation => (
                 <li
                   key={invitation.id}
-                  className="flex items-center justify-between gap-4 rounded-md border p-3 text-start"
+                  className="pub-card flex items-center justify-between gap-4 p-4 text-start sm:p-5"
                 >
-                  <div>
-                    <p className="font-medium">
+                  <div className="min-w-0">
+                    <p className="text-base font-semibold text-[var(--pub-fg)]">
                       {invitation.businessName ?? t('Unnamed business')}
                     </p>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="pub-small mt-0.5 text-[var(--pub-fg-2)]">
                       {t('as {role}', { role: invitation.roleId })}
                     </p>
                   </div>
-                  <Button
+                  <PublicButton
                     onClick={() => void handleClaim(invitation.id)}
                     disabled={claiming}
                     className="shrink-0"
                   >
                     {t('Accept')}
-                  </Button>
+                  </PublicButton>
                 </li>
               ))}
             </ul>
           </>
         ) : hasPendingInvitation ? (
-          <p className="text-muted-foreground">
+          <p className="pub-body text-[var(--pub-fg-2)]">
             {t(
               'There is an invitation waiting for this email address, but signing in does not accept it. Open the invitation link you were given and accept it there. If you cannot find the link, ask the person who invited you to send it again.',
             )}
           </p>
         ) : isEmailUnverified ? (
-          <p className="text-muted-foreground">
+          <p className="pub-body text-[var(--pub-fg-2)]">
             {t(
               'We sent a verification link to your email address. Open it, then reload this page to continue.',
             )}
           </p>
         ) : (
           <>
-            <p className="text-muted-foreground">
+            <p className="pub-body text-[var(--pub-fg-2)]">
               {t('Accounter is invitation-only. This login is not linked to a business yet.')}
             </p>
-            <div className="space-y-3 text-start">
-              <section className="space-y-2 rounded-md border p-4">
-                <h2 className="font-medium">{t('Someone invited you')}</h2>
-                <p className="text-sm text-muted-foreground">
+            <div className="flex flex-col gap-4 text-start">
+              <section className="pub-card p-5 sm:p-6">
+                <h2 className="text-base font-semibold text-[var(--pub-fg)]">
+                  {t('Someone invited you')}
+                </h2>
+                <p className="pub-small mt-2 text-[var(--pub-fg-2)]">
                   {t(
                     'An invitation belongs to the email address it was sent to, and stays open for seven days. If it was sent to another address, sign out and sign in with that one. Otherwise ask the person who invited you to send a new one, then check again.',
                   )}
                 </p>
               </section>
-              <section className="space-y-2 rounded-md border p-4">
-                <h2 className="font-medium">{t('You want Accounter for your company')}</h2>
-                <WorkspaceRequestSection
-                  request={workspaceRequest}
-                  email={viewer?.email}
-                  onSent={setSentRequest}
-                />
+              <section className="pub-card p-5 sm:p-6">
+                <h2 className="text-base font-semibold text-[var(--pub-fg)]">
+                  {t('You want Accounter for your company')}
+                </h2>
+                <div className="mt-4">
+                  <WorkspaceRequestSection
+                    request={workspaceRequest}
+                    email={viewer?.email}
+                    onSent={setSentRequest}
+                  />
+                </div>
               </section>
             </div>
           </>
         )}
 
-        <div className="flex gap-2 justify-center">
-          <Button
-            variant={canClaim || hasNoInvitation ? 'outline' : 'default'}
+        <div className="flex flex-wrap gap-3 border-t border-[var(--pub-line)] pt-6">
+          <PublicButton
+            variant={canClaim || hasNoInvitation ? 'secondary' : 'primary'}
             onClick={handleCheckAgain}
           >
             {t('Check again')}
-          </Button>
-          <Button variant="outline" onClick={handleLogout}>
+          </PublicButton>
+          <PublicButton variant="secondary" onClick={handleLogout}>
             {t('Sign out')}
-          </Button>
+          </PublicButton>
         </div>
       </div>
-    </div>
+    </PublicAuthLayout>
   );
 }

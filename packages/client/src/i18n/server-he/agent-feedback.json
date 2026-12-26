@@ -1,0 +1,11 @@
+{
+  "{0} is {1} characters long. The limit is {2}: keep it to one sentence and put the rest in details": "{0} באורך {1} תווים. המגבלה היא {2}: השאירו משפט אחד והעבירו את השאר לפרטים",
+  "{0} is {1} characters long. The limit is {2}": "{0} באורך {1} תווים. המגבלה היא {2}",
+  "summary is empty. Say in one sentence what should change": "התמצית ריקה. כתבו במשפט אחד מה צריך להשתנות",
+  "Agent feedback is recorded for a business, and this request acts for none": "משוב הסוכן נרשם עבור עסק, והבקשה הזו אינה פועלת בשם אף עסק",
+  "Only platform operators (super admins) can set the status of agent feedback": "רק מפעילי הפלטפורמה (מנהלי על) יכולים לקבוע את סטטוס משוב הסוכן",
+  "This feedback was not saved: this user already sent {0} in the last 24 hours. Send it again later": "המשוב הזה לא נשמר: המשתמש הזה כבר שלח {0} ב-24 השעות האחרונות. שלחו אותו שוב מאוחר יותר",
+  "This feedback was not saved: this business already sent {0} in the last 24 hours. Send it again later": "המשוב הזה לא נשמר: העסק הזה כבר שלח {0} ב-24 השעות האחרונות. שלחו אותו שוב מאוחר יותר",
+  "Agent feedback \"{0}\" belongs to business \"{1}\", which is not the business this request writes to. Send the X-Business-Scope header with only that business id to change it": "משוב הסוכן \"{0}\" שייך לעסק \"{1}\", שאינו העסק שאליו הבקשה הזו כותבת. שלחו את הכותרת X-Business-Scope עם מזהה העסק הזה בלבד כדי לשנות אותו",
+  "Agent feedback \"{0}\" not found": "משוב הסוכן \"{0}\" לא נמצא"
+}

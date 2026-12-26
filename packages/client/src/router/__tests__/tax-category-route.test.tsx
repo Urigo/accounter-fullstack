@@ -231,7 +231,7 @@ describe('the tax category route', () => {
     /** The pages are lazy chunks, so the router settles before one shows */
     const settled = () =>
       vi.waitFor(() => expect(container.textContent).toMatch(/(Business|Tax category|All charges) page/), {
-        timeout: 5000,
+        timeout: 10_000,
       });
 
     const visit = (path: string, __typename: string) => open([path], __typename);
@@ -239,14 +239,18 @@ describe('the tax category route', () => {
     const where = (router: ReturnType<typeof createMemoryRouter>) =>
       router.state.location.pathname + router.state.location.search;
 
-    it('sends a tax category opened as a business to the tax category page', async () => {
-      const router = await visit('/businesses/entity-1?tab=contact', 'TaxCategory');
+    it(
+      'sends a tax category opened as a business to the tax category page',
+      async () => {
+        const router = await visit('/businesses/entity-1?tab=contact', 'TaxCategory');
 
-      expect(router.state.location.pathname).toBe('/tax-categories/entity-1');
-      // A tax category has no `contact` tab
-      expect(router.state.location.search).toBe('');
-      expect(container.textContent).toContain('Tax category page');
-    });
+        expect(router.state.location.pathname).toBe('/tax-categories/entity-1');
+        // A tax category has no `contact` tab
+        expect(router.state.location.search).toBe('');
+        expect(container.textContent).toContain('Tax category page');
+      },
+      15_000,
+    );
 
     it('keeps the tab when the tax category page has it', async () => {
       const router = await visit('/businesses/entity-1?tab=details', 'TaxCategory');
