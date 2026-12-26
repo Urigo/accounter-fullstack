@@ -2,6 +2,8 @@ import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
@@ -131,6 +133,8 @@ async function ledgerWorkbook(): Promise<Record<string, SheetRecords>> {
       },
     ],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => ENTITIES }],
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       ChargesProvider,
       {
