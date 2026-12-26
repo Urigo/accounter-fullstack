@@ -1,0 +1,23 @@
+{
+  "Tenant transaction failed while committing; outcome unknown: {0}": "עסקת הדייר נכשלה בזמן האישור; התוצאה אינה ידועה: {0}",
+  "Alias \"{0}\" is already in use": "הכינוי \"{0}\" כבר בשימוש",
+  "Alias not found or not authorized": "הכינוי לא נמצא או שאין הרשאה",
+  "An active alias already exists for this address": "כבר קיים כינוי פעיל לכתובת הזו",
+  "Failed to prepare email documents for ingest": "הכנת מסמכי האימייל לקליטה נכשלה",
+  "Tag not found": "התגית לא נמצאה",
+  "A rule already tags mail from {0} with this tag": "כבר קיים כלל שמתייג דואר מ-{0} בתגית הזו",
+  "Rule not found or not authorized": "הכלל לא נמצא או שאין הרשאה",
+  "Alias must not be empty": "הכינוי לא יכול להיות ריק",
+  "Failed to create email alias": "יצירת כינוי האימייל נכשלה",
+  "Failed to update email alias": "עדכון כינוי האימייל נכשל",
+  "Failed to process ingest control request": "עיבוד בקשת השליטה בקליטה נכשל",
+  "Failed to process email ingest request": "עיבוד בקשת קליטת האימייל נכשל",
+  "\"{0}\" is not an email address": "\"{0}\" אינה כתובת אימייל",
+  "Failed to create sender tag rule": "יצירת כלל תגית השולח נכשלה",
+  "Failed to update sender tag rule": "עדכון כלל תגית השולח נכשל",
+  "Failed to delete sender tag rule": "מחיקת כלל תגית השולח נכשלה",
+  "Tag ID=\"{0}\" not found": "תגית במזהה \"{0}\" לא נמצאה",
+  "Error generating charge for email id={0}: {1}": "שגיאה ביצירת חיוב עבור אימייל מזהה {0}: {1}",
+  "Charge creation failed for email id={0}": "יצירת החיוב עבור אימייל מזהה {0} נכשלה",
+  "Failed to insert email documents": "הכנסת מסמכי האימייל נכשלה"
+}

@@ -10,3 +10,4 @@ Redesigns the public site and auth screens in a Penny-inspired editorial fintech
 - The language and login controls are icon buttons in the header and mobile menu; the 12 trust tiles carry line icons per kind; the 3D opening remains the one showpiece.
 - SEO: explicit indexable robots directives and theme colours, Twitter card fields, square 512 logo and apple-touch-icon, richer JSON-LD (Organization, WebSite, WebPage, SoftwareApplication with featureList, FAQPage), tighter titles and descriptions within search display limits; sitemap and hreflang kept.
 - Open Graph images redrawn in the new layout; palette contrast test updated.
+- Frontend test stability: added the missing Hebrew server messages for agent feedback, email ingestion and scraper ingestion, taught the server-message translator to recognise short two-value templates such as `{0} failed: {1}`, and made the workspace-request and tax-category tests independent of the machine's locale and load speed.
