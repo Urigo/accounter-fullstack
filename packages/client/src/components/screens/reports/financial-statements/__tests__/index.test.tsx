@@ -19,12 +19,16 @@ const {
   saveMock,
   initializeMock,
   refetchDocumentMock,
+  refetchFinalMock,
+  finalizeMock,
   location,
   selects,
 } = vi.hoisted(() => ({
   selects: new Map<string, (value: string) => void>(),
   useQueryMock: vi.fn(),
   refetchDocumentMock: vi.fn(async () => undefined),
+  refetchFinalMock: vi.fn(async () => undefined),
+  finalizeMock: vi.fn(),
   navigateMock: vi.fn(),
   saveMock: vi.fn(),
   initializeMock: vi.fn(),
@@ -59,6 +63,13 @@ vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', () => 
   useSaveFinancialStatementsSettings: () => ({
     fetching: false,
     saveFinancialStatementsSettings: saveMock,
+  }),
+}));
+
+vi.mock('../../../../../hooks/use-finalize-financial-statements.js', () => ({
+  useFinalizeFinancialStatements: () => ({
+    fetching: false,
+    finalizeFinancialStatements: finalizeMock,
   }),
 }));
 
@@ -128,6 +139,9 @@ let templatePauses: (boolean | undefined)[] = [];
 /** What the server answers for the year's document: null when it built none */
 let documentAnswer: ReturnType<typeof statementsFixture> | null = statementsFixture();
 let documentPauses: (boolean | undefined)[] = [];
+/** The copy stored when the year was finalized; null for a year that was not */
+let finalAnswer: ReturnType<typeof statementsFixture> | null = null;
+let finalPauses: (boolean | undefined)[] = [];
 
 /** Answers each query by its document: the settings and the templates */
 function answer(settingsInfo: Info, templatesError?: Error) {
@@ -135,6 +149,13 @@ function answer(settingsInfo: Info, templatesError?: Error) {
     ({ query, variables, pause }: { query: string; variables: Variables; pause?: boolean }) => {
       if (query === 'FinancialStatementsQuery') {
         return [{ data: { financialStatementsSettings: settingsInfo }, fetching: false }, vi.fn()];
+      }
+      if (query === 'UseStatementsDocumentQuery' && variables['version'] === 'FINAL') {
+        finalPauses.push(pause);
+        return [
+          { data: pause ? undefined : { financialStatements: finalAnswer }, fetching: false },
+          refetchFinalMock,
+        ];
       }
       if (query === 'UseStatementsDocumentQuery') {
         documentPauses.push(pause);
@@ -223,7 +244,11 @@ describe('FinancialStatements', () => {
     templatePauses = [];
     documentAnswer = statementsFixture();
     documentPauses = [];
+    finalAnswer = null;
+    finalPauses = [];
     refetchDocumentMock.mockClear();
+    refetchFinalMock.mockClear();
+    finalizeMock.mockReset();
     location.search = '?year=2025';
   });
   afterEach(() => {
@@ -257,9 +282,16 @@ describe('FinancialStatements', () => {
     expect(byTestId(el, 'statements-document')).toBeTruthy();
     expect(el.querySelector('[data-testid="statements-checks"]')).toBeNull();
     expect(useQueryMock).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'UseStatementsDocumentQuery', variables: { year: 2025 } }),
+      expect.objectContaining({
+        query: 'UseStatementsDocumentQuery',
+        variables: { year: 2025, version: 'DRAFT' },
+      }),
     );
     expect(documentPauses.at(-1)).toBe(false);
+    // the year was never finalized: no switch, and the final copy is not asked for
+    expect(el.querySelector('[data-testid="version-switch"]')).toBeNull();
+    expect(finalPauses.every(Boolean)).toBe(true);
+    expect(byTestId(el, 'open-finalize').textContent).toBe('Finalize');
     expect([...el.querySelectorAll('[role="tab"]')].slice(3).map(tab => tab.textContent)).toEqual([
       'Balance sheet',
       'Profit and loss',
@@ -671,6 +703,134 @@ describe('FinancialStatements', () => {
     ]) {
       expect(hidden.className).toContain('print:hidden');
     }
+  });
+
+  const finalized = (over: Record<string, unknown> = {}) => ({
+    finalizedAt: '2026-04-01T09:00:00.000Z',
+    finalizeReason: 'The notes are reviewed on paper',
+    ...over,
+  });
+  const pressed = (el: HTMLElement) =>
+    [...byTestId(el, 'version-switch').querySelectorAll('button')].map(button => [
+      button.textContent,
+      button.getAttribute('aria-pressed'),
+    ]);
+  const versionButton = (el: HTMLElement, version: string) =>
+    byTestId(el, 'version-switch').querySelector(`[data-version="${version}"]`);
+
+  it('shows the final copy of a finalized year, with when and why, and no draft mark', async () => {
+    documentAnswer = statementsFixture(finalized({ differsFromFinal: false }));
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL', id: 'owner:2025:final' }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+
+    expect(pressed(el)).toEqual([
+      ['Draft', 'false'],
+      ['Final', 'true'],
+    ]);
+    expect(finalPauses.at(-1)).toBe(false);
+    expect(el.querySelector('[data-testid="draft-mark"]')).toBeNull();
+    expect(byTestId(el, 'finalized-line').textContent).toContain('Finalized on April 1, 2026');
+    expect(byTestId(el, 'finalize-reason-line').textContent).toBe(
+      'Reason: The notes are reviewed on paper',
+    );
+    expect(byTestId(el, 'finalized-line').parentElement?.className).toContain('print:hidden');
+    expect(byTestId(el, 'open-finalize').textContent).toBe('Finalize again');
+    expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
+  });
+
+  it('switches between the draft and the final copy', async () => {
+    documentAnswer = statementsFixture(finalized({ differsFromFinal: false }));
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL', finalizeReason: null }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(el.querySelector('[data-testid="finalize-reason-line"]')).toBeNull();
+
+    await click(versionButton(el, 'DRAFT'));
+    expect(pressed(el)).toEqual([
+      ['Draft', 'true'],
+      ['Final', 'false'],
+    ]);
+    expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
+    expect(el.querySelector('[data-testid="finalized-line"]')).toBeNull();
+    // the draft equals the final copy: nothing to say
+    expect(el.querySelector('[data-testid="differs-from-final"]')).toBeNull();
+    expect(finalPauses.at(-1)).toBe(true);
+
+    await click(versionButton(el, 'FINAL'));
+    expect(byTestId(el, 'finalized-line')).toBeTruthy();
+    expect(el.querySelector('[data-testid="draft-mark"]')).toBeNull();
+  });
+
+  it('opens on the draft, with a hint, when it has moved on from the final copy', async () => {
+    documentAnswer = statementsFixture(finalized({ differsFromFinal: true }));
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL' }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(pressed(el)).toEqual([
+      ['Draft', 'true'],
+      ['Final', 'false'],
+    ]);
+    expect(byTestId(el, 'differs-from-final').textContent).toBe(
+      'The books or settings changed since the statements were finalized',
+    );
+    expect(byTestId(el, 'open-finalize').textContent).toBe('Finalize again');
+    expect(el.querySelectorAll('[data-testid="draft-mark"]').length).toBeGreaterThan(0);
+  });
+
+  it("always shows the draft's checks, whichever copy the document shows", async () => {
+    documentAnswer = statementsFixture(finalized({ differsFromFinal: false }));
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL', checks: [] }));
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(pressed(el)[1]).toEqual(['Final', 'true']);
+    expect(byTestId(el, 'failed-checks-count').textContent).toBe('2');
+    await openTab(el, 'Checks');
+    expect(byTestId(el, 'checks-summary').textContent).toBe('2 checks fail');
+  });
+
+  it('finalizes with a reason, then shows the final copy and reads both again', async () => {
+    answer(info());
+    finalizeMock.mockImplementation(async () => {
+      documentAnswer = statementsFixture(finalized({ differsFromFinal: false }));
+      finalAnswer = statementsFixture(finalized({ status: 'FINAL' }));
+      return { id: 'owner:2025', year: 2025, status: 'FINAL', ...finalized() };
+    });
+    const el = await render(<FinancialStatements />);
+
+    await click(byTestId(el, 'open-finalize'));
+    const reason = document.body.querySelector<HTMLTextAreaElement>(
+      '[data-testid="finalize-reason"]',
+    )!;
+    await typeIntoArea(reason, 'The notes are reviewed on paper');
+    await click(document.body.querySelector('[data-testid="confirm-finalize"]'));
+
+    expect(finalizeMock).toHaveBeenCalledWith({
+      year: 2025,
+      reason: 'The notes are reviewed on paper',
+    });
+    expect(document.body.querySelector('[data-testid="finalize-dialog"]')).toBeNull();
+    expect(refetchDocumentMock).toHaveBeenCalledTimes(1);
+    expect(refetchFinalMock).toHaveBeenCalledTimes(1);
+    expect(pressed(el)[1]).toEqual(['Final', 'true']);
+    expect(byTestId(el, 'finalized-line')).toBeTruthy();
+    expect(el.querySelector('[data-testid="draft-mark"]')).toBeNull();
+  });
+
+  it('cannot finalize while the settings have unsaved changes, and says why', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect((byTestId(el, 'open-finalize') as HTMLButtonElement).disabled).toBe(false);
+    expect(el.querySelector('[data-testid="finalize-blocked"]')).toBeNull();
+
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    expect((byTestId(el, 'open-finalize') as HTMLButtonElement).disabled).toBe(true);
+    expect(byTestId(el, 'finalize-blocked').textContent).toBe(
+      'Save the settings before finalizing the statements',
+    );
+
+    await click(byTestId(el, 'save-settings'));
+    expect((byTestId(el, 'open-finalize') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('changes the year without asking when nothing was changed', async () => {

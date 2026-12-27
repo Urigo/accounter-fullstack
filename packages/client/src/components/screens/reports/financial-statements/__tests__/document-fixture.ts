@@ -70,6 +70,9 @@ export function statementsFixture(over: Record<string, unknown> = {}) {
     id: 'owner:2025',
     year: 2025,
     status: 'DRAFT',
+    finalizedAt: null as string | null,
+    finalizeReason: null as string | null,
+    differsFromFinal: null as boolean | null,
     hasComparatives: true,
     company: { name: 'אקמה תוכנה בע"מ', registrationNumber: '515000000' },
     titles: {
