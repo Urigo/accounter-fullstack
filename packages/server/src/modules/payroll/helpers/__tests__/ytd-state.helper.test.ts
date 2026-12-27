@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyYtdState, type YtdState } from '../payroll-engine.js';
-import { addSalaryRowToYtd, buildYtdState, type SalaryHistoryRow } from '../ytd-state.helper.js';
+import {
+  addSalaryRowToYtd,
+  buildYtdState,
+  missingMonthsOfYear,
+  type SalaryHistoryRow,
+} from '../ytd-state.helper.js';
 
 function salaryRow(month: string, overrides: Partial<SalaryHistoryRow> = {}): SalaryHistoryRow {
   return {
@@ -257,5 +262,39 @@ describe('buildYtdState', () => {
     });
     expect(state.gross).toBe(20_000);
     expect(state.source).toBe('PAYSLIPS');
+  });
+});
+
+describe('missingMonthsOfYear', () => {
+  const missing = (
+    month: `${number}-${number}`,
+    startDate: string,
+    { payslips = [] as string[], records = [] as string[] } = {},
+  ) =>
+    missingMonthsOfYear({
+      month,
+      payslips: payslips.map(stored => ({ month: stored, ytd: emptyYtdState(2026) })),
+      salaryRows: records.map(stored => salaryRow(stored)),
+      context: { startDate },
+    });
+
+  it('names every earlier month of the tax year with neither a payslip nor a salary record', () => {
+    expect(
+      missing('2026-06', '2020-01-01', {
+        payslips: ['2026-01', '2026-04'],
+        records: ['2025-12', '2026-02', '2026-06', '2026-07'],
+      }),
+    ).toEqual(['2026-03', '2026-05']);
+    expect(missing('2026-04', '2020-01-01')).toEqual(['2026-01', '2026-02', '2026-03']);
+  });
+
+  it('starts from the month the worker started in', () => {
+    expect(missing('2026-06', '2026-04-20')).toEqual(['2026-04', '2026-05']);
+    expect(missing('2026-06', '2026-04-20', { records: ['2026-04', '2026-05'] })).toEqual([]);
+    expect(missing('2026-06', '2026-06-01')).toEqual([]);
+  });
+
+  it('is empty in January, whatever the year before has', () => {
+    expect(missing('2026-01', '2020-01-01')).toEqual([]);
   });
 });

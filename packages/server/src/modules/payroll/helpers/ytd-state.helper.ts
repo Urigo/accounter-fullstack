@@ -10,7 +10,7 @@ import {
   type LeaveSalaryRow,
 } from '../../salaries/helpers/leave-balance.helper.js';
 import type { YearMonth } from './month.helper.js';
-import { previousMonth, yearOf } from './month.helper.js';
+import { monthOfDate, monthsOfYear, previousMonth, yearOf } from './month.helper.js';
 import { emptyYtdState, trimBlMonths, type YtdState } from './payroll-engine.js';
 
 type Numeric = string | number | null | undefined;
@@ -227,6 +227,31 @@ function carryIntoYear(state: YtdState, taxYear: number): YtdState {
   };
 }
 
+/** What is stored of a worker when `month` is calculated: payslips and salary records. */
+export interface StoredHistory {
+  month: YearMonth;
+  payslips: readonly StoredPayslipYtd[];
+  salaryRows: readonly SalaryHistoryRow[];
+  context?: HistoryContext;
+}
+
+/**
+ * The months the worker was employed in, in the tax year of `month` and before it, that have neither
+ * a payslip nor a salary record. The year-to-date state of `buildYtdState` does not count them.
+ */
+export function missingMonthsOfYear({
+  month,
+  payslips,
+  salaryRows,
+  context,
+}: StoredHistory): YearMonth[] {
+  const stored = new Set([...payslips, ...salaryRows].map(row => row.month));
+  const started = context?.startDate ? monthOfDate(context.startDate) : '';
+  return monthsOfYear(yearOf(month)).filter(
+    earlier => earlier >= started && earlier < month && !stored.has(earlier),
+  );
+}
+
 /**
  * The year-to-date state a worker starts `month` with.
  *
@@ -237,12 +262,7 @@ function carryIntoYear(state: YtdState, taxYear: number): YtdState {
  * payroll system, or entered by hand. Rows of an earlier tax year add only to the Bituach Leumi
  * history (a payment is spread over the 11 months before it) and the balances.
  */
-export function buildYtdState(params: {
-  month: YearMonth;
-  payslips: readonly StoredPayslipYtd[];
-  salaryRows: readonly SalaryHistoryRow[];
-  context?: HistoryContext;
-}): YtdState {
+export function buildYtdState(params: StoredHistory): YtdState {
   const { month } = params;
   const taxYear = yearOf(month);
 
