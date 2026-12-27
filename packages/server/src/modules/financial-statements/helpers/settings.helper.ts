@@ -30,6 +30,13 @@ const body = z.string().max(100_000);
 const nodeIds = z.array(z.string().min(1).max(100)).max(2000);
 const side = z.enum(['debit', 'credit']);
 const date = z.string().regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd');
+/**
+ * How a row with `splitBySignTo` decides what moves: each account by its own balance, or the whole
+ * row by the net of its accounts.
+ */
+const splitBy = z.enum(['account', 'net']);
+/** How zero prints beside a figure of the other year */
+const zeroText = z.enum(['0', '-']);
 
 const noteRow = z
   .object({
@@ -37,6 +44,7 @@ const noteRow = z
     label,
     nodeIds,
     splitBySignTo: key.optional(),
+    splitBy: splitBy.optional(),
   })
   .strict();
 
@@ -51,26 +59,41 @@ const itemRow = z
     side,
     nodeIds,
     splitBySignTo: key.optional(),
+    splitBy: splitBy.optional(),
     noteKey: key.optional(),
     noteRows: z.array(noteRow).max(100).optional(),
     alwaysShow: z.boolean().optional(),
   })
   .strict();
 
-const sumRow = z
+const terms = z
+  .array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict())
+  .max(200);
+
+/** A subtotal may print with no label: a line with a figure under the rows it adds up. */
+const subtotalRow = z
   .object({
-    kind: z.enum(['subtotal', 'total']),
+    kind: z.literal('subtotal'),
+    key,
+    label: line,
+    labelWhenNegative: label.optional(),
+    side,
+    terms,
+  })
+  .strict();
+
+const totalRow = z
+  .object({
+    kind: z.literal('total'),
     key,
     label,
     labelWhenNegative: label.optional(),
     side,
-    terms: z
-      .array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict())
-      .max(200),
+    terms,
   })
   .strict();
 
-const row = z.discriminatedUnion('kind', [headingRow, itemRow, sumRow]);
+const row = z.discriminatedUnion('kind', [headingRow, itemRow, subtotalRow, totalRow]);
 
 const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), body }).strict(),
@@ -80,6 +103,13 @@ const block = z.discriminatedUnion('type', [
       type: z.literal('table'),
       columns: z.array(line).max(20),
       rows: z.array(z.array(z.string().max(2000)).max(20)).max(500),
+      /** the last row is the table's total */
+      totalRow: z.boolean().optional(),
+      /** a second header level above the columns; the spans add up to the number of columns */
+      headerGroups: z
+        .array(z.object({ label: line, span: z.number().int().min(1).max(20) }).strict())
+        .max(20)
+        .optional(),
     })
     .strict(),
 ]);
@@ -123,6 +153,8 @@ export const statementsSettingsSchema = z
             closing: line,
           })
           .strict(),
+        /** false: the dividend prints as a plain figure, under a label that says it is deducted */
+        dividendInBrackets: z.boolean().optional(),
       })
       .strict()
       .nullable(),
@@ -142,6 +174,8 @@ export const statementsSettingsSchema = z
         signerName: line,
         signerTitle: line,
         date: date.nullable(),
+        /** print a line for the auditor to sign on */
+        signatureLine: z.boolean().optional(),
       })
       .strict(),
     // the keys are checked against the rows, whose keys are valid
@@ -155,17 +189,42 @@ export const statementsSettingsSchema = z
               value => Number.isFinite(value) && Math.abs(value) <= MAX_OVERRIDE_AMOUNT,
               'An amount must be a number of at most 10,000,000,000,000',
             ),
-          remark: line,
+          /** printed as a footnote of the row; none when omitted or blank */
+          remark: line.optional(),
         })
         .strict(),
     ),
+    /** captions that replace the document's own; a blank one keeps the default */
+    titles: z
+      .object({
+        document: line.optional(),
+        balanceSheet: line.optional(),
+        profitAndLoss: line.optional(),
+        notes: line.optional(),
+        contents: line.optional(),
+        note: line.optional(),
+        currency: line.optional(),
+      })
+      .strict()
+      .optional(),
+    texts: z
+      .object({
+        /** the line under each statement; an empty string prints none */
+        integralNotesLine: z.string().max(1000).optional(),
+      })
+      .strict()
+      .optional(),
+    zeroText: z
+      .object({ statements: zeroText.optional(), notes: zeroText.optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 
 export type StatementsSettings = z.infer<typeof statementsSettingsSchema>;
 export type StatementRow = z.infer<typeof row>;
 export type StatementItemRow = z.infer<typeof itemRow>;
-export type StatementSumRow = z.infer<typeof sumRow>;
+export type StatementSumRow = z.infer<typeof subtotalRow> | z.infer<typeof totalRow>;
 export type StatementNoteRow = z.infer<typeof noteRow>;
 export type StatementNote = z.infer<typeof note>;
 export type StatementNoteBlock = z.infer<typeof block>;
@@ -294,9 +353,14 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
           : [],
       ),
     );
-    const checkSplit = (source: { key: string; splitBySignTo?: string }) => {
+    const checkSplit = (source: { key: string; splitBySignTo?: string; splitBy?: string }) => {
       const target = source.splitBySignTo;
       if (target === undefined) {
+        if (source.splitBy !== undefined) {
+          errors.push(
+            `The row "${source.key}" says how its balances of the other sign are decided (splitBy) and names no row to move them to (splitBySignTo).`,
+          );
+        }
         return;
       }
       const ref = rows.get(target);
@@ -365,6 +429,19 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
       ) {
         errors.push(
           `A table of the note "${noteKey}" has a row whose number of cells differs from its ${noteBlock.columns.length} columns.`,
+        );
+      }
+      if (noteBlock.type === 'table' && noteBlock.headerGroups?.length) {
+        const spanned = noteBlock.headerGroups.reduce((total, group) => total + group.span, 0);
+        if (spanned !== noteBlock.columns.length) {
+          errors.push(
+            `The header groups of a table of the note "${noteKey}" span ${spanned} columns, and the table has ${noteBlock.columns.length}.`,
+          );
+        }
+      }
+      if (noteBlock.type === 'table' && noteBlock.totalRow && noteBlock.rows.length === 0) {
+        errors.push(
+          `A table of the note "${noteKey}" marks its last row as a total and has no rows.`,
         );
       }
     }

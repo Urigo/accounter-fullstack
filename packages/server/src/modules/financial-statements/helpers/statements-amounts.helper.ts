@@ -1,10 +1,11 @@
+import { balanceSide } from '../../reports/helpers/dynamic-report-sign-split.helper.js';
 import type { StatementItemRow, StatementRow } from './settings.helper.js';
 import type { ClaimingRow, StatementClaims } from './statements-claims.helper.js';
 
 /**
  * The exact amount of every row of a statement for one date or year
  * (`docs/financial-statements/spec.md`, "How an amount is computed", steps 3 to 6). Amounts are
- * whole agorot.
+ * agorot as the ledger adds up to them, fractions of an agora included: nothing is rounded here.
  */
 
 export type AccountAmount = {
@@ -21,6 +22,17 @@ export type StatementAmounts = {
    * moved. An item's list holds its own accounts only, not those of its note rows.
    */
   accounts: Map<string, AccountAmount[]>;
+  /**
+   * The row each account belongs to at this date or in this year. The statement's own claims,
+   * unless the template has branches that send balances of one side elsewhere: then the claims
+   * of the template as it is split by this date's figures.
+   */
+  claims: StatementClaims;
+  /**
+   * The accounts the template's own rule shows under another branch at this date, each with the
+   * name of that branch.
+   */
+  movedByTemplate: ReadonlyMap<string, string>;
 };
 
 /** A sum of the ledger (credit less debit) as an amount that is positive on `side`. */
@@ -31,6 +43,16 @@ const sumOf = (list: readonly AccountAmount[]): number =>
   list.reduce((total, { amount }) => total + amount, 0);
 
 /**
+ * Whether a sum of the ledger (credit less debit, in agorot) is on the other side of a row. Which
+ * side a balance is on, or none, is the dynamic report's rule (`balanceSide`, which takes shekels
+ * with a debit as positive): a balance of under half an agora has no side.
+ */
+const onOtherSide = (sum: number, side: StatementItemRow['side']): boolean => {
+  const balance = balanceSide(sum === 0 ? 0 : -sum / 100);
+  return balance !== null && balance !== side;
+};
+
+/**
  * @param sumOfAccount the account's sum in agorot, credit less debit: its balance at the date for
  *   a balance sheet, its movement in the year for a profit and loss
  */
@@ -39,9 +61,21 @@ export function computeStatementAmounts(
   claimingRows: readonly ClaimingRow[],
   claims: StatementClaims,
   sumOfAccount: (accountId: string) => number,
+  /** accounts the template's own rule already moved: a row's `splitBySignTo` leaves them */
+  movedByTemplate: ReadonlyMap<string, string> = new Map(),
 ): StatementAmounts {
   const claimingByKey = new Map(claimingRows.map(row => [row.key, row]));
   const accounts = new Map<string, AccountAmount[]>(claimingRows.map(row => [row.key, []]));
+
+  // A row that splits by its net decides once for all its accounts, on what they add up to
+  // (credit less debit). An account the template placed here by its own rule is not one of them.
+  const netOf = new Map<string, number>();
+  for (const [accountId, rowKey] of claims.rowOf) {
+    const row = claimingByKey.get(rowKey);
+    if (row?.splitBySignTo && row.splitBy === 'net' && !movedByTemplate.has(accountId)) {
+      netOf.set(rowKey, (netOf.get(rowKey) ?? 0) + sumOfAccount(accountId));
+    }
+  }
 
   for (const [accountId, rowKey] of claims.rowOf) {
     const sum = sumOfAccount(accountId);
@@ -51,9 +85,16 @@ export function computeStatementAmounts(
     }
     let target = row;
     let amount = oriented(sum, row.side);
-    // An account on the other side of its row moves to the row named for that, once: the target's
-    // own `splitBySignTo` is not followed.
-    const other = amount < 0 && row.splitBySignTo ? claimingByKey.get(row.splitBySignTo) : null;
+    // What is on the other side of its row moves to the row named for that, once: the target's
+    // own `splitBySignTo` is not followed. By default each account moves on its own balance; with
+    // `splitBy: 'net'` the whole row moves when its accounts together are on the other side. An
+    // amount under half an agora has no side, and stays. An account moves once: one that the
+    // template's own rule placed in this row is not moved again.
+    const moves =
+      row.splitBySignTo !== undefined &&
+      !movedByTemplate.has(accountId) &&
+      onOtherSide(row.splitBy === 'net' ? (netOf.get(rowKey) ?? 0) : sum, row.side);
+    const other = moves && row.splitBySignTo ? claimingByKey.get(row.splitBySignTo) : null;
     if (other) {
       target = other;
       amount = oriented(sum, other.side);
@@ -103,5 +144,5 @@ export function computeStatementAmounts(
     amountOf(key);
   }
 
-  return { amounts, accounts };
+  return { amounts, accounts, claims, movedByTemplate };
 }

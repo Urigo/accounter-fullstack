@@ -13,12 +13,21 @@ import {
 } from './statements-computation.helper.js';
 import { RETAINED_EARNINGS_ROW_KEYS, type ModelCheck } from './statements-model.helper.js';
 import type { StatementsPresentation } from './statements-presentation.helper.js';
-import { agorotOf, exactText, wholeText } from './statements-text.helper.js';
+import {
+  agorotOf,
+  exactText,
+  isNothing,
+  sameAmount,
+  wholeAgorot,
+  wholeText,
+} from './statements-text.helper.js';
 
 /**
- * The checks of a draft (`docs/financial-statements/spec.md`, "Checks"), on exact amounts. Each is
- * one sentence, with one more sentence per offender that names the account or the row. An amount
- * of an account is shown as the dynamic report shows it: a debit balance is positive.
+ * The checks of a draft (`docs/financial-statements/spec.md`, "Checks"), on the sums as they were
+ * added up, before any rounding: two sums are equal when they differ by less than half an agora.
+ * Each check is one sentence, with one more sentence per offender that names the account or the
+ * row. An amount of an account is shown as the dynamic report shows it: a debit balance is
+ * positive.
  */
 
 const NOT_CHECKED_MESSAGE =
@@ -33,8 +42,16 @@ const notChecked = (key: string): ModelCheck => ({
 
 const quoted = (labels: readonly string[]): string => labels.map(label => `"${label}"`).join(', ');
 
-const byName = (first: { name: string }, second: { name: string }): number =>
-  first.name < second.name ? -1 : first.name > second.name ? 1 : 0;
+/** By the account's name, then the year: the current year before the prior one. */
+const byName = (
+  first: { name: string; year?: number },
+  second: { name: string; year?: number },
+): number =>
+  first.name < second.name
+    ? -1
+    : first.name > second.name
+      ? 1
+      : (second.year ?? 0) - (first.year ?? 0);
 
 type Context = { computation: StatementsComputation; presentation: StatementsPresentation };
 
@@ -93,31 +110,42 @@ function checkLinks({ computation }: Context): ModelCheck {
 }
 
 function checkAllPlaced({ computation, presentation }: Context): ModelCheck {
-  const outsideTemplate: { name: string; message: string }[] = [];
-  const underNoRow: { name: string; message: string }[] = [];
-  const movedUnderNoRow: { name: string; message: string }[] = [];
-  const movedOutsideTemplate: { name: string; message: string }[] = [];
+  // An account is listed once for each year in which it has a figure.
+  type Unplaced = { name: string; year: number; message: string };
+  const outsideTemplate: Unplaced[] = [];
+  const underNoRow: Unplaced[] = [];
+  const movedUnderNoRow: Unplaced[] = [];
+  const movedOutsideTemplate: Unplaced[] = [];
 
   const balanceSheet = computation.templates.balanceSheet;
-  const balanceSheetClaims = computation.claims.balanceSheet;
-  if (balanceSheet && balanceSheetClaims) {
+  if (balanceSheet && computation.claims.balanceSheet) {
     const inTemplate = new Set(balanceSheet.index.accountIds);
-    const reported = new Set<string>();
     for (const column of presentation.columns) {
+      const { year } = column;
+      // the year's own claims: the template may place an account elsewhere by its balance
+      const claims = column.balanceSheet?.claims ?? computation.claims.balanceSheet;
       for (const [accountId, balance] of column.balances) {
-        if (balance === 0 || balanceSheetClaims.rowOf.has(accountId) || reported.has(accountId)) {
+        if (isNothing(balance) || claims.rowOf.has(accountId)) {
           continue;
         }
-        reported.add(accountId);
         const name = computation.accountName(accountId);
-        if (inTemplate.has(accountId)) {
+        const branch = column.balanceSheet?.movedByTemplate.get(accountId);
+        if (branch !== undefined) {
           underNoRow.push({
             name,
+            year,
+            message: `"${name}" has a balance of ${exactText(-balance)} at the end of ${column.year}, which the balance sheet template shows under "${branch}", and no row is linked to that branch.`,
+          });
+        } else if (inTemplate.has(accountId)) {
+          underNoRow.push({
+            name,
+            year,
             message: `"${name}" has a balance of ${exactText(-balance)} at the end of ${column.year} and sits in the balance sheet template under no linked row.`,
           });
         } else {
           outsideTemplate.push({
             name,
+            year,
             message: `"${name}" has a balance of ${exactText(-balance)} at the end of ${column.year} and is not in the balance sheet template.`,
           });
         }
@@ -126,28 +154,35 @@ function checkAllPlaced({ computation, presentation }: Context): ModelCheck {
   }
 
   const profitAndLoss = computation.templates.profitAndLoss;
-  const profitAndLossClaims = computation.claims.profitAndLoss;
-  if (profitAndLoss && profitAndLossClaims) {
+  if (profitAndLoss && computation.claims.profitAndLoss) {
     const inTemplate = new Set(profitAndLoss.index.accountIds);
     const { accounts } = computation.input;
-    const reported = new Set<string>();
     for (const column of presentation.columns) {
+      const { year } = column;
+      const claims = column.profitAndLoss?.claims ?? computation.claims.profitAndLoss;
       for (const [accountId, movement] of column.movements) {
-        if (movement === 0 || profitAndLossClaims.rowOf.has(accountId) || reported.has(accountId)) {
+        if (isNothing(movement) || claims.rowOf.has(accountId)) {
           continue;
         }
         const name = computation.accountName(accountId);
-        if (inTemplate.has(accountId)) {
-          reported.add(accountId);
+        const branch = column.profitAndLoss?.movedByTemplate.get(accountId);
+        if (branch !== undefined) {
           movedUnderNoRow.push({
             name,
+            year,
+            message: `"${name}" has a movement of ${exactText(-movement)} in ${column.year}, which the profit and loss template shows under "${branch}", and no row is linked to that branch.`,
+          });
+        } else if (inTemplate.has(accountId)) {
+          movedUnderNoRow.push({
+            name,
+            year,
             message: `"${name}" has a movement of ${exactText(-movement)} in ${column.year} and sits in the profit and loss template under no linked row.`,
           });
         } else if (isProfitLossSortCode(accounts.get(accountId)?.sortCode)) {
           // An account the template does not know is a profit and loss one by its sort code.
-          reported.add(accountId);
           movedOutsideTemplate.push({
             name,
+            year,
             message: `"${name}" has a profit and loss sort code and a movement of ${exactText(-movement)} in ${column.year}, and is not in the profit and loss template.`,
           });
         }
@@ -190,14 +225,30 @@ function checkBalanceSheetEqual({ computation, presentation }: Context): ModelCh
   const rows = computation.input.settings.statements.balanceSheet;
   const problems: string[] = [];
   let first: { year: number; difference: number } | null = null;
+  let ledger: { year: number; difference: number } | null = null;
   for (const column of presentation.columns) {
+    // Books whose debits and credits differ cannot give a balance sheet that balances.
+    if (!isNothing(column.ledgerDifference)) {
+      ledger ??= { year: column.year, difference: Math.abs(column.ledgerDifference) };
+      problems.push(
+        `In the ledger up to the end of ${column.year} the debits and the credits of all the accounts differ by ${exactText(Math.abs(column.ledgerDifference))}, so the ledger itself does not balance.`,
+      );
+    }
     const { debit, credit } = sidesOf(rows, column);
-    if (debit !== credit) {
+    if (!sameAmount(debit, credit)) {
       first ??= { year: column.year, difference: Math.abs(debit - credit) };
       problems.push(
         `In ${column.year} the debit side items of the balance sheet add up to ${exactText(debit)} and the credit side items to ${exactText(credit)}, a difference of ${exactText(Math.abs(debit - credit))}.`,
       );
     }
+  }
+  if (ledger) {
+    return {
+      key: 'balance-sheet-equal',
+      status: 'FAIL',
+      message: `The ledger itself does not balance: up to the end of ${ledger.year} its debits and its credits differ by ${exactText(ledger.difference)}, so the balance sheet cannot balance.`,
+      details: problems,
+    };
   }
   return {
     key: 'balance-sheet-equal',
@@ -228,7 +279,7 @@ function checkRetainedEarnings({ computation, presentation }: Context): ModelChe
   for (const column of presentation.columns) {
     const closing = column.roll?.closing ?? 0;
     const balance = column.balanceSheet?.amounts.get(retainedEarnings.balanceSheetKey) ?? 0;
-    if (closing !== balance) {
+    if (!sameAmount(closing, balance)) {
       first ??= { year: column.year, difference: Math.abs(closing - balance) };
       problems.push(
         `In ${column.year} the opening balance is ${exactText(column.roll?.opening ?? 0)}, the result ${exactText(column.roll?.profit ?? 0)} and the dividend ${exactText(column.roll?.dividend ?? 0)}, which gives ${exactText(closing)}; the balance sheet has ${exactText(balance)}.`,
@@ -260,22 +311,26 @@ function checkProfitEqualsLedger({ computation }: Context): ModelCheck {
     };
   }
   const { profitAndLoss, movements } = computation.current;
-  const claims = computation.claims.profitAndLoss;
-  if (!profitAndLoss || !claims) {
+  if (!profitAndLoss || !computation.claims.profitAndLoss) {
     return notChecked('profit-equals-ledger');
   }
+  // the claims of the year, as the template places its accounts by this year's movement
+  const { claims } = profitAndLoss;
   const result = asCredit(rows, resultKey, profitAndLoss.amounts.get(resultKey) ?? 0);
   const isProfitLoss = (accountId: string): boolean =>
     isProfitLossSortCode(accounts.get(accountId)?.sortCode);
   let ledger = 0;
   const offenders: { name: string; message: string }[] = [];
   for (const [accountId, movement] of movements) {
-    if (movement === 0) {
-      continue;
-    }
     const name = computation.accountName(accountId);
     if (isProfitLoss(accountId)) {
       ledger += movement;
+    }
+    // An account with under half an agora explains no difference.
+    if (isNothing(movement)) {
+      continue;
+    }
+    if (isProfitLoss(accountId)) {
       if (!claims.rowOf.has(accountId)) {
         offenders.push({
           name,
@@ -289,7 +344,7 @@ function checkProfitEqualsLedger({ computation }: Context): ModelCheck {
       });
     }
   }
-  const differs = result !== ledger;
+  const differs = !sameAmount(result, ledger);
   const problems = differs ? offenders.sort(byName).map(({ message }) => message) : [];
   return {
     key: 'profit-equals-ledger',
@@ -329,12 +384,19 @@ function checkNoteTotals({ computation, presentation }: Context): ModelCheck {
     }
     for (const column of presentation.columns) {
       // What the item counts itself, outside its note rows, is what the breakdown is short of.
-      for (const { accountId, amount } of column[item.statement]?.accounts.get(itemKey) ?? []) {
-        if (amount !== 0) {
-          problems.push(
-            `"${computation.accountName(accountId)}" (${exactText(amount)} in ${column.year}) is counted in "${item.row.label}" and in none of its note rows.`,
-          );
-        }
+      const own = column[item.statement]?.accounts.get(itemKey) ?? [];
+      const named = own.filter(({ amount }) => !isNothing(amount));
+      for (const { accountId, amount } of named) {
+        problems.push(
+          `"${computation.accountName(accountId)}" (${exactText(amount)} in ${column.year}) is counted in "${item.row.label}" and in none of its note rows.`,
+        );
+      }
+      // Accounts of under half an agora each can still add up to a difference.
+      const short = own.reduce((total, { amount }) => total + amount, 0);
+      if (named.length === 0 && !isNothing(short)) {
+        problems.push(
+          `The note rows of "${item.row.label}" add up to ${exactText(short)} less than the item in ${column.year}, in accounts of under half an agora each that sit under none of its note rows.`,
+        );
       }
     }
   }
@@ -357,7 +419,7 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
       problems.push(`The note "${note.title}" is not marked as reviewed.`);
     }
   }
-  for (const { noteTitle, unresolved, hasEmptyText } of presentation.textFindings) {
+  for (const { noteTitle, unresolved, hasEmptyText, hasEmptyTable } of presentation.textFindings) {
     for (const variable of unresolved) {
       problems.push(
         noteTitle === null
@@ -367,6 +429,11 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
     }
     if (hasEmptyText && noteTitle !== null) {
       problems.push(`The note "${noteTitle}" has a text with nothing in it.`);
+    }
+    if (hasEmptyTable && noteTitle !== null) {
+      problems.push(
+        `The note "${noteTitle}" has a table with no rows, which is left out of the document.`,
+      );
     }
   }
   if (!approval.date) {
@@ -586,7 +653,9 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
     if (source === 'override') {
       const amount = exactText(agorotOf(figure.exact));
       overrideWarnings.push(
-        `"${label}" prints a prior-year figure of ${amount} that the settings override, with the remark "${remark}".`,
+        remark
+          ? `"${label}" prints a prior-year figure of ${amount} that the settings override, with the remark "${remark}".`
+          : `"${label}" prints a prior-year figure of ${amount} that the settings override, with no remark.`,
       );
     }
   }
@@ -616,7 +685,8 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
   )?.current;
   if (settings.retainedEarnings && opening !== null && closingThen) {
     const closing = agorotOf(closingThen.exact);
-    if (opening !== closing) {
+    // The copy printed whole agorot, so the books are compared as they would print.
+    if (wholeAgorot(opening) !== closing) {
       problems.push(
         `The retained earnings of ${year} open at ${exactText(opening)} in the books, and the finalized statements of ${priorYear} closed at ${exactText(closing)}, a difference of ${exactText(Math.abs(opening - closing))}.`,
       );
@@ -642,7 +712,7 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
       );
     }
     const printedThen = agorotOf(row.figure.exact);
-    if (row.source === 'final' && printedThen !== row.books) {
+    if (row.source === 'final' && printedThen !== wholeAgorot(row.books)) {
       changedWarnings.push(
         `"${row.label}": the finalized statements of ${priorYear} printed ${exactText(printedThen)}, and the books of ${priorYear} now give ${exactText(row.books)}.`,
       );

@@ -67,6 +67,8 @@ const OUTSIDER_BUSINESS_ID = makeUUID('business', 'financial-statements-example-
 /** An account that no template knows, for the test of an account that is left out */
 const SUSPENSE_ID = makeUUID('financial-entity', 'financial-statements-example:suspense');
 const SUSPENSE_CHARGE_ID = makeUUID('charge', 'financial-statements-example:suspense');
+const FRACTIONS_CHARGE_ID = makeUUID('charge', 'financial-statements-example:fractions');
+const ADVANCE_CHARGE_ID = makeUUID('charge', 'financial-statements-example:advance');
 
 const COMPANY = 'Example Software Ltd';
 const REGISTRATION_NUMBER = '514000009';
@@ -120,6 +122,7 @@ const STATEMENTS_FIELDS = /* GraphQL */ `
       }
       retainedEarnings {
         title
+        dividendInBrackets
         rows {
           ...StatementRow
         }
@@ -136,6 +139,11 @@ const STATEMENTS_FIELDS = /* GraphQL */ `
           ... on FinancialStatementsTableBlock {
             columns
             tableRows
+            totalRow
+            headerGroups {
+              label
+              span
+            }
           }
           ... on FinancialStatementsBreakdownBlock {
             rows {
@@ -153,6 +161,7 @@ const STATEMENTS_FIELDS = /* GraphQL */ `
         signerName
         signerTitle
         date
+        signatureLine
       }
       approval {
         date
@@ -165,6 +174,7 @@ const STATEMENTS_FIELDS = /* GraphQL */ `
         marker
         text
       }
+      integralNotesLine
       checks {
         key
         status
@@ -284,7 +294,13 @@ type Row = {
 };
 type Block =
   | { __typename: 'FinancialStatementsTextBlock'; paragraphs: string[] }
-  | { __typename: 'FinancialStatementsTableBlock'; columns: string[]; tableRows: string[][] }
+  | {
+      __typename: 'FinancialStatementsTableBlock';
+      columns: string[];
+      tableRows: string[][];
+      totalRow: boolean;
+      headerGroups: { label: string; span: number }[];
+    }
   | { __typename: 'FinancialStatementsBreakdownBlock'; rows: Row[]; total: Row };
 type Statements = {
   id: string;
@@ -306,7 +322,7 @@ type Statements = {
   contents: { key: string; title: string }[];
   balanceSheet: { rows: Row[] };
   profitAndLoss: { rows: Row[] };
-  retainedEarnings: { title: string; rows: Row[] } | null;
+  retainedEarnings: { title: string; dividendInBrackets: boolean; rows: Row[] } | null;
   notes: { key: string; number: number; title: string; blocks: Block[] }[];
   auditorReport: {
     title: string;
@@ -314,9 +330,11 @@ type Statements = {
     signerName: string;
     signerTitle: string;
     date: string | null;
+    signatureLine: boolean;
   } | null;
   approval: { date: string | null; signatories: { name: string; title: string }[] };
   footnotes: { marker: string; text: string }[];
+  integralNotesLine: string | null;
   checks: { key: string; status: string; message: string; details: string[] }[];
 };
 type SettingsInfo = {
@@ -871,10 +889,9 @@ function layout(sums: Sums) {
       item('customers', 'לקוחות', customers),
       item('debtors', 'חייבים ויתרות חובה', amountsOf(debtors), { note: 'debtors' }),
       sum('SUBTOTAL', 'currentAssets', 'סה"כ נכסים שוטפים', currentAssets),
-      heading('nonCurrentAssetsHeading', 'נכסים בלתי שוטפים'),
+      // lines of their own, in no subtotal: each is counted in the total
       item('intangibleAssets', 'נכסים בלתי מוחשיים, נטו', intangibleAssets),
       item('fixedAssets', 'רכוש קבוע, נטו', fixedAssets),
-      sum('SUBTOTAL', 'nonCurrentAssets', 'סה"כ נכסים בלתי שוטפים', nonCurrentAssets),
       sum('TOTAL', 'totalAssets', 'סה"כ נכסים', plus(currentAssets, nonCurrentAssets)),
       heading('currentLiabilitiesHeading', 'התחייבויות שוטפות'),
       item('suppliers', 'ספקים ונותני שירותים', suppliersOwed),
@@ -901,10 +918,8 @@ function layout(sums: Sums) {
       item('generalAndAdministrative', 'הוצאות הנהלה וכלליות', amountsOf(general), {
         note: 'generalAndAdministrative',
       }),
-      sum('SUBTOTAL', 'operatingProfit', 'רווח תפעולי', operatingProfit, 'הפסד תפעולי'),
-      item('financeIncome', 'הכנסות מימון, נטו', financeIncome, {
-        negativeLabel: 'הוצאות מימון, נטו',
-      }),
+      sum('SUBTOTAL', 'operatingProfit', 'רווח הפעלה', operatingProfit, 'הפסד הפעלה'),
+      item('financeIncome', 'הכנסות (הוצאות) מימון, נטו', financeIncome),
       sum(
         'SUBTOTAL',
         'profitBeforeTax',
@@ -916,7 +931,7 @@ function layout(sums: Sums) {
         note: 'incomeTax',
         negativeLabel: 'הטבת מס',
       }),
-      sum('TOTAL', 'netProfit', 'רווח לתקופה', netProfit, 'הפסד לתקופה'),
+      sum('TOTAL', 'netProfit', 'רווח נקי השנה', netProfit, 'הפסד השנה'),
     ],
     retainedEarnings: [
       // the opening balance and the year's result print whatever they are
@@ -1041,6 +1056,8 @@ function notesOf(sums: Sums, year: number, hasPrior: boolean): Statements['notes
           ['ריהוט וציוד משרדי', '7%'],
           ['רישיונות תוכנה', '33%'],
         ],
+        totalRow: false,
+        headerGroups: [],
       },
     ]),
     note('debtors', 'חייבים ויתרות חובה', [
@@ -1060,6 +1077,8 @@ function notesOf(sums: Sums, year: number, hasPrior: boolean): Statements['notes
         __typename: 'FinancialStatementsTableBlock',
         columns: ['', 'רשום', 'מונפק ונפרע'],
         tableRows: [['מניות רגילות בנות 0.01 ש"ח ע.נ. כל אחת', '1,000,000', '10,000']],
+        totalRow: false,
+        headerGroups: [],
       },
     ]),
     note('incomeTax', 'מיסים על הכנסה', [
@@ -1079,6 +1098,7 @@ function documentOf(sums: Sums, year: number, hasPrior: boolean) {
     profitAndLoss: { rows: rowsOf(lines.profitAndLoss, year, hasPrior) },
     retainedEarnings: {
       title: 'תנועה ביתרת העודפים',
+      dividendInBrackets: true,
       rows: rowsOf(lines.retainedEarnings, year, hasPrior),
     },
     notes: notesOf(sums, year, hasPrior),
@@ -1256,9 +1276,29 @@ describe('financial statements', () => {
       'retained-earnings': 'FAIL',
       'notes-reviewed': 'FAIL',
     });
+    // once for each year in which it has a balance
     expect(checkOf(statements, 'all-placed').details).toEqual([
       `"${ACCOUNTS.deposit.name}" has a balance of 150,000.00 at the end of 2025 and sits in the balance sheet template under no linked row.`,
+      `"${ACCOUNTS.deposit.name}" has a balance of 150,000.00 at the end of 2024 and sits in the balance sheet template under no linked row.`,
     ]);
+    // The standard layout does not split the suppliers: those that were paid ahead are netted
+    // with those that are owed, and no advances row prints.
+    const netOwed = (year: number) =>
+      -SUPPLIERS.reduce((total, supplier) => total + BOOKS.balance(supplier, year), 0);
+    expect(rowOf(statements.balanceSheet.rows, 'suppliers')).toMatchObject({
+      current: figure(netOwed(YEAR)),
+      prior: figure(netOwed(YEAR - 1)),
+    });
+    expect(
+      statements.notes
+        .flatMap(note => note.blocks)
+        .flatMap(block =>
+          block.__typename === 'FinancialStatementsBreakdownBlock' ? block.rows : [],
+        )
+        .map(row => row.key),
+    ).not.toContain('debtors.supplierAdvances');
+    // a table of the layout that nobody filled in is left out, and named
+    expect(statements.notes.find(note => note.key === 'shareCapital')?.blocks).toEqual([]);
     expect(checkOf(statements, 'note-totals').details).toEqual(
       expect.arrayContaining([
         expect.stringContaining(`"${ACCOUNTS.developerTools.name}"`),
@@ -1269,6 +1309,7 @@ describe('financial statements', () => {
       expect.arrayContaining([
         'The note "כללי" is not marked as reviewed.',
         'The note "כללי" has a text with nothing in it.',
+        'The note "הון מניות" has a table with no rows, which is left out of the document.',
         'The date the statements were approved on is missing.',
         'Nobody is set to sign the statements.',
       ]),
@@ -1339,6 +1380,7 @@ describe('financial statements', () => {
         signerName: 'Example & Co',
         signerTitle: 'רואי חשבון',
         date: '2026-03-31',
+        signatureLine: false,
       },
       approval: {
         date: '2026-03-31',
@@ -1348,6 +1390,7 @@ describe('financial statements', () => {
         ],
       },
       footnotes: [],
+      integralNotesLine: 'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.',
     });
 
     const expected = documentOf(BOOKS, YEAR, true);
@@ -1378,14 +1421,14 @@ describe('financial statements', () => {
     const { balanceSheet, profitAndLoss, retainedEarnings, notes } = await statementsOf(YEAR);
 
     // The headline figures, written out: they follow from the fixture's story.
-    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח לתקופה', '441,082', '220,009']);
+    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח נקי השנה', '441,082', '220,009']);
     expect(printed([rowOf(profitAndLoss.rows, 'incomeTax')])).toEqual([
       // the profit of 2024 was covered by the loss of 2023: no tax that year
       ['מיסים על הכנסה', '94,652', '-'],
     ]);
     expect(printed([rowOf(profitAndLoss.rows, 'financeIncome')])).toEqual([
       // the dollar fell during 2025
-      ['הוצאות מימון, נטו', '(6,463)', '(50)'],
+      ['הכנסות (הוצאות) מימון, נטו', '(6,463)', '(50)'],
     ]);
     expect(printed([rowOf(balanceSheet.rows, 'cash')])).toEqual([
       ['מזומנים ושווי מזומנים', '568,464', '274,135'],
@@ -1409,10 +1452,8 @@ describe('financial statements', () => {
       ['ITEM', 'לקוחות', null],
       ['ITEM', 'חייבים ויתרות חובה', 3],
       ['SUBTOTAL', 'סה"כ נכסים שוטפים', null],
-      ['HEADING', 'נכסים בלתי שוטפים', null],
       ['ITEM', 'נכסים בלתי מוחשיים, נטו', null],
       ['ITEM', 'רכוש קבוע, נטו', null],
-      ['SUBTOTAL', 'סה"כ נכסים בלתי שוטפים', null],
       ['TOTAL', 'סה"כ נכסים', null],
       ['HEADING', 'התחייבויות שוטפות', null],
       ['ITEM', 'ספקים ונותני שירותים', null],
@@ -1558,6 +1599,290 @@ describe('financial statements', () => {
     expectChecksPass(await statementsOf(YEAR), 'FAIL');
   });
 
+  it('balances books whose amounts have fractions of an agora, and says when the ledger does not', async () => {
+    // Six customers billed in a foreign currency: each conversion leaves 0.4 of an agora, in the
+    // year and in the year before it. Rounded per account, the customers would lose 2.4 agorot
+    // and the revenue account would keep 2: the two sides would differ by 2 agorot.
+    const customers: AccountKey[] = [
+      'customerOrchard',
+      'customerHarbor',
+      'customerLantern',
+      'customerMaple',
+      'customerBluefin',
+      'customerAlpine',
+    ];
+    const insertRecord = (
+      client: PoolClient,
+      date: string,
+      debit: AccountKey,
+      debitAmount: string,
+      credit: AccountKey,
+      creditAmount: string,
+    ) =>
+      client.query(
+        `INSERT INTO ${qualifyTable('ledger_records')}
+           (owner_id, charge_id, currency, invoice_date, value_date,
+            debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+         VALUES ($1, $2, 'ILS', $3, $3, $4, $5, $6, $7)`,
+        [
+          OWNER_ID,
+          FRACTIONS_CHARGE_ID,
+          date,
+          accountId(debit),
+          debitAmount,
+          accountId(credit),
+          creditAmount,
+        ],
+      );
+    await withOwnerClient(async client => {
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description)
+         VALUES ($1, $2, 'Invoices converted from a foreign currency')`,
+        [FRACTIONS_CHARGE_ID, OWNER_ID],
+      );
+      for (const customer of customers) {
+        await insertRecord(
+          client,
+          '2025-11-20',
+          customer,
+          '100.004',
+          'revenueServicesExport',
+          '100.004',
+        );
+        await insertRecord(
+          client,
+          '2024-11-20',
+          customer,
+          '70.0044',
+          'revenueServicesExport',
+          '70.0044',
+        );
+      }
+    });
+    try {
+      const statements = await statementsOf(YEAR);
+      // every check of the books passes, in both years
+      expectChecksPass(statements, 'FAIL');
+      const lines = layout(BOOKS);
+      const customersLine = lines.balanceSheet.find(line => line.key === 'customers')!.amount!;
+      const revenuesLine = lines.profitAndLoss.find(line => line.key === 'revenues')!.amount!;
+      // 6 x (100.004 + 70.0044) = 1,020.0504, and 6 x 70.0044 = 420.0264
+      expect(rowOf(statements.balanceSheet.rows, 'customers')).toMatchObject({
+        current: { exact: (customersLine(YEAR) + 102_005) / 100 },
+        prior: { exact: (customersLine(YEAR - 1) + 42_003) / 100 },
+      });
+      // 6 x 100.004 = 600.024
+      expect(rowOf(statements.profitAndLoss.rows, 'revenues')).toMatchObject({
+        current: { exact: (revenuesLine(YEAR) + 60_002) / 100 },
+        prior: { exact: (revenuesLine(YEAR - 1) + 42_003) / 100 },
+      });
+      const totalAssets = rowOf(statements.balanceSheet.rows, 'totalAssets');
+      const totalLiabilitiesAndEquity = rowOf(
+        statements.balanceSheet.rows,
+        'totalLiabilitiesAndEquity',
+      );
+      expect(totalAssets.current).toEqual(totalLiabilitiesAndEquity.current);
+      expect(totalAssets.prior).toEqual(totalLiabilitiesAndEquity.prior);
+
+      // A record whose two sides differ: the ledger itself is off, and the check says by how much.
+      await withOwnerClient(client =>
+        insertRecord(client, '2025-12-30', 'bankIls', '500.34', 'revenueServicesExport', '500.00'),
+      );
+      const unbalanced = await statementsOf(YEAR);
+      expect(checkOf(unbalanced, 'balance-sheet-equal')).toMatchObject({
+        status: 'FAIL',
+        message:
+          'The ledger itself does not balance: up to the end of 2025 its debits and its credits differ by 0.34, so the balance sheet cannot balance.',
+        details: [
+          'In the ledger up to the end of 2025 the debits and the credits of all the accounts differ by 0.34, so the ledger itself does not balance.',
+          expect.stringMatching(
+            /^In 2025 the debit side items of the balance sheet add up to .*, a difference of 0\.34\.$/,
+          ),
+        ],
+      });
+    } finally {
+      await withOwnerClient(async client => {
+        await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
+          FRACTIONS_CHARGE_ID,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [
+          FRACTIONS_CHARGE_ID,
+        ]);
+      });
+    }
+    expectChecksPass(await statementsOf(YEAR), 'FAIL');
+  });
+
+  it('moves the suppliers as one row in a year when together they were paid ahead', async () => {
+    const netOwed = (year: number) =>
+      -SUPPLIERS.reduce((total, supplier) => total + BOOKS.balance(supplier, year), 0);
+    // In the books as they are, the suppliers together were paid ahead at the end of 2024 and are
+    // owed at the end of 2025.
+    expect(netOwed(YEAR)).toBeGreaterThan(0);
+    expect(netOwed(YEAR - 1)).toBeLessThan(0);
+    const byNet = structuredClone(completed);
+    const suppliers = byNet.statements.balanceSheet.find(row => row.key === 'suppliers');
+    if (suppliers?.kind !== 'item') {
+      throw new Error('The settings have no suppliers item');
+    }
+    suppliers.splitBy = 'net';
+    const advancesOf = (statements: Statements) =>
+      statements.notes
+        .flatMap(note => note.blocks)
+        .flatMap(block =>
+          block.__typename === 'FinancialStatementsBreakdownBlock' ? block.rows : [],
+        )
+        .find(row => row.key === 'debtors.supplierAdvances');
+    const paidAhead = (year: number) =>
+      SUPPLIERS.reduce((total, supplier) => total + Math.max(BOOKS.balance(supplier, year), 0), 0);
+
+    // By account, the default: each supplier goes by its own balance, in each year.
+    const byAccount = await statementsOf(YEAR);
+    expect(advancesOf(byAccount)).toMatchObject({
+      current: figure(paidAhead(YEAR)),
+      prior: figure(paidAhead(YEAR - 1)),
+    });
+    expect(paidAhead(YEAR)).toBeGreaterThan(0);
+
+    await saveSettings(YEAR, byNet);
+    try {
+      // 2025 stays whole with the suppliers, netted; 2024 is an advance, whole. Each year is
+      // decided on its own.
+      const netted = await statementsOf(YEAR);
+      expect(rowOf(netted.balanceSheet.rows, 'suppliers')).toMatchObject({
+        current: figure(netOwed(YEAR)),
+        prior: figure(0),
+      });
+      expect(advancesOf(netted)).toMatchObject({
+        current: figure(0),
+        prior: figure(-netOwed(YEAR - 1)),
+      });
+      expectChecksPass(netted, 'FAIL');
+
+      // A large advance to one supplier at the end of 2025 turns that year as well.
+      const advance = netOwed(YEAR) + 12_345_00;
+      await withOwnerClient(async client => {
+        await client.query(
+          `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description)
+           VALUES ($1, $2, 'Advance to a supplier')`,
+          [ADVANCE_CHARGE_ID, OWNER_ID],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('ledger_records')}
+             (owner_id, charge_id, currency, invoice_date, value_date,
+              debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+           VALUES ($1, $2, 'ILS', '2025-12-30', '2025-12-30', $3, $5, $4, $5)`,
+          [
+            OWNER_ID,
+            ADVANCE_CHARGE_ID,
+            accountId(SUPPLIERS[0]!),
+            accountId('bankIls'),
+            (advance / 100).toFixed(2),
+          ],
+        );
+      });
+      const flipped = await statementsOf(YEAR);
+      // with nothing left in either year, the suppliers row is left out
+      expect(flipped.balanceSheet.rows.map(row => row.key)).not.toContain('suppliers');
+      expect(advancesOf(flipped)).toMatchObject({
+        current: figure(12_345_00),
+        prior: figure(-netOwed(YEAR - 1)),
+      });
+      expectChecksPass(flipped, 'FAIL');
+    } finally {
+      await saveSettings(YEAR, completed);
+      await withOwnerClient(async client => {
+        await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
+          ADVANCE_CHARGE_ID,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [
+          ADVANCE_CHARGE_ID,
+        ]);
+      });
+    }
+    expectChecksPass(await statementsOf(YEAR), 'FAIL');
+  });
+
+  it('places the suppliers as the template rule does, each by its balance of the year', async () => {
+    // What the row option gives, each supplier by its own balance: the figures to arrive at.
+    const byRow = await statementsOf(YEAR);
+    const advancesOf = (statements: Statements) =>
+      statements.notes
+        .flatMap(note => note.blocks)
+        .flatMap(block =>
+          block.__typename === 'FinancialStatementsBreakdownBlock' ? block.rows : [],
+        )
+        .find(row => row.key === 'debtors.supplierAdvances');
+    expect(advancesOf(byRow)?.current?.exact).toBeGreaterThan(0);
+    expect(advancesOf(byRow)?.prior?.exact).toBeGreaterThan(0);
+
+    // The same template with a branch for the advances, and the rule on the suppliers: one with
+    // a debit balance is shown under the advances, as the dynamic report shows it.
+    const suppliersNode = BALANCE_SHEET_NODES.find(node => node.id === 'bs-suppliers')!;
+    const advancesNode = {
+      ...suppliersNode,
+      id: 'bs-supplier-advances',
+      parent: BALANCE_SHEET_NODES.find(node => node.id === 'bs-debtors')!.parent,
+      text: 'Advances to suppliers',
+      data: { ...suppliersNode.data, hebrewText: 'מקדמות לספקים' },
+    };
+    const name = `${BALANCE_SHEET_TEMPLATE}, suppliers by side`;
+    await execute(INSERT_TEMPLATE, {
+      name,
+      template: JSON.stringify([
+        ...BALANCE_SHEET_NODES.map(node =>
+          node.id === 'bs-suppliers'
+            ? {
+                ...node,
+                data: {
+                  ...node.data,
+                  oppositeSide: { side: 'debit', branchId: 'bs-supplier-advances' },
+                },
+              }
+            : node,
+        ),
+        advancesNode,
+      ]),
+    });
+
+    const byTemplate = structuredClone(completed);
+    byTemplate.templates.balanceSheet = name;
+    for (const row of byTemplate.statements.balanceSheet) {
+      if (row.kind !== 'item') {
+        continue;
+      }
+      if (row.key === 'suppliers') {
+        // the row moves nothing itself
+        delete row.splitBySignTo;
+      }
+      for (const noteRow of row.noteRows ?? []) {
+        if (noteRow.key === 'debtors.supplierAdvances') {
+          noteRow.nodeIds = ['bs-supplier-advances'];
+        }
+      }
+    }
+    await saveSettings(YEAR, byTemplate);
+    try {
+      const split = await statementsOf(YEAR);
+      expect(split.balanceSheetTemplateName).toBe(name);
+      for (const key of ['suppliers', 'debtors', 'totalAssets', 'totalLiabilitiesAndEquity']) {
+        const { current, prior } = rowOf(split.balanceSheet.rows, key);
+        const expected = rowOf(byRow.balanceSheet.rows, key);
+        expect({ current, prior }, key).toEqual({
+          current: expected.current,
+          prior: expected.prior,
+        });
+      }
+      expect(advancesOf(split)).toMatchObject({
+        current: advancesOf(byRow)!.current,
+        prior: advancesOf(byRow)!.prior,
+      });
+      expectChecksPass(split, 'FAIL');
+    } finally {
+      await saveSettings(YEAR, completed);
+    }
+  });
+
   it('builds an earlier year from the templates its settings name', async () => {
     const year = 2024;
     // The final templates of 2025 are not those of 2024: with none named, there is nothing to read.
@@ -1604,8 +1929,8 @@ describe('financial statements', () => {
     // A profit after a loss: the year's own figure names each line.
     expect(printed(statements.profitAndLoss.rows)).toEqual(
       expect.arrayContaining([
-        ['רווח תפעולי', '220,058', '(344,602)'],
-        ['רווח לתקופה', '220,009', '(344,213)'],
+        ['רווח הפעלה', '220,058', '(344,602)'],
+        ['רווח נקי השנה', '220,009', '(344,213)'],
       ]),
     );
     // no income tax in either year: the line is left out, and its note of texts still prints
@@ -1668,10 +1993,10 @@ describe('financial statements', () => {
       ['רווח גולמי', '388,488', null],
       ['הוצאות מחקר ופיתוח', '584,526', null],
       ['הוצאות הנהלה וכלליות', '148,564', null],
-      ['הפסד תפעולי', '(344,602)', null],
-      ['הכנסות מימון, נטו', '389', null],
+      ['הפסד הפעלה', '(344,602)', null],
+      ['הכנסות (הוצאות) מימון, נטו', '389', null],
       ['הפסד לפני מיסים על הכנסה', '(344,213)', null],
-      ['הפסד לתקופה', '(344,213)', null],
+      ['הפסד השנה', '(344,213)', null],
     ]);
     expect(printed([rowOf(statements.balanceSheet.rows, 'retainedEarnings')])).toEqual([
       ['יתרת הפסד', '(344,213)', null],
@@ -1982,6 +2307,22 @@ describe('finalizing the financial statements', () => {
         status: 'INFO',
         details: [
           `"לקוחות" prints a prior-year figure of ${exact(amount)} that the settings override, with the remark "${remark}".`,
+        ],
+      });
+
+      // The figure as it was filed, with nothing to remark: no marker and no footnote.
+      await saveSettings(YEAR, { ...completed, priorOverrides: { customers: { amount } } });
+      const asFiled = await statementsOf(YEAR);
+      expect(rowOf(asFiled.balanceSheet.rows, 'customers')).toMatchObject({
+        prior: figure(Math.round(amount * 100)),
+        footnote: null,
+      });
+      expect(asFiled.footnotes).toEqual([]);
+      expect(figureRows(asFiled).filter(row => row.footnote !== null)).toEqual([]);
+      expect(checkOf(asFiled, 'prior-year')).toMatchObject({
+        status: 'INFO',
+        details: [
+          `"לקוחות" prints a prior-year figure of ${exact(amount)} that the settings override, with no remark.`,
         ],
       });
 

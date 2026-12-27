@@ -23,8 +23,10 @@ import {
   figureOf,
   fillVariables,
   paragraphsOf,
+  shownText,
   textVariables,
   wholeShekels,
+  type ZeroText,
 } from './statements-text.helper.js';
 
 /**
@@ -40,6 +42,8 @@ export type TextFinding = {
   unresolved: string[];
   /** a text block with nothing in it */
   hasEmptyText: boolean;
+  /** a typed table with a header and no rows, which is left out of the document */
+  hasEmptyTable: boolean;
 };
 
 /** Where the prior-year figure of a row comes from (`spec.md`, "Prior year"). */
@@ -52,9 +56,9 @@ export type PrintedPrior = {
   label: string;
   source: PriorFigureSource;
   figure: Figure;
-  /** the row's amount at the prior year in the books, in agorot */
+  /** the row's amount at the prior year in the books, in agorot, unrounded */
   books: number;
-  /** the remark of the override, when the figure is one; empty otherwise */
+  /** the remark of the override, when the figure is one and has a remark; empty otherwise */
   remark: string;
 };
 
@@ -63,7 +67,10 @@ export type PrintedColumn = {
   year: number;
   /** the figure a row or note row of a statement shows; null when the statement has no figures */
   shown: (statement: StatementKey, key: string) => number | null;
-  /** the retained earnings movement as printed, the dividend as a deduction; null without one */
+  /**
+   * The retained earnings movement as printed; the dividend is negative, a deduction, however the
+   * settings print its sign. Null without a movement.
+   */
   roll: { opening: number; profit: number; dividend: number; closing: number } | null;
 };
 
@@ -109,6 +116,17 @@ export type StatementsPresentation = Pick<
 
 const amountsOf = (column: YearColumn | null, statement: StatementKey): StatementAmounts | null =>
   column ? column[statement] : null;
+
+/** A figure as it prints where zero is written as `zero`. */
+const withZero = (figure: Figure, zero: ZeroText): Figure =>
+  figure.shown === 0 && figure.text !== zero ? { ...figure, text: zero } : figure;
+
+/** A figure on the other side: what was printed in brackets as a plain figure, and back. */
+const negated = (figure: Figure): Figure => {
+  const exact = figure.exact === 0 ? 0 : -figure.exact;
+  const shown = figure.shown === 0 ? 0 : -figure.shown;
+  return { exact, shown, text: shown === 0 ? figure.text : shownText(shown) };
+};
 
 const isSum = (row: StatementRow): row is StatementSumRow =>
   row.kind === 'subtotal' || row.kind === 'total';
@@ -203,6 +221,8 @@ export function presentStatements(computation: StatementsComputation): Statement
   const priorOf = (
     key: string,
     books: number,
+    /** what a figure the finalized statements printed is here, when they printed it otherwise */
+    asPrintedHere: (figureThen: Figure) => Figure = figureThen => figureThen,
   ): { figure: Figure; source: PriorFigureSource; remark: string } | null => {
     if (!hasComparatives) {
       return null;
@@ -214,12 +234,12 @@ export function presentStatements(computation: StatementsComputation): Statement
       return {
         figure: figureOf(agorotOf(override.amount)),
         source: 'override',
-        remark: override.remark,
+        remark: override.remark?.trim() ?? '',
       };
     }
     const figureThen = printedThen.get(key);
     if (figureThen) {
-      return { figure: { ...figureThen }, source: 'final', remark: '' };
+      return { figure: { ...asPrintedHere(figureThen) }, source: 'final', remark: '' };
     }
     return { figure: figureOf(books), source: 'books', remark: '' };
   };
@@ -278,8 +298,15 @@ export function presentStatements(computation: StatementsComputation): Statement
   );
   const noteNumbers = new Map(printedNotes.map((note, index) => [note.key, index + 1]));
 
-  const figure = (amounts: StatementAmounts | null, key: string): Figure | null =>
-    amounts ? figureOf(amounts.amounts.get(key) ?? 0) : null;
+  /** How zero prints beside a figure, in the statements and in the notes. */
+  const zeroText = {
+    statements: settings.zeroText?.statements ?? '-',
+    notes: settings.zeroText?.notes ?? '-',
+  } as const;
+  const figure = (amounts: StatementAmounts | null, key: string, zero: ZeroText): Figure | null =>
+    amounts ? figureOf(amounts.amounts.get(key) ?? 0, zero) : null;
+  const zeroed = (shown: Figure | null, zero: ZeroText): Figure | null =>
+    shown && withZero(shown, zero);
 
   const figureRow = (
     statement: StatementKey,
@@ -290,8 +317,9 @@ export function presentStatements(computation: StatementsComputation): Statement
       noteKey?: string;
     },
     kind: ModelRow['kind'],
+    zero: ZeroText = zeroText.statements,
   ): ModelRow => {
-    const currentFigure = figure(amountsOf(current, statement), row.key);
+    const currentFigure = figure(amountsOf(current, statement), row.key, zero);
     return {
       key: row.key,
       kind,
@@ -302,11 +330,14 @@ export function presentStatements(computation: StatementsComputation): Statement
           : row.label,
       noteNumber: (row.noteKey === undefined ? undefined : noteNumbers.get(row.noteKey)) ?? null,
       current: currentFigure,
-      prior: printedPrior(
-        row.key,
-        row.label,
-        booksPrior(statement, row.key),
-        statementPrior(statement, row.key),
+      prior: zeroed(
+        printedPrior(
+          row.key,
+          row.label,
+          booksPrior(statement, row.key),
+          statementPrior(statement, row.key),
+        ),
+        zero,
       ),
       footnote: null,
     };
@@ -344,7 +375,12 @@ export function presentStatements(computation: StatementsComputation): Statement
   const textFindings: TextFinding[] = [];
   /** Fills the variables of the texts of one note (or of the auditor's report). */
   const filler = (noteTitle: string | null) => {
-    const finding: TextFinding = { noteTitle, unresolved: [], hasEmptyText: false };
+    const finding: TextFinding = {
+      noteTitle,
+      unresolved: [],
+      hasEmptyText: false,
+      hasEmptyTable: false,
+    };
     return {
       fill: (text: string): string => {
         const filled = fillVariables(text, variables);
@@ -358,8 +394,11 @@ export function presentStatements(computation: StatementsComputation): Statement
       empty: () => {
         finding.hasEmptyText = true;
       },
+      emptyTable: () => {
+        finding.hasEmptyTable = true;
+      },
       done: () => {
-        if (finding.unresolved.length > 0 || finding.hasEmptyText) {
+        if (finding.unresolved.length > 0 || finding.hasEmptyText || finding.hasEmptyTable) {
           textFindings.push(finding);
         }
       },
@@ -377,11 +416,21 @@ export function presentStatements(computation: StatementsComputation): Statement
         return [{ type: 'text', paragraphs }];
       }
       if (block.type === 'table') {
+        // A header with no rows under it is not a table yet: left out, and the checks say so.
+        if (block.rows.length === 0) {
+          text.emptyTable();
+          return [];
+        }
         return [
           {
             type: 'table',
             columns: block.columns.map(text.fill),
             rows: block.rows.map(cells => cells.map(text.fill)),
+            totalRow: block.totalRow ?? false,
+            headerGroups: (block.headerGroups ?? []).map(group => ({
+              label: text.fill(group.label),
+              span: group.span,
+            })),
           },
         ];
       }
@@ -395,8 +444,13 @@ export function presentStatements(computation: StatementsComputation): Statement
           type: 'breakdown',
           rows: (row.noteRows ?? [])
             .filter(noteRow => printed[statement].has(noteRow.key))
-            .map(noteRow => figureRow(statement, noteRow, 'noteRow')),
-          total: figureRow(statement, { key: row.key, label: STATEMENTS_CAPTIONS.total }, 'total'),
+            .map(noteRow => figureRow(statement, noteRow, 'noteRow', zeroText.notes)),
+          total: figureRow(
+            statement,
+            { key: row.key, label: STATEMENTS_CAPTIONS.total },
+            'total',
+            zeroText.notes,
+          ),
         },
       ];
     });
@@ -413,6 +467,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       signerName: settings.auditorReport.signerName,
       signerTitle: settings.auditorReport.signerTitle,
       date: settings.auditorReport.date,
+      signatureLine: settings.auditorReport.signatureLine ?? false,
     };
     text.done();
   }
@@ -420,11 +475,13 @@ export function presentStatements(computation: StatementsComputation): Statement
   let retainedEarningsModel: StatementsModel['retainedEarnings'] = null;
   if (retainedEarnings) {
     const { labels } = retainedEarnings;
+    const dividendInBrackets = retainedEarnings.dividendInBrackets ?? true;
     const rollRow = (
       key: string,
       kind: ModelRow['kind'],
       label: string,
       amountOf: (column: YearColumn) => number | null,
+      asPrintedHere?: (figureThen: Figure) => Figure,
     ): ModelRow => {
       const amount = amountOf(current);
       const books = amountOf(computation.prior) ?? 0;
@@ -433,9 +490,15 @@ export function presentStatements(computation: StatementsComputation): Statement
         kind,
         label,
         noteNumber: null,
-        current: amount === null ? null : figureOf(amount),
+        current: amount === null ? null : figureOf(amount, zeroText.statements),
         // A movement with no figures this year has none in the prior year either.
-        prior: amount === null ? null : printedPrior(key, label, books, priorOf(key, books)),
+        prior:
+          amount === null
+            ? null
+            : zeroed(
+                printedPrior(key, label, books, priorOf(key, books, asPrintedHere)),
+                zeroText.statements,
+              ),
         footnote: null,
       };
     };
@@ -448,15 +511,22 @@ export function presentStatements(computation: StatementsComputation): Statement
     if (profit.current && profit.current.shown < 0) {
       profit.label = labels.loss;
     }
-    // A deduction: the amount that was distributed prints in brackets.
+    // A deduction: the amount that was distributed prints in brackets, or, when the settings say
+    // so, as a plain figure under a label that says it is deducted.
+    const printedInBracketsThen = priorFinal?.retainedEarnings?.dividendInBrackets ?? true;
     const dividend = rollRow(
       RETAINED_EARNINGS_ROW_KEYS.dividend,
       'item',
       labels.dividend,
       column => {
         const distributed = column.roll?.dividend ?? null;
-        return distributed === null || distributed === 0 ? distributed : -distributed;
+        return distributed === null || distributed === 0 || !dividendInBrackets
+          ? distributed
+          : -distributed;
       },
+      // The finalized statements may have printed the dividend the other way.
+      figureThen =>
+        printedInBracketsThen === dividendInBrackets ? figureThen : negated(figureThen),
     );
     // Left out when nothing was distributed in a year that prints, as an item that is zero is.
     const dividendPrints =
@@ -467,6 +537,7 @@ export function presentStatements(computation: StatementsComputation): Statement
     }
     retainedEarningsModel = {
       title: retainedEarnings.title,
+      dividendInBrackets,
       rows: [
         rollRow(
           RETAINED_EARNINGS_ROW_KEYS.opening,
@@ -486,7 +557,9 @@ export function presentStatements(computation: StatementsComputation): Statement
     };
   }
 
-  // The rows in the order they print: the footnotes of the overrides are numbered in it.
+  // The rows in the order they print: the footnotes of the overrides that have a remark are
+  // numbered in it. An override with no remark is the figure as it was filed, and prints as any
+  // other figure.
   const rowsInPrintOrder: ModelRow[] = [
     ...balanceSheet.rows,
     ...profitAndLoss.rows,
@@ -501,7 +574,7 @@ export function presentStatements(computation: StatementsComputation): Statement
   const footnotes: StatementsModel['footnotes'] = [];
   for (const row of rowsInPrintOrder) {
     const prior = priorRows.get(row.key);
-    if (!row.prior || prior?.source !== 'override') {
+    if (!row.prior || prior?.source !== 'override' || !prior.remark) {
       continue;
     }
     let marker = markers.get(row.key);
@@ -513,6 +586,8 @@ export function presentStatements(computation: StatementsComputation): Statement
     row.footnote = marker;
   }
 
+  // As a deduction, whichever way its sign prints.
+  const dividendSign = (retainedEarnings?.dividendInBrackets ?? true) ? 1 : -1;
   const shownOf = (rows: readonly ModelRow[], column: 'current' | 'prior') => {
     const shown = (key: string): number | null =>
       rows.find(row => row.key === key)?.[column]?.shown ?? null;
@@ -521,8 +596,13 @@ export function presentStatements(computation: StatementsComputation): Statement
     const closing = shown(RETAINED_EARNINGS_ROW_KEYS.closing);
     return opening === null || profit === null || closing === null
       ? null
-      : // the dividend row is left out when no year that prints has one
-        { opening, profit, dividend: shown(RETAINED_EARNINGS_ROW_KEYS.dividend) ?? 0, closing };
+      : {
+          opening,
+          profit,
+          // the dividend row is left out when no year that prints has one
+          dividend: dividendSign * (shown(RETAINED_EARNINGS_ROW_KEYS.dividend) ?? 0) || 0,
+          closing,
+        };
   };
   const movementRows = retainedEarningsModel?.rows ?? [];
   const printedColumns: PrintedColumn[] = [

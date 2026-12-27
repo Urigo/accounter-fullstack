@@ -1,44 +1,78 @@
 import type { Figure } from './statements-model.helper.js';
 
 /**
- * How the statements print amounts, dates and texts. Amounts are whole agorot (integers) until
- * they are printed, so nothing here adds up floating point shekels.
+ * How the statements print amounts, dates and texts. Amounts are carried in agorot as they were
+ * added up, fractions of an agora included, and are rounded once, here, when a figure is produced.
  */
+
+/**
+ * What two sums may differ by and still be equal: less than half an agora. The ledger holds
+ * amounts with fractions of an agora (currency conversions), so sums that are equal on paper
+ * differ by what floating point adds.
+ */
+export const HALF_AGORA = 0.5;
+
+/** What floating point may take from a half before it is rounded. */
+const ROUNDING_EPSILON = 1e-6;
+
+/** Whether an amount in agorot is nothing: under half an agora either way. */
+export function isNothing(agorot: number): boolean {
+  return Math.abs(agorot) < HALF_AGORA;
+}
+
+/** Whether two amounts in agorot are the same sum: they differ by less than half an agora. */
+export function sameAmount(first: number, second: number): boolean {
+  return isNothing(first - second);
+}
+
+/** An amount in agorot rounded to whole agorot, half away from zero. */
+export function wholeAgorot(agorot: number): number {
+  const whole = Math.floor(Math.abs(agorot) + 0.5 + ROUNDING_EPSILON);
+  return agorot < 0 && whole !== 0 ? -whole : whole;
+}
 
 /** A sum in shekels as whole agorot. */
 export function agorotOf(shekels: number): number {
-  const agorot = Math.round(Math.abs(shekels) * 100);
-  return shekels < 0 && agorot !== 0 ? -agorot : agorot;
+  return wholeAgorot(shekels * 100);
 }
 
 /** Whole shekels of an amount in agorot, half away from zero. */
 export function wholeShekels(agorot: number): number {
-  const whole = Math.floor((Math.abs(agorot) + 50) / 100);
-  return agorot < 0 && whole !== 0 ? -whole : whole;
+  const rounded = wholeAgorot(agorot);
+  const whole = Math.floor((Math.abs(rounded) + 50) / 100);
+  return rounded < 0 && whole !== 0 ? -whole : whole;
 }
 
 const withThousands = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-/** A whole number as it prints: "1,234", in brackets when negative, "-" for zero. */
-export function shownText(whole: number): string {
+/** How zero prints beside a figure: a dash, or the digit. */
+export type ZeroText = '0' | '-';
+
+/** A whole number as it prints: "1,234", in brackets when negative, `zero` ("-") for zero. */
+export function shownText(whole: number, zero: ZeroText = '-'): string {
   if (whole === 0) {
-    return '-';
+    return zero;
   }
   const digits = withThousands(String(Math.abs(whole)));
   return whole < 0 ? `(${digits})` : digits;
 }
 
-/** The printed figure of an exact amount in agorot. */
-export function figureOf(agorot: number): Figure {
-  const shown = wholeShekels(agorot);
-  return { exact: agorot / 100, shown, text: shownText(shown) };
+/**
+ * The printed figure of an amount in agorot. The amount is rounded on its own, half away from
+ * zero: to whole agorot for `exact`, and from there to whole shekels for `shown`.
+ */
+export function figureOf(agorot: number, zero: ZeroText = '-'): Figure {
+  const exact = wholeAgorot(agorot);
+  const shown = wholeShekels(exact);
+  return { exact: exact / 100, shown, text: shownText(shown, zero) };
 }
 
-/** An exact amount for a check's message: "1,234.56", "-1,234.56". */
+/** An amount in agorot for a check's message, to the agora: "1,234.56", "-1,234.56". */
 export function exactText(agorot: number): string {
-  const abs = Math.abs(agorot);
+  const rounded = wholeAgorot(agorot);
+  const abs = Math.abs(rounded);
   const text = `${withThousands(String(Math.floor(abs / 100)))}.${String(abs % 100).padStart(2, '0')}`;
-  return agorot < 0 ? `-${text}` : text;
+  return rounded < 0 ? `-${text}` : text;
 }
 
 /** A whole number for a check's message: "1,234", "-1,234". */
