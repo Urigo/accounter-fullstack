@@ -449,5 +449,10 @@
   "The retained earnings movement prints a closing balance of {0} for {1}, and the balance sheet prints {2}.": "בתנועה ביתרת העודפים מודפסת יתרת סגירה של {0} לשנת {1}, ובמאזן מודפס {2}.",
   "The finalized statements of {0} printed {1} for \"{2}\", and the statements of {3} have no row with its key \"{4}\".": "בדוחות הסופיים של שנת {0} הודפס {1} בשורה \"{2}\", ובדוחות של שנת {3} אין שורה עם המפתח שלה \"{4}\".",
   "The prior-year figures do not agree with the finalized statements of {0}, or with each other.": "מספרי ההשוואה אינם תואמים את הדוחות הסופיים של שנת {0}, או אינם תואמים זה את זה.",
-  "The financial statements of {0} were finalized by another request while the year was being finalized; read them and finalize it again if needed.": "הדוחות הכספיים של שנת {0} סומנו כסופיים בבקשה אחרת בזמן שהשנה סומנה כסופית; קראו אותם וסמנו אותה כסופית שוב אם צריך."
+  "The financial statements of {0} were finalized by another request while the year was being finalized; read them and finalize it again if needed.": "הדוחות הכספיים של שנת {0} סומנו כסופיים בבקשה אחרת בזמן שהשנה סומנה כסופית; קראו אותם וסמנו אותה כסופית שוב אם צריך.",
+  "There are no signed-off figures for {0} to compare the opening balances with": "אין נתונים מאושרים ליום {0} שאפשר להשוות אליהם את יתרות הפתיחה",
+  "Account {0} has no opening balance difference to explain": "לחשבון {0} אין הפרש ביתרת הפתיחה שצריך להסביר",
+  "{0} of the {1} differences between the books and the signed-off balances of {2} have no explanation. Explain each one (setAnnualAuditOpeningBalanceExplanation) before completing the step.": "ל-{0} מתוך {1} ההפרשים בין הספרים ליתרות המאושרות של {2} אין הסבר. הסבירו כל אחד מהם (setAnnualAuditOpeningBalanceExplanation) לפני השלמת השלב.",
+  "Failed to check the opening balances for owner {0}, year {1}": "בדיקת יתרות הפתיחה של הבעלים {0} לשנת {1} נכשלה",
+  "Failed to save the opening balance explanation of account {0} for owner {1}, year {2}": "שמירת ההסבר ליתרת הפתיחה של חשבון {0} עבור הבעלים {1} לשנת {2} נכשלה"
 }

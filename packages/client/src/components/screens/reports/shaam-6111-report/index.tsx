@@ -158,9 +158,10 @@ function Shaam6111ReportScreen() {
       <Card className="border-2 border-gray-300">
         <CardHeader className="bg-gray-100 border-b-2 border-gray-300 flex flex-row justify-between items-center">
           <div className="text-center w-full">
-            <h1 className="text-2xl font-bold">נספח לטופס הדו"ח השנתי ליחיד ולחבר בני אדם</h1>
+            <p className="text-sm font-semibold text-muted-foreground">טופס 6111</p>
+            <h1 className="text-2xl font-bold">נספח לטופס הדוח השנתי ליחיד ולחבר בני אדם</h1>
             <h2 className="text-xl">לשנת המס {selectedYear}</h2>
-            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודו"ח ההתאמה למס</p>
+            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודוח ההתאמה למס</p>
           </div>
         </CardHeader>
         <CardContent className="p-0">

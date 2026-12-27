@@ -35,24 +35,7 @@ type ReportAmount = {
   defaultAmount?: number | null;
 };
 
-/** A row of the amounts editor: a computed code, an overridden one, or both. */
-export type AmountEditorRow = {
-  code: string;
-  label: string | null;
-  computedAmount: number | null;
-  /**
-   * The amount the tax incentive regimes give the code, when nothing computed or overridden sets
-   * it (code 018 or 102); `null` otherwise.
-   */
-  regimeAmount: number | null;
-  /** The code's fixed default, also when an override replaces it; `null` for other codes. */
-  defaultAmount: number | null;
-  /** The override's amount text; `undefined` when the code has no override. */
-  override: string | undefined;
-  /** Code 165: computed from the R&D investments and not overridable here. */
-  readOnly: boolean;
-};
-
+/** The stored overrides as editor rows, sorted by code. */
 export function amountOverrideDraftsFromProfile(
   overrides: ReadonlyArray<{ code: string; amount: number }>,
 ): AmountOverrideDraft[] {
@@ -62,77 +45,51 @@ export function amountOverrideDraftsFromProfile(
 }
 
 /**
- * One row per code that is computed or overridden, sorted by code. The computed values and labels
- * come from the report; whether a code is overridden comes from the drafts, so the rows follow the
- * edits before they are saved.
+ * The amounts editor's rows: one per line of the form that is filled in by hand (`lineCodes`, in
+ * the form's order), blank where nothing is stored, then the stored overrides of codes that have
+ * no such line, sorted by code. A blank row is no override.
  */
-export function amountEditorRows(
-  amounts: ReadonlyArray<ReportAmount>,
-  drafts: ReadonlyArray<AmountOverrideDraft>,
-): AmountEditorRow[] {
-  const rows = new Map<string, AmountEditorRow>();
-  for (const amount of amounts) {
-    rows.set(amount.code, {
-      code: amount.code,
-      label: amount.label ?? null,
-      computedAmount: amount.computedAmount ?? null,
-      regimeAmount:
-        amount.source === 'REGIME' && amount.amount !== undefined ? amount.amount : null,
-      defaultAmount: amount.defaultAmount ?? null,
-      override: undefined,
-      readOnly: amount.code === RD_TOTAL_CODE,
-    });
-  }
-  for (const draft of drafts) {
-    const row = rows.get(draft.code);
-    rows.set(draft.code, {
-      code: draft.code,
-      label: row?.label ?? null,
-      computedAmount: row?.computedAmount ?? null,
-      regimeAmount: row?.regimeAmount ?? null,
-      defaultAmount: row?.defaultAmount ?? null,
-      override: draft.amount,
-      readOnly: draft.code === RD_TOTAL_CODE,
-    });
-  }
-  return [...rows.values()].sort((a, b) => a.code.localeCompare(b.code));
+export function amountFormDrafts(
+  lineCodes: ReadonlyArray<string>,
+  overrides: ReadonlyArray<{ code: string; amount: number }>,
+): AmountOverrideDraft[] {
+  const stored = new Map(overrides.map(override => [override.code, override.amount]));
+  const onForm = new Set(lineCodes);
+  return [
+    ...lineCodes.map(code => ({ code, amount: numberToText(stored.get(code)) })),
+    ...amountOverrideDraftsFromProfile(overrides.filter(override => !onForm.has(override.code))),
+  ];
 }
 
-/** Where the amount Accounter would use without an override comes from. */
+/** Where the amount Accounter would use for a line that is not filled in comes from. */
 export type AmountReferenceSource = 'COMPUTED' | 'REGIME' | 'DEFAULT';
 
-/**
- * The amount the report would use for a row without its override, and where it comes from: the
- * computed amount, else the regime's, else the code's default. `null` when there is none.
- */
-export function rowReferenceAmount(
-  row: Pick<AmountEditorRow, 'computedAmount' | 'regimeAmount' | 'defaultAmount'>,
-): { amount: number; source: AmountReferenceSource } | null {
-  if (row.computedAmount !== null) {
-    return { amount: row.computedAmount, source: 'COMPUTED' };
-  }
-  if (row.regimeAmount !== null) {
-    return { amount: row.regimeAmount, source: 'REGIME' };
-  }
-  if (row.defaultAmount !== null) {
-    return { amount: row.defaultAmount, source: 'DEFAULT' };
-  }
-  return null;
-}
+/** What the report uses for a code that is not filled in, and where it comes from. */
+export type ReportAmountHint = {
+  amount: number;
+  source: AmountReferenceSource;
+  label: string | null;
+};
 
 /**
- * Whether a row's override differs from what the report would use without it (`rowReferenceAmount`).
- * `false` without an override, without a reference amount, or while the override is not a number.
+ * The amount the report uses for each code that is not filled in: the computed amount, else the
+ * tax incentive regime's, else the code's default. A code with none of them has no hint.
  */
-export function overrideDiffersFromReference(
-  row: Pick<AmountEditorRow, 'computedAmount' | 'regimeAmount' | 'defaultAmount' | 'override'>,
-): boolean {
-  if (row.override === undefined) {
-    return false;
+export function reportAmountHints(
+  amounts: ReadonlyArray<ReportAmount>,
+): Map<string, ReportAmountHint> {
+  const hints = new Map<string, ReportAmountHint>();
+  for (const amount of amounts) {
+    const label = amount.label ?? null;
+    if (amount.computedAmount != null) {
+      hints.set(amount.code, { amount: amount.computedAmount, source: 'COMPUTED', label });
+    } else if (amount.source === 'REGIME' && amount.amount !== undefined) {
+      hints.set(amount.code, { amount: amount.amount, source: 'REGIME', label });
+    } else if (amount.defaultAmount != null) {
+      hints.set(amount.code, { amount: amount.defaultAmount, source: 'DEFAULT', label });
+    }
   }
-  const reference = rowReferenceAmount(row);
-  const override = parseOptionalNumber(row.override);
-  return reference !== null && override != null && override !== reference.amount;
+  return hints;
 }
 
 /**
@@ -142,6 +99,8 @@ export function overrideDiffersFromReference(
 export function newOverrideCodeError(
   code: string,
   drafts: ReadonlyArray<AmountOverrideDraft>,
+  /** The codes that have a line on the form. */
+  onForm?: ReadonlySet<string>,
 ): string | null {
   const trimmed = code.trim();
   if (!/^\d{3}$/.test(trimmed)) {
@@ -152,19 +111,16 @@ export function newOverrideCodeError(
       code: RD_TOTAL_CODE,
     });
   }
-  if (drafts.some(draft => draft.code === trimmed)) {
-    return t('Code {code} already has an override', { code: trimmed });
+  const existing = drafts.find(draft => draft.code === trimmed);
+  if (existing) {
+    return onForm?.has(trimmed)
+      ? t('Code {code} has a line on the form: fill it in there', { code: trimmed })
+      : t('Code {code} already has an override', { code: trimmed });
+  }
+  if (onForm?.has(trimmed)) {
+    return t('Code {code} is set by the report from other parts of the form', { code: trimmed });
   }
   return null;
-}
-
-/** Adds an override for `code`, keeping the drafts sorted by code. */
-export function addAmountOverrideDraft(
-  drafts: ReadonlyArray<AmountOverrideDraft>,
-  code: string,
-  amount: string,
-): AmountOverrideDraft[] {
-  return [...drafts, { code: code.trim(), amount }].sort((a, b) => a.code.localeCompare(b.code));
 }
 
 /** Why an override amount cannot be saved, or `null`. Amounts may be negative; 0 is kept. */
@@ -175,9 +131,23 @@ export function overrideAmountError(amount: string): string | null {
 }
 
 /**
- * The whole `amountOverrides` list to save, from the overrides only (never the computed values).
- * An amount of 0 is kept: it suppresses a code the report would otherwise fill in. An empty list
- * clears every override.
+ * Whether what a line is filled in with differs from what the report would use without it. `false`
+ * for a blank line, without a hint, or while the text is not a number.
+ */
+export function amountDiffersFromHint(amount: string, hint: ReportAmountHint | undefined): boolean {
+  const value = parseOptionalNumber(amount);
+  return hint !== undefined && value != null && value !== hint.amount;
+}
+
+/** Why the text of a line cannot be saved, or `null`. A blank line is fine: it has no override. */
+export function lineAmountError(amount: string): string | null {
+  return parseOptionalNumber(amount) === undefined ? t('Enter a number, or leave it empty') : null;
+}
+
+/**
+ * The whole `amountOverrides` list to save, from the filled-in rows only (never the computed
+ * values), sorted by code. An amount of 0 is kept: it suppresses a code the report would otherwise
+ * fill in. A blank row is left out, and an empty list clears every override.
  */
 export function buildAmountOverridesInput(
   drafts: ReadonlyArray<AmountOverrideDraft>,
@@ -185,38 +155,31 @@ export function buildAmountOverridesInput(
   const input: Report1214AmountOverrideInput[] = [];
   for (const draft of drafts) {
     const amount = parseOptionalNumber(draft.amount);
-    if (amount == null) {
+    if (amount === undefined) {
       return parseError(
         t('Code {code}: {error}', {
           code: draft.code,
-          error: overrideAmountError(draft.amount) ?? '',
+          error: lineAmountError(draft.amount) ?? '',
         }),
       );
     }
-    input.push({ code: draft.code, amount });
+    if (amount !== null) {
+      input.push({ code: draft.code, amount });
+    }
   }
-  return parsed(input);
+  return parsed(input.sort((a, b) => a.code.localeCompare(b.code)));
 }
 
-/** The form state of the amounts editor: the overrides, sorted by code. */
-export type AmountOverridesFormState = { overrides: AmountOverrideDraft[] };
+/** The rows of the amounts editor: see {@link amountFormDrafts}. */
+export const amountDraftsSchema = z.array(z.object({ code: z.string(), amount: z.string() }));
 
-/** Checks every override amount with {@link overrideAmountError}. */
-export const amountOverridesFormSchema = z
-  .object({ overrides: z.array(z.object({ code: z.string(), amount: z.string() })) })
-  .superRefine((form, ctx) => {
-    for (const [index, override] of form.overrides.entries()) {
-      addRowIssues(ctx, 'overrides', index, {
-        amount: overrideAmountError(override.amount) ?? undefined,
-      });
-    }
-  });
-
-/** Where an override for `code` goes in the sorted list. */
-export function overrideInsertIndex(
+/** Adds the error of every row that is not blank or a number to a zod refinement context. */
+export function addAmountDraftIssues(
+  ctx: Parameters<typeof addRowIssues>[0],
+  listPath: string,
   drafts: ReadonlyArray<AmountOverrideDraft>,
-  code: string,
-): number {
-  const index = drafts.findIndex(draft => draft.code.localeCompare(code) > 0);
-  return index === -1 ? drafts.length : index;
+): void {
+  for (const [index, draft] of drafts.entries()) {
+    addRowIssues(ctx, listPath, index, { amount: lineAmountError(draft.amount) ?? undefined });
+  }
 }

@@ -66,7 +66,12 @@ export function Form1214RelatedCompaniesSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="related-companies" title={t('Related companies')}>
+    <Section
+      id="related-companies"
+      letter="ג"
+      title='פרטים על חברות קשורות בארץ ובחו"ל'
+      subtitle="(חברות קשורות כגון: חברות אם, חברות בת, שותפויות ותאגידים הקשורים לקיבוץ, חברות שיש בהן שליטה משותפת, יש לציין סוג הקשר)"
+    >
       <RelatedCompaniesEditor key={year} relatedCompanies={profile.relatedCompanies} />
     </Section>
   );
@@ -115,10 +120,10 @@ function RelatedCompaniesEditor({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t('Company')}</TableHead>
-                  <TableHead>{t('File number')}</TableHead>
-                  <TableHead>{t('Relation')}</TableHead>
-                  <TableHead>{t('Assessing office')}</TableHead>
+                  <TableHead>שם החברה</TableHead>
+                  <TableHead>מספר תיק החברה</TableHead>
+                  <TableHead>סוג הקשר</TableHead>
+                  <TableHead>משרד השומה בו מתנהל תיק החברה</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">{t('Actions')}</span>
                   </TableHead>

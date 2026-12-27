@@ -701,5 +701,9 @@
   "They no longer have access to this business.": "אין להם יותר גישה לעסק הזה.",
   "Saving equity settings": "שומר הגדרות הון",
   "Error saving equity settings": "שגיאה בשמירת הגדרות ההון",
-  "Equity settings were saved": "הגדרות ההון נשמרו"
+  "Equity settings were saved": "הגדרות ההון נשמרו",
+  "Saving explanation...": "שומר הסבר...",
+  "Error saving the explanation": "שגיאה בשמירת ההסבר",
+  "Explanation saved": "ההסבר נשמר",
+  "Explanation removed": "ההסבר הוסר"
 }
