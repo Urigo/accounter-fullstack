@@ -7,6 +7,8 @@ import {
   buildAmountOverridesInput,
   newOverrideCodeError,
   overrideAmountError,
+  overrideDiffersFromReference,
+  rowReferenceAmount,
 } from '../editors/amount-overrides.js';
 import { parseOptionalNumber } from '../editors/form-values.js';
 import {
@@ -199,6 +201,7 @@ describe('amount overrides', () => {
         label: 'Income',
         computedAmount: 500,
         regimeAmount: null,
+        defaultAmount: null,
         override: '0',
         readOnly: false,
       },
@@ -207,6 +210,7 @@ describe('amount overrides', () => {
         label: 'R&D total',
         computedAmount: 2001,
         regimeAmount: null,
+        defaultAmount: null,
         override: undefined,
         readOnly: true,
       },
@@ -215,6 +219,7 @@ describe('amount overrides', () => {
         label: null,
         computedAmount: null,
         regimeAmount: null,
+        defaultAmount: null,
         override: '7',
         readOnly: false,
       },
@@ -233,6 +238,44 @@ describe('amount overrides', () => {
       ['018', null, 2],
       ['030', 5, null],
     ]);
+  });
+
+  it('carries the default amount of a code the report fills by default', () => {
+    const rows = amountEditorRows(
+      [{ code: '072', amount: 0, source: 'DEFAULT', computedAmount: null, defaultAmount: 0 }],
+      amountOverrideDraftsFromProfile([{ code: '072', amount: 1200 }]),
+    );
+    expect(rows.map(row => [row.code, row.defaultAmount, row.override])).toEqual([
+      ['072', 0, '1200'],
+    ]);
+  });
+
+  it('compares an override with the computed amount first, then the regime, then the default', () => {
+    const row = { computedAmount: null, regimeAmount: null, defaultAmount: null };
+    expect(rowReferenceAmount(row)).toBeNull();
+    expect(rowReferenceAmount({ ...row, defaultAmount: 9 })).toEqual({
+      amount: 9,
+      source: 'DEFAULT',
+    });
+    expect(rowReferenceAmount({ ...row, regimeAmount: 2, defaultAmount: 9 })).toEqual({
+      amount: 2,
+      source: 'REGIME',
+    });
+    expect(rowReferenceAmount({ computedAmount: 5, regimeAmount: 2, defaultAmount: 9 })).toEqual({
+      amount: 5,
+      source: 'COMPUTED',
+    });
+  });
+
+  it('flags an override that differs from the amount the report would use', () => {
+    const row = { computedAmount: null, regimeAmount: null, defaultAmount: 0 };
+    expect(overrideDiffersFromReference({ ...row, override: undefined })).toBe(false);
+    expect(overrideDiffersFromReference({ ...row, override: '0' })).toBe(false);
+    expect(overrideDiffersFromReference({ ...row, override: '1200' })).toBe(true);
+    expect(overrideDiffersFromReference({ ...row, override: '' })).toBe(false);
+    expect(
+      overrideDiffersFromReference({ ...row, defaultAmount: null, override: '1200' }),
+    ).toBe(false);
   });
 
   it('builds the list from the overrides only, keeping 0', () => {

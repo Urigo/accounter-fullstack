@@ -53,8 +53,13 @@ describe('LedgerProvider — ledger lock', () => {
       adminContextByOwnerIdLoader: {
         load: vi.fn(async (ownerId: string) => ({ ownerId, ledgerLock: ledgerLocks[ownerId] })),
       },
+      // the stored lock date, as a write's transaction reads it
+      getLedgerLockForWrite: vi.fn(
+        async (_client: unknown, ownerId?: string | null) => ledgerLocks[ownerId ?? OWNER_ID] ?? null,
+      ),
     } as unknown as AdminContextProvider;
-    provider = new LedgerProvider({ query } as unknown as TenantAwareDBClient, adminContextProvider);
+    const db = { query, transaction: (fn: (client: unknown) => unknown) => fn({ query }) };
+    provider = new LedgerProvider(db as unknown as TenantAwareDBClient, adminContextProvider);
   });
 
   it('rejects inserting a record with an invoice date on the lock date', async () => {

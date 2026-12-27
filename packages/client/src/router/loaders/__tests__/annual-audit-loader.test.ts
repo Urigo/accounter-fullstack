@@ -37,12 +37,13 @@ afterEach(() => {
 describe('annualAuditLoader', () => {
   it("starts the saved steps and what the steps check on their own, for the address's year", async () => {
     expect(annualAuditLoader(args('/workflows/annual-audit/2024', { year: '2024' }))).toBeNull();
-    await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(7));
+    await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(8));
     expect(sent()).toEqual({
       AnnualAuditQuery: { ownerId: 'owner-1', year: 2024, previousYear: 2023 },
       Step00CompanySetupQuery: { ownerId: 'owner-1', year: 2024 },
       Step03OpeningBalanceQuery: { ownerId: 'owner-1', year: 2024 },
       Step04FinancialChargesQuery: { ownerId: 'owner-1', year: '2024-12-31' },
+      Step05aValidateCodesQuery: { ownerId: 'owner-1', year: 2024 },
       UseReportTemplatesQuery: {},
       Step08LedgerLockQuery: {},
       Step16Shaam6111Query: { year: 2024, businessId: 'owner-1' },
@@ -53,7 +54,7 @@ describe('annualAuditLoader', () => {
     for (const params of [{}, { year: '1987' }] as Record<string, string>[]) {
       prefetchMock.mockReset();
       annualAuditLoader(args('/workflows/annual-audit', params));
-      await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(7));
+      await vi.waitFor(() => expect(prefetchMock).toHaveBeenCalledTimes(8));
       expect(sent()['AnnualAuditQuery']).toMatchObject({ year: 2025 });
     }
   });

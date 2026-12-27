@@ -34,5 +34,8 @@ describe('the store keys', () => {
     // A security held at a year's end has its own id in every year, with other units and prices.
     expect(getDataID({ id: 'security-1' }, 'SecurityYearEndHolding')).toBeUndefined();
     expect(getDataID({ id: 'security-1' }, 'SecuritiesFairValueMissingPrice')).toBeUndefined();
+    // An account the annual audit lists has its own id in every year's check, with other balances.
+    expect(getDataID({ id: 'account-1' }, 'AnnualAuditSortCodeEntity')).toBeUndefined();
+    expect(getDataID({ id: 'account-1' }, 'AnnualAuditIrsCodeEntity')).toBeUndefined();
   });
 });

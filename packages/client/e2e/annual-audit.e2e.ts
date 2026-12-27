@@ -22,6 +22,10 @@ const unlocked = `unlocked ${run}`;
 /** A year of its own: what other tests book does not change its counts. */
 const YEAR = 2021;
 const AUDIT = `/workflows/annual-audit/${YEAR}`;
+/** A later year, with a ledger record on an account that has no sort code. */
+const LEDGER_YEAR = 2024;
+const unsorted = `unsorted ${run}`;
+const sortCode = { key: 100_000 + (Date.now() % 800_000), name: `expenses ${run}` };
 
 async function inDatabase(sql: string, values: unknown[]): Promise<void> {
   const client = new pg.Client({ ...e2eDatabase, ssl: false });
@@ -65,6 +69,31 @@ test.beforeAll(async () => {
      FROM (SELECT owner_id FROM accounter_schema.charges WHERE user_description = $2 LIMIT 1) c`,
     [[template, unlocked], TAGGABLE.descriptions[0]],
   );
+  await inDatabase(
+    `WITH charge AS (
+       SELECT id, owner_id FROM accounter_schema.charges WHERE user_description = $1 LIMIT 1
+     ), code AS (
+       INSERT INTO accounter_schema.sort_codes (key, name, default_irs_code, owner_id)
+       SELECT $2::int, $3, 3511, owner_id FROM charge
+     ), account AS (
+       INSERT INTO accounter_schema.financial_entities (type, owner_id, name)
+       SELECT 'tax_category', owner_id, $4 FROM charge RETURNING id, owner_id
+     ), category AS (
+       INSERT INTO accounter_schema.tax_categories (id, owner_id) SELECT id, owner_id FROM account
+     )
+     INSERT INTO accounter_schema.ledger_records
+       (owner_id, charge_id, debit_entity1, debit_local_amount1, currency, invoice_date, value_date, description)
+     SELECT charge.owner_id, charge.id, account.id, 250, 'ILS', $5::date, $5::date, $4
+     FROM charge, account`,
+    [TAGGABLE.descriptions[0], sortCode.key, sortCode.name, unsorted, `${LEDGER_YEAR}-05-01`],
+  );
+});
+
+test.afterAll(async () => {
+  // The other tests' charges have no ledger.
+  await inDatabase(`DELETE FROM accounter_schema.ledger_records WHERE description = $1`, [
+    unsorted,
+  ]);
 });
 
 test.beforeEach(async ({ page }) => {
@@ -92,8 +121,9 @@ test('a step marked as done counts at once, and stays done until it is unmarked'
   page,
 }) => {
   const exported = step(page, '10. Export Year-end Trial Balance');
-  // The year has no charges, so steps 1 and 2 are complete once checked, and step 7 follows them.
-  const before = 3;
+  // The year has no charges and no ledger, so steps 1, 2 and 5a are complete once checked, and step
+  // 7 follows the first two.
+  const before = 4;
   await expect.poll(() => completed(page)).toBe(before);
 
   await exported.getByRole('button', { name: 'Mark as Done' }).click();
@@ -115,18 +145,13 @@ test('an approval of steps 1 and 2 completes step 7, notes included', async ({ p
   ] as const) {
     const card = step(page, title);
     await card.getByRole('button').first().click();
-    const approval = main(page)
-      .locator('div.rounded-xl')
-      .filter({ hasText: /^Accountant Approval/ })
-      .last();
+    const approval = card.locator('div.rounded-xl').filter({ hasText: /^Accountant Approval/ });
     await approval.getByRole('combobox').click();
     await page.getByRole('option', { name: /^Completed$/i }).click();
     await approval.getByRole('textbox').fill(notes);
     await approval.getByRole('button', { name: 'Save Approval' }).click();
     await expect(card).toContainText(`Notes: ${notes}`);
     await expect(card).toContainText('Completed');
-    // Closed again, so that the next approval on the page is the next step's.
-    await card.getByRole('button').first().click();
   }
   await expect(revalidated).toContainText('Completed');
 
@@ -171,4 +196,23 @@ test('the lock dialog checks the ledger each time it opens', async ({ page }) =>
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
+});
+
+test('a sort code set in step 5a takes the account off its list', async ({ page }) => {
+  await page.goto(`/workflows/annual-audit/${LEDGER_YEAR}`);
+  const codes = step(page, '5a. Validate Tax Categories & Business Codes');
+  const account = codes.getByRole('listitem').filter({ hasText: unsorted });
+  await expect(account).toContainText('250.00');
+  await expect(codes).toContainText('1 without a sort code');
+  await expect(codes).toContainText('Pending');
+
+  await account.getByRole('button', { name: 'Set sort code' }).click();
+  await page.getByRole('option', { name: sortCode.name }).click();
+  await expect(account).toHaveCount(0);
+  await expect(codes).toContainText('0 without a sort code');
+  await expect(codes).toContainText('Completed');
+
+  // The year before has a check of its own, with nothing in its ledger.
+  await page.goto(`/workflows/annual-audit/${LEDGER_YEAR - 1}`);
+  await expect(codes).toContainText('0 without a sort code');
 });

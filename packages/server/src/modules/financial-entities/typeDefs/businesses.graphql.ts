@@ -247,6 +247,8 @@ export default gql`
     name: String
     " key of the sort code (chart-of-accounts group) the business is reported under. Moving the business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
+    " tax year the sort code or IRS code change in this call starts from: the business keeps its earlier classification in the reports of the years before it. Use it for a business that really changed (under sort code 100 through 2024, under 200 from 2025 on): with 2025 here the 2024 reports stay as they were, and the ledger lock refuses the change only when a locked ledger record of the business has its invoice date in 2025 or later. Omit it for a correction that should apply to every year, which is refused when any locked record uses the business. Its balance at the end of the year before moves to the new line with it; no ledger entry is made "
+    classificationFromYear: Int
 
     " country the business is located in "
     country: CountryCode
@@ -355,6 +357,8 @@ export default gql`
     zipCode: String
     " key of the sort code (chart-of-accounts group) the businesses are reported under. Moving a business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when it has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
+    " tax year the sort code or IRS code change in this call starts from: each business keeps its earlier classification in the reports of the years before it. Use it for a business that really changed (under sort code 100 through 2024, under 200 from 2025 on): with 2025 here the 2024 reports stay as they were, and the ledger lock refuses the change only when a locked ledger record of a business has its invoice date in 2025 or later. Omit it for a correction that should apply to every year, which is refused when any locked record uses one of them. The balance of each at the end of the year before moves to the new line with it; no ledger entry is made "
+    classificationFromYear: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID
     " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "

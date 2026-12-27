@@ -42,5 +42,7 @@
   "sort code and IRS code": "קוד המיון וקוד 6111",
   "tax-excluded flag": "הסימון \"מוחרג ממס\"",
   "tax treatment": "טיפול המס",
-  "default IRS code": "קוד 6111 שמוגדר כברירת מחדל"
+  "default IRS code": "קוד 6111 שמוגדר כברירת מחדל",
+  "A label must not be empty": "תווית אינה יכולה להיות ריקה",
+  "Date must be in format yyyy-mm-dd": "התאריך צריך להיות בתבנית yyyy-mm-dd"
 }
