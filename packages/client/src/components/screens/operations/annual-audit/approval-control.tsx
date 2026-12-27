@@ -50,6 +50,7 @@ export function ApprovalControl({
   initialNotes,
   onSaved,
   completionBlockedReason,
+  completionNote,
 }: {
   ownerId: string;
   stepId: string;
@@ -59,6 +60,11 @@ export function ApprovalControl({
   onSaved: (status: StepStatus) => void;
   /** set while the step may not be marked as done: COMPLETED cannot be chosen, and this says why */
   completionBlockedReason?: string | null;
+  /**
+   * What an approval as COMPLETED accepts although the step itself does not count it as done: it
+   * is shown, and added to the saved notes unless they already say it
+   */
+  completionNote?: string | null;
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AnnualAuditStepStatus>(
     initialStatus ?? AnnualAuditStepStatus.Pending,
@@ -86,14 +92,21 @@ export function ApprovalControl({
   }, [initialNotes]);
 
   const handleSave = useCallback(async () => {
+    const savedNotes =
+      completionNote &&
+      selectedStatus === AnnualAuditStepStatus.Completed &&
+      !notes.includes(completionNote)
+        ? [notes.trim(), completionNote].filter(Boolean).join('\n')
+        : notes;
     const result = await setStepStatus({
-      input: { ownerId, year, status: selectedStatus, notes: notes || null, stepId },
+      input: { ownerId, year, status: selectedStatus, notes: savedNotes || null, stepId },
     });
     if (result) {
-      setSaved({ status: selectedStatus, notes });
+      setNotes(savedNotes);
+      setSaved({ status: selectedStatus, notes: savedNotes });
       onSaved(gqlStatusToStepStatus(result.status));
     }
-  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved]);
+  }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved, completionNote]);
 
   return (
     <Card className="mt-3 ps-4">
@@ -139,6 +152,11 @@ export function ApprovalControl({
             className="text-xs"
             placeholder={t('Add any review notes…')}
           />
+          {completionNote && selectedStatus === AnnualAuditStepStatus.Completed && (
+            <p className="text-xs text-orange-700" data-testid="completion-note">
+              {t('Saved with the approval: {note}', { note: completionNote })}
+            </p>
+          )}
         </div>
         <Button
           size="sm"

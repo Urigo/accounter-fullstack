@@ -3,18 +3,23 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
-import { AnnualSecuritiesFairValueChargeStatusDocument, YearEndFinancialChargeKind } from '../../../../../../gql/graphql.js';
+import {
+  AnnualFinancialChargeSlotsDocument,
+  AnnualSecuritiesFairValueChargeStatusDocument,
+  YearEndFinancialChargeKind,
+  YearEndFinancialChargeStatus,
+} from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 
-const { useQueryMock, generateFinancialChargeMock, assignMock, regenerateMock } = vi.hoisted(
-  () => ({
+const { useQueryMock, generateFinancialChargeMock, assignMock, regenerateMock, approvalMock } =
+  vi.hoisted(() => ({
+    approvalMock: vi.fn((_props: { completionNote?: string | null }) => null),
     useQueryMock: vi.fn(),
     generateFinancialChargeMock: vi.fn<(variables: unknown) => Promise<boolean>>(),
     assignMock: vi.fn<(variables: unknown) => Promise<{ id: string } | void>>(),
-    regenerateMock: vi.fn(async (_chargeIds: string[]) => [] as unknown[]),
-  }),
-);
+    regenerateMock: vi.fn(async (_chargeIds: string[]) => [] as unknown[] | void),
+  }));
 
 vi.mock('@/hooks/use-regenerate-ledger-records.js', () => ({
   useRegenerateLedgerRecords: () => ({ fetching: false, regenerateLedgerRecords: regenerateMock }),
@@ -43,7 +48,7 @@ vi.mock('@/hooks/use-assign-year-end-financial-charge.js', () => ({
 
 vi.mock('../../approval-control.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../approval-control.js')>()),
-  ApprovalControl: () => null,
+  ApprovalControl: approvalMock,
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -99,6 +104,24 @@ const FINAL_STATUS: FairValueStatus = {
   locked: false,
 };
 
+/** Where a slot's ledger stands, as the slots query answers; a charge with none said is DONE */
+type SlotCheck = {
+  status: YearEndFinancialChargeStatus;
+  locked?: boolean;
+  failureReasons?: string[];
+};
+type SlotChecks = Partial<Record<YearEndFinancialChargeKind, SlotCheck>> & {
+  /** the slots query is still running, or failed */
+  fetching?: boolean;
+  error?: string;
+};
+
+const SLOT_CHARGE: Partial<Record<YearEndFinancialChargeKind, keyof Charges>> = {
+  [YearEndFinancialChargeKind.Revaluation]: 'revaluationCharge',
+  [YearEndFinancialChargeKind.TaxExpenses]: 'taxExpensesCharge',
+  [YearEndFinancialChargeKind.Depreciation]: 'depreciationCharge',
+};
+
 /** What the fair value charge's own status query answers; by default, that the charge is final */
 type FairValueCheck = { status?: FairValueStatus; error?: string };
 
@@ -108,7 +131,43 @@ type ExplanationsContext = {
   taxCategories?: { id: string; ownerId: string; name: string; revalueAtYearEnd: boolean }[];
 };
 
-function render(charges: Charges, context?: ExplanationsContext, fairValue: FairValueCheck = {}) {
+function render(
+  charges: Charges,
+  context?: ExplanationsContext,
+  fairValue: FairValueCheck = {},
+  slotChecks: SlotChecks = {},
+) {
+  const slotsResult = [
+    {
+      data:
+        slotChecks.fetching || slotChecks.error
+          ? undefined
+          : {
+              annualFinancialCharges: {
+                id: '2024-12-31-financial-charges',
+                slots: Object.entries(SLOT_CHARGE).map(([kind, key]) => {
+                  const charge = (charges[key] as { id: string } | null | undefined) ?? null;
+                  const check = slotChecks[kind as YearEndFinancialChargeKind];
+                  return {
+                    id: `${kind}-slot`,
+                    kind,
+                    charge,
+                    status:
+                      check?.status ??
+                      (charge
+                        ? YearEndFinancialChargeStatus.Done
+                        : YearEndFinancialChargeStatus.Missing),
+                    locked: check?.locked ?? false,
+                    failureReasons: check?.failureReasons ?? [],
+                  };
+                }),
+              },
+            },
+      fetching: !!slotChecks.fetching,
+      error: slotChecks.error ? new Error(slotChecks.error) : undefined,
+    },
+    vi.fn(),
+  ];
   const contextResult = [
     {
       data: context
@@ -177,6 +236,9 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
     if (query === AnnualSecuritiesFairValueChargeStatusDocument) {
       return fairValueResult;
     }
+    if (query === AnnualFinancialChargeSlotsDocument) {
+      return slotsResult;
+    }
     if (query === 'YearEndChargeExplanationsContextQuery') {
       return contextResult;
     }
@@ -208,6 +270,7 @@ function render(charges: Charges, context?: ExplanationsContext, fairValue: Fair
     statuses,
     lastStatus: () => statuses.at(-1),
     refetchCharges: chargesResult[1],
+    refetchSlots: slotsResult[1],
     refetchFairValueStatus: fairValueResult[1],
   };
 }
@@ -659,7 +722,7 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     // not blocked: only the fair value charge is not known to be final
     expect(lastStatus()).toBe('in-progress');
     expand();
-    expect(rowOf('Revaluation Charge').textContent).toContain('Exists');
+    expect(rowOf('Revaluation Charge').textContent).toContain('Up to date');
     const row = rowOf('Securities Fair Value Charge');
     expect(row.textContent).toContain('Incomplete');
     expect(row.textContent).toContain(
@@ -670,5 +733,218 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     )!;
     act(() => checkAgain.click());
     expect(refetchFairValueStatus).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+});
+
+describe('Step04FinancialCharges, a charge is done by its ledger', () => {
+  const buttonsOf = (label: string) =>
+    [...rowOf(label).querySelectorAll('button, a')].map(element => element.textContent?.trim());
+
+  it('asks for the ledger status of every slot but the securities fair value', () => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+
+    const call = useQueryMock.mock.calls.find(
+      ([options]) => options.query === AnnualFinancialChargeSlotsDocument,
+    )?.[0];
+    expect(call.variables).toMatchObject({ ownerId: 'owner', year: '2024-12-31' });
+    expect(call.variables.kinds).toHaveLength(6);
+    expect(call.variables.kinds).not.toContain(YearEndFinancialChargeKind.SecuritiesFairValue);
+  });
+
+  it('completes the step when the ledger of every existing charge is up to date', () => {
+    const { lastStatus } = render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+
+    expect(lastStatus()).toBe('completed');
+    expand();
+    expect(rowOf('Tax Expenses Charge').textContent).toContain('Up to date');
+    expect(buttonsOf('Tax Expenses Charge')).not.toContain('Regenerate');
+  });
+
+  it('keeps the step loading while the ledgers are being checked', () => {
+    const { lastStatus } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { fetching: true },
+    );
+
+    expect(lastStatus()).toBe('loading');
+  });
+
+  it('does not count a required charge whose ledger is out of date, and offers to regenerate it', async () => {
+    regenerateMock.mockResolvedValue([{ __typename: 'Ledger' }]);
+    const { lastStatus, refetchSlots } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.TaxExpenses]: { status: YearEndFinancialChargeStatus.Stale } },
+    );
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Out of date');
+    const regenerate = [...row.querySelectorAll('button')].find(
+      button => button.textContent?.trim() === 'Regenerate',
+    )!;
+    await act(async () => regenerate.click());
+
+    expect(regenerateMock).toHaveBeenCalledWith(['tax']);
+    // every slot is read again: one charge's ledger feeds the others'
+    expect(refetchSlots).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('does not read the slots again when the regeneration failed', async () => {
+    regenerateMock.mockResolvedValue(undefined);
+    const { refetchSlots } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.TaxExpenses]: { status: YearEndFinancialChargeStatus.Stale } },
+    );
+    expand();
+
+    const regenerate = [...rowOf('Tax Expenses Charge').querySelectorAll('button')].find(
+      button => button.textContent?.trim() === 'Regenerate',
+    )!;
+    await act(async () => regenerate.click());
+
+    expect(refetchSlots).not.toHaveBeenCalled();
+  });
+
+  it('shows a locked year whose ledger differs as such, and does not offer to regenerate it', () => {
+    const { lastStatus } = render(
+      {
+        ...EXISTING_REQUIRED,
+        depreciationCharge: { id: 'depreciation' },
+        securitiesFairValueChargeRequired: false,
+      },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.Depreciation]: {
+          status: YearEndFinancialChargeStatus.Stale,
+          locked: true,
+        },
+      },
+    );
+
+    // not done until an accountant approves the step
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    const row = rowOf('Depreciation Charge');
+    expect(row.textContent).toContain('Differs from the locked ledger');
+    expect(row.textContent).toContain('day after the lock date');
+    expect(buttonsOf('Depreciation Charge')).not.toContain('Regenerate');
+    expect(buttonsOf('Depreciation Charge')).toContain('View');
+    expect(regenerateMock).not.toHaveBeenCalled();
+    // the approval that accepts the year records the difference
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBe(
+      'The locked ledger differs from a fresh generation of: Depreciation Charge.',
+    );
+  });
+
+  it('gives the approval no note when no locked ledger differs', () => {
+    render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.TaxExpenses]: { status: YearEndFinancialChargeStatus.Stale } },
+    );
+    expand();
+
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBeNull();
+  });
+
+  it('shows why a ledger failed to generate', () => {
+    const { lastStatus } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.Revaluation]: {
+          status: YearEndFinancialChargeStatus.Failed,
+          failureReasons: ['No foreign accounts or tax categories to revalue found'],
+        },
+      },
+    );
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    const row = rowOf('Revaluation Charge');
+    expect(row.textContent).toContain('Failed');
+    expect(row.textContent).toContain('No foreign accounts or tax categories to revalue found');
+    expect(buttonsOf('Revaluation Charge')).toContain('Regenerate');
+  });
+
+  it('does not offer to regenerate a failed charge of a locked year', () => {
+    render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.Revaluation]: {
+          status: YearEndFinancialChargeStatus.Failed,
+          locked: true,
+          failureReasons: ['No foreign accounts or tax categories to revalue found'],
+        },
+      },
+    );
+    expand();
+
+    expect(buttonsOf('Revaluation Charge')).not.toContain('Regenerate');
+  });
+
+  it('keeps the step open for an optional charge that exists and is out of date', () => {
+    const { lastStatus } = render(
+      {
+        ...EXISTING_REQUIRED,
+        depreciationCharge: { id: 'depreciation' },
+        securitiesFairValueChargeRequired: false,
+      },
+      undefined,
+      {},
+      { [YearEndFinancialChargeKind.Depreciation]: { status: YearEndFinancialChargeStatus.Stale } },
+    );
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    // the tax expenses are computed from the other charges' ledgers
+    expect(rowOf('Tax Expenses Charge').textContent).toContain('checked again once they are up to date');
+  });
+
+  it('does not take a charge as done when its ledger could not be checked', () => {
+    const { lastStatus, refetchSlots } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { error: 'Network unreachable' },
+    );
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Not checked');
+    expect(row.textContent).toContain('Network unreachable');
+    const again = [...row.querySelectorAll('button')].find(
+      button => button.textContent?.trim() === 'Check again',
+    )!;
+    act(() => again.click());
+    expect(refetchSlots).toHaveBeenCalled();
+  });
+
+  it('does not take a charge as done when it was not compared', () => {
+    const { lastStatus } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.TaxExpenses]: {
+          status: YearEndFinancialChargeStatus.NotChecked,
+        },
+      },
+    );
+
+    expect(lastStatus()).toBe('in-progress');
   });
 });

@@ -64,6 +64,15 @@ export type ChargeLedgerValidation = {
     unmatchedStoredRecords: IGetLedgerRecordsByChargesIdsResult[];
     unmatchedGeneratedRecords: IGetLedgerRecordsByChargesIdsResult[];
   };
+  /**
+   * Why the status is INVALID, as the generation reported it. Not text for a user as it is: a
+   * `message` can carry an error of the code or the database (see `ledgerFailureReasons`).
+   */
+  failure?:
+    | { kind: 'message'; message: string }
+    | { kind: 'errors'; errors: string[] }
+    | { kind: 'unbalanced' }
+    | { kind: 'unexpected' };
 };
 
 /**
@@ -124,13 +133,17 @@ export async function getChargeLedgerValidation(
       generatedLedgerPromise,
     ]);
 
-    if (
-      !generated ||
-      'message' in generated ||
-      generated.balance?.isBalanced === false ||
-      generated.errors?.length > 0
-    ) {
-      return { status: 'INVALID' };
+    if (!generated) {
+      return { status: 'INVALID', failure: { kind: 'unexpected' } };
+    }
+    if ('message' in generated) {
+      return { status: 'INVALID', failure: { kind: 'message', message: generated.message } };
+    }
+    if (generated.errors?.length > 0) {
+      return { status: 'INVALID', failure: { kind: 'errors', errors: [...generated.errors] } };
+    }
+    if (generated.balance?.isBalanced === false) {
+      return { status: 'INVALID', failure: { kind: 'unbalanced' } };
     }
 
     const fullMatching = ledgerRecordsGenerationFullMatchComparison(
@@ -151,6 +164,6 @@ export async function getChargeLedgerValidation(
     };
   } catch (err) {
     console.error(err);
-    return { status: 'INVALID' };
+    return { status: 'INVALID', failure: { kind: 'unexpected' } };
   }
 }

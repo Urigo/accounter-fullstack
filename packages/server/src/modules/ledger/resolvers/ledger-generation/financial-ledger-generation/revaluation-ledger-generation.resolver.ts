@@ -104,7 +104,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
     );
 
     if (foreignAccounts.length === 0 && revaluedTaxCategories.length === 0) {
-      throw new Error('No foreign accounts or tax categories to revalue found');
+      throw new GraphQLError('No foreign accounts or tax categories to revalue found');
     }
 
     const cumulativeDate = revaluationDate;

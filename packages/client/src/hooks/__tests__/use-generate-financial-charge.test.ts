@@ -267,3 +267,69 @@ describe('getFinancialChargeAlreadyExists', () => {
     ).toBeNull();
   });
 });
+
+describe('useGenerateFinancialCharge charge whose ledger was not generated', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('warns that the new charge has no ledger, with the reason, and still reports the charge', async () => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: {
+        generateVacationReserveCharge: {
+          id: 'charge-failed',
+          yearEndSlot: {
+            id: 'slot',
+            status: 'FAILED',
+            failureReasons: ['Vacation reserves expenses tax category is not set'],
+          },
+        },
+      },
+    });
+    const hook = await renderHook(mutate);
+
+    let exists: boolean | undefined;
+    await act(async () => {
+      exists = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: 'owner-failed-ledger',
+        date: '2026-12-31',
+      });
+    });
+
+    // the charge exists, so the caller refreshes and shows it as failed
+    expect(exists).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(toastMock.warning).toHaveBeenCalledWith(
+      'Charge created, but its ledger was not generated',
+      expect.objectContaining({ id: 'generateFinancialCharge-VacationReserve' }),
+    );
+    const description = toastMock.warning.mock.calls[0]?.[1].description;
+    expect(JSON.stringify(description.props)).toContain(
+      'Vacation reserves expenses tax category is not set',
+    );
+  });
+
+  it('reports success when the ledger was generated', async () => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: {
+        generateVacationReserveCharge: {
+          id: 'charge-done',
+          yearEndSlot: { id: 'slot', status: 'DONE', failureReasons: [] },
+        },
+      },
+    });
+    const hook = await renderHook(mutate);
+
+    await act(async () => {
+      await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: 'owner-done-ledger',
+        date: '2026-12-31',
+      });
+    });
+
+    expect(toastMock.success).toHaveBeenCalled();
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+});

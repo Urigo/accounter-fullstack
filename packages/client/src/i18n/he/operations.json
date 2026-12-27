@@ -824,5 +824,17 @@
   "There is no baseline of the previous year's final Balance Sheet (step 9), and the ledger was not locked through 31 December. Review the prior-year trial balance and approve once confirmed.": "אין בסיס השוואה של המאזן הסופי של השנה הקודמת (שלב 9), והנהלת החשבונות לא ננעלה עד 31 בדצמבר. עברו על מאזן הבוחן של השנה הקודמת ואשרו לאחר אימות.",
   "The books agree with the signed-off balances": "הספרים תואמים את היתרות המאושרות",
   "{count} of {compared} accounts differ from the signed-off balances": "{count} מתוך {compared} חשבונות שונים מהיתרות המאושרות",
-  "Amounts are debit positive.": "סכומי חובה מוצגים כחיוביים."
+  "Amounts are debit positive.": "סכומי חובה מוצגים כחיוביים.",
+  "Saved with the approval: {note}": "יישמר עם האישור: {note}",
+  "The locked ledger differs from a fresh generation of: {charges}.": "הנהלת החשבונות הנעולה שונה מיצירה מחדש של: {charges}.",
+  "Checking": "בבדיקה",
+  "Differs from the locked ledger": "שונה מהנהלת החשבונות הנעולה",
+  "Up to date": "מעודכן",
+  "Regenerate": "יצירה מחדש",
+  "The stored ledger of this charge is not what would be generated now: the data it is computed from changed. Regenerate it to bring it up to date.": "הנהלת החשבונות השמורה של החיוב הזה שונה ממה שהיה נוצר עכשיו: הנתונים שהוא מחושב מהם השתנו. צרו אותה מחדש כדי לעדכן אותה.",
+  "The year is locked, and the stored ledger of this charge is not what would be generated now. Its locked records cannot change: regenerating it would post the difference as new records on the day after the lock date. Open the charge to see the difference. To accept the year as it was reported, approve the step below; the approval note will record the difference.": "השנה נעולה, והנהלת החשבונות השמורה של החיוב הזה שונה ממה שהיה נוצר עכשיו. פקודות היומן הנעולות שלו אינן יכולות להשתנות: יצירה מחדש תרשום את ההפרש כפקודות יומן חדשות ביום שאחרי תאריך הנעילה. פתחו את החיוב כדי לראות את ההפרש. כדי לקבל את השנה כפי שדווחה, אשרו את השלב למטה; ההפרש יירשם בהערת האישור.",
+  "The ledger of this charge could not be generated:": "לא ניתן היה ליצור את הנהלת החשבונות של החיוב הזה:",
+  "Could not check the ledger of this charge: {message}": "לא ניתן היה לבדוק את הנהלת החשבונות של החיוב הזה: {message}",
+  "The ledger of this charge was not checked. If it belongs to another business than the one you work in, switch to that business.": "הנהלת החשבונות של החיוב הזה לא נבדקה. אם הוא שייך לעסק אחר מזה שאתם עובדים בו, עברו לעסק ההוא.",
+  "The tax expenses are computed from the ledgers of the other charges, so this charge is checked again once they are up to date.": "הוצאות המס מחושבות מהנהלת החשבונות של שאר החיובים, ולכן החיוב הזה נבדק שוב אחרי שהם מעודכנים."
 }
