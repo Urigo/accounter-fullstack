@@ -126,6 +126,10 @@ type Props = {
   data: StatementsDocument_statements$key;
   /** The document is being read again: it is dimmed, and cannot be printed meanwhile */
   fetching: boolean;
+  /** The screen's own controls of the document, before the print button; never printed */
+  toolbar?: ReactNode;
+  /** What the screen says about the copy shown, above the document; never printed */
+  notice?: ReactNode;
 };
 
 /**
@@ -135,7 +139,7 @@ type Props = {
  * Each section is a sheet of the print kit, so the page prints as the document alone, on A4, a
  * section per page.
  */
-export function StatementsDocument({ data, fetching }: Props): ReactElement {
+export function StatementsDocument({ data, fetching, toolbar, notice }: Props): ReactElement {
   const statements = useFragment(documentFragment, data);
   const {
     year,
@@ -159,7 +163,8 @@ export function StatementsDocument({ data, fetching }: Props): ReactElement {
 
   return (
     <div className="flex flex-col gap-4 print:block" data-testid="statements-document">
-      <div className="flex justify-end print:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
+        {toolbar}
         <Button
           type="button"
           disabled={fetching}
@@ -170,6 +175,7 @@ export function StatementsDocument({ data, fetching }: Props): ReactElement {
           {t('Print / Save PDF')}
         </Button>
       </div>
+      {notice != null && <div className="flex flex-col gap-2 print:hidden">{notice}</div>}
 
       <ReloadingFade fetching={fetching}>
         <DocumentSection testId="section-cover" first {...section}>

@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { STATEMENTS } from './data.js';
 import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.js';
@@ -9,7 +11,12 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
  *   layout, the rows whose name a template heading carries are linked by the server, and what the
  *   person links and types is still there after a reload.
  * - The document: once a year has settings, its statements are computed from the seeded ledger
- *   and shown as they print, with the prior year beside the current one, and their checks.
+ *   and shown as they print, with the prior year beside the current one, and their checks. The
+ *   year is then finalized, with a reason because checks fail, and its final copy is what a
+ *   reload shows.
+ *
+ * `FS_SHOTS_DIR=<folder>` also saves pictures of the three tabs and a PDF of the document there,
+ * for a person to look at; nothing is written without it.
  *
  * Each test starts the settings of a year of its own (`STATEMENTS.year`,
  * `STATEMENTS.documentYear`), which can be done once: they are not retried.
@@ -18,6 +25,33 @@ test.describe.configure({ retries: 0 });
 
 const { year, documentYear, figures, balanceSheet, profitAndLoss } = STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
+const FINALIZE_REASON = 'The notes are reviewed on paper this year';
+const SHOTS_DIR = process.env.FS_SHOTS_DIR;
+
+/**
+ * Saves pictures of the three tabs and a PDF of the document into `SHOTS_DIR`, on a window tall
+ * enough to hold the whole page. Leaves the Document tab open.
+ */
+async function saveShots(page: Page, dir: string): Promise<void> {
+  mkdirSync(dir, { recursive: true });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1400, height: 6000 });
+  for (const [tab, file] of [
+    [/^Checks/, 'checks-tab.png'],
+    ['Settings', 'settings-tab.png'],
+    ['Document', 'document-tab.png'],
+  ] as const) {
+    await page.getByRole('tab', { name: tab }).click();
+    await expect(page.getByRole('tabpanel').filter({ visible: true }).first()).toBeVisible();
+    await page.screenshot({ path: join(dir, file), fullPage: true });
+  }
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: join(dir, 'document.pdf'), format: 'A4' });
+  await page.emulateMedia({ media: 'screen' });
+  if (size) {
+    await page.setViewportSize(size);
+  }
+}
 
 /** Runs `save` and waits for the mutation it sends to be answered without an error. */
 async function saves(page: Page, mutation: string, save: () => Promise<void>): Promise<void> {
@@ -95,7 +129,7 @@ test('financial statements settings: started from annual audit step 12, linked, 
   expect(sent.urql).toEqual([]);
 });
 
-test('financial statements document: computed from the ledger, checked, and printed alone', async ({
+test('financial statements document: computed from the ledger, checked, printed alone and finalized', async ({
   page,
 }) => {
   await page.addInitScript(recordErrorToasts);
@@ -167,7 +201,64 @@ test('financial statements document: computed from the ledger, checked, and prin
     await expect(part).toBeHidden();
   }
   await page.emulateMedia({ media: 'screen' });
+  if (SHOTS_DIR) {
+    await saveShots(page, SHOTS_DIR);
+  }
+
+  // Finalizing: checks fail (the notes are not reviewed, nobody signs), so it takes a reason.
+  await expect(page.getByTestId('version-switch')).toHaveCount(0);
+  await page.getByTestId('open-finalize').click();
+  const dialog = page.getByTestId('finalize-dialog');
+  await expect(dialog).toContainText(`Finalize the statements of ${documentYear}?`);
+  await expect(dialog.getByTestId('finalize-failed-checks')).toContainText(/checks? fails?/);
+  const confirm = dialog.getByTestId('confirm-finalize');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByTestId('finalize-reason').fill(FINALIZE_REASON);
+  await saves(page, 'UseFinalizeFinancialStatementsMutation', () => confirm.click());
+  await expect(dialog).toHaveCount(0);
+
+  // The view is now the final copy: no draft mark, when and why it was finalized, same figures.
+  const finalView = async () => {
+    await expect(page.getByTestId('finalized-line')).toContainText('Finalized on');
+    await expect(page.getByTestId('finalize-reason-line')).toContainText(FINALIZE_REASON);
+    await expect(
+      page.getByTestId('version-switch').getByRole('button', { name: 'Final' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(cover).toBeVisible();
+    await expect(document.getByTestId('draft-mark')).toHaveCount(0);
+    await expect(customers.locator('[data-column="current"]')).toHaveText(
+      figures.customers.current,
+    );
+    await expect(page.getByTestId('open-finalize')).toHaveText('Finalize again');
+  };
+  await finalView();
+  if (SHOTS_DIR) {
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 1400, height: 6000 });
+    await page.screenshot({ path: join(SHOTS_DIR, 'document-tab-final.png'), fullPage: true });
+    await page.setViewportSize(size);
+  }
+
+  // It was stored: a reload opens on it. The draft is a click away, and equals it.
+  await page.reload();
+  await finalView();
+  await page.getByTestId('version-switch').getByRole('button', { name: 'Draft' }).click();
+  await expect(cover.getByTestId('draft-mark')).toHaveText('טיוטה');
+  await expect(page.getByTestId('finalized-line')).toHaveCount(0);
+  await expect(page.getByTestId('differs-from-final')).toHaveCount(0);
+  // The checks are the draft's in either view.
+  await page.getByRole('tab', { name: /^Checks/ }).click();
+  await expect(page.getByTestId('check-prior-year')).toBeVisible();
 
   expect(await errorToasts(page)).toEqual([]);
   expect(sent.urql).toEqual([]);
+
+  // Finalizing completed step 12 of the year's annual audit.
+  await page.goto(`/workflows/annual-audit/${documentYear}`);
+  // The step's card: the nearest box around its title that also holds its status.
+  const step12 = page
+    .getByText('12. Generate Financial Reports')
+    .locator('xpath=ancestor::div[contains(@class, "mb-4")][1]');
+  await expect(step12).toContainText('With comparison numbers from last year');
+  await expect(step12.getByText('Completed', { exact: true })).toBeVisible();
 });

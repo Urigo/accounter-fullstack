@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { formatLongDate } from '../../../../helpers/dates.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import {
   includeYears,
@@ -29,11 +30,16 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReportControls } from '../tax-form-print-kit/index.js';
 import { statementsFileName } from './document-format.js';
+import { FinalizeDialog } from './finalize-dialog.js';
 import { parseSettings } from './settings-draft.js';
 import { SettingsEditor, type SavedStatementsSettings } from './settings-editor.js';
 import { StatementsChecks } from './statements-checks.js';
 import { StatementsDocument } from './statements-document.js';
-import { useStatementsDocument, type StatementsDocumentRead } from './use-statements-document.js';
+import {
+  useStatementsDocument,
+  type StatementsDocumentRead,
+  type StatementsVersion,
+} from './use-statements-document.js';
 import { resolveStatementsYear } from './years.js';
 
 const financialStatementsQuery = graphql`
@@ -127,8 +133,31 @@ function FinancialStatementsScreen(): ReactElement {
 
   // The document and its checks are computed from the saved settings, so a year with none has
   // neither, and each save is followed by another read.
-  const computed = useStatementsDocument(year, info?.settings == null);
+  const noSettings = info?.settings == null;
+  const computed = useStatementsDocument(year, 'DRAFT', noSettings);
   const { refetch: refetchDocument } = computed;
+  const draft = computed.statements;
+  // A finalized year has two copies to show: the stored one, and the draft as computed now. The
+  // stored one is shown first unless the draft has moved on from it; the person's choice, made
+  // for one year, wins.
+  const finalizedAt = draft?.finalizedAt ?? null;
+  const [chosenView, setChosenView] = useState<{ year: number; version: StatementsVersion }>();
+  const defaultView: StatementsVersion =
+    finalizedAt && draft?.differsFromFinal !== true ? 'FINAL' : 'DRAFT';
+  const chosen = chosenView?.year === year ? chosenView.version : defaultView;
+  const view: StatementsVersion = finalizedAt ? chosen : 'DRAFT';
+  const finalCopy = useStatementsDocument(year, 'FINAL', noSettings || view !== 'FINAL');
+  const { refetch: refetchFinal } = finalCopy;
+  const shown = view === 'FINAL' ? finalCopy : computed;
+  const onFinalized = useCallback(() => {
+    setChosenView({ year, version: 'FINAL' });
+    void refetchDocument();
+    void refetchFinal();
+  }, [year, refetchDocument, refetchFinal]);
+  const failedChecks = useMemo(
+    () => (draft?.checks ?? []).filter(check => check.status === 'FAIL'),
+    [draft?.checks],
+  );
   const onSaved = useCallback(
     (saved: SavedStatementsSettings) => {
       setStored(saved);
@@ -278,8 +307,80 @@ function FinancialStatementsScreen(): ReactElement {
             </TabsTrigger>
           </TabsList>
           <TabsContent value={DOCUMENT_TAB}>
-            <StatementsRead read={computed} year={year}>
-              {statements => <StatementsDocument data={statements} fetching={computed.fetching} />}
+            <StatementsRead read={shown} year={year}>
+              {statements => (
+                <StatementsDocument
+                  data={statements}
+                  fetching={shown.fetching}
+                  toolbar={
+                    <>
+                      {finalizedAt && (
+                        <div
+                          role="group"
+                          aria-label={t('Which copy of the statements to show')}
+                          className="me-auto inline-flex rounded-lg bg-gray-100 p-[3px]"
+                          data-testid="version-switch"
+                        >
+                          {(
+                            [
+                              ['DRAFT', t('Draft')],
+                              ['FINAL', t('Final')],
+                            ] as const
+                          ).map(([version, label]) => (
+                            <Button
+                              key={version}
+                              type="button"
+                              size="sm"
+                              variant={view === version ? 'outline' : 'ghost'}
+                              aria-pressed={view === version}
+                              data-version={version}
+                              onClick={() => setChosenView({ year, version })}
+                            >
+                              {label}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                      <FinalizeDialog
+                        year={year}
+                        failedChecks={failedChecks}
+                        again={finalizedAt !== null}
+                        blocked={
+                          dirty
+                            ? t('Save the settings before finalizing the statements')
+                            : undefined
+                        }
+                        onFinalized={onFinalized}
+                      />
+                    </>
+                  }
+                  notice={
+                    view === 'FINAL' ? (
+                      <div
+                        className="rounded-xl border bg-white p-3 text-sm"
+                        data-testid="finalized-line"
+                      >
+                        <p className="font-medium">
+                          {t('Finalized on {date}', {
+                            date: formatLongDate(new Date(statements.finalizedAt ?? finalizedAt!)),
+                          })}
+                        </p>
+                        {statements.finalizeReason && (
+                          <p className="text-gray-600" data-testid="finalize-reason-line">
+                            {t('Reason:')} <bdi dir="auto">{statements.finalizeReason}</bdi>
+                          </p>
+                        )}
+                      </div>
+                    ) : statements.differsFromFinal ? (
+                      <Alert data-testid="differs-from-final">
+                        <AlertDescription>
+                          {t('The books or settings changed since the statements were finalized')}
+                        </AlertDescription>
+                      </Alert>
+                    ) : null
+                  }
+                />
+              )}
             </StatementsRead>
           </TabsContent>
           <TabsContent value={CHECKS_TAB} className="print:hidden">
