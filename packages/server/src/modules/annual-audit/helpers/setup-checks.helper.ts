@@ -50,6 +50,7 @@ export type SetupCheckTarget =
   /** The form 1214 page as a whole, for an issue of no known section. */
   | 'REPORT_1214'
   | 'REPORT_1214_COMPANY'
+  | 'REPORT_1214_PREPARER'
   | 'REPORT_1214_DECLARATIONS'
   | 'REPORT_1214_OTHER_DETAILS'
   | 'REPORT_1214_SHAREHOLDERS'
@@ -487,15 +488,24 @@ const SHAREHOLDER_1214_RULES: ReadonlySet<string> = new Set(['shareholders.divid
 
 /**
  * The 1214 page sections an issue is fixed in, by the root of its path (as the 1214 page groups
- * them: `SECTION_BY_ROOT` of the client's `form-1214-report/issues.ts`). The amounts come from the
+ * them: `SECTION_BY_ROOT` of the client's `form-1214-report/issues.ts`). The page follows the
+ * printed form, so a small block is fixed in the part that asks for it: the bank account with the
+ * company details (part ב), the qualifying company with the declarations (part א, item 26), the
+ * preparer in part ה, and the rest among the amount lines. The amounts themselves come from the
  * books, so their issues are never read here (see `isAmountsPath`).
  */
 const SECTIONS_1214 = [
   {
     key: 'company',
-    roots: ['company', 'preparer'],
+    roots: ['company', 'bankAccount'],
     target: 'REPORT_1214_COMPANY',
     label: 'company details',
+  },
+  {
+    key: 'preparer',
+    roots: ['preparer'],
+    target: 'REPORT_1214_PREPARER',
+    label: 'preparer details',
   },
   {
     key: 'shareholders',
@@ -505,7 +515,7 @@ const SECTIONS_1214 = [
   },
   {
     key: 'declarations',
-    roots: ['declarations'],
+    roots: ['declarations', 'qualifyingCompany'],
     target: 'REPORT_1214_DECLARATIONS',
     label: 'declarations',
   },
@@ -523,13 +533,7 @@ const SECTIONS_1214 = [
   },
   {
     key: 'otherDetails',
-    roots: [
-      'bankAccount',
-      'attachments',
-      'otherTaxableIncome',
-      'capitalGainsSummary',
-      'qualifyingCompany',
-    ],
+    roots: ['attachments', 'otherTaxableIncome', 'capitalGainsSummary'],
     target: 'REPORT_1214_OTHER_DETAILS',
     label: 'other details',
   },

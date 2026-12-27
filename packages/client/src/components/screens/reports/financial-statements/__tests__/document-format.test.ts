@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   asOfYearEnd,
+  boldRuns,
   columnHeadings,
   countFailedChecks,
+  cssString,
   figureText,
   hebrewLongDate,
+  isBoldLine,
+  isFigureCell,
+  keepAbbreviationStops,
   noteHeading,
+  notEndedUntil,
   referencedFootnotes,
+  rowBreakClasses,
   rowClasses,
   sortChecks,
   statementsFileName,
@@ -149,8 +156,121 @@ describe('checks', () => {
   });
 });
 
+describe('bold text', () => {
+  it('makes what is between two pairs of asterisks bold, a whole line or part of one', () => {
+    expect(boldRuns('**1. כללי**')).toEqual([{ text: '1. כללי', bold: true }]);
+    expect(boldRuns('שיעור של **15%** לשנה')).toEqual([
+      { text: 'שיעור של ', bold: false },
+      { text: '15%', bold: true },
+      { text: ' לשנה', bold: false },
+    ]);
+    expect(boldRuns('**א** ו-**ב**').map(run => run.bold)).toEqual([true, false, true]);
+  });
+
+  it('reads each line on its own, and leaves plain text as one run', () => {
+    expect(boldRuns('**2. בסיס הדיווח**\nהדוחות ערוכים לפי העלות.')).toEqual([
+      { text: '2. בסיס הדיווח', bold: true },
+      { text: '\nהדוחות ערוכים לפי העלות.', bold: false },
+    ]);
+    expect(boldRuns('טקסט רגיל')).toEqual([{ text: 'טקסט רגיל', bold: false }]);
+    expect(boldRuns('')).toEqual([]);
+  });
+
+  it('keeps marks that do not close, or that hold nothing, as they were written', () => {
+    for (const text of ['**לא נסגר', 'מכפלה 2 ** 3', '****', '** רווח בהתחלה**', '**שורה\nאחרת**']) {
+      expect(boldRuns(text), text).toEqual([{ text, bold: false }]);
+    }
+  });
+
+  it('takes markup for text: nothing but the asterisks is read', () => {
+    expect(boldRuns('**<b>x</b>** <script>alert(1)</script>')).toEqual([
+      { text: '<b>x</b>', bold: true },
+      { text: ' <script>alert(1)</script>', bold: false },
+    ]);
+  });
+
+  it('knows a line that is all bold: a sub-heading', () => {
+    expect(isBoldLine('**1. כללי**')).toBe(true);
+    expect(isBoldLine('  **1. כללי** ')).toBe(true);
+    expect(isBoldLine('**1.** כללי')).toBe(false);
+    expect(isBoldLine('כללי')).toBe(false);
+  });
+});
+
+describe('keepAbbreviationStops', () => {
+  it('keeps the full stop of a Latin abbreviation after it in a right-to-left line', () => {
+    expect(keepAbbreviationStops('הסכם עם Example Ltd. בסך 100')).toBe(
+      'הסכם עם Example Ltd.\u200E בסך 100',
+    );
+    expect(keepAbbreviationStops('Example Inc.')).toBe('Example Inc.\u200E');
+    // once is enough
+    expect(keepAbbreviationStops(keepAbbreviationStops('Example Ltd.'))).toBe(
+      'Example Ltd.\u200E',
+    );
+  });
+
+  it('leaves the full stop that ends a sentence, and words that only start like one', () => {
+    for (const text of ['המערכת נקראת Orbit Ledger. היא נמכרת', 'Income. הכנסות', 'סה"כ 15%.']) {
+      expect(keepAbbreviationStops(text), text).toBe(text);
+    }
+  });
+});
+
+describe('cssString', () => {
+  it('keeps letters, digits and spaces, and escapes everything else', () => {
+    expect(cssString('אקמה תוכנה 2')).toBe('"אקמה תוכנה 2"');
+    expect(cssString('אקמה בע"מ')).toBe('"אקמה בע\\22 מ"');
+    // nothing typed can end the string or the rule
+    expect(cssString('a"; } body { display: none').slice(1, -1)).not.toMatch(/[";{}:]/);
+    expect(cssString('a\\b\nc')).toBe('"a\\5c b\\a c"');
+  });
+});
+
+describe('rowBreakClasses', () => {
+  it('never splits a row, and keeps the first two rows and the last two together', () => {
+    expect(rowBreakClasses(0, 5)).toBe('break-inside-avoid break-after-avoid');
+    expect(rowBreakClasses(2, 5)).toBe('break-inside-avoid');
+    expect(rowBreakClasses(4, 5)).toBe('break-inside-avoid break-before-avoid');
+    // a table of one row has nothing to stay with
+    expect(rowBreakClasses(0, 1)).toBe('break-inside-avoid break-after-avoid');
+  });
+
+  it('keeps a caption with the row under it, and a sum with the row above it', () => {
+    expect(rowBreakClasses(3, 9, 'HEADING')).toContain('break-after-avoid');
+    expect(rowBreakClasses(3, 9, 'SUBTOTAL')).toContain('break-before-avoid');
+    expect(rowBreakClasses(3, 9, 'TOTAL')).toContain('break-before-avoid');
+    expect(rowBreakClasses(3, 9, 'ITEM')).toBe('break-inside-avoid');
+  });
+});
+
 describe('statementsFileName', () => {
   it('names the PDF after the year', () => {
     expect(statementsFileName(2025)).toBe('financial-statements-2025');
+  });
+});
+
+describe('isFigureCell', () => {
+  it('takes digits with their signs, separators and brackets for a figure', () => {
+    for (const text of ['-500', '\u2212500', '(1,200)', '15%', '6%-7%', '1,234.50', '01/01/2025-31/12/2025', '₪ 300', '+12']) {
+      expect(isFigureCell(text), text).toBe(true);
+    }
+  });
+
+  it('leaves words, and text with no digit, as they are', () => {
+    for (const text of ['', '-', '%', 'מחשבים', 'ריהוט (Furniture)', 'פריט 3', 'IFRS 15', '3 שנים']) {
+      expect(isFigureCell(text), text).toBe(false);
+    }
+  });
+});
+
+describe('notEndedUntil', () => {
+  it('is the period end until that day has passed, by the day in Israel', () => {
+    expect(notEndedUntil('2026-12-31', new Date('2026-06-01T10:00:00Z'))).toBe('2026-12-31');
+    // the last day itself has not passed
+    expect(notEndedUntil('2026-12-31', new Date('2026-12-31T12:00:00Z'))).toBe('2026-12-31');
+    // 22:30 UTC on the 31st is already the 1st in Israel
+    expect(notEndedUntil('2026-12-31', new Date('2026-12-31T22:30:00Z'))).toBeNull();
+    expect(notEndedUntil('2025-12-31', new Date('2026-06-01T10:00:00Z'))).toBeNull();
+    expect(notEndedUntil(null)).toBeNull();
   });
 });

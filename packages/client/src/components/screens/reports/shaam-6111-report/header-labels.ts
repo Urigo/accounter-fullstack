@@ -107,6 +107,22 @@ export const getAuditOpinionTypeText = (type?: AuditOpinionType | null) => {
   }
 };
 
+/**
+ * The values the SHAAM file carries where the form's answer is "no": a software registration number
+ * of all nines, and the year 9999 for a business that does not apply IFRS. The server sends them
+ * as the header's values, so the screen reads each as "not set".
+ */
+const NO_SOFTWARE_REGISTRATION_NUMBER = '99999999';
+const NO_IFRS_IMPLEMENTATION_YEAR = '9999';
+
+/** The software registration number, or none when the header carries the file's "no" value */
+export const softwareRegistrationNumberOf = (value?: string | null): string | null =>
+  value && value !== NO_SOFTWARE_REGISTRATION_NUMBER ? value : null;
+
+/** The IFRS implementation year, or none when the header carries the file's "no" value */
+export const ifrsImplementationYearOf = (value?: string | null): string | null =>
+  value && value !== NO_IFRS_IMPLEMENTATION_YEAR ? value : null;
+
 /** An answer to one of the form's choice questions: its number in the SHAAM file and its text */
 export type ChoiceOption<T extends string> = { value: T; code: number; text: string };
 

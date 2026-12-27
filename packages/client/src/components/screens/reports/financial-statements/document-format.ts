@@ -98,6 +98,88 @@ export function noteHeading(noteCaption: string, number: number, title: string):
   return `${noteCaption} ${number} - ${title}`;
 }
 
+export type TextRun = { text: string; bold: boolean };
+
+/**
+ * A line or a paragraph of a note's text as runs: what is written between two pairs of asterisks
+ * (`**1. Heading**`) is bold, the rest is plain. The marks must close on the line they open on,
+ * around text that does not start or end with a space; anything else stays as it was written.
+ */
+export function boldRuns(text: string): TextRun[] {
+  const runs: TextRun[] = [];
+  const push = (part: string, bold: boolean) => {
+    if (part !== '') {
+      runs.push({ text: part, bold });
+    }
+  };
+  const marked = /\*\*(?!\s)([^\n]*?[^\s*]|[^\s*])\*\*/g;
+  let last = 0;
+  for (const match of text.matchAll(marked)) {
+    push(text.slice(last, match.index), false);
+    push(match[1]!, true);
+    last = match.index + match[0].length;
+  }
+  push(text.slice(last), false);
+  return runs;
+}
+
+/** The left-to-right mark: invisible, and a Latin letter to the bidirectional algorithm */
+const LRM = '\u200E';
+
+/**
+ * The full stop of a Latin abbreviation in a right-to-left line ("Example Ltd. בסך"): alone it
+ * belongs to neither side, so the browser draws it before the name (".Example Ltd"). A
+ * left-to-right mark after it keeps it where it was written. A full stop that ends a sentence
+ * after any other Latin word is left to the line's direction, as it should be.
+ */
+export function keepAbbreviationStops(text: string): string {
+  return text.replace(/\b(Ltd|Inc|Corp|Co|LLC|LLP|PLC|GmbH|Pty)\.(?!\u200E)/g, `$1.${LRM}`);
+}
+
+/** Whether the whole text is bold: a sub-heading, which stays with the text under it in print */
+export function isBoldLine(text: string): boolean {
+  const runs = boldRuns(text.trim());
+  return runs.length === 1 && runs[0]!.bold;
+}
+
+/**
+ * A text as a CSS string, for the `content` of a printed page's margin: everything but letters,
+ * digits and spaces is written as an escape, so no text can end the string or the rule.
+ */
+export function cssString(text: string): string {
+  let escaped = '';
+  for (const character of text) {
+    escaped += /[\p{L}\p{N} ]/u.test(character)
+      ? character
+      : `\\${character.codePointAt(0)!.toString(16)} `;
+  }
+  return `"${escaped}"`;
+}
+
+/** A table of amounts with at most this many rows is never split between two printed pages */
+export const WHOLE_TABLE_ROWS = 12;
+
+/**
+ * How a row of a printed table behaves at a page break. No row is split; the first row stays with
+ * the headings and the row after it, and the last row with the one before it, so a table never
+ * breaks right after its first row or leaves its last row alone. A caption row stays with the row
+ * under it, and a sum with the row above it.
+ */
+export function rowBreakClasses(index: number, count: number, kind?: string): string {
+  const classes = ['break-inside-avoid'];
+  if (index === 0 || (kind as StatementRowKind) === 'HEADING') {
+    classes.push('break-after-avoid');
+  }
+  if (
+    (index === count - 1 && count > 1) ||
+    (kind as StatementRowKind) === 'SUBTOTAL' ||
+    (kind as StatementRowKind) === 'TOTAL'
+  ) {
+    classes.push('break-before-avoid');
+  }
+  return classes.join(' ');
+}
+
 /** The footnotes the rows refer to, in the document's order, each once */
 export function referencedFootnotes<T extends { readonly marker: string }>(
   rows: readonly { readonly footnote: string | null | undefined }[],
@@ -127,4 +209,34 @@ export function countFailedChecks(
 /** The default name of the PDF: the browser names a printed page after its title */
 export function statementsFileName(year: number): string {
   return `financial-statements-${year}`;
+}
+
+/**
+ * Whether a cell of a typed table is a figure: digits with the signs, separators, brackets and
+ * currency marks that go with them ("-500", "(1,200)", "6%-7%", "01/01/2025-31/12/2025"), and no
+ * letters. In a right-to-left cell such a text is reordered around its signs ("-500" shows as
+ * "500-"), so the page sets it left to right, as the figures of the statements are.
+ */
+export function isFigureCell(text: string): boolean {
+  return /\d/.test(text) && /^[\d\s.,:/%()+\u2212\u20aa$\u20ac-]+$/.test(text);
+}
+
+/** The timezone the server takes a calendar day in (`TENANT_TIMEZONE` there) */
+const STATEMENTS_TIMEZONE = 'Asia/Jerusalem';
+
+/**
+ * The period end (yyyy-mm-dd) when it is today or later, as the server sees today; null once the
+ * day has passed. The statements of such a year are as of a day that has not come, and finalizing
+ * them needs a reason.
+ */
+export function notEndedUntil(
+  periodEnd: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!periodEnd) {
+    return null;
+  }
+  // en-CA writes a date as yyyy-mm-dd
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: STATEMENTS_TIMEZONE }).format(now);
+  return today <= periodEnd ? periodEnd : null;
 }

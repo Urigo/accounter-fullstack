@@ -27,6 +27,8 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('table'),
     columns: z.array(z.string()),
     rows: z.array(z.array(z.string())),
+    totalRow: z.boolean().default(false),
+    headerGroups: z.array(z.object({ label: z.string(), span: z.number() })).default([]),
   }),
   z.object({ type: z.literal('breakdown'), rows: z.array(row), total: row }),
 ]);
@@ -59,7 +61,12 @@ const storedModel = z.object({
   balanceSheet: z.object({ rows: z.array(row) }),
   profitAndLoss: z.object({ rows: z.array(row) }),
   retainedEarnings: z
-    .object({ title: z.string(), rows: z.array(row) })
+    .object({
+      title: z.string(),
+      rows: z.array(row),
+      // every copy stored before the setting existed printed the dividend in brackets
+      dividendInBrackets: z.boolean().default(true),
+    })
     .nullable()
     .default(null),
   notes: z.array(
@@ -72,6 +79,7 @@ const storedModel = z.object({
       signerName: z.string(),
       signerTitle: z.string(),
       date: z.string().nullable().default(null),
+      signatureLine: z.boolean().default(false),
     })
     .nullable()
     .default(null),
@@ -80,6 +88,8 @@ const storedModel = z.object({
     signatories: z.array(signatory).default([]),
   }),
   footnotes: z.array(z.object({ marker: z.string(), text: z.string() })).default([]),
+  // a copy stored before the line existed printed none
+  integralNotesLine: z.string().nullable().default(null),
   checks: z
     .array(
       z.object({
@@ -148,6 +158,7 @@ export function printedContentOf(model: StatementsModel) {
     auditorReport: model.auditorReport,
     approval: model.approval,
     footnotes: model.footnotes,
+    integralNotesLine: model.integralNotesLine,
   };
 }
 

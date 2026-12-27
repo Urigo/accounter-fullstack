@@ -8,7 +8,7 @@
 export type Figure = {
   /** the amount in shekels, with agorot; positive on the row's own side */
   exact: number;
-  /** `exact` rounded to whole shekels, half away from zero */
+  /** the amount in whole shekels, half away from zero: rounded from the sum itself, not from `exact` */
   shown: number;
   /** how it prints: "1,234", "(1,234)" on the other side of its row, "-" for zero */
   text: string;
@@ -32,7 +32,15 @@ export type ModelRow = {
 
 export type ModelBlock =
   | { type: 'text'; paragraphs: string[] }
-  | { type: 'table'; columns: string[]; rows: string[][] }
+  | {
+      type: 'table';
+      columns: string[];
+      rows: string[][];
+      /** whether the last row is the table's total */
+      totalRow: boolean;
+      /** a second header level above the columns: each caption spans that many columns */
+      headerGroups: { label: string; span: number }[];
+    }
   | { type: 'breakdown'; rows: ModelRow[]; total: ModelRow };
 
 export type ModelNote = { key: string; number: number; title: string; blocks: ModelBlock[] };
@@ -80,7 +88,12 @@ export type StatementsModel = {
   contents: { key: string; title: string }[];
   balanceSheet: { rows: ModelRow[] };
   profitAndLoss: { rows: ModelRow[] };
-  retainedEarnings: { title: string; rows: ModelRow[] } | null;
+  retainedEarnings: {
+    title: string;
+    rows: ModelRow[];
+    /** whether the dividend prints in brackets (negative), or as a plain figure */
+    dividendInBrackets: boolean;
+  } | null;
   notes: ModelNote[];
   /** null when the auditor's report has no text */
   auditorReport: {
@@ -89,15 +102,19 @@ export type StatementsModel = {
     signerName: string;
     signerTitle: string;
     date: string | null;
+    /** whether a line for the auditor's signature prints */
+    signatureLine: boolean;
   } | null;
   approval: { date: string | null; signatories: { name: string; title: string }[] };
   footnotes: { marker: string; text: string }[];
+  /** the line under each statement that says the notes belong to it; null when none prints */
+  integralNotesLine: string | null;
   checks: ModelCheck[];
 };
 
 export const STATEMENTS_MODEL_VERSION = 1;
 
-/** The captions of the document that are the same for every business. */
+/** The captions of the document, unless the settings give others (`titles`). */
 export const STATEMENTS_CAPTIONS = {
   document: 'דוחות כספיים',
   balanceSheet: 'מאזן',
@@ -109,6 +126,9 @@ export const STATEMENTS_CAPTIONS = {
   /** the total row under the rows of a note breakdown */
   total: 'סה"כ',
 } as const;
+
+/** The line under each statement, unless the settings give another or turn it off. */
+export const INTEGRAL_NOTES_LINE = 'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.';
 
 /** The caption of the amounts' currency: new shekels in Hebrew, any other currency by its code. */
 export function currencyCaption(currency: string | null | undefined): string {

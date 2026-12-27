@@ -70,6 +70,19 @@ function render(declarations: DeclarationsValue | null): void {
   act(() => root.render(<Harness declarations={declarations} />));
 }
 
+function renderWith(declarations: DeclarationsValue | null, qualifyingCompany: object): void {
+  act(() =>
+    root.render(
+      <Form1214ReportProvider year={YEAR} refresh={refresh} setDirty={setDirty}>
+        <Form1214DeclarationsEditor
+          declarations={declarations}
+          qualifyingCompany={qualifyingCompany}
+        />
+      </Form1214ReportProvider>,
+    ),
+  );
+}
+
 function button(text: string, scope: ParentNode = container): HTMLButtonElement {
   const found = [...scope.querySelectorAll('button')].find(
     candidate => candidate.textContent?.trim() === text,
@@ -164,7 +177,6 @@ describe('Form1214DeclarationsEditor', () => {
             isKibbutz: true,
             reportablePositions: [12],
           },
-          qualifyingCompany: null,
         },
       },
       'declarations',
@@ -284,8 +296,46 @@ describe('Form1214DeclarationsEditor', () => {
     answer('רכישה של "חברה מזכה" בהתאם לסעיף 5 לחוק לעידוד תעשייה עתירת ידע', 'Yes');
     updateMock.mockResolvedValue(true);
     await act(async () => button('Save').click());
-    expect(updateMock.mock.calls[0]?.[0].input).toMatchObject({
-      qualifyingCompany: { purchased: true },
+    // the declarations were not edited, so they are not sent
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({ qualifyingCompany: { purchased: true } });
+  });
+
+  it('leaves the stored qualifying company alone when only a declaration is edited', async () => {
+    renderWith(
+      { hasTaxPlanningAction: false, isKibbutz: true },
+      { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: false },
+    );
+    answer(TAX_PLANNING, 'Yes');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      declarations: { hasTaxPlanningAction: true, isKibbutz: true },
+    });
+  });
+
+  it('leaves the stored declarations alone when only item 26 is edited', async () => {
+    renderWith(
+      { hasTaxPlanningAction: false, isKibbutz: true },
+      { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: false },
+    );
+    answer('החברה הפחיתה בגין רכישה של "חברה מזכה"', 'Yes');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      qualifyingCompany: { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: true },
+    });
+  });
+
+  it('keeps a flag stored as an explicit false when the declarations are saved', async () => {
+    // set through the API: left out, the tax incentive regimes could turn 849 back on
+    render({ claimsCapitalInvestmentLawBenefits: false, isKibbutz: true });
+    answer(TAX_PLANNING, 'No');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input.declarations).toEqual({
+      hasTaxPlanningAction: false,
+      claimsCapitalInvestmentLawBenefits: false,
+      isKibbutz: true,
     });
   });
 

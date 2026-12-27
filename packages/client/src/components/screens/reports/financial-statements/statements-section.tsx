@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useContext, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { ListActions, TextField, type ChangeSettings } from './fields.js';
+import { ListActions, ReservedKeysContext, TextField, type ChangeSettings } from './fields.js';
 import { NodePicker } from './node-picker.js';
 import {
   addNoteRow,
@@ -22,13 +22,16 @@ import {
   setAlwaysShow,
   setLabelWhenNegative,
   setLinks,
+  setNoteKey,
   setRowLabel,
+  setSplitBy,
   setSplitBySignTo,
   splitTargets,
   type NodeOption,
   type SettingsFlags,
 } from './settings-draft.js';
 import type {
+  SplitBy,
   StatementItemRow,
   StatementKey,
   StatementNoteRow,
@@ -42,6 +45,9 @@ const NEW_NOTE_ROW_LABEL = 'שורה חדשה';
 
 /** The value of the "keep them here" option: a select has no empty value */
 const NO_SPLIT = '__none__';
+
+/** The value of the "no note" option */
+const NO_NOTE = '__no_note__';
 
 function kindLabel(kind: StatementRow['kind'] | 'noteRow'): string {
   switch (kind) {
@@ -99,29 +105,104 @@ type SplitSelectProps = {
   row: StatementItemRow | StatementNoteRow;
   targets: { key: string; label: string }[];
   onChange: (target: string | null) => void;
+  onSplitByChange: (splitBy: SplitBy) => void;
 };
 
-/** Where the accounts whose balance is on the other side go. */
-function SplitSelect({ row, targets, onChange }: SplitSelectProps): ReactElement {
+/**
+ * Where what is on the other side of a row goes, and, once it goes somewhere, how the row
+ * decides: account by account, or as a whole.
+ */
+function SplitSelect({ row, targets, onChange, onSplitByChange }: SplitSelectProps): ReactElement {
   return (
-    <div className="flex min-w-56 flex-col gap-1.5">
-      <Label>{t('Balances of the other sign go to')}</Label>
-      <Select
-        value={row.splitBySignTo ?? NO_SPLIT}
-        onValueChange={value => onChange(value === NO_SPLIT ? null : value)}
-      >
-        <SelectTrigger
-          aria-label={t('Where the balances of the other sign of {name} go', { name: row.label })}
+    <div className="flex flex-wrap items-start gap-4" data-testid={`split-${row.key}`}>
+      <div className="flex min-w-56 flex-col gap-1.5">
+        <Label>{t('Balances of the other sign go to')}</Label>
+        <Select
+          value={row.splitBySignTo ?? NO_SPLIT}
+          onValueChange={value => onChange(value === NO_SPLIT ? null : value)}
         >
+          <SelectTrigger
+            aria-label={t('Where the balances of the other sign of {name} go', {
+              name: row.label,
+            })}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_SPLIT}>{t('They stay in this row')}</SelectItem>
+            {targets.map(target => (
+              <SelectItem key={target.key} value={target.key}>
+                {target.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {row.splitBySignTo !== undefined && (
+        <div className="flex min-w-56 flex-col gap-1.5" data-testid={`split-by-${row.key}`}>
+          <Label>{t('Decided')}</Label>
+          <Select
+            value={row.splitBy ?? 'account'}
+            onValueChange={value => onSplitByChange(value === 'net' ? 'net' : 'account')}
+          >
+            <SelectTrigger
+              aria-label={t('How {name} decides what goes to the other row', { name: row.label })}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="account">{t('Per account')}</SelectItem>
+              <SelectItem value="net">{t('The row as a whole')}</SelectItem>
+            </SelectContent>
+          </Select>
+          <ul className="max-w-md text-xs text-gray-500">
+            <li>{t('Per account: each account whose own balance is on the other side moves.')}</li>
+            <li>
+              {t(
+                'The row as a whole: in a year when the net of the row is on the other side, all of it moves.',
+              )}
+            </li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type NoteSelectProps = {
+  item: StatementItemRow;
+  notes: StatementsSettings['notes'];
+  onChange: (noteKey: string | null) => void;
+};
+
+/** The note that details an item: its number prints beside the item in the statement. */
+function NoteSelect({ item, notes, onChange }: NoteSelectProps): ReactElement {
+  // A key that names no note is still shown, so that it can be seen and replaced
+  const unknown = item.noteKey !== undefined && !notes.some(note => note.key === item.noteKey);
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`note-of-${item.key}`}>
+      <Label>{t('Note that details it')}</Label>
+      <Select
+        value={item.noteKey ?? NO_NOTE}
+        onValueChange={value => onChange(value === NO_NOTE ? null : value)}
+      >
+        <SelectTrigger aria-label={t('The note that details {name}', { name: item.label })}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NO_SPLIT}>{t('They stay in this row')}</SelectItem>
-          {targets.map(target => (
-            <SelectItem key={target.key} value={target.key}>
-              {target.label}
+          <SelectItem value={NO_NOTE}>{t('No note')}</SelectItem>
+          {notes.map((note, index) => (
+            <SelectItem key={note.key} value={note.key}>
+              <span dir="rtl">
+                {index + 1}. {note.title}
+              </span>
             </SelectItem>
           ))}
+          {unknown && item.noteKey !== undefined && (
+            <SelectItem value={item.noteKey}>
+              {t('{key} (no such note)', { key: item.noteKey })}
+            </SelectItem>
+          )}
         </SelectContent>
       </Select>
     </div>
@@ -146,6 +227,7 @@ function ItemRow({
   onChange,
 }: ItemRowProps): ReactElement {
   const [showMore, setShowMore] = useState(false);
+  const reserved = useContext(ReservedKeysContext);
   const noteRows = item.noteRows ?? [];
   return (
     <li className="rounded-lg border bg-white p-3" data-row-key={item.key} data-row-kind="item">
@@ -164,7 +246,7 @@ function ItemRow({
           {showMore ? t('Fewer options') : t('More options')}
         </Button>
       </div>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <TextField
           label={t('Label')}
           hebrew
@@ -184,6 +266,13 @@ function ItemRow({
             }
           />
         </div>
+        <NoteSelect
+          item={item}
+          notes={settings.notes}
+          onChange={noteKey =>
+            onChange(current => setNoteKey(current, statement, item.key, noteKey))
+          }
+        />
       </div>
       {showMore && (
         <div className="mt-3 flex flex-wrap items-end gap-4">
@@ -201,6 +290,9 @@ function ItemRow({
             targets={splitTargets(settings, statement, item.key)}
             onChange={target =>
               onChange(current => setSplitBySignTo(current, statement, item.key, target))
+            }
+            onSplitByChange={splitBy =>
+              onChange(current => setSplitBy(current, statement, item.key, splitBy))
             }
           />
           <Label className="h-9">
@@ -281,6 +373,9 @@ function ItemRow({
                   onChange={target =>
                     onChange(current => setSplitBySignTo(current, statement, noteRow.key, target))
                   }
+                  onSplitByChange={splitBy =>
+                    onChange(current => setSplitBy(current, statement, noteRow.key, splitBy))
+                  }
                 />
               </div>
             )}
@@ -293,7 +388,9 @@ function ItemRow({
             size="sm"
             data-testid={`add-note-row-${item.key}`}
             onClick={() =>
-              onChange(current => addNoteRow(current, statement, item.key, NEW_NOTE_ROW_LABEL))
+              onChange(current =>
+                addNoteRow(current, statement, item.key, NEW_NOTE_ROW_LABEL, reserved),
+              )
             }
           >
             <Plus aria-hidden="true" />
@@ -305,28 +402,54 @@ function ItemRow({
   );
 }
 
-type SumRowProps = { row: StatementSumRow; labels: ReadonlyMap<string, string> };
+type SumRowProps = {
+  row: StatementSumRow;
+  labels: ReadonlyMap<string, string>;
+  onLabelChange: (label: string) => void;
+};
 
-/** A subtotal or total: what it adds up is read-only here, and changed in the structure dialog. */
-function SumRow({ row, labels }: SumRowProps): ReactElement {
+/**
+ * A subtotal or total: its caption is set here, what it adds up is read-only and changed in the
+ * structure dialog. A subtotal may have no caption, and then prints as a figure alone under the
+ * rows it adds up; a total needs one.
+ */
+function SumRow({ row, labels, onLabelChange }: SumRowProps): ReactElement {
+  const captionNeeded = row.kind === 'total' && row.label.trim() === '';
   return (
     <li
       className={cn('rounded-lg border bg-gray-50 p-3', row.kind === 'total' && 'border-gray-400')}
       data-row-key={row.key}
       data-row-kind={row.kind}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{kindLabel(row.kind)}</Badge>
-        <Badge variant="outline">{sideLabel(row.side)}</Badge>
-        <bdi dir="auto" className="font-medium">
-          {row.label}
-        </bdi>
+      <div className="flex flex-wrap items-end gap-2">
+        <Badge variant="secondary" className="mb-2">
+          {kindLabel(row.kind)}
+        </Badge>
+        <Badge variant="outline" className="mb-2">
+          {sideLabel(row.side)}
+        </Badge>
+        <TextField
+          label={t('Label')}
+          hebrew
+          className="grow"
+          value={row.label}
+          placeholder={
+            row.kind === 'subtotal' ? t('No caption: the figure prints alone') : undefined
+          }
+          testId={`label-${row.key}`}
+          onChange={onLabelChange}
+        />
       </div>
+      {captionNeeded && (
+        <p className="mt-1 text-xs text-red-700" data-testid={`label-needed-${row.key}`}>
+          {t('A total needs a caption; only a subtotal can print without one.')}
+        </p>
+      )}
       <ul className="mt-2 flex flex-wrap gap-1.5 text-sm text-gray-600" aria-label={t('Adds up')}>
         {row.terms.map(term => (
           <li key={term.key} className="rounded bg-white px-1.5 py-0.5">
             <span dir="ltr">{term.sign === 1 ? '+' : '−'}</span>{' '}
-            <bdi dir="auto">{labels.get(term.key) ?? term.key}</bdi>
+            <bdi dir="auto">{labels.get(term.key) || term.key}</bdi>
           </li>
         ))}
       </ul>
@@ -384,7 +507,16 @@ export function StatementsSection({
             />
           );
         }
-        return <SumRow key={row.key} row={row} labels={labels} />;
+        return (
+          <SumRow
+            key={row.key}
+            row={row}
+            labels={labels}
+            onLabelChange={label =>
+              onChange(current => setRowLabel(current, statement, row.key, label))
+            }
+          />
+        );
       })}
     </ul>
   );

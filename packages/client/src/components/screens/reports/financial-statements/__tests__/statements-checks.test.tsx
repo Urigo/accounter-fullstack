@@ -47,6 +47,22 @@ describe('StatementsChecks', () => {
     expect(byTestId(el, 'check-links').querySelector('ul')).toBeNull();
   });
 
+  it('shows the details of a check that passes, too', async () => {
+    const el = await renderChecks([
+      {
+        key: 'balance-sheet-equal',
+        status: 'PASS',
+        message: 'Made-up sentence: the balance sheet balances.',
+        details: ['Made-up detail: the ledger differs by 0.40, under a shekel.'],
+      },
+    ]);
+    const passed = byTestId(el, 'check-balance-sheet-equal');
+    expect(passed.dataset['status']).toBe('PASS');
+    expect([...passed.querySelectorAll('ul li')].map(li => li.textContent)).toEqual([
+      'Made-up detail: the ledger differs by 0.40, under a shekel.',
+    ]);
+  });
+
   it('sums the outcome up in one line', async () => {
     const all = await renderChecks(CHECKS);
     expect(byTestId(all, 'checks-summary').textContent).toBe('2 checks fail');

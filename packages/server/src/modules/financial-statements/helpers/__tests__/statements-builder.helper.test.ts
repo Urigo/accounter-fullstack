@@ -228,7 +228,13 @@ describe('buildStatements: the whole document', () => {
     ]);
     expect(model.notes[3]!.blocks).toEqual([
       { type: 'text', paragraphs: ['שיעור המס בשנת 2025 הוא 23%.'] },
-      { type: 'table', columns: ['שנה', 'שיעור'], rows: [['2025', '23%']] },
+      {
+        type: 'table',
+        columns: ['שנה', 'שיעור'],
+        rows: [['2025', '23%']],
+        totalRow: false,
+        headerGroups: [],
+      },
     ]);
     expect(model.auditorReport).toEqual({
       title: 'דוח רואה החשבון המבקר',
@@ -236,6 +242,7 @@ describe('buildStatements: the whole document', () => {
       signerName: 'Example & Co',
       signerTitle: 'רואי חשבון',
       date: '2026-03-31',
+      signatureLine: false,
     });
   });
 
@@ -795,7 +802,9 @@ describe('buildStatements: the checks that fail', () => {
         'Some accounts with a balance sit under no row of their statement, so the statements leave them out.',
       details: [
         '"Bank loan" has a balance of -700.00 at the end of 2025 and is not in the balance sheet template.',
+        // once for each year in which it has a balance, the current year first
         '"Account customer" has a balance of 1,001.00 at the end of 2025 and sits in the balance sheet template under no linked row.',
+        '"Account customer" has a balance of 2,000.40 at the end of 2024 and sits in the balance sheet template under no linked row.',
       ],
     });
     // assets: 4,850.70 + 700.00 - 1,001.00
@@ -836,6 +845,7 @@ describe('buildStatements: the checks that fail', () => {
     const model = buildStatements(input({ settings: changed }));
     expect(checkOf(model, 'all-placed').details).toEqual([
       '"Account tax" has a movement of 250.00 in 2025 and sits in the profit and loss template under no linked row.',
+      '"Account tax" has a movement of 100.00 in 2024 and sits in the profit and loss template under no linked row.',
     ]);
     // the result is before tax now, so it differs from the ledger and from the balance sheet
     expect(checkOf(model, 'profit-equals-ledger')).toEqual({
@@ -882,7 +892,9 @@ describe('buildStatements: the checks that fail', () => {
       details: [
         '"Bank loan" has a balance of -700.00 at the end of 2025 and is not in the balance sheet template.',
         '"Fines" has a balance of 160.50 at the end of 2025 and is not in the balance sheet template.',
+        '"Fines" has a balance of 40.00 at the end of 2024 and is not in the balance sheet template.',
         '"Fines" has a profit and loss sort code and a movement of 120.50 in 2025, and is not in the profit and loss template.',
+        '"Fines" has a profit and loss sort code and a movement of 40.00 in 2024, and is not in the profit and loss template.',
       ],
     });
   });
@@ -1010,7 +1022,7 @@ describe('buildStatements: the company', () => {
 });
 
 describe('buildStatements: sums that reach it as floating point', () => {
-  it('counts in whole agorot', () => {
+  it('prints whole agorot', () => {
     // 0.1 + 0.2 and friends: what a sum of floats looks like
     const sums: StatementsInput['sums'] = {
       beforePriorYear: {},

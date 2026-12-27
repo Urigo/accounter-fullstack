@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { BlockField } from './editors/block-field.js';
+import { hasDirtyField } from './editors/form-values.js';
 import {
   addOtherDetailsIssues,
   otherDetailsBlock,
@@ -449,7 +450,9 @@ export function Form1214DeclarationsEditor({
   });
   const { markSaved, cancel } = useResetAfterSave(form, defaults);
   const { updateReport1214Profile, fetching } = useUpdateReport1214Profile();
-  useReportDirtyState('declarations', form.formState.isDirty);
+  // Read while rendering, so the form state tracks them for the submit handler below
+  const { isDirty, dirtyFields } = form.formState;
+  useReportDirtyState('declarations', isDirty);
 
   const { control } = form;
   const [isFamilyCompany, isBeneficiaryEnterprise, isSpecialYear] = useWatch({
@@ -460,6 +463,7 @@ export function Form1214DeclarationsEditor({
   const tookReportablePosition = useWatch({ control, name: 'answers.tookReportablePosition' });
 
   const onSubmit = async (values: PartAFormState): Promise<void> => {
+    const { qualifyingCompany: qualifyingDirty, ...declarationsDirty } = dirtyFields;
     const qualifying = otherDetailsTextsToInput('qualifyingCompany', values.qualifyingCompany);
     if (qualifying === undefined) {
       // The schema ran the same checks: never expected, and nothing is sent
@@ -468,7 +472,13 @@ export function Form1214DeclarationsEditor({
     const saved = await updateReport1214Profile(
       {
         year,
-        input: { declarations: declarationsFormToInput(values), qualifyingCompany: qualifying },
+        // Only the blocks that were edited: one that is sent is replaced whole
+        input: {
+          ...(hasDirtyField(declarationsDirty) && {
+            declarations: declarationsFormToInput(values, declarations),
+          }),
+          ...(hasDirtyField(qualifyingDirty) && { qualifyingCompany: qualifying }),
+        },
       },
       t('declarations'),
     );

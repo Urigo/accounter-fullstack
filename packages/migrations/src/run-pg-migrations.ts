@@ -294,7 +294,8 @@ import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './acti
 import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
 import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
 import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/2026-12-27T17-35-00.ledger-year-end-balances.js';
-import migration_2026_12_27T18_00_00_create_demo_viewer_role from './actions/2026-12-27T18-00-00.create-demo-viewer-role.js';
+import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
+import migration_2026_12_28T10_00_00_create_demo_viewer_role from './actions/2026-12-28T10-00-00.create-demo-viewer-role.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -593,7 +594,8 @@ export const MIGRATIONS = [
   migration_2026_12_27T14_00_00_financial_statements,
   migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
   migration_2026_12_27T17_35_00_ledger_year_end_balances,
-  migration_2026_12_27T18_00_00_create_demo_viewer_role,
+  migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
+  migration_2026_12_28T10_00_00_create_demo_viewer_role,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
