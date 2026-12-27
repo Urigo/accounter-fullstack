@@ -16,8 +16,12 @@ import { annualAuditResolvers } from '../annual-audit.resolver.js';
  * 6111 report resolves them (sort code defaults, the dividend category fallback). Invented data.
  */
 
+const { resolveReportOwnerMock } = vi.hoisted(() => ({
+  resolveReportOwnerMock: vi.fn(async (_injector: unknown, ownerId: string, ..._rest: unknown[]) => ownerId),
+}));
+
 vi.mock('../../../auth/helpers/report-owner.helper.js', () => ({
-  resolveReportOwner: async (_injector: unknown, ownerId: string) => ownerId,
+  resolveReportOwner: resolveReportOwnerMock,
 }));
 
 const OWNER_ID = '00000000-0000-0000-0000-0000000000aa';
@@ -139,6 +143,27 @@ describe('annualAuditSortCodeChecks', () => {
         ],
       },
     });
+  });
+
+  it('checks the owner the access check resolves, for owners and accountants only', async () => {
+    // a business outside the caller's scope, or a role other than owner or accountant, is
+    // refused by resolveReportOwner; whichever owner it resolves is the one whose books are read
+    resolveReportOwnerMock.mockImplementationOnce(async () => 'resolved-owner');
+    const { getLedgerRecordsByDates, result } = run();
+    const checks = await result;
+    expect(resolveReportOwnerMock).toHaveBeenCalledWith(expect.anything(), OWNER_ID, 'read', {
+      allowedRoles: ['business_owner', 'accountant'],
+      subject: 'annual audit',
+    });
+    expect(getLedgerRecordsByDates).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: 'resolved-owner' }),
+    );
+    expect(checks).toMatchObject({ id: 'resolved-owner:2025', ownerId: 'resolved-owner' });
+  });
+
+  it('fails when the access check refuses the caller', async () => {
+    resolveReportOwnerMock.mockRejectedValueOnce(new Error('Not allowed'));
+    await expect(run().result).rejects.toThrow();
   });
 
   it('reads the accounts as classified in the audited year', async () => {

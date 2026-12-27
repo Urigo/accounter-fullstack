@@ -16,6 +16,7 @@ const { useQueryMock, classifyMock, refetchMock, toastErrorMock } = vi.hoisted((
       code: number;
       businessIds: string[];
       taxCategoryIds: string[];
+      fromYear?: number;
     }) => Promise<{ failedIds: string[]; error?: string }>
   >(),
   refetchMock: vi.fn(),
@@ -221,12 +222,15 @@ describe('Step05aValidateCodes', () => {
       code: 100,
       businessIds: [],
       taxCategoryIds: ['category-a'],
+      // from the audited year on, so the reports of earlier years keep their classification
+      fromYear: 2025,
     });
     expect(classifyMock).toHaveBeenNthCalledWith(2, {
       field: 'sortCode',
       code: 100,
       businessIds: ['supplier-a'],
       taxCategoryIds: [],
+      fromYear: 2025,
     });
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
@@ -241,7 +245,7 @@ describe('Step05aValidateCodes', () => {
     expect(lastStatus(onStatusChange)).toBe('pending');
     const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
     // an opening balance with no postings in the year still blocks
-    expect(irsSection.textContent).toContain('Year 0.00 · Closing balance 300.00');
+    expect(irsSection.textContent).toContain('Year 0.00 · All years to year end 300.00');
     expect(irsSection.textContent).toContain('No IRS code');
     expect(irsSection.textContent).toContain('Blocks');
   });
@@ -332,6 +336,25 @@ describe('Step05aValidateCodes', () => {
     expect(toastErrorMock).toHaveBeenCalledWith('Error', {
       description: 'The sort code of Supplier A was not saved: Not allowed',
     });
+    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it("shows the server's reason when the ledger lock refuses an inline save", async () => {
+    classifyMock.mockResolvedValue({
+      failedIds: ['supplier-a'],
+      error: 'The ledger is locked for 2025: reopen it before changing this classification',
+    });
+    const { container } = await render({ missingSortCode: [SUPPLIER], missingIrsCode: [] });
+    expect(container.textContent).toContain('applies from 2025 on');
+
+    const picker = container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!;
+    await act(async () => picker.click());
+
+    expect(toastErrorMock).toHaveBeenCalledWith('Error', {
+      description:
+        'The sort code of Supplier A was not saved: The ledger is locked for 2025: reopen it before changing this classification',
+    });
+    // the list is read again, so it still shows the account
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 

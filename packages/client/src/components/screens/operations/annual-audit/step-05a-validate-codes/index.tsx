@@ -119,7 +119,11 @@ function Amount({ value }: { value: number }): ReactElement {
   return <bdi dir="ltr">{formatStringifyAmount(value)}</bdi>;
 }
 
-/** Debits minus credits of the year, and up to its end (the balance form 6111 files) */
+/**
+ * Debits minus credits of the year, and of every year up to its end: the balance form 6111's
+ * mapping check goes by, for profit and loss accounts too (unlike the trial balance, which opens
+ * them at zero each year)
+ */
 function Balances({
   yearBalance,
   closingBalance,
@@ -128,8 +132,11 @@ function Balances({
   closingBalance: number;
 }): ReactElement {
   return (
-    <span className="text-xs tabular-nums text-muted-foreground" title={t('Debits minus credits')}>
-      {t('Year')} <Amount value={yearBalance} /> · {t('Closing balance')}{' '}
+    <span
+      className="text-xs tabular-nums text-muted-foreground"
+      title={t('Debits minus credits, for the year and for every year up to its end')}
+    >
+      {t('Year')} <Amount value={yearBalance} /> · {t('All years to year end')}{' '}
       <Amount value={closingBalance} />
     </span>
   );
@@ -217,6 +224,9 @@ export function Step05aValidateCodes({
         code: sortCode,
         businessIds: isTaxCategory ? [] : [entity.id],
         taxCategoryIds: isTaxCategory ? [entity.id] : [],
+        // from the audited year on: the reports of the years before keep their classification,
+        // and the ledger lock refuses it only when the audited year or a later one is locked
+        fromYear: year,
       });
       if (result.failedIds.length > 0) {
         toast.error(t('Error'), {
@@ -233,7 +243,7 @@ export function Step05aValidateCodes({
         return next;
       });
     },
-    [classify, refetchChecks],
+    [classify, refetchChecks, year],
   );
 
   const reviewLinks = [
@@ -297,6 +307,14 @@ export function Step05aValidateCodes({
                       })}
                     </p>
                   ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {t(
+                        'A sort code set here applies from {year} on; the reports of earlier years keep their classification.',
+                        { year },
+                      )}
+                    </p>
+                  )}
+                  {missingSortCode.length > 0 && (
                     <ul className="space-y-2">
                       {missingSortCode.map(entity => (
                         <li

@@ -16,7 +16,8 @@ year and closing balance (debits minus credits):
 - postings to the admin context's default ("not categorised") tax category. A year or closing
   balance blocks; postings that net to zero warn. That category is never offered a sort code.
 
-The step shows these lists, sets a missing sort code in place or links to each account and to the
+The step shows these lists, sets a missing sort code in place (from the audited year on, so the
+reports of earlier years keep their classification) or links to each account and to the
 default category's charges (by date and amount) and ledger, and keeps the accountant's manual
 override with a note. The year must be 2000 to 2100, as for form 6111.
 

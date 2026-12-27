@@ -795,8 +795,10 @@
   "Its ledger": "הכרטסת שלה",
   "Missing IRS codes": "קודי 6111 חסרים",
   "({kind}, sort code {sortCode})": "({kind}, קוד מיון {sortCode})",
-  "Closing balance": "יתרת סגירה",
   "With a sort code but no usable IRS code ({count})": "עם קוד מיון אך ללא קוד 6111 תקין ({count})",
   "Form 6111 cannot place these accounts: they have no IRS code, of their own or from their sort code, or one that is not a 6111 line. An account with a balance for the year or a closing balance holds the step back, whether it had postings this year or not; one with neither is a warning. Set a default IRS code on the sort code, or an IRS code on the account itself.": "טופס 6111 לא יכול לשבץ את החשבונות האלה: אין להם קוד 6111, משלהם או מקוד המיון שלהם, או שהקוד שלהם אינו שורה בטופס 6111. חשבון עם יתרה לשנה או יתרת סגירה עוצר את השלב, בין אם היו בו רישומים השנה ובין אם לא; חשבון בלי אף אחת מהן הוא אזהרה. יש להגדיר קוד 6111 ברירת מחדל לקוד המיון, או קוד 6111 לחשבון עצמו.",
-  "IRS code {code} is not a 6111 line": "קוד 6111 {code} אינו שורה בטופס 6111"
+  "IRS code {code} is not a 6111 line": "קוד 6111 {code} אינו שורה בטופס 6111",
+  "Debits minus credits, for the year and for every year up to its end": "חובה פחות זכות, לשנה ולכל השנים עד סופה",
+  "All years to year end": "כל השנים עד סוף השנה",
+  "A sort code set here applies from {year} on; the reports of earlier years keep their classification.": "קוד מיון שמוגדר כאן חל משנת {year} והלאה; הדו\"חות של שנים קודמות שומרים על הסיווג שלהם."
 }
