@@ -1230,14 +1230,17 @@ query balanceReportTransactions($filters: BalanceReportFilters!) {
     document: `
 """
 The annual financial statements (דוחות כספיים) of a year as they print: balance sheet (מאזן),
-profit and loss, retained earnings movement and notes, every figure beside the prior year's, and
-checks that name what is wrong. Null until the year has settings (financialStatementsSettings).
-In a figure, exact is the amount in the books and text is the rounded figure as printed.
+profit and loss, retained earnings movement and notes, each figure beside the prior year's, and
+checks that name what is wrong. Null until the year has settings. In a figure, exact is the
+books' amount and text the printed one. $version FINAL reads the finalized copy.
 """
-query annualFinancialStatements($year: Int!) {
-  financialStatements(year: $year) {
+query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersion = DRAFT) {
+  financialStatements(year: $year, version: $version) {
     year
     status
+    finalizedAt
+    finalizeReason
+    differsFromFinal
     periodEnd
     hasComparatives
     priorSource
@@ -1270,7 +1273,27 @@ query annualFinancialStatements($year: Int!) {
         }
       }
     }
+    footnotes { marker text }
     checks { key status message details }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Finalize a year's annual financial statements (דוחות כספיים): store the document as computed now
+as the final copy, which next year prints as its prior-year figures. A check with status FAIL
+refuses it unless $reason says why. Finalizing again replaces the copy. Destructive: the first
+call returns a preview and a confirmation token.
+"""
+mutation finalizeAnnualFinancialStatements($year: Int!, $reason: String) {
+  finalizeFinancialStatements(year: $year, reason: $reason) {
+    year
+    status
+    finalizedAt
+    finalizeReason
+    priorSource
+    checks { key status message }
   }
 }`,
   },

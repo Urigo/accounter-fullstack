@@ -14,6 +14,7 @@ import {
   type StatementClaims,
   type TemplateIndex,
 } from './statements-claims.helper.js';
+import type { StatementsModel } from './statements-model.helper.js';
 import { agorotOf } from './statements-text.helper.js';
 
 /**
@@ -48,6 +49,11 @@ export type StatementsInput = {
   company: { name: string; registrationNumber: string | null };
   /** the currency of the sums; shekels when omitted */
   currency?: string | null;
+  /**
+   * The document the prior year's statements were finalized as, when they were: the comparatives
+   * are the figures it printed. Null or omitted: the prior year is computed from the books.
+   */
+  priorFinal?: StatementsModel | null;
 };
 
 export type RetainedEarningsRoll = {
@@ -87,6 +93,8 @@ export type StatementsComputation = {
   prior: YearColumn;
   /** whether any account has a balance at the end of the prior year or a movement in it */
   priorHasFigures: boolean;
+  /** the finalized statements of the year before, when the input has them */
+  priorFinal: StatementsModel | null;
   accountName: (accountId: string) => string;
 };
 
@@ -221,6 +229,8 @@ export function computeStatements(input: StatementsInput): StatementsComputation
     current,
     prior,
     priorHasFigures: priorBalances.size > 0 || priorMovements.size > 0,
+    // A copy of another year is not this year's prior year.
+    priorFinal: input.priorFinal && input.priorFinal.year === year - 1 ? input.priorFinal : null,
     accountName: accountId => input.accounts.get(accountId)?.name ?? accountId,
   };
 }

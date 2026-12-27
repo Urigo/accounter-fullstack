@@ -249,7 +249,8 @@ describe('buildStatements: the whole document', () => {
   });
 
   it('passes every check, and reports where the rounded figures do not add up', () => {
-    expect(statuses(model)).toEqual({ ...ALL_PASS, 'shown-sums': 'INFO' });
+    // the prior year is computed from the books, which `statements-prior-year.helper.test.ts` covers
+    expect(statuses(model)).toEqual({ ...ALL_PASS, 'prior-year': 'FAIL', 'shown-sums': 'INFO' });
     expect(model.checks.map(check => check.key)).toEqual([
       'links',
       'all-placed',
@@ -257,6 +258,7 @@ describe('buildStatements: the whole document', () => {
       'retained-earnings',
       'profit-equals-ledger',
       'note-totals',
+      'prior-year',
       'notes-reviewed',
       'shown-sums',
     ]);

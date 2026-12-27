@@ -16,8 +16,9 @@ export type { AccountSums, StatementsInput } from './statements-computation.help
  * retained earnings movement, the notes and the checks (`docs/financial-statements/spec.md`).
  * Pure: everything it needs is in `input`, so the same input always gives the same document.
  *
- * The prior year is computed from the books with this year's templates and settings. The figures
- * a finalized prior year printed, and the overrides of the settings, are not applied here yet.
+ * The prior-year figure of a row is the override of the settings, else the figure the finalized
+ * statements of the prior year printed for the same key (`input.priorFinal`), else computed from
+ * the books with this year's templates and settings.
  */
 export function buildStatements(input: StatementsInput): StatementsModel {
   const computation = computeStatements(input);
@@ -47,7 +48,7 @@ export function buildStatements(input: StatementsInput): StatementsModel {
       profitAndLoss: input.templates.profitAndLoss?.name ?? null,
     },
     hasComparatives,
-    priorSource: hasComparatives ? 'books' : 'none',
+    priorSource: presentation.priorSource,
     titles,
     contents: [
       ...(auditorReport ? [{ key: SECTION_KEYS.auditorReport, title: auditorReport.title }] : []),
@@ -64,7 +65,7 @@ export function buildStatements(input: StatementsInput): StatementsModel {
       date: settings.approval.date,
       signatories: settings.approval.signatories.map(({ name, title }) => ({ name, title })),
     },
-    footnotes: [],
+    footnotes: presentation.footnotes,
     checks: checkStatements(computation, presentation),
   };
 }

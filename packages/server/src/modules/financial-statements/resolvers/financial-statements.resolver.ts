@@ -1,8 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { AnnualAuditProvider } from '../../annual-audit/providers/annual-audit.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { differsFromFinal } from '../helpers/final-model.helper.js';
 import { linkRowsToTemplate } from '../helpers/link-rows.helper.js';
 import {
   settingsForAnotherYear,
@@ -16,6 +22,7 @@ import type { ModelBlock, ModelRow, StatementsModel } from '../helpers/statement
 import { loadStatementTemplateNames, loadStatementTemplates } from '../helpers/templates.helper.js';
 import {
   FinancialStatementsProvider,
+  storedFinalModel,
   storedSettings,
   type FinancialStatementsRow,
 } from '../providers/financial-statements.provider.js';
@@ -128,16 +135,30 @@ function noteBlock(block: ModelBlock) {
   }
 }
 
-/** The GraphQL `FinancialStatements` of a computed document. */
-function statementsInfo(model: StatementsModel, row: FinancialStatementsRow) {
+/** The annual audit step that stands for the financial statements. */
+const ANNUAL_AUDIT_STATEMENTS_STEP = '12';
+
+/**
+ * The GraphQL `FinancialStatements` of a document: the draft as computed now, or the final copy
+ * the year's row stores.
+ *
+ * @param differs on a draft, whether it prints differently from the final copy; null without one
+ */
+function statementsInfo(
+  model: StatementsModel,
+  row: FinancialStatementsRow,
+  status: 'DRAFT' | 'FINAL',
+  differs: boolean | null = null,
+) {
   return {
     id: `${model.ownerId}:${model.year}`,
     version: model.version,
     ownerId: model.ownerId,
     year: model.year,
-    // A draft on every read: the finalized copy is not served yet.
-    status: 'DRAFT' as const,
+    status,
     finalizedAt: row.finalized_at ?? null,
+    finalizeReason: row.finalize_reason ?? null,
+    differsFromFinal: differs,
     periodEnd: model.periodEnd as TimelessDateString,
     priorPeriodEnd: model.priorPeriodEnd as TimelessDateString,
     company: model.company,
@@ -182,7 +203,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
         throw errorSimplifier(`Failed to get the financial statements settings of ${year}`, error);
       }
     },
-    financialStatements: async (_, { year, ownerId: requestedOwnerId }, context, info) => {
+    financialStatements: async (_, { year, ownerId: requestedOwnerId, version }, context, info) => {
       const { injector } = context;
       try {
         const ownerId = await resolveReportOwner(
@@ -195,12 +216,17 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
         if (!row) {
           return null;
         }
+        const final = storedFinalModel(row);
+        if (version === 'FINAL') {
+          return final && statementsInfo(final, row, 'FINAL');
+        }
         const input = await loadStatementsInput(context, info, {
           ownerId,
           year,
           settings: storedSettings(row),
         });
-        return statementsInfo(buildStatements(input), row);
+        const draft = buildStatements(input);
+        return statementsInfo(draft, row, 'DRAFT', final && differsFromFinal(draft, final));
       } catch (error) {
         throw errorSimplifier(`Failed to build the financial statements of ${year}`, error);
       }
@@ -267,6 +293,100 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           `Failed to initialize the financial statements settings of ${year}`,
           error,
         );
+      }
+    },
+    finalizeFinancialStatements: async (
+      _,
+      { year, ownerId: requestedOwnerId, reason },
+      context,
+      info,
+    ) => {
+      const { injector } = context;
+      try {
+        const ownerId = await resolveReportOwner(
+          injector,
+          requestedOwnerId,
+          'write',
+          FINANCIAL_STATEMENTS_ACCESS,
+        );
+        assertStatementsYear(year);
+        const provider = injector.get(FinancialStatementsProvider);
+        const noSettings = () =>
+          new GraphQLError(
+            `The financial statements of ${year} have no settings, so there is nothing to finalize; start them with initializeFinancialStatementsSettings.`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        const saved = await provider.getByYear(ownerId, year);
+        if (!saved) {
+          throw noSettings();
+        }
+
+        // The document is computed as the query computes it, before the transaction opens.
+        const input = await loadStatementsInput(context, info, {
+          ownerId,
+          year,
+          settings: storedSettings(saved),
+        });
+        const model = buildStatements(input);
+        const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
+        const typedReason = reason?.trim() || null;
+        if (failed.length > 0 && !typedReason) {
+          throw new GraphQLError(
+            `The financial statements of ${year} have checks that fail (${failed.join(', ')}); fix them, or give a reason to finalize the statements as they are.`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        }
+        const userId = await getActingUserId(injector);
+
+        const row = await injector.get(TenantAwareDBClient).transaction(async client => {
+          const locked = await provider.getByYearForUpdate(ownerId, year, client);
+          if (!locked) {
+            throw noSettings();
+          }
+          // What was computed above is the document of the settings read above.
+          if (!isDeepStrictEqual(locked.settings, saved.settings)) {
+            throw new GraphQLError(
+              `The settings of the financial statements of ${year} were changed while the year was being finalized; finalize it again.`,
+            );
+          }
+          const finalized = await provider.storeFinalModel(
+            { ownerId, year, model, finalizedBy: userId, reason: typedReason },
+            client,
+          );
+          await injector
+            .get(AnnualAuditProvider)
+            .completeStep({ ownerId, year, stepId: ANNUAL_AUDIT_STATEMENTS_STEP }, client);
+          await injector.get(AuditLogsProvider).log(
+            {
+              ownerId,
+              userId: userId ?? undefined,
+              action: locked.finalized_at
+                ? 'FINANCIAL_STATEMENTS_FINAL_REPLACED'
+                : 'FINANCIAL_STATEMENTS_FINALIZED',
+              entity: 'FinancialStatements',
+              entityId: `${ownerId}:${year}`,
+              details: {
+                year,
+                failedChecks: failed,
+                ...(typedReason ? { reason: typedReason } : {}),
+                ...(locked.finalized_at
+                  ? {
+                      replaced: {
+                        finalizedAt: locked.finalized_at,
+                        finalizedBy: locked.finalized_by,
+                        reason: locked.finalize_reason,
+                      },
+                    }
+                  : {}),
+              },
+            },
+            client,
+          );
+          return finalized;
+        });
+        return statementsInfo(model, row, 'FINAL');
+      } catch (error) {
+        throw errorSimplifier(`Failed to finalize the financial statements of ${year}`, error);
       }
     },
   },

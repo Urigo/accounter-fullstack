@@ -6,13 +6,17 @@ import { ClassificationHistoryProvider } from '../../financial-entities/provider
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
+import {
+  FinancialStatementsProvider,
+  storedFinalModel,
+} from '../providers/financial-statements.provider.js';
 import { STATEMENT_KEYS, type StatementsSettings } from './settings.helper.js';
 import type { AccountSums, StatementsInput } from './statements-computation.helper.js';
 import { loadStatementTemplateNames, loadStatementTemplates } from './templates.helper.js';
 
 /**
- * Reads what the statements of a year are built from: the templates, the company, the accounts
- * and the ledger's sums.
+ * Reads what the statements of a year are built from: the templates, the company, the accounts,
+ * the ledger's sums and the finalized statements of the year before, when it was finalized.
  *
  * The sums are the dynamic report's own (`businessTransactionsSumFromLedgerRecords`, with the
  * filters that screen and its Excel export send: the dates and the owner, nothing else), over
@@ -67,15 +71,23 @@ export async function loadStatementsInput(
     return sums;
   };
 
-  const [{ defaultLocalCurrency: sumsCurrency }, names, identity, entities, timeline, currency] =
-    await Promise.all([
-      injector.get(AdminContextProvider).getVerifiedAdminContext(),
-      loadStatementTemplateNames(injector, ownerId, year, settings.templates),
-      loadCompanyIdentity(injector, ownerId, year),
-      injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
-      injector.get(ClassificationHistoryProvider).getTimeline(),
-      injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
-    ]);
+  const [
+    { defaultLocalCurrency: sumsCurrency },
+    names,
+    identity,
+    entities,
+    timeline,
+    currency,
+    priorRow,
+  ] = await Promise.all([
+    injector.get(AdminContextProvider).getVerifiedAdminContext(),
+    loadStatementTemplateNames(injector, ownerId, year, settings.templates),
+    loadCompanyIdentity(injector, ownerId, year),
+    injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+    injector.get(ClassificationHistoryProvider).getTimeline(),
+    injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
+    injector.get(FinancialStatementsProvider).getByYear(ownerId, year - 1),
+  ]);
 
   const [nodes, beforePriorYear, priorYear, yearSums] = await Promise.all([
     loadStatementTemplates(injector, ownerId, names),
@@ -109,5 +121,6 @@ export async function loadStatementsInput(
       registrationNumber: identity.fileNumber ?? null,
     },
     currency,
+    priorFinal: priorRow ? storedFinalModel(priorRow) : null,
   };
 }

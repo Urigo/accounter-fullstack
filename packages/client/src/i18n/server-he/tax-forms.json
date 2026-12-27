@@ -425,5 +425,21 @@
   "Some printed figures do not add up to their printed total, because each figure is rounded on its own.": "יש מספרים מודפסים שאינם מסתכמים לסיכום המודפס שלהם, מפני שכל מספר מעוגל בנפרד.",
   "Every printed total equals the sum of its printed rows.": "כל סיכום מודפס שווה לסכום השורות המודפסות שלו.",
   "Error fetching the ledger sums of {0} to {1} for the financial statements": "שגיאה בטעינת סכומי הנהלת החשבונות מ-{0} עד {1} עבור הדוחות הכספיים",
-  "Failed to build the financial statements of {0}": "הפקת הדוחות הכספיים לשנת {0} נכשלה"
+  "Failed to build the financial statements of {0}": "הפקת הדוחות הכספיים לשנת {0} נכשלה",
+  "Failed to complete annual audit step {0}": "סימון שלב {0} בביקורת השנתית כהושלם נכשל",
+  "\"{0}\" prints a prior-year figure of {1} that the settings override, with the remark \"{2}\".": "בשורה \"{0}\" מודפס נתון שנה קודמת של {1} שנקבע בהגדרות במקום הנתון המקורי, עם ההערה \"{2}\".",
+  "The books of {0} have figures and its financial statements are not finalized: finalize {1} first, or accept prior-year figures computed from the books.": "בהנהלת החשבונות של שנת {0} יש נתונים, והדוחות הכספיים שלה לא סומנו כסופיים: סמנו תחילה את דוחות שנת {1} כסופיים, או קבלו מספרי השוואה המחושבים מהנהלת החשבונות.",
+  "There is no prior year to compare with: the books have no figures up to the end of {0}.": "אין שנה קודמת להשוואה: בהנהלת החשבונות אין נתונים עד סוף שנת {0}.",
+  "The retained earnings of {0} open at {1} in the books, and the finalized statements of {2} closed at {3}, a difference of {4}.": "יתרת העודפים לתחילת שנת {0} היא {1} בהנהלת החשבונות, והדוחות הסופיים של שנת {2} הסתיימו ביתרה של {3}, הפרש של {4}.",
+  "\"{0}\" prints a prior-year figure of {1} computed from the books, because the finalized statements of {2} have no row with the key \"{3}\".": "בשורה \"{0}\" מודפס נתון שנה קודמת של {1} שחושב מהנהלת החשבונות, מפני שבדוחות הסופיים של שנת {2} אין שורה עם המפתח \"{3}\".",
+  "\"{0}\": the finalized statements of {1} printed {2}, and the books of {3} now give {4}.": "\"{0}\": בדוחות הסופיים של שנת {1} הודפס {2}, ובהנהלת החשבונות של שנת {3} מתקבל כעת {4}.",
+  "The prior-year figures do not all come from the finalized statements of {0}, or the year does not open at their closing retained earnings.": "לא כל מספרי ההשוואה לקוחים מהדוחות הסופיים של שנת {0}, או שהשנה אינה נפתחת ביתרת העודפים שבה הם הסתיימו.",
+  "The prior-year figures are those the finalized statements of {0} printed, and the books of {1} have changed since: the comparatives were not changed.": "מספרי ההשוואה הם אלה שהודפסו בדוחות הסופיים של שנת {0}, והנהלת החשבונות של שנת {1} השתנתה מאז: מספרי ההשוואה לא שונו.",
+  "The prior-year figures are those the finalized statements of {0} printed, and the year opens at their closing retained earnings.": "מספרי ההשוואה הם אלה שהודפסו בדוחות הסופיים של שנת {0}, והשנה נפתחת ביתרת העודפים שבה הם הסתיימו.",
+  "The finalized financial statements of {0} are stored in a form this version cannot read.": "הדוחות הכספיים הסופיים של שנת {0} שמורים במבנה שגרסה זו אינה יכולה לקרוא.",
+  "Finalizing the financial statements of {0} returned no row": "סימון הדוחות הכספיים של שנת {0} כסופיים לא החזיר שורה",
+  "The financial statements of {0} have no settings, so there is nothing to finalize; start them with initializeFinancialStatementsSettings.": "לדוחות הכספיים של שנת {0} אין הגדרות, ולכן אין מה לסמן כסופי; התחילו אותן באמצעות initializeFinancialStatementsSettings.",
+  "The financial statements of {0} have checks that fail ({1}); fix them, or give a reason to finalize the statements as they are.": "בדוחות הכספיים של שנת {0} יש בדיקות שנכשלות ({1}); תקנו אותן, או ציינו סיבה לסימון הדוחות כסופיים כפי שהם.",
+  "The settings of the financial statements of {0} were changed while the year was being finalized; finalize it again.": "הגדרות הדוחות הכספיים של שנת {0} שונו בזמן שהשנה סומנה כסופית; סמנו אותה כסופית שוב.",
+  "Failed to finalize the financial statements of {0}": "סימון הדוחות הכספיים של שנת {0} כסופיים נכשל"
 }

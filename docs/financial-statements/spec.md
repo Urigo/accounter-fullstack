@@ -212,35 +212,80 @@ the template is missing.
 
 The prior-year figure of a row is, in this order:
 
-1. the override in the settings, printed with its remark as a footnote
-2. the figure the prior year's **finalized** statements printed for the row with the same key
-3. otherwise, computed from the books with this year's templates and settings, and marked as not
-   final
+1. the override in the settings (`priorOverrides[key]`: the amount in shekels, positive on the row's
+   own side), printed with its remark as a footnote
+2. the figure the prior year's **finalized** statements printed for the row with the same key, in
+   their own current-year column: exact, rounded and text as they were then
+3. otherwise, computed from the books with this year's templates and settings
+
+This holds for the rows of the two statements, of the note breakdowns and of the retained earnings
+movement, whose rows have fixed keys: `retainedEarningsMovement.opening`, `.profit`, `.dividend` and
+`.closing`. The total of a breakdown has its item's key, and so its item's figure.
 
 So comparatives are what was presented last year, once last year was finalized here. For the first
 year a business uses this, the prior year is set up and finalized first, after comparing it with the
 statements that were signed.
 
-The document says where its prior year came from (`priorSource`): `finalized`, `books` or `none`. It
-is `none`, and no row has a prior figure, when the settings say `comparatives: 'none'` or when no
-account has a balance at the end of the prior year or a movement during it, as in the first year of
-the books. The retained earnings movement still opens from the books of the prior year.
+A row the finalized statements did not print (it had nothing to show then, or it is new this year)
+falls to the third source. When the books give it a figure that prints, the `prior-year` check fails
+and names it.
 
-Until finalizing exists, only the third source is used: the prior year is always computed from the
-books, and the overrides are kept in the settings without being applied.
+The document says where its prior year came from (`priorSource`): `finalized` when the prior year
+has a finalized copy, else `books`, else `none`. It is `none`, and no row has a prior figure, when
+the settings say `comparatives: 'none'`, or when the prior year is not finalized and no account has
+a balance at its end or a movement during it, as in the first year of the books. With a finalized
+prior year the column prints even if that year's books are empty. Overrides alone do not turn the
+column on. The retained earnings movement of the current year always opens from the books.
+
+Everything that depends on the prior column uses the figures that print in it, wherever they came
+from: a row is left out when it is zero in both printed columns, zero beside a figure prints "-",
+and `shown-sums` adds up the printed prior figures. A row's label still follows the current year.
+
+Each overridden row that prints takes a footnote marker, and `footnotes` holds the marker with the
+remark. Markers are numbers, given in print order: the balance sheet, the profit and loss, the
+retained earnings movement, then the notes. A row that prints twice (an item and the total of its
+breakdown) has one marker.
 
 ## Finalizing
 
-A draft is computed on every read. Finalizing stores the document as computed at that moment, with
-who and when, and that copy is what next year reads. Finalizing again replaces it and records the
-replacement in the audit log. Finalizing with a failed check needs a typed reason.
+A draft is computed on every read. `finalizeFinancialStatements(year, ownerId, reason)` computes the
+document as the query does at that moment and stores it in `final_model`, with when
+(`finalized_at`), who (`finalized_by`) and why (`finalize_reason`). That copy is what next year
+reads.
+
+- A year with no settings is refused.
+- When a check is `FAIL`, finalizing is refused in one sentence that names the failing checks,
+  unless a reason is typed. The reason is stored.
+- The document is computed before the transaction opens. The transaction locks the year's row and
+  refuses when the settings changed in between.
+- In the same transaction, step 12 of the year's annual audit is marked `COMPLETED` (its notes and
+  the time it was first completed are kept), and the audit log gets `FINANCIAL_STATEMENTS_FINALIZED`
+  with the year, the failing checks and the reason.
+- Finalizing again replaces the copy; the audit log entry is then
+  `FINANCIAL_STATEMENTS_FINAL_REPLACED`, and also says when, by whom and why the replaced copy was
+  finalized. The replaced document itself is not kept.
+- To an AI agent the mutation is destructive: the first call returns a preview and a confirmation
+  token.
+
+`financialStatements(year, ownerId, version)` reads either copy. `DRAFT`, the default, is the live
+computation; it also carries `finalizedAt` and `finalizeReason` of the final copy, and
+`differsFromFinal`: whether the draft prints differently from it (rows, labels, the text of the
+figures, notes, contents, auditor's report, approval, footnotes; the checks, the exact amounts and
+`priorSource` do not count). It is null when the year is not finalized. `FINAL` returns the stored
+copy as it was stored, with its checks as they stood, or null when the year is not finalized.
+
+The stored copy is read through a schema of the document (`final-model.helper.ts`), so it stays
+readable when the document grows: a field added later gets a default there, unknown properties are
+dropped, and a copy that cannot be read is refused instead of being printed in part.
 
 ## Checks
 
-Computed on exact amounts with every draft. Each check has a status (`PASS`, `FAIL` or `INFO`), one
-sentence that says what was found, and details that name each account, row or note at fault with its
-amount. The sentences are English, as every message of the server is, and the web app shows them in
-Hebrew.
+Computed on exact amounts with every draft. The checks of the books (`all-placed`,
+`balance-sheet-equal`, `retained-earnings`, `note-totals`) cover the prior year only while its
+column is computed from the books: a prior year that was finalized was checked when it was. Each
+check has a status (`PASS`, `FAIL` or `INFO`), one sentence that says what was found, and details
+that name each account, row or note at fault with its amount. The sentences are English, as every
+message of the server is, and the web app shows them in Hebrew.
 
 | Key                    | Check                                                                             |
 | ---------------------- | --------------------------------------------------------------------------------- |
@@ -274,14 +319,25 @@ What each one looks at:
   signatories.
 - `shown-sums` never fails: it is `PASS` when every printed total equals its printed rows, and
   `INFO` with the places and the differences otherwise.
-- `prior-year` comes with finalizing.
+- `prior-year`, without finalized statements of the prior year: `FAIL` when the prior year has a
+  balance or a movement in the books, whatever `comparatives` says (finalize that year first, or
+  finalize this one with a reason and accept figures computed from the books); `PASS` when there is
+  no prior year at all.
+- `prior-year`, with them: `FAIL` when this year's opening retained earnings in the books differ
+  from the closing balance the finalized statements printed, and for each row that prints a prior
+  figure computed from the books because the finalized statements have no row with its key (a figure
+  that rounds to zero is not counted: that row was left out for having nothing to show). `INFO`
+  listing the rows where the books now give another figure than the one that was printed: the books
+  of that year changed after it was finalized, and the comparatives did not. `PASS` otherwise.
+- `prior-year` lists every override that prints in its details, and is `INFO`, not `PASS`, when that
+  is all it has to say.
 - A check that needs a template the statement does not have fails, saying it could not be checked.
 
 ## The document
 
-`financialStatements(year, ownerId)` returns the document as it prints, or null for a year with no
-settings. It is built by one pure function from the settings, the templates' nodes, the sums and the
-account names, so the same input always gives the same document:
+`financialStatements(year, ownerId, version)` returns the document as it prints, or null for a year
+with no settings. It is built by one pure function from the settings, the templates' nodes, the sums
+and the account names, so the same input always gives the same document:
 
 ```ts
 type Document = {
@@ -337,9 +393,9 @@ type Block =
   | { type: 'breakdown'; rows: Row[]; total: Row }
 ```
 
-In GraphQL the same document is typed (`FinancialStatements`), with `status` (`DRAFT` until
-finalizing exists) and `finalizedAt` beside it. The rows of a typed table are `tableRows` there, so
-that one query can ask for tables and breakdowns.
+In GraphQL the same document is typed (`FinancialStatements`), with `status` (`DRAFT` or `FINAL`),
+`finalizedAt`, `finalizeReason` and `differsFromFinal` beside it. The rows of a typed table are
+`tableRows` there, so that one query can ask for tables and breakdowns.
 
 ## Output
 
