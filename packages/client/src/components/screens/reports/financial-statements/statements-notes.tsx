@@ -1,7 +1,15 @@
 import type { ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
+import { cn } from '../../../../lib/utils.js';
 import type { StatementsNotes_statements$key } from '../../../../relay/__generated__/StatementsNotes_statements.graphql.js';
-import { noteHeading } from './document-format.js';
+import {
+  boldRuns,
+  isBoldLine,
+  keepAbbreviationStops,
+  noteHeading,
+  rowBreakClasses,
+  WHOLE_TABLE_ROWS,
+} from './document-format.js';
 import { StatementTable } from './statement-table.js';
 
 const notesFragment = graphql`
@@ -43,6 +51,29 @@ const notesFragment = graphql`
 `;
 
 /**
+ * A paragraph of a note's text. It is plain text: only `**…**` is read, as bold, and built as
+ * elements, so nothing a person typed is ever taken for markup. Every paragraph is right to left
+ * whatever it starts with, as the document is, so a paragraph that opens with a Latin word or a
+ * number still reads from the right, and the full stop of a Latin abbreviation stays after it. A
+ * paragraph that is all bold is a sub-heading, and stays
+ * with the paragraph under it in print.
+ */
+function NoteParagraph({ text }: { text: string }): ReactElement {
+  return (
+    <p
+      dir="rtl"
+      className={cn('whitespace-pre-line text-justify', isBoldLine(text) && 'break-after-avoid')}
+    >
+      {boldRuns(keepAbbreviationStops(text)).map((run, at) =>
+        // A run has no identity but its place
+        // oxlint-disable-next-line react/no-array-index-key
+        run.bold ? <strong key={at}>{run.text}</strong> : run.text,
+      )}
+    </p>
+  );
+}
+
+/**
  * The notes of the financial statements, numbered as the server numbered them: each with its
  * texts, the tables a person typed and the breakdowns of the items it details.
  */
@@ -50,9 +81,11 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
   const { year, hasComparatives, titles, footnotes, notes } = useFragment(notesFragment, data);
 
   return (
-    <div className="flex flex-col gap-6">
+    // Blocks, not flex boxes: a long note flows over as many printed pages as it needs, and its
+    // heading stays with the start of what is under it.
+    <div className="space-y-6">
       {notes.map(note => (
-        <section key={note.key} data-testid={`note-${note.key}`} className="flex flex-col gap-2">
+        <section key={note.key} data-testid={`note-${note.key}`} className="space-y-2">
           <h3 className="break-after-avoid font-bold underline underline-offset-2">
             {noteHeading(titles.note, note.number, note.title)}
           </h3>
@@ -60,11 +93,9 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
             switch (block.__typename) {
               case 'FinancialStatementsTextBlock':
                 return (
-                  <div key={index} data-block="text" className="flex flex-col gap-2">
+                  <div key={index} data-block="text" className="space-y-2">
                     {block.paragraphs.map((paragraph, at) => (
-                      <p key={at} className="whitespace-pre-line text-justify">
-                        {paragraph}
-                      </p>
+                      <NoteParagraph key={at} text={paragraph} />
                     ))}
                   </div>
                 );
@@ -73,9 +104,12 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                   <table
                     key={index}
                     data-block="table"
-                    className="w-full border-collapse border border-gray-900 text-sm"
+                    className={cn(
+                      'w-full border-collapse border border-gray-900 text-sm',
+                      block.tableRows.length <= WHOLE_TABLE_ROWS && 'break-inside-avoid',
+                    )}
                   >
-                    <thead>
+                    <thead className="table-header-group break-inside-avoid break-after-avoid">
                       <tr>
                         {block.columns.map((column, at) => (
                           <th key={at} className="border border-gray-900 px-2 py-1 text-start">
@@ -86,7 +120,7 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                     </thead>
                     <tbody>
                       {block.tableRows.map((cells, rowAt) => (
-                        <tr key={rowAt} className="break-inside-avoid">
+                        <tr key={rowAt} className={rowBreakClasses(rowAt, block.tableRows.length)}>
                           {cells.map((cell, at) => (
                             <td key={at} className="border border-gray-900 px-2 py-1">
                               {cell}

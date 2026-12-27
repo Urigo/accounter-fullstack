@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { STATEMENTS } from './data.js';
@@ -14,19 +14,86 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
  *   and shown as they print, with the prior year beside the current one, and their checks. The
  *   year is then finalized, with a reason because checks fail, and its final copy is what a
  *   reload shows.
+ * - The print: a note with a text of several pages, bold sub-headings and a long table prints
+ *   over pages that carry the company's name on top and their number at the bottom.
  *
  * `FS_SHOTS_DIR=<folder>` also saves pictures of the three tabs and a PDF of the document there,
- * for a person to look at; nothing is written without it.
+ * and the PDF of the long notes (`long-notes.pdf`), for a person to look at; nothing is written
+ * without it.
  *
- * Each test starts the settings of a year of its own (`STATEMENTS.year`,
- * `STATEMENTS.documentYear`), which can be done once: they are not retried.
+ * Each test starts the settings of a year of its own (`STATEMENTS.year` and then
+ * `STATEMENTS.earlierYear`, `STATEMENTS.documentYear`, `STATEMENTS.printYear`), which can be done
+ * once: they are not retried.
  */
 test.describe.configure({ retries: 0 });
 
-const { year, documentYear, figures, balanceSheet, profitAndLoss } = STATEMENTS;
+const { year, documentYear, earlierYear, printYear, figures, balanceSheet, profitAndLoss } =
+  STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
 const FINALIZE_REASON = 'The notes are reviewed on paper this year';
 const SHOTS_DIR = process.env.FS_SHOTS_DIR;
+
+/**
+ * Invented sentences that mix Hebrew with what bidirectional text gets wrong most easily: Latin
+ * names, numbers, percentages, dates, amounts, and round and square brackets.
+ */
+const MIXED_SENTENCES = [
+  'החברה מפתחת מערכת בשם Orbit Ledger (גרסה 4.2) ומוכרת אותה ללקוחות בישראל ובחו"ל.',
+  'שיעור הפחת השנתי הוא 15% על ציוד ו-33% על מחשבים, לפי הערכת ההנהלה מיום 31.12.2024.',
+  'ההכנסות מוכרות לפי תקן IFRS 15 (הכנסות מחוזים עם לקוחות), עם אספקת השירות ללקוח.',
+  'ביום 1 במרץ 2025 נחתם הסכם עם Bluefern Demo Ltd. בסך 120,000 ש"ח (כ-32,000 USD).',
+  'יתרות במטבע חוץ מתורגמות לפי שער של 3.75 ש"ח לדולר [שער יציג], וההפרש נזקף לרווח והפסד.',
+  'ריבית בשיעור פריים + 1.5% (כלומר 7.5%) חושבה לתקופה 01/01/2025-31/12/2025.',
+  'ההפרשה קטנה ב-2,500 ש"ח בין השנים 2024-2025, ראו גם סעיף 3(א) להלן.',
+];
+const SUB_HEADINGS = ['כללי', 'בסיס הדיווח', 'רכוש קבוע (Fixed assets)', 'הכרה בהכנסה', 'מטבע חוץ'];
+
+/**
+ * A note text of several printed pages: numbered bold sub-headings, each over numbered paragraphs
+ * of the mixed sentences, so the order can be followed across a page break.
+ */
+function longNoteText(): string {
+  const paragraphs: string[] = [];
+  let number = 0;
+  for (const [at, heading] of SUB_HEADINGS.entries()) {
+    paragraphs.push(`**${at + 1}. ${heading}**`);
+    for (let index = 0; index < 7; index += 1) {
+      number += 1;
+      const sentences = MIXED_SENTENCES.map(
+        (_sentence, offset) => MIXED_SENTENCES[(index + offset) % MIXED_SENTENCES.length],
+      );
+      paragraphs.push(`פסקה ${number}: ${sentences.join(' ')}`);
+    }
+  }
+  return paragraphs.join('\n\n');
+}
+
+/** The pages of a PDF Chromium wrote: its page objects, which it does not compress. */
+/**
+ * What the statements' page rule puts in the top corner: the draft mark on every page, read from
+ * the property the document sets, and nothing on the first page, the cover. Runs in the page.
+ */
+function draftMarginBox(): { every: boolean; first: string | null } {
+  const found = { every: false, first: null as string | null };
+  for (const sheet of document.styleSheets) {
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSPageRule) || !rule.selectorText.startsWith('statements')) {
+        continue;
+      }
+      const corner = /@top-left\s*\{([^}]*)\}/.exec(rule.cssText)?.[1] ?? '';
+      if (rule.selectorText.includes(':first')) {
+        found.first = /content:\s*([^;]+);/.exec(corner)?.[1] ?? null;
+      } else {
+        found.every = corner.includes('var(--statements-draft');
+      }
+    }
+  }
+  return found;
+}
+
+function pdfPageCount(pdf: Buffer): number {
+  return pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
+}
 
 /**
  * Saves pictures of the three tabs and a PDF of the document into `SHOTS_DIR`, on a window tall
@@ -124,6 +191,25 @@ test('financial statements settings: started from annual audit step 12, linked, 
   await page.getByRole('tab', { name: 'Notes' }).click();
   await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
   await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  // The year before has no settings and this later one now has: it is offered a copy of them,
+  // before the standard layout, and the server copies from the year that is named.
+  await page.goto(`/reports/financial-statements?year=${earlierYear}`);
+  const source = page.getByTestId('start-source');
+  await expect(source.getByTestId(`start-from-later:${year}`)).toBeChecked();
+  await expect(source.getByTestId('start-from-standard')).not.toBeChecked();
+  await expect(page.getByTestId('no-settings')).toContainText(`copied from ${year}`);
+  const start = page.waitForRequest(
+    request =>
+      request.postDataJSON()?.operationName === 'UseInitializeFinancialStatementsSettingsMutation',
+  );
+  await saves(page, 'UseInitializeFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('start-settings').click(),
+  );
+  expect((await start).postDataJSON().variables).toEqual({ year: earlierYear, fromYear: year });
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
 
   expect(await errorToasts(page)).toEqual([]);
   expect(sent.urql).toEqual([]);
@@ -261,4 +347,100 @@ test('financial statements document: computed from the ledger, checked, printed 
     .locator('xpath=ancestor::div[contains(@class, "mb-4")][1]');
   await expect(step12).toContainText('With comparison numbers from last year');
   await expect(step12.getByText('Completed', { exact: true })).toBeVisible();
+});
+
+test('financial statements print: long notes over pages, with a running header and page numbers', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(recordErrorToasts);
+
+  await page.goto(`/reports/financial-statements?year=${printYear}`);
+  await expect(page.getByTestId('no-settings')).toBeVisible();
+  await saves(page, 'UseInitializeFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('start-settings').click(),
+  );
+
+  // The notes are typed through the structure dialog: the first note gets a text of several
+  // pages, a table too long for one page and a closing line, and a second note a short table.
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByTestId('open-structure').click();
+  const json = page.getByTestId('structure-json');
+  const settings = JSON.parse(await json.inputValue()) as {
+    notes: { key: string; title: string; reviewed: boolean; blocks: unknown[] }[];
+  };
+  const first = settings.notes[0]!;
+  first.blocks = [
+    { type: 'text', body: longNoteText() },
+    {
+      type: 'table',
+      columns: ['פריט', 'שיעור', 'הערה'],
+      rows: Array.from({ length: 60 }, (_unused, at) => [
+        `פריט ${at + 1} (Item ${at + 1})`,
+        `${(at % 9) + 1}%`,
+        at % 2 === 0 ? 'לפי IFRS 15' : '01/01/2025-31/12/2025',
+      ]),
+    },
+    { type: 'text', body: '**סיכום**\n\nסוף הביאור (End of note).' },
+  ];
+  settings.notes.push({
+    key: 'e2eShortTable',
+    title: 'טבלה קצרה',
+    reviewed: true,
+    blocks: [
+      {
+        type: 'table',
+        columns: ['סוג', 'שיעור'],
+        rows: [
+          ['ציוד', '15%'],
+          ['מחשבים', '33%'],
+          ['ריהוט (Furniture)', '6%-7%'],
+        ],
+      },
+    ],
+  });
+  await json.fill(JSON.stringify(settings));
+  await page.getByTestId('apply-structure').click();
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  // The document: the sub-headings are bold, and nothing else of the text is markup.
+  await page.getByRole('tab', { name: 'Document' }).click();
+  const note = page.getByTestId(`note-${first.key}`);
+  await expect(note.locator('strong').first()).toHaveText('1. כללי');
+  await expect(note.locator('strong')).toHaveCount(SUB_HEADINGS.length + 1);
+  await expect(note).toContainText('פסקה 35: ');
+  await expect(note).not.toContainText('**');
+  await expect(note.locator('[data-block="table"] tbody tr')).toHaveCount(60);
+
+  // On paper: the statements' own page, with room for the header and the page number, and
+  // the long note over several pages.
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('page'))).toBe(
+    'statements',
+  );
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--statements-company'),
+    ),
+  ).not.toBe('');
+  // The draft mark is handed to the page rule too, so the pages the note continues on carry it.
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--statements-draft'),
+    ),
+  ).toBe('"טיוטה"');
+  expect(await page.evaluate(draftMarginBox)).toEqual({ every: true, first: 'none' });
+  const pdf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
+  // the cover, the contents, the two statements, and at least four pages of notes
+  expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(8);
+  if (SHOTS_DIR) {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    writeFileSync(join(SHOTS_DIR, 'long-notes.pdf'), pdf);
+  }
+  await page.emulateMedia({ media: 'screen' });
+
+  expect(await errorToasts(page)).toEqual([]);
 });

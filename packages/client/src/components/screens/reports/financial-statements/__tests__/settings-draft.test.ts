@@ -9,15 +9,20 @@ import {
   countFlags,
   findFlags,
   formatSettings,
+  moveBlock,
   moveNote,
   moveNoteRow,
   nodeOptions,
+  orphanOverrides,
+  overridableRows,
+  parseAmount,
   parseSettings,
   parseStructure,
   refusalSentences,
   removeBlock,
   removeNote,
   removeNoteRow,
+  removePriorOverride,
   removeTableColumn,
   removeTableRow,
   serializeSettings,
@@ -25,6 +30,9 @@ import {
   setBlock,
   setLabelWhenNegative,
   setLinks,
+  setNoteKey,
+  setPriorOverrideAmount,
+  setPriorOverrideRemark,
   setRowLabel,
   setSplitBySignTo,
   setTableCell,
@@ -243,6 +251,28 @@ describe('notes', () => {
     ]);
   });
 
+  it('moves a block up and down, and not past either end', () => {
+    const settings = addBlock(settingsFixture(), 'general', 'table');
+    const types = (next: StatementsSettings) => next.notes[0]!.blocks.map(block => block.type);
+    expect(types(settings)).toEqual(['text', 'table']);
+    expect(types(moveBlock(settings, 'general', 1, -1))).toEqual(['table', 'text']);
+    expect(types(moveBlock(settings, 'general', 0, 1))).toEqual(['table', 'text']);
+    expect(types(moveBlock(settings, 'general', 0, -1))).toEqual(['text', 'table']);
+    expect(types(moveBlock(settings, 'general', 1, 1))).toEqual(['text', 'table']);
+    // the given settings are left alone
+    expect(types(settings)).toEqual(['text', 'table']);
+  });
+
+  it('sets the note an item refers to, and leaves the field out for none', () => {
+    const settings = settingsFixture();
+    const pointed = setNoteKey(settings, 'balanceSheet', 'cash', 'general');
+    expect(item(pointed, 'cash').noteKey).toBe('general');
+    expect(item(settings, 'cash')).not.toHaveProperty('noteKey');
+    expect(item(setNoteKey(pointed, 'balanceSheet', 'cash', null), 'cash')).not.toHaveProperty(
+      'noteKey',
+    );
+  });
+
   it('keeps every row of a table as wide as its columns', () => {
     let table: StatementTableBlock = { type: 'table', columns: ['סוג הנכס'], rows: [] };
     table = addTableRow(table);
@@ -265,6 +295,106 @@ describe('notes', () => {
       rows: [['33%'], ['']],
     });
     expect(removeTableRow(table, 0).rows).toEqual([['', '']]);
+  });
+});
+
+describe('prior-year figures', () => {
+  it('lists the rows that have a figure, then the four rows of the movement', () => {
+    const groups = overridableRows(settingsFixture());
+    expect(groups.map(group => group.group)).toEqual([
+      'balanceSheet',
+      'profitAndLoss',
+      'retainedEarnings',
+    ]);
+    expect(groups[0]!.rows.map(row => [row.key, row.kind])).toEqual([
+      ['cash', 'item'],
+      ['customers', 'item'],
+      ['debtors', 'item'],
+      ['debtors.government', 'noteRow'],
+      ['debtors.supplierAdvances', 'noteRow'],
+      ['currentAssets', 'subtotal'],
+      ['suppliers', 'item'],
+      ['retainedEarnings', 'item'],
+    ]);
+    expect(groups[2]!.rows).toEqual([
+      {
+        key: 'retainedEarningsMovement.opening',
+        label: 'יתרת עודפים ליום 1 בינואר',
+        kind: 'movement',
+      },
+      { key: 'retainedEarningsMovement.profit', label: 'רווח נקי לשנה', kind: 'movement' },
+      { key: 'retainedEarningsMovement.dividend', label: 'דיבידנד שחולק בשנה', kind: 'movement' },
+      {
+        key: 'retainedEarningsMovement.closing',
+        label: 'יתרת עודפים ליום 31 בדצמבר',
+        kind: 'movement',
+      },
+    ]);
+    // no movement, no movement rows
+    expect(
+      overridableRows({ ...settingsFixture(), retainedEarnings: null }).map(group => group.group),
+    ).toEqual(['balanceSheet', 'profitAndLoss']);
+  });
+
+  it('sets an amount with an empty remark, keeps the remark of a row that has one', () => {
+    const settings = settingsFixture();
+    const typed = setPriorOverrideAmount(settings, 'cash', 16_000);
+    expect(typed.priorOverrides['cash']).toEqual({ amount: 16_000, remark: '' });
+    expect(
+      setPriorOverrideAmount(settings, 'debtors.government', 900).priorOverrides[
+        'debtors.government'
+      ],
+    ).toEqual({ amount: 900, remark: 'reclassified' });
+    expect(settings.priorOverrides).not.toHaveProperty('cash');
+  });
+
+  it('sets a remark only on a row that has an amount, and takes an empty one', () => {
+    const settings = settingsFixture();
+    expect(setPriorOverrideRemark(settings, 'cash', 'x')).toBe(settings);
+    expect(
+      setPriorOverrideRemark(settings, 'debtors.government', '').priorOverrides[
+        'debtors.government'
+      ],
+    ).toEqual({ amount: 1200, remark: '' });
+  });
+
+  it('removes an override, and names the ones whose row is gone', () => {
+    const settings = settingsFixture();
+    expect(removePriorOverride(settings, 'debtors.government').priorOverrides).toEqual({});
+    expect(removePriorOverride(settings, 'cash')).toBe(settings);
+    expect(orphanOverrides(settings)).toEqual([]);
+    const stale = {
+      ...settings,
+      retainedEarnings: null,
+      priorOverrides: {
+        gone: { amount: 1, remark: '' },
+        'retainedEarningsMovement.opening': { amount: 2, remark: '' },
+        cash: { amount: 3, remark: '' },
+      },
+    };
+    expect(orphanOverrides(stale)).toEqual(['gone', 'retainedEarningsMovement.opening']);
+  });
+
+  it('reads a typed amount, and nothing from text that is not one', () => {
+    expect(parseAmount('1500')).toBe(1500);
+    expect(parseAmount(' 1,234,567.89 ')).toBe(1_234_567.89);
+    expect(parseAmount('-250')).toBe(-250);
+    expect(parseAmount('\u2212250')).toBe(-250);
+    expect(parseAmount('.5')).toBe(0.5);
+    expect(parseAmount('12.')).toBe(12);
+    for (const text of ['', ' ', '-', '.', '1e5', '(100)', '12a', '1.2.3', 'Infinity']) {
+      expect(parseAmount(text), text).toBeNull();
+    }
+  });
+
+  it('reads a comma only between groups of three digits', () => {
+    expect(parseAmount('1,500')).toBe(1500);
+    expect(parseAmount('-12,345.5')).toBe(-12_345.5);
+    expect(parseAmount('999,999,999')).toBe(999_999_999);
+    // a decimal comma, a slip of the hand or a group of the wrong size is never guessed at
+    for (const text of ['1,5', '1,00', '1,50', '12,34', '1,2345', '1234,567', ',500', '1,', '1,,500', '1,500,5', '1.5,000', '0,5']) {
+      expect(parseAmount(text), text).toBeNull();
+    }
   });
 });
 

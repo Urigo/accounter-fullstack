@@ -1,5 +1,5 @@
 import { type ReactElement } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -20,6 +20,7 @@ import {
   addTableColumn,
   addTableRow,
   breakdownItems,
+  moveBlock,
   moveNote,
   removeBlock,
   removeNote,
@@ -180,6 +181,10 @@ function BlockEditor({ note, block, index, breakdowns, onChange }: BlockEditorPr
             <>
               {t('The text can name these, and the document fills them in:')}{' '}
               <span dir="ltr">{TEXT_VARIABLES.join(' ')}</span>
+              <br />
+              {t(
+                'Two asterisks on each side make words bold, such as a numbered sub-heading: **1. Heading**. A blank line starts a new paragraph.',
+              )}
             </>
           }
           onChange={body => onChange({ type: 'text', body })}
@@ -285,15 +290,40 @@ function NoteCard({
                 onChange={next => onChange(current => setBlock(current, note.key, index, next))}
               />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
-              onClick={() => onChange(current => removeBlock(current, note.key, index))}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={index === 0}
+                aria-label={t('Move the {kind} block up', { kind: blockName(block.type) })}
+                data-testid={`block-up-${note.key}-${index}`}
+                onClick={() => onChange(current => moveBlock(current, note.key, index, -1))}
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={index === note.blocks.length - 1}
+                aria-label={t('Move the {kind} block down', { kind: blockName(block.type) })}
+                data-testid={`block-down-${note.key}-${index}`}
+                onClick={() => onChange(current => moveBlock(current, note.key, index, 1))}
+              >
+                <ArrowDown aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
+                data-testid={`block-remove-${note.key}-${index}`}
+                onClick={() => onChange(current => removeBlock(current, note.key, index))}
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

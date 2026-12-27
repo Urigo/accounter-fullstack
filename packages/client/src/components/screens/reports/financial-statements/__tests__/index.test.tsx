@@ -142,6 +142,11 @@ let documentPauses: (boolean | undefined)[] = [];
 /** The copy stored when the year was finalized; null for a year that was not */
 let finalAnswer: ReturnType<typeof statementsFixture> | null = null;
 let finalPauses: (boolean | undefined)[] = [];
+/** The years after the one shown that have settings, and what was asked about them */
+let laterYearsWithSettings: number[] = [];
+let laterYearsError: Error | undefined;
+let laterYearsVariables: Variables[] = [];
+let laterYearsPauses: (boolean | undefined)[] = [];
 
 /** Answers each query by its document: the settings and the templates */
 function answer(settingsInfo: Info, templatesError?: Error) {
@@ -149,6 +154,34 @@ function answer(settingsInfo: Info, templatesError?: Error) {
     ({ query, variables, pause }: { query: string; variables: Variables; pause?: boolean }) => {
       if (query === 'FinancialStatementsQuery') {
         return [{ data: { financialStatementsSettings: settingsInfo }, fetching: false }, vi.fn()];
+      }
+      if (query === 'StartSettingsLaterYearsQuery') {
+        laterYearsVariables.push(variables);
+        laterYearsPauses.push(pause);
+        const slot = (at: number) => {
+          const slotYear = variables[`y${at}`] as number;
+          return at > 1 && variables[`w${at}`] !== true
+            ? undefined
+            : {
+                id: `owner:${slotYear}`,
+                year: slotYear,
+                updatedAt: laterYearsWithSettings.includes(slotYear)
+                  ? '2026-02-01T10:00:00.000Z'
+                  : null,
+              };
+        };
+        if (laterYearsError) {
+          return [{ data: undefined, fetching: false, error: laterYearsError }, vi.fn()];
+        }
+        return [
+          {
+            data: pause
+              ? undefined
+              : { y1: slot(1), y2: slot(2), y3: slot(3), y4: slot(4), y5: slot(5), y6: slot(6) },
+            fetching: false,
+          },
+          vi.fn(),
+        ];
       }
       if (query === 'UseStatementsDocumentQuery' && variables['version'] === 'FINAL') {
         finalPauses.push(pause);
@@ -246,6 +279,10 @@ describe('FinancialStatements', () => {
     documentPauses = [];
     finalAnswer = null;
     finalPauses = [];
+    laterYearsWithSettings = [];
+    laterYearsError = undefined;
+    laterYearsVariables = [];
+    laterYearsPauses = [];
     refetchDocumentMock.mockClear();
     refetchFinalMock.mockClear();
     finalizeMock.mockReset();
@@ -276,6 +313,7 @@ describe('FinancialStatements', () => {
       ['Profit and loss', 'false'],
       ['Retained earnings', 'false'],
       ['Notes', 'false'],
+      ['Prior year', 'false'],
       ['Signing', 'false'],
     ]);
     expect(byTestId(el, 'failed-checks-count').textContent).toBe('2');
@@ -297,6 +335,7 @@ describe('FinancialStatements', () => {
       'Profit and loss',
       'Retained earnings',
       'Notes',
+      'Prior year',
       'Signing',
     ]);
     expect(useQueryMock).toHaveBeenCalledWith(
@@ -366,6 +405,81 @@ describe('FinancialStatements', () => {
     answer(info({ settings: null, inheritFromYear: 2024 }));
     const el = await render(<FinancialStatements />);
     expect(byTestId(el, 'no-settings').textContent).toContain('copied from 2024');
+  });
+
+  it('asks only about the years after the one shown, and offers no choice when none has settings', async () => {
+    answer(info({ settings: null }));
+    const el = await render(<FinancialStatements />);
+    const asked = laterYearsVariables.at(-1)!;
+    expect(asked['y1']).toBe(2026);
+    // a slot with no year to ask about is switched off
+    const current = new Date().getFullYear();
+    expect(asked['w2']).toBe(current >= 2027);
+    expect(asked['w6']).toBe(current >= 2031);
+    expect(el.querySelector('[data-testid="start-source"]')).toBeNull();
+    // a year that has settings asks nothing about the others
+    cleanup();
+    laterYearsPauses = [];
+    answer(info());
+    await render(<FinancialStatements />);
+    expect(laterYearsPauses).toEqual([]);
+  });
+
+  it('starts an earlier year from a later year that has settings, or from the standard layout', async () => {
+    laterYearsWithSettings = [2026];
+    answer(info({ settings: null }));
+    initializeMock.mockResolvedValue(undefined);
+    const el = await render(<FinancialStatements />);
+
+    const source = byTestId(el, 'start-source');
+    const radios = [...source.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios.map(radio => [radio.value, radio.checked])).toEqual([
+      ['later:2026', true],
+      ['standard', false],
+    ]);
+    expect(source.textContent).toContain('Copy from 2026, a later year that has settings');
+    // the business's own layout is the default, and the text says what will happen
+    expect(byTestId(el, 'no-settings').textContent).toContain('copied from 2026');
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2026 });
+
+    await click(byTestId(el, 'start-from-standard'));
+    expect(byTestId(el, 'no-settings').textContent).toContain('standard layout');
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025 });
+  });
+
+  it('offers the latest earlier year first, then the later ones, and names the year it copies', async () => {
+    laterYearsWithSettings = [2026];
+    answer(info({ settings: null, inheritFromYear: 2023 }));
+    initializeMock.mockResolvedValue(undefined);
+    const el = await render(<FinancialStatements />);
+
+    const radios = [
+      ...byTestId(el, 'start-source').querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+    ];
+    // with an earlier year the server has no way to start from the standard layout
+    expect(radios.map(radio => [radio.value, radio.checked])).toEqual([
+      ['earlier', true],
+      ['later:2026', false],
+    ]);
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2023 });
+    await click(byTestId(el, 'start-from-later:2026'));
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2026 });
+  });
+
+  it('says so when the later years could not be checked, and still starts', async () => {
+    laterYearsError = new Error('Made-up failure');
+    answer(info({ settings: null, inheritFromYear: 2024 }));
+    initializeMock.mockResolvedValue(undefined);
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'later-years-error').textContent).toBe(
+      'Could not check which later years have settings, so none of them is offered here: Made-up failure',
+    );
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2024 });
   });
 
   it('keeps the empty state when the start failed', async () => {
@@ -515,6 +629,214 @@ describe('FinancialStatements', () => {
       reviewed: true,
       blocks: [{ type: 'text', body: '{{company}} עוסקת בפיתוח תוכנה.' }],
     });
+  });
+
+  it('moves and removes the blocks of a note', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    await typeIntoArea(byTestId(el, 'note-text-general-0') as HTMLTextAreaElement, 'טקסט');
+    await click(byTestId(el, 'add-table-general'));
+    await click(byTestId(el, 'add-text-general'));
+    expect((byTestId(el, 'block-up-general-0') as HTMLButtonElement).disabled).toBe(true);
+    expect((byTestId(el, 'block-down-general-2') as HTMLButtonElement).disabled).toBe(true);
+    expect(byTestId(el, 'block-up-general-1').getAttribute('aria-label')).toBe(
+      'Move the Table block up',
+    );
+    // the table goes above the text, and the empty text at the end is removed
+    await click(byTestId(el, 'block-up-general-1'));
+    await click(byTestId(el, 'block-remove-general-2'));
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().notes[0]!.blocks).toEqual([
+      { type: 'table', columns: [''], rows: [] },
+      { type: 'text', body: 'טקסט' },
+    ]);
+    // and back down
+    await click(byTestId(el, 'block-down-general-0'));
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .notes[0]!.blocks.map(block => block.type),
+    ).toEqual(['text', 'table']);
+  });
+
+  it('says how to write bold text in a note', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    expect(byTestId(el, 'note-text-general-0').parentElement?.textContent).toContain(
+      '**1. Heading**',
+    );
+  });
+
+  it('chooses the note an item refers to, and none', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'note-of-debtors').textContent).toContain('Note that details it');
+    // the debtors item names the debtors note; its select is the one that holds that value
+    await act(async () => selects.get('debtors')!('general'));
+    await click(byTestId(el, 'save-settings'));
+    const debtors = () =>
+      (
+        JSON.parse((saveMock.mock.calls.at(-1)![0] as { settings: string }).settings) as StatementsSettings
+      ).statements.balanceSheet.find(row => row.key === 'debtors');
+    expect(debtors()).toMatchObject({ noteKey: 'general' });
+
+    await act(async () => selects.get('general')!('__no_note__'));
+    await click(byTestId(el, 'save-settings'));
+    expect(debtors()).not.toHaveProperty('noteKey');
+  });
+
+  it('types, remarks and removes prior-year amounts', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    const section = byTestId(el, 'prior-year');
+    const keysOf = (group: string) =>
+      [...section.querySelectorAll(`[data-prior-group="${group}"] [data-prior-key]`)].map(row =>
+        row.getAttribute('data-prior-key'),
+      );
+    // every row with a figure, in print order; a heading has none
+    expect(keysOf('balanceSheet')).toEqual([
+      'cash',
+      'customers',
+      'debtors',
+      'debtors.government',
+      'debtors.supplierAdvances',
+      'currentAssets',
+      'suppliers',
+      'retainedEarnings',
+    ]);
+    expect(keysOf('profitAndLoss')).toEqual(['revenues', 'operatingExpenses', 'netProfit']);
+    expect(keysOf('retainedEarnings')).toEqual([
+      'retainedEarningsMovement.opening',
+      'retainedEarningsMovement.profit',
+      'retainedEarningsMovement.dividend',
+      'retainedEarningsMovement.closing',
+    ]);
+    const amount = (key: string) => byTestId(el, `prior-amount-${key}`) as HTMLInputElement;
+    const remark = (key: string) => byTestId(el, `prior-remark-${key}`) as HTMLInputElement;
+    // the override the settings came with
+    expect(amount('debtors.government').value).toBe('1200');
+    expect(remark('debtors.government').value).toBe('reclassified');
+    // a row with no amount has no remark to type yet
+    expect(remark('customers').disabled).toBe(true);
+    expect(el.querySelector('[data-testid="prior-remove-customers"]')).toBeNull();
+
+    // an amount with no remark, one with a remark, and a negative one typed sign first
+    await typeInto(amount('customers'), '1,500');
+    expect(remark('customers').disabled).toBe(false);
+    await typeInto(amount('retainedEarningsMovement.opening'), '30000.5');
+    await typeInto(remark('retainedEarningsMovement.opening'), 'לפי הדוחות החתומים');
+    await typeInto(amount('netProfit'), '-');
+    expect(amount('netProfit').getAttribute('aria-invalid')).toBe('true');
+    await typeInto(amount('netProfit'), '-250');
+    // the remark of an existing override is cleared, and the override stays
+    await typeInto(remark('debtors.government'), '');
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().priorOverrides).toEqual({
+      'debtors.government': { amount: 1200, remark: '' },
+      customers: { amount: 1500, remark: '' },
+      'retainedEarningsMovement.opening': { amount: 30_000.5, remark: 'לפי הדוחות החתומים' },
+      netProfit: { amount: -250, remark: '' },
+    });
+
+    // removing: by the button, and by emptying the amount
+    await click(byTestId(el, 'prior-remove-customers'));
+    await typeInto(amount('netProfit'), '');
+    expect(amount('customers').value).toBe('');
+    expect(remark('netProfit').disabled).toBe(true);
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      Object.keys(
+        (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+          .priorOverrides,
+      ),
+    ).toEqual(['debtors.government', 'retainedEarningsMovement.opening']);
+  });
+
+  it('does not read a comma that is no thousands separator, and says so in the field', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    const amount = (key: string) => byTestId(el, `prior-amount-${key}`) as HTMLInputElement;
+    const focus = (input: HTMLInputElement) => act(async () => input.focus());
+    const blur = (input: HTMLInputElement) => act(async () => input.blur());
+
+    // "1,5" may be a decimal comma: the row gets no amount, not 15, and not the 1 typed first
+    await focus(amount('customers'));
+    await typeInto(amount('customers'), '1');
+    await typeInto(amount('customers'), '1,5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBe('true');
+    expect(byTestId(el, 'prior-amount-customers-invalid').textContent).toBe(
+      'Not an amount, so the row has none. Write 1500 or 1,500.',
+    );
+    // and it stays in sight after the field is left
+    await blur(amount('customers'));
+    expect(amount('customers').value).toBe('1,5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBe('true');
+
+    // a row that had an amount keeps it, with its remark
+    await focus(amount('debtors.government'));
+    await typeInto(amount('debtors.government'), '1,20');
+    expect(byTestId(el, 'prior-amount-debtors.government-invalid').textContent).toBe(
+      'Not an amount, so the row keeps 1200. Write 1500 or 1,500.',
+    );
+    // nothing of the draft changed: neither row took a figure from the text
+    expect(el.querySelector('[data-testid="unsaved"]')).toBeNull();
+
+    // finished as a grouped figure, it is read
+    await typeInto(amount('debtors.government'), '1,250');
+    expect(el.querySelector('[data-testid="prior-amount-debtors.government-invalid"]')).toBeNull();
+    await typeInto(amount('customers'), '1.5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      sentSettings().priorOverrides,
+    ).toEqual({
+      'debtors.government': { amount: 1250, remark: 'reclassified' },
+      customers: { amount: 1.5, remark: '' },
+    });
+  });
+
+  it('gives back the remark of an amount that was emptied and typed again', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    const amount = byTestId(el, 'prior-amount-debtors.government') as HTMLInputElement;
+    const remark = () => byTestId(el, 'prior-remark-debtors.government') as HTMLInputElement;
+    await typeInto(amount, '');
+    // no amount: nothing of the row is saved, and the remark waits, shown but not editable
+    expect(remark().disabled).toBe(true);
+    expect(remark().value).toBe('reclassified');
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().priorOverrides).toEqual({});
+    await typeInto(amount, '900');
+    expect(remark().disabled).toBe(false);
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .priorOverrides,
+    ).toEqual({ 'debtors.government': { amount: 900, remark: 'reclassified' } });
+
+    // removed with its button, the remark is gone for good
+    await click(byTestId(el, 'prior-remove-debtors.government'));
+    expect(remark().value).toBe('');
+    await typeInto(amount, '700');
+    expect(remark().value).toBe('');
+  });
+
+  it('lists a prior-year amount whose row is gone, to be removed', async () => {
+    const settings = settingsFixture();
+    settings.priorOverrides = { gone: { amount: 5, remark: 'ישן' } };
+    answer(info({ settings: serializeSettings(settings) }));
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    expect(byTestId(el, 'prior-orphans').textContent).toContain('gone');
+    await click(byTestId(el, 'prior-remove-gone'));
+    expect(el.querySelector('[data-testid="prior-orphans"]')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().priorOverrides).toEqual({});
   });
 
   it('edits who signs', async () => {
