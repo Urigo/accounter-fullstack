@@ -7,6 +7,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import type { StatementsSettings } from '../modules/financial-statements/helpers/settings.helper.js';
+import { FinancialStatementsProvider } from '../modules/financial-statements/providers/financial-statements.provider.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import {
@@ -448,6 +449,7 @@ async function removeCompany() {
       owners,
     ]);
     for (const table of [
+      'financial_statements_replaced_finals',
       'financial_statements',
       'annual_audit_step_status',
       'dynamic_report_templates',
@@ -2077,6 +2079,14 @@ async function storedRow(year: number) {
   });
 }
 
+/** The final copies of a year that were replaced, as the provider reads them: the latest first. */
+async function replacedFinalsOf(year: number) {
+  return withOwnerClient(client =>
+    // the provider only runs its queries on what it is given
+    new FinancialStatementsProvider(client as never).getReplacedFinals(OWNER_ID, year, client),
+  );
+}
+
 async function auditStep12(year: number) {
   return withOwnerClient(async client => {
     const { rows } = await client.query<{ status: string; completed_at: Date | null }>(
@@ -2386,9 +2396,12 @@ describe('finalizing the financial statements', () => {
     expect(rowOf(draft.balanceSheet.rows, 'cash').label).toBe('מזומנים בבנקים');
   });
 
-  it('replaces the final copy when the year is finalized again, and records it', async () => {
+  it('replaces the final copy when the year is finalized again, keeps the replaced one, and records it', async () => {
     const before = await storedRow(YEAR);
     const first = await auditStep12(YEAR);
+    const firstFinal = (await finalOf(YEAR))!;
+    expect(rowOf(firstFinal.balanceSheet.rows, 'cash').label).not.toBe('מזומנים בבנקים');
+    expect(await replacedFinalsOf(YEAR)).toEqual([]);
     const { data, errors } = await finalize(YEAR, 'The cash line was renamed');
     expect(errors).toBeUndefined();
     const replaced = data!.finalizeFinancialStatements;
@@ -2399,6 +2412,25 @@ describe('finalizing the financial statements', () => {
     const after = await storedRow(YEAR);
     expect(after!.finalized_at!.getTime()).toBeGreaterThanOrEqual(before!.finalized_at!.getTime());
     expect(after).toMatchObject({ finalize_reason: 'The cash line was renamed' });
+
+    // the copy that was replaced is kept as it was stored, with who finalized it and when
+    const kept = await replacedFinalsOf(YEAR);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      ownerId: OWNER_ID,
+      year: YEAR,
+      finalizedAt: before!.finalized_at,
+      finalizedBy: USER_ID,
+      finalizeReason: null,
+      replacedBy: USER_ID,
+    });
+    expect(kept[0]!.replacedAt.getTime()).toBeGreaterThanOrEqual(before!.finalized_at!.getTime());
+    expect(kept[0]!.model.balanceSheet.rows.map(row => [row.label, row.current?.text])).toEqual(
+      firstFinal.balanceSheet.rows.map(row => [row.label, row.current?.text]),
+    );
+    expect(kept[0]!.model.checks).toEqual(firstFinal.checks);
+    // other years have none
+    expect(await replacedFinalsOf(2024)).toEqual([]);
     // the step stays done, since when it first was
     expect(await auditStep12(YEAR)).toEqual(first);
     expect(await auditLogOf(YEAR)).toEqual([
@@ -2420,6 +2452,36 @@ describe('finalizing the financial statements', () => {
             reason: null,
           },
         },
+      },
+    ]);
+  });
+
+  it('refuses a year that has not ended until a reason is given, and records that it had not', async () => {
+    // a year far ahead, with the settings of the last one
+    const year = 2099;
+    await saveSettings(year, completed);
+    for (const reason of [null, '  ']) {
+      const { data, errors } = await finalize(year, reason);
+      expect(data ?? null).toBeNull();
+      expect(errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+      expect(errors?.[0]?.message).toBe(
+        'The year 2099 has not ended: its financial statements are as of 2099-12-31. Finalize them after that day, or give a reason to finalize them now.',
+      );
+    }
+    expect(await storedRow(year)).toMatchObject({ finalized: false, finalized_at: null });
+    expect(await auditStep12(year)).toBeUndefined();
+
+    const { data, errors } = await finalize(year, 'A rehearsal of the year end');
+    expect(errors).toBeUndefined();
+    expect(data?.finalizeFinancialStatements).toMatchObject({
+      status: 'FINAL',
+      year,
+      finalizeReason: 'A rehearsal of the year end',
+    });
+    expect(await auditLogOf(year)).toMatchObject([
+      {
+        action: 'FINANCIAL_STATEMENTS_FINALIZED',
+        details: { year, beforePeriodEnd: true, reason: 'A rehearsal of the year end' },
       },
     ]);
   });

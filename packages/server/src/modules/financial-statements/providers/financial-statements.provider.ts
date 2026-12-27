@@ -13,7 +13,9 @@ import type {
   IGetFinancialStatementsQuery,
   IGetFinancialStatementsResult,
   IGetLatestFinancialStatementsBeforeQuery,
+  IGetReplacedFinancialStatementsFinalsQuery,
   IInsertFinancialStatementsSettingsQuery,
+  IKeepReplacedFinancialStatementsFinalQuery,
   IUpsertFinancialStatementsSettingsQuery,
 } from '../types.js';
 
@@ -65,6 +67,37 @@ const finalizeFinancialStatements = sql<IFinalizeFinancialStatementsQuery>`
   WHERE owner_id = $ownerId! AND year = $year!
   RETURNING owner_id, year, settings, final_model, finalized_at, finalized_by, finalize_reason,
             created_at, updated_at;`;
+
+// Before a year is finalized again: the copy it has is kept, as it is, with who replaces it.
+// Inserts nothing for a year that is not finalized.
+const keepReplacedFinancialStatementsFinal = sql<IKeepReplacedFinancialStatementsFinalQuery>`
+  INSERT INTO accounter_schema.financial_statements_replaced_finals
+    (owner_id, year, final_model, finalized_at, finalized_by, finalize_reason, replaced_by)
+  SELECT owner_id, year, final_model, finalized_at, finalized_by, finalize_reason, $replacedBy
+  FROM accounter_schema.financial_statements
+  WHERE owner_id = $ownerId! AND year = $year! AND final_model IS NOT NULL
+  RETURNING id;`;
+
+const getReplacedFinancialStatementsFinals = sql<IGetReplacedFinancialStatementsFinalsQuery>`
+  SELECT id, owner_id, year, final_model, finalized_at, finalized_by, finalize_reason,
+         replaced_at, replaced_by
+  FROM accounter_schema.financial_statements_replaced_finals
+  WHERE owner_id = $ownerId! AND year = $year!
+  ORDER BY replaced_at DESC, id;`;
+
+/** A finalized copy of a year that a later finalizing replaced. */
+export type ReplacedFinal = {
+  id: string;
+  ownerId: string;
+  year: number;
+  /** the document as it was stored */
+  model: StatementsModel;
+  finalizedAt: Date | null;
+  finalizedBy: string | null;
+  finalizeReason: string | null;
+  replacedAt: Date;
+  replacedBy: string | null;
+};
 
 /** A year's row of `financial_statements`. */
 export type FinancialStatementsRow = IGetFinancialStatementsResult;
@@ -127,8 +160,8 @@ export class FinancialStatementsProvider {
 
   /**
    * Stores the document a year was finalized as, with who finalized it and why, in place of the
-   * copy the year had. The caller holds the row's lock (`getByYearForUpdate`) in the transaction
-   * of `client`.
+   * copy the year had. That copy is kept first (`getReplacedFinals`), in the same transaction.
+   * The caller holds the row's lock (`getByYearForUpdate`) in the transaction of `client`.
    */
   public async storeFinalModel(
     params: {
@@ -141,6 +174,10 @@ export class FinancialStatementsProvider {
     client: PoolClient,
   ): Promise<FinancialStatementsRow> {
     const { ownerId, year, model, finalizedBy, reason } = params;
+    await keepReplacedFinancialStatementsFinal.run(
+      { ownerId, year, replacedBy: finalizedBy },
+      client,
+    );
     const [row] = await finalizeFinancialStatements.run(
       { ownerId, year, finalModel: JSON.stringify(model), finalizedBy, reason },
       client,
@@ -164,20 +201,69 @@ export class FinancialStatementsProvider {
     return row;
   }
 
-  /** Stores a year's settings in place of what it had. The finalized copy is not touched. */
-  public async saveSettings(
-    params: { ownerId: string; year: number; settings: StatementsSettings },
+  /**
+   * The finalized copies of a year that were replaced when the year was finalized again, the
+   * latest replacement first. Empty for a year that was finalized once, or never.
+   */
+  public async getReplacedFinals(
+    ownerId: string,
+    year: number,
     client?: PoolClient,
-  ): Promise<FinancialStatementsRow> {
-    const { ownerId, year, settings } = params;
-    const [row] = await upsertFinancialStatementsSettings.run(
-      { ownerId, year, settings: JSON.stringify(settings) },
+  ): Promise<ReplacedFinal[]> {
+    const rows = await getReplacedFinancialStatementsFinals.run(
+      { ownerId, year },
       client ?? this.db,
     );
-    if (!row) {
-      throw new Error(`Saving the financial statements settings of ${year} returned no row`);
-    }
-    return row;
+    return rows.map(row => ({
+      id: row.id,
+      ownerId: row.owner_id,
+      year: row.year,
+      // a copy that is kept was a final copy, which is refused when it cannot be read
+      model: storedFinalModel(row)!,
+      finalizedAt: row.finalized_at,
+      finalizedBy: row.finalized_by,
+      finalizeReason: row.finalize_reason,
+      replacedAt: row.replaced_at,
+      replacedBy: row.replaced_by,
+    }));
+  }
+
+  /**
+   * Stores a year's settings in place of what it had, in one transaction that holds the year's
+   * row: what `settings` is given (the row as stored, undefined for a year with none) is what
+   * they replace. The finalized copy is not touched.
+   *
+   * With `expectedUpdatedAt` the save is refused unless the stored row was last changed at that
+   * moment, to the millisecond a client reads it with: two saves that start from the same
+   * settings cannot both pass, since the second waits for the first and then finds its change.
+   */
+  public async saveSettings(params: {
+    ownerId: string;
+    year: number;
+    settings: (stored: FinancialStatementsRow | undefined) => StatementsSettings;
+    expectedUpdatedAt?: Date | null;
+  }): Promise<FinancialStatementsRow> {
+    const { ownerId, year, expectedUpdatedAt } = params;
+    return this.db.transaction(async client => {
+      const stored = await this.getByYearForUpdate(ownerId, year, client);
+      if (
+        expectedUpdatedAt != null &&
+        stored?.updated_at.getTime() !== expectedUpdatedAt.getTime()
+      ) {
+        throw new GraphQLError(
+          `The settings of the financial statements of ${year} were changed since they were read; read them again and make your change to what they are now.`,
+          { extensions: { code: 'BAD_USER_INPUT' } },
+        );
+      }
+      const [row] = await upsertFinancialStatementsSettings.run(
+        { ownerId, year, settings: JSON.stringify(params.settings(stored)) },
+        client,
+      );
+      if (!row) {
+        throw new Error(`Saving the financial statements settings of ${year} returned no row`);
+      }
+      return row;
+    });
   }
 
   /**
