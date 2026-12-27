@@ -1,22 +1,10 @@
-import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSchema } from '@envelop/core';
-import { useGraphQLModules } from '@envelop/graphql-modules';
-import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
-import { env } from '../environment.js';
-import { createGraphQLApp } from '../modules-app.js';
 import { salaryRecordAsStoredRow } from '../modules/payroll/helpers/charge-payroll.helper.js';
 import type { SalaryRecordFromPayslip } from '../modules/payroll/helpers/finalize-mapping.helper.js';
 import { PayrollCalculationProvider } from '../modules/payroll/providers/payroll-calculation.provider.js';
 import { SalariesProvider } from '../modules/salaries/providers/salaries.provider.js';
-import { agentPlugins } from '../plugins/agent-plugins.js';
-import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
-import { CountryCode, Currency } from '../shared/enums.js';
-import { createBusiness, createFinancialAccount, createTaxCategory } from './factories/index.js';
-import { copyAdminContext } from './helpers/admin-context-builder.js';
-import { TestDatabase } from './helpers/db-setup.js';
-import { insertFixture } from './helpers/fixture-loader.js';
+import { payrollBusiness, type Reader } from './helpers/payroll-business.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -51,37 +39,28 @@ const unbuiltPackageStub = vi.hoisted(
 vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
 vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
-const uuid = (kind: string, name: string) => makeUUID(kind, `payroll-ledger-reads-${name}`);
+const {
+  uuid,
+  OWNER_ID,
+  WORKER_A,
+  WORKER_B,
+  PENSION_FUND,
+  EMPLOYEES_BATCH,
+  BANK,
+  SALARY_TAX_CATEGORIES,
+  OWNER,
+  ACCOUNTANT,
+  ASSISTANT,
+  EMPLOYEE,
+  start,
+  stop,
+  request,
+  execute,
+  rows,
+  setSalaries,
+  payMonth,
+} = payrollBusiness('payroll-ledger-reads');
 
-const OWNER_ID = uuid('business', 'owner');
-/** The business `db.seedAdmin()` creates; its admin context is the template for the owner's */
-const SEEDED_ADMIN_ID = makeUUID('business', 'Admin Business');
-const OWNER_USER = uuid('user', 'owner');
-const ACCOUNTANT_USER = uuid('user', 'accountant');
-const EMPLOYEE_USER = uuid('user', 'employee');
-
-const WORKER_A = uuid('business', 'worker-a');
-const WORKER_B = uuid('business', 'worker-b');
-const PENSION_FUND = uuid('business', 'pension-fund');
-const SOCIAL_SECURITY = uuid('business', 'social-security');
-const TAX_DEDUCTIONS = uuid('business', 'tax-deductions');
-const EMPLOYEES_BATCH = uuid('business', 'employees-batch');
-
-const BANK = uuid('tax-category', 'bank');
-/** the salary settings of the admin context, by column of `businesses_admin` */
-const SALARY_TAX_CATEGORIES = Object.fromEntries(
-  [
-    'zkufot_expenses',
-    'zkufot_income',
-    'social_security_expenses',
-    'salary_expenses',
-    'training_fund_expenses',
-    'pension_fund_expenses',
-    'compensation_fund_expenses',
-  ].map(name => [`${name}_tax_category_id`, uuid('tax-category', name)]),
-);
-
-const ACCOUNT_NUMBER = 'PAYROLL-LEDGER-READS-1';
 const SALARY_CHARGE = uuid('charge', 'salaries');
 const TAXI_CHARGE = uuid('charge', 'taxi');
 const TAXI_AMOUNT = 120;
@@ -89,57 +68,6 @@ const TAG = uuid('tag', 'salaries');
 
 const MONTH = '2026-06';
 const PAID_ON = '2026-07-08';
-
-type Reader = { name: string; userId: string; headers?: Record<string, string> };
-const OWNER: Reader = { name: 'the business owner', userId: OWNER_USER };
-const ACCOUNTANT: Reader = { name: 'the accountant', userId: ACCOUNTANT_USER };
-const ASSISTANT: Reader = {
-  name: "the owner's AI assistant",
-  userId: OWNER_USER,
-  headers: { 'x-agent-client': 'mcp/test; client=vitest' },
-};
-const EMPLOYEE: Reader = { name: 'an employee', userId: EMPLOYEE_USER };
-
-type GraphQLResponse<T> = {
-  data?: T | null;
-  errors?: Array<{ message: string; extensions?: { code?: string; chargeIds?: string[] } }>;
-};
-
-let db: TestDatabase;
-let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
-
-async function request<T>(reader: Reader, query: string): Promise<GraphQLResponse<T>> {
-  const response = await yoga.fetch('http://localhost/graphql', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-test-user': reader.userId,
-      ...reader.headers,
-    },
-    body: JSON.stringify({ query }),
-  });
-  return (await response.json()) as GraphQLResponse<T>;
-}
-
-async function execute<T>(reader: Reader, query: string): Promise<T> {
-  const { data, errors } = await request<T>(reader, query);
-  expect(errors).toBeUndefined();
-  return data!;
-}
-
-async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await db.getPool().connect();
-  try {
-    return await fn(client);
-  } finally {
-    client.release();
-  }
-}
-
-async function rows<T extends Record<string, unknown>>(sql: string, params: unknown[] = []) {
-  const result = await withSuperuserClient(client => client.query<T>(sql, params));
-  return result.rows;
-}
 
 /** What attaching the payroll stores or changes, as it stands in the database. */
 async function storedPayroll() {
@@ -212,158 +140,8 @@ async function reset() {
   await setLedgerLock(null);
 }
 
-/** Deletes everything the suite created; safe to run when nothing exists. */
-async function removeOwner() {
-  await withSuperuserClient(async client => {
-    const sources = await client.query(
-      `SELECT source_id FROM ${qualifyTable('transactions')} WHERE owner_id = $1`,
-      [OWNER_ID],
-    );
-    for (const table of [
-      'salary_reimbursements',
-      'salaries',
-      'payroll_runs',
-      'payroll_month_inputs',
-      'employee_terms',
-      'employee_fund_accounts',
-      'employee_tax_profiles',
-      'payroll_employer_settings',
-      'ledger_records',
-      'transactions',
-      'charge_tags',
-      'tags',
-      'charges',
-      'employees',
-      'pension_funds',
-      'financial_accounts_tax_categories',
-      'financial_accounts',
-      'business_users',
-      'businesses_admin',
-      'tax_categories',
-      'audit_logs',
-    ]) {
-      const column = ['business_users', 'audit_logs'].includes(table) ? 'business_id' : 'owner_id';
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE ${column} = $1`, [OWNER_ID]);
-    }
-    await client.query(`DELETE FROM ${qualifyTable('transactions_raw_list')} WHERE id = ANY($1)`, [
-      sources.rows.map(row => row.source_id),
-    ]);
-    await client.query(
-      `DELETE FROM ${qualifyTable('businesses')} WHERE owner_id = $1 AND id <> $1`,
-      [OWNER_ID],
-    );
-    await client.query(
-      `DELETE FROM ${qualifyTable('financial_entities')} WHERE owner_id = $1 AND id <> $1`,
-      [OWNER_ID],
-    );
-    await client.query(
-      `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = $1`,
-      [OWNER_ID],
-    );
-    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [OWNER_ID]);
-    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
-      OWNER_ID,
-    ]);
-  });
-}
-
-async function seedBusiness(client: PoolClient) {
-  await client.query(
-    `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
-     VALUES ($1, 'Payroll ledger reads owner', 'business', NULL)`,
-    [OWNER_ID],
-  );
-  await client.query(
-    `INSERT INTO ${qualifyTable('businesses')} (id, country, owner_id) VALUES ($1, 'ISR', $1)`,
-    [OWNER_ID],
-  );
-  await client.query(
-    `UPDATE ${qualifyTable('financial_entities')} SET owner_id = $1 WHERE id = $1`,
-    [OWNER_ID],
-  );
-  const business = (id: string, name: string) =>
-    createBusiness({ id, name, country: CountryCode.Israel, ownerId: OWNER_ID });
-  await insertFixture(
-    client,
-    {
-      businesses: {
-        businesses: [
-          // the owner is seeded above; it is listed for the fixture's own validation
-          createBusiness({ id: OWNER_ID, name: 'Payroll ledger reads owner' }),
-          business(WORKER_A, 'Alpha Example'),
-          business(WORKER_B, 'Bravo Example'),
-          business(PENSION_FUND, 'Example Pension Fund'),
-          business(SOCIAL_SECURITY, 'Example Social Security'),
-          business(TAX_DEDUCTIONS, 'Example Tax Deductions'),
-          business(EMPLOYEES_BATCH, 'Example Employees Batch'),
-        ],
-      },
-      taxCategories: {
-        taxCategories: [
-          createTaxCategory({ id: BANK, name: 'Example bank', ownerId: OWNER_ID }),
-          ...Object.entries(SALARY_TAX_CATEGORIES).map(([name, id]) =>
-            createTaxCategory({ id, name, ownerId: OWNER_ID }),
-          ),
-        ],
-      },
-      accounts: {
-        accounts: [
-          createFinancialAccount({
-            accountNumber: ACCOUNT_NUMBER,
-            type: 'BANK_ACCOUNT',
-            ownerId: OWNER_ID,
-          }),
-        ],
-      },
-      accountTaxCategories: {
-        mappings: [
-          {
-            accountNumber: ACCOUNT_NUMBER,
-            currency: Currency.Ils,
-            taxCategoryId: BANK,
-            ownerId: OWNER_ID,
-          },
-        ],
-      },
-    },
-    OWNER_ID,
-  );
-  await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID, {
-    ...SALARY_TAX_CATEGORIES,
-    social_security_business_id: SOCIAL_SECURITY,
-    tax_deductions_business_id: TAX_DEDUCTIONS,
-    batched_employees_business_id: EMPLOYEES_BATCH,
-  });
-  for (const [userId, role] of [
-    [OWNER_USER, 'business_owner'],
-    [ACCOUNTANT_USER, 'accountant'],
-    [EMPLOYEE_USER, 'employee'],
-  ]) {
-    await client.query(
-      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-       VALUES ($1, $2, $3)`,
-      [userId, OWNER_ID, role],
-    );
-  }
-
-  await client.query(
-    `INSERT INTO ${qualifyTable('pension_funds')} (id, name, type, owner_id)
-     VALUES ($1, 'Example Pension Fund', 'pension', $2)`,
-    [PENSION_FUND, OWNER_ID],
-  );
-  for (const [id, name] of [
-    [WORKER_A, 'Alpha'],
-    [WORKER_B, 'Bravo'],
-  ]) {
-    await client.query(
-      `INSERT INTO ${qualifyTable('employees')}
-         (business_id, owner_id, employer, start_work_date, first_name, last_name, birth_date,
-          gender)
-       VALUES ($1, $2, $2, '2026-06-01', $3, 'Example', '1990-05-10', 'male')`,
-      [id, OWNER_ID, name],
-    );
-  }
-
+/** June's salary charge, and the charge of the taxi that worker B paid for. */
+async function seedCharges(client: PoolClient) {
   await client.query(
     `INSERT INTO ${qualifyTable('charges')} (id, owner_id, type, user_description)
      VALUES ($1, $3, 'PAYROLL', 'Salaries of 06/2026'), ($2, $3, 'COMMON', 'Taxi paid by Bravo')`,
@@ -388,40 +166,8 @@ async function seedBusiness(client: PoolClient) {
   );
 }
 
-/** The workers' facts, and June's taxi refund to worker B, through the API. */
-async function setUpPayroll() {
-  for (const [workerId, baseSalary] of [
-    [WORKER_A, 15_000],
-    [WORKER_B, 24_000],
-  ]) {
-    await execute(
-      OWNER,
-      /* GraphQL */ `
-        mutation {
-          addEmployeeTerms(
-            workerId: "${workerId}"
-            input: { effectiveFrom: "${MONTH}", baseSalary: ${baseSalary} }
-          ) { id }
-          addEmployeeFundAccount(
-            workerId: "${workerId}"
-            input: {
-              kind: PENSION
-              fundId: "${PENSION_FUND}"
-              effectiveFrom: "${MONTH}"
-              employeeRate: 6
-              employerRate: 6.5
-              severanceRate: 8.33
-              section14: true
-            }
-          ) { id }
-          addEmployeeTaxProfile(
-            workerId: "${workerId}"
-            input: { taxYear: 2026, maritalStatus: SINGLE }
-          ) { id }
-        }
-      `,
-    );
-  }
+/** June's taxi refund to worker B, on their payslip. */
+async function refundTaxi() {
   await execute(
     OWNER,
     /* GraphQL */ `
@@ -444,115 +190,23 @@ async function setUpPayroll() {
   );
 }
 
-/** Pays June as calculated: the employees in one batch, the refund with it, and no income tax. */
-async function payJune() {
-  const { payrollPreview } = await execute<{
-    payrollPreview: { payslips: Array<Record<string, number>> };
-  }>(
-    OWNER,
-    /* GraphQL */ `
-      {
-        payrollPreview(month: "${MONTH}") {
-          payslips {
-            netToPay incomeTax nationalInsuranceEmployee nationalInsuranceEmployer healthInsurance
-            pensionEmployee pensionEmployer severance
-          }
-        }
-      }
-    `,
-  );
-  const total = (...fields: string[]) =>
-    payrollPreview.payslips.reduce(
-      (sum, payslip) => sum + fields.reduce((own, field) => own + payslip[field], 0),
-      0,
-    );
-  expect(total('incomeTax')).toBeGreaterThan(0);
-  const payments: Array<[businessId: string, amount: number]> = [
-    [EMPLOYEES_BATCH, total('netToPay')],
-    [PENSION_FUND, total('pensionEmployee', 'pensionEmployer', 'severance')],
-    [
-      SOCIAL_SECURITY,
-      total('nationalInsuranceEmployee', 'nationalInsuranceEmployer', 'healthInsurance'),
-    ],
-  ];
-  await withSuperuserClient(async client => {
-    for (const [index, [businessId, amount]] of payments.entries()) {
-      const originKey = uuid('raw-transaction', String(index));
-      const source = await client.query<{ id: string }>(
-        `INSERT INTO ${qualifyTable('transactions_raw_list')} (etherscan_id)
-         VALUES ($1) RETURNING id`,
-        [originKey],
-      );
-      await client.query(
-        `INSERT INTO ${qualifyTable('transactions')}
-           (owner_id, charge_id, account_id, source_id, currency, event_date, debit_date, amount,
-            current_balance, business_id, source_reference, source_origin, origin_key)
-         SELECT $1, $2, account.id, $3, 'ILS', $4, $4, $5, 0, $6, 'TEST-REF', 'TEST', $7
-         FROM ${qualifyTable('financial_accounts')} account WHERE account.owner_id = $1`,
-        [
-          OWNER_ID,
-          SALARY_CHARGE,
-          source.rows[0].id,
-          PAID_ON,
-          -Math.round(amount * 100) / 100,
-          businessId,
-          originKey,
-        ],
-      );
-    }
-  });
-}
-
 beforeAll(async () => {
-  db = new TestDatabase();
-  await db.connect();
-  await db.ensureLatestSchema();
-  await db.seedAdmin();
-  await removeOwner();
-  await withSuperuserClient(async client => {
-    await client.query('BEGIN');
-    try {
-      await seedBusiness(client);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    }
+  await start(seedCharges);
+  await setSalaries(15_000, 24_000);
+  await refundTaxi();
+  // the income tax is left for the next month
+  const incomeTax = await payMonth(MONTH, {
+    chargeId: SALARY_CHARGE,
+    paidOn: PAID_ON,
+    payIncomeTax: false,
   });
-
-  const pool = db.getPool();
-  const { application, transformedSchema } = await createGraphQLApp(env, pool);
-  yoga = createYoga<{ request: Request }>({
-    maskedErrors: false,
-    logging: false,
-    plugins: [
-      dbCleanupPlugin(),
-      // As in the server, so requests that declare an agent client meet the @agent rule.
-      ...agentPlugins(transformedSchema, { confirmationSecret: 'payroll-ledger-reads-secret' }),
-      useGraphQLModules(application),
-      useSchema(transformedSchema),
-    ],
-    context: ({ request }) => ({
-      env,
-      pool,
-      rawAuth: { authType: 'devBypass', token: request.headers.get('x-test-user') },
-    }),
-  });
-
-  await setUpPayroll();
-  await payJune();
+  expect(incomeTax).toBeGreaterThan(0);
 });
 
 beforeEach(reset);
 afterEach(() => vi.restoreAllMocks());
 
-afterAll(async () => {
-  if (!db) {
-    return;
-  }
-  await removeOwner();
-  await db.close();
-});
+afterAll(stop);
 
 const ofCharge = (fields: string) => `{ charge(chargeId: "${SALARY_CHARGE}") { id ${fields} } }`;
 const ofVatReport = (fields: string) =>
