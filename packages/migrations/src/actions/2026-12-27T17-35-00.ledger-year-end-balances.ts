@@ -20,7 +20,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.ledger_year_end_balances;`
  */
 export default {
-  name: '2026-12-27T12-00-00.ledger-year-end-balances.sql',
+  name: '2026-12-27T17-35-00.ledger-year-end-balances.sql',
   run: async ({ connection }) => {
     await connection.query(sql.unsafe`
       CREATE TABLE IF NOT EXISTS accounter_schema.ledger_year_end_balances

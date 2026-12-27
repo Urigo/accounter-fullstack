@@ -32,11 +32,15 @@ async function upsertStepStatus(injector: Injector, input: SetAnnualAuditStepSta
   return injector.get(AnnualAuditProvider).upsertStepStatus(input);
 }
 
-async function localAmount(injector: Injector, amount: number) {
-  const { defaultLocalCurrency } = await injector
+/** An amount of the opening balance check, in the local currency of the business it checks. */
+async function localAmount(injector: Injector, ownerId: string, amount: number) {
+  const context = await injector
     .get(AdminContextProvider)
-    .getVerifiedAdminContext();
-  return formatFinancialAmount(amount, defaultLocalCurrency);
+    .adminContextByOwnerIdLoader.load(ownerId);
+  const currency =
+    context?.defaultLocalCurrency ??
+    (await injector.get(AdminContextProvider).getVerifiedAdminContext()).defaultLocalCurrency;
+  return formatFinancialAmount(amount, currency);
 }
 
 export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
@@ -51,12 +55,20 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
-    annualAuditOpeningBalanceCheck: async (_, { ownerId, year }, { injector }) => {
+    annualAuditOpeningBalanceCheck: async (
+      _,
+      { ownerId: requestedOwnerId, year },
+      { injector },
+    ) => {
       try {
+        const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
         return await injector.get(OpeningBalanceCheckProvider).getCheck(ownerId, year);
       } catch (error) {
         throw errorSimplifier(
-          `Failed to check the opening balances for owner ${ownerId}, year ${year}`,
+          `Failed to check the opening balances for owner ${requestedOwnerId}, year ${year}`,
           error,
         );
       }
@@ -167,8 +179,12 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     },
     setAnnualAuditOpeningBalanceExplanation: async (_, { input }, { injector }) => {
       try {
+        const ownerId = await resolveReportOwner(injector, input.ownerId, 'write', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
         return await injector.get(OpeningBalanceCheckProvider).setExplanation({
-          ownerId: input.ownerId,
+          ownerId,
           year: input.year,
           entityId: input.entityId,
           explanation: input.explanation,
@@ -252,12 +268,17 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         .get(FinancialEntitiesProvider)
         .getFinancialEntityByIdLoader.load(difference.entityId)
         .then(entity => entity ?? null),
-    signedOff: (difference, _, { injector }) => localAmount(injector, difference.signedOff),
-    books: (difference, _, { injector }) => localAmount(injector, difference.books),
-    difference: (difference, _, { injector }) => localAmount(injector, difference.difference),
+    signedOff: (difference, _, { injector }) =>
+      localAmount(injector, difference.ownerId, difference.signedOff),
+    books: (difference, _, { injector }) =>
+      localAmount(injector, difference.ownerId, difference.books),
+    difference: (difference, _, { injector }) =>
+      localAmount(injector, difference.ownerId, difference.difference),
     explanation: difference => difference.explanation?.text ?? null,
     explainedDifference: (difference, _, { injector }) =>
-      difference.explanation ? localAmount(injector, difference.explanation.difference) : null,
+      difference.explanation
+        ? localAmount(injector, difference.ownerId, difference.explanation.difference)
+        : null,
     isExplained: difference => difference.isExplained,
   },
   AnnualAuditSetupChecks: {
