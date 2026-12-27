@@ -8,9 +8,16 @@ import type {
 } from '@accounter/shaam-uniform-format-generator';
 import { Currency } from '../../../shared/enums.js';
 import { addDaysToTimelessDate, dateToTimelessDateString } from '../../../shared/helpers/index.js';
-import { TimelessDateString } from '../../../shared/types/index.js';
+import type {
+  RawBusinessTransactionsSum,
+  TimelessDateString,
+} from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.js';
+import {
+  closeProfitLossBalances,
+  isProfitLossSortCode,
+} from '../../financial-entities/helpers/business-transactions.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
@@ -191,10 +198,14 @@ export async function accountsForUniformFormat(
   info: GraphQLResolveInfo,
   fromDate: TimelessDateString,
   toDate: TimelessDateString,
+  // WIP: where this id comes from (a setting or the books) is not decided yet
+  retainedEarningsAccountId: string | null = null,
 ): Promise<Account[]> {
   const { injector } = context;
 
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const { ownerId, defaultLocalCurrency } = await injector
+    .get(AdminContextProvider)
+    .getVerifiedAdminContext();
 
   const financialEntitiesPromise = injector
     .get(FinancialEntitiesProvider)
@@ -215,18 +226,61 @@ export async function accountsForUniformFormat(
     throw new Error('Admin business not found');
   }
 
-  const openingBalances = await businessTransactionsSumFromLedgerRecords(
-    {},
-    {
-      filters: {
-        ownerIds: [ownerId],
-        toDate: addDaysToTimelessDate(fromDate, -1),
-        includeRevaluation: true,
-      },
-    },
-    context,
-    info,
+  const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
+  const isProfitLossAccount = (entityId: string) =>
+    isProfitLossSortCode(financialEntitiesMap.get(entityId)?.sort_code);
+
+  const sumLedgerRecords = async (dates: {
+    fromDate?: TimelessDateString;
+    toDate: TimelessDateString;
+  }): Promise<RawBusinessTransactionsSum[]> => {
+    const result = await businessTransactionsSumFromLedgerRecords(
+      {},
+      { filters: { ownerIds: [ownerId], ...dates, includeRevaluation: true } },
+      context,
+      info,
+    );
+    if (result.__typename !== 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult') {
+      throw new Error(`Failed to sum the ledger records: ${result.message}`);
+    }
+    return Promise.all(result.businessTransactionsSum);
+  };
+
+  const dayBeforePeriod = addDaysToTimelessDate(fromDate, -1);
+  const firstDayOfYear = `${fromDate.slice(0, 4)}-01-01` as TimelessDateString;
+  const [beforePeriod, yearBeforePeriod, period] = await Promise.all([
+    sumLedgerRecords({ toDate: dayBeforePeriod }),
+    // only for a period that starts after 1 January: the part of its year that came before it
+    fromDate === firstDayOfYear
+      ? Promise.resolve([])
+      : sumLedgerRecords({ fromDate: firstDayOfYear, toDate: dayBeforePeriod }),
+    sumLedgerRecords({ fromDate, toDate }),
+  ]);
+
+  // The rule of the trial balance and the yearly ledger: a balance-sheet account opens at its
+  // balance from before the period, a profit and loss account opens at zero, and what the profit
+  // and loss accounts accumulated before is one figure, the prior years' result.
+  const closed = closeProfitLossBalances(
+    beforePeriod.map(sum => [sum.businessId, sum[defaultLocalCurrency].total] as const),
+    isProfitLossAccount,
   );
+  let priorYearsResult = closed.priorYearsResult;
+
+  // the sums an account's opening balance is read from, the foreign currency one included
+  const openingSums = new Map<string, RawBusinessTransactionsSum>();
+  for (const sum of beforePeriod) {
+    if (closed.openingBalances.has(sum.businessId)) {
+      openingSums.set(sum.businessId, sum);
+    }
+  }
+  // A period that starts mid-year: a profit and loss account opens at what it accumulated since
+  // 1 January, and only the years before that one are the prior years' result.
+  for (const sum of yearBeforePeriod) {
+    if (isProfitLossAccount(sum.businessId)) {
+      openingSums.set(sum.businessId, sum);
+      priorYearsResult -= sum[defaultLocalCurrency].total;
+    }
+  }
 
   const businessesBalance = new Map<
     string,
@@ -242,86 +296,47 @@ export async function accountsForUniformFormat(
       };
     }
   >();
-  if (openingBalances.__typename === 'CommonError') {
-    throw new Error(`Failed to fetch opening balances: ${openingBalances.message}`);
-  } else if (
-    openingBalances.__typename === 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult'
-  ) {
-    await Promise.all(
-      openingBalances.businessTransactionsSum.map(async businessSumPromise => {
-        const businessSum = await businessSumPromise;
-        for (const [code, amounts] of Object.entries(businessSum)) {
-          if (
-            isCryptoCurrency(code.toUpperCase() as Currency) ||
-            code === 'ILS' ||
-            code === 'businessId' ||
-            code === 'fingerprintTuples'
-          ) {
-            continue;
-          }
-          if (typeof amounts === 'object' && !Array.isArray(amounts) && amounts.total !== 0) {
-            businessesBalance.set(businessSum.businessId, {
-              ILS: {
-                opening: businessSum.ILS.total,
-                credit: 0,
-                debit: 0,
-              },
-              foreign: { currency: code, total: amounts.total },
-            });
-            return;
-          }
-        }
-
-        if (businessSum.ILS.total !== 0) {
-          businessesBalance.set(businessSum.businessId, {
-            ILS: {
-              opening: businessSum.ILS.total,
-              credit: 0,
-              debit: 0,
-            },
-          });
-        }
-      }),
-    );
+  for (const [businessId, sum] of openingSums) {
+    const opening = sum[defaultLocalCurrency].total;
+    const foreign = Object.values(Currency)
+      .filter(currency => currency !== defaultLocalCurrency && !isCryptoCurrency(currency))
+      .map(currency => ({ currency, total: sum[currency].total }))
+      .find(({ total }) => total !== 0);
+    if (opening !== 0 || foreign) {
+      businessesBalance.set(businessId, { ILS: { opening, credit: 0, debit: 0 }, foreign });
+    }
   }
 
-  const totalDebitCredit = await businessTransactionsSumFromLedgerRecords(
-    {},
-    {
-      filters: {
-        ownerIds: [ownerId],
-        fromDate,
-        toDate,
-        includeRevaluation: true,
-      },
-    },
-    context,
-    info,
-  );
+  // The prior years' result opens on the retained earnings account, so that the opening balances
+  // of the file add up to zero. Under half an agora it is a rounding remainder, not a result.
+  if (Math.abs(priorYearsResult) >= 0.005) {
+    if (!retainedEarningsAccountId) {
+      throw new Error(
+        'The earlier years have a profit or loss, and no retained earnings account is set to open with it',
+      );
+    }
+    if (isProfitLossAccount(retainedEarningsAccountId)) {
+      throw new Error('The retained earnings account has a profit and loss sort code (800 to 999)');
+    }
+    const existing = businessesBalance.get(retainedEarningsAccountId);
+    if (existing) {
+      existing.ILS.opening += priorYearsResult;
+    } else {
+      businessesBalance.set(retainedEarningsAccountId, {
+        ILS: { opening: priorYearsResult, credit: 0, debit: 0 },
+      });
+    }
+  }
 
-  if (totalDebitCredit.__typename === 'CommonError') {
-    throw new Error(`Failed to fetch opening balances: ${totalDebitCredit.message}`);
-  } else if (
-    totalDebitCredit.__typename === 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult'
-  ) {
-    await Promise.all(
-      totalDebitCredit.businessTransactionsSum.map(async businessSumPromise => {
-        const businessSum = await businessSumPromise;
-        const existing = businessesBalance.get(businessSum.businessId);
-        if (existing) {
-          existing.ILS.credit += businessSum.ILS.credit;
-          existing.ILS.debit += businessSum.ILS.debit;
-        } else {
-          businessesBalance.set(businessSum.businessId, {
-            ILS: {
-              opening: 0,
-              credit: businessSum.ILS.credit,
-              debit: businessSum.ILS.debit,
-            },
-          });
-        }
-      }),
-    );
+  for (const sum of period) {
+    const { credit, debit } = sum[defaultLocalCurrency];
+    const existing = businessesBalance.get(sum.businessId);
+    if (existing) {
+      existing.ILS.credit += credit;
+      existing.ILS.debit += debit;
+    } else {
+      businessesBalance.set(sum.businessId, { ILS: { opening: 0, credit, debit } });
+    }
   }
 
   const businesses = await injector
@@ -334,8 +349,6 @@ export async function accountsForUniformFormat(
   );
 
   const sortCodesMap = new Map(sortCodes.map(code => [code.key, code.name ?? '']));
-
-  const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
 
   const accounts: Account[] = [];
   for (const [businessId, balance] of Array.from(businessesBalance.entries())) {
