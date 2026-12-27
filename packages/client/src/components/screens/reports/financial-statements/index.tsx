@@ -168,9 +168,10 @@ function FinancialStatementsScreen(): ReactElement {
     useInitializeFinancialStatementsSettings();
   const start = useCallback(
     async (fromYear: number | undefined) => {
-      // The year the person saw is named; with none, the server starts from the standard layout
+      // The year the person saw is named. With none they chose the standard layout, and the server
+      // is told so: left to itself it copies the latest earlier year that has settings.
       const started = await initializeFinancialStatementsSettings(
-        fromYear === undefined ? { year } : { year, fromYear },
+        fromYear === undefined ? { year, fromStandardLayout: true } : { year, fromYear },
       );
       if (started) {
         setStored(started);

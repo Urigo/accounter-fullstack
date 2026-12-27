@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { Label } from '../../../ui/label.js';
 import {
   Select,
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import { TextAreaField, TextField, type ChangeSettings } from './fields.js';
+import { setAuditorSignatureLine } from './settings-draft.js';
 import type { AuditorReportSettings, StatementsSettings } from './settings-types.js';
 
 type Props = { settings: StatementsSettings; onChange: ChangeSettings };
@@ -178,6 +180,16 @@ export function SigningSection({ settings, onChange }: Props): ReactElement {
             onChange={date => setAuditor({ date: date || null })}
           />
         </div>
+        <Label className="h-9">
+          <Checkbox
+            checked={auditorReport.signatureLine === true}
+            data-testid="auditor-signature-line"
+            onCheckedChange={checked =>
+              onChange(current => setAuditorSignatureLine(current, checked === true))
+            }
+          />
+          {t("Print a line for the auditor's signature under the report")}
+        </Label>
       </section>
     </div>
   );

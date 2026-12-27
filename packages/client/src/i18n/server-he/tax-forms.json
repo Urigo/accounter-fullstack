@@ -376,6 +376,7 @@
   "Saving the financial statements settings of {0} returned no row": "שמירת הגדרות הדוחות הכספיים לשנת {0} לא החזירה שורה",
   "The financial statements of {0} already have settings; save changes to them instead of initializing the year again.": "לדוחות הכספיים של שנת {0} כבר יש הגדרות; שמרו בהן שינויים במקום לאתחל את השנה מחדש.",
   "No financial statements settings are saved for {0}, so {1} cannot start from them.": "לא נשמרו הגדרות של דוחות כספיים לשנת {0}, ולכן שנת {1} אינה יכולה להתחיל מהן.",
+  "The financial statements of {0} can start from the settings of {1} or from the standard layout, not from both; send fromYear or fromStandardLayout.": "הדוחות הכספיים של {0} יכולים להתחיל מההגדרות של {1} או מהמבנה הסטנדרטי, לא משניהם; שלחו fromYear או fromStandardLayout.",
   "Invalid year {0}: financial statements are kept for the years {1} to {2}.": "שנה לא תקינה {0}: דוחות כספיים נשמרים לשנים {1} עד {2}.",
   "The financial statements settings are not valid JSON.": "הגדרות הדוחות הכספיים אינן JSON תקין.",
   "Failed to get the financial statements settings of {0}": "טעינת הגדרות הדוחות הכספיים לשנת {0} נכשלה",

@@ -109,6 +109,7 @@ export function statementsFixture(over: Record<string, unknown> = {}) {
     },
     retainedEarnings: {
       title: 'תנועה ביתרת העודפים',
+      dividendInBrackets: true,
       rows: [
         row('ITEM', 'opening', 'יתרת עודפים ליום 1 בינואר', '30,000', '-'),
         row('ITEM', 'profit', 'רווח נקי לשנה', '40,000', '30,000'),
@@ -151,6 +152,8 @@ export function statementsFixture(over: Record<string, unknown> = {}) {
             __typename: 'FinancialStatementsTableBlock',
             columns: ['', 'רשום', 'מונפק ונפרע'],
             tableRows: [['מניות רגילות בנות 1 ש"ח', '10,000', '1,000']],
+            totalRow: false,
+            headerGroups: [] as { label: string; span: number }[],
           },
         ],
       },
@@ -161,6 +164,7 @@ export function statementsFixture(over: Record<string, unknown> = {}) {
       { marker: '*', text: 'סווג מחדש.' },
       { marker: '**', text: 'הערה שאף שורה אינה מפנה אליה.' },
     ],
+    integralNotesLine: 'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.' as string | null,
     checks: CHECKS,
     ...over,
   };
@@ -172,4 +176,5 @@ export const AUDITOR_REPORT = {
   signerName: 'כהן ושות\'',
   signerTitle: 'רואי חשבון',
   date: '2026-03-20',
+  signatureLine: false,
 };

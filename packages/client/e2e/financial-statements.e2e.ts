@@ -12,8 +12,9 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
  *   person links and types is still there after a reload.
  * - The document: once a year has settings, its statements are computed from the seeded ledger
  *   and shown as they print, with the prior year beside the current one, and their checks. The
- *   year is then finalized, with a reason because checks fail, and its final copy is what a
- *   reload shows.
+ *   Captions of the person's own and a typed table with grouped columns and a total row, set in
+ *   the settings forms, print in it. The year is then finalized, with a reason because checks
+ *   fail, and its final copy is what a reload shows.
  * - The print: a note with a text of several pages, bold sub-headings and a long table prints
  *   over pages that carry the company's name on top and their number at the bottom.
  *
@@ -31,6 +32,15 @@ const { year, documentYear, earlierYear, printYear, figures, balanceSheet, profi
   STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
 const FINALIZE_REASON = 'The notes are reviewed on paper this year';
+/** Invented wording that the settings give the document of `documentYear` */
+const WORDING = {
+  balanceSheet: 'דוח על המצב הכספי',
+  note: 'באור',
+  group: 'ליום 31 בדצמבר',
+  total: 'סך הכל',
+};
+/** The standard line under each statement, as the server words it */
+const INTEGRAL_NOTES_LINE = 'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.';
 const SHOTS_DIR = process.env.FS_SHOTS_DIR;
 
 /**
@@ -266,8 +276,62 @@ test('financial statements document: computed from the ledger, checked, printed 
   await expect(page.getByTestId('check-balance-sheet-equal')).toBeVisible();
   await expect(document).toHaveCount(0);
 
-  // On paper the document is alone: no header, sidebar, controls or tabs around it.
+  // The wording and a typed table, set in the forms: a caption of the person's own, another word
+  // for "note", and a table whose columns are grouped and whose last row is its total.
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Wording' }).click();
+  await expect(page.getByTestId('title-balanceSheet')).toHaveAttribute('placeholder', 'מאזן');
+  await page.getByTestId('title-balanceSheet').fill(WORDING.balanceSheet);
+  await page.getByTestId('title-note').fill(WORDING.note);
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  const noteForm = page.locator('[data-note-key]').first();
+  const noteKey = (await noteForm.getAttribute('data-note-key'))!;
+  await page.getByTestId(`add-table-${noteKey}`).click();
+  await noteForm.getByRole('button', { name: 'Add a column' }).click();
+  await noteForm.getByRole('button', { name: 'Add a row' }).click();
+  await noteForm.getByRole('button', { name: 'Add a row' }).click();
+  for (const [label, text] of [
+    ['Name of column 1', 'סוג'],
+    ['Name of column 2', 'עלות'],
+    ['Row 1, column 1', 'מחשבים (Demo)'],
+    ['Row 1, column 2', '9,000'],
+    ['Row 2, column 1', WORDING.total],
+    ['Row 2, column 2', '9,000'],
+  ] as const) {
+    await noteForm.getByLabel(label, { exact: true }).fill(text);
+  }
+  await noteForm.getByTestId('table-total-row').click();
+  await noteForm.getByTestId('add-header-group').click();
+  await noteForm.getByLabel('Caption of group 1').fill(WORDING.group);
+  await expect(noteForm.getByTestId('header-groups-mismatch')).toHaveCount(0);
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
   await page.getByRole('tab', { name: 'Document' }).click();
+  await expect(document.getByTestId('section-balanceSheet').locator('header h3')).toHaveText(
+    WORDING.balanceSheet,
+  );
+  await expect(document.getByTestId('section-contents')).toContainText(WORDING.balanceSheet);
+  await expect(balance.getByTestId('note-heading')).toHaveText(WORDING.note);
+  const typedNote = document.getByTestId(`note-${noteKey}`);
+  await expect(typedNote.locator('h3')).toContainText(new RegExp(`^${WORDING.note} \\d+ - `));
+  await expect(typedNote.locator('[data-header-level="groups"] th')).toHaveText([WORDING.group]);
+  await expect(typedNote.locator('[data-header-level="groups"] th')).toHaveAttribute(
+    'colspan',
+    '2',
+  );
+  const totalRow = typedNote.locator('tr[data-total-row]');
+  await expect(totalRow).toHaveText(`${WORDING.total}9,000`);
+  await expect(totalRow).toHaveCSS('font-weight', '700');
+  // The line about the notes, under the balance sheet and under the profit and loss.
+  await expect(document.getByTestId('integral-notes-line')).toHaveText([
+    INTEGRAL_NOTES_LINE,
+    INTEGRAL_NOTES_LINE,
+  ]);
+
+  // On paper the document is alone: no header, sidebar, controls or tabs around it.
   await expect(document).toBeVisible();
   const chrome = [
     page.getByRole('heading', { name: `Financial statements ${documentYear}` }),

@@ -174,6 +174,8 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
             <TableBody>
               {rows.map(row => {
                 const override = overrides[row.key];
+                // A subtotal may print with no caption: it still needs a name here
+                const name = row.label || t('Subtotal with no caption');
                 return (
                   <TableRow
                     key={row.key}
@@ -193,7 +195,7 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                             (row.kind === 'total' || row.kind === 'subtotal') && 'font-semibold',
                           )}
                         >
-                          {row.label}
+                          {name}
                         </bdi>
                         <Badge variant="outline" className="font-normal">
                           {kindName(row.kind)}
@@ -203,7 +205,7 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                     <TableCell>
                       <AmountInput
                         amount={override?.amount}
-                        name={row.label}
+                        name={name}
                         testId={`prior-amount-${row.key}`}
                         onChange={amount => setAmount(row.key, amount)}
                       />
@@ -215,7 +217,7 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                         value={override ? override.remark : (keptRemarks[row.key] ?? '')}
                         disabled={!override}
                         aria-label={t('Remark on the prior-year amount of {name}', {
-                          name: row.label,
+                          name,
                         })}
                         data-testid={`prior-remark-${row.key}`}
                         onChange={event =>
@@ -232,7 +234,7 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                           variant="ghost"
                           size="icon"
                           aria-label={t('Remove the prior-year amount of {name}', {
-                            name: row.label,
+                            name,
                           })}
                           data-testid={`prior-remove-${row.key}`}
                           onClick={() => {

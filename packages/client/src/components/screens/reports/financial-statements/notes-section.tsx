@@ -16,10 +16,12 @@ import {
 import { ListActions, TextAreaField, TextField, type ChangeSettings } from './fields.js';
 import {
   addBlock,
+  addHeaderGroup,
   addNote,
   addTableColumn,
   addTableRow,
   breakdownItems,
+  headerGroupsSpan,
   moveBlock,
   moveNote,
   removeBlock,
@@ -27,8 +29,10 @@ import {
   removeTableColumn,
   removeTableRow,
   setBlock,
+  setHeaderGroups,
   setTableCell,
   setTableColumnName,
+  setTableTotalRow,
   updateNote,
 } from './settings-draft.js';
 import type {
@@ -36,6 +40,7 @@ import type {
   StatementNoteBlock,
   StatementsSettings,
   StatementTableBlock,
+  TableHeaderGroup,
 } from './settings-types.js';
 
 /** The title a new note starts with: it prints in the Hebrew document, and must not be empty */
@@ -58,8 +63,88 @@ type TableEditorProps = {
 
 /** A table typed by a person: column names, and cells as text. */
 function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
+  const groups = table.headerGroups ?? [];
+  const covered = headerGroupsSpan(table);
+  const setGroup = (at: number, patch: Partial<TableHeaderGroup>) =>
+    onChange(
+      setHeaderGroups(
+        table,
+        groups.map((current, index) => (index === at ? { ...current, ...patch } : current)),
+      ),
+    );
   return (
     <div className="flex flex-col gap-2" data-block="table">
+      <div
+        className="flex flex-col gap-2 rounded-md border bg-white p-2"
+        data-testid="header-groups"
+      >
+        <Label>{t('Upper header level')}</Label>
+        <p className="text-xs text-gray-500">
+          {t(
+            'Captions over groups of columns, in the order of the columns. Each spans a number of columns, and together they must cover every column.',
+          )}
+        </p>
+        {groups.map((group, at) => (
+          // A group has no identity but its place
+          // oxlint-disable-next-line react/no-array-index-key
+          <div key={at} className="flex items-center gap-2" data-header-group={at}>
+            <Input
+              dir="rtl"
+              value={group.label}
+              aria-label={t('Caption of group {number}', { number: at + 1 })}
+              onChange={event => setGroup(at, { label: event.target.value })}
+            />
+            <Input
+              type="number"
+              min={1}
+              className="w-20"
+              value={group.span}
+              aria-label={t('Columns that group {number} spans', { number: at + 1 })}
+              onChange={event => {
+                const span = Number.parseInt(event.target.value, 10);
+                if (Number.isInteger(span) && span >= 1) {
+                  setGroup(at, { span });
+                }
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('Remove group {number}', { number: at + 1 })}
+              onClick={() =>
+                onChange(
+                  setHeaderGroups(
+                    table,
+                    groups.filter((_group, index) => index !== at),
+                  ),
+                )
+              }
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </div>
+        ))}
+        {groups.length > 0 && covered !== table.columns.length && (
+          <p className="text-xs text-red-700" data-testid="header-groups-mismatch">
+            {t('The groups span {covered} columns, and the table has {columns}.', {
+              covered,
+              columns: table.columns.length,
+            })}
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          data-testid="add-header-group"
+          onClick={() => onChange(addHeaderGroup(table))}
+        >
+          <Plus aria-hidden="true" />
+          {t('Add a group')}
+        </Button>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-1" dir="rtl">
           <thead>
@@ -145,6 +230,14 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
           <Plus aria-hidden="true" />
           {t('Add a column')}
         </Button>
+        <Label className="ms-auto h-8">
+          <Checkbox
+            checked={table.totalRow === true}
+            data-testid="table-total-row"
+            onCheckedChange={checked => onChange(setTableTotalRow(table, checked === true))}
+          />
+          {t('The last row is a total')}
+        </Label>
       </div>
     </div>
   );

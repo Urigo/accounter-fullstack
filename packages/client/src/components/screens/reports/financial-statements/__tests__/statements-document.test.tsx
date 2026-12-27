@@ -332,6 +332,8 @@ describe('StatementsDocument', () => {
               __typename: 'FinancialStatementsTableBlock',
               columns: ['פריט', 'סכום'],
               tableRows: cells,
+              totalRow: false,
+              headerGroups: [],
             },
           ],
         },
@@ -343,6 +345,211 @@ describe('StatementsDocument', () => {
     expect(rows[0]!.className).toContain('break-after-avoid');
     expect(rows[1]!.className).toBe('break-inside-avoid');
     expect(rows.at(-1)!.className).toContain('break-before-avoid');
+  });
+
+  it('prints the line about the notes under the balance sheet and under the retained earnings', async () => {
+    const el = await renderDocument({ integralNotesLine: 'שורה בדויה על הביאורים.' });
+    const lines = [...el.querySelectorAll<HTMLElement>('[data-testid="integral-notes-line"]')];
+    expect(lines.map(line => line.textContent)).toEqual([
+      'שורה בדויה על הביאורים.',
+      'שורה בדויה על הביאורים.',
+    ]);
+    expect(lines.map(line => line.closest('article')?.dataset['testid'])).toEqual([
+      'section-balanceSheet',
+      'section-profitAndLoss',
+    ]);
+    for (const line of lines) {
+      expect(line.className).toContain('text-xs');
+      expect(line.getAttribute('dir')).toBe('rtl');
+    }
+    // under the balance sheet's table and over who approved it
+    const balanceSheet = byTestId(el, 'section-balanceSheet');
+    expect(
+      byTestId(balanceSheet, 'balance-sheet').compareDocumentPosition(lines[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      lines[0]!.compareDocumentPosition(byTestId(balanceSheet, 'approval')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // after the retained earnings movement, not between it and the profit and loss
+    expect(
+      byTestId(el, 'retained-earnings').compareDocumentPosition(lines[1]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('prints no line about the notes when the server sends none', async () => {
+    const el = await renderDocument({ integralNotesLine: null });
+    expect(el.querySelector('[data-testid="integral-notes-line"]')).toBeNull();
+  });
+
+  it('prints the dividend as the server wrote it, in brackets or plain', async () => {
+    const withDividend = (dividend: string, dividendInBrackets: boolean) => ({
+      retainedEarnings: {
+        title: 'תנועה ביתרת העודפים',
+        dividendInBrackets,
+        rows: [
+          row('ITEM', 'opening', 'יתרת עודפים ליום 1 בינואר', '30,000', '-'),
+          row('ITEM', 'dividend', 'בניכוי דיבידנד', dividend, '-'),
+          row('TOTAL', 'closing', 'יתרת עודפים ליום 31 בדצמבר', '25,000', '30,000'),
+        ],
+      },
+    });
+    const plain = await renderDocument(withDividend('5,000', false));
+    expect(cell(byTestId(plain, 'retained-earnings'), 'dividend', 'current').textContent).toBe(
+      '5,000',
+    );
+    expect(rowOf(byTestId(plain, 'retained-earnings'), 'dividend').textContent).toBe(
+      'בניכוי דיבידנד5,000-',
+    );
+    cleanup();
+    const bracketed = await renderDocument(withDividend('(5,000)', true));
+    expect(cell(byTestId(bracketed, 'retained-earnings'), 'dividend', 'current').textContent).toBe(
+      '(5,000)',
+    );
+  });
+
+  it("prints a line for the auditor's signature only when the settings ask for one", async () => {
+    const without = await renderDocument({ auditorReport: AUDITOR_REPORT });
+    expect(without.querySelector('[data-testid="auditor-signature-line"]')).toBeNull();
+    cleanup();
+    const el = await renderDocument({ auditorReport: { ...AUDITOR_REPORT, signatureLine: true } });
+    const signature = byTestId(el, 'auditor-signature');
+    const line = byTestId(signature, 'auditor-signature-line');
+    // the same line as a signatory's, over the signer's name
+    const signatoryLine = byTestId(el, 'signatory').firstElementChild!;
+    expect(line.firstElementChild?.className).toBe(signatoryLine.className);
+    expect(line.className).toContain('w-48');
+    expect(signature.firstElementChild).toBe(line);
+  });
+
+  it('prints a typed table with an upper header level and its last row as a total', async () => {
+    const el = await renderDocument({
+      notes: [
+        {
+          key: 'fixedAssets',
+          number: 1,
+          title: 'רכוש קבוע',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTableBlock',
+              columns: ['', 'עלות', 'פחת שנצבר', 'יתרה'],
+              tableRows: [
+                ['מחשבים', '9,000', '3,000', '6,000'],
+                ['ריהוט', '4,000', '1,000', '3,000'],
+                ['סה"כ', '13,000', '4,000', '9,000'],
+              ],
+              totalRow: true,
+              headerGroups: [
+                { label: '', span: 1 },
+                { label: 'ליום 31 בדצמבר 2025', span: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const table = byTestId(el, 'note-fixedAssets').querySelector('[data-block="table"]')!;
+    const groups = [...table.querySelectorAll<HTMLTableCellElement>('[data-header-level] th')];
+    expect(groups.map(group => [group.textContent, group.colSpan])).toEqual([
+      ['', 1],
+      ['ליום 31 בדצמבר 2025', 3],
+    ]);
+    // the groups are over the columns' own captions
+    expect(texts(table, 'thead tr:last-child th')).toEqual(['', 'עלות', 'פחת שנצבר', 'יתרה']);
+    const rows = [...table.querySelectorAll<HTMLElement>('tbody tr')];
+    expect(rows.map(tableRow => tableRow.dataset['totalRow'])).toEqual([
+      undefined,
+      undefined,
+      'true',
+    ]);
+    expect(rows[2]!.className).toContain('font-bold');
+    expect(rows[2]!.className).toContain('break-before-avoid');
+    expect(rows[1]!.className).not.toContain('font-bold');
+    expect(rows[2]!.querySelector('td')!.className).toContain('border-t-2');
+    expect(rows[1]!.querySelector('td')!.className).not.toContain('border-t-2');
+  });
+
+  it('prints a typed table with no total and one header level as it was', async () => {
+    const el = await renderDocument();
+    const table = byTestId(el, 'note-shareCapital').querySelector('[data-block="table"]')!;
+    expect(table.querySelector('[data-header-level]')).toBeNull();
+    expect(table.querySelector('[data-total-row]')).toBeNull();
+    expect(table.querySelectorAll('thead tr')).toHaveLength(1);
+  });
+
+  it('prints a subtotal with no caption as a figure under its rule', async () => {
+    const el = await renderDocument({
+      profitAndLoss: {
+        rows: [
+          row('ITEM', 'revenues', 'הכנסות', '60,000', '40,000'),
+          row('ITEM', 'costOfRevenues', 'עלות ההכנסות', '20,000', '10,000'),
+          row('SUBTOTAL', 'grossProfit', '', '40,000', '30,000'),
+        ],
+      },
+    });
+    const table = byTestId(el, 'profit-and-loss');
+    const subtotal = rowOf(table, 'grossProfit');
+    expect(subtotal.querySelector('td')!.textContent).toBe('');
+    expect(cell(table, 'grossProfit', 'current').textContent).toBe('40,000');
+    expect(cell(table, 'grossProfit', 'current').firstElementChild!.className).toContain(
+      'border-t',
+    );
+    expect(cell(table, 'grossProfit', 'prior').textContent).toBe('30,000');
+  });
+
+  it('prints the title of a note that has no blocks', async () => {
+    const el = await renderDocument({
+      notes: [{ key: 'events', number: 1, title: 'אירועים לאחר תאריך המאזן', blocks: [] }],
+    });
+    const note = byTestId(el, 'note-events');
+    expect(texts(note, 'h3')).toEqual(['ביאור 1 - אירועים לאחר תאריך המאזן']);
+    expect(note.children).toHaveLength(1);
+  });
+
+  it('takes every caption the settings can word from the server', async () => {
+    const el = await renderDocument({
+      titles: {
+        document: 'דוחות שנתיים',
+        balanceSheet: 'דוח על המצב הכספי',
+        profitAndLoss: 'דוח על הרווח הכולל',
+        notes: 'באורים לדוחות',
+        contents: 'תוכן',
+        note: 'באור',
+        currency: 'אלפי ש"ח',
+      },
+      contents: [
+        { key: 'balanceSheet', title: 'דוח על המצב הכספי' },
+        { key: 'profitAndLoss', title: 'דוח על הרווח הכולל' },
+        { key: 'notes', title: 'באורים לדוחות' },
+      ],
+      integralNotesLine: null,
+    });
+    const cover = byTestId(el, 'section-cover').textContent;
+    expect(cover).toContain('דוחות שנתיים');
+    expect(cover).not.toContain('דוחות כספיים');
+    expect(texts(byTestId(el, 'section-contents'), 'header h3')).toEqual(['תוכן']);
+    expect(texts(byTestId(el, 'section-contents'), 'li')).toEqual([
+      'דוח על המצב הכספי',
+      'דוח על הרווח הכולל',
+      'באורים לדוחות',
+    ]);
+    expect(texts(byTestId(el, 'section-balanceSheet'), 'header h3')).toEqual(['דוח על המצב הכספי']);
+    expect(texts(byTestId(el, 'section-profitAndLoss'), 'header h3')).toEqual([
+      'דוח על הרווח הכולל',
+    ]);
+    expect(texts(byTestId(el, 'section-notes'), 'header h3')).toEqual(['באורים לדוחות']);
+    expect(texts(el, '[data-testid="note-heading"]')).toEqual(['באור', 'באור']);
+    expect(texts(byTestId(el, 'section-notes'), 'section > h3')[0]).toBe('באור 1 - כללי');
+    const currencies = texts(el, '[data-heading="currency"]');
+    expect(currencies.length).toBeGreaterThan(0);
+    expect(new Set(currencies)).toEqual(new Set(['אלפי ש"ח']));
+    // none of the standard captions is left anywhere in the document
+    const whole = el.textContent ?? '';
+    for (const standard of ['מאזן', 'דוח רווח והפסד', 'ביאור', 'תוכן העניינים']) {
+      expect(whole).not.toContain(standard);
+    }
   });
 
   it('hands the company name to the printed page for its running header', async () => {
