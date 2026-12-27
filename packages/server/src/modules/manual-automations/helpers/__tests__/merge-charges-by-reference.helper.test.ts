@@ -1144,3 +1144,220 @@ describe('buildMergeChargesByTransactionReferencePlan', () => {
     expect(result.plans).toEqual([]);
   });
 });
+
+describe('buildMergeChargesByTransactionReferencePlan for Otsar Hahayal', () => {
+  const CARD_ID = '11111111-2222-4333-8444-555555555555';
+
+  function buildOtsarCharges(...ids: string[]) {
+    return ids.map((id, index) =>
+      buildCharge(id, { created_at: new Date(Date.UTC(2026, 0, index + 1)) }),
+    );
+  }
+
+  function buildBankCandidate(
+    id: string,
+    reference: string,
+    eventDate: TimelessDateString,
+    overrides: Partial<IGetReferenceMergeCandidatesResult> = {},
+  ) {
+    return buildCandidate(id, `charge-${id}`, reference, eventDate, {
+      source_origin: 'OTSAR_HAHAYAL',
+      amount: '-100.00',
+      ...overrides,
+    });
+  }
+
+  function buildCardCandidate(
+    id: string,
+    eventDate: TimelessDateString,
+    overrides: Partial<IGetReferenceMergeCandidatesResult> = {},
+  ) {
+    return buildCandidate(id, `charge-${id}`, CARD_ID, eventDate, {
+      source_origin: 'OTSAR_HAHAYAL_CREDIT_CARD',
+      amount: '-100.00',
+      ...overrides,
+    });
+  }
+
+  function plan(candidates: IGetReferenceMergeCandidatesResult[]) {
+    const charges = buildOtsarCharges(...new Set(candidates.map(candidate => candidate.charge_id)));
+    return buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+  }
+
+  it('never merges card purchases, which all carry the id of their card as reference', () => {
+    const result = plan([
+      buildCardCandidate('a', '2026-03-01', { source_description: 'VENDOR ONE' }),
+      buildCardCandidate('b', '2026-03-01', { source_description: 'VENDOR TWO', currency: 'USD' }),
+      buildCardCandidate('c', '2026-03-02', { source_description: 'VENDOR ONE' }),
+      buildCardCandidate('d', '2026-03-02', { amount: '100.00', source_description: 'VENDOR ONE' }),
+    ]);
+
+    expect(result).toEqual({ plans: [], errors: [] });
+  });
+
+  it('merges a card fee with the waiver that cancels it on the same day', () => {
+    const result = plan([
+      buildCardCandidate('fee', '2026-03-12', { amount: '-24.00', is_fee: true }),
+      buildCardCandidate('waiver', '2026-03-12', { amount: '24.00', is_fee: true }),
+      buildCardCandidate('purchase', '2026-03-12', { amount: '-24.00' }),
+      buildCardCandidate('next-fee', '2026-04-12', { amount: '-24.00', is_fee: true }),
+      buildCardCandidate('next-waiver', '2026-04-12', { amount: '24.00', is_fee: true }),
+    ]);
+
+    expect(result.errors).toEqual([]);
+    expect(result.plans).toEqual([
+      { reference: CARD_ID, baseChargeId: 'charge-fee', chargeIdsToMerge: ['charge-waiver'] },
+      {
+        reference: CARD_ID,
+        baseChargeId: 'charge-next-fee',
+        chargeIdsToMerge: ['charge-next-waiver'],
+      },
+    ]);
+  });
+
+  it('keeps apart card fees that do not cancel each other', () => {
+    const result = plan([
+      buildCardCandidate('fee', '2026-03-12', { amount: '-24.00', is_fee: true }),
+      buildCardCandidate('partial-waiver', '2026-03-12', { amount: '12.00', is_fee: true }),
+      buildCardCandidate('late-waiver', '2026-03-13', { amount: '24.00', is_fee: true }),
+    ]);
+
+    expect(result.plans).toEqual([]);
+  });
+
+  it('merges a bank transfer with the commissions charged with it', () => {
+    const result = plan([
+      buildBankCandidate('commission', '7000001', '2026-03-01', {
+        amount: '-15.00',
+        currency: 'USD',
+        is_fee: true,
+      }),
+      buildBankCandidate('transfer', '7000001', '2026-03-01', {
+        amount: '-26000.00',
+        currency: 'USD',
+      }),
+      buildBankCandidate('correspondent', '7000001', '2026-03-01', {
+        amount: '-1.75',
+        currency: 'USD',
+        is_fee: true,
+      }),
+      buildBankCandidate('other-transfer', '7000002', '2026-03-01', {
+        amount: '-26000.00',
+        currency: 'USD',
+      }),
+      buildBankCandidate('other-commission', '7000002', '2026-03-01', {
+        amount: '-15.00',
+        currency: 'USD',
+        is_fee: true,
+      }),
+    ]);
+
+    expect(result.errors).toEqual([]);
+    expect(result.plans).toEqual([
+      {
+        reference: '7000002',
+        baseChargeId: 'charge-other-transfer',
+        chargeIdsToMerge: ['charge-other-commission'],
+      },
+      {
+        reference: '7000001',
+        baseChargeId: 'charge-transfer',
+        chargeIdsToMerge: ['charge-commission', 'charge-correspondent'],
+      },
+    ]);
+  });
+
+  it('merges a foreign receipt with its commission charged in another currency', () => {
+    const result = plan([
+      buildBankCandidate('commission', '24029', '2026-03-01', { amount: '-44.81', is_fee: true }),
+      buildBankCandidate('receipt', '24029', '2026-03-01', {
+        amount: '99293.00',
+        currency: 'USD',
+      }),
+    ]);
+
+    expect(result.plans).toEqual([
+      { reference: '24029', baseChargeId: 'charge-receipt', chargeIdsToMerge: ['charge-commission'] },
+    ]);
+  });
+
+  it('keeps apart same-day bank payments that share a payee reference', () => {
+    const result = plan([
+      buildBankCandidate('card-one', '13000', '2026-03-02', {
+        amount: '-700.00',
+        source_description: 'card company - 1111',
+      }),
+      buildBankCandidate('card-two', '13000', '2026-03-02', {
+        amount: '-705.00',
+        source_description: 'card company - 2222',
+      }),
+      buildBankCandidate('sale', '510000', '2026-03-02', { amount: '5000.00' }),
+      buildBankCandidate('purchase', '510000', '2026-03-02', { amount: '-5000.00' }),
+    ]);
+
+    expect(result).toEqual({ plans: [], errors: [] });
+  });
+
+  it('keeps apart bank rows of one reference on different days', () => {
+    const result = plan([
+      buildBankCandidate('fee-august', '1006', '2026-08-02', {
+        amount: '-9.90',
+        is_fee: true,
+        source_description: 'monthly fee',
+      }),
+      buildBankCandidate('fee-august-late', '1006', '2026-08-03', {
+        amount: '-9.90',
+        is_fee: true,
+        source_description: 'monthly fee',
+      }),
+      buildBankCandidate('transfer', '99000', '2026-08-18', {
+        amount: '-60000.00',
+        source_description: 'transfer from the account',
+      }),
+      buildBankCandidate('transfer-again', '99000', '2026-08-20', {
+        amount: '-60000.00',
+        source_description: 'transfer from the account',
+      }),
+      buildBankCandidate('transfer-commission', '99000', '2026-08-19', {
+        amount: '-5.00',
+        is_fee: true,
+      }),
+    ]);
+
+    expect(result).toEqual({ plans: [], errors: [] });
+  });
+
+  it('leaves a fee alone when two payments of its reference fall on its day', () => {
+    const result = plan([
+      buildBankCandidate('payment-one', '13000', '2026-03-02', { amount: '-700.00' }),
+      buildBankCandidate('payment-two', '13000', '2026-03-02', { amount: '-2600.00' }),
+      buildBankCandidate('commission', '13000', '2026-03-02', { amount: '-5.00', is_fee: true }),
+    ]);
+
+    expect(result.plans).toEqual([]);
+  });
+
+  it('ignores the zero reference of bank rows that have none', () => {
+    const result = plan([
+      buildBankCandidate('credit', '0', '2026-03-04', { amount: '5000.00' }),
+      buildBankCandidate('commission', '0', '2026-03-04', { amount: '-5.00', is_fee: true }),
+    ]);
+
+    expect(result).toEqual({ plans: [], errors: [] });
+  });
+
+  it('never joins an Otsar Hahayal row with a row of another source', () => {
+    const result = plan([
+      buildBankCandidate('otsar', '7000001', '2026-03-01', { amount: '-26000.00' }),
+      buildCandidate('poalim-fee', 'charge-poalim-fee', '7000001', '2026-03-01', {
+        amount: '-15.00',
+        is_fee: true,
+      }),
+    ]);
+
+    expect(result.plans).toEqual([]);
+  });
+});
