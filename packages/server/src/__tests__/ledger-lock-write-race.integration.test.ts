@@ -28,6 +28,7 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
 
 /**
  * A ledger write and a move of the ledger lock take turns (#5742, gap 5). Every write reads the
@@ -244,7 +245,8 @@ async function setLedgerLock(date: string | null) {
       `UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`,
       [date, OWNER_ID],
     );
-    await client.query(
+    await queryPastLedgerLockTrigger(
+      client,
       `UPDATE ${qualifyTable('ledger_records')}
        SET locked = ($1::date IS NOT NULL AND (invoice_date <= $1::date OR value_date <= $1::date))
        WHERE owner_id = $2`,
@@ -293,7 +295,10 @@ async function removeOwner() {
       'financial_accounts',
       'tax_categories',
     ]) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [OWNER_ID])
+        : client.query(sql, [OWNER_ID]));
     }
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = $1`, [
       OWNER_ID,
@@ -321,9 +326,11 @@ async function removeOwner() {
 /** The source rows as seeded, no stored ledger, and no lock. */
 async function reset() {
   await withSuperuserClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
+    await queryPastLedgerLockTrigger(
+      client,
+      `DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`,
+      [OWNER_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('transactions')} WHERE id = ANY($1)`, [
       OPEN_YEAR_PAYMENTS,
     ]);

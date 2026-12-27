@@ -289,7 +289,11 @@ import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026
 import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
 import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
 import migration_2026_12_26T10_00_00_classification_history from './actions/2026-12-26T10-00-00.classification-history.js';
-import migration_2026_12_27T10_00_00_tax_profile_credit_point_facts from './actions/2026-12-27T10-00-00.tax-profile-credit-point-facts.js';
+import migration_2026_12_27T10_00_00_ledger_records_locked_trigger from './actions/2026-12-27T10-00-00.ledger-records-locked-trigger.js';
+import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './actions/2026-12-27T12-00-00.retained-earnings-tax-category.js';
+import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
+import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
+import migration_2026_12_27T18_00_00_tax_profile_credit_point_facts from './actions/2026-12-27T18-00-00.tax-profile-credit-point-facts.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -583,7 +587,11 @@ export const MIGRATIONS = [
   migration_2026_12_24T10_00_00_saved_report_views,
   migration_2026_12_24T12_00_00_workspace_requests,
   migration_2026_12_26T10_00_00_classification_history,
-  migration_2026_12_27T10_00_00_tax_profile_credit_point_facts,
+  migration_2026_12_27T10_00_00_ledger_records_locked_trigger,
+  migration_2026_12_27T12_00_00_retained_earnings_tax_category,
+  migration_2026_12_27T14_00_00_financial_statements,
+  migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
+  migration_2026_12_27T18_00_00_tax_profile_credit_point_facts,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

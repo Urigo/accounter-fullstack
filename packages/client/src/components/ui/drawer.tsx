@@ -3,6 +3,7 @@
 import React from 'react';
 import { Drawer as DrawerPrimitive } from 'vaul';
 import { cn } from '@/lib/utils.js';
+import { keepOpenOnToastPress } from './sonner.js';
 
 function Drawer({ ...props }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
   return <DrawerPrimitive.Root data-slot="drawer" {...props} />;
@@ -39,6 +40,7 @@ function DrawerOverlay({
 function DrawerContent({
   className,
   children,
+  onPointerDownOutside,
   withOverlay = true,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Content> & { withOverlay?: boolean }) {
@@ -57,6 +59,10 @@ function DrawerContent({
         )}
         onClick={e => e.stopPropagation()}
         {...props}
+        onPointerDownOutside={event => {
+          keepOpenOnToastPress(event);
+          onPointerDownOutside?.(event);
+        }}
       >
         {children}
       </DrawerPrimitive.Content>

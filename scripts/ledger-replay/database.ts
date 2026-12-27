@@ -205,6 +205,11 @@ export async function prepareClone(
     for (const table of (await adminContextTables(client)).withLedgerLock) {
       await client.query(`UPDATE ${table} SET ledger_lock = NULL WHERE ledger_lock IS NOT NULL`);
     }
+    // The clone is a throwaway copy, so its locked records may be opened. The trigger that refuses
+    // that is removed first: a clone migrated by an older version of the code does not have it.
+    await client.query(
+      `DROP TRIGGER IF EXISTS ledger_records_refuse_locked_write ON accounter_schema.ledger_records`,
+    );
     await client.query(
       `UPDATE accounter_schema.ledger_records SET locked = FALSE WHERE locked IS TRUE`,
     );

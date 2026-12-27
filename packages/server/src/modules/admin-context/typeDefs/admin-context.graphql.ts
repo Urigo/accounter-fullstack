@@ -183,6 +183,8 @@ export default gql`
     salaryExcessExpensesTaxCategoryId: UUID
     " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
     donationsTaxCategoryId: UUID
+    " the retained earnings account (יתרת עודפים, עודפים), a balance sheet tax category in equity. Income and expense accounts open a year at zero, and the profit or loss of the earlier years opens on this account: the uniform format export (uniformFormat) reads it and fails with a message naming it when it is needed and not set. Not a profit and loss tax category (sort codes 800 to 999). Once a ledger lock is set, a chosen account cannot be replaced by another "
+    retainedEarningsTaxCategoryId: UUID
     " the ledger lock date (YYYY-MM-DD). Not settable here: a value is refused. Move the lock with lockLedgerRecords (forward) or unlockLedger (back, with a reason) "
     ledgerLock: TimelessDate @deprecated(reason: "Use lockLedgerRecords or unlockLedger")
     foreignSecuritiesBusinessId: UUID
@@ -332,6 +334,8 @@ export default gql`
     salaryExcessExpensesTaxCategory: TaxCategory!
     " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
     donationsTaxCategory: TaxCategory
+    " the retained earnings account (יתרת עודפים, עודפים), a balance sheet tax category in equity. Income and expense accounts open a year at zero, and the profit or loss of the earlier years opens on this account: the uniform format export (uniformFormat) reads it and fails with a message naming it when it is needed and not set. Null when not configured "
+    retainedEarningsTaxCategory: TaxCategory
     " the ledger lock date: a charge whose earliest date (over its transactions, documents and ledger records) is on or before it is locked and its ledger is not regenerated. Null when no lock is set "
     ledgerLock: TimelessDate
     foreignSecuritiesBusiness: Business

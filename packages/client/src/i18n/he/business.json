@@ -582,5 +582,11 @@
   "{currency} is already listed": "{currency} כבר ברשימה",
   "Cost of holding": "עלות האחזקה",
   "Download execution history CSV": "הורדת היסטוריית הביצועים כ-CSV",
-  "Industry code must be 4 digits": "מספר הענף חייב להיות בן 4 ספרות"
+  "Industry code must be 4 digits": "מספר הענף חייב להיות בן 4 ספרות",
+  "Retained earnings": "יתרת עודפים",
+  "A balance sheet tax category in equity, after share capital. Income and expense accounts open each year at zero, and the profit or loss of the earlier years opens on this account in the uniform format export": "קטגוריית מס מאזנית בהון, אחרי הון המניות. חשבונות ההכנסות וההוצאות נפתחים כל שנה באפס, והרווח או ההפסד של השנים הקודמות נפתח על החשבון הזה בקבצים במבנה אחיד",
+  "You have unsaved changes in the equity settings. Discard them and leave?": "יש שינויים שלא נשמרו בהגדרות ההון. לבטל אותם ולצאת?",
+  "Equity": "הון",
+  "The equity accounts that reports need to know by their role.": "חשבונות ההון שהדוחות צריכים להכיר לפי תפקידם.",
+  "Failed to load equity settings": "טעינת הגדרות ההון נכשלה"
 }
