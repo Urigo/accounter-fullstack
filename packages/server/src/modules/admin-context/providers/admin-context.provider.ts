@@ -380,6 +380,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $donationsTaxCategoryId,
       donations_tax_category_id
     ),
+    retained_earnings_tax_category_id = COALESCE(
+      $retainedEarningsTaxCategoryId,
+      retained_earnings_tax_category_id
+    ),
     ledger_lock = COALESCE(
       $ledgerLock,
       ledger_lock
@@ -670,6 +674,7 @@ export class AdminContextProvider {
           developmentLocalTaxCategoryId: rawContext.development_local_tax_category_id,
           salaryExcessExpensesTaxCategoryId: rawContext.salary_excess_expenses_tax_category_id,
           donationsTaxCategoryId: rawContext.donations_tax_category_id ?? null,
+          retainedEarningsTaxCategoryId: rawContext.retained_earnings_tax_category_id ?? null,
         },
       },
     };

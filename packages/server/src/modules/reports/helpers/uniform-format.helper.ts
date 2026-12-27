@@ -198,14 +198,13 @@ export async function accountsForUniformFormat(
   info: GraphQLResolveInfo,
   fromDate: TimelessDateString,
   toDate: TimelessDateString,
-  // WIP: where this id comes from (a setting or the books) is not decided yet
-  retainedEarningsAccountId: string | null = null,
 ): Promise<Account[]> {
   const { injector } = context;
 
-  const { ownerId, defaultLocalCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const { ownerId, defaultLocalCurrency } = adminContext;
+  const retainedEarningsAccountId =
+    adminContext.general.taxCategories.retainedEarningsTaxCategoryId;
 
   const financialEntitiesPromise = injector
     .get(FinancialEntitiesProvider)
@@ -241,7 +240,7 @@ export async function accountsForUniformFormat(
       info,
     );
     if (!('businessTransactionsSum' in result)) {
-      throw new Error(`Failed to sum the ledger records: ${result.message}`);
+      throw new Error(`Failed to fetch opening balances: ${result.message}`);
     }
     return Promise.all(result.businessTransactionsSum);
   };
@@ -312,11 +311,13 @@ export async function accountsForUniformFormat(
   if (Math.abs(priorYearsResult) >= 0.005) {
     if (!retainedEarningsAccountId) {
       throw new Error(
-        'The earlier years have a profit or loss, and no retained earnings account is set to open with it',
+        'The years before this period have a profit or loss, and no retained earnings account is set to carry it. Create a balance sheet tax category for retained earnings and choose it in the settings of the business',
       );
     }
     if (isProfitLossAccount(retainedEarningsAccountId)) {
-      throw new Error('The retained earnings account has a profit and loss sort code (800 to 999)');
+      throw new Error(
+        'The retained earnings account set for the business has a profit and loss sort code (800 to 999). Give it a balance sheet sort code',
+      );
     }
     const existing = businessesBalance.get(retainedEarningsAccountId);
     if (existing) {

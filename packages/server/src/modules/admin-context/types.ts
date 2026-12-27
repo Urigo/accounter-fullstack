@@ -44,6 +44,11 @@ export type AdminContext = {
       salaryExcessExpensesTaxCategoryId: string;
       /** Donations (SHAAM 6111 tax-adjustment line 183); not deductible as an expense */
       donationsTaxCategoryId: string | null;
+      /**
+       * Retained earnings (יתרת עודפים), a balance sheet account in equity: reports that open profit
+       * and loss accounts at zero put the result of the earlier years on it
+       */
+      retainedEarningsTaxCategoryId: string | null;
     };
   };
   crossYear: {

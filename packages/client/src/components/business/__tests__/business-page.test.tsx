@@ -53,6 +53,9 @@ vi.mock('../client/charts-section.js', () => ({ ChartsSection: stub('charts') })
 vi.mock('../admin/depreciation-settings-section.js', () => ({
   DepreciationSettingsSection: stub('depreciation'),
 }));
+vi.mock('../admin/equity-settings-section.js', () => ({
+  EquitySettingsSection: stub('equity-settings'),
+}));
 vi.mock('../admin/financial-account-section.js', () => ({
   FinancialAccountsSection: stub('accounts'),
 }));
@@ -112,7 +115,7 @@ const ALL_TABS = [
   { tab: 'integrations', sections: ['integrations'] },
   { tab: 'charts', sections: ['charts'] },
   { tab: 'accounts', sections: ['accounts'] },
-  { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation'] },
+  { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation', 'equity-settings'] },
   { tab: 'admin-config', sections: ['provider-integrations', 'sender-tag-rules', 'email-log'] },
 ];
 
