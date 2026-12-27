@@ -199,7 +199,7 @@ describe('sums with fractions of an agora', () => {
     ]);
   });
 
-  it('takes sums that differ by less than half an agora as equal, and no more than that', () => {
+  it('does not fail for a ledger that is off by less than a shekel, and says what it is off by', () => {
     const { sums } = subAgora();
     const off = (shekels: number) =>
       buildStatements(
@@ -207,11 +207,17 @@ describe('sums with fractions of an agora', () => {
           sums: { ...sums, year: { ...sums.year, bank: -shekels } },
         }),
       );
-    expect(checkOf(off(0.004), 'balance-sheet-equal').status).toBe('PASS');
+    // under half an agora is nothing
+    expect(checkOf(off(0.004), 'balance-sheet-equal')).toMatchObject({
+      status: 'PASS',
+      details: [],
+    });
+    // the totals still print the same figure: 6,800 on both sides
     expect(checkOf(off(0.006), 'balance-sheet-equal')).toMatchObject({
-      status: 'FAIL',
-      message:
-        'The ledger itself does not balance: up to the end of 2025 its debits and its credits differ by 0.01, so the balance sheet cannot balance.',
+      status: 'PASS',
+      details: [
+        'In the ledger up to the end of 2025 the debits and the credits of all the accounts differ by 0.01, which is under one shekel and fails nothing by itself.',
+      ],
     });
   });
 
@@ -279,8 +285,13 @@ describe('sums with fractions of an agora', () => {
     // what a sum of floats makes of 1,234.565
     expect(wholeAgorot(123_456.499_999_999_9)).toBe(123_457);
     expect(wholeAgorot(123_456.499)).toBe(123_456);
-    expect(wholeShekels(49.6)).toBe(1);
-    expect(wholeShekels(-49.6)).toBe(-1);
+    // half a shekel is 50 agorot: 49.6 is under it, and is not rounded up to it first
+    expect(wholeShekels(49.6)).toBe(0);
+    expect(wholeShekels(-49.6)).toBe(0);
+    expect(wholeShekels(50)).toBe(1);
+    expect(wholeShekels(-50)).toBe(-1);
+    // what a sum of floats makes of 100.50
+    expect(wholeShekels(10_049.999_999_999_9)).toBe(101);
     expect(figureOf(-0.2)).toEqual({ exact: 0, shown: 0, text: '-' });
     expect(Object.is(figureOf(-0.2).exact, 0)).toBe(true);
   });

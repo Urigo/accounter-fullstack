@@ -5,6 +5,7 @@ import {
   type StatementItemRow,
   type StatementKey,
   type StatementRow,
+  type StatementSumRow,
 } from './settings.helper.js';
 import {
   asCredit,
@@ -17,6 +18,7 @@ import {
   agorotOf,
   exactText,
   isNothing,
+  LEDGER_DIFFERENCE_LIMIT,
   sameAmount,
   wholeAgorot,
   wholeText,
@@ -218,45 +220,248 @@ function sidesOf(
   return sides;
 }
 
+type Side = StatementItemRow['side'];
+
+const otherSide = (side: Side): Side => (side === 'debit' ? 'credit' : 'debit');
+
+/**
+ * The row each side of the balance sheet closes with: its last row of kind `total`, such as total
+ * assets and total liabilities and equity. A side with no such row prints no total to check.
+ */
+function grandTotalsOf(rows: readonly StatementRow[]): Partial<Record<Side, StatementSumRow>> {
+  const totals: Partial<Record<Side, StatementSumRow>> = {};
+  for (const row of rows) {
+    if (row.kind === 'total') {
+      totals[row.side] = row;
+    }
+  }
+  return totals;
+}
+
+/** How a total counts each item, through the subtotals it adds up: 1 added once, -1 deducted. */
+function coefficientsOf(
+  rows: readonly StatementRow[],
+  total: StatementSumRow,
+): Map<string, number> {
+  const byKey = new Map(rows.map(row => [row.key, row]));
+  const coefficients = new Map<string, number>();
+  const open = new Set<string>();
+  const walk = (sum: StatementSumRow, sign: number): void => {
+    // Validation refuses a sum that adds itself up; this keeps a stored one from looping.
+    if (open.has(sum.key)) {
+      return;
+    }
+    open.add(sum.key);
+    for (const term of sum.terms) {
+      const row = byKey.get(term.key);
+      if (row?.kind === 'item') {
+        coefficients.set(row.key, (coefficients.get(row.key) ?? 0) + sign * term.sign);
+      } else if (row?.kind === 'subtotal' || row?.kind === 'total') {
+        walk(row, sign * term.sign);
+      }
+    }
+    open.delete(sum.key);
+  };
+  walk(total, 1);
+  return coefficients;
+}
+
+/**
+ * How the two totals of the balance sheet count its items. Every item belongs in one total, once:
+ * added in the total of its own side, or deducted in the total of the other side, where it is
+ * netted. An item in no total, in a total with the wrong sign or counted twice makes a total print
+ * a figure that is not what its side adds up to, and the two totals differ, while the items of the
+ * two sides are still equal.
+ */
+function totalsOfBalanceSheet(rows: readonly StatementRow[]) {
+  const totals = grandTotalsOf(rows);
+  const coefficients = {
+    debit: totals.debit ? coefficientsOf(rows, totals.debit) : null,
+    credit: totals.credit ? coefficientsOf(rows, totals.credit) : null,
+  };
+  const items = rows.filter(isItem).map(row => {
+    const own = coefficients[row.side]?.get(row.key) ?? 0;
+    const other = coefficients[otherSide(row.side)]?.get(row.key) ?? 0;
+    return {
+      row,
+      own,
+      other,
+      // netted in the other side's total and in nothing else
+      nettedInOther: own === 0 && other !== 0,
+    };
+  });
+
+  /** What a side's total should come to: the items that belong in it, each on the total's side. */
+  const expected = (side: Side, amountOf: (key: string) => number): number =>
+    items.reduce((sum, { row, nettedInOther }) => {
+      if (row.side === side) {
+        return nettedInOther ? sum : sum + amountOf(row.key);
+      }
+      return nettedInOther ? sum - amountOf(row.key) : sum;
+    }, 0);
+
+  /** One sentence per item with a figure that a total does not count as its side says. */
+  const itemProblems = (
+    year: number,
+    amountOf: (key: string) => number,
+    hasFigure: (key: string) => boolean,
+  ): string[] => {
+    const problems: string[] = [];
+    for (const { row, own, other } of items) {
+      const ownTotal = totals[row.side];
+      const otherTotal = totals[otherSide(row.side)];
+      const counted = (own === 1 && other === 0) || (own === 0 && other === -1);
+      if (counted || !hasFigure(row.key)) {
+        continue;
+      }
+      const amount = exactText(amountOf(row.key));
+      if (own === 0 && other === 0) {
+        // With no total on the item's side there is no total it is missing from.
+        if (ownTotal) {
+          problems.push(
+            `In ${year} no total of the balance sheet adds up "${row.label}", which has ${amount}: "${ownTotal.label}" is short of it.`,
+          );
+        }
+        continue;
+      }
+      let named = false;
+      if (own < 0 && ownTotal) {
+        named = true;
+        problems.push(
+          `In ${year} "${ownTotal.label}" deducts "${row.label}", which has ${amount} and is on the total's own side, where it should add it.`,
+        );
+      }
+      if (other > 0 && otherTotal) {
+        named = true;
+        problems.push(
+          `In ${year} "${otherTotal.label}" adds "${row.label}", which has ${amount} and is on the other side of the balance sheet, where it could only deduct it.`,
+        );
+      }
+      if (!named) {
+        problems.push(
+          `In ${year} the totals of the balance sheet count "${row.label}", which has ${amount}, more than once.`,
+        );
+      }
+    }
+    return problems;
+  };
+
+  return { totals, expected, itemProblems };
+}
+
 function checkBalanceSheetEqual({ computation, presentation }: Context): ModelCheck {
   if (!computation.claims.balanceSheet) {
     return notChecked('balance-sheet-equal');
   }
   const rows = computation.input.settings.statements.balanceSheet;
+  const { totals, expected, itemProblems } = totalsOfBalanceSheet(rows);
   const problems: string[] = [];
+  /** What is said of a ledger that is off by less than a shekel: it fails nothing by itself. */
+  const ledgerWarnings: string[] = [];
   let first: { year: number; difference: number } | null = null;
   let ledger: { year: number; difference: number } | null = null;
+  let total: { label: string; year: number; difference: number } | null = null;
+  let hasItemProblems = false;
+  let printed: string | null = null;
   for (const column of presentation.columns) {
-    // Books whose debits and credits differ cannot give a balance sheet that balances.
-    if (!isNothing(column.ledgerDifference)) {
-      ledger ??= { year: column.year, difference: Math.abs(column.ledgerDifference) };
+    const { year } = column;
+    const found = problems.length;
+    // Books whose debits and credits differ cannot give a balance sheet that balances. A
+    // difference of under a shekel is what many charges, each balanced to under half an agora,
+    // can add up to: it is said, and what decides is whether the totals print the same figure.
+    const ledgerDifference = Math.abs(column.ledgerDifference);
+    const ledgerIsOff = ledgerDifference >= LEDGER_DIFFERENCE_LIMIT;
+    const ledgerIsNearlyOff = !ledgerIsOff && !isNothing(ledgerDifference);
+    if (ledgerIsOff) {
+      ledger ??= { year, difference: ledgerDifference };
       problems.push(
-        `In the ledger up to the end of ${column.year} the debits and the credits of all the accounts differ by ${exactText(Math.abs(column.ledgerDifference))}, so the ledger itself does not balance.`,
+        `In the ledger up to the end of ${year} the debits and the credits of all the accounts differ by ${exactText(ledgerDifference)}, so the ledger itself does not balance.`,
+      );
+    } else if (ledgerIsNearlyOff) {
+      ledgerWarnings.push(
+        `In the ledger up to the end of ${year} the debits and the credits of all the accounts differ by ${exactText(ledgerDifference)}, which is under one shekel and fails nothing by itself.`,
       );
     }
     const { debit, credit } = sidesOf(rows, column);
-    if (!sameAmount(debit, credit)) {
-      first ??= { year: column.year, difference: Math.abs(debit - credit) };
+    // The items are compared apart from what the ledger itself is off by, when that is tolerated.
+    const explained = ledgerIsOff ? 0 : column.ledgerDifference;
+    if (!sameAmount(credit - debit, explained)) {
+      first ??= { year, difference: Math.abs(debit - credit) };
       problems.push(
-        `In ${column.year} the debit side items of the balance sheet add up to ${exactText(debit)} and the credit side items to ${exactText(credit)}, a difference of ${exactText(Math.abs(debit - credit))}.`,
+        `In ${year} the debit side items of the balance sheet add up to ${exactText(debit)} and the credit side items to ${exactText(credit)}, a difference of ${exactText(Math.abs(debit - credit))}.`,
       );
     }
+
+    // The printed totals: each against the items of its side, and then against each other.
+    const amountOf = (key: string): number => column.balanceSheet?.amounts.get(key) ?? 0;
+    for (const side of ['debit', 'credit'] as const) {
+      const row = totals[side];
+      if (!row) {
+        continue;
+      }
+      const shouldBe = expected(side, amountOf);
+      if (!sameAmount(amountOf(row.key), shouldBe)) {
+        const difference = Math.abs(amountOf(row.key) - shouldBe);
+        total ??= { label: row.label, year, difference };
+        problems.push(
+          `In ${year} "${row.label}" comes to ${exactText(amountOf(row.key))}, and the items it should add up come to ${exactText(shouldBe)}, a difference of ${exactText(difference)}.`,
+        );
+      }
+    }
+    const ofItems = itemProblems(year, amountOf, key => !isNothing(amountOf(key)));
+    hasItemProblems ||= ofItems.length > 0;
+    problems.push(...ofItems);
+
+    // Said only when nothing above explains it: what is left is rounding on either side of a
+    // ledger that is off by less than a shekel.
+    const shown = presentation.printedColumns.find(candidate => candidate.year === year);
+    if (problems.length === found && shown && totals.debit && totals.credit) {
+      const debitTotal = shown.shown('balanceSheet', totals.debit.key) ?? 0;
+      const creditTotal = shown.shown('balanceSheet', totals.credit.key) ?? 0;
+      if (debitTotal !== creditTotal) {
+        const difference = wholeText(Math.abs(debitTotal - creditTotal));
+        const sentence = ledgerIsNearlyOff
+          ? `Up to the end of ${year} the debits and the credits of the ledger itself differ by ${exactText(ledgerDifference)}, and the two totals of the balance sheet round to either side of it: "${totals.debit.label}" prints ${wholeText(debitTotal)} and "${totals.credit.label}" prints ${wholeText(creditTotal)}.`
+          : `In ${year} "${totals.debit.label}" prints ${wholeText(debitTotal)} and "${totals.credit.label}" prints ${wholeText(creditTotal)}, a difference of ${difference}.`;
+        printed ??= sentence;
+        problems.push(sentence);
+      }
+    }
   }
+  const details = [...problems, ...ledgerWarnings];
+  const failed = (message: string): ModelCheck => ({
+    key: 'balance-sheet-equal',
+    status: 'FAIL',
+    message,
+    details,
+  });
   if (ledger) {
-    return {
-      key: 'balance-sheet-equal',
-      status: 'FAIL',
-      message: `The ledger itself does not balance: up to the end of ${ledger.year} its debits and its credits differ by ${exactText(ledger.difference)}, so the balance sheet cannot balance.`,
-      details: problems,
-    };
+    return failed(
+      `The ledger itself does not balance: up to the end of ${ledger.year} its debits and its credits differ by ${exactText(ledger.difference)}, so the balance sheet cannot balance.`,
+    );
+  }
+  if (first) {
+    return failed(
+      `The balance sheet does not balance: its debit side and its credit side differ by ${exactText(first.difference)} in ${first.year}.`,
+    );
+  }
+  if (total) {
+    return failed(
+      `The totals of the balance sheet are not what its items add up to: "${total.label}" is off by ${exactText(total.difference)} in ${total.year}.`,
+    );
+  }
+  if (hasItemProblems) {
+    return failed('The totals of the balance sheet do not count every item once, on its own side.');
+  }
+  if (printed) {
+    return failed(`The two totals of the balance sheet print different figures. ${printed}`);
   }
   return {
     key: 'balance-sheet-equal',
-    status: first ? 'FAIL' : 'PASS',
-    message: first
-      ? `The balance sheet does not balance: its debit side and its credit side differ by ${exactText(first.difference)} in ${first.year}.`
-      : 'The debit side and the credit side of the balance sheet are equal in every year that prints.',
-    details: problems,
+    status: 'PASS',
+    message:
+      'The debit side and the credit side of the balance sheet are equal in every year that prints.',
+    details,
   };
 }
 
@@ -605,6 +810,40 @@ function priorColumnProblems({ computation, presentation }: Context): string[] {
     if (difference > balanceSheetItems.length) {
       problems.push(
         `In ${priorYear} the debit side items of the balance sheet print ${wholeText(sides.debit)} and the credit side items ${wholeText(sides.credit)}, which differ by ${wholeText(difference)}, more than rounding explains.`,
+      );
+    }
+  }
+
+  if (computation.claims.balanceSheet) {
+    // The totals of this year's layout over the figures the prior column prints.
+    const { totals, itemProblems } = totalsOfBalanceSheet(settings.statements.balanceSheet);
+    problems.push(
+      ...itemProblems(
+        priorYear,
+        key => agorotOf(presentation.priorFigure('balanceSheet', key)?.exact ?? 0),
+        key => shownOf('balanceSheet', key) !== 0,
+      ),
+    );
+    if (totals.debit && totals.credit) {
+      const debitTotal = shownOf('balanceSheet', totals.debit.key);
+      const creditTotal = shownOf('balanceSheet', totals.credit.key);
+      if (debitTotal !== creditTotal) {
+        problems.push(
+          `In ${priorYear} "${totals.debit.label}" prints ${wholeText(debitTotal)} and "${totals.credit.label}" prints ${wholeText(creditTotal)}, a difference of ${wholeText(Math.abs(debitTotal - creditTotal))}.`,
+        );
+      }
+    }
+  }
+
+  // The movement as it prints: opening plus the result less the dividend is the closing balance.
+  const printedRoll = presentation.printedColumns.find(column => column.year === priorYear)?.roll;
+  if (printedRoll) {
+    const { opening, profit, dividend, closing } = printedRoll;
+    // the dividend is negative here, a deduction, however its sign prints
+    const adds = opening + profit + dividend;
+    if (Math.abs(adds - closing) > 3) {
+      problems.push(
+        `The retained earnings movement of ${priorYear} does not add up: an opening balance of ${wholeText(opening)}, a result of ${wholeText(profit)} and a dividend of ${wholeText(dividend === 0 ? 0 : -dividend)} give ${wholeText(adds)}, and the closing balance prints ${wholeText(closing)}; they differ by ${wholeText(Math.abs(adds - closing))}, which is more than rounding explains.`,
       );
     }
   }

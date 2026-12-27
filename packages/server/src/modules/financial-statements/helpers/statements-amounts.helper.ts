@@ -67,39 +67,72 @@ export function computeStatementAmounts(
   const claimingByKey = new Map(claimingRows.map(row => [row.key, row]));
   const accounts = new Map<string, AccountAmount[]>(claimingRows.map(row => [row.key, []]));
 
-  // A row that splits by its net decides once for all its accounts, on what they add up to
-  // (credit less debit). An account the template placed here by its own rule is not one of them.
+  /** Whether an account of a row leaves it for the row its `splitBySignTo` names. */
+  const movesOut = (row: ClaimingRow, accountId: string, deciding: number): boolean =>
+    row.splitBySignTo !== undefined &&
+    claimingByKey.has(row.splitBySignTo) &&
+    // An account moves once: one that the template's own rule placed in this row stays.
+    !movedByTemplate.has(accountId) &&
+    onOtherSide(deciding, row.side);
+
+  // What each row holds itself (credit less debit): the accounts that decide a net, which leaves
+  // out those the template placed here by its own rule, and all of them.
   const netOf = new Map<string, number>();
+  const heldBy = new Map<string, { accountId: string; sum: number }[]>();
   for (const [accountId, rowKey] of claims.rowOf) {
-    const row = claimingByKey.get(rowKey);
-    if (row?.splitBySignTo && row.splitBy === 'net' && !movedByTemplate.has(accountId)) {
-      netOf.set(rowKey, (netOf.get(rowKey) ?? 0) + sumOfAccount(accountId));
+    const sum = sumOfAccount(accountId);
+    if (!claimingByKey.has(rowKey) || sum === 0) {
+      continue;
+    }
+    heldBy.set(rowKey, [...(heldBy.get(rowKey) ?? []), { accountId, sum }]);
+    if (!movedByTemplate.has(accountId)) {
+      netOf.set(rowKey, (netOf.get(rowKey) ?? 0) + sum);
+    }
+  }
+  // An item's line is its own accounts and its note rows, so an item that splits by its net
+  // decides on both: what its note rows keep once they have decided for themselves is added to
+  // the net of its own accounts. Own accounts of 10 on the other side beside a note row of 100
+  // stay, because the line is 90 on its own side.
+  const noteRowsOf = new Map(
+    rows.flatMap(row =>
+      row.kind === 'item' ? [[row.key, (row.noteRows ?? []).map(noteRow => noteRow.key)]] : [],
+    ),
+  );
+  /** What a row decides on with `splitBy: 'net'`. */
+  const decidingNet = (row: ClaimingRow): number => {
+    let net = netOf.get(row.key) ?? 0;
+    for (const noteRowKey of noteRowsOf.get(row.key) ?? []) {
+      const noteRow = claimingByKey.get(noteRowKey);
+      if (!noteRow) {
+        continue;
+      }
+      const noteRowNet = netOf.get(noteRowKey) ?? 0;
+      for (const { accountId, sum } of heldBy.get(noteRowKey) ?? []) {
+        if (!movesOut(noteRow, accountId, noteRow.splitBy === 'net' ? noteRowNet : sum)) {
+          net += sum;
+        }
+      }
+    }
+    return net;
+  };
+  const decided = new Map<string, number>();
+  for (const row of claimingRows) {
+    if (row.splitBySignTo !== undefined && row.splitBy === 'net') {
+      decided.set(row.key, decidingNet(row));
     }
   }
 
-  for (const [accountId, rowKey] of claims.rowOf) {
-    const sum = sumOfAccount(accountId);
-    const row = claimingByKey.get(rowKey);
-    if (!row || sum === 0) {
-      continue;
+  for (const [rowKey, held] of heldBy) {
+    const row = claimingByKey.get(rowKey)!;
+    for (const { accountId, sum } of held) {
+      // What is on the other side of its row moves to the row named for that, once: the target's
+      // own `splitBySignTo` is not followed. By default each account moves on its own balance;
+      // with `splitBy: 'net'` the whole row moves when its line is on the other side. An amount
+      // under half an agora has no side, and stays.
+      const moves = movesOut(row, accountId, row.splitBy === 'net' ? decided.get(rowKey)! : sum);
+      const target = moves ? claimingByKey.get(row.splitBySignTo!)! : row;
+      accounts.get(target.key)!.push({ accountId, amount: oriented(sum, target.side) });
     }
-    let target = row;
-    let amount = oriented(sum, row.side);
-    // What is on the other side of its row moves to the row named for that, once: the target's
-    // own `splitBySignTo` is not followed. By default each account moves on its own balance; with
-    // `splitBy: 'net'` the whole row moves when its accounts together are on the other side. An
-    // amount under half an agora has no side, and stays. An account moves once: one that the
-    // template's own rule placed in this row is not moved again.
-    const moves =
-      row.splitBySignTo !== undefined &&
-      !movedByTemplate.has(accountId) &&
-      onOtherSide(row.splitBy === 'net' ? (netOf.get(rowKey) ?? 0) : sum, row.side);
-    const other = moves && row.splitBySignTo ? claimingByKey.get(row.splitBySignTo) : null;
-    if (other) {
-      target = other;
-      amount = oriented(sum, other.side);
-    }
-    accounts.get(target.key)!.push({ accountId, amount });
   }
 
   const amounts = new Map<string, number>();

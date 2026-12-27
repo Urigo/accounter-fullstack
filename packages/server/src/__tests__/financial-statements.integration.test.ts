@@ -1684,19 +1684,20 @@ describe('financial statements', () => {
       expect(totalAssets.current).toEqual(totalLiabilitiesAndEquity.current);
       expect(totalAssets.prior).toEqual(totalLiabilitiesAndEquity.prior);
 
-      // A record whose two sides differ: the ledger itself is off, and the check says by how much.
+      // A record whose two sides differ by a shekel or more: the ledger itself is off, and the
+      // check says by how much. (Under a shekel it fails nothing by itself: the unit tests.)
       await withOwnerClient(client =>
-        insertRecord(client, '2025-12-30', 'bankIls', '500.34', 'revenueServicesExport', '500.00'),
+        insertRecord(client, '2025-12-30', 'bankIls', '501.34', 'revenueServicesExport', '500.00'),
       );
       const unbalanced = await statementsOf(YEAR);
       expect(checkOf(unbalanced, 'balance-sheet-equal')).toMatchObject({
         status: 'FAIL',
         message:
-          'The ledger itself does not balance: up to the end of 2025 its debits and its credits differ by 0.34, so the balance sheet cannot balance.',
+          'The ledger itself does not balance: up to the end of 2025 its debits and its credits differ by 1.34, so the balance sheet cannot balance.',
         details: [
-          'In the ledger up to the end of 2025 the debits and the credits of all the accounts differ by 0.34, so the ledger itself does not balance.',
+          'In the ledger up to the end of 2025 the debits and the credits of all the accounts differ by 1.34, so the ledger itself does not balance.',
           expect.stringMatching(
-            /^In 2025 the debit side items of the balance sheet add up to .*, a difference of 0\.34\.$/,
+            /^In 2025 the debit side items of the balance sheet add up to .*, a difference of 1\.34\.$/,
           ),
         ],
       });

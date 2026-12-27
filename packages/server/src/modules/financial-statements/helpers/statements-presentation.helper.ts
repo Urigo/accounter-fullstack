@@ -19,7 +19,6 @@ import {
   type StatementsModel,
 } from './statements-model.helper.js';
 import {
-  agorotOf,
   figureOf,
   fillVariables,
   paragraphsOf,
@@ -223,6 +222,8 @@ export function presentStatements(computation: StatementsComputation): Statement
     books: number,
     /** what a figure the finalized statements printed is here, when they printed it otherwise */
     asPrintedHere: (figureThen: Figure) => Figure = figureThen => figureThen,
+    /** the amount an override prints, in shekels, when the row does not print it as typed */
+    asOverridden: (amount: number) => number = amount => amount,
   ): { figure: Figure; source: PriorFigureSource; remark: string } | null => {
     if (!hasComparatives) {
       return null;
@@ -232,7 +233,8 @@ export function presentStatements(computation: StatementsComputation): Statement
       : undefined;
     if (override) {
       return {
-        figure: figureOf(agorotOf(override.amount)),
+        // rounded once, from the amount as it was typed
+        figure: figureOf(asOverridden(override.amount) * 100),
         source: 'override',
         remark: override.remark?.trim() ?? '',
       };
@@ -482,6 +484,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       label: string,
       amountOf: (column: YearColumn) => number | null,
       asPrintedHere?: (figureThen: Figure) => Figure,
+      asOverridden?: (amount: number) => number,
     ): ModelRow => {
       const amount = amountOf(current);
       const books = amountOf(computation.prior) ?? 0;
@@ -496,7 +499,7 @@ export function presentStatements(computation: StatementsComputation): Statement
           amount === null
             ? null
             : zeroed(
-                printedPrior(key, label, books, priorOf(key, books, asPrintedHere)),
+                printedPrior(key, label, books, priorOf(key, books, asPrintedHere, asOverridden)),
                 zeroText.statements,
               ),
         footnote: null,
@@ -527,6 +530,10 @@ export function presentStatements(computation: StatementsComputation): Statement
       // The finalized statements may have printed the dividend the other way.
       figureThen =>
         printedInBracketsThen === dividendInBrackets ? figureThen : negated(figureThen),
+      // An override is the amount that was distributed, and prints as the computed dividend
+      // does: in brackets, or plain. Validation refuses a negative one; one stored before that
+      // rule was typed with the sign it printed with, and is read as the amount.
+      amount => (amount === 0 ? 0 : dividendInBrackets ? -Math.abs(amount) : Math.abs(amount)),
     );
     // Left out when nothing was distributed in a year that prints, as an item that is zero is.
     const dividendPrints =

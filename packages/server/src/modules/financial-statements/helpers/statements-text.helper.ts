@@ -12,6 +12,14 @@ import type { Figure } from './statements-model.helper.js';
  */
 export const HALF_AGORA = 0.5;
 
+/**
+ * What the debits and the credits of the whole ledger may differ by, in agorot, before that alone
+ * fails the statements: one shekel. Ledger generation accepts a balance of under half an agora in
+ * each charge, so the charges of a long history can add up to more than half an agora with books
+ * the app takes as balanced. Under this limit what decides is whether the printed totals agree.
+ */
+export const LEDGER_DIFFERENCE_LIMIT = 100;
+
 /** What floating point may take from a half before it is rounded. */
 const ROUNDING_EPSILON = 1e-6;
 
@@ -36,11 +44,14 @@ export function agorotOf(shekels: number): number {
   return wholeAgorot(shekels * 100);
 }
 
-/** Whole shekels of an amount in agorot, half away from zero. */
+/**
+ * Whole shekels of an amount in agorot, half away from zero. Rounded from the amount as it is, not
+ * from its whole agorot: 100.495 is 100, where rounding twice (100.50, then 101) would add a shekel
+ * the sum does not have.
+ */
 export function wholeShekels(agorot: number): number {
-  const rounded = wholeAgorot(agorot);
-  const whole = Math.floor((Math.abs(rounded) + 50) / 100);
-  return rounded < 0 && whole !== 0 ? -whole : whole;
+  const whole = Math.floor((Math.abs(agorot) + 50 + ROUNDING_EPSILON) / 100);
+  return agorot < 0 && whole !== 0 ? -whole : whole;
 }
 
 const withThousands = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -59,11 +70,12 @@ export function shownText(whole: number, zero: ZeroText = '-'): string {
 
 /**
  * The printed figure of an amount in agorot. The amount is rounded on its own, half away from
- * zero: to whole agorot for `exact`, and from there to whole shekels for `shown`.
+ * zero, once for each of the two: to whole agorot for `exact`, and to whole shekels for `shown`.
+ * `shown` is not rounded from `exact`.
  */
 export function figureOf(agorot: number, zero: ZeroText = '-'): Figure {
   const exact = wholeAgorot(agorot);
-  const shown = wholeShekels(exact);
+  const shown = wholeShekels(agorot);
   return { exact: exact / 100, shown, text: shownText(shown, zero) };
 }
 

@@ -161,6 +161,8 @@ twice or when a key points at something of the wrong kind:
 - no row or note row has a key that starts with `retainedEarningsMovement.`: those four keys belong
   to the movement
 - a `priorOverrides` amount is a finite number of at most 10,000,000,000,000 either way
+- the override of `retainedEarningsMovement.dividend` is the amount that was distributed, so it is
+  not negative: `dividendInBrackets` decides how it prints, not its sign
 - a `table` row has as many cells as the table has columns; the two dates are `yyyy-mm-dd`
 - the spans of a table's `headerGroups` are whole numbers from 1 up and add up to the number of its
   columns; a table with `totalRow` has at least one row
@@ -234,13 +236,16 @@ or total has none.
    moves to the target row, where it is counted on the target's side. Suppliers that were paid ahead
    become advances to suppliers, for example. It is decided per account and per column: a supplier
    can be an advance in one year and a creditor in the other. With `splitBy: 'net'` the row decides
-   as a whole instead, on the net of the accounts it holds itself (an item's note rows decide for
-   themselves): in a year when the net is on the other side every account of the row moves to the
-   target, and otherwise none does. Each year is decided on its own. An amount under half an agora
-   has no side, and stays. The target's own `splitBySignTo` is not followed. Which side a balance is
-   on, or none, is decided by one function for the template's rule and for this one (`balanceSide`).
-   An account moves once: one that the template's rule placed in a row is not moved again by that
-   row's `splitBySignTo`, and is not counted in the net the row decides on.
+   as a whole instead, on the net of its line: the accounts it holds itself and, for an item, what
+   its note rows keep once they have decided for themselves. In a year when that net is on the other
+   side every account the row holds itself moves to the target, and otherwise none does: own
+   accounts of 10 on the other side beside a note row of 100 stay, because the line is 90 on its own
+   side. The accounts of a note row move only by the note row's own `splitBySignTo`. Each year is
+   decided on its own. An amount under half an agora has no side, and stays. The target's own
+   `splitBySignTo` is not followed. Which side a balance is on, or none, is decided by one function
+   for the template's rule and for this one (`balanceSide`). An account moves once: one that the
+   template's rule placed in a row is not moved again by that row's `splitBySignTo`, and is not
+   counted in the net the row decides on.
 
    Which to use: the template's rule when the dynamic report should show the split too, which also
    keeps form 6111 and the statements in step, account by account. The row option `splitBy: 'net'`
@@ -270,9 +275,11 @@ the template is missing.
 ## Presentation
 
 - **Rounding.** Rounding happens once per printed figure, on its own, half away from zero: the sum
-  is rounded to whole agorot (`exact`), and that to whole shekels (`shown`). Subtotals are rounded
-  from their own sum, not summed from rounded rows, so a column can differ from its printed total by
-  a shekel; the checks list every such place. (Forcing columns to add up is a later option.)
+  is rounded to whole agorot for `exact`, and the same sum, not `exact`, to whole shekels for
+  `shown`. A sum of 100.495 is 100.50 to the agora and prints 100: rounding the 100.50 again would
+  print 101, a shekel the sum does not have. Subtotals are rounded from their own sum, not summed
+  from rounded rows, so a column can differ from its printed total by a shekel; the checks list
+  every such place. (Forcing columns to add up is a later option.)
 - **Brackets.** A figure on the other side of its row prints in brackets, with no minus sign, and
   the row takes `labelWhenNegative` when it has one ("רווח לתקופה" / "הפסד לתקופה").
 - **Zero.** Zero is a figure that rounds to zero. Zero beside a figure in the other year prints "-",
@@ -320,8 +327,10 @@ The prior-year figure of a row is, in this order:
 
 1. the override in the settings (`priorOverrides[key]`: the amount in shekels, positive on the row's
    own side): the figure as it was filed. With a remark it prints with the remark as a footnote;
-   with none it prints as any other figure. The override of the movement's dividend row is printed
-   as it is typed.
+   with none it prints as any other figure. The override of the movement's dividend row is the
+   amount that was distributed, a positive number, and prints as the computed dividend does: in
+   brackets, or as a plain figure with `dividendInBrackets: false`. A negative one is refused on
+   save; one that was stored before that rule is read as the amount.
 2. the figure the prior year's **finalized** statements printed for the row with the same key, in
    their own current-year column: exact, rounded and text as they were then
 3. otherwise, computed from the books with this year's templates and settings
@@ -398,18 +407,19 @@ row. Its `exact` amounts are whole agorot, as they still are.
 ## Checks
 
 Computed with every draft, on the sums as they were added up, before any rounding: two sums are
-equal when they differ by less than half an agora. The checks of the books (`all-placed`,
-`balance-sheet-equal`, `retained-earnings`, `note-totals`) cover the prior year only while its
-column is computed from the books: a prior year that was finalized was checked when it was. Each
-check has a status (`PASS`, `FAIL` or `INFO`), one sentence that says what was found, and details
-that name each account, row or note at fault with its amount. The sentences are English, as every
-message of the server is, and the web app shows them in Hebrew.
+equal when they differ by less than half an agora. What is compared as it prints, in whole shekels,
+says so below. The checks of the books (`all-placed`, `balance-sheet-equal`, `retained-earnings`,
+`note-totals`) cover the prior year only while its column is computed from the books: a prior year
+that was finalized was checked when it was. Each check has a status (`PASS`, `FAIL` or `INFO`), one
+sentence that says what was found, and details that name each account, row or note at fault with its
+amount. The sentences are English, as every message of the server is, and the web app shows them in
+Hebrew.
 
 | Key                    | Check                                                                             |
 | ---------------------- | --------------------------------------------------------------------------------- |
 | `links`                | Every linked node exists in its template; no account is claimed twice             |
 | `all-placed`           | Every account with a balance or a movement sits under some row of its statement   |
-| `balance-sheet-equal`  | Total assets equal total liabilities and equity, in both years                    |
+| `balance-sheet-equal`  | The two sides are equal, and the two totals are their sides and print one figure  |
 | `retained-earnings`    | Opening plus profit less dividend equals the balance sheet's retained earnings    |
 | `profit-equals-ledger` | The year's result equals the year's sum of all profit and loss accounts           |
 | `note-totals`          | Each breakdown's rows add up to their item                                        |
@@ -429,10 +439,29 @@ What each one looks at:
   to 999) in the year. For each year whose figures come from the books, an account with a profit and
   loss sort code and a movement that no profit and loss row counts fails the check, also when it is
   not in the profit and loss template at all.
-- `balance-sheet-equal` compares the items on the debit side with the items on the credit side, in
-  each printed year, so it does not depend on how the totals are built. It first adds up every
-  account of the ledger up to the end of the year, whatever the templates hold: when the debits and
-  the credits differ, the ledger itself does not balance, and the check says so with the amount.
+- `balance-sheet-equal` looks at three things in each printed year, and its message names the first
+  that fails, with the row and the amount.
+  - **The ledger.** Every account of the ledger is added up to the end of the year, whatever the
+    templates hold. When the debits and the credits differ by one shekel or more
+    (`LEDGER_DIFFERENCE_LIMIT`), the ledger itself does not balance, and the check fails with the
+    amount. A smaller difference fails nothing by itself: ledger generation accepts under half an
+    agora in each charge, and the charges of a long history add up. It is listed in the details, and
+    what decides is whether the totals print the same figure.
+  - **The items.** The items on the debit side are compared with the items on the credit side, apart
+    from such a tolerated difference of the ledger, so this does not depend on how the totals are
+    built.
+  - **The printed totals.** The total of a side is its last row of kind `total` (total assets; total
+    liabilities and equity). Each must come to what the items of its side add up to. Every item with
+    a figure belongs in one total, once: added in the total of its own side, or deducted in the
+    total of the other side, where it is netted. The check names an item that no total adds up (left
+    out of a subtotal, or added to none), one a total counts with the wrong sign, and one that is
+    counted more than once. Then the two totals must print the same figure, in whole shekels. When
+    they do not and nothing above explains it, the check fails and says what the ledger itself is
+    off by. A side with no `total` row prints no total, and is not checked.
+
+  An item that sits in the total directly and in no subtotal is fine (see "Settings"); a subtotal
+  that leaves out an item its total adds elsewhere cannot be told from that, and is not named.
+
 - `retained-earnings` is `INFO` when the settings have no retained earnings movement.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
   there is no movement, and is `INFO` when there is neither. Its details name the accounts that
@@ -464,8 +493,13 @@ What each one looks at:
   a printed subtotal, total or breakdown total differs from the sum of its printed rows by more than
   1 shekel for each row, when the items on the debit side of the balance sheet and those on the
   credit side differ by more than that, and when the movement's prior result or closing balance is
-  not the prior figure printed for `profitKey` or `balanceSheetKey`. An override that changes one
-  row and not the totals above it fails here.
+  not the prior figure printed for `profitKey` or `balanceSheetKey`. `FAIL` also when the two totals
+  of the balance sheet print different prior figures, when an item with a prior figure is not
+  counted once by the totals (as `balance-sheet-equal` checks the books), and when the prior
+  movement does not add up as it prints: the opening balance plus the result less the dividend
+  differs from the closing balance by more than 3 shekels, one for each row. An override that
+  changes one row and not the totals above it, or the opening balance and not the closing one, fails
+  here.
 - `prior-year` lists every override that prints in its details, and is `INFO`, not `PASS`, when that
   is all it has to say.
 - A check that needs a template the statement does not have fails, saying it could not be checked.

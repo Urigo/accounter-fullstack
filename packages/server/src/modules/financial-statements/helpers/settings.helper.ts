@@ -477,6 +477,17 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
       );
     }
   }
+  // The dividend's override is the amount that was distributed: `dividendInBrackets` decides how
+  // it prints, so its sign cannot.
+  if (
+    retainedEarnings &&
+    Object.hasOwn(priorOverrides, RETAINED_EARNINGS_ROW_KEYS.dividend) &&
+    priorOverrides[RETAINED_EARNINGS_ROW_KEYS.dividend]!.amount < 0
+  ) {
+    errors.push(
+      'The prior-year override of the dividend (retainedEarningsMovement.dividend) is the amount that was distributed, so it cannot be negative: type it as a positive number, and it prints in brackets or as a plain figure as dividendInBrackets says.',
+    );
+  }
 
   return errors;
 }
