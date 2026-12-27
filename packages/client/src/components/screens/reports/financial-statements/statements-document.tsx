@@ -1,0 +1,308 @@
+import type { ReactElement, ReactNode } from 'react';
+import { Printer } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
+import { t } from '../../../../i18n/index.js';
+import type { StatementsDocument_statements$key } from '../../../../relay/__generated__/StatementsDocument_statements.graphql.js';
+import { Button } from '../../../ui/button.js';
+import { Blank, FormSheet, ReloadingFade } from '../tax-form-print-kit/index.js';
+import { DOCUMENT_CAPTIONS } from './document-captions.js';
+import { asOfYearEnd, hebrewLongDate } from './document-format.js';
+import { StatementTable } from './statement-table.js';
+import { StatementsNotes } from './statements-notes.js';
+
+const documentFragment = graphql`
+  fragment StatementsDocument_statements on FinancialStatements {
+    year
+    status
+    hasComparatives
+    company {
+      name
+      registrationNumber
+    }
+    titles {
+      document
+      balanceSheet
+      profitAndLoss
+      notes
+      contents
+      note
+      currency
+    }
+    contents {
+      key
+      title
+    }
+    balanceSheet {
+      rows {
+        ...StatementTable_rows
+      }
+    }
+    profitAndLoss {
+      rows {
+        ...StatementTable_rows
+      }
+    }
+    retainedEarnings {
+      title
+      rows {
+        ...StatementTable_rows
+      }
+    }
+    notes {
+      key
+    }
+    auditorReport {
+      title
+      paragraphs
+      signerName
+      signerTitle
+      date
+    }
+    approval {
+      date
+      signatories {
+        name
+        title
+      }
+    }
+    footnotes {
+      marker
+      text
+    }
+    ...StatementsNotes_statements
+  }
+`;
+
+/** The serif face and the text size of the whole document, on screen as in print */
+const DOCUMENT_STYLE = 'font-serif text-sm leading-relaxed';
+
+type SectionProps = {
+  testId: string;
+  /** Every section but the cover starts a new printed page */
+  first?: boolean;
+  company: string;
+  draft: boolean;
+  title?: string;
+  subtitle?: string;
+  children: ReactNode;
+};
+
+/**
+ * A section of the document on a page of its own: the company's name and the section's title on
+ * top, and the draft mark in the corner while the statements are not final.
+ */
+function DocumentSection({
+  testId,
+  first = false,
+  company,
+  draft,
+  title,
+  subtitle,
+  children,
+}: SectionProps): ReactElement {
+  return (
+    <FormSheet testId={testId} breakBefore={!first} className={DOCUMENT_STYLE}>
+      {title !== undefined && (
+        <header className="relative mb-6 text-center">
+          {draft && (
+            <span
+              className="absolute end-0 top-0 border border-gray-900 px-2 text-xs font-bold tracking-widest"
+              data-testid="draft-mark"
+            >
+              {DOCUMENT_CAPTIONS.draft}
+            </span>
+          )}
+          <p className="text-base font-bold">{company}</p>
+          <h3 className="text-base font-bold underline underline-offset-4">{title}</h3>
+          {subtitle !== undefined && <p className="font-bold">{subtitle}</p>}
+        </header>
+      )}
+      {children}
+    </FormSheet>
+  );
+}
+
+type Props = {
+  data: StatementsDocument_statements$key;
+  /** The document is being read again: it is dimmed, and cannot be printed meanwhile */
+  fetching: boolean;
+  /** The screen's own controls of the document, before the print button; never printed */
+  toolbar?: ReactNode;
+  /** What the screen says about the copy shown, above the document; never printed */
+  notice?: ReactNode;
+};
+
+/**
+ * The financial statements of a year as they print: the cover, the contents, the auditor's report
+ * when there is one, the balance sheet with who approved it, the profit and loss with the retained
+ * earnings movement, and the notes. Hebrew and right to left whatever the interface language is.
+ * Each section is a sheet of the print kit, so the page prints as the document alone, on A4, a
+ * section per page.
+ */
+export function StatementsDocument({ data, fetching, toolbar, notice }: Props): ReactElement {
+  const statements = useFragment(documentFragment, data);
+  const {
+    year,
+    hasComparatives,
+    company,
+    titles,
+    contents,
+    balanceSheet,
+    profitAndLoss,
+    retainedEarnings,
+    notes,
+    auditorReport,
+    approval,
+    footnotes,
+  } = statements;
+  const draft = statements.status === 'DRAFT';
+  const table = { year, hasComparatives, noteCaption: titles.note, currency: titles.currency };
+  const section = { company: company.name, draft };
+  const approvalDate = hebrewLongDate(approval.date);
+  const reportDate = hebrewLongDate(auditorReport?.date);
+
+  return (
+    <div className="flex flex-col gap-4 print:block" data-testid="statements-document">
+      <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
+        {toolbar}
+        <Button
+          type="button"
+          disabled={fetching}
+          data-testid="print"
+          onClick={() => window.print()}
+        >
+          <Printer className="size-4" />
+          {t('Print / Save PDF')}
+        </Button>
+      </div>
+      {notice != null && <div className="flex flex-col gap-2 print:hidden">{notice}</div>}
+
+      <ReloadingFade fetching={fetching}>
+        <DocumentSection testId="section-cover" first {...section}>
+          <div className="flex min-h-[120mm] flex-col items-center justify-center gap-4 text-center">
+            <h2 className="text-3xl font-bold" data-testid="cover-company">
+              {company.name}
+            </h2>
+            {company.registrationNumber && (
+              <p dir="rtl" data-testid="registration-number">
+                {DOCUMENT_CAPTIONS.registrationNumber} <bdi>{company.registrationNumber}</bdi>
+              </p>
+            )}
+            <p className="mt-8 text-2xl font-bold">{titles.document}</p>
+            <p className="text-lg">{asOfYearEnd(year)}</p>
+            {draft && (
+              <p
+                className="mt-8 border-2 border-gray-900 px-6 py-1 text-xl font-bold tracking-[0.4em]"
+                data-testid="draft-mark"
+              >
+                {DOCUMENT_CAPTIONS.draft}
+              </p>
+            )}
+          </div>
+        </DocumentSection>
+
+        <DocumentSection testId="section-contents" title={titles.contents} {...section}>
+          <ol className="mx-auto flex max-w-[120mm] list-inside list-decimal flex-col gap-2">
+            {contents.map(entry => (
+              <li key={entry.key} data-contents-key={entry.key}>
+                {entry.title}
+              </li>
+            ))}
+          </ol>
+        </DocumentSection>
+
+        {auditorReport && (
+          <DocumentSection testId="section-auditorReport" title={auditorReport.title} {...section}>
+            <div className="flex flex-col gap-3">
+              {auditorReport.paragraphs.map((paragraph, index) => (
+                <p key={index} className="whitespace-pre-line text-justify">
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+            <div className="mt-10 break-inside-avoid" data-testid="auditor-signature">
+              <p className="font-bold">{auditorReport.signerName}</p>
+              <p>{auditorReport.signerTitle}</p>
+              {reportDate && (
+                <p className="mt-2">
+                  {DOCUMENT_CAPTIONS.date}: {reportDate}
+                </p>
+              )}
+            </div>
+          </DocumentSection>
+        )}
+
+        <DocumentSection
+          testId="section-balanceSheet"
+          title={titles.balanceSheet}
+          subtitle={asOfYearEnd(year)}
+          {...section}
+        >
+          <StatementTable
+            testId="balance-sheet"
+            rows={balanceSheet.rows}
+            layout="balanceSheet"
+            footnotes={footnotes}
+            {...table}
+          />
+          <div className="mt-10 break-inside-avoid" data-testid="approval">
+            <p>
+              {DOCUMENT_CAPTIONS.approvalDate}:{' '}
+              {approvalDate ? (
+                <span data-testid="approved-on">{approvalDate}</span>
+              ) : (
+                <Blank className="w-40" />
+              )}
+            </p>
+            {approval.signatories.length > 0 && (
+              <div className="mt-12 flex flex-wrap justify-around gap-8">
+                {approval.signatories.map((signatory, index) => (
+                  <div key={index} className="w-48 text-center" data-testid="signatory">
+                    <Blank className="w-full" />
+                    <p className="font-bold">{signatory.name}</p>
+                    <p>{signatory.title}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </DocumentSection>
+
+        <DocumentSection testId="section-profitAndLoss" title={titles.profitAndLoss} {...section}>
+          <StatementTable
+            testId="profit-and-loss"
+            rows={profitAndLoss.rows}
+            layout="profitAndLoss"
+            footnotes={footnotes}
+            {...table}
+          />
+          {retainedEarnings && (
+            <div className="mt-10 break-inside-avoid">
+              <h3 className="mb-3 text-center font-bold underline underline-offset-4">
+                {retainedEarnings.title}
+              </h3>
+              <StatementTable
+                testId="retained-earnings"
+                rows={retainedEarnings.rows}
+                layout="plain"
+                footnotes={footnotes}
+                {...table}
+              />
+            </div>
+          )}
+        </DocumentSection>
+
+        {notes.length > 0 && (
+          <DocumentSection
+            testId="section-notes"
+            title={titles.notes}
+            subtitle={asOfYearEnd(year)}
+            {...section}
+          >
+            <StatementsNotes data={statements} />
+          </DocumentSection>
+        )}
+      </ReloadingFade>
+    </div>
+  );
+}

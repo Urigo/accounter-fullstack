@@ -59,7 +59,14 @@ export function Form1214RdInvestmentsSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="rd-investments" title={t('R&D investments')}>
+    <Section
+      id="rd-investments"
+      title='השקעות בחברות מו"פ (טופס 991)'
+      description={t(
+        'The investments behind code {code} of part טז. The report totals them into the code.',
+        { code: RD_TOTAL_CODE },
+      )}
+    >
       <RdInvestmentsEditor key={year} rdInvestments={profile.rdInvestments} />
     </Section>
   );
@@ -109,9 +116,9 @@ function RdInvestmentsEditor({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t('Company')}</TableHead>
-                  <TableHead>{t('File number')}</TableHead>
-                  <TableHead className="text-end">{t('Amount')}</TableHead>
+                  <TableHead>שם החברה</TableHead>
+                  <TableHead>מספר תיק החברה</TableHead>
+                  <TableHead className="text-end">סכום ההשקעה</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">{t('Actions')}</span>
                   </TableHead>

@@ -13,6 +13,7 @@
 import {
   BALANCE_SHEET_CODE_NAMES,
   isValidIsraeliID,
+  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
   PROFIT_LOSS_CODE_NAMES,
   SECTION_1_1,
   SECTION_1_4,
@@ -44,6 +45,7 @@ import {
   SECTION_1_51,
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
+import { balanceSide } from './dynamic-report-sign-split.helper.js';
 
 export type Shaam6111Entry = {
   code: number;
@@ -59,6 +61,14 @@ export type Shaam6111Issue = {
   path?: string | null;
   /** Stable rule ID, for the issues that have one (`accounter.*`). */
   ruleId?: string | null;
+};
+
+/** A P&L line whose net amount was on the other side, and the line it is reported on instead. */
+export type Shaam6111ProfitLossMove = {
+  from: number;
+  to: number;
+  /** the amount as the receiving line carries it: positive */
+  amount: number;
 };
 
 type LedgerRecordAmounts = {
@@ -102,6 +112,49 @@ export function isDebitNaturedProfitLossCode(code: number): boolean {
 }
 
 /**
+ * P&L lines that are the two outcomes of one thing, and the line a net amount moves to when it
+ * falls on the other side. The form names each pair as a gain and a loss of the same subject:
+ * - exchange rate differences: financing expenses in foreign currency (5030) and financing income
+ *   from exchange rate differences (5130)
+ * - revaluation of financial assets and liabilities: the same name under financing expenses (5050)
+ *   and financing income (5150)
+ * - capital gain (5210) and capital loss (5310) on the sale of fixed assets
+ * - other capital gain (5220) and other capital loss (5320)
+ *
+ * Lines that only share a counterparty or a catch-all name are left out on purpose: banking
+ * corporations (5010, 5110), related parties (5020, 5121; 5025, 5122), other financing (5090, 5190)
+ * and miscellaneous (5290, 5390). Interest paid and interest received are different things, so a
+ * net amount on the other side of such a line is more likely a wrong IRS code or booking than
+ * income, and validation should show it.
+ *
+ * Unlike the balance sheet, the move is decided per line, on the net of its accounts: a line whose
+ * accounts net to its own side is reported as it is, whatever side each account is on.
+ */
+const PROFIT_LOSS_GAIN_OR_LOSS_PAIRS: ReadonlyArray<readonly [expense: number, income: number]> = [
+  [5030, 5130],
+  [5050, 5150],
+  [5310, 5210],
+  [5320, 5220],
+];
+
+const PROFIT_LOSS_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map(
+  PROFIT_LOSS_GAIN_OR_LOSS_PAIRS.flatMap(([expense, income]) => [
+    [expense, income],
+    [income, expense],
+  ]),
+);
+
+/**
+ * The line the net amount of P&L line `code` moves to when it falls on the other side. A line the
+ * form accepts a negative amount on has none: its amount is reported as it is.
+ */
+export function profitLossOppositeSideCode(code: number): number | undefined {
+  return (NEGATIVE_ALLOWED_PROFIT_LOSS_CODES as readonly number[]).includes(code)
+    ? undefined
+    : PROFIT_LOSS_OPPOSITE_SIDE_CODES.get(code);
+}
+
+/**
  * Asset-side contra accounts (credit balance, subtracted in their section total): allowance for
  * doubtful accounts (7380), accumulated depreciation and impairment (8110-8160, 8180, 8190).
  */
@@ -117,8 +170,9 @@ const BALANCE_SHEET_DEBIT_CONTRA_LIABILITY_CODES: ReadonlySet<number> = new Set(
  * to when it is on the other side: an overdrawn bank account is a bank liability, a supplier the
  * company paid ahead is an advance to suppliers, a tax account the company is owed is a receivable.
  *
- * The lines an entry connects are one position (see `BALANCE_SHEET_NETTED_GROUPS`): their accounts
- * are netted together, and only the side of the net balance carries an amount.
+ * The move is decided per account: each supplier, customer, shareholder or bank account is reported
+ * on the side of its own balance, as the audited statements present them. Only the lines of one
+ * position are netted together (see `BALANCE_SHEET_NETTED_GROUPS`).
  */
 const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // cash ↔ banks and overdrafts
@@ -160,23 +214,19 @@ export function balanceSheetOppositeSideCode(code: number): number | undefined {
 }
 
 /**
- * The groups of lines `BALANCE_SHEET_OPPOSITE_SIDE_CODES` connects, each sorted by code: cash and
- * banks (7110, 7120, 9110), suppliers and advances to them (7410, 9210, 9220, 9290), income tax
- * (7430, 9340) and so on. A group is one position, reported on one side only.
+ * The pairs of lines that are one position, so their accounts are netted together and only the
+ * side of the net balance carries an amount: income tax advances and the provision for it (7430,
+ * 9340), and the balances with other government institutions, such as input and output VAT (7440,
+ * 9350). Each is one balance with the state, however many accounts the books keep it in.
+ *
+ * Counterparties are not netted: a supplier the company paid ahead is an asset (7410) while the
+ * suppliers it owes are a liability (9210-9290), and the same goes for customers, shareholders,
+ * related parties, employees, other debtors and creditors, and bank accounts.
  */
-const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = (() => {
-  const groupByCode = new Map<number, Set<number>>();
-  for (const [code, opposite] of BALANCE_SHEET_OPPOSITE_SIDE_CODES) {
-    const group = groupByCode.get(code) ?? new Set([code]);
-    for (const member of groupByCode.get(opposite) ?? [opposite]) {
-      group.add(member);
-    }
-    for (const member of group) {
-      groupByCode.set(member, group);
-    }
-  }
-  return [...new Set(groupByCode.values())].map(group => [...group].sort((a, b) => a - b));
-})();
+const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = [
+  [7430, 9340],
+  [7440, 9350],
+];
 
 /** Whether a balance sheet code is presented on its debit side (assets) rather than credit side. */
 export function isDebitNaturedBalanceSheetCode(code: number): boolean {
@@ -441,6 +491,36 @@ function leafAmounts(
   return rounded;
 }
 
+/**
+ * Moves, in place, the amount of every P&L line that came out on the other side of the line to the
+ * line `profitLossOppositeSideCode` names, where it is positive. The amounts are the rounded ones,
+ * each oriented to its line's natural side, so a move only changes which line carries an amount:
+ * expenses less income is the same before and after, to the shekel. An amount that rounds to zero
+ * has no side and stays.
+ *
+ * Every move is read from the amounts as they were, so two lines of a pair that are both on the
+ * other side swap, and no amount moves twice.
+ */
+function moveProfitLossLinesToTheirSide(map: CodeAmounts): Shaam6111ProfitLossMove[] {
+  const moves: Shaam6111ProfitLossMove[] = [];
+  for (const [code, amount] of map) {
+    const to = profitLossOppositeSideCode(code);
+    if (to == null) {
+      continue;
+    }
+    const isDebitNatured = isDebitNaturedProfitLossCode(code);
+    const side = balanceSide(isDebitNatured ? amount : -amount);
+    if (side && side !== (isDebitNatured ? 'debit' : 'credit')) {
+      moves.push({ from: code, to, amount: -amount });
+    }
+  }
+  for (const { from, to, amount } of moves) {
+    map.set(from, (map.get(from) ?? 0) + amount);
+    map.set(to, (map.get(to) ?? 0) + amount);
+  }
+  return moves.sort((a, b) => a.from - b.from);
+}
+
 /** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
 export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
 export const SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE =
@@ -472,12 +552,11 @@ export function countRoundedLines(
 export function profitAndLossMatchesBooks(
   profitAndLoss: readonly Shaam6111Entry[],
   booksProfitBeforeTax: number,
+  /** `roundedLineCount` of `buildProfitAndLoss`, when the entries come from it */
+  roundedLineCount = countRoundedLines(profitAndLoss, 'profitAndLoss'),
 ): boolean {
   const profitAndLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;
-  return (
-    Math.abs(profitAndLossTotal - booksProfitBeforeTax) <=
-    roundingTolerance(countRoundedLines(profitAndLoss, 'profitAndLoss'))
-  );
+  return Math.abs(profitAndLossTotal - booksProfitBeforeTax) <= roundingTolerance(roundedLineCount);
 }
 
 const PROFIT_LOSS_CODES: ReadonlySet<number> = new Set(
@@ -499,11 +578,21 @@ export function isBalanceSheetCode(code: number): boolean {
  * Report sections
  * ---------------------------------------------------------------------------------------------- */
 
-/** Profit and loss section (חלק א), from entity balances for the period. */
-export function buildProfitAndLossEntries(
+/**
+ * Profit and loss section (חלק א), from entity balances for the period. A line whose accounts net
+ * to the other side of it is reported on its opposite line (see
+ * `PROFIT_LOSS_GAIN_OR_LOSS_PAIRS`), so a year of net exchange rate gains or of net capital
+ * losses still gives the form positive amounts.
+ *
+ * `roundedLineCount` is how many lines were rounded on their own, counted before any move: a move
+ * can put two rounded amounts on one line, and the rounding tolerance of 6666 (see
+ * `profitAndLossMatchesBooks`) and of the retained earnings goes by the lines that were rounded,
+ * not by the lines that carry an amount afterwards.
+ */
+export function buildProfitAndLoss(
   netByEntity: ReadonlyMap<string, number>,
   irsCodeByEntity: ReadonlyMap<string, number>,
-): Shaam6111Entry[] {
+): { entries: Shaam6111Entry[]; roundedLineCount: number; moves: Shaam6111ProfitLossMove[] } {
   const map = leafAmounts(
     netByEntity,
     irsCodeByEntity,
@@ -511,8 +600,18 @@ export function buildProfitAndLossEntries(
     PROFIT_LOSS_SUMMARY_CODES,
     isDebitNaturedProfitLossCode,
   );
+  const roundedLineCount = [...map.values()].filter(amount => amount !== 0).length;
+  const moves = moveProfitLossLinesToTheirSide(map);
   applyRules(map, PROFIT_LOSS_SUMMARY_RULES);
-  return toEntries(map, PROFIT_LOSS_CODE_NAMES);
+  return { entries: toEntries(map, PROFIT_LOSS_CODE_NAMES), roundedLineCount, moves };
+}
+
+/** The entries of `buildProfitAndLoss`. */
+export function buildProfitAndLossEntries(
+  netByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+): Shaam6111Entry[] {
+  return buildProfitAndLoss(netByEntity, irsCodeByEntity).entries;
 }
 
 /**

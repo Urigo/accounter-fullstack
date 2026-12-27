@@ -33,6 +33,15 @@ const TRANSACTION_FIELDS = `
       counterparty { id name }
       account { id name }`;
 
+/** One row of the annual financial statements, with the year's figure and the prior year's. */
+const STATEMENT_ROW_FIELDS = `
+        key
+        kind
+        label
+        noteNumber
+        current { exact text }
+        prior { exact text }`;
+
 /** The money and parties of a document; they sit on two types that share no interface for them. */
 const DOCUMENT_FIELDS = `
       id
@@ -1213,6 +1222,78 @@ query balanceReportTransactions($filters: BalanceReportFilters!) {
         account { id name }
       }
     }
+  }
+}`,
+  },
+
+  {
+    document: `
+"""
+The annual financial statements (דוחות כספיים) of a year as they print: balance sheet (מאזן),
+profit and loss, retained earnings movement and notes, each figure beside the prior year's, and
+checks that name what is wrong. Null until the year has settings. In a figure, exact is the
+books' amount and text the printed one. $version FINAL reads the finalized copy.
+"""
+query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersion = DRAFT) {
+  financialStatements(year: $year, version: $version) {
+    year
+    status
+    finalizedAt
+    finalizeReason
+    differsFromFinal
+    periodEnd
+    hasComparatives
+    priorSource
+    company { name registrationNumber }
+    balanceSheet {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    profitAndLoss {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    retainedEarnings {
+      title
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    notes {
+      number
+      title
+      blocks {
+        __typename
+        ... on FinancialStatementsTextBlock { paragraphs }
+        ... on FinancialStatementsTableBlock { columns tableRows }
+        ... on FinancialStatementsBreakdownBlock {
+          rows {${STATEMENT_ROW_FIELDS}
+          }
+          total {${STATEMENT_ROW_FIELDS}
+          }
+        }
+      }
+    }
+    footnotes { marker text }
+    checks { key status message details }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Finalize a year's annual financial statements (דוחות כספיים): store the document as computed now
+as the final copy, which next year prints as its prior-year figures. A check with status FAIL
+refuses it unless $reason says why. Finalizing again replaces the copy. Destructive: the first
+call returns a preview and a confirmation token.
+"""
+mutation finalizeAnnualFinancialStatements($year: Int!, $reason: String) {
+  finalizeFinancialStatements(year: $year, reason: $reason) {
+    year
+    status
+    finalizedAt
+    finalizeReason
+    priorSource
+    checks { key status message }
   }
 }`,
   },

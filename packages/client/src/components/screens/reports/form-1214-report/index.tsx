@@ -192,6 +192,11 @@ function Form1214ReportScreen(): ReactElement {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold">{t('Form 1214: annual company report')}</h1>
+            {selectedYear !== undefined && (
+              <p dir="rtl" lang="he" className="text-sm">
+                דין וחשבון על הכנסת החברה בארץ ובחו"ל בשנת המס {selectedYear}
+              </p>
+            )}
             {report && <p className="text-sm text-muted-foreground">{report.owner.name}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-3">

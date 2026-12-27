@@ -85,9 +85,9 @@ export function Shaam6111ReportContent({
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="grid grid-cols-4 w-full" dir="rtl">
           <TabsTrigger value="header">פרטים מזהים</TabsTrigger>
-          <TabsTrigger value="profitLoss">רווח והפסד</TabsTrigger>
-          <TabsTrigger value="taxAdjustment">התאמה למס</TabsTrigger>
-          <TabsTrigger value="balanceSheet">מאזן</TabsTrigger>
+          <TabsTrigger value="profitLoss">חלק א: נתוני רווח והפסד</TabsTrigger>
+          <TabsTrigger value="taxAdjustment">חלק ב: נתוני דוח התאמה למס</TabsTrigger>
+          <TabsTrigger value="balanceSheet">חלק ג: נתוני המאזן</TabsTrigger>
         </TabsList>
 
         <HeaderTab
@@ -110,6 +110,7 @@ export function Shaam6111ReportContent({
         <TaxAdjustmentTab
           data={reportData}
           referenceData={referenceReportData}
+          referenceYear={referenceYear}
           showEmptyFields={showEmptyFields}
           businessId={selectedBusiness}
           year={year}
@@ -120,6 +121,8 @@ export function Shaam6111ReportContent({
         <BalanceSheetTab
           data={reportData}
           referenceData={referenceReportData}
+          selectedYear={selectedYear}
+          referenceYear={referenceYear}
           showEmptyFields={showEmptyFields}
         />
       </Tabs>
