@@ -5,8 +5,10 @@ import {
 } from '@accounter/shaam6111-generator';
 import {
   buildBalanceSheetEntries,
+  buildProfitAndLoss,
   buildProfitAndLossEntries,
   buildTaxAdjustmentEntries,
+  countRoundedLines,
   fileEntries,
   isCorporateRegistrationNumber,
   isDebitNaturedBalanceSheetCode,
@@ -279,6 +281,98 @@ describe('P&L lines whose accounts net to the other side', () => {
     expect(negativeLines(entries)).toEqual([5010, 5200, 5290]);
   });
 
+  it('moves the rounded amount, so each line is rounded once, on its own', () => {
+    // 100.4 on each line: rounded apart they give 100 + 100, summed first they would give 201
+    const entries = build(
+      [entry('bank', 'fx-revaluation', 100.4), entry('bank', 'fx-income', 100.4)],
+      [
+        ['fx-revaluation', 5030],
+        ['fx-income', 5130],
+      ],
+    );
+    expect(amountOf(entries, 5030)).toBe(0);
+    expect(amountOf(entries, 5130)).toBe(200);
+  });
+
+  it('names each move, with the amount as the receiving line carries it', () => {
+    const { moves } = buildProfitAndLoss(
+      netAmountsByFinancialEntity([
+        ...LEDGER,
+        entry('bank', 'fx-revaluation', 500),
+        entry('securities-revaluation', 'bank', 1100),
+      ]),
+      new Map([...IRS_CODES, ['fx-revaluation', 5030], ['securities-revaluation', 5220]]),
+    );
+    expect(moves).toEqual([
+      { from: 5030, to: 5130, amount: 500 },
+      { from: 5220, to: 5320, amount: 1100 },
+    ]);
+    expect(buildProfitAndLoss(netAmountsByFinancialEntity(LEDGER), IRS_CODES).moves).toEqual([]);
+  });
+
+  describe('the rounding tolerance goes by the lines that were rounded, not the lines left', () => {
+    // one account on each of the eight paired lines, every one a credit ending in .49: the four
+    // expense lines come out on the other side and land on income lines that carry an amount
+    const PAIRED = [5030, 5130, 5050, 5150, 5210, 5310, 5220, 5320];
+    const ledger = PAIRED.map((code, index) =>
+      entry('bank', `line-${code}`, (index + 1) * 100 + 0.49),
+    );
+    const irsCodes = new Map<string, number>([
+      ['bank', 7110],
+      ...PAIRED.map((code): [string, number] => [`line-${code}`, code]),
+    ]);
+    const net = netAmountsByFinancialEntity(ledger);
+    const profitAndLoss = buildProfitAndLoss(net, irsCodes);
+    const booksProfit = PAIRED.reduce((sum, _code, index) => sum + (index + 1) * 100 + 0.49, 0);
+
+    it('counts the eight lines that were rounded, though four carry an amount', () => {
+      expect(profitAndLoss.moves).toHaveLength(4);
+      expect(countRoundedLines(profitAndLoss.entries, 'profitAndLoss')).toBe(4);
+      expect(profitAndLoss.roundedLineCount).toBe(8);
+    });
+
+    it('still finds 6666 equal to the books', () => {
+      // eight lines rounded down by 0.49 each: 3.92 below the books
+      expect(amountOf(profitAndLoss.entries, 6666)).toBe(Math.round(booksProfit - 8 * 0.49));
+      expect(
+        profitAndLossMatchesBooks(
+          profitAndLoss.entries,
+          booksProfit,
+          profitAndLoss.roundedLineCount,
+        ),
+      ).toBe(true);
+      // by the lines left, the same gap would read as a mapping problem
+      expect(profitAndLossMatchesBooks(profitAndLoss.entries, booksProfit, 4)).toBe(false);
+    });
+
+    it('still balances the balance sheet', () => {
+      const balanceSheet = buildBalanceSheetEntries(
+        net,
+        irsCodes,
+        retainedProfitFromProfitAndLoss(profitAndLoss.entries),
+        profitAndLoss.roundedLineCount,
+      );
+      expect(amountOf(balanceSheet, 8888)).toBe(amountOf(balanceSheet, 9999));
+      // by the lines left, the rounding residue would be over the tolerance and stay visible
+      const byLinesLeft = buildBalanceSheetEntries(
+        net,
+        irsCodes,
+        retainedProfitFromProfitAndLoss(profitAndLoss.entries),
+        countRoundedLines(profitAndLoss.entries, 'profitAndLoss'),
+      );
+      expect(amountOf(byLinesLeft, 8888)).not.toBe(amountOf(byLinesLeft, 9999));
+    });
+  });
+
+  it('counts the rounded lines as before in a year with no move', () => {
+    const { entries, roundedLineCount, moves } = buildProfitAndLoss(
+      netAmountsByFinancialEntity(LEDGER),
+      IRS_CODES,
+    );
+    expect(moves).toEqual([]);
+    expect(roundedLineCount).toBe(countRoundedLines(entries, 'profitAndLoss'));
+  });
+
   it('gives an amount that rounds to zero no side', () => {
     const entries = build([entry('bank', 'fx-revaluation', 0.4)], [['fx-revaluation', 5030]]);
     expect(amountOf(entries, 5030)).toBe(0);
@@ -400,6 +494,12 @@ describe('P&L lines whose accounts net to the other side', () => {
         [5310, 5210],
         [5320, 5220],
       ]);
+    });
+
+    it('are symmetric: the opposite of a line\'s opposite is the line', () => {
+      for (const code of pairedCodes) {
+        expect(profitLossOppositeSideCode(profitLossOppositeSideCode(code)!)).toBe(code);
+      }
     });
 
     it('join an expense line and an income line, neither of them a total', () => {
