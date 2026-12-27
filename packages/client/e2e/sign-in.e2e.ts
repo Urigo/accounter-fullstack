@@ -11,7 +11,7 @@ import {
   SERVER_URL,
   SESSION_CLIENT_URL,
 } from './env.js';
-import { onBlocked } from './helpers.js';
+import { isOperation, onBlocked } from './helpers.js';
 
 /**
  * Signing in with Accounter's own sessions, in the build that has them, from the email the server
@@ -167,7 +167,16 @@ test('a session that ends keeps the page, until its person has signed in again',
   const name = page.getByRole('dialog').getByRole('textbox').first();
   await name.fill('Typed before the session ended');
 
-  await endSessionsOf(MEMBERS.expiry);
+  // It ends as the save is sent. Were it to end before that, one of the header's own reads could find
+  // out first, and the question would cover the button.
+  let ended = false;
+  await page.route('**/graphql**', async route => {
+    if (!ended && isOperation(route.request(), 'UseAddTagMutation')) {
+      ended = true;
+      await endSessionsOf(MEMBERS.expiry);
+    }
+    await route.continue();
+  });
   await page.getByRole('dialog').getByRole('button', { name: 'Create Tag' }).click();
   const question = page.getByRole('dialog', { name: 'Session expired' });
   await expect(question).toBeVisible();
