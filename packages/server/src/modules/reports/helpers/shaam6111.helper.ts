@@ -16,11 +16,13 @@ import {
 } from '@accounter/shaam6111-generator';
 import type * as SchemaTypes from '../../../__generated__/types.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { ClassificationTimeline } from '../../financial-entities/helpers/classification-history.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
+import type { IGetAllSortCodesResult } from '../../sort-codes/types.js';
 import {
   Shaam6111SettingsProvider,
   type Shaam6111HeaderSettings,
@@ -55,7 +57,7 @@ import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
 
 /** Balance sheet line of retained earnings (רווח (הפסד) שנצבר). */
-const RETAINED_EARNINGS_CODE = 9980;
+export const RETAINED_EARNINGS_CODE = 9980;
 
 /** The header's business description (תאור העסק) holds up to 50 characters. */
 const BUSINESS_DESCRIPTION_MAX_LENGTH = 50;
@@ -84,6 +86,92 @@ export function irsCodesByEntity(
     }
   }
   return irsCodes;
+}
+
+/**
+ * The 6111 code of every financial entity as classified in a tax year, as the report places it:
+ * its own IRS code of that year, or else the default IRS code its sort code of that year had then
+ * (`irsCodesByEntity`), and the admin context's dividend category, when it has no IRS code of its
+ * own, as an appropriation of retained earnings (9980), never left out of the report. Anything that
+ * checks the books before the report (the annual audit) must resolve codes here.
+ */
+export function reportIrsCodesAt({
+  financialEntities,
+  sortCodes,
+  classificationTimeline,
+  dividendTaxCategoryId,
+}: {
+  financialEntities: readonly IGetAllFinancialEntitiesResult[];
+  sortCodes: readonly IGetAllSortCodesResult[];
+  classificationTimeline: Pick<ClassificationTimeline, 'entitiesAt' | 'sortCodesAt'>;
+  dividendTaxCategoryId?: string | null;
+}): (classifiedYear: number) => Map<string, number> {
+  return classifiedYear => {
+    const defaultIrsCodeBySortCode = new Map<string, number>();
+    for (const sortCode of classificationTimeline.sortCodesAt(sortCodes, classifiedYear)) {
+      if (sortCode.default_irs_code != null) {
+        defaultIrsCodeBySortCode.set(
+          `${sortCode.owner_id}:${sortCode.key}`,
+          sortCode.default_irs_code,
+        );
+      }
+    }
+    const codes = irsCodesByEntity(
+      classificationTimeline.entitiesAt(financialEntities, classifiedYear),
+      defaultIrsCodeBySortCode,
+    );
+    if (dividendTaxCategoryId && !codes.has(dividendTaxCategoryId)) {
+      codes.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
+    }
+    return codes;
+  };
+}
+
+/** Whether a balance reaches the report: it is filed in whole shekels, so less than half is none. */
+export function hasReportBalance(amount: number): boolean {
+  return Math.round(amount) !== 0;
+}
+
+/** Why the report cannot place an entity's balance on a 6111 line */
+export type ReportPlacementProblem = 'NO_IRS_CODE' | 'NOT_A_REPORT_LINE';
+
+/**
+ * Whether the report can place a balance under `irsCode`: `NO_IRS_CODE` without one, and
+ * `NOT_A_REPORT_LINE` for a code that is not a P&L or balance sheet line (a typo, a tax-adjustment
+ * code, or a summary code, which is always computed from its lines). Null when it can.
+ */
+export function reportPlacementProblem(irsCode: number | undefined): ReportPlacementProblem | null {
+  if (irsCode == null) {
+    return 'NO_IRS_CODE';
+  }
+  const isLeaf =
+    (isProfitLossCode(irsCode) && !PROFIT_LOSS_SUMMARY_CODES.has(irsCode)) ||
+    (isBalanceSheetCode(irsCode) && !BALANCE_SHEET_SUMMARY_CODES.has(irsCode));
+  return isLeaf ? null : 'NOT_A_REPORT_LINE';
+}
+
+/**
+ * The entities whose balance the report leaves out: a balance up to year end (credit − debit,
+ * `cumulativeNetByEntity`) that `reportPlacementProblem` cannot place under its code of the report
+ * year. Without a usable code an entity's section is unknown, and either way the balance is
+ * missing from the balance sheet, on its own line or through retained earnings. Anything that
+ * checks the books before the report (the annual audit) must use this.
+ */
+export function unplacedReportBalances(
+  cumulativeNetByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+): Map<string, { amount: number; problem: ReportPlacementProblem }> {
+  const unplaced = new Map<string, { amount: number; problem: ReportPlacementProblem }>();
+  for (const [entityId, amount] of cumulativeNetByEntity) {
+    if (!hasReportBalance(amount)) {
+      continue;
+    }
+    const problem = reportPlacementProblem(irsCodeByEntity.get(entityId));
+    if (problem) {
+      unplaced.set(entityId, { amount, problem });
+    }
+  }
+  return unplaced;
 }
 
 /**
@@ -138,26 +226,20 @@ function mappingIssues(
 ): Shaam6111Issue[] {
   const unmappedBySortCode = new Map<number | null, { total: number; names: string[] }>();
   const invalidCodes: string[] = [];
-  for (const [entityId, amount] of cumulativeNetByEntity) {
-    if (Math.round(amount) === 0) {
-      continue;
-    }
+  for (const [entityId, { amount, problem }] of unplacedReportBalances(
+    cumulativeNetByEntity,
+    irsCodeByEntity,
+  )) {
     const entity = financialEntitiesById.get(entityId);
-    const irsCode = irsCodeByEntity.get(entityId);
-    if (irsCode == null) {
-      const sortCode = entity?.sort_code ?? null;
-      const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
-      group.total += amount;
-      group.names.push(entity?.name ?? entityId);
-      unmappedBySortCode.set(sortCode, group);
+    if (problem === 'NOT_A_REPORT_LINE') {
+      invalidCodes.push(`${entity?.name ?? entityId} (${irsCodeByEntity.get(entityId)})`);
       continue;
     }
-    const isLeaf =
-      (isProfitLossCode(irsCode) && !PROFIT_LOSS_SUMMARY_CODES.has(irsCode)) ||
-      (isBalanceSheetCode(irsCode) && !BALANCE_SHEET_SUMMARY_CODES.has(irsCode));
-    if (!isLeaf) {
-      invalidCodes.push(`${entity?.name ?? entityId} (${irsCode})`);
-    }
+    const sortCode = entity?.sort_code ?? null;
+    const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
+    group.total += amount;
+    group.names.push(entity?.name ?? entityId);
+    unmappedBySortCode.set(sortCode, group);
   }
 
   const issues: Shaam6111Issue[] = [];
@@ -486,27 +568,13 @@ export async function getShaam6111Data(
   // Declared dividends are debited to the admin context's dividend category: without an IRS code
   // of its own it is an appropriation of retained earnings (9980), never left out of the report
   const dividendTaxCategoryId = ownerAdminContext.dividends.dividendTaxCategoryId ?? null;
-  // The 6111 code of every entity as it was classified in a tax year: its own IRS code of that
-  // year, or else the default IRS code its sort code of that year had then.
-  const irsCodesAt = (classifiedYear: number) => {
-    const defaultIrsCodeBySortCode = new Map<string, number>();
-    for (const sortCode of classificationTimeline.sortCodesAt(sortCodes, classifiedYear)) {
-      if (sortCode.default_irs_code != null) {
-        defaultIrsCodeBySortCode.set(
-          `${sortCode.owner_id}:${sortCode.key}`,
-          sortCode.default_irs_code,
-        );
-      }
-    }
-    const codes = irsCodesByEntity(
-      classificationTimeline.entitiesAt(financialEntities, classifiedYear),
-      defaultIrsCodeBySortCode,
-    );
-    if (dividendTaxCategoryId && !codes.has(dividendTaxCategoryId)) {
-      codes.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
-    }
-    return codes;
-  };
+  // The 6111 code of every entity as it was classified in a tax year
+  const irsCodesAt = reportIrsCodesAt({
+    financialEntities,
+    sortCodes,
+    classificationTimeline,
+    dividendTaxCategoryId,
+  });
   const irsCodeByEntity = irsCodesAt(year);
 
   const issues: Shaam6111Issue[] = [];
