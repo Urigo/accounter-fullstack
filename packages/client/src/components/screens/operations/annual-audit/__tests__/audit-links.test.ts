@@ -51,6 +51,15 @@ describe('annual-audit links', () => {
     });
   });
 
+  it('builds the financial statements from ROUTES and links step 12 to their screen', () => {
+    expect(ROUTES.REPORTS.FINANCIAL_STATEMENTS(YEAR)).toBe('/reports/financial-statements?year=2025');
+    expect(ROUTES.REPORTS.FINANCIAL_STATEMENTS()).toBe('/reports/financial-statements');
+    expect(auditLinkAction('FINANCIAL_REPORTS', 'Generate Reports', YEAR)).toMatchObject({
+      href: '/reports/financial-statements?year=2025',
+      unavailable: false,
+    });
+  });
+
   it('leaves a link to a registered screen enabled', () => {
     expect(auditLinkAction('SHAAM_6111', 'Generate 6111', YEAR)).toMatchObject({
       href: '/reports/shaam-6111?year=2025',

@@ -13,7 +13,7 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, TAGGABLE, WORKER, type ChargeGroup } from './data.js';
+import { addDays, CHARGE_GROUPS, STATEMENTS, TAGGABLE, WORKER, type ChargeGroup } from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -247,6 +247,35 @@ async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
   );
 }
 
+/**
+ * The two dynamic report templates the financial statements of `STATEMENTS.year` are built from,
+ * named as that year's working templates (annual audit step 5).
+ */
+async function seedStatementTemplates(client: pg.Client, ownerId: string): Promise<void> {
+  const { year, balanceSheet, profitAndLoss } = STATEMENTS;
+  for (const { name, nodes } of [balanceSheet, profitAndLoss]) {
+    await client.query(
+      `INSERT INTO accounter_schema.dynamic_report_templates (name, owner_id, template)
+       VALUES ($1, $2, $3)`,
+      [name, ownerId, JSON.stringify(nodes)],
+    );
+  }
+  await client.query(
+    `INSERT INTO accounter_schema.annual_audit_step_status (
+       owner_id, year, step_id, status, evidence_json
+     )
+     VALUES ($1, $2, '5', 'IN_PROGRESS', $3)`,
+    [
+      ownerId,
+      year,
+      JSON.stringify({
+        balanceSheetTemplateName: balanceSheet.name,
+        profitAndLossTemplateName: profitAndLoss.name,
+      }),
+    ],
+  );
+}
+
 async function seed(): Promise<void> {
   const client = new pg.Client(e2eDatabase);
   await client.connect();
@@ -288,6 +317,7 @@ async function seed(): Promise<void> {
     }
     await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
     await seedWorker(client, ownerId);
+    await seedStatementTemplates(client, ownerId);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
