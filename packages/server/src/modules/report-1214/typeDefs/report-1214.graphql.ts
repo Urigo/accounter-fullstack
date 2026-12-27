@@ -24,7 +24,7 @@ export default gql`
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
-    " The company details the DB gives for the year (business, admin business and its withholding tax annual ID for the year), which the report uses where the profile saves no company override "
+    " The company details the DB gives for the year (business and admin business), which the report uses where the profile saves no company override "
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
@@ -53,7 +53,7 @@ export default gql`
     businessAddress: String
     " The admin business books address; no fallback "
     booksAddress: String
-    " The admin business withholding tax annual ID of the year, else the withholding file the 6111 report picks "
+    " The withholding (deductions) file number the 6111 report also prints: the admin business withholding tax company ID, never the company's own number. The yearly withholding tax annual IDs are not used "
     withholdingFileNumber: String
   }
 

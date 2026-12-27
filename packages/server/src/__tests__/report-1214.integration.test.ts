@@ -530,22 +530,21 @@ describe('report1214', () => {
     ]);
   });
 
-  it('fills the company details from the admin business and the withholding annual ID of the year', async () => {
+  it("fills the company details from the admin business, not from the year's withholding annual ID", async () => {
     await updateProfile({ ...completeProfile, company: {} });
     await setShareholders(shareholdersInput);
     await setOwnerAdminBusiness(
       {
-        // no company tax ID, so the 6111 guess finds nothing: the file number comes from the
-        // year's annual ID alone
-        company_tax_id: null,
+        company_tax_id: WITHHOLDING_FILE_NUMBER,
         fax: '03-7654321',
         occupation_description: 'פיתוח תוכנה',
         mailing_address: 'ת.ד. 1, חיפה',
         books_address: 'משרד רואה החשבון',
       },
+      // the yearly IDs are payment references: the form does not print them
       [
         { year: YEAR - 1, id: '951400019' },
-        { year: YEAR, id: WITHHOLDING_FILE_NUMBER },
+        { year: YEAR, id: '951400' },
       ],
     );
 
@@ -584,7 +583,7 @@ describe('report1214', () => {
       mailingAddress: 'ת.ד. 1, חיפה',
       businessAddress: BOOKS_ADDRESS,
       booksAddress: 'משרד רואה החשבון',
-      // the year's annual ID, not the other year's
+      // the admin business's withholding file, not the year's annual ID
       withholdingFileNumber: WITHHOLDING_FILE_NUMBER,
     };
     expect(data.report1214.companyDbValues).toEqual(expectedCompany);

@@ -81,8 +81,7 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
           injector.get(BusinessesProvider).getBusinessByIdLoader.load(report.ownerId),
           injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(report.ownerId),
         ]);
-        return resolveReport1214CompanyDbValues({ year: report.year, business, adminBusiness })
-          .values;
+        return resolveReport1214CompanyDbValues({ business, adminBusiness }).values;
       } catch (error) {
         throw errorSimplifier(
           `Failed to load the form 1214 company details of ${report.year}`,
