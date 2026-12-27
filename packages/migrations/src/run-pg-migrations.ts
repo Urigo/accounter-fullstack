@@ -292,6 +292,7 @@ import migration_2026_12_26T10_00_00_classification_history from './actions/2026
 import migration_2026_12_27T10_00_00_ledger_records_locked_trigger from './actions/2026-12-27T10-00-00.ledger-records-locked-trigger.js';
 import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './actions/2026-12-27T12-00-00.retained-earnings-tax-category.js';
 import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
+import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -588,6 +589,7 @@ export const MIGRATIONS = [
   migration_2026_12_27T10_00_00_ledger_records_locked_trigger,
   migration_2026_12_27T12_00_00_retained_earnings_tax_category,
   migration_2026_12_27T14_00_00_financial_statements,
+  migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
