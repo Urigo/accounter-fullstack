@@ -290,57 +290,33 @@ describe('assembleReport1214Input', () => {
     expect(fixed.input!.company.phone).toEqual({ prefix: '052', number: '1111111' });
   });
 
-  it('takes the withholding file from the annual ID of the report year, under the profile override', () => {
-    const annualIds = [
-      { year: YEAR - 1, id: '951400019' },
-      { year: YEAR, id: ' 951400027 ' },
-    ];
-    const withholding = (override?: string) =>
+  it("takes the withholding file from the admin business, not from the year's annual ID", () => {
+    const withholding = (annualIds: Array<{ year: number; id: string }>, override?: string) =>
       assemble({
-        adminBusiness: { company_tax_id: '951400001', withholding_tax_annual_ids: annualIds },
+        adminBusiness: withAnnualIds({ company_tax_id: ' 951400001 ' }, annualIds),
         profile: profile({ company: override ? { withholdingFileNumber: override } : {} }),
       });
 
-    const fromDb = withholding();
-    expect(fromDb.mappingIssues).toEqual([]);
-    // the year's entry wins over the 6111 guess, trimmed
-    expect(fromDb.input!.company.withholdingFileNumber).toBe('951400027');
-    expect(withholding('951400035').input!.company.withholdingFileNumber).toBe('951400035');
-  });
+    // the year has an annual ID, a well-formed file number or a short payment reference: the
+    // admin value, trimmed, with no issue either way
+    for (const id of ['951400027', '951400', '95-1400']) {
+      const withAnnualId = withholding([
+        { year: YEAR - 1, id: '951400019' },
+        { year: YEAR, id },
+      ]);
+      expect(withAnnualId.mappingIssues).toEqual([]);
+      expect(withAnnualId.input!.company.withholdingFileNumber).toBe('951400001');
+    }
 
-  it("falls back to the 6111 withholding file when the year has no annual ID", () => {
-    const { input, mappingIssues } = assemble({
-      adminBusiness: {
-        company_tax_id: '951400001',
-        withholding_tax_annual_ids: [{ year: YEAR - 1, id: '951400019' }],
-      },
-    });
-    expect(mappingIssues).toEqual([]);
-    expect(input!.company.withholdingFileNumber).toBe('951400001');
-  });
+    // the year has none: unchanged
+    const withoutAnnualId = withholding([{ year: YEAR - 1, id: '951400019' }]);
+    expect(withoutAnnualId.mappingIssues).toEqual([]);
+    expect(withoutAnnualId.input!.company.withholdingFileNumber).toBe('951400001');
 
-  it('warns about an annual ID that is not a withholding file number, and falls back', () => {
-    const adminBusiness = {
-      company_tax_id: '951400001',
-      withholding_tax_annual_ids: [{ year: YEAR, id: '95-1400' }],
-    };
-    const bad = assemble({ adminBusiness });
-    expect(bad.input!.company.withholdingFileNumber).toBe('951400001');
-    expect(bad.mappingIssues).toMatchObject([
-      {
-        ruleId: REPORT_1214_MAPPING_RULES.withholdingAnnualIdInvalid,
-        severity: 'warning',
-        path: 'company.withholdingFileNumber',
-      },
-    ]);
-    expect(bad.mappingIssues[0].message).toContain('95-1400');
-
-    // a profile override makes the stored annual ID irrelevant
-    const overridden = assemble({
-      adminBusiness,
-      profile: profile({ company: { withholdingFileNumber: '951400035' } }),
-    });
+    // the profile override wins over the admin value
+    const overridden = withholding([{ year: YEAR, id: '951400027' }], '951400035');
     expect(overridden.mappingIssues).toEqual([]);
+    expect(overridden.input!.company.withholdingFileNumber).toBe('951400035');
   });
 
   it('takes fax, line of business and mailing and books addresses from the admin business', () => {
@@ -735,20 +711,35 @@ describe('assembleReport1214Input', () => {
   });
 });
 
+type AdminBusiness = NonNullable<AssembleReport1214InputParams['adminBusiness']>;
+
+/**
+ * An admin business row that also carries yearly withholding IDs, as the stored row does. The
+ * report does not read them, so its input type does not list them.
+ */
+function withAnnualIds(
+  adminBusiness: AdminBusiness,
+  annualIds: Array<{ year: number; id: string }>,
+): AdminBusiness {
+  const row = { ...adminBusiness, withholding_tax_annual_ids: annualIds };
+  return row;
+}
+
 describe('resolveReport1214CompanyDbValues', () => {
   it('gives the DB value of each company member for the year', () => {
     expect(
       resolveReport1214CompanyDbValues({
-        year: YEAR,
         business,
-        adminBusiness: {
-          company_tax_id: '951400001',
-          withholding_tax_annual_ids: [{ year: YEAR, id: '951400027' }],
-          fax: 'not a number',
-          occupation_description: 'פיתוח תוכנה',
-          mailing_address: null,
-          books_address: '  ',
-        },
+        adminBusiness: withAnnualIds(
+          {
+            company_tax_id: '951400001',
+            fax: 'not a number',
+            occupation_description: 'פיתוח תוכנה',
+            mailing_address: null,
+            books_address: '  ',
+          },
+          [{ year: YEAR, id: '951400027' }],
+        ),
       }),
     ).toEqual({
       values: {
@@ -759,7 +750,8 @@ describe('resolveReport1214CompanyDbValues', () => {
         // no admin mailing address: the business address
         mailingAddress: 'רחוב הרצל 1, תל אביב 6100000',
         businessAddress: 'רחוב הרצל 1, תל אביב 6100000',
-        withholdingFileNumber: '951400027',
+        // the admin business's withholding file, not the year's annual ID
+        withholdingFileNumber: '951400001',
       },
       rawPhone: '+972-3-1234567',
       rawFax: 'not a number',
@@ -768,17 +760,23 @@ describe('resolveReport1214CompanyDbValues', () => {
 
   it('gives nothing without a business or admin business', () => {
     expect(
-      resolveReport1214CompanyDbValues({ year: YEAR, business: null, adminBusiness: undefined }),
+      resolveReport1214CompanyDbValues({ business: null, adminBusiness: undefined }),
     ).toEqual({ values: {} });
   });
 
-  it('reports an unusable annual ID of the year', () => {
-    const { values, invalidWithholdingAnnualId } = resolveReport1214CompanyDbValues({
-      year: YEAR,
+  it("has no withholding file when only the year's annual ID is set", () => {
+    const { values } = resolveReport1214CompanyDbValues({
       business,
-      adminBusiness: { withholding_tax_annual_ids: [{ year: YEAR, id: '1234567890' }] },
+      adminBusiness: withAnnualIds({}, [{ year: YEAR, id: '951400027' }]),
     });
-    expect(invalidWithholdingAnnualId).toBe('1234567890');
+    expect(values).not.toHaveProperty('withholdingFileNumber');
+  });
+
+  it("does not take the company's own number as the withholding file", () => {
+    const { values } = resolveReport1214CompanyDbValues({
+      business,
+      adminBusiness: { company_tax_id: business.vat_number },
+    });
     expect(values).not.toHaveProperty('withholdingFileNumber');
   });
 });
