@@ -1,7 +1,13 @@
+import { GraphQLError } from 'graphql';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { loadOwnerLedger } from '../../reports/helpers/annual-tax-data.helper.js';
+import { netAmountsByFinancialEntity } from '../../reports/helpers/shaam6111-computation.helper.js';
+import { reportIrsCodesAt } from '../../reports/helpers/shaam6111.helper.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
+import { buildSortCodeChecks } from '../helpers/sort-code-checks.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditModule } from '../types.js';
 
@@ -35,6 +41,66 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       } catch (error) {
         throw errorSimplifier(
           `Failed to get the annual audit setup checks for owner ${requestedOwnerId}, year ${year}`,
+          error,
+        );
+      }
+    },
+    annualAuditSortCodeChecks: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
+      // the years form 6111 accepts: the check is meant to protect it
+      if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+        throw new GraphQLError(`Invalid year ${year}: expected a tax year from 2000 to 2100`, {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      try {
+        const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        // the books up to the end of the year, with the accounts, sort codes and classification
+        // history, as the 6111 report reads them
+        const [
+          { ledgerRecords, ledgerByYear, financialEntities, sortCodes, classificationTimeline },
+          adminContext,
+        ] = await Promise.all([
+          loadOwnerLedger(injector, ownerId, year),
+          injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
+        ]);
+        const checks = buildSortCodeChecks({
+          yearLedgerRecords: ledgerByYear.get(year) ?? [],
+          cumulativeNetByEntity: netAmountsByFinancialEntity(ledgerRecords),
+          // each account's sort code and IRS code as classified in the audited year
+          accountsById: new Map(
+            classificationTimeline
+              .entitiesAt(financialEntities, year)
+              .map(account => [account.id, account]),
+          ),
+          irsCodeByEntity: reportIrsCodesAt({
+            financialEntities,
+            sortCodes,
+            classificationTimeline,
+            dividendTaxCategoryId: adminContext?.dividends.dividendTaxCategoryId ?? null,
+          })(year),
+          defaultTaxCategoryId: adminContext?.defaultTaxCategoryId ?? null,
+        });
+        const { defaultTaxCategory } = checks;
+        return {
+          id: `${ownerId}:${year}`,
+          ownerId,
+          year,
+          ...checks,
+          defaultTaxCategory: defaultTaxCategory && {
+            ...defaultTaxCategory,
+            id: `${ownerId}:${year}:${defaultTaxCategory.taxCategoryId}`,
+            charges: defaultTaxCategory.charges.map(charge => ({
+              ...charge,
+              id: `${ownerId}:${year}:${charge.chargeId}`,
+            })),
+          },
+        };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to get the annual audit sort code checks for owner ${requestedOwnerId}, year ${year}`,
           error,
         );
       }

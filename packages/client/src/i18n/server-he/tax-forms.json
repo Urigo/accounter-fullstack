@@ -373,5 +373,7 @@
   "The financial statements settings are not valid JSON.": "הגדרות הדוחות הכספיים אינן JSON תקין.",
   "Failed to get the financial statements settings of {0}": "טעינת הגדרות הדוחות הכספיים לשנת {0} נכשלה",
   "Failed to save the financial statements settings of {0}": "שמירת הגדרות הדוחות הכספיים לשנת {0} נכשלה",
-  "Failed to initialize the financial statements settings of {0}": "אתחול הגדרות הדוחות הכספיים לשנת {0} נכשל"
+  "Failed to initialize the financial statements settings of {0}": "אתחול הגדרות הדוחות הכספיים לשנת {0} נכשל",
+  "Invalid year {0}: expected a tax year from 2000 to 2100": "שנה לא תקינה {0}: נדרשת שנת מס בין 2000 ל-2100",
+  "Failed to get the annual audit sort code checks for owner {0}, year {1}": "טעינת בדיקת קודי המיון של הביקורת השנתית נכשלה עבור הבעלים {0}, שנת {1}"
 }
