@@ -1282,9 +1282,9 @@ query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersio
     document: `
 """
 Finalize a year's annual financial statements (דוחות כספיים): store the document as computed now
-as the final copy, which next year prints as its prior-year figures. A check with status FAIL
-refuses it unless $reason says why. Finalizing again replaces the copy. Destructive: the first
-call returns a preview and a confirmation token.
+as the final copy, which next year prints as its prior-year figures. A check with status FAIL,
+or a year that has not ended yet, refuses it unless $reason says why. Finalizing again replaces
+the copy. Destructive: the first call returns a preview and a confirmation token.
 """
 mutation finalizeAnnualFinancialStatements($year: Int!, $reason: String) {
   finalizeFinancialStatements(year: $year, reason: $reason) {

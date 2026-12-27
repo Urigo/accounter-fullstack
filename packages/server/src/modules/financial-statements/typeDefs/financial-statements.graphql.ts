@@ -24,7 +24,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Saves the settings of a business's annual financial statements (דוחות כספיים) for one year, in place of what the year had; the year's row is created when it has none. Send the whole settings: rows, notes and texts left out are removed. Refused, with one sentence per problem, when the settings are not shaped as documented on the settings argument, when a key is used twice, or when a key points at a row or a note that does not exist or is of the wrong kind. A finalized copy of the statements is not changed "
+    " Saves the settings of a business's annual financial statements (דוחות כספיים) for one year, in place of what the year had; the year's row is created when it has none. Send the whole settings: rows, notes and texts left out are removed. Refused, with one sentence per problem, when the settings are not shaped as documented on the settings argument, when a key is used twice, or when a key points at a row or a note that does not exist or is of the wrong kind. A finalized copy of the statements is not changed. The save replaces everything, so the last one wins: pass expectedUpdatedAt to have a save refused when someone else saved in between. An AI agent may change the rows, their links, the notes' texts and tables and the rest of the settings, and may not change three things a person stands behind, which it sends back as they are stored: whether a note is reviewed (notes.reviewed), the approval (approval: the date and the signatories) and the auditor's report (auditorReport: title, body, signerName, signerTitle, date, signatureLine). A save by an agent that changes one of them is refused with a sentence that names it. A note an agent adds must have reviewed false, and a note whose title or blocks an agent changes is stored with reviewed false, since the review was of the text as it was "
     saveFinancialStatementsSettings(
       " the year of the statements, such as 2025 "
       year: Int!
@@ -32,11 +32,13 @@ export default gql`
       ownerId: UUID
       " the whole settings as a JSON string, shaped like FinancialStatementsSettings.settings (read it first and change what you need). Unknown keys are rejected "
       settings: String!
+      " the updatedAt of the settings as you read them (FinancialStatementsSettings.updatedAt). When given, the save is refused if the stored settings were changed since, or if the year has none: read them again and repeat your change. Omitted, the save replaces whatever is stored. Each save returns the new updatedAt, to pass to the next one "
+      expectedUpdatedAt: DateTime
     ): FinancialStatementsSettings!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Starts the settings of a year's annual financial statements (דוחות כספיים) for a business that has none for that year. They are copied from another year (fromYear, else the latest earlier year that has settings), with every note marked as not reviewed and the prior-year overrides, the approval date, the auditor's report date and the template choice cleared. With no year to copy, or when fromStandardLayout is true, the year starts from the usual layout of a small Israeli company: the standard Hebrew line names, no texts. Then each row that is not linked yet is linked to the heading of the same name in the year's balance sheet and profit and loss dynamic report templates, when exactly one heading has that name; a statement with no template is left unlinked. Refused when the year already has settings: use saveFinancialStatementsSettings to change them "
+    " Starts the settings of a year's annual financial statements (דוחות כספיים) for a business that has none for that year. They are copied from another year (fromYear, else the latest earlier year that has settings), with every note marked as not reviewed and the prior-year overrides, the approval date, the auditor's report date and the template choice cleared; the signatories and the text of the auditor's report are copied as that year has them. With no year to copy, or when fromStandardLayout is true, the year starts from the usual layout of a small Israeli company: the standard Hebrew line names, no texts. Then each row that is not linked yet is linked to the heading of the same name in the year's balance sheet and profit and loss dynamic report templates, when exactly one heading has that name; a statement with no template is left unlinked. Refused when the year already has settings: use saveFinancialStatementsSettings to change them "
     initializeFinancialStatementsSettings(
       " the year to start, such as 2025 "
       year: Int!
@@ -50,13 +52,13 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Finalizes the annual financial statements (דוחות כספיים) of a business for one year: computes the document as financialStatements does at that moment and stores it as the year's final copy, with who finalized it and when. The final copy no longer changes with the books or the settings, it is what financialStatements returns for version FINAL, and its figures are the prior-year figures (comparatives) of the next year's statements. Also marks step 12 of the year's annual audit as completed. Refused when the year has no settings. When a check of the document is FAIL it is refused unless a reason is given, and the reason is stored. Finalizing a year again replaces its final copy, which cannot be brought back; the replacement is recorded in the audit log. Returns the final copy "
+    " Finalizes the annual financial statements (דוחות כספיים) of a business for one year: computes the document as financialStatements does at that moment and stores it as the year's final copy, with who finalized it and when. The final copy no longer changes with the books or the settings, it is what financialStatements returns for version FINAL, and its figures are the prior-year figures (comparatives) of the next year's statements. Also marks step 12 of the year's annual audit as completed. Refused when the year has no settings. When a check of the document is FAIL it is refused unless a reason is given, and the reason is stored. A year that has not ended (today is not after its 31 December) is refused the same way, unless a reason is given. Finalizing a year again replaces its final copy: the replaced copy is kept in the server's records with who finalized it and when, is no longer what financialStatements returns, and the replacement is recorded in the audit log. Returns the final copy "
     finalizeFinancialStatements(
       " the year to finalize, such as 2025 "
       year: Int!
       " the business; omitted = the request's active business, which an explicit one must equal for the write to go through "
       ownerId: UUID
-      " why the statements are finalized although a check fails, in a few words; required only then. Stored with the final copy "
+      " why the statements are finalized although a check fails, or although the year has not ended yet, in a few words; required only then. One reason covers both. Stored with the final copy "
       reason: String
     ): FinancialStatements!
       @requiresAuth
@@ -82,7 +84,7 @@ export default gql`
     profitAndLossTemplateName: String
     " when the year's statements were finalized, which stores the document as it was computed then; null while they are a draft "
     finalizedAt: DateTime
-    " when the year's settings or finalized copy last changed; null when nothing is saved for the year "
+    " when the year's settings or finalized copy last changed; null when nothing is saved for the year. Pass it as expectedUpdatedAt to saveFinancialStatementsSettings so that a save does not overwrite a change made since "
     updatedAt: DateTime
   }
 
