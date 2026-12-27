@@ -13,3 +13,5 @@ The server handles a Postgres connection that drops while it is in use:
   longer stop the whole process when their connection drops. What a sync could not store is left for
   its next run. The work for an email runs again on another connection, as it already did when the
   connection was dead from the start.
+- A connection that Postgres ends just as it opens no longer stops the process either. Only the
+  request that was to use it fails.

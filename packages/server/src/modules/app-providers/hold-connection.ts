@@ -13,28 +13,55 @@ export interface HeldConnection {
   release: (broken?: Error | boolean) => void;
 }
 
+/** Names the reason, which the next statement on the connection does not: it only fails. */
+function logDrop(error: Error & { code?: string }): void {
+  log('error', 'db-checked-out-client-error', {
+    detail: 'discarding connection',
+    code: error.code ?? null,
+    message: error.message,
+  });
+}
+
+/**
+ * Listens to every connection of a pool for as long as it is open, so that one that drops never
+ * stops the process. Call it once, where the pool is created.
+ *
+ * An `error` that nobody hears is an `uncaughtException`, which shuts the server down for every
+ * tenant (`index.ts`). The pool listens only to the connections it holds, and whoever awaits
+ * `pool.connect()` can only start a moment after the pool stopped. A connection that Postgres ends
+ * as it opens can report it in between.
+ *
+ * All that is left to do then is to log it: the next statement on the connection fails, and the pool
+ * closes a broken connection when it gets it back.
+ */
+export function listenToConnections(pool: Pool): void {
+  pool.on('connect', client => {
+    client.on('error', error => {
+      // Otherwise the pool, or whoever has the connection, listens too and reports it.
+      if (client.listenerCount('error') === 1) {
+        logDrop(error);
+      }
+    });
+  });
+}
+
 /**
  * Takes a connection from the pool for work that needs one to itself, such as a transaction or a
  * session lock.
  *
- * Use it instead of `pool.connect()`. The pool listens only to the connections it holds, so whoever
- * takes one has to listen to it: when a connection drops and nobody does, the `error` it emits
- * stops the whole process, for every tenant (`uncaughtException` in `index.ts`).
+ * Use it instead of `pool.connect()`: when the connection drops, this logs why, lets the holder know
+ * (`isLost`) and has the pool close it.
  */
 export async function holdConnection(pool: Pool): Promise<HeldConnection> {
   let lost: Error | undefined;
   // Bound to the caller's log context: a socket's events run in that of whoever opened it.
-  const onError = AsyncLocalStorage.bind((error: Error & { code?: string }) => {
+  const onError = AsyncLocalStorage.bind((error: Error) => {
     if (lost) {
       // A dropped connection reports twice: Postgres's reason, then the end of the socket.
       return;
     }
     lost = error;
-    log('error', 'db-checked-out-client-error', {
-      detail: 'discarding connection',
-      code: error.code ?? null,
-      message: error.message,
-    });
+    logDrop(error);
   });
 
   const client = await new Promise<PoolClient>((resolve, reject) => {

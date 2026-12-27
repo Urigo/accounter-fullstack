@@ -4,9 +4,14 @@ import DataLoader from 'dataloader';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../__tests__/helpers/db-connection.js';
-import { createDroppablePool, dropConnection } from '../../../__tests__/helpers/lost-connection.js';
+import {
+  createDroppablePool,
+  dropConnection,
+  uncaughtExceptionsDuring,
+} from '../../../__tests__/helpers/lost-connection.js';
 import type { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../db.provider.js';
+import { listenToConnections } from '../hold-connection.js';
 import { TenantAwareDBClient } from '../tenant-db-client.js';
 
 /**
@@ -30,6 +35,7 @@ function createClient(
   options: { inRequest?: boolean; dropAt?: Parameters<typeof createDroppablePool>[0] } = {},
 ): TenantAwareDBClient {
   const pool = createDroppablePool(options.dropAt);
+  listenToConnections(pool); // As `index.ts` does
   pools.push(pool);
   const authContextProvider = {
     getAuthContext: () =>
@@ -81,6 +87,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(clients.splice(0).map(client => client.dispose()));
   // Waits for every connection to be back, so one that was lost and never given back fails here.
   await Promise.all(pools.splice(0).map(pool => pool.end()));
@@ -123,6 +130,22 @@ describe.each([
 it('answers a read whose connection drops after the result', async () => {
   const db = createClient({ inRequest: false, dropAt: { before: 'COMMIT' } });
 
+  await expect(db.query('SELECT 1 AS v')).resolves.toMatchObject({ rows: [{ v: 1 }] });
+});
+
+it('fails a statement, not the process, when Postgres ends its connection as it opens', async () => {
+  const db = createClient({ dropAt: 'opening' });
+  const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+
+  const uncaught = await uncaughtExceptionsDuring(async () => {
+    await expect(db.query('SELECT 1')).rejects.toThrow(/connection/i);
+  });
+
+  expect(uncaught).toEqual([]);
+  // The statement's error does not say why
+  const logged = stdout.mock.calls.map(([chunk]) => String(chunk)).join('');
+  expect(logged).toContain('terminating connection due to administrator command');
+  // The next one gets a connection that works
   await expect(db.query('SELECT 1 AS v')).resolves.toMatchObject({ rows: [{ v: 1 }] });
 });
 

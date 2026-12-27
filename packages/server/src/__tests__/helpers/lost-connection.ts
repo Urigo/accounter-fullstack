@@ -1,3 +1,4 @@
+import { Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Pool, type PoolClient } from 'pg';
 import { pgTypeParsers } from '../../shared/helpers/pg-type-parsers.js';
@@ -26,18 +27,49 @@ export async function dropConnection(client: PoolClient): Promise<void> {
   await Promise.race([noticed, sleep(1000)]);
 }
 
+/** The message that completes the start of a connection: the pool hands it over on this one. */
+const READY_FOR_QUERY = Buffer.from('Z\0\0\0\x05I');
+
+/** The message with which Postgres ends a connection, the same as for `pg_terminate_backend`. */
+const TERMINATED_FIELDS = Buffer.from(
+  'SFATAL\0VFATAL\0C57P01\0Mterminating connection due to administrator command\0\0',
+);
+const TERMINATED = Buffer.concat([
+  Buffer.from('E\0\0\0'),
+  Buffer.from([TERMINATED_FIELDS.length + 4]),
+  TERMINATED_FIELDS,
+]);
+
+/** The socket of a connection that Postgres ends as it opens: both messages arrive in one piece. */
+class EndedAsItOpens extends Socket {
+  override push(chunk: Buffer | null): boolean {
+    return super.push(
+      chunk?.includes(READY_FOR_QUERY) ? Buffer.concat([chunk, TERMINATED]) : chunk,
+    );
+  }
+}
+
 /**
  * A pool of the test's own, for connections that get dropped: other suites use the shared one.
  * The caller ends it.
  *
- * @param dropAt - drops one connection by itself: the first to reach a statement that starts with
- * this text, right before it sends the statement or right after the result arrives.
+ * @param dropAt - drops one connection by itself: the first one, as it opens, or the first to reach
+ * a statement that starts with this text, right before it sends the statement or right after the
+ * result arrives.
  */
-export function createDroppablePool(dropAt?: { before: string } | { after: string }): Pool {
-  const pool = new Pool({ ...testDbConfig, max: 4, types: pgTypeParsers });
+export function createDroppablePool(
+  dropAt?: 'opening' | { before: string } | { after: string },
+): Pool {
+  let opened = 0;
+  const pool = new Pool({
+    ...testDbConfig,
+    max: 4,
+    types: pgTypeParsers,
+    stream: () => (dropAt === 'opening' && opened++ === 0 ? new EndedAsItOpens() : new Socket()),
+  });
   // As on the server: a connection may still report its end when the pool already has it back.
   pool.on('error', () => undefined);
-  if (!dropAt) {
+  if (!dropAt || dropAt === 'opening') {
     return pool;
   }
 

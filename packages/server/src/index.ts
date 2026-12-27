@@ -16,6 +16,7 @@ import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rat
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { EodhdClient } from './modules/app-providers/eodhd-client.js';
+import { listenToConnections } from './modules/app-providers/hold-connection.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
 import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
@@ -128,6 +129,7 @@ async function main() {
     // Keep `date` columns as `yyyy-mm-dd` strings instead of server-local `Date`s (#4560).
     types: pgTypeParsers,
   });
+  listenToConnections(pool);
 
   if (env.auth0) {
     log('info', 'auth0-configured', { domain: env.auth0.domain });

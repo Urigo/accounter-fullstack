@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   backendPid,
   createDroppablePool,
@@ -7,7 +7,53 @@ import {
   terminateBackend,
   uncaughtExceptionsDuring,
 } from '../../../__tests__/helpers/lost-connection.js';
-import { holdConnection } from '../hold-connection.js';
+import { holdConnection, listenToConnections } from '../hold-connection.js';
+
+/** The log lines so far that say why a connection dropped, which the caller keeps off the screen. */
+function dropsLogged(stdout: MockInstance<typeof process.stdout.write>): string[] {
+  return stdout.mock.calls
+    .map(([chunk]) => String(chunk))
+    .filter(line => line.includes('"db-checked-out-client-error"'));
+}
+
+describe('listenToConnections', () => {
+  let pool: Pool;
+
+  beforeEach(() => {
+    pool = createDroppablePool();
+    listenToConnections(pool);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await pool.end();
+  });
+
+  it('keeps the process running when a connection drops that its holder does not listen to', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+
+    const uncaught = await uncaughtExceptionsDuring(async () => {
+      const client = await pool.connect();
+      await dropConnection(client);
+      // The holder finds out from its next statement
+      await expect(client.query('SELECT 1')).rejects.toThrow(/connection/i);
+      client.release();
+    });
+
+    expect(uncaught).toEqual([]);
+    expect(pool.totalCount).toBe(0);
+    expect(dropsLogged(stdout)[0]).toContain('terminating connection due to administrator command');
+  });
+
+  it('leaves it to a holder that listens to report a drop', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const { client, release } = await holdConnection(pool);
+    await dropConnection(client);
+    release();
+
+    expect(dropsLogged(stdout)).toHaveLength(1);
+  });
+});
 
 describe('holdConnection', () => {
   let pool: Pool;
@@ -47,27 +93,22 @@ describe('holdConnection', () => {
 
     expect(uncaught).toEqual([]);
     expect(pool.totalCount).toBe(0);
-    const lines = stdout.mock.calls.map(([chunk]) => String(chunk));
-    expect(lines.filter(line => line.includes('"db-checked-out-client-error"'))).toHaveLength(1);
+    expect(dropsLogged(stdout)).toHaveLength(1);
   });
 
-  it('listens from the moment the pool hands the connection over', async () => {
+  it('knows of a connection that Postgres ends as it opens', async () => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-    const { client, release } = await holdConnection(pool);
-    release();
+    const endingPool = createDroppablePool('opening');
 
     const uncaught = await uncaughtExceptionsDuring(async () => {
-      // The pool hands its idle connection over in the next tick, and stops listening to it. The
-      // tick after that comes before anything that awaits the connection goes on.
-      const held = holdConnection(pool);
-      process.nextTick(() => client.emit('error', new Error('terminating connection')));
-
-      expect((await held).isLost()).toBe(true);
-      (await held).release();
+      const { isLost, release } = await holdConnection(endingPool);
+      expect(isLost()).toBe(true);
+      release();
     });
 
     expect(uncaught).toEqual([]);
-    expect(pool.totalCount).toBe(0);
+    expect(endingPool.totalCount).toBe(0);
+    await endingPool.end();
   });
 
   it('gives a working connection back without its listener', async () => {
