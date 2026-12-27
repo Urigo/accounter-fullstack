@@ -5,6 +5,7 @@ import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/re
 import { FinancialStatements } from '../index.js';
 import { serializeSettings } from '../settings-draft.js';
 import type { StatementsSettings } from '../settings-types.js';
+import { statementsFixture } from './document-fixture.js';
 import {
   BALANCE_SHEET_NODES,
   PROFIT_AND_LOSS_NODES,
@@ -12,9 +13,18 @@ import {
   settingsFixture,
 } from './fixtures.js';
 
-const { useQueryMock, navigateMock, saveMock, initializeMock, location, selects } = vi.hoisted(() => ({
+const {
+  useQueryMock,
+  navigateMock,
+  saveMock,
+  initializeMock,
+  refetchDocumentMock,
+  location,
+  selects,
+} = vi.hoisted(() => ({
   selects: new Map<string, (value: string) => void>(),
   useQueryMock: vi.fn(),
+  refetchDocumentMock: vi.fn(async () => undefined),
   navigateMock: vi.fn(),
   saveMock: vi.fn(),
   initializeMock: vi.fn(),
@@ -26,6 +36,11 @@ vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
   useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
     useQueryMock,
   ),
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
 vi.mock('relay-runtime', async importOriginal => ({
@@ -110,6 +125,9 @@ function info(over: Partial<Info> = {}): Info {
 type Variables = Record<string, unknown>;
 let templateVariables: Variables[] = [];
 let templatePauses: (boolean | undefined)[] = [];
+/** What the server answers for the year's document: null when it built none */
+let documentAnswer: ReturnType<typeof statementsFixture> | null = statementsFixture();
+let documentPauses: (boolean | undefined)[] = [];
 
 /** Answers each query by its document: the settings and the templates */
 function answer(settingsInfo: Info, templatesError?: Error) {
@@ -117,6 +135,16 @@ function answer(settingsInfo: Info, templatesError?: Error) {
     ({ query, variables, pause }: { query: string; variables: Variables; pause?: boolean }) => {
       if (query === 'FinancialStatementsQuery') {
         return [{ data: { financialStatementsSettings: settingsInfo }, fetching: false }, vi.fn()];
+      }
+      if (query === 'UseStatementsDocumentQuery') {
+        documentPauses.push(pause);
+        return [
+          {
+            data: pause ? undefined : { financialStatements: documentAnswer },
+            fetching: false,
+          },
+          refetchDocumentMock,
+        ];
       }
       if (query === 'StatementTemplatesQuery') {
         templateVariables.push(variables);
@@ -161,7 +189,10 @@ async function toggleLink(el: HTMLElement, rowKey: string, nodeId: string): Prom
 
 /** Radix tabs change on mouse down, not on click */
 async function openTab(el: HTMLElement, name: string): Promise<void> {
-  const tab = [...el.querySelectorAll('[role="tab"]')].find(t => t.textContent === name);
+  // by its own text: the Checks tab also holds the number of checks that fail
+  const tab = [...el.querySelectorAll('[role="tab"]')].find(
+    t => t.firstChild?.textContent === name,
+  );
   if (!tab) {
     throw new Error(`No tab "${name}"`);
   }
@@ -190,6 +221,9 @@ describe('FinancialStatements', () => {
     initializeMock.mockReset();
     templateVariables = [];
     templatePauses = [];
+    documentAnswer = statementsFixture();
+    documentPauses = [];
+    refetchDocumentMock.mockClear();
     location.search = '?year=2025';
   });
   afterEach(() => {
@@ -198,7 +232,7 @@ describe('FinancialStatements', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows the year, its templates and the settings tab', async () => {
+  it('shows the year, its templates and the tabs, the document first', async () => {
     answer(info());
     const el = await render(<FinancialStatements />);
 
@@ -207,8 +241,26 @@ describe('FinancialStatements', () => {
     expect(templates).toContain('Balance sheet 2025');
     expect(templates).toContain('Profit and loss 2025');
     expect(el.querySelector('[data-testid="template-hint"]')).toBeNull();
-    expect([...el.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
-      'Settings',
+    const tabs = [...el.querySelectorAll('[role="tab"]')];
+    expect(tabs.map(tab => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([
+      ['Document', 'true'],
+      // with the number of checks that fail
+      ['Checks2', 'false'],
+      ['Settings', 'false'],
+      ['Balance sheet', 'true'],
+      ['Profit and loss', 'false'],
+      ['Retained earnings', 'false'],
+      ['Notes', 'false'],
+      ['Signing', 'false'],
+    ]);
+    expect(byTestId(el, 'failed-checks-count').textContent).toBe('2');
+    expect(byTestId(el, 'statements-document')).toBeTruthy();
+    expect(el.querySelector('[data-testid="statements-checks"]')).toBeNull();
+    expect(useQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'UseStatementsDocumentQuery', variables: { year: 2025 } }),
+    );
+    expect(documentPauses.at(-1)).toBe(false);
+    expect([...el.querySelectorAll('[role="tab"]')].slice(3).map(tab => tab.textContent)).toEqual([
       'Balance sheet',
       'Profit and loss',
       'Retained earnings',
@@ -260,6 +312,10 @@ describe('FinancialStatements', () => {
 
     expect(byTestId(el, 'no-settings').textContent).toContain('standard layout');
     expect(el.querySelector('[data-testid="settings-editor"]')).toBeNull();
+    // a year with no settings has no document to ask for, and no tabs
+    expect(documentPauses.every(Boolean)).toBe(true);
+    expect(el.querySelector('[role="tab"]')).toBeNull();
+    expect(el.querySelector('[data-testid="statements-document"]')).toBeNull();
     // no settings and no templates: nothing is asked about templates
     expect(templatePauses.every(Boolean)).toBe(true);
 
@@ -269,6 +325,9 @@ describe('FinancialStatements', () => {
     expect(el.querySelector('[data-testid="no-settings"]')).toBeNull();
     expect(byTestId(el, 'settings-editor')).toBeTruthy();
     expect(byTestId(el, 'statement-templates').textContent).toContain('Balance sheet 2025');
+    // and the year's document is asked for now
+    expect(documentPauses.at(-1)).toBe(false);
+    expect(byTestId(el, 'statements-document')).toBeTruthy();
   });
 
   it('says which year a start copies from', async () => {
@@ -499,6 +558,119 @@ describe('FinancialStatements', () => {
     confirm.mockReturnValue(true);
     await chooseYear('2024');
     expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2024' }, { replace: true });
+  });
+
+  it('shows the checks in their tab, and no count when none fails', async () => {
+    documentAnswer = statementsFixture({
+      checks: [{ key: 'links', status: 'PASS', message: 'Made-up sentence.', details: [] }],
+    });
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(el.querySelector('[data-testid="failed-checks-count"]')).toBeNull();
+
+    await openTab(el, 'Checks');
+    expect(byTestId(el, 'checks-summary').textContent).toBe('All checks pass');
+    expect(byTestId(el, 'check-links').dataset['status']).toBe('PASS');
+    expect(el.querySelector('[data-testid="statements-document"]')).toBeNull();
+  });
+
+  it('keeps an unsaved settings draft while the other tabs are looked at', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const settingsPanel = () => byTestId(el, 'settings-editor').closest('[role="tabpanel"]')!;
+    // the editor is there behind the document, hidden and never printed
+    expect(settingsPanel().getAttribute('data-state')).toBe('inactive');
+    expect(settingsPanel().className).toContain('data-[state=inactive]:hidden');
+    expect(settingsPanel().className).toContain('print:hidden');
+    expect(el.querySelector('[data-testid="settings-unsaved-mark"]')).toBeNull();
+
+    await openTab(el, 'Settings');
+    expect(settingsPanel().getAttribute('data-state')).toBe('active');
+    expect(el.querySelector('[data-testid="statements-document"]')).toBeNull();
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    // the tab says so wherever the person goes
+    expect(byTestId(el, 'settings-unsaved-mark')).toBeTruthy();
+
+    await openTab(el, 'Document');
+    expect(byTestId(el, 'statements-document')).toBeTruthy();
+    expect(byTestId(el, 'settings-unsaved-mark')).toBeTruthy();
+    await openTab(el, 'Checks');
+    expect(byTestId(el, 'statements-checks')).toBeTruthy();
+
+    await openTab(el, 'Settings');
+    expect((byTestId(el, 'label-cash') as HTMLInputElement).value).toBe('קופה');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('reads the document and the checks again after the settings are saved', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    expect(refetchDocumentMock).not.toHaveBeenCalled();
+
+    await click(byTestId(el, 'save-settings'));
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(refetchDocumentMock).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('[data-testid="settings-unsaved-mark"]')).toBeNull();
+  });
+
+  it('does not read the document again when the save was refused', async () => {
+    answer(info());
+    saveMock.mockResolvedValue({ saved: null, refusal: ['The key "cash" is used twice.'] });
+    const el = await render(<FinancialStatements />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    expect(refetchDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('points at the settings when the server built no document', async () => {
+    documentAnswer = null;
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'no-document').textContent).toContain(
+      'There are no statements for 2025 yet',
+    );
+    expect(el.querySelector('[data-testid="statements-document"]')).toBeNull();
+    expect(el.querySelector('[data-testid="failed-checks-count"]')).toBeNull();
+    await openTab(el, 'Checks');
+    expect(byTestId(el, 'no-document')).toBeTruthy();
+  });
+
+  it('says so when the document cannot be read', async () => {
+    answer(info());
+    const answerSettings = useQueryMock.getMockImplementation()!;
+    useQueryMock.mockImplementation((options: { query: string }) =>
+      options.query === 'UseStatementsDocumentQuery'
+        ? [{ data: undefined, fetching: false, error: new Error('The ledger is busy') }, vi.fn()]
+        : answerSettings(options),
+    );
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'document-error').textContent).toContain('The ledger is busy');
+    // the settings are still there to work on
+    expect(byTestId(el, 'settings-editor')).toBeTruthy();
+  });
+
+  it('never shows the document of another year as this one', async () => {
+    documentAnswer = statementsFixture({ year: 2024 });
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    expect(el.querySelector('[data-testid="statements-document"]')).toBeNull();
+    expect(el.querySelector('[data-testid="no-document"]')).toBeNull();
+  });
+
+  it('leaves the app around the document off the printed page', async () => {
+    answer(info({ profitAndLossTemplateName: null }));
+    const el = await render(<FinancialStatements />);
+    for (const hidden of [
+      el.querySelector('h2')!.parentElement!.parentElement!,
+      byTestId(el, 'report-controls'),
+      byTestId(el, 'template-hint'),
+      el.querySelector('[role="tablist"]')!,
+    ]) {
+      expect(hidden.className).toContain('print:hidden');
+    }
   });
 
   it('changes the year without asking when nothing was changed', async () => {

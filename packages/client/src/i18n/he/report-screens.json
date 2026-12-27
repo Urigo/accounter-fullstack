@@ -778,5 +778,13 @@
   "Financial statements settings started": "הגדרות הדוחות הכספיים הותחלו",
   "Saving the financial statements settings": "שומר את הגדרות הדוחות הכספיים",
   "Error saving the financial statements settings": "שגיאה בשמירת הגדרות הדוחות הכספיים",
-  "Financial statements settings saved": "הגדרות הדוחות הכספיים נשמרו"
+  "Financial statements settings saved": "הגדרות הדוחות הכספיים נשמרו",
+  "Checks": "בדיקות",
+  "Passed": "תקין",
+  "All checks pass": "כל הבדיקות תקינות",
+  "1 check fails": "בדיקה אחת נכשלה",
+  "{count} checks fail": "{count} בדיקות נכשלו",
+  "Could not load the financial statements": "לא ניתן לטעון את הדוחות הכספיים",
+  "There are no statements for {year} yet": "עדיין אין דוחות לשנת {year}",
+  "Start the settings of the year, and its statements are built from them.": "התחילו את הגדרות השנה, והדוחות ייבנו מהן."
 }
