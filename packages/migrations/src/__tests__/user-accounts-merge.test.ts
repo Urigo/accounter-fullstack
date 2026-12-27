@@ -203,6 +203,19 @@ describe('user accounts: merge split identities migration', () => {
           (${B2}, 2024, '{}', '2026-04-01', ${BOB_ID}, '2026-05-01'),
           (${B2}, 2025, '{}', '2026-05-01', ${A2}, '2026-05-01')
       `);
+      // A real business, for the same reason as the template above: the last copy names a merged id
+      // twice, so the migration updates it twice.
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.businesses (id, owner_id) VALUES (${B2}, ${B2})
+      `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.financial_statements_replaced_finals
+          (owner_id, year, final_model, finalized_at, finalized_by, replaced_at, replaced_by)
+        VALUES
+          (${B2}, 2023, '{}', NULL, NULL, '2026-05-01', ${A2}),
+          (${B2}, 2024, '{}', '2026-04-01', ${A2}, '2026-05-01', ${BOB_ID}),
+          (${B2}, 2025, '{}', '2026-04-01', ${A2}, '2026-05-01', ${A2})
+      `);
     });
 
     // As production runs them: a role that owns the tables but is no superuser, so forced row-level
@@ -458,6 +471,29 @@ describe('user accounts: merge split identities migration', () => {
       { owner_id: B1, year: 2025, finalized_by: null, untouched: true },
       { owner_id: B2, year: 2024, finalized_by: BOB_ID, untouched: true },
       { owner_id: B2, year: 2025, finalized_by: A1, untouched: true },
+    ]);
+  });
+
+  it('repoints who had finalized a copy that was replaced, and who replaced it', async () => {
+    const replaced = await withoutRls(connection =>
+      connection.any(
+        sql.type(
+          z.object({
+            year: z.number(),
+            finalized_by: z.string().nullable(),
+            replaced_by: z.string(),
+          }),
+        )`
+          SELECT year, finalized_by, replaced_by
+          FROM accounter_schema.financial_statements_replaced_finals
+          ORDER BY year
+        `,
+      ),
+    );
+    expect(replaced).toEqual([
+      { year: 2023, finalized_by: null, replaced_by: A1 },
+      { year: 2024, finalized_by: A1, replaced_by: BOB_ID },
+      { year: 2025, finalized_by: A1, replaced_by: A1 },
     ]);
   });
 
