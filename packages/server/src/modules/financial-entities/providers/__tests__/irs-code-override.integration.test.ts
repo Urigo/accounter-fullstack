@@ -10,6 +10,7 @@ import type { BusinessesOperationProvider } from '../businesses-operation.provid
 import type { BusinessesProvider } from '../businesses.provider.js';
 import { FinancialEntitiesProvider } from '../financial-entities.provider.js';
 import type { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 /**
  * A financial entity's own IRS code against a real database: an update that leaves it out keeps
@@ -47,9 +48,13 @@ function createProvider(): FinancialEntitiesProvider {
     {} as BusinessesOperationProvider,
     { invalidateTaxCategoryById: () => undefined } as unknown as TaxCategoriesProvider,
     // The owner has no admin context and no ledger lock: this suite is about what is stored.
-    { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) } as never,
+    {
+      getVerifiedAdminContext: async () => ({ ownerId: OWNER }),
+      getLedgerLockForUpdate: async () => null,
+    } as never,
     { log: async () => undefined } as never,
     { getLockedPeriodUse: async () => null } as never,
+    new ClassificationHistoryProvider(db),
   );
 }
 

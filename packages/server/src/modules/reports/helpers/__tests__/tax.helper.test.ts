@@ -18,6 +18,8 @@ import {
   computeDeferredTax,
   researchAndDevelopmentForTax,
 } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 const YEAR = 2025;
 const BANK_SORT_CODE = 100;
@@ -77,6 +79,8 @@ function fakeInjector(
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
 ) {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       SortCodesProvider,
       { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } },

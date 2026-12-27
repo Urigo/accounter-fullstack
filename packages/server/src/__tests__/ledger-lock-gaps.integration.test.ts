@@ -490,7 +490,7 @@ describe('gap 1: a charge with dates on both sides of the lock', () => {
 });
 
 /*
- * Gaps 2, 3, 5 and 6 of #5742 are open: each test below states what should hold and is marked
+ * Gaps 2, 3 and 6 of #5742 are open: each test below states what should hold and is marked
  * `it.fails`, so it turns red on the day the gap is closed and the mark has to come off.
  */
 describe('gap 2: a document of the locked year', () => {
@@ -624,7 +624,7 @@ describe('gap 4: locking a year (step 8 of the annual audit)', () => {
 });
 
 describe('gap 5: a ledger write that started before the lock moved', () => {
-  it.fails('reads the lock date when it writes, not when its request began', async () => {
+  it('reads the lock date when it writes, not when its request began', async () => {
     await setLedgerLock(null);
     const context = newLedgerContext();
     // The request reads the owner's admin context while the ledger is open: every request does,
