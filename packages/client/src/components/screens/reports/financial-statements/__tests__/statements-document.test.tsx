@@ -3,7 +3,7 @@ import type { StatementsDocument_statements$key } from '../../../../../relay/__g
 import { fragmentKey } from '../../../../../relay/testing.js';
 import { click } from '../../form-973-report/__tests__/dom.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
-import { StatementsDocument } from '../statements-document.js';
+import { COMPANY_PROPERTY, StatementsDocument } from '../statements-document.js';
 import { AUDITOR_REPORT, row, statementsFixture } from './document-fixture.js';
 
 vi.mock('react-relay', async importOriginal => ({
@@ -263,6 +263,96 @@ describe('StatementsDocument', () => {
     const typed = byTestId(notes, 'note-shareCapital').querySelector('[data-block="table"]')!;
     expect(texts(typed, 'th')).toEqual(['', 'רשום', 'מונפק ונפרע']);
     expect(texts(typed, 'tbody td')).toEqual(['מניות רגילות בנות 1 ש"ח', '10,000', '1,000']);
+  });
+
+  it('makes the text between asterisks bold, and takes everything else as text', async () => {
+    const el = await renderDocument({
+      notes: [
+        {
+          key: 'policies',
+          number: 1,
+          title: 'מדיניות חשבונאית',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTextBlock',
+              paragraphs: [
+                '**1. בסיס הדיווח**',
+                'הפחת מחושב בשיעור של **15%** לשנה <b>לא מודגש</b>.',
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const [heading, body] = [...byTestId(el, 'note-policies').querySelectorAll('p')];
+    expect(texts(heading!, 'strong')).toEqual(['1. בסיס הדיווח']);
+    expect(heading!.textContent).toBe('1. בסיס הדיווח');
+    // a sub-heading stays with the paragraph under it
+    expect(heading!.className).toContain('break-after-avoid');
+    expect(texts(body!, 'strong')).toEqual(['15%']);
+    expect(body!.textContent).toBe('הפחת מחושב בשיעור של 15% לשנה <b>לא מודגש</b>.');
+    expect(body!.querySelector('b')).toBeNull();
+    expect(body!.className).not.toContain('break-after-avoid');
+    // each paragraph is right to left whatever it starts with
+    expect(body!.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('lets a long note flow over pages, and keeps its heading and its tables together', async () => {
+    const el = await renderDocument();
+    const notes = byTestId(el, 'section-notes');
+    for (const note of notes.querySelectorAll('section')) {
+      // nothing keeps a whole note on one page, and its boxes are blocks, not flex items
+      expect(note.className).not.toContain('break-inside-avoid');
+      expect(note.className).not.toContain('flex');
+      expect(note.querySelector('h3')!.className).toContain('break-after-avoid');
+    }
+    const typed = byTestId(notes, 'note-shareCapital').querySelector('[data-block="table"]')!;
+    // a short table stays whole; its headings repeat on a page of a long one
+    expect(typed.className).toContain('break-inside-avoid');
+    expect(typed.querySelector('thead')!.className).toContain('table-header-group');
+    expect(typed.querySelector('thead')!.className).toContain('break-after-avoid');
+    const breakdown = byTestId(notes, 'breakdown-debtors-0');
+    expect(breakdown.className).toContain('break-inside-avoid');
+    const rows = [...breakdown.querySelectorAll('tbody tr')];
+    expect(rows[0]!.className).toContain('break-after-avoid');
+    expect(rows.at(-1)!.className).toContain('break-before-avoid');
+    expect(rows.every(row => row.className.includes('break-inside-avoid'))).toBe(true);
+  });
+
+  it('splits a long table between its rows, never after the first or before the last', async () => {
+    const cells = Array.from({ length: 30 }, (_unused, at) => [`שורה ${at + 1}`, `${at * 100}`]);
+    const el = await renderDocument({
+      notes: [
+        {
+          key: 'long',
+          number: 1,
+          title: 'טבלה ארוכה',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTableBlock',
+              columns: ['פריט', 'סכום'],
+              tableRows: cells,
+            },
+          ],
+        },
+      ],
+    });
+    const table = byTestId(el, 'note-long').querySelector('[data-block="table"]')!;
+    expect(table.className).not.toContain('break-inside-avoid');
+    const rows = [...table.querySelectorAll('tbody tr')];
+    expect(rows[0]!.className).toContain('break-after-avoid');
+    expect(rows[1]!.className).toBe('break-inside-avoid');
+    expect(rows.at(-1)!.className).toContain('break-before-avoid');
+  });
+
+  it('hands the company name to the printed page for its running header', async () => {
+    const el = await renderDocument();
+    expect(byTestId(el, 'statements-document').className).toContain('financial-statements-document');
+    expect(document.documentElement.style.getPropertyValue(COMPANY_PROPERTY)).toBe(
+      '"אקמה תוכנה בע\\22 מ"',
+    );
+    cleanup();
+    expect(document.documentElement.style.getPropertyValue(COMPANY_PROPERTY)).toBe('');
   });
 
   it('has no notes section when no note prints', async () => {

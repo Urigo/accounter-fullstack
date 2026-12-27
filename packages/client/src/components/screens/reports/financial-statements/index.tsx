@@ -20,19 +20,14 @@ import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '../../../ui/empty.js';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../../ui/empty.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReportControls } from '../tax-form-print-kit/index.js';
 import { statementsFileName } from './document-format.js';
 import { FinalizeDialog } from './finalize-dialog.js';
 import { parseSettings } from './settings-draft.js';
 import { SettingsEditor, type SavedStatementsSettings } from './settings-editor.js';
+import { StartSettings } from './start-settings.js';
 import { StatementsChecks } from './statements-checks.js';
 import { StatementsDocument } from './statements-document.js';
 import {
@@ -171,12 +166,18 @@ function FinancialStatementsScreen(): ReactElement {
 
   const { fetching: starting, initializeFinancialStatementsSettings } =
     useInitializeFinancialStatementsSettings();
-  const start = useCallback(async () => {
-    const started = await initializeFinancialStatementsSettings({ year });
-    if (started) {
-      setStored(started);
-    }
-  }, [initializeFinancialStatementsSettings, year]);
+  const start = useCallback(
+    async (fromYear: number | undefined) => {
+      // The year the person saw is named; with none, the server starts from the standard layout
+      const started = await initializeFinancialStatementsSettings(
+        fromYear === undefined ? { year } : { year, fromYear },
+      );
+      if (started) {
+        setStored(started);
+      }
+    },
+    [initializeFinancialStatementsSettings, year],
+  );
 
   // The settings editor stays mounted behind the other tabs, so its draft outlives a look at the
   // document; its tab says when there is something unsaved in it.
@@ -259,26 +260,14 @@ function FinancialStatementsScreen(): ReactElement {
       {!info && fetching && <AccounterBarSpinner />}
 
       {info && info.settings === null && (
-        <Empty className="border" data-testid="no-settings">
-          <EmptyHeader>
-            <EmptyTitle>{t('The statements of {year} have no settings yet', { year })}</EmptyTitle>
-            <EmptyDescription>
-              {info.inheritFromYear == null
-                ? t(
-                    'They will start from the standard layout of a small Israeli company. Rows are then linked to the template headings of the same name.',
-                  )
-                : t(
-                    'They will be copied from {fromYear}, with every note to be reviewed again. Rows are then linked to the template headings of the same name.',
-                    { fromYear: info.inheritFromYear },
-                  )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button type="button" disabled={starting} data-testid="start-settings" onClick={start}>
-              {t('Start the settings')}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <StartSettings
+          // A choice belongs to one year
+          key={year}
+          year={year}
+          inheritFromYear={info.inheritFromYear ?? null}
+          starting={starting}
+          onStart={start}
+        />
       )}
 
       {info && info.settings !== null && (

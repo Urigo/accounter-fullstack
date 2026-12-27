@@ -22,6 +22,7 @@ import {
   setAlwaysShow,
   setLabelWhenNegative,
   setLinks,
+  setNoteKey,
   setRowLabel,
   setSplitBySignTo,
   splitTargets,
@@ -42,6 +43,9 @@ const NEW_NOTE_ROW_LABEL = 'שורה חדשה';
 
 /** The value of the "keep them here" option: a select has no empty value */
 const NO_SPLIT = '__none__';
+
+/** The value of the "no note" option */
+const NO_NOTE = '__no_note__';
 
 function kindLabel(kind: StatementRow['kind'] | 'noteRow'): string {
   switch (kind) {
@@ -128,6 +132,46 @@ function SplitSelect({ row, targets, onChange }: SplitSelectProps): ReactElement
   );
 }
 
+type NoteSelectProps = {
+  item: StatementItemRow;
+  notes: StatementsSettings['notes'];
+  onChange: (noteKey: string | null) => void;
+};
+
+/** The note that details an item: its number prints beside the item in the statement. */
+function NoteSelect({ item, notes, onChange }: NoteSelectProps): ReactElement {
+  // A key that names no note is still shown, so that it can be seen and replaced
+  const unknown = item.noteKey !== undefined && !notes.some(note => note.key === item.noteKey);
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`note-of-${item.key}`}>
+      <Label>{t('Note that details it')}</Label>
+      <Select
+        value={item.noteKey ?? NO_NOTE}
+        onValueChange={value => onChange(value === NO_NOTE ? null : value)}
+      >
+        <SelectTrigger aria-label={t('The note that details {name}', { name: item.label })}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_NOTE}>{t('No note')}</SelectItem>
+          {notes.map((note, index) => (
+            <SelectItem key={note.key} value={note.key}>
+              <span dir="rtl">
+                {index + 1}. {note.title}
+              </span>
+            </SelectItem>
+          ))}
+          {unknown && item.noteKey !== undefined && (
+            <SelectItem value={item.noteKey}>
+              {t('{key} (no such note)', { key: item.noteKey })}
+            </SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 type ItemRowProps = {
   statement: StatementKey;
   item: StatementItemRow;
@@ -164,7 +208,7 @@ function ItemRow({
           {showMore ? t('Fewer options') : t('More options')}
         </Button>
       </div>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <TextField
           label={t('Label')}
           hebrew
@@ -184,6 +228,13 @@ function ItemRow({
             }
           />
         </div>
+        <NoteSelect
+          item={item}
+          notes={settings.notes}
+          onChange={noteKey =>
+            onChange(current => setNoteKey(current, statement, item.key, noteKey))
+          }
+        />
       </div>
       {showMore && (
         <div className="mt-3 flex flex-wrap items-end gap-4">

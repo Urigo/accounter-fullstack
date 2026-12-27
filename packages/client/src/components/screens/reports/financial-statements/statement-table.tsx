@@ -6,7 +6,9 @@ import {
   columnHeadings,
   figureText,
   referencedFootnotes,
+  rowBreakClasses,
   rowClasses,
+  WHOLE_TABLE_ROWS,
   type TableLayout,
 } from './document-format.js';
 
@@ -65,7 +67,9 @@ function Figure({
  * A table of amounts of the financial statements: a statement, the retained earnings movement or
  * the breakdown of an item in its note. One row per line, with the current year and, when it
  * prints, the prior one. A row is never split between two printed pages, and the headings repeat
- * on each page.
+ * on each page. A short table stays whole; a long one breaks between rows, never right after its
+ * first row or before its last, nor between a caption and its first row or a sum and the row
+ * above it.
  */
 export function StatementTable({
   rows: rowsKey,
@@ -83,7 +87,10 @@ export function StatementTable({
   const referenced = referencedFootnotes(rows, footnotes);
 
   return (
-    <div data-testid={testId}>
+    <div
+      data-testid={testId}
+      className={cn(rows.length <= WHOLE_TABLE_ROWS && 'break-inside-avoid')}
+    >
       <table className="w-full border-collapse text-sm">
         <colgroup>
           <col />
@@ -92,7 +99,7 @@ export function StatementTable({
             <col key={column} className="w-[34mm]" />
           ))}
         </colgroup>
-        <thead className="text-xs">
+        <thead className="table-header-group break-inside-avoid break-after-avoid text-xs">
           {over && (
             <tr>
               <th />
@@ -130,14 +137,14 @@ export function StatementTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => {
+          {rows.map((row, index) => {
             const classes = rowClasses(row.kind);
             return (
               <tr
                 key={row.key}
                 data-line-key={row.key}
                 data-kind={row.kind}
-                className={cn('break-inside-avoid', classes.row)}
+                className={cn(rowBreakClasses(index, rows.length, row.kind), classes.row)}
               >
                 <td className={cn('py-0.5 align-bottom', classes.label)}>
                   {row.label}

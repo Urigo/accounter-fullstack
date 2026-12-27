@@ -230,6 +230,16 @@ export function setAlwaysShow(
   });
 }
 
+/** The note that details an item, whose number prints beside it; null for none. */
+export function setNoteKey(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  noteKey: string | null,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item => withOptional(item, 'noteKey', noteKey));
+}
+
 /** The template nodes an item or a note row adds up. */
 export function setLinks(
   settings: StatementsSettings,
@@ -473,6 +483,19 @@ export function removeBlock(
   }));
 }
 
+/** Moves the block at a place of a note a place up or down. */
+export function moveBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  blockIndex: number,
+  direction: -1 | 1,
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: moved(note.blocks, blockIndex, direction),
+  }));
+}
+
 /** Replaces the block at a place of a note. */
 export function setBlock(
   settings: StatementsSettings,
@@ -537,6 +560,126 @@ export function setTableCell(
         : cells,
     ),
   };
+}
+
+// ── Prior-year figures ────────────────────────────────────────────────────────────────────────
+
+/** The fixed keys of the four rows of the retained earnings movement. */
+export const MOVEMENT_KEYS = ['opening', 'profit', 'dividend', 'closing'] as const;
+export type MovementKey = (typeof MOVEMENT_KEYS)[number];
+export const MOVEMENT_KEY_PREFIX = 'retainedEarningsMovement.';
+
+export type OverridableRow = {
+  key: string;
+  label: string;
+  kind: 'item' | 'noteRow' | 'subtotal' | 'total' | 'movement';
+};
+
+export type OverridableGroup = {
+  group: StatementKey | 'retainedEarnings';
+  rows: OverridableRow[];
+};
+
+/**
+ * The rows whose prior-year figure the settings can replace, in print order: the items, note rows,
+ * subtotals and totals of each statement, then the four rows of the retained earnings movement
+ * when the settings have one. A heading has no figure.
+ */
+export function overridableRows(settings: StatementsSettings): OverridableGroup[] {
+  const groups: OverridableGroup[] = STATEMENT_KEYS.map(statement => ({
+    group: statement,
+    rows: settings.statements[statement].flatMap((row): OverridableRow[] => {
+      if (row.kind === 'heading') {
+        return [];
+      }
+      if (row.kind !== 'item') {
+        return [{ key: row.key, label: row.label, kind: row.kind }];
+      }
+      return [
+        { key: row.key, label: row.label, kind: 'item' },
+        ...(row.noteRows ?? []).map((noteRow): OverridableRow => ({
+          key: noteRow.key,
+          label: noteRow.label,
+          kind: 'noteRow',
+        })),
+      ];
+    }),
+  }));
+  const movement = settings.retainedEarnings;
+  if (movement) {
+    groups.push({
+      group: 'retainedEarnings',
+      rows: MOVEMENT_KEYS.map(key => ({
+        key: `${MOVEMENT_KEY_PREFIX}${key}`,
+        label: movement.labels[key],
+        kind: 'movement',
+      })),
+    });
+  }
+  return groups;
+}
+
+/** The overrides whose key names no row any more: a save refuses them, so they can be removed. */
+export function orphanOverrides(settings: StatementsSettings): string[] {
+  const known = new Set(overridableRows(settings).flatMap(group => group.rows.map(row => row.key)));
+  return Object.keys(settings.priorOverrides ?? {}).filter(key => !known.has(key));
+}
+
+/**
+ * Sets the prior-year amount of a row, in shekels and positive on the row's own side. The remark
+ * the row already has is kept; a new override starts with none.
+ */
+export function setPriorOverrideAmount(
+  settings: StatementsSettings,
+  key: string,
+  amount: number,
+): StatementsSettings {
+  const current = settings.priorOverrides?.[key];
+  return {
+    ...settings,
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: { amount, remark: current?.remark ?? '' },
+    },
+  };
+}
+
+/** Sets the remark of a row's prior-year override; a row with no override has no remark. */
+export function setPriorOverrideRemark(
+  settings: StatementsSettings,
+  key: string,
+  remark: string,
+): StatementsSettings {
+  const current = settings.priorOverrides?.[key];
+  if (!current) {
+    return settings;
+  }
+  return {
+    ...settings,
+    priorOverrides: { ...settings.priorOverrides, [key]: { ...current, remark } },
+  };
+}
+
+/** Removes the prior-year override of a row. */
+export function removePriorOverride(settings: StatementsSettings, key: string): StatementsSettings {
+  if (!settings.priorOverrides || !(key in settings.priorOverrides)) {
+    return settings;
+  }
+  const { [key]: _removed, ...priorOverrides } = settings.priorOverrides;
+  return { ...settings, priorOverrides };
+}
+
+/**
+ * The amount a person typed, in shekels: digits with an optional minus sign, thousands separators
+ * and decimals. Null for anything else, an empty text included.
+ */
+export function parseAmount(text: string): number | null {
+  const compact = text.replace(/[\s,]/g, '').replace(/^\u2212/, '-');
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(compact)) {
+    return null;
+  }
+  const amount = Number(compact);
+  return Number.isFinite(amount) ? amount : null;
 }
 
 // ── Template nodes ────────────────────────────────────────────────────────────────────────────

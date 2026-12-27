@@ -12,6 +12,7 @@ import { Spinner } from '../../../ui/spinner.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import type { ChangeSettings } from './fields.js';
 import { NotesSection } from './notes-section.js';
+import { PriorYearSection } from './prior-year-section.js';
 import { RetainedEarningsSection } from './retained-earnings-section.js';
 import {
   countFlags,
@@ -179,6 +180,7 @@ export function SettingsEditor({
           <TabsTrigger value="profitAndLoss">{t('Profit and loss')}</TabsTrigger>
           <TabsTrigger value="retainedEarnings">{t('Retained earnings')}</TabsTrigger>
           <TabsTrigger value="notes">{t('Notes')}</TabsTrigger>
+          <TabsTrigger value="priorYear">{t('Prior year')}</TabsTrigger>
           <TabsTrigger value="signing">{t('Signing')}</TabsTrigger>
         </TabsList>
         <TabsContent value="balanceSheet">
@@ -208,6 +210,9 @@ export function SettingsEditor({
         </TabsContent>
         <TabsContent value="notes">
           <NotesSection settings={draft} onChange={change} />
+        </TabsContent>
+        <TabsContent value="priorYear">
+          <PriorYearSection settings={draft} onChange={change} />
         </TabsContent>
         <TabsContent value="signing">
           <SigningSection settings={draft} onChange={change} />

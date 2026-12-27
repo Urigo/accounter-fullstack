@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
@@ -6,7 +6,12 @@ import type { StatementsDocument_statements$key } from '../../../../relay/__gene
 import { Button } from '../../../ui/button.js';
 import { Blank, FormSheet, ReloadingFade } from '../tax-form-print-kit/index.js';
 import { DOCUMENT_CAPTIONS } from './document-captions.js';
-import { asOfYearEnd, hebrewLongDate } from './document-format.js';
+import {
+  asOfYearEnd,
+  cssString,
+  hebrewLongDate,
+  keepAbbreviationStops,
+} from './document-format.js';
 import { StatementTable } from './statement-table.js';
 import { StatementsNotes } from './statements-notes.js';
 
@@ -73,6 +78,12 @@ const documentFragment = graphql`
   }
 `;
 
+/**
+ * The custom property the printed pages read the company's name from, for their running header
+ * (`@page statements` in `index.css`). A page's margin takes its values from the root element.
+ */
+export const COMPANY_PROPERTY = '--statements-company';
+
 /** The serif face and the text size of the whole document, on screen as in print */
 const DOCUMENT_STYLE = 'font-serif text-sm leading-relaxed';
 
@@ -106,7 +117,9 @@ function DocumentSection({
         <header className="relative mb-6 text-center">
           {draft && (
             <span
-              className="absolute end-0 top-0 border border-gray-900 px-2 text-xs font-bold tracking-widest"
+              // A pixel under the top: at the very top of a section that starts a printed page,
+              // the browser draws the mark's upper border at the foot of the page before
+              className="absolute end-0 top-px border border-gray-900 px-2 text-xs font-bold tracking-widest"
               data-testid="draft-mark"
             >
               {DOCUMENT_CAPTIONS.draft}
@@ -137,7 +150,8 @@ type Props = {
  * when there is one, the balance sheet with who approved it, the profit and loss with the retained
  * earnings movement, and the notes. Hebrew and right to left whatever the interface language is.
  * Each section is a sheet of the print kit, so the page prints as the document alone, on A4, a
- * section per page.
+ * section per page. Every printed page but the cover has the company's name on top and its number
+ * at the bottom (`@page statements` in `index.css`).
  */
 export function StatementsDocument({ data, fetching, toolbar, notice }: Props): ReactElement {
   const statements = useFragment(documentFragment, data);
@@ -158,11 +172,22 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
   const draft = statements.status === 'DRAFT';
   const table = { year, hasComparatives, noteCaption: titles.note, currency: titles.currency };
   const section = { company: company.name, draft };
+  // The running header of the printed pages: the company's name, handed to the page rule
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty(COMPANY_PROPERTY, cssString(company.name));
+    return () => {
+      root.style.removeProperty(COMPANY_PROPERTY);
+    };
+  }, [company.name]);
   const approvalDate = hebrewLongDate(approval.date);
   const reportDate = hebrewLongDate(auditorReport?.date);
 
   return (
-    <div className="flex flex-col gap-4 print:block" data-testid="statements-document">
+    <div
+      className="financial-statements-document flex flex-col gap-4 print:block"
+      data-testid="statements-document"
+    >
       <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
         {toolbar}
         <Button
@@ -215,8 +240,8 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
           <DocumentSection testId="section-auditorReport" title={auditorReport.title} {...section}>
             <div className="flex flex-col gap-3">
               {auditorReport.paragraphs.map((paragraph, index) => (
-                <p key={index} className="whitespace-pre-line text-justify">
-                  {paragraph}
+                <p key={index} dir="rtl" className="whitespace-pre-line text-justify">
+                  {keepAbbreviationStops(paragraph)}
                 </p>
               ))}
             </div>
