@@ -1,7 +1,6 @@
 ---
 '@accounter/server': minor
 '@accounter/client': minor
-'@accounter-helper/migrations': patch
 ---
 
 Form 973 Part D: R&D tools that were used in Israel count as R&D in Israel. The profile's Part D
