@@ -17,7 +17,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *    and the removed user of `BusinessUser` entries), permission overrides, and the dynamic report
  *    snapshot author, approval stamps (`leaf_approvals[*].setBy`), comment authors and thread resolvers,
  *    discussion authors, mentions and resolvers, saved report views, agent feedback, workspace request
- *    decisions, the employee a user is, and who created or approved payroll records.
+ *    decisions, the employee a user is, who finalized financial statements, and who created or approved
+ *    payroll records.
  * 4. Backfills `user_accounts` from `business_users` and points `business_users.user_id` at it.
  *
  * The foreign keys onto `business_users(user_id, business_id)` are re-added with `ON UPDATE CASCADE`,
@@ -334,6 +335,7 @@ export default {
             ('employee_tax_profiles', 'created_by'),
             ('employee_terms', 'created_by'),
             ('employees', 'user_id'),
+            ('financial_statements', 'finalized_by'),
             ('payroll_employer_settings', 'updated_by'),
             ('payroll_leave_days', 'created_by'),
             ('payroll_month_inputs', 'approved_by'),

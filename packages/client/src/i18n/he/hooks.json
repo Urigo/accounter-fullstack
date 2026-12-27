@@ -698,5 +698,8 @@
   "Changing the role": "משנה את התפקיד",
   "Error changing the role": "שגיאה בשינוי התפקיד",
   "The role was changed": "התפקיד שונה",
-  "They no longer have access to this business.": "אין להם יותר גישה לעסק הזה."
+  "They no longer have access to this business.": "אין להם יותר גישה לעסק הזה.",
+  "Saving equity settings": "שומר הגדרות הון",
+  "Error saving equity settings": "שגיאה בשמירת הגדרות ההון",
+  "Equity settings were saved": "הגדרות ההון נשמרו"
 }

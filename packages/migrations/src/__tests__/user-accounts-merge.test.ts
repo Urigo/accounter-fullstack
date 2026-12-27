@@ -186,6 +186,14 @@ describe('user accounts: merge split identities migration', () => {
         VALUES (${id(66)}, 'auth0|dan', 'dan@example.com', 'Dan Ltd', '1', 'Leumi', 'DECLINED',
           '2026-05-01', ${A2})
       `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.financial_statements
+          (owner_id, year, settings, finalized_at, finalized_by, updated_at)
+        VALUES
+          (${B1}, 2025, '{}', NULL, NULL, '2026-05-01'),
+          (${B2}, 2024, '{}', '2026-04-01', ${BOB_ID}, '2026-05-01'),
+          (${B2}, 2025, '{}', '2026-05-01', ${A2}, '2026-05-01')
+      `);
     });
 
     // As production runs them: a role that owns the tables but is no superuser, so forced row-level
@@ -417,6 +425,28 @@ describe('user accounts: merge split identities migration', () => {
       `,
     );
     expect(decidedBy).toBe(A1);
+  });
+
+  it('repoints who finalized financial statements, keeping when they were last updated', async () => {
+    const statements = await testPool.any(
+      sql.type(
+        z.object({
+          owner_id: z.string(),
+          year: z.number(),
+          finalized_by: z.string().nullable(),
+          untouched: z.boolean(),
+        }),
+      )`
+        SELECT owner_id, year, finalized_by, updated_at = '2026-05-01' AS untouched
+        FROM accounter_schema.financial_statements
+        ORDER BY owner_id, year
+      `,
+    );
+    expect(statements).toEqual([
+      { owner_id: B1, year: 2025, finalized_by: null, untouched: true },
+      { owner_id: B2, year: 2024, finalized_by: BOB_ID, untouched: true },
+      { owner_id: B2, year: 2025, finalized_by: A1, untouched: true },
+    ]);
   });
 
   it('knows every column that names a user', async () => {

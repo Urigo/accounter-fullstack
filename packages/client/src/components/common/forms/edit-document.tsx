@@ -183,6 +183,14 @@ function EditDocumentForm({
 
   const onSubmit: SubmitHandler<UpdateDocumentFieldsInput> = async data => {
     const fields = relevantDataPicker(data, dirtyFields as MakeBoolean<typeof data>);
+    // An amount the document does not have can still hold a currency: the amount field registers
+    // one, and the effect below copies it onto the VAT. react-hook-form may count that as a
+    // change, and the server refuses an amount with no number. There is nothing to save in it.
+    for (const key of ['amount', 'vat'] as const) {
+      if (fields?.[key] && typeof fields[key].raw !== 'number') {
+        delete fields[key];
+      }
+    }
     if (fields && Object.keys(fields).length > 0) {
       const updated = await updateDocument({ documentId: document.id, fields });
       if (!updated) {

@@ -338,5 +338,7 @@
   "Failed to save the view": "שמירת התצוגה נכשלה",
   "This saved view was not found": "התצוגה השמורה לא נמצאה",
   "Failed to delete the view": "מחיקת התצוגה נכשלה",
-  "Saving a report view returned no row": "שמירת התצוגה לא החזירה תוצאה"
+  "Saving a report view returned no row": "שמירת התצוגה לא החזירה תוצאה",
+  "The retained earnings account must be a balance sheet tax category, not one with a profit and loss sort code (800 to 999)": "חשבון יתרת העודפים חייב להיות קטגוריית מס מאזנית, ולא קטגוריה עם קוד מיון של רווח והפסד (800 עד 999)",
+  "The retained earnings account cannot be replaced while a ledger lock is set, because the reports of the locked years open on it": "לא ניתן להחליף את חשבון יתרת העודפים כשמוגדרת נעילת הנהלת חשבונות, כי הדוחות של השנים הנעולות נפתחים עליו"
 }
