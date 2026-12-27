@@ -1,0 +1,350 @@
+import { type ReactElement } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { t } from '../../../../i18n/index.js';
+import { Badge } from '../../../ui/badge.js';
+import { Button } from '../../../ui/button.js';
+import { Checkbox } from '../../../ui/checkbox.js';
+import { Input } from '../../../ui/input.js';
+import { Label } from '../../../ui/label.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../ui/select.js';
+import { ListActions, TextAreaField, TextField, type ChangeSettings } from './fields.js';
+import {
+  addBlock,
+  addNote,
+  addTableColumn,
+  addTableRow,
+  breakdownItems,
+  moveNote,
+  removeBlock,
+  removeNote,
+  removeTableColumn,
+  removeTableRow,
+  setBlock,
+  setTableCell,
+  setTableColumnName,
+  updateNote,
+} from './settings-draft.js';
+import type {
+  StatementNote,
+  StatementNoteBlock,
+  StatementsSettings,
+  StatementTableBlock,
+} from './settings-types.js';
+
+/** The title a new note starts with: it prints in the Hebrew document, and must not be empty */
+const NEW_NOTE_TITLE = 'ביאור חדש';
+
+/** What a note's text can name; the document fills each in when it is built. */
+export const TEXT_VARIABLES = [
+  '{{company}}',
+  '{{year}}',
+  '{{priorYear}}',
+  '{{periodEnd}}',
+  '{{priorPeriodEnd}}',
+  '{{approvalDate}}',
+] as const;
+
+type TableEditorProps = {
+  table: StatementTableBlock;
+  onChange: (table: StatementTableBlock) => void;
+};
+
+/** A table typed by a person: column names, and cells as text. */
+function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
+  return (
+    <div className="flex flex-col gap-2" data-block="table">
+      <div className="overflow-x-auto">
+        <table className="w-full border-separate border-spacing-1" dir="rtl">
+          <thead>
+            <tr>
+              {table.columns.map((name, column) => (
+                // A column has no identity but its place
+                // oxlint-disable-next-line react/no-array-index-key
+                <th key={column} className="font-normal">
+                  <div className="flex items-center gap-1">
+                    <Input
+                      value={name}
+                      aria-label={t('Name of column {number}', { number: column + 1 })}
+                      onChange={event =>
+                        onChange(setTableColumnName(table, column, event.target.value))
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('Remove column {number}', { number: column + 1 })}
+                      onClick={() => onChange(removeTableColumn(table, column))}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </div>
+                </th>
+              ))}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((cells, row) => (
+              // oxlint-disable-next-line react/no-array-index-key
+              <tr key={row}>
+                {table.columns.map((_name, column) => (
+                  // oxlint-disable-next-line react/no-array-index-key
+                  <td key={column}>
+                    <Input
+                      value={cells[column] ?? ''}
+                      aria-label={t('Row {row}, column {column}', {
+                        row: row + 1,
+                        column: column + 1,
+                      })}
+                      onChange={event =>
+                        onChange(setTableCell(table, row, column, event.target.value))
+                      }
+                    />
+                  </td>
+                ))}
+                <td>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('Remove row {number}', { number: row + 1 })}
+                    onClick={() => onChange(removeTableRow(table, row))}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(addTableRow(table))}
+        >
+          <Plus aria-hidden="true" />
+          {t('Add a row')}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(addTableColumn(table))}
+        >
+          <Plus aria-hidden="true" />
+          {t('Add a column')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function blockName(type: StatementNoteBlock['type']): string {
+  switch (type) {
+    case 'text':
+      return t('Text');
+    case 'table':
+      return t('Table');
+    case 'breakdown':
+      return t('Breakdown of an item');
+  }
+}
+
+type BlockEditorProps = {
+  note: StatementNote;
+  block: StatementNoteBlock;
+  index: number;
+  breakdowns: { key: string; label: string }[];
+  onChange: (block: StatementNoteBlock) => void;
+};
+
+function BlockEditor({ note, block, index, breakdowns, onChange }: BlockEditorProps): ReactElement {
+  switch (block.type) {
+    case 'text':
+      return (
+        <TextAreaField
+          label={blockName('text')}
+          value={block.body}
+          testId={`note-text-${note.key}-${index}`}
+          hint={
+            <>
+              {t('The text can name these, and the document fills them in:')}{' '}
+              <span dir="ltr">{TEXT_VARIABLES.join(' ')}</span>
+            </>
+          }
+          onChange={body => onChange({ type: 'text', body })}
+        />
+      );
+    case 'table':
+      return <TableEditor table={block} onChange={onChange} />;
+    case 'breakdown':
+      return (
+        <div className="flex flex-col gap-1.5" data-block="breakdown">
+          <Label>{t('The item whose note rows are listed, with both years and a total')}</Label>
+          <Select
+            value={block.itemKey}
+            onValueChange={itemKey => onChange({ type: 'breakdown', itemKey })}
+          >
+            <SelectTrigger className="w-72" aria-label={t('Item to break down')}>
+              <SelectValue placeholder={t('Choose an item')} />
+            </SelectTrigger>
+            <SelectContent>
+              {breakdowns.map(item => (
+                <SelectItem key={item.key} value={item.key}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {breakdowns.length === 0 && (
+            <p className="text-xs text-gray-500">{t('No item has note rows yet.')}</p>
+          )}
+        </div>
+      );
+  }
+}
+
+type NoteCardProps = {
+  note: StatementNote;
+  number: number;
+  isFirst: boolean;
+  isLast: boolean;
+  settings: StatementsSettings;
+  onChange: ChangeSettings;
+};
+
+function NoteCard({
+  note,
+  number,
+  isFirst,
+  isLast,
+  settings,
+  onChange,
+}: NoteCardProps): ReactElement {
+  const breakdowns = breakdownItems(settings);
+  return (
+    <li className="rounded-lg border bg-white p-3" data-note-key={note.key}>
+      <div className="flex flex-wrap items-end gap-3">
+        <Badge variant="secondary" className="mb-2">
+          {t('Note {number}', { number })}
+        </Badge>
+        <TextField
+          label={t('Title')}
+          hebrew
+          className="grow"
+          value={note.title}
+          testId={`note-title-${note.key}`}
+          onChange={title =>
+            onChange(current => updateNote(current, note.key, n => ({ ...n, title })))
+          }
+        />
+        <Label className="h-9">
+          <Checkbox
+            checked={note.reviewed}
+            data-testid={`note-reviewed-${note.key}`}
+            onCheckedChange={checked =>
+              onChange(current =>
+                updateNote(current, note.key, n => ({ ...n, reviewed: checked === true })),
+              )
+            }
+          />
+          {t('Reviewed')}
+        </Label>
+        <ListActions
+          name={note.title}
+          onMoveUp={
+            isFirst ? undefined : () => onChange(current => moveNote(current, note.key, -1))
+          }
+          onMoveDown={
+            isLast ? undefined : () => onChange(current => moveNote(current, note.key, 1))
+          }
+          onRemove={() => onChange(current => removeNote(current, note.key))}
+        />
+      </div>
+      <ul className="mt-3 flex flex-col gap-3">
+        {note.blocks.map((block, index) => (
+          // A block has no identity but its place
+          // oxlint-disable-next-line react/no-array-index-key
+          <li key={index} className="flex items-start gap-2 rounded-md bg-gray-50 p-2">
+            <div className="min-w-0 grow">
+              <BlockEditor
+                note={note}
+                block={block}
+                index={index}
+                breakdowns={breakdowns}
+                onChange={next => onChange(current => setBlock(current, note.key, index, next))}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
+              onClick={() => onChange(current => removeBlock(current, note.key, index))}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {(['text', 'table', 'breakdown'] as const).map(type => (
+          <Button
+            key={type}
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`add-${type}-${note.key}`}
+            onClick={() => onChange(current => addBlock(current, note.key, type))}
+          >
+            <Plus aria-hidden="true" />
+            {blockName(type)}
+          </Button>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+type Props = { settings: StatementsSettings; onChange: ChangeSettings };
+
+/** The notes, in the order they print: titles, texts, typed tables and breakdowns. */
+export function NotesSection({ settings, onChange }: Props): ReactElement {
+  return (
+    <div className="flex flex-col gap-3" data-testid="notes">
+      <ul className="flex flex-col gap-3">
+        {settings.notes.map((note, index) => (
+          <NoteCard
+            key={note.key}
+            note={note}
+            number={index + 1}
+            isFirst={index === 0}
+            isLast={index === settings.notes.length - 1}
+            settings={settings}
+            onChange={onChange}
+          />
+        ))}
+      </ul>
+      <Button
+        type="button"
+        variant="outline"
+        className="w-fit"
+        data-testid="add-note"
+        onClick={() => onChange(current => addNote(current, NEW_NOTE_TITLE))}
+      >
+        <Plus aria-hidden="true" />
+        {t('Add a note')}
+      </Button>
+    </div>
+  );
+}

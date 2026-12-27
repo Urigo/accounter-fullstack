@@ -1,0 +1,513 @@
+import React, { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buttonByText, click, typeInto } from '../../form-973-report/__tests__/dom.js';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
+import { FinancialStatements } from '../index.js';
+import { serializeSettings } from '../settings-draft.js';
+import type { StatementsSettings } from '../settings-types.js';
+import {
+  BALANCE_SHEET_NODES,
+  PROFIT_AND_LOSS_NODES,
+  reportOf,
+  settingsFixture,
+} from './fixtures.js';
+
+const { useQueryMock, navigateMock, saveMock, initializeMock, location, selects } = vi.hoisted(() => ({
+  selects: new Map<string, (value: string) => void>(),
+  useQueryMock: vi.fn(),
+  navigateMock: vi.fn(),
+  saveMock: vi.fn(),
+  initializeMock: vi.fn(),
+  location: { search: '?year=2025' },
+}));
+
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
+
+vi.mock('react-router', () => ({
+  useNavigate: () => navigateMock,
+  useSearchParams: () => [new URLSearchParams(location.search)],
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) =>
+    React.createElement('a', { href: to }, children),
+}));
+
+vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', () => ({
+  useSaveFinancialStatementsSettings: () => ({
+    fetching: false,
+    saveFinancialStatementsSettings: saveMock,
+  }),
+}));
+
+vi.mock('../../../../../hooks/use-initialize-financial-statements-settings.js', () => ({
+  useInitializeFinancialStatementsSettings: () => ({
+    fetching: false,
+    initializeFinancialStatementsSettings: initializeMock,
+  }),
+}));
+
+vi.mock('../../../../../hooks/use-business-year-range.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../hooks/use-business-year-range.js')>()),
+  useBusinessYearRange: () => ({ minYear: 2020, maxYear: 2026, fetching: false }),
+}));
+
+// Radix's select needs layout the test DOM does not have. The stand-in keeps each select's handler
+// by its value, so a test can choose from one.
+vi.mock('../../../../ui/select.js', () => ({
+  Select: ({
+    children,
+    value,
+    onValueChange,
+  }: {
+    children: React.ReactNode;
+    value?: string;
+    onValueChange?: (value: string) => void;
+  }) => {
+    if (value !== undefined && onValueChange) {
+      selects.set(value, onValueChange);
+    }
+    return React.createElement('div', null, children);
+  },
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: () => null,
+  SelectItem: () => null,
+}));
+
+type Info = {
+  id: string;
+  year: number;
+  settings: string | null;
+  inheritFromYear: number | null;
+  balanceSheetTemplateName: string | null;
+  profitAndLossTemplateName: string | null;
+  finalizedAt: string | null;
+  updatedAt: string | null;
+};
+
+function info(over: Partial<Info> = {}): Info {
+  return {
+    id: 'owner:2025',
+    year: 2025,
+    settings: serializeSettings(settingsFixture()),
+    inheritFromYear: null,
+    balanceSheetTemplateName: 'Balance sheet 2025',
+    profitAndLossTemplateName: 'Profit and loss 2025',
+    finalizedAt: null,
+    updatedAt: '2026-03-01T10:00:00.000Z',
+    ...over,
+  };
+}
+
+type Variables = Record<string, unknown>;
+let templateVariables: Variables[] = [];
+let templatePauses: (boolean | undefined)[] = [];
+
+/** Answers each query by its document: the settings and the templates */
+function answer(settingsInfo: Info, templatesError?: Error) {
+  useQueryMock.mockImplementation(
+    ({ query, variables, pause }: { query: string; variables: Variables; pause?: boolean }) => {
+      if (query === 'FinancialStatementsQuery') {
+        return [{ data: { financialStatementsSettings: settingsInfo }, fetching: false }, vi.fn()];
+      }
+      if (query === 'StatementTemplatesQuery') {
+        templateVariables.push(variables);
+        templatePauses.push(pause);
+        if (templatesError) {
+          return [{ data: undefined, fetching: false, error: templatesError }, vi.fn()];
+        }
+        return [
+          {
+            data: pause
+              ? undefined
+              : {
+                  balanceSheet: reportOf('Balance sheet 2025', BALANCE_SHEET_NODES),
+                  profitAndLoss: reportOf('Profit and loss 2025', PROFIT_AND_LOSS_NODES),
+                },
+            fetching: false,
+          },
+          vi.fn(),
+        ];
+      }
+      throw new Error(`Unexpected query ${query}`);
+    },
+  );
+}
+
+const sentSettings = (): StatementsSettings =>
+  JSON.parse((saveMock.mock.calls[0]![0] as { settings: string }).settings) as StatementsSettings;
+
+const rowOf = (el: HTMLElement, key: string): HTMLElement => {
+  const row = el.querySelector<HTMLElement>(`[data-row-key="${key}"]`);
+  if (!row) {
+    throw new Error(`No row "${key}"`);
+  }
+  return row;
+};
+
+/** Opens a row's picker and toggles one template node in it; the list is portaled to the body */
+async function toggleLink(el: HTMLElement, rowKey: string, nodeId: string): Promise<void> {
+  await click(byTestId(el, `links-${rowKey}`).querySelector('button[aria-haspopup="dialog"]'));
+  await click(document.body.querySelector(`[data-node-id="${nodeId}"]`));
+}
+
+/** Radix tabs change on mouse down, not on click */
+async function openTab(el: HTMLElement, name: string): Promise<void> {
+  const tab = [...el.querySelectorAll('[role="tab"]')].find(t => t.textContent === name);
+  if (!tab) {
+    throw new Error(`No tab "${name}"`);
+  }
+  await act(async () => {
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  });
+}
+
+async function typeIntoArea(area: HTMLTextAreaElement, value: string): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setter.call(area, value);
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('FinancialStatements', () => {
+  beforeEach(() => {
+    useQueryMock.mockReset();
+    navigateMock.mockClear();
+    selects.clear();
+    saveMock.mockReset().mockImplementation(async ({ settings }: { settings: string }) => ({
+      saved: info({ settings, updatedAt: '2026-03-02T10:00:00.000Z' }),
+      refusal: null,
+    }));
+    initializeMock.mockReset();
+    templateVariables = [];
+    templatePauses = [];
+    location.search = '?year=2025';
+  });
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+
+  it('shows the year, its templates and the settings tab', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+
+    expect(el.querySelector('h2')?.textContent).toBe('Financial statements 2025');
+    const templates = byTestId(el, 'statement-templates').textContent;
+    expect(templates).toContain('Balance sheet 2025');
+    expect(templates).toContain('Profit and loss 2025');
+    expect(el.querySelector('[data-testid="template-hint"]')).toBeNull();
+    expect([...el.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
+      'Settings',
+      'Balance sheet',
+      'Profit and loss',
+      'Retained earnings',
+      'Notes',
+      'Signing',
+    ]);
+    expect(useQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: 'FinancialStatementsQuery', variables: { year: 2025 } }),
+    );
+    expect(templateVariables.at(-1)).toEqual({
+      balanceSheet: 'Balance sheet 2025',
+      profitAndLoss: 'Profit and loss 2025',
+      withBalanceSheet: true,
+      withProfitAndLoss: true,
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('puts the year it falls back to in the URL', async () => {
+    location.search = '?year=soon';
+    answer(info({ year: new Date().getFullYear() - 1 }));
+    await render(<FinancialStatements />);
+    expect(navigateMock).toHaveBeenCalledWith(
+      { search: `?year=${new Date().getFullYear() - 1}` },
+      { replace: true },
+    );
+  });
+
+  it('points at the annual audit when a template is missing, and asks for the one there is', async () => {
+    answer(info({ profitAndLossTemplateName: null }));
+    const el = await render(<FinancialStatements />);
+
+    const hint = byTestId(el, 'template-hint');
+    expect(hint.querySelector('a')?.getAttribute('href')).toBe('/workflows/annual-audit/2025');
+    expect(byTestId(el, 'statement-templates').textContent).toContain('No template chosen');
+    expect(templateVariables.at(-1)).toMatchObject({
+      balanceSheet: 'Balance sheet 2025',
+      withBalanceSheet: true,
+      withProfitAndLoss: false,
+    });
+  });
+
+  it('starts the settings of a year that has none, from the standard layout', async () => {
+    answer(
+      info({ settings: null, updatedAt: null, balanceSheetTemplateName: null, profitAndLossTemplateName: null }),
+    );
+    initializeMock.mockResolvedValue(info());
+    const el = await render(<FinancialStatements />);
+
+    expect(byTestId(el, 'no-settings').textContent).toContain('standard layout');
+    expect(el.querySelector('[data-testid="settings-editor"]')).toBeNull();
+    // no settings and no templates: nothing is asked about templates
+    expect(templatePauses.every(Boolean)).toBe(true);
+
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenCalledWith({ year: 2025 });
+    // the answer of the start is shown without reading the year again
+    expect(el.querySelector('[data-testid="no-settings"]')).toBeNull();
+    expect(byTestId(el, 'settings-editor')).toBeTruthy();
+    expect(byTestId(el, 'statement-templates').textContent).toContain('Balance sheet 2025');
+  });
+
+  it('says which year a start copies from', async () => {
+    answer(info({ settings: null, inheritFromYear: 2024 }));
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'no-settings').textContent).toContain('copied from 2024');
+  });
+
+  it('keeps the empty state when the start failed', async () => {
+    answer(info({ settings: null }));
+    initializeMock.mockResolvedValue(undefined);
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'start-settings'));
+    expect(byTestId(el, 'no-settings')).toBeTruthy();
+  });
+
+  it('flags the rows with no links and the links the template no longer has', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+
+    const flagsOf = (key: string) =>
+      [...rowOf(el, key).querySelectorAll(':scope > div [data-flag]')].map(flag =>
+        flag.getAttribute('data-flag'),
+      );
+    expect(flagsOf('cash')).toEqual(['unlinked']);
+    expect(flagsOf('customers')).toEqual([]);
+    expect(flagsOf('debtors.supplierAdvances')).toEqual(['unlinked']);
+    expect(flagsOf('debtors.government')).toEqual([]);
+    expect(flagsOf('suppliers')).toEqual(['missing']);
+    expect(rowOf(el, 'suppliers').querySelector('[data-missing]')?.textContent).toContain(
+      'Not in the template: bs-gone',
+    );
+    // a linked row shows its nodes by their path
+    expect(byTestId(el, 'links-customers').textContent).toContain('נכסים שוטפים > לקוחות');
+    const counts = byTestId(el, 'flag-counts').textContent;
+    expect(counts).toContain('2 rows are not linked');
+    expect(counts).toContain('1 row links to something the template no longer has');
+  });
+
+  it('shows the terms of a subtotal read-only', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const subtotal = rowOf(el, 'currentAssets');
+    expect(subtotal.querySelector('input')).toBeNull();
+    expect(subtotal.textContent).toContain('+ מזומנים ושווי מזומנים');
+  });
+
+  it('saves the whole settings with an edited label and new links', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const save = byTestId(el, 'save-settings') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(el.querySelector('[data-testid="unsaved"]')).toBeNull();
+
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'מזומנים בבנקים');
+    await toggleLink(el, 'cash', 'bs-current');
+    await toggleLink(el, 'debtors.supplierAdvances', 'bs-advances');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    expect(save.disabled).toBe(false);
+    // the row is linked now, so its flag is gone
+    expect(rowOf(el, 'cash').querySelector(':scope > div [data-flag]')).toBeNull();
+
+    await click(save);
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect((saveMock.mock.calls[0]![0] as { year: number }).year).toBe(2025);
+    const expected = settingsFixture();
+    const [, cash, , debtors] = expected.statements.balanceSheet;
+    if (cash?.kind !== 'item' || debtors?.kind !== 'item') {
+      throw new Error('The fixture changed');
+    }
+    cash.label = 'מזומנים בבנקים';
+    cash.nodeIds = ['bs-current'];
+    debtors.noteRows![1]!.nodeIds = ['bs-advances'];
+    expect(sentSettings()).toEqual(expected);
+
+    // what the server stored is the new baseline
+    expect(el.querySelector('[data-testid="unsaved"]')).toBeNull();
+    expect(byTestId(el, 'all-saved')).toBeTruthy();
+    expect((byTestId(el, 'label-cash') as HTMLInputElement).value).toBe('מזומנים בבנקים');
+  });
+
+  it('removes a link from its chip', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'links-suppliers').querySelector('li button'));
+    await click(byTestId(el, 'save-settings'));
+    const suppliers = sentSettings().statements.balanceSheet.find(row => row.key === 'suppliers');
+    expect(suppliers).toMatchObject({ nodeIds: [] });
+  });
+
+  it('adds a note row to an item', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'add-note-row-customers'));
+    expect(rowOf(el, 'customers.row1')).toBeTruthy();
+    await click(byTestId(el, 'save-settings'));
+    const customers = sentSettings().statements.balanceSheet.find(row => row.key === 'customers');
+    expect(customers).toMatchObject({
+      noteRows: [{ key: 'customers.row1', label: 'שורה חדשה', nodeIds: [] }],
+    });
+  });
+
+  it("lists the server's sentences when it refuses the settings, and keeps the draft", async () => {
+    answer(info());
+    saveMock.mockResolvedValue({
+      saved: null,
+      refusal: [
+        'The row "currentAssets" adds up "nothing", which is not an item, a subtotal or a total of the same statement.\nThe item "debtors" points at the note "gone", which does not exist.',
+      ],
+    });
+    const el = await render(<FinancialStatements />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+
+    const sentences = [...byTestId(el, 'save-refusal').querySelectorAll('li')].map(
+      li => li.textContent,
+    );
+    expect(sentences).toEqual([
+      'The row "currentAssets" adds up "nothing", which is not an item, a subtotal or a total of the same statement.',
+      'The item "debtors" points at the note "gone", which does not exist.',
+    ]);
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    expect((byTestId(el, 'label-cash') as HTMLInputElement).value).toBe('קופה');
+
+    // a save that goes through clears the list
+    saveMock.mockImplementation(async ({ settings }: { settings: string }) => ({
+      saved: info({ settings }),
+      refusal: null,
+    }));
+    await click(byTestId(el, 'save-settings'));
+    expect(el.querySelector('[data-testid="save-refusal"]')).toBeNull();
+  });
+
+  it('edits the notes: a text, the reviewed mark, the order and a new note', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+
+    const text = byTestId(el, 'note-text-general-0') as HTMLTextAreaElement;
+    expect(text.getAttribute('dir')).toBe('rtl');
+    expect(text.parentElement?.textContent).toContain('{{company}} {{year}} {{priorYear}}');
+    await typeIntoArea(text, '{{company}} עוסקת בפיתוח תוכנה.');
+    await click(byTestId(el, 'note-reviewed-general'));
+    await click(buttonByText(el, 'Add a note'));
+    await click(el.querySelector('[aria-label="Move כללי down"]'));
+    await click(byTestId(el, 'save-settings'));
+
+    const { notes } = sentSettings();
+    expect(notes.map(note => note.key)).toEqual(['debtors', 'general', 'shareCapital', 'note1']);
+    expect(notes[1]).toEqual({
+      key: 'general',
+      title: 'כללי',
+      reviewed: true,
+      blocks: [{ type: 'text', body: '{{company}} עוסקת בפיתוח תוכנה.' }],
+    });
+  });
+
+  it('edits who signs', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Signing');
+    await typeInto(byTestId(el, 'company-name') as HTMLInputElement, 'אקמה תוכנה בע"מ');
+    await typeInto(byTestId(el, 'approval-date') as HTMLInputElement, '2026-03-15');
+    await click(byTestId(el, 'add-signatory'));
+    const [name, title] = byTestId(el, 'signing').querySelectorAll<HTMLInputElement>(
+      '[data-signatory="0"] input',
+    );
+    await typeInto(name!, 'דנה לוי');
+    await typeInto(title!, 'דירקטורית');
+    await click(byTestId(el, 'save-settings'));
+
+    const sent = sentSettings();
+    expect(sent.company).toEqual({ nameOverride: 'אקמה תוכנה בע"מ' });
+    expect(sent.approval).toEqual({
+      date: '2026-03-15',
+      signatories: [{ name: 'דנה לוי', title: 'דירקטורית' }],
+    });
+  });
+
+  it('applies the structure dialog to the draft only when its JSON holds settings', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'open-structure'));
+    const area = document.body.querySelector<HTMLTextAreaElement>(
+      '[data-testid="structure-json"]',
+    )!;
+    expect(JSON.parse(area.value)).toEqual(settingsFixture());
+
+    await typeIntoArea(area, '{ broken');
+    await click(document.body.querySelector('[data-testid="apply-structure"]'));
+    expect(
+      document.body.querySelector('[data-testid="structure-problem"]')?.textContent,
+    ).toContain('not valid JSON');
+    expect(el.querySelector('[data-testid="unsaved"]')).toBeNull();
+
+    const next = settingsFixture();
+    next.statements.profitAndLoss = next.statements.profitAndLoss.filter(
+      row => row.key !== 'operatingExpenses',
+    );
+    await typeIntoArea(area, JSON.stringify(next));
+    await click(document.body.querySelector('[data-testid="apply-structure"]'));
+    expect(document.body.querySelector('[data-testid="structure-json"]')).toBeNull();
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings()).toEqual(next);
+  });
+
+  it('says so when the templates cannot be read', async () => {
+    answer(info(), new Error('Template is gone'));
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'templates-error').textContent).toContain('Template is gone');
+    // without the template nothing can be called missing
+    expect(el.querySelector('[data-flag="missing"]')).toBeNull();
+  });
+
+  it('asks before leaving a year with unsaved changes', async () => {
+    answer(info());
+    window.confirm ??= () => true;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const el = await render(<FinancialStatements />);
+    const chooseYear = (year: string) => act(async () => selects.get('2025')!(year));
+
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await chooseYear('2024');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await chooseYear('2024');
+    expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2024' }, { replace: true });
+  });
+
+  it('changes the year without asking when nothing was changed', async () => {
+    answer(info());
+    window.confirm ??= () => true;
+    const confirm = vi.spyOn(window, 'confirm');
+    await render(<FinancialStatements />);
+    await act(async () => selects.get('2025')!('2024'));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith({ search: '?year=2024' }, { replace: true });
+  });
+});

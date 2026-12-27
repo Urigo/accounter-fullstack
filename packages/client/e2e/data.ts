@@ -141,6 +141,50 @@ export const DISCUSSED: ChargeGroup = {
 /** An employee of the admin business, with every tab a worker's page has. */
 export const WORKER = { firstName: 'Tuvia', lastName: 'Seeded', startDate: '2025-01-01' };
 
+/** A node of a dynamic report template, as the server stores it. */
+export type TemplateNodeSeed = {
+  id: string;
+  parent: string;
+  text: string;
+  droppable: boolean;
+  data: { nodeType: 'synthetic-branch'; isOpen: boolean; hebrewText: string };
+};
+
+const templateHeading = (id: string, parent: string, hebrewText: string): TemplateNodeSeed => ({
+  id,
+  parent,
+  text: hebrewText,
+  droppable: true,
+  data: { nodeType: 'synthetic-branch', isOpen: true, hebrewText },
+});
+
+/**
+ * For the financial statements test, which starts and saves that year's settings; no other test
+ * reads the year. Two tiny dynamic report templates, chosen as the year's working templates
+ * (annual audit step 5). Some headings carry the name of a standard statement row, so starting the
+ * settings links them; "בנקים" does not, and is left for the test to link.
+ */
+export const STATEMENTS = {
+  year: 2024,
+  balanceSheet: {
+    name: 'E2E balance sheet',
+    nodes: [
+      templateHeading('bs-current-assets', '0', 'נכסים שוטפים'),
+      templateHeading('bs-banks', 'bs-current-assets', 'בנקים'),
+      templateHeading('bs-customers', 'bs-current-assets', 'לקוחות'),
+      templateHeading('bs-equity', '0', 'הון'),
+      templateHeading('bs-share-capital', 'bs-equity', 'הון מניות'),
+    ],
+  },
+  profitAndLoss: {
+    name: 'E2E profit and loss',
+    nodes: [
+      templateHeading('pl-revenues', '0', 'הכנסות'),
+      templateHeading('pl-operating', '0', 'הוצאות תפעול'),
+    ],
+  },
+} as const;
+
 export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;
 
 export function addDays(date: string, days: number): string {

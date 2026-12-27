@@ -269,6 +269,12 @@ export const sidelinks: SideLink[] = [
         icon: <FileText size={18} />,
       },
       {
+        title: t('Financial Statements'),
+        label: '',
+        href: ROUTES.REPORTS.FINANCIAL_STATEMENTS(),
+        icon: <FileText size={18} />,
+      },
+      {
         title: t('IRS Codes Report'),
         label: '',
         href: ROUTES.REPORTS.IRS_CODES,

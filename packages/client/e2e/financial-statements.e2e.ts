@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test';
+import { STATEMENTS } from './data.js';
+import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.js';
+
+/**
+ * The settings of a year's financial statements, from the annual audit to a saved draft: the year
+ * starts from the standard layout, the rows whose name a template heading carries are linked by
+ * the server, and what the person links and types is still there after a reload.
+ *
+ * The test starts the settings of `STATEMENTS.year`, which can be done once: it is not retried.
+ */
+test.describe.configure({ retries: 0 });
+
+const { year, balanceSheet, profitAndLoss } = STATEMENTS;
+const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
+
+/** Runs `save` and waits for the mutation it sends to be answered without an error. */
+async function saves(page: Page, mutation: string, save: () => Promise<void>): Promise<void> {
+  const answer = page.waitForResponse(
+    response => response.request().postDataJSON()?.operationName === mutation,
+  );
+  await save();
+  const { errors } = (await (await answer).json()) as { errors?: unknown };
+  expect(errors, mutation).toBeUndefined();
+}
+
+test('financial statements settings: started from annual audit step 12, linked, saved and kept', async ({
+  page,
+}) => {
+  await page.addInitScript(recordErrorToasts);
+
+  // Step 12 of the annual audit leads to the year's statements.
+  await page.goto(`/workflows/annual-audit/${year}`);
+  await page.getByRole('link', { name: 'Generate Reports' }).click();
+  await expect(page).toHaveURL(new RegExp(`/reports/financial-statements\\?year=${year}$`));
+  // From here on everything is the statements screen's, which reads and saves through Relay.
+  const sent = trackUrqlOperations(page);
+  await expect(page.getByRole('heading', { name: `Financial statements ${year}` })).toBeVisible();
+  const templates = page.getByTestId('statement-templates');
+  await expect(templates).toContainText(balanceSheet.name);
+  await expect(templates).toContainText(profitAndLoss.name);
+
+  // No year has settings yet, so this one starts from the standard layout.
+  await expect(page.getByTestId('no-settings')).toContainText('standard layout');
+  await saves(page, 'UseInitializeFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('start-settings').click(),
+  );
+  await expect(page.getByTestId('settings-editor')).toBeVisible();
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  // The server linked the rows a template heading is named after, and left the others to us.
+  const customers = page.locator('[data-row-key="customers"]');
+  await expect(customers.getByTestId('links-customers')).toContainText('נכסים שוטפים > לקוחות');
+  await expect(customers.locator('[data-flag]')).toHaveCount(0);
+  const cash = page.locator('[data-row-key="cash"]');
+  await expect(cash.locator('[data-flag="unlinked"]')).toBeVisible();
+
+  // Link the cash row to the banks heading, found by searching the template.
+  await cash.getByRole('button', { name: /^Link template rows to/ }).click();
+  await page.getByPlaceholder('Search headings and accounts').fill('בנקים');
+  await page.getByRole('option', { name: 'נכסים שוטפים > בנקים' }).click();
+  await page.keyboard.press('Escape');
+  await expect(cash.getByTestId('links-cash')).toContainText('נכסים שוטפים > בנקים');
+  await expect(cash.locator('[data-flag]')).toHaveCount(0);
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+
+  // Type the text of the first note.
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await page.getByTestId('note-text-general-0').fill(NOTE_TEXT);
+
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  // Both are read back from the server.
+  await page.reload();
+  await expect(page.getByTestId('settings-editor')).toBeVisible();
+  await expect(page.getByTestId('links-cash')).toContainText('נכסים שוטפים > בנקים');
+  await expect(page.locator('[data-row-key="cash"] [data-flag]')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  expect(await errorToasts(page)).toEqual([]);
+  expect(sent.urql).toEqual([]);
+});
