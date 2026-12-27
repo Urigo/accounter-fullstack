@@ -165,6 +165,11 @@ type Props = {
   data: StatementsDocument_statements$key;
   /** The document is being read again: it is dimmed, and cannot be printed meanwhile */
   fetching: boolean;
+  /**
+   * The last read failed and this is an earlier one, which may no longer be what the server would
+   * print: it is dimmed and cannot be printed. The screen says why around it.
+   */
+  stale?: boolean;
   /** The screen's own controls of the document, before the print button; never printed */
   toolbar?: ReactNode;
   /** What the screen says about the copy shown, above the document; never printed */
@@ -179,7 +184,13 @@ type Props = {
  * section per page. Every printed page but the cover has the company's name on top and its number
  * at the bottom (`@page statements` in `index.css`).
  */
-export function StatementsDocument({ data, fetching, toolbar, notice }: Props): ReactElement {
+export function StatementsDocument({
+  data,
+  fetching,
+  stale = false,
+  toolbar,
+  notice,
+}: Props): ReactElement {
   const statements = useFragment(documentFragment, data);
   const {
     year,
@@ -226,7 +237,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
         {toolbar}
         <Button
           type="button"
-          disabled={fetching}
+          disabled={fetching || stale}
           data-testid="print"
           onClick={() => window.print()}
         >
@@ -241,7 +252,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
       </p>
       {notice != null && <div className="flex flex-col gap-2 print:hidden">{notice}</div>}
 
-      <ReloadingFade fetching={fetching}>
+      <ReloadingFade fetching={fetching || stale}>
         <DocumentSection testId="section-cover" first {...section}>
           <div className="flex min-h-[120mm] flex-col items-center justify-center gap-4 text-center">
             <h2 className="text-3xl font-bold" data-testid="cover-company">

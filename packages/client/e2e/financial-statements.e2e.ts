@@ -31,6 +31,8 @@ test.describe.configure({ retries: 0 });
 const { year, documentYear, earlierYear, printYear, figures, balanceSheet, profitAndLoss } =
   STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
+/** What a second page of the same year saves first */
+const OTHER_PAGE_TEXT = 'טקסט שנשמר מדף אחר.';
 const FINALIZE_REASON = 'The notes are reviewed on paper this year';
 /** Invented wording that the settings give the document of `documentYear` */
 const WORDING = {
@@ -142,6 +144,7 @@ async function saves(page: Page, mutation: string, save: () => Promise<void>): P
 
 test('financial statements settings: started from annual audit step 12, linked, saved and kept', async ({
   page,
+  context,
 }) => {
   await page.addInitScript(recordErrorToasts);
 
@@ -220,6 +223,48 @@ test('financial statements settings: started from annual audit step 12, linked, 
   await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('tab', { name: 'Notes' }).click();
   await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
+
+  // Two pages on the same year: the second saves first, so the first page's save would write
+  // over it. The server refuses it, nothing is lost, and reading the stored settings recovers.
+  const other = await context.newPage();
+  await other.goto(`/reports/financial-statements?year=${earlierYear}`);
+  await other.getByRole('tab', { name: 'Settings' }).click();
+  await other.getByRole('tab', { name: 'Notes' }).click();
+  await other.getByTestId('note-text-general-0').fill(OTHER_PAGE_TEXT);
+  await saves(other, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    other.getByTestId('save-settings').click(),
+  );
+  await expect(other.getByTestId('all-saved')).toBeVisible();
+
+  await page.getByTestId('note-text-general-0').fill('טקסט שנכתב על עותק ישן.');
+  const refused = page.waitForResponse(
+    response =>
+      response.request().postDataJSON()?.operationName ===
+      'UseSaveFinancialStatementsSettingsMutation',
+  );
+  await page.getByTestId('save-settings').click();
+  const { errors } = (await (await refused).json()) as { errors?: { message: string }[] };
+  expect(errors?.[0]?.message).toContain('were changed since they were read');
+  const conflict = page.getByTestId('save-conflict');
+  await expect(conflict).toContainText('were changed since they were read');
+  // the draft is still there, unsaved
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+  // reading the stored settings drops it, so the app asks first
+  await conflict.getByTestId('read-stored').click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  // the editor opens anew on what was read, at its first section
+  await expect(conflict).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(OTHER_PAGE_TEXT);
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  // and a save from here goes through again
+  await page.getByTestId('note-text-general-0').fill(NOTE_TEXT);
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  await other.close();
 
   expect(await errorToasts(page)).toEqual([]);
   expect(sent.urql).toEqual([]);
@@ -459,6 +504,7 @@ test('financial statements print: long notes over pages, with a running header a
           ['ציוד', '15%'],
           ['מחשבים', '33%'],
           ['ריהוט (Furniture)', '6%-7%'],
+          ['הפרשה (Provision)', '-500'],
         ],
       },
     ],
@@ -478,6 +524,27 @@ test('financial statements print: long notes over pages, with a running header a
   await expect(note).toContainText('פסקה 35: ');
   await expect(note).not.toContainText('**');
   await expect(note.locator('[data-block="table"] tbody tr')).toHaveCount(60);
+  // A figure in a typed table reads left to right inside its right-to-left cell: the minus sign
+  // stays in front of the number, and a range keeps its order.
+  const figures = page.getByTestId('note-e2eShortTable').locator('bdi[data-figure]');
+  await expect(figures).toHaveText(['15%', '33%', '6%-7%', '-500']);
+  for (const figure of await figures.all()) {
+    await expect(figure).toHaveAttribute('dir', 'ltr');
+  }
+  const minus = figures.last();
+  // the sign is drawn left of the digits: the cell's text starts at the sign
+  expect(
+    await minus.evaluate(element => {
+      const range = document.createRange();
+      const text = element.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      const sign = range.getBoundingClientRect();
+      range.setStart(text, 1);
+      range.setEnd(text, 4);
+      return sign.left < range.getBoundingClientRect().left;
+    }),
+  ).toBe(true);
 
   // On paper: the statements' own page, with room for the header and the page number, and
   // the long note over several pages.
