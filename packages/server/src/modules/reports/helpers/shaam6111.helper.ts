@@ -33,9 +33,8 @@ import { calculateDepreciationAmount } from './depreciation-report.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
   buildBalanceSheetEntries,
-  buildProfitAndLossEntries,
+  buildProfitAndLoss,
   buildTaxAdjustmentEntries,
-  countRoundedLines,
   fileEntries,
   isBalanceSheetCode,
   isCorporateRegistrationNumber,
@@ -595,7 +594,11 @@ export async function getShaam6111Data(
 
   // P&L for the tax year, and retained earnings from the P&L of every year up to it
   const yearNetByEntity = netAmountsByFinancialEntity(ledgerByYear.get(year) ?? []);
-  const profitAndLoss = buildProfitAndLossEntries(yearNetByEntity, irsCodeByEntity);
+  const {
+    entries: profitAndLoss,
+    roundedLineCount: profitAndLossRoundedLines,
+    moves: profitAndLossMoves,
+  } = buildProfitAndLoss(yearNetByEntity, irsCodeByEntity);
   const cumulativeNetByEntity = netAmountsByFinancialEntity(ledgerRecords);
   // Where an entity or a sort code was classified differently in an earlier year, the amounts of
   // that year keep the nature they were reported with: what was profit or loss then stays in the
@@ -604,12 +607,12 @@ export async function getShaam6111Data(
     classificationTimeline.hasEntityHistory || classificationTimeline.hasSortCodeHistory
       ? cumulativeNetByYearlyClassification(ledgerByYear, irsCodeByEntity, irsCodesAt)
       : { net: cumulativeNetByEntity, irsCodes: irsCodeByEntity };
-  const cumulativeProfitAndLoss = buildProfitAndLossEntries(cumulative.net, cumulative.irsCodes);
+  const cumulativeProfitAndLoss = buildProfitAndLoss(cumulative.net, cumulative.irsCodes);
   const balanceSheet = buildBalanceSheetEntries(
     cumulative.net,
     cumulative.irsCodes,
-    retainedProfitFromProfitAndLoss(cumulativeProfitAndLoss),
-    countRoundedLines(cumulativeProfitAndLoss, 'profitAndLoss'),
+    retainedProfitFromProfitAndLoss(cumulativeProfitAndLoss.entries),
+    cumulativeProfitAndLoss.roundedLineCount,
   );
 
   // Tax adjustments use the same computation as the tax report (annual workflow step 13)
@@ -617,7 +620,11 @@ export async function getShaam6111Data(
     {
       profitBeforeTax: profitBeforeTax.amount,
       // rule 3.7 (100 = 6666) holds whenever the two differ only by rounding
-      profitAndLossTotal: profitAndLossMatchesBooks(profitAndLoss, profitBeforeTax.amount)
+      profitAndLossTotal: profitAndLossMatchesBooks(
+        profitAndLoss,
+        profitBeforeTax.amount,
+        profitAndLossRoundedLines,
+      )
         ? profitAndLoss.find(entry => entry.code === 6666)?.amount
         : undefined,
       researchAndDevelopmentAddBack,
@@ -646,6 +653,13 @@ export async function getShaam6111Data(
   issues.push(
     ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
   );
+  for (const move of profitAndLossMoves) {
+    issues.push({
+      severity: 'INFO',
+      path: `profitAndLoss.${move.to}`,
+      message: `The accounts of line ${move.from} net to the other side this year, so their ${formatAmount(move.amount)} is reported on line ${move.to}.`,
+    });
+  }
   issues.push(...taxAdjustmentIssues(taxAdjustment, settings.taxAdjustmentOverrides));
   if (!dividendTaxCategoryId) {
     issues.push({
@@ -676,7 +690,9 @@ export async function getShaam6111Data(
   const profitLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;
   const booksProfitBeforeTax = Math.round(profitBeforeTax.amount);
   // each 6666 line is rounded to the shekel on its own: only a gap beyond that is a mapping problem
-  if (!profitAndLossMatchesBooks(profitAndLoss, profitBeforeTax.amount)) {
+  if (
+    !profitAndLossMatchesBooks(profitAndLoss, profitBeforeTax.amount, profitAndLossRoundedLines)
+  ) {
     issues.push({
       severity: 'ERROR',
       path: 'profitAndLoss.6666',

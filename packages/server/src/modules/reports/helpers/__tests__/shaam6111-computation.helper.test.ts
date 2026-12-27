@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
+  PROFIT_LOSS_CODE_NAMES,
+} from '@accounter/shaam6111-generator';
+import {
   buildBalanceSheetEntries,
+  buildProfitAndLoss,
   buildProfitAndLossEntries,
   buildTaxAdjustmentEntries,
+  countRoundedLines,
   fileEntries,
   isCorporateRegistrationNumber,
   isDebitNaturedBalanceSheetCode,
@@ -10,6 +16,8 @@ import {
   isOverridableTaxAdjustmentCode,
   netAmountsByFinancialEntity,
   profitAndLossMatchesBooks,
+  profitLossOppositeSideCode,
+  PROFIT_LOSS_SUMMARY_CODES,
   retainedProfitFromProfitAndLoss,
   roundingTolerance,
   selectWithholdingTaxFileNumber,
@@ -149,6 +157,367 @@ describe('buildProfitAndLossEntries', () => {
     const codes = entries.map(e => e.code);
     expect(new Set(codes).size).toBe(codes.length);
     expect([...codes].sort((a, b) => a - b)).toEqual(codes);
+  });
+});
+
+describe('P&L lines whose accounts net to the other side', () => {
+  /** The P&L of `LEDGER` plus `extra` entries, with `extraCodes` added to the 6111 codes */
+  const build = (
+    extra: ReturnType<typeof entry>[],
+    extraCodes: Array<[string, number]>,
+  ) =>
+    buildProfitAndLossEntries(
+      netAmountsByFinancialEntity([...LEDGER, ...extra]),
+      new Map([...IRS_CODES, ...extraCodes]),
+    );
+  const baseline = buildProfitAndLossEntries(netAmountsByFinancialEntity(LEDGER), IRS_CODES);
+  const NEGATIVE_ALLOWED = new Set<number>(NEGATIVE_ALLOWED_PROFIT_LOSS_CODES);
+  const negativeLines = (entries: readonly Shaam6111Entry[]) =>
+    entries.filter(e => e.amount < 0 && !NEGATIVE_ALLOWED.has(e.code)).map(e => e.code);
+
+  it('reports a net exchange rate gain on the expense line 5030 as income on 5130', () => {
+    const entries = build(
+      [entry('bank', 'fx-revaluation', 700), entry('fx-revaluation', 'bank', 200)],
+      [['fx-revaluation', 5030]],
+    );
+    expect(amountOf(entries, 5030)).toBe(0);
+    expect(amountOf(entries, 5130)).toBe(500);
+    expect(amountOf(entries, 5000)).toBe(0);
+    expect(amountOf(entries, 5100)).toBe(500);
+    expect(amountOf(entries, 6666)).toBe(amountOf(baseline, 6666)! + 500);
+    expect(negativeLines(entries)).toEqual([]);
+  });
+
+  it('adds the moved amount to what the opposite line already carries', () => {
+    const entries = build(
+      [entry('bank', 'fx-revaluation', 500), entry('bank', 'fx-income', 300)],
+      [
+        ['fx-revaluation', 5030],
+        ['fx-income', 5130],
+      ],
+    );
+    expect(amountOf(entries, 5030)).toBe(0);
+    expect(amountOf(entries, 5130)).toBe(800);
+  });
+
+  it('reports a net loss on the other capital gains line 5220 as a loss on 5320', () => {
+    const entries = build(
+      [
+        entry('bank', 'securities-gain', 400),
+        entry('securities-revaluation', 'bank', 1500),
+        entry('bank', 'dividends', 120),
+      ],
+      [
+        ['securities-gain', 5220],
+        ['securities-revaluation', 5220],
+        ['dividends', 5240],
+      ],
+    );
+    expect(amountOf(entries, 5220)).toBe(0);
+    expect(amountOf(entries, 5320)).toBe(1100);
+    // 5240 alone; before the move the 5220 loss took the total below zero
+    expect(amountOf(entries, 5200)).toBe(120);
+    // the fixture's capital loss on fixed assets (5310) and the moved loss
+    expect(amountOf(entries, 5300)).toBe(50 + 1100);
+    expect(amountOf(entries, 6666)).toBe(amountOf(baseline, 6666)! + 400 - 1500 + 120);
+    expect(negativeLines(entries)).toEqual([]);
+  });
+
+  it('moves a net gain on a capital loss line to the capital gain line', () => {
+    const entries = build([entry('bank', 'capital-loss', 80)], []);
+    // the fixture debits 50 to 5310; a credit of 80 leaves a net gain of 30
+    expect(amountOf(entries, 5310)).toBe(0);
+    expect(amountOf(entries, 5210)).toBe(30);
+    expect(amountOf(entries, 6666)).toBe(amountOf(baseline, 6666)! + 80);
+  });
+
+  it('swaps two lines of a pair that are both on the other side', () => {
+    const entries = build(
+      [entry('bank', 'fx-expense', 100), entry('fx-income', 'bank', 40)],
+      [
+        ['fx-expense', 5030],
+        ['fx-income', 5130],
+      ],
+    );
+    expect(amountOf(entries, 5030)).toBe(40);
+    expect(amountOf(entries, 5130)).toBe(100);
+    expect(amountOf(entries, 6666)).toBe(amountOf(baseline, 6666)! + 100 - 40);
+  });
+
+  it('goes by the net of the line, not by each account', () => {
+    // one account of the line is on the other side, but the line as a whole is not
+    const entries = build(
+      [entry('fx-loss', 'bank', 300), entry('bank', 'fx-gain', 100)],
+      [
+        ['fx-loss', 5030],
+        ['fx-gain', 5030],
+      ],
+    );
+    expect(amountOf(entries, 5030)).toBe(200);
+    expect(amountOf(entries, 5130)).toBe(0);
+  });
+
+  it('leaves a line the form accepts a negative amount on where it is', () => {
+    const entries = build([entry('bank', 'other-financing', 60)], [['other-financing', 5090]]);
+    expect(amountOf(entries, 5090)).toBe(-60);
+    expect(amountOf(entries, 5190)).toBe(0);
+    expect(amountOf(entries, 5000)).toBe(-60);
+  });
+
+  it('leaves a line that has no gain-or-loss counterpart where it is', () => {
+    // bank charges refunded beyond the year's charges: not interest income from banks
+    const entries = build(
+      [entry('bank', 'bank-fees', 60), entry('other-income', 'bank', 20)],
+      [
+        ['bank-fees', 5010],
+        ['other-income', 5290],
+      ],
+    );
+    expect(amountOf(entries, 5010)).toBe(-60);
+    expect(amountOf(entries, 5110)).toBe(0);
+    expect(amountOf(entries, 5290)).toBe(-20);
+    expect(amountOf(entries, 5390)).toBe(0);
+    // validation still refuses the two lines, and the total over 5290
+    expect(negativeLines(entries)).toEqual([5010, 5200, 5290]);
+  });
+
+  it('moves the rounded amount, so each line is rounded once, on its own', () => {
+    // 100.4 on each line: rounded apart they give 100 + 100, summed first they would give 201
+    const entries = build(
+      [entry('bank', 'fx-revaluation', 100.4), entry('bank', 'fx-income', 100.4)],
+      [
+        ['fx-revaluation', 5030],
+        ['fx-income', 5130],
+      ],
+    );
+    expect(amountOf(entries, 5030)).toBe(0);
+    expect(amountOf(entries, 5130)).toBe(200);
+  });
+
+  it('names each move, with the amount as the receiving line carries it', () => {
+    const { moves } = buildProfitAndLoss(
+      netAmountsByFinancialEntity([
+        ...LEDGER,
+        entry('bank', 'fx-revaluation', 500),
+        entry('securities-revaluation', 'bank', 1100),
+      ]),
+      new Map([...IRS_CODES, ['fx-revaluation', 5030], ['securities-revaluation', 5220]]),
+    );
+    expect(moves).toEqual([
+      { from: 5030, to: 5130, amount: 500 },
+      { from: 5220, to: 5320, amount: 1100 },
+    ]);
+    expect(buildProfitAndLoss(netAmountsByFinancialEntity(LEDGER), IRS_CODES).moves).toEqual([]);
+  });
+
+  describe('the rounding tolerance goes by the lines that were rounded, not the lines left', () => {
+    // one account on each of the eight paired lines, every one a credit ending in .49: the four
+    // expense lines come out on the other side and land on income lines that carry an amount
+    const PAIRED = [5030, 5130, 5050, 5150, 5210, 5310, 5220, 5320];
+    const ledger = PAIRED.map((code, index) =>
+      entry('bank', `line-${code}`, (index + 1) * 100 + 0.49),
+    );
+    const irsCodes = new Map<string, number>([
+      ['bank', 7110],
+      ...PAIRED.map((code): [string, number] => [`line-${code}`, code]),
+    ]);
+    const net = netAmountsByFinancialEntity(ledger);
+    const profitAndLoss = buildProfitAndLoss(net, irsCodes);
+    const booksProfit = PAIRED.reduce((sum, _code, index) => sum + (index + 1) * 100 + 0.49, 0);
+
+    it('counts the eight lines that were rounded, though four carry an amount', () => {
+      expect(profitAndLoss.moves).toHaveLength(4);
+      expect(countRoundedLines(profitAndLoss.entries, 'profitAndLoss')).toBe(4);
+      expect(profitAndLoss.roundedLineCount).toBe(8);
+    });
+
+    it('still finds 6666 equal to the books', () => {
+      // eight lines rounded down by 0.49 each: 3.92 below the books
+      expect(amountOf(profitAndLoss.entries, 6666)).toBe(Math.round(booksProfit - 8 * 0.49));
+      expect(
+        profitAndLossMatchesBooks(
+          profitAndLoss.entries,
+          booksProfit,
+          profitAndLoss.roundedLineCount,
+        ),
+      ).toBe(true);
+      // by the lines left, the same gap would read as a mapping problem
+      expect(profitAndLossMatchesBooks(profitAndLoss.entries, booksProfit, 4)).toBe(false);
+    });
+
+    it('still balances the balance sheet', () => {
+      const balanceSheet = buildBalanceSheetEntries(
+        net,
+        irsCodes,
+        retainedProfitFromProfitAndLoss(profitAndLoss.entries),
+        profitAndLoss.roundedLineCount,
+      );
+      expect(amountOf(balanceSheet, 8888)).toBe(amountOf(balanceSheet, 9999));
+      // by the lines left, the rounding residue would be over the tolerance and stay visible
+      const byLinesLeft = buildBalanceSheetEntries(
+        net,
+        irsCodes,
+        retainedProfitFromProfitAndLoss(profitAndLoss.entries),
+        countRoundedLines(profitAndLoss.entries, 'profitAndLoss'),
+      );
+      expect(amountOf(byLinesLeft, 8888)).not.toBe(amountOf(byLinesLeft, 9999));
+    });
+  });
+
+  it('counts the rounded lines as before in a year with no move', () => {
+    const { entries, roundedLineCount, moves } = buildProfitAndLoss(
+      netAmountsByFinancialEntity(LEDGER),
+      IRS_CODES,
+    );
+    expect(moves).toEqual([]);
+    expect(roundedLineCount).toBe(countRoundedLines(entries, 'profitAndLoss'));
+  });
+
+  it('gives an amount that rounds to zero no side', () => {
+    const entries = build([entry('bank', 'fx-revaluation', 0.4)], [['fx-revaluation', 5030]]);
+    expect(amountOf(entries, 5030)).toBe(0);
+    expect(amountOf(entries, 5130)).toBe(0);
+  });
+
+  it('keeps profit before tax to the shekel when amounts carry agorot', () => {
+    const extra = [
+      entry('bank', 'fx-revaluation', 700.5),
+      entry('bank', 'fx-income', 300.5),
+      entry('securities-revaluation', 'bank', 1500.5),
+      entry('bank', 'securities-gain', 0.5),
+      entry('bank', 'dividends', 120.49),
+    ];
+    const codes: Array<[string, number]> = [
+      ['fx-revaluation', 5030],
+      ['fx-income', 5130],
+      ['securities-revaluation', 5220],
+      ['securities-gain', 5220],
+      ['dividends', 5240],
+    ];
+    const entries = build(extra, codes);
+    // every line rounded on its own, each on the side its code gives it, before any move
+    const rounded = (amount: number) => Math.round(amount) + 0;
+    const unmoved6666 =
+      amountOf(baseline, 6666)! -
+      rounded(-700.5) +
+      rounded(300.5) +
+      rounded(0.5 - 1500.5) +
+      rounded(120.49);
+    expect(amountOf(entries, 6666)).toBe(unmoved6666);
+    expect(negativeLines(entries)).toEqual([]);
+  });
+
+  it('changes nothing in a year where no paired line is on the other side', () => {
+    const extra = [
+      entry('fx-expense', 'bank', 70),
+      entry('bank', 'fx-income', 30),
+      entry('bank', 'securities-gain', 400),
+      entry('securities-loss', 'bank', 90),
+      entry('bank-fees', 'bank', 15),
+      entry('bank', 'interest', 25),
+    ];
+    const codes: Array<[string, number]> = [
+      ['fx-expense', 5030],
+      ['fx-income', 5130],
+      ['securities-gain', 5220],
+      ['securities-loss', 5320],
+      ['bank-fees', 5010],
+      ['interest', 5110],
+    ];
+    const entries = build(extra, codes);
+    // each account's amount is on its own line, and the totals are their plain sums
+    expect(
+      Object.fromEntries(entries.filter(e => e.amount !== 0).map(e => [e.code, e.amount])),
+    ).toEqual({
+      1000: 1000,
+      1030: 1000,
+      1300: 50,
+      1320: 80,
+      1450: 30,
+      3500: 500,
+      3511: 430,
+      3580: 60,
+      3610: 10,
+      5000: 85,
+      5010: 15,
+      5030: 70,
+      5100: 55,
+      5110: 25,
+      5130: 30,
+      5200: 400,
+      5220: 400,
+      5300: 140,
+      5310: 50,
+      5320: 90,
+      5600: 100,
+      5610: 100,
+      6666: 1000 - 50 - 500 - 85 + 55 + 400 - 140,
+    });
+  });
+
+  it('leaves the fixture books, which have no such line, exactly as they were', () => {
+    expect(
+      Object.fromEntries(baseline.filter(e => e.amount !== 0).map(e => [e.code, e.amount])),
+    ).toEqual({
+      1000: 1000,
+      1030: 1000,
+      1300: 50,
+      1320: 80,
+      1450: 30,
+      3500: 500,
+      3511: 430,
+      3580: 60,
+      3610: 10,
+      5300: 50,
+      5310: 50,
+      5600: 100,
+      5610: 100,
+      6666: 400,
+    });
+  });
+
+  describe('the pairs', () => {
+    const pairedCodes = Object.keys(PROFIT_LOSS_CODE_NAMES)
+      .map(Number)
+      .filter(code => profitLossOppositeSideCode(code) != null);
+
+    it('are the four gain-or-loss pairs of the form, in both directions', () => {
+      expect(
+        pairedCodes.map(code => [code, profitLossOppositeSideCode(code)]).sort(([a], [b]) => a! - b!),
+      ).toEqual([
+        [5030, 5130],
+        [5050, 5150],
+        [5130, 5030],
+        [5150, 5050],
+        [5210, 5310],
+        [5220, 5320],
+        [5310, 5210],
+        [5320, 5220],
+      ]);
+    });
+
+    it('are symmetric: the opposite of a line\'s opposite is the line', () => {
+      for (const code of pairedCodes) {
+        expect(profitLossOppositeSideCode(profitLossOppositeSideCode(code)!)).toBe(code);
+      }
+    });
+
+    it('join an expense line and an income line, neither of them a total', () => {
+      expect(pairedCodes.length).toBeGreaterThan(0);
+      for (const code of pairedCodes) {
+        const opposite = profitLossOppositeSideCode(code)!;
+        expect(PROFIT_LOSS_CODE_NAMES).toHaveProperty(String(opposite));
+        expect(isDebitNaturedProfitLossCode(opposite)).toBe(!isDebitNaturedProfitLossCode(code));
+        expect(PROFIT_LOSS_SUMMARY_CODES.has(code)).toBe(false);
+        expect(PROFIT_LOSS_SUMMARY_CODES.has(opposite)).toBe(false);
+      }
+    });
+
+    it('never move a line the form accepts a negative amount on', () => {
+      for (const code of NEGATIVE_ALLOWED_PROFIT_LOSS_CODES) {
+        expect(profitLossOppositeSideCode(code)).toBeUndefined();
+      }
+    });
   });
 });
 
