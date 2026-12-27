@@ -36,7 +36,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Starts the settings of a year's annual financial statements (דוחות כספיים) for a business that has none for that year. They are copied from another year (fromYear, else the latest earlier year that has settings), with every note marked as not reviewed and the prior-year overrides, the approval date, the auditor's report date and the template choice cleared. With no year to copy, the year starts from the usual layout of a small Israeli company: the standard Hebrew line names, no texts. Then each row that is not linked yet is linked to the heading of the same name in the year's balance sheet and profit and loss dynamic report templates, when exactly one heading has that name; a statement with no template is left unlinked. Refused when the year already has settings: use saveFinancialStatementsSettings to change them "
+    " Starts the settings of a year's annual financial statements (דוחות כספיים) for a business that has none for that year. They are copied from another year (fromYear, else the latest earlier year that has settings), with every note marked as not reviewed and the prior-year overrides, the approval date, the auditor's report date and the template choice cleared. With no year to copy, or when fromStandardLayout is true, the year starts from the usual layout of a small Israeli company: the standard Hebrew line names, no texts. Then each row that is not linked yet is linked to the heading of the same name in the year's balance sheet and profit and loss dynamic report templates, when exactly one heading has that name; a statement with no template is left unlinked. Refused when the year already has settings: use saveFinancialStatementsSettings to change them "
     initializeFinancialStatementsSettings(
       " the year to start, such as 2025 "
       year: Int!
@@ -44,6 +44,8 @@ export default gql`
       ownerId: UUID
       " the year to copy the settings from; it must have saved settings. Omitted = the latest earlier year that has settings, or the standard layout when there is none "
       fromYear: Int
+      " true = start from the standard layout of a small Israeli company even when an earlier year has settings, copying no year. Refused together with fromYear. Omitted or false = copy as fromYear says "
+      fromStandardLayout: Boolean
     ): FinancialStatementsSettings!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

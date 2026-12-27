@@ -8,6 +8,7 @@ import {
   keepAbbreviationStops,
   noteHeading,
   rowBreakClasses,
+  rowClasses,
   WHOLE_TABLE_ROWS,
 } from './document-format.js';
 import { StatementTable } from './statement-table.js';
@@ -36,6 +37,11 @@ const notesFragment = graphql`
         ... on FinancialStatementsTableBlock {
           columns
           tableRows
+          totalRow
+          headerGroups {
+            label
+            span
+          }
         }
         ... on FinancialStatementsBreakdownBlock {
           rows {
@@ -110,6 +116,19 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                     )}
                   >
                     <thead className="table-header-group break-inside-avoid break-after-avoid">
+                      {block.headerGroups.length > 0 && (
+                        <tr data-header-level="groups">
+                          {block.headerGroups.map((group, at) => (
+                            <th
+                              key={at}
+                              colSpan={group.span}
+                              className="border border-gray-900 px-2 py-1 text-center"
+                            >
+                              {group.label}
+                            </th>
+                          ))}
+                        </tr>
+                      )}
                       <tr>
                         {block.columns.map((column, at) => (
                           <th key={at} className="border border-gray-900 px-2 py-1 text-start">
@@ -119,15 +138,37 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                       </tr>
                     </thead>
                     <tbody>
-                      {block.tableRows.map((cells, rowAt) => (
-                        <tr key={rowAt} className={rowBreakClasses(rowAt, block.tableRows.length)}>
-                          {cells.map((cell, at) => (
-                            <td key={at} className="border border-gray-900 px-2 py-1">
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
+                      {block.tableRows.map((cells, rowAt) => {
+                        // The last row of a table that has a total: bold under a rule, as the
+                        // totals of the statements
+                        const total = block.totalRow && rowAt === block.tableRows.length - 1;
+                        return (
+                          <tr
+                            key={rowAt}
+                            data-total-row={total || undefined}
+                            className={cn(
+                              rowBreakClasses(
+                                rowAt,
+                                block.tableRows.length,
+                                total ? 'TOTAL' : undefined,
+                              ),
+                              total && rowClasses('TOTAL').row,
+                            )}
+                          >
+                            {cells.map((cell, at) => (
+                              <td
+                                key={at}
+                                className={cn(
+                                  'border border-gray-900 px-2 py-1',
+                                  total && 'border-t-2 border-b-4 [border-bottom-style:double]',
+                                )}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 );

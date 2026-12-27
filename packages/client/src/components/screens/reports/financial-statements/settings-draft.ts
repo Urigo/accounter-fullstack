@@ -1,5 +1,6 @@
 import {
   STATEMENT_KEYS,
+  type SplitBy,
   type StatementItemRow,
   type StatementKey,
   type StatementNote,
@@ -9,7 +10,11 @@ import {
   type StatementsSettings,
   type StatementTableBlock,
   type StatementTemplateNodes,
+  type TableHeaderGroup,
   type TemplateNode,
+  type TitleKey,
+  type ZeroText,
+  type ZeroTextKey,
 } from './settings-types.js';
 
 /**
@@ -258,8 +263,24 @@ export function setSplitBySignTo(
   rowKey: string,
   target: string | null,
 ): StatementsSettings {
+  // How the row decides belongs to its target: with none, there is nothing to decide
   return mapLinkable(settings, statement, rowKey, row =>
-    withOptional(row, 'splitBySignTo', target),
+    withOptional(target ? row : withOptional(row, 'splitBy', null), 'splitBySignTo', target),
+  );
+}
+
+/**
+ * How a row that sends its other-sign balances elsewhere decides what moves. Per account is the
+ * default, and is left out; a row with no target has nothing to decide.
+ */
+export function setSplitBy(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  splitBy: SplitBy,
+): StatementsSettings {
+  return mapLinkable(settings, statement, rowKey, row =>
+    withOptional(row, 'splitBy', row.splitBySignTo && splitBy === 'net' ? 'net' : null),
   );
 }
 
@@ -317,7 +338,7 @@ export function addNoteRow(
 
 /**
  * Removes a note row, with what pointed at it: rows that sent it their other-sign balances keep
- * them, and its prior-year override goes.
+ * them (and forget how they decided what to send), and its prior-year override goes.
  */
 export function removeNoteRow(
   settings: StatementsSettings,
@@ -331,7 +352,10 @@ export function removeNoteRow(
     return noteRows.length > 0 ? { ...rest, noteRows } : rest;
   });
   const unsplit = <TRow extends StatementItemRow | StatementNoteRow>(row: TRow): TRow =>
-    row.splitBySignTo === noteRowKey ? withOptional(row, 'splitBySignTo', null) : row;
+    // with nowhere to send to there is nothing to decide: `splitBy` alone is refused by the server
+    row.splitBySignTo === noteRowKey
+      ? withOptional(withOptional(row, 'splitBy', null), 'splitBySignTo', null)
+      : row;
   const cleaned = mapRows(withoutRow, statement, row =>
     row.kind === 'item'
       ? unsplit(row.noteRows ? { ...row, noteRows: row.noteRows.map(unsplit) } : row)
@@ -546,6 +570,36 @@ export function removeTableRow(table: StatementTableBlock, row: number): Stateme
   return { ...table, rows: table.rows.filter((_cells, index) => index !== row) };
 }
 
+/** Whether the last row of a table is its total. */
+export function setTableTotalRow(
+  table: StatementTableBlock,
+  totalRow: boolean,
+): StatementTableBlock {
+  const { totalRow: _dropped, ...rest } = table;
+  return totalRow ? { ...rest, totalRow: true } : rest;
+}
+
+/** The second header level of a table; an empty list is left out. */
+export function setHeaderGroups(
+  table: StatementTableBlock,
+  headerGroups: TableHeaderGroup[],
+): StatementTableBlock {
+  const { headerGroups: _dropped, ...rest } = table;
+  return headerGroups.length > 0 ? { ...rest, headerGroups } : rest;
+}
+
+/** Adds a group over the columns no group covers yet, or over one column when all are covered. */
+export function addHeaderGroup(table: StatementTableBlock): StatementTableBlock {
+  const groups = table.headerGroups ?? [];
+  const left = table.columns.length - headerGroupsSpan(table);
+  return setHeaderGroups(table, [...groups, { label: '', span: Math.max(1, left) }]);
+}
+
+/** How many columns the groups of a table cover: a save needs it to equal the columns. */
+export function headerGroupsSpan(table: StatementTableBlock): number {
+  return (table.headerGroups ?? []).reduce((sum, group) => sum + group.span, 0);
+}
+
 export function setTableCell(
   table: StatementTableBlock,
   row: number,
@@ -560,6 +614,88 @@ export function setTableCell(
         : cells,
     ),
   };
+}
+
+// ── Wording and print options ─────────────────────────────────────────────────────────────────
+
+/** A copy of the settings with one optional part set, or left out when it holds nothing. */
+function withPart<TPart extends 'titles' | 'texts' | 'zeroText'>(
+  settings: StatementsSettings,
+  part: TPart,
+  value: NonNullable<StatementsSettings[TPart]>,
+): StatementsSettings {
+  const next: StatementsSettings = { ...settings };
+  delete next[part];
+  if (Object.keys(value).length > 0) {
+    next[part] = value;
+  }
+  return next;
+}
+
+/** Replaces a caption of the document; a blank one goes back to the default. */
+export function setTitle(
+  settings: StatementsSettings,
+  key: TitleKey,
+  title: string,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'titles',
+    withOptional(settings.titles ?? {}, key, title.trim() ? title : null),
+  );
+}
+
+/**
+ * The line under each statement: a text of the person's own, `null` for the standard line, or
+ * `false` for no line (stored as an empty text).
+ */
+export function setIntegralNotesLine(
+  settings: StatementsSettings,
+  line: string | null | false,
+): StatementsSettings {
+  const { integralNotesLine: _dropped, ...texts } = settings.texts ?? {};
+  if (line === false) {
+    return withPart(settings, 'texts', { ...texts, integralNotesLine: '' });
+  }
+  return withPart(settings, 'texts', line?.trim() ? { ...texts, integralNotesLine: line } : texts);
+}
+
+/** Whether the line under each statement prints: an empty text turns it off. */
+export function printsIntegralNotesLine(settings: StatementsSettings): boolean {
+  return settings.texts?.integralNotesLine !== '';
+}
+
+/** How zero prints beside a figure of the other year; the dash is the default, and is left out. */
+export function setZeroText(
+  settings: StatementsSettings,
+  key: ZeroTextKey,
+  text: ZeroText,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'zeroText',
+    withOptional(settings.zeroText ?? {}, key, text === '0' ? '0' : null),
+  );
+}
+
+/** Whether the dividend prints in brackets; that is the default, and is left out. */
+export function setDividendInBrackets(
+  settings: StatementsSettings,
+  inBrackets: boolean,
+): StatementsSettings {
+  return updateRetainedEarnings(settings, retained => {
+    const { dividendInBrackets: _dropped, ...rest } = retained;
+    return inBrackets ? rest : { ...rest, dividendInBrackets: false };
+  });
+}
+
+/** Whether a line for the auditor's signature prints; none is the default, and is left out. */
+export function setAuditorSignatureLine(
+  settings: StatementsSettings,
+  signatureLine: boolean,
+): StatementsSettings {
+  const { signatureLine: _dropped, ...rest } = settings.auditorReport;
+  return { ...settings, auditorReport: signatureLine ? { ...rest, signatureLine: true } : rest };
 }
 
 // ── Prior-year figures ────────────────────────────────────────────────────────────────────────
@@ -627,24 +763,26 @@ export function orphanOverrides(settings: StatementsSettings): string[] {
 
 /**
  * Sets the prior-year amount of a row, in shekels and positive on the row's own side. The remark
- * the row already has is kept; a new override starts with none.
+ * the row already has is kept; a new override has none.
  */
 export function setPriorOverrideAmount(
   settings: StatementsSettings,
   key: string,
   amount: number,
 ): StatementsSettings {
-  const current = settings.priorOverrides?.[key];
   return {
     ...settings,
     priorOverrides: {
       ...settings.priorOverrides,
-      [key]: { amount, remark: current?.remark ?? '' },
+      [key]: { ...settings.priorOverrides?.[key], amount },
     },
   };
 }
 
-/** Sets the remark of a row's prior-year override; a row with no override has no remark. */
+/**
+ * Sets the remark of a row's prior-year override; a row with no override has no remark. An empty
+ * remark is left out: the row then prints its amount with no footnote.
+ */
 export function setPriorOverrideRemark(
   settings: StatementsSettings,
   key: string,
@@ -656,7 +794,10 @@ export function setPriorOverrideRemark(
   }
   return {
     ...settings,
-    priorOverrides: { ...settings.priorOverrides, [key]: { ...current, remark } },
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: remark === '' ? { amount: current.amount } : { amount: current.amount, remark },
+    },
   };
 }
 

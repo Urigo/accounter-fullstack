@@ -183,9 +183,11 @@ no subtotal. Its suppliers row is not split by sign: suppliers that were paid ah
 those that are owed. The debtors note keeps a row for advances to suppliers, which prints only once
 the suppliers row is given `splitBySignTo: 'debtors.supplierAdvances'`. The income tax row points at
 the income tax note. A year's settings are started once, by `initializeFinancialStatementsSettings`:
-from the latest earlier year that has settings, or the year the caller names, with every note to be
-reviewed again and the prior-year overrides, the two dates and the template choice cleared; from the
-preset when there is no such year.
+from the latest earlier year that has settings, or the year the caller names (`fromYear`, earlier or
+later), with every note to be reviewed again and the prior-year overrides, the two dates and the
+template choice cleared; from the preset when there is no such year, and when the caller asks for it
+(`fromStandardLayout: true`) although an earlier year has settings. `fromYear` and
+`fromStandardLayout` together are refused.
 
 Initializing then links each item and note row that has no nodes yet to the template heading with
 the same label (the heading's Hebrew text, else its text; white space is trimmed and collapsed),
@@ -313,11 +315,14 @@ the template is missing.
   the statements. It is the standard line, or `texts.integralNotesLine`; null when that is an empty
   string, and when no note prints.
 - **The auditor's signature.** `auditorReport.signatureLine` asks for a line to sign on.
-- **Text.** Plain paragraphs, split at blank lines. Variables: `{{company}}`, `{{year}}`,
-  `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`, `{{approvalDate}}`. Dates are written out
-  ("31 בדצמבר 2025"). They are filled in the texts of the notes, in the cells of typed tables and in
-  the auditor's report. A variable with no value, or one that does not exist, stays as it was
-  written and fails the `notes-reviewed` check.
+- **Text.** Plain paragraphs, split at blank lines. The text is never read as markup, with one
+  exception that the page makes, not the server: what is written between two pairs of asterisks on
+  one line (`**1. Heading**`) prints bold, and a paragraph that is all bold is a sub-heading that
+  stays with the paragraph under it. The asterisks arrive in `paragraphs` as they were typed.
+  Variables: `{{company}}`, `{{year}}`, `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`,
+  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in the texts of the
+  notes, in the cells of typed tables and in the auditor's report. A variable with no value, or one
+  that does not exist, stays as it was written and fails the `notes-reviewed` check.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
 
@@ -579,8 +584,27 @@ In GraphQL the same document is typed (`FinancialStatements`), with `status` (`D
 ## Output
 
 Annual audit step 12 opens the statements screen: the document as it prints, the settings, the
-checks, and the finalize action. Printing goes through the browser (A4, right to left), each section
-on a page of its own.
+checks, and the finalize action.
+
+**Print.** Printing goes through the browser (A4, right to left), each section starting a page of
+its own. A long section runs over as many pages as it needs: every page but the cover has the
+company's name on top and its page number at the bottom, a table repeats its headings on each page
+and never splits a row, and a short table stays whole. A heading stays with what is under it, and a
+sum with the row above it. The line under each statement prints small under the balance sheet, above
+who approved it, and under the retained earnings movement. A typed table's `totalRow` prints bold
+under a rule, and its `headerGroups` as a row of captions over the columns. The auditor's signature
+line is the same line the signatories sign on.
+
+**Starting a year.** A year with no settings offers where to start from: the latest earlier year
+that has settings, each of the nearest six later years that has them (a year started after the ones
+that follow it), and the standard layout, always. The business's own layout is the first choice.
+
+**Settings.** The forms cover the links, the labels (a subtotal's may be empty), the split by sign
+and how it is decided, the notes and their blocks (a table's total row and upper header level
+included), the retained earnings movement and whether its dividend is in brackets, the prior-year
+amounts with their optional remarks, the wording (the captions, the line under each statement, the
+zero) and who signs, with the auditor's signature line. Rows are added and removed, and the terms of
+a sum changed, in the whole settings as JSON.
 
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:

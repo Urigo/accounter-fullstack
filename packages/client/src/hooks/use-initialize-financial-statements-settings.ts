@@ -6,8 +6,16 @@ import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 const mutation: MutationNode<UseInitializeFinancialStatementsSettingsMutation> = graphql`
-  mutation UseInitializeFinancialStatementsSettingsMutation($year: Int!, $fromYear: Int) {
-    initializeFinancialStatementsSettings(year: $year, fromYear: $fromYear) {
+  mutation UseInitializeFinancialStatementsSettingsMutation(
+    $year: Int!
+    $fromYear: Int
+    $fromStandardLayout: Boolean
+  ) {
+    initializeFinancialStatementsSettings(
+      year: $year
+      fromYear: $fromYear
+      fromStandardLayout: $fromStandardLayout
+    ) {
       id
       year
       settings
@@ -31,7 +39,8 @@ type UseInitializeFinancialStatementsSettings = {
 };
 
 /**
- * Starts the settings of a year that has none: a copy of an earlier year's, or the standard layout.
+ * Starts the settings of a year that has none: a copy of another year's, or the standard layout
+ * (`fromStandardLayout`, which the server needs to be told when an earlier year has settings).
  * It creates the year's row, so an accidental repeat is blocked.
  */
 export const useInitializeFinancialStatementsSettings =

@@ -314,6 +314,7 @@ describe('FinancialStatements', () => {
       ['Retained earnings', 'false'],
       ['Notes', 'false'],
       ['Prior year', 'false'],
+      ['Wording', 'false'],
       ['Signing', 'false'],
     ]);
     expect(byTestId(el, 'failed-checks-count').textContent).toBe('2');
@@ -336,6 +337,7 @@ describe('FinancialStatements', () => {
       'Retained earnings',
       'Notes',
       'Prior year',
+      'Wording',
       'Signing',
     ]);
     expect(useQueryMock).toHaveBeenCalledWith(
@@ -391,7 +393,7 @@ describe('FinancialStatements', () => {
     expect(templatePauses.every(Boolean)).toBe(true);
 
     await click(byTestId(el, 'start-settings'));
-    expect(initializeMock).toHaveBeenCalledWith({ year: 2025 });
+    expect(initializeMock).toHaveBeenCalledWith({ year: 2025, fromStandardLayout: true });
     // the answer of the start is shown without reading the year again
     expect(el.querySelector('[data-testid="no-settings"]')).toBeNull();
     expect(byTestId(el, 'settings-editor')).toBeTruthy();
@@ -446,7 +448,7 @@ describe('FinancialStatements', () => {
     await click(byTestId(el, 'start-from-standard'));
     expect(byTestId(el, 'no-settings').textContent).toContain('standard layout');
     await click(byTestId(el, 'start-settings'));
-    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025 });
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromStandardLayout: true });
   });
 
   it('offers the latest earlier year first, then the later ones, and names the year it copies', async () => {
@@ -458,16 +460,34 @@ describe('FinancialStatements', () => {
     const radios = [
       ...byTestId(el, 'start-source').querySelectorAll<HTMLInputElement>('input[type="radio"]'),
     ];
-    // with an earlier year the server has no way to start from the standard layout
+    // the standard layout is offered whatever years have settings, after the business's own
     expect(radios.map(radio => [radio.value, radio.checked])).toEqual([
       ['earlier', true],
       ['later:2026', false],
+      ['standard', false],
     ]);
     await click(byTestId(el, 'start-settings'));
     expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2023 });
     await click(byTestId(el, 'start-from-later:2026'));
     await click(byTestId(el, 'start-settings'));
     expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2026 });
+    // the server copies the latest earlier year unless it is told not to
+    await click(byTestId(el, 'start-from-standard'));
+    expect(byTestId(el, 'no-settings').textContent).toContain('standard layout');
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromStandardLayout: true });
+  });
+
+  it('offers the standard layout beside the earlier year when only that one has settings', async () => {
+    answer(info({ settings: null, inheritFromYear: 2024 }));
+    const el = await render(<FinancialStatements />);
+    const radios = [
+      ...byTestId(el, 'start-source').querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+    ];
+    expect(radios.map(radio => [radio.value, radio.checked])).toEqual([
+      ['earlier', true],
+      ['standard', false],
+    ]);
   });
 
   it('says so when the later years could not be checked, and still starts', async () => {
@@ -513,12 +533,286 @@ describe('FinancialStatements', () => {
     expect(counts).toContain('1 row links to something the template no longer has');
   });
 
-  it('shows the terms of a subtotal read-only', async () => {
+  it('shows the terms of a subtotal read-only, and lets its caption be emptied', async () => {
     answer(info());
     const el = await render(<FinancialStatements />);
     const subtotal = rowOf(el, 'currentAssets');
-    expect(subtotal.querySelector('input')).toBeNull();
     expect(subtotal.textContent).toContain('+ מזומנים ושווי מזומנים');
+    // the caption is the only thing to type in it
+    expect(subtotal.querySelectorAll('input')).toHaveLength(1);
+    const label = byTestId(el, 'label-currentAssets') as HTMLInputElement;
+    expect(label.value).toBe('סה"כ נכסים שוטפים');
+    expect(label.placeholder).toBe('No caption: the figure prints alone');
+    await typeInto(label, '');
+    expect(el.querySelector('[data-testid="label-needed-currentAssets"]')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      sentSettings().statements.balanceSheet.find(row => row.key === 'currentAssets'),
+    ).toMatchObject({ kind: 'subtotal', label: '' });
+    // and the prior-year tab still has a name for the row
+    await openTab(el, 'Prior year');
+    expect(
+      byTestId(el, 'prior-year').querySelector('[data-prior-key="currentAssets"]')?.textContent,
+    ).toContain('Subtotal with no caption');
+  });
+
+  it('says that a total needs a caption', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Profit and loss');
+    const label = byTestId(el, 'label-netProfit') as HTMLInputElement;
+    expect(label.placeholder).toBe('');
+    await typeInto(label, '');
+    expect(byTestId(el, 'label-needed-netProfit').textContent).toContain('A total needs a caption');
+  });
+
+  it('chooses how a row that sends balances elsewhere decides, only when it sends them', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    // suppliers sends its debit balances to a note row; cash sends nothing
+    await click(buttonByText(rowOf(el, 'suppliers'), 'More options'));
+    await click(buttonByText(rowOf(el, 'cash'), 'More options'));
+    expect(byTestId(el, 'split-cash')).toBeTruthy();
+    const how = byTestId(el, 'split-by-suppliers');
+    expect([...how.querySelectorAll('li')].map(line => line.textContent)).toEqual([
+      'Per account: each account whose own balance is on the other side moves.',
+      'The row as a whole: in a year when the net of the row is on the other side, all of it moves.',
+    ]);
+    expect(el.querySelector('[data-testid="split-by-cash"]')).toBeNull();
+    const suppliers = () =>
+      (
+        JSON.parse((saveMock.mock.calls.at(-1)![0] as { settings: string }).settings) as StatementsSettings
+      ).statements.balanceSheet.find(row => row.key === 'suppliers');
+
+    await act(async () => selects.get('account')!('net'));
+    await click(byTestId(el, 'save-settings'));
+    expect(suppliers()).toMatchObject({ splitBySignTo: 'debtors.supplierAdvances', splitBy: 'net' });
+
+    // per account is the default, and is not written
+    await act(async () => selects.get('net')!('account'));
+    await click(byTestId(el, 'save-settings'));
+    expect(suppliers()).not.toHaveProperty('splitBy');
+
+    // with no row to send to there is nothing to decide, and nothing is kept
+    await act(async () => selects.get('account')!('net'));
+    await act(async () => selects.get('debtors.supplierAdvances')!('__none__'));
+    expect(el.querySelector('[data-testid="split-by-suppliers"]')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(suppliers()).not.toHaveProperty('splitBy');
+    expect(suppliers()).not.toHaveProperty('splitBySignTo');
+  });
+
+  it('words the captions, the line under each statement and the zero', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Wording');
+    const title = (key: string) => byTestId(el, `title-${key}`) as HTMLInputElement;
+    // the standard captions are shown where nothing is typed
+    expect(
+      ['document', 'balanceSheet', 'profitAndLoss', 'notes', 'contents', 'note', 'currency'].map(
+        key => [title(key).value, title(key).placeholder],
+      ),
+    ).toEqual([
+      ['', 'דוחות כספיים'],
+      ['', 'מאזן'],
+      ['', 'דוח רווח והפסד'],
+      ['', 'ביאורים לדוחות הכספיים'],
+      ['', 'תוכן העניינים'],
+      ['', 'ביאור'],
+      ['', 'ש"ח'],
+    ]);
+    const line = () => byTestId(el, 'integral-line') as HTMLInputElement;
+    expect(line().placeholder).toBe('הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.');
+    expect(byTestId(el, 'integral-line-on').getAttribute('aria-checked')).toBe('true');
+
+    await typeInto(title('balanceSheet'), 'דוח על המצב הכספי');
+    await typeInto(title('note'), 'באור');
+    await typeInto(title('contents'), 'תוכן');
+    await typeInto(title('contents'), '  ');
+    await typeInto(line(), 'הבאורים הם חלק מהדוחות.');
+    await act(async () => selects.get('statements:-')!('statements:0'));
+    await click(byTestId(el, 'save-settings'));
+    const first = sentSettings();
+    // a caption left blank is not sent, and the dash, the default, is not written
+    expect(first.titles).toEqual({ balanceSheet: 'דוח על המצב הכספי', note: 'באור' });
+    expect(first.texts).toEqual({ integralNotesLine: 'הבאורים הם חלק מהדוחות.' });
+    expect(first.zeroText).toEqual({ statements: '0' });
+
+    // an empty line is the standard one; switched off, it is sent as an empty text
+    await typeInto(line(), '');
+    await typeInto(title('balanceSheet'), '');
+    await typeInto(title('note'), '');
+    await act(async () => selects.get('statements:0')!('statements:-'));
+    await act(async () => selects.get('notes:-')!('notes:0'));
+    await click(byTestId(el, 'save-settings'));
+    const second = JSON.parse(
+      (saveMock.mock.calls[1]![0] as { settings: string }).settings,
+    ) as StatementsSettings;
+    expect(second).not.toHaveProperty('titles');
+    expect(second).not.toHaveProperty('texts');
+    expect(second.zeroText).toEqual({ notes: '0' });
+
+    await click(byTestId(el, 'integral-line-on'));
+    expect(el.querySelector('[data-testid="integral-line"]')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[2]![0] as { settings: string }).settings) as StatementsSettings)
+        .texts,
+    ).toEqual({ integralNotesLine: '' });
+    // and on again: the standard line
+    await click(byTestId(el, 'integral-line-on'));
+    expect(line().value).toBe('');
+  });
+
+  it('keeps a line of the person’s own while the line is switched off', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Wording');
+    await typeInto(byTestId(el, 'integral-line') as HTMLInputElement, 'שורה בדויה.');
+    await click(byTestId(el, 'integral-line-on'));
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().texts).toEqual({ integralNotesLine: '' });
+    await click(byTestId(el, 'integral-line-on'));
+    expect((byTestId(el, 'integral-line') as HTMLInputElement).value).toBe('שורה בדויה.');
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .texts,
+    ).toEqual({ integralNotesLine: 'שורה בדויה.' });
+  });
+
+  it('lets the span of a header group be emptied and typed again', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    const note = el.querySelector<HTMLElement>('[data-note-key="shareCapital"]')!;
+    await click(note.querySelector('[data-testid="add-header-group"]'));
+    const span = () =>
+      note.querySelector<HTMLInputElement>('[data-header-group="0"] [aria-label^="Columns"]')!;
+    expect(span().value).toBe('2');
+    await typeInto(span(), '');
+    // empty while typing: marked, and the group keeps its span
+    expect(span().value).toBe('');
+    expect(span().getAttribute('aria-invalid')).toBe('true');
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')).toBeNull();
+    await typeInto(span(), '1');
+    expect(span().getAttribute('aria-invalid')).toBeNull();
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')?.textContent).toBe(
+      'The groups span 1 columns, and the table has 2.',
+    );
+    // not a span: nothing changes, and leaving the field shows the span again
+    await typeInto(span(), '0');
+    expect(span().getAttribute('aria-invalid')).toBe('true');
+    await act(async () => {
+      span().focus();
+      span().blur();
+    });
+    expect(span().value).toBe('1');
+  });
+
+  it('opens with the wording the settings came with', async () => {
+    const settings = settingsFixture();
+    settings.titles = { currency: 'אלפי ש"ח' };
+    settings.texts = { integralNotesLine: '' };
+    settings.zeroText = { notes: '0' };
+    answer(info({ settings: serializeSettings(settings) }));
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Wording');
+    expect((byTestId(el, 'title-currency') as HTMLInputElement).value).toBe('אלפי ש"ח');
+    expect(byTestId(el, 'integral-line-on').getAttribute('aria-checked')).toBe('false');
+    expect(el.querySelector('[data-testid="integral-line"]')).toBeNull();
+    expect(selects.has('notes:0')).toBe(true);
+    expect(selects.has('statements:-')).toBe(true);
+  });
+
+  it('prints the dividend without brackets, and a line for the auditor to sign on', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Retained earnings');
+    const brackets = byTestId(el, 'dividend-in-brackets');
+    expect(brackets.getAttribute('aria-checked')).toBe('true');
+    await click(brackets);
+    await openTab(el, 'Signing');
+    const signature = byTestId(el, 'auditor-signature-line');
+    expect(signature.getAttribute('aria-checked')).toBe('false');
+    await click(signature);
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().retainedEarnings).toMatchObject({ dividendInBrackets: false });
+    expect(sentSettings().auditorReport).toMatchObject({ signatureLine: true });
+
+    // back to the defaults, which are not written
+    await click(byTestId(el, 'auditor-signature-line'));
+    await openTab(el, 'Retained earnings');
+    await click(byTestId(el, 'dividend-in-brackets'));
+    await click(byTestId(el, 'save-settings'));
+    const second = JSON.parse(
+      (saveMock.mock.calls[1]![0] as { settings: string }).settings,
+    ) as StatementsSettings;
+    expect(second.retainedEarnings).not.toHaveProperty('dividendInBrackets');
+    expect(second.auditorReport).not.toHaveProperty('signatureLine');
+  });
+
+  it('marks the last row of a table as its total, and groups its columns', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    const note = el.querySelector<HTMLElement>('[data-note-key="shareCapital"]')!;
+    const within = (testId: string) => note.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+    expect(within('table-total-row').getAttribute('aria-checked')).toBe('false');
+    await click(within('table-total-row'));
+
+    // the first group takes every column, so the next one is too many
+    await click(within('add-header-group'));
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')).toBeNull();
+    await click(within('add-header-group'));
+    expect(within('header-groups-mismatch').textContent).toBe(
+      'The groups span 3 columns, and the table has 2.',
+    );
+    const group = (at: number, name: string) =>
+      note.querySelector<HTMLInputElement>(`[data-header-group="${at}"] [aria-label^="${name}"]`)!;
+    await typeInto(group(0, 'Columns'), '1');
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')).toBeNull();
+    await typeInto(group(1, 'Caption'), 'ליום 31 בדצמבר');
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().notes[2]!.blocks).toEqual([
+      {
+        type: 'table',
+        columns: ['', 'רשום'],
+        rows: [['מניות רגילות', '1,000']],
+        totalRow: true,
+        headerGroups: [
+          { label: '', span: 1 },
+          { label: 'ליום 31 בדצמבר', span: 1 },
+        ],
+      },
+    ]);
+
+    // without groups and without a total the table is as it was
+    await click(note.querySelector('[aria-label="Remove group 2"]'));
+    await click(note.querySelector('[aria-label="Remove group 1"]'));
+    await click(within('table-total-row'));
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .notes[2]!.blocks,
+    ).toEqual([{ type: 'table', columns: ['', 'רשום'], rows: [['מניות רגילות', '1,000']] }]);
+  });
+
+  it("shows the server's refusal of header groups that do not cover the columns", async () => {
+    const refusal =
+      'Note "shareCapital": the header groups of its table span 3 columns, and the table has 2.';
+    saveMock.mockResolvedValue({ saved: null, refusal: [refusal] });
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    const note = el.querySelector<HTMLElement>('[data-note-key="shareCapital"]')!;
+    await click(note.querySelector('[data-testid="add-header-group"]'));
+    await click(note.querySelector('[data-testid="add-header-group"]'));
+    await click(byTestId(el, 'save-settings'));
+    expect(byTestId(el, 'save-refusal').textContent).toContain(refusal);
+    // the draft is kept, with what the form says about it
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')).toBeTruthy();
   });
 
   it('saves the whole settings with an edited label and new links', async () => {
@@ -734,12 +1028,15 @@ describe('FinancialStatements', () => {
     // the remark of an existing override is cleared, and the override stays
     await typeInto(remark('debtors.government'), '');
     await click(byTestId(el, 'save-settings'));
+    // a row with no remark is sent with none: the server then prints no footnote for it
     expect(sentSettings().priorOverrides).toEqual({
-      'debtors.government': { amount: 1200, remark: '' },
-      customers: { amount: 1500, remark: '' },
+      'debtors.government': { amount: 1200 },
+      customers: { amount: 1500 },
       'retainedEarningsMovement.opening': { amount: 30_000.5, remark: 'לפי הדוחות החתומים' },
-      netProfit: { amount: -250, remark: '' },
+      netProfit: { amount: -250 },
     });
+    expect(byTestId(el, 'prior-year').textContent).toContain('The remark is optional');
+    expect(byTestId(el, 'prior-year').textContent).not.toMatch(/refuse/i);
 
     // removing: by the button, and by emptying the amount
     await click(byTestId(el, 'prior-remove-customers'));
@@ -795,7 +1092,7 @@ describe('FinancialStatements', () => {
       sentSettings().priorOverrides,
     ).toEqual({
       'debtors.government': { amount: 1250, remark: 'reclassified' },
-      customers: { amount: 1.5, remark: '' },
+      customers: { amount: 1.5 },
     });
   });
 

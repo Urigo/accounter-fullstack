@@ -264,7 +264,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
     },
     initializeFinancialStatementsSettings: async (
       _,
-      { year, ownerId: requestedOwnerId, fromYear },
+      { year, ownerId: requestedOwnerId, fromYear, fromStandardLayout },
       { injector },
     ) => {
       try {
@@ -286,6 +286,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           ownerId,
           year,
           fromYear,
+          fromStandardLayout: fromStandardLayout === true,
           prepare: source =>
             settingsOrRefusal(
               linkRowsToTemplate(

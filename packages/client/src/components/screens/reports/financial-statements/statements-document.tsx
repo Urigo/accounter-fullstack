@@ -49,6 +49,7 @@ const documentFragment = graphql`
     }
     retainedEarnings {
       title
+      dividendInBrackets
       rows {
         ...StatementTable_rows
       }
@@ -62,6 +63,7 @@ const documentFragment = graphql`
       signerName
       signerTitle
       date
+      signatureLine
     }
     approval {
       date
@@ -74,6 +76,7 @@ const documentFragment = graphql`
       marker
       text
     }
+    integralNotesLine
     ...StatementsNotes_statements
   }
 `;
@@ -143,6 +146,21 @@ function DocumentSection({
   );
 }
 
+/**
+ * The line under a statement that says the notes are part of the statements, small, as filed
+ * statements print it. The server words it; with none, nothing prints.
+ */
+function IntegralNotesLine({ line }: { line: string | null | undefined }): ReactElement | null {
+  if (!line) {
+    return null;
+  }
+  return (
+    <p dir="rtl" className="mt-6 break-before-avoid text-xs" data-testid="integral-notes-line">
+      {line}
+    </p>
+  );
+}
+
 type Props = {
   data: StatementsDocument_statements$key;
   /** The document is being read again: it is dimmed, and cannot be printed meanwhile */
@@ -176,6 +194,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
     auditorReport,
     approval,
     footnotes,
+    integralNotesLine,
   } = statements;
   const draft = statements.status === 'DRAFT';
   const table = { year, hasComparatives, noteCaption: titles.note, currency: titles.currency };
@@ -266,6 +285,12 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
               ))}
             </div>
             <div className="mt-10 break-inside-avoid" data-testid="auditor-signature">
+              {auditorReport.signatureLine && (
+                // The same line the signatories of the statements sign on
+                <div className="mt-12 w-48" data-testid="auditor-signature-line">
+                  <Blank className="w-full" />
+                </div>
+              )}
               <p className="font-bold">{auditorReport.signerName}</p>
               <p>{auditorReport.signerTitle}</p>
               {reportDate && (
@@ -290,6 +315,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
             footnotes={footnotes}
             {...table}
           />
+          <IntegralNotesLine line={integralNotesLine} />
           <div className="mt-10 break-inside-avoid" data-testid="approval">
             <p>
               {DOCUMENT_CAPTIONS.approvalDate}:{' '}
@@ -322,7 +348,11 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
             {...table}
           />
           {retainedEarnings && (
-            <div className="mt-10 break-inside-avoid">
+            // The server writes the dividend as it prints, in brackets or plain: nothing is added
+            <div
+              className="mt-10 break-inside-avoid"
+              data-dividend-in-brackets={retainedEarnings.dividendInBrackets}
+            >
               <h3 className="mb-3 text-center font-bold underline underline-offset-4">
                 {retainedEarnings.title}
               </h3>
@@ -335,6 +365,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
               />
             </div>
           )}
+          <IntegralNotesLine line={integralNotesLine} />
         </DocumentSection>
 
         {notes.length > 0 && (

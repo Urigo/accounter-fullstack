@@ -115,8 +115,8 @@ type Props = {
 /**
  * A year with no settings yet, and where they start from: the latest earlier year that has
  * settings, a later year that has them (a year started after the ones that follow it), or the
- * standard layout. The server copies from the latest earlier year whenever there is one and no
- * year is named, so the standard layout is offered only when no earlier year has settings.
+ * standard layout, which is always offered. A copy of the business's own layout comes first, and
+ * is the choice until the person makes another.
  */
 export function StartSettings({
   year,
@@ -162,13 +162,11 @@ export function StartSettings({
         label: t('Copy from {fromYear}, a later year that has settings', { fromYear: later }),
       });
     }
-    if (inheritFromYear == null) {
-      list.push({
-        value: STANDARD,
-        fromYear: undefined,
-        label: t('The standard layout of a small Israeli company'),
-      });
-    }
+    list.push({
+      value: STANDARD,
+      fromYear: undefined,
+      label: t('The standard layout of a small Israeli company'),
+    });
     return list;
   }, [inheritFromYear, laterYears]);
 
