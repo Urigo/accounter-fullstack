@@ -250,6 +250,81 @@ describe('validateStatementsSettings', () => {
     ]);
   });
 
+  it('refuses a split by sign to a row of the same side', () => {
+    expect(
+      errorsAfter(settings => {
+        const suppliers = balanceSheetRow(settings, 'suppliers');
+        if (suppliers.kind === 'item') {
+          suppliers.splitBySignTo = 'retained';
+        }
+      }),
+    ).toEqual([
+      'The row "suppliers" moves the balances of the other sign to "retained", which is on the same side; the target must be a row of the other side.',
+    ]);
+    // a note row is on its item's side
+    expect(
+      errorsAfter(settings => {
+        const debtors = balanceSheetRow(settings, 'debtors');
+        if (debtors.kind === 'item') {
+          debtors.noteRows![0]!.splitBySignTo = 'cash';
+        }
+      }),
+    ).toEqual([
+      'The row "debtors.advances" moves the balances of the other sign to "cash", which is on the same side; the target must be a row of the other side.',
+    ]);
+  });
+
+  it('refuses a sum that adds a row up twice', () => {
+    expect(
+      errorsAfter(settings => {
+        const total = balanceSheetRow(settings, 'totalAssets');
+        if (total.kind === 'total') {
+          total.terms.push({ key: 'cash', sign: 1 });
+        }
+      }),
+    ).toEqual(['The row "totalAssets" adds up "cash" more than once.']);
+  });
+
+  it.each([
+    ['a key every object has', 'constructor', 'This key is reserved; choose another one'],
+    [
+      'a key that does not start with a letter',
+      '_cash',
+      'A key must start with a letter and hold only letters, digits, dots, hyphens and underscores',
+    ],
+    [
+      'a key with a space',
+      'cash and banks',
+      'A key must start with a letter and hold only letters, digits, dots, hyphens and underscores',
+    ],
+  ])('refuses %s', (_, badKey, message) => {
+    expect(
+      errorsAfter(settings => {
+        balanceSheetRow(settings, 'cash').key = badKey;
+      }),
+    ).toEqual([
+      `The financial statements settings are not valid at "statements.balanceSheet.1.key": ${message}`,
+    ]);
+  });
+
+  it('refuses a prior-year override under a key every object has', () => {
+    const raw = JSON.parse(JSON.stringify(validSettings())) as Record<string, unknown>;
+    raw.priorOverrides = { constructor: { amount: 1, remark: '' } };
+    expect(validateStatementsSettings(raw).errors).toEqual([
+      'The prior-year override "constructor" does not name an item, a note row, a subtotal or a total of the statements.',
+    ]);
+  });
+
+  it('refuses more rows than a statement can hold', () => {
+    const raw = validSettings();
+    raw.statements.profitAndLoss = Array.from({ length: 501 }, (_, index) => ({
+      kind: 'heading' as const,
+      key: `heading${index}`,
+      label: 'Heading',
+    }));
+    expect(validateStatementsSettings(raw).settings).toBeNull();
+  });
+
   it('refuses an item whose note does not exist', () => {
     expect(
       errorsAfter(settings => {
@@ -358,9 +433,21 @@ describe('validateStatementsSettings', () => {
 describe('indexStatementRows', () => {
   it('finds rows and note rows of both statements by key', () => {
     const index = indexStatementRows(validSettings().statements);
-    expect(index.get('debtors.advances')).toEqual({ statement: 'balanceSheet', kind: 'noteRow' });
-    expect(index.get('netProfit')).toEqual({ statement: 'profitAndLoss', kind: 'total' });
-    expect(index.get('assetsHeading')).toEqual({ statement: 'balanceSheet', kind: 'heading' });
+    expect(index.get('debtors.advances')).toEqual({
+      statement: 'balanceSheet',
+      kind: 'noteRow',
+      side: 'debit',
+    });
+    expect(index.get('netProfit')).toEqual({
+      statement: 'profitAndLoss',
+      kind: 'total',
+      side: 'credit',
+    });
+    expect(index.get('assetsHeading')).toEqual({
+      statement: 'balanceSheet',
+      kind: 'heading',
+      side: null,
+    });
     expect(index.has('missing')).toBe(false);
   });
 });

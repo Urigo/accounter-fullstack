@@ -107,14 +107,18 @@ type Block =
 A save is refused, with one sentence per problem that names the key at fault, when a key is used
 twice or when a key points at something of the wrong kind:
 
-- a term of a subtotal or total names an item, subtotal or total of the same statement, and no sum
-  adds itself up, directly or through the rows it adds up
-- `splitBySignTo` names another item or note row of the same statement
+- a key starts with a letter and holds only letters, digits, dots, hyphens and underscores
+- a term of a subtotal or total names an item, subtotal or total of the same statement, each at most
+  once, and no sum adds itself up, directly or through the rows it adds up
+- `splitBySignTo` names another item or note row of the same statement, on the other side (a note
+  row is on its item's side)
 - `noteKey` names a note; a `breakdown` names an item
 - `retainedEarnings.balanceSheetKey` names an item of the balance sheet, and `profitKey` an item,
   subtotal or total of the profit and loss
 - a `priorOverrides` key names an item, note row, subtotal or total
 - a `table` row has as many cells as the table has columns; the two dates are `yyyy-mm-dd`
+- lists and texts stay within fixed sizes (500 rows a statement, 100 notes, 100,000 characters a
+  text)
 
 The settings travel through GraphQL as a JSON string, as the dynamic report templates do, and are
 stored in `financial_statements.settings`, one row per business and year. The same row later holds

@@ -382,5 +382,7 @@
   "Failed to save the financial statements settings of {0}": "שמירת הגדרות הדוחות הכספיים לשנת {0} נכשלה",
   "Failed to initialize the financial statements settings of {0}": "אתחול הגדרות הדוחות הכספיים לשנת {0} נכשל",
   "Invalid year {0}: expected a tax year from 2000 to 2100": "שנה לא תקינה {0}: נדרשת שנת מס בין 2000 ל-2100",
-  "Failed to get the annual audit sort code checks for owner {0}, year {1}": "טעינת בדיקת קודי המיון של הביקורת השנתית נכשלה עבור הבעלים {0}, שנת {1}"
+  "Failed to get the annual audit sort code checks for owner {0}, year {1}": "טעינת בדיקת קודי המיון של הביקורת השנתית נכשלה עבור הבעלים {0}, שנת {1}",
+  "The row \"{0}\" adds up \"{1}\" more than once.": "השורה \"{0}\" מסכמת את \"{1}\" יותר מפעם אחת.",
+  "The row \"{0}\" moves the balances of the other sign to \"{1}\", which is on the same side; the target must be a row of the other side.": "השורה \"{0}\" מעבירה את היתרות בסימן ההפוך אל \"{1}\", שנמצאת באותו צד; היעד צריך להיות שורה בצד השני."
 }
