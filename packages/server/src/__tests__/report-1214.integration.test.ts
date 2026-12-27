@@ -638,7 +638,7 @@ describe('report1214', () => {
     });
   });
 
-  it('lists the amounts: overrides, and code 165 computed from the R&D investments', async () => {
+  it('lists the amounts: overrides, code 072 computed from the books and code 165 from the R&D investments', async () => {
     await updateProfile({
       ...completeProfile,
       rdInvestments: [
@@ -671,7 +671,15 @@ describe('report1214', () => {
     expect(report.amounts).toEqual([
       override('018', 4),
       override('070', 0),
-      fixedDefault('072', 0),
+      {
+        // the owner's books hold no excess expenses
+        code: '072',
+        amount: 0,
+        source: 'COMPUTED',
+        computedAmount: 0,
+        defaultAmount: 0,
+        label: 'הוצאות עודפות לפי סעיף 181ב',
+      },
       fixedDefault('081', 0),
       {
         // the owner's books hold no revenue

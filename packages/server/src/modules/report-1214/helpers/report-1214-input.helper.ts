@@ -29,6 +29,7 @@ import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentive
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
 import { Report1214ProfileProvider } from '../providers/report-1214-profile.provider.js';
+import { ShareholderPayrollProvider } from '../providers/shareholder-payroll.provider.js';
 import { ShareholdersProvider } from '../providers/shareholders.provider.js';
 import type {
   Report1214AmountProto,
@@ -65,6 +66,11 @@ import {
   checkAmountOverridesAgainstRegime,
   regimeAmountDefaults,
 } from './report-1214-regime-defaults.helper.js';
+import {
+  shareholderPayrollSalary,
+  type ShareholderPayrollData,
+  type ShareholderPayrollSalary,
+} from './shareholder-payroll-salary.helper.js';
 import { mapShareholderRow } from './shareholders.helper.js';
 
 /**
@@ -187,8 +193,14 @@ function mappingIssue(
   return compact({ ruleId, severity, path, message, code });
 }
 
-/** A stored shareholder → the generator's `Shareholder` (unset members left out). */
-export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
+/**
+ * A stored shareholder → the generator's `Shareholder` (unset members left out). A salary that is
+ * not stored is the gross salary payroll paid the shareholder (`payrollSalary`), when there is one.
+ */
+export function shareholderToInput(
+  shareholder: ShareholderProto,
+  payrollSalary?: ShareholderPayrollSalary | null,
+): Shareholder {
   return compact({
     idNumber: shareholder.idNumber,
     fullName: shareholder.fullName,
@@ -197,8 +209,8 @@ export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
     votingRightsPercent: shareholder.votingRightsPercent ?? undefined,
     otherRightsPercent: shareholder.otherRightsPercent ?? undefined,
     isMaterialShareholder: shareholder.isMaterialShareholder ?? undefined,
-    salaryMonths1To9: shareholder.salaryMonths1To9 ?? undefined,
-    salaryMonths10To12: shareholder.salaryMonths10To12 ?? undefined,
+    salaryMonths1To9: shareholder.salaryMonths1To9 ?? payrollSalary?.salaryMonths1To9,
+    salaryMonths10To12: shareholder.salaryMonths10To12 ?? payrollSalary?.salaryMonths10To12,
     otherPayments: shareholder.otherPayments ?? undefined,
   });
 }
@@ -291,6 +303,11 @@ export interface AssembleReport1214InputParams {
   adminBusiness: Report1214AdminBusinessIdentity | null;
   profile: Report1214ProfileProto;
   shareholders: ReadonlyArray<ShareholderProto>;
+  /**
+   * The owner's workers and their gross salaries of the year, for the salaries of shareholders
+   * that store none. Absent: only stored salaries are reported.
+   */
+  payroll?: ShareholderPayrollData;
   /**
    * The books of the year for the computed amounts (`resolveReport1214TaxData`), with the issues
    * raised while loading them. Absent: only the amounts that need no books are computed.
@@ -576,6 +593,7 @@ export function assembleReport1214Input({
   adminBusiness,
   profile,
   shareholders,
+  payroll,
   taxData,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
@@ -666,7 +684,12 @@ export function assembleReport1214Input({
     bankAccount,
     amounts,
     relatedCompanies: nonEmptyList(profile.relatedCompanies),
-    shareholders: shareholders.map(shareholderToInput),
+    shareholders: shareholders.map(shareholder =>
+      shareholderToInput(
+        shareholder,
+        payroll ? shareholderPayrollSalary(shareholder, payroll) : null,
+      ),
+    ),
     rdInvestments: nonEmptyList(profile.rdInvestments),
   });
   return { input, mappingIssues, amounts: rows };
@@ -738,7 +761,7 @@ export async function buildReport1214Input(
   ownerId: string,
   year: number,
 ): Promise<Report1214BuildResult> {
-  const [business, adminBusiness, profileRow, shareholderRows, taxData, regimeRows] =
+  const [business, adminBusiness, profileRow, shareholderRows, payroll, taxData, regimeRows] =
     await Promise.all([
       injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
       injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
@@ -748,6 +771,7 @@ export async function buildReport1214Input(
       injector
         .get(ShareholdersProvider)
         .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+      injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
       resolveReport1214TaxData({
         year,
         load: () => loadAnnualTaxData(injector, ownerId, year),
@@ -760,6 +784,7 @@ export async function buildReport1214Input(
     adminBusiness: adminBusiness ?? null,
     profile: mapReport1214ProfileRow(profileRow, ownerId, year),
     shareholders: shareholderRows.map(mapShareholderRow),
+    payroll,
     taxData,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
   });
