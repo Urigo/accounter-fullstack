@@ -49,7 +49,20 @@ describe('payrollSalariesByWorker', () => {
       ],
       2025,
     );
-    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 12_400.55, salaryMonths10To12: 0 });
+    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 12_401, salaryMonths10To12: 0 });
+  });
+
+  it('rounds each sum once, after adding up, to whole shekels', () => {
+    const salaries = payrollSalariesByWorker(
+      [
+        record('2025-01', { base_salary: '100.4' }),
+        record('2025-02', { base_salary: '100.4' }),
+        record('2025-10', { base_salary: '-100.5' }),
+      ],
+      2025,
+    );
+    // 200.8, not 100 + 100
+    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 201, salaryMonths10To12: -101 });
   });
 
   it('keeps workers apart and ignores other years and unreadable months', () => {

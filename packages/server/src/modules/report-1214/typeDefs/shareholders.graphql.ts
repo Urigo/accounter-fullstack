@@ -64,9 +64,9 @@ export default gql`
     salaryMonths1To9: Float
     " Salary of months 10-12 (October to December) of the year as saved for the shareholder, ILS. Null when nothing is saved: the report then uses payrollSalaryMonths10To12 "
     salaryMonths10To12: Float
-    " The shareholder's gross salary (שכר ברוטו) for salary months 1-9 of the year from the worker's payroll salary records, ILS, without employer costs (employer national insurance, pension, severance and training fund) and without imputed benefits. The worker is the one linked to the shareholder's business, else the one with the shareholder's ID number. Null when the shareholder is not a worker or has no salary record in the year "
+    " The shareholder's gross salary (שכר ברוטו) for salary months 1-9 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs (employer national insurance, pension, severance and training fund) and without imputed benefits. The worker is the one linked to the shareholder's business, else the one with the shareholder's ID number. Null when the shareholder is not a worker or has no salary record in the year "
     payrollSalaryMonths1To9: Float
-    " The shareholder's gross salary (שכר ברוטו) for salary months 10-12 of the year from the worker's payroll salary records, ILS, without employer costs and imputed benefits. Null when the shareholder is not a worker or has no salary record in the year "
+    " The shareholder's gross salary (שכר ברוטו) for salary months 10-12 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs and imputed benefits. Null when the shareholder is not a worker or has no salary record in the year "
     payrollSalaryMonths10To12: Float
     " Other payments to the shareholder, ILS "
     otherPayments: Float

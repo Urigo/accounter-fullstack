@@ -313,12 +313,12 @@ describe('ShareholdersEditor', () => {
 
   it('shows the payroll salary in a blank salary cell and offers it back over a typed one', () => {
     render([
-      { ...SAVED[0], payrollSalaryMonths1To9: 90_000, payrollSalaryMonths10To12: 30_000.5 },
+      { ...SAVED[0], payrollSalaryMonths1To9: 90_000, payrollSalaryMonths10To12: 30_001 },
       SAVED[1],
     ]);
     const [first, second] = inputs('Salary 1-9');
     expect(first.placeholder).toBe('90,000');
-    expect(inputs('Salary 10-12')[0].placeholder).toBe('30,000.5');
+    expect(inputs('Salary 10-12')[0].placeholder).toBe('30,001');
     // a shareholder payroll has nothing for gets no hint
     expect(second.placeholder).toBe('');
     expect(queryButton('Payroll: 90,000')).toBeUndefined();
