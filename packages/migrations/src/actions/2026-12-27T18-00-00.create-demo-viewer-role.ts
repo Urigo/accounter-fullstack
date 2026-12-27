@@ -1,7 +1,7 @@
 import { type MigrationExecutor } from '../pg-migrator.js';
 
 export default {
-  name: '2026-12-25T10-00-00.create-demo-viewer-role.sql',
+  name: '2026-12-27T18-00-00.create-demo-viewer-role.sql',
   run: ({ sql }) => sql`
     -- A read-only role. The server refuses every mutation from it and opens its transactions
     -- READ ONLY. It has no permissions of its own and the application never grants it:

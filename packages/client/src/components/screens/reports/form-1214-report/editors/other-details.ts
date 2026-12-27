@@ -34,7 +34,10 @@ export type OtherDetailsFieldKind = 'count' | 'number' | 'digits' | 'text' | 'ye
 export type OtherDetailsField = {
   /** The member of the block, dotted for a nested object (`reasons.other`). */
   path: string;
+  /** The field's name in English, for messages and as the gloss of `labelHe`. */
   label: string;
+  /** The wording of the printed form (or of the file's layout, for fields the form lacks). */
+  labelHe: string;
   kind: OtherDetailsFieldKind;
   digits?: [number, number];
   /** A short hint under the field. */
@@ -59,9 +62,15 @@ export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
     title: t('Attachments'),
     description: t('Numbers of certificates attached to the report (fields 954-959).'),
     fields: [
-      { path: 'donationReceiptsCount', label: t('Donation receipts (code 070)'), kind: 'count' },
+      {
+        path: 'donationReceiptsCount',
+        labelHe: "מספר אישורים מצורפים - תרומות לפי ס' 46",
+        label: t('Donation receipts (code 070)'),
+        kind: 'count',
+      },
       {
         path: 'withholdingCertificatesCount',
+        labelHe: 'מספר אישורים מצורפים - מס הכנסה שנוכה במקור',
         label: t('Withholding certificates (code 010)'),
         kind: 'count',
       },
@@ -75,9 +84,15 @@ export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
     ),
     allOrNothing: true,
     fields: [
-      { path: 'bank', label: t('Bank'), kind: 'digits', digits: [2, 2] },
-      { path: 'branch', label: t('Branch'), kind: 'digits', digits: [3, 3] },
-      { path: 'account', label: t('Account'), kind: 'digits', digits: [1, 9] },
+      { path: 'bank', labelHe: 'סמל בנק', label: t('Bank'), kind: 'digits', digits: [2, 2] },
+      { path: 'branch', labelHe: 'סמל סניף', label: t('Branch'), kind: 'digits', digits: [3, 3] },
+      {
+        path: 'account',
+        labelHe: 'מספר חשבון',
+        label: t('Account'),
+        kind: 'digits',
+        digits: [1, 9],
+      },
     ],
   },
   {
@@ -85,10 +100,11 @@ export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
     title: t('Other taxable income'),
     description: t('Other taxable income in Israel and abroad (fields 887-953).'),
     fields: [
-      { path: 'source', label: t('Source'), kind: 'text' },
-      { path: 'amount', label: t('Amount'), kind: 'number' },
+      { path: 'source', labelHe: 'מקור', label: t('Source'), kind: 'text' },
+      { path: 'amount', labelHe: 'סכום', label: t('Amount'), kind: 'number' },
       {
         path: 'ratePercent',
+        labelHe: 'שיעור (%)',
         label: t('Tax rate %'),
         kind: 'number',
         hint: t('Between 0 and 100, at most 2 decimals'),
@@ -102,17 +118,43 @@ export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
       'Capital-gains appendices, and why any were not transmitted (fields 960-1017, 964-968).',
     ),
     fields: [
-      { path: 'totalAppendicesCount', label: t('Appendices'), kind: 'count' },
-      { path: 'untransmittedCount', label: t('Not transmitted'), kind: 'count' },
-      { path: 'reasons.lossOrNoGain', label: t('Loss or no gain'), kind: 'flag' },
+      {
+        path: 'totalAppendicesCount',
+        labelHe: 'מספר כולל של נספחים (ששודרו ולא שודרו)',
+        label: t('Appendices'),
+        kind: 'count',
+      },
+      {
+        path: 'untransmittedCount',
+        labelHe: 'מספר נספחי רווח הון שלא שודרו',
+        label: t('Not transmitted'),
+        kind: 'count',
+      },
+      {
+        path: 'reasons.lossOrNoGain',
+        labelHe: 'עסקת הפסד או שאין בה רווח',
+        label: t('Loss or no gain'),
+        kind: 'flag',
+      },
       {
         path: 'reasons.overFiveImprovementBalances',
+        labelHe: 'מעל 5 יתרות הוצאות השבחה',
         label: t('Over five improvement balances'),
         kind: 'flag',
       },
-      { path: 'reasons.over14Appendices', label: t('Over 14 appendices'), kind: 'flag' },
-      { path: 'reasons.other', label: t('Other reason'), kind: 'flag' },
-      { path: 'reasons.otherText', label: t('Other reason (text)'), kind: 'text' },
+      {
+        path: 'reasons.over14Appendices',
+        labelHe: 'מעל 14 נספחים',
+        label: t('Over 14 appendices'),
+        kind: 'flag',
+      },
+      { path: 'reasons.other', labelHe: 'סיבה אחרת', label: t('Other reason'), kind: 'flag' },
+      {
+        path: 'reasons.otherText',
+        labelHe: 'הסיבה שבגללה לא שודרו נספחי רווח הון',
+        label: t('Other reason (text)'),
+        kind: 'text',
+      },
     ],
   },
   {
@@ -120,11 +162,36 @@ export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
     title: t('Qualifying company purchase'),
     description: t('Purchase of a qualifying company (part A of the form, fields 1065-1102).'),
     fields: [
-      { path: 'purchased', label: t('Purchased a qualifying company'), kind: 'yesNo' },
-      { path: 'israeliPurchaseAmount', label: t('Israeli purchase amount'), kind: 'number' },
-      { path: 'foreignPurchaseAmount', label: t('Foreign purchase amount'), kind: 'number' },
-      { path: 'amortizationClaimed', label: t('Amortization claimed'), kind: 'yesNo' },
-      { path: 'amortizationAmount', label: t('Amortization amount'), kind: 'number' },
+      {
+        path: 'purchased',
+        labelHe: 'רכישה של "חברה מזכה" בהתאם לסעיף 5 לחוק לעידוד תעשייה עתירת ידע',
+        label: t('Purchased a qualifying company'),
+        kind: 'yesNo',
+      },
+      {
+        path: 'israeliPurchaseAmount',
+        labelHe: 'סכום הרכישה: בחברה ישראלית',
+        label: t('Israeli purchase amount'),
+        kind: 'number',
+      },
+      {
+        path: 'foreignPurchaseAmount',
+        labelHe: 'סכום הרכישה: בחברה זרה',
+        label: t('Foreign purchase amount'),
+        kind: 'number',
+      },
+      {
+        path: 'amortizationClaimed',
+        labelHe: 'החברה הפחיתה בגין רכישה של "חברה מזכה"',
+        label: t('Amortization claimed'),
+        kind: 'yesNo',
+      },
+      {
+        path: 'amortizationAmount',
+        labelHe: 'סכום ההפחתה',
+        label: t('Amortization amount'),
+        kind: 'number',
+      },
     ],
   },
 ];
@@ -300,4 +367,57 @@ export function otherDetailsFormSchema(block: OtherDetailsBlock) {
       }
     }
   });
+}
+
+/** The definition of a block, by its key. */
+export function otherDetailsBlock<K extends OtherDetailsBlockKey>(
+  key: K,
+): OtherDetailsBlock & { key: K } {
+  return OTHER_DETAILS_BLOCKS.find(block => block.key === key) as OtherDetailsBlock & { key: K };
+}
+
+/** Where a field's text is in the block's form state (`block.fields` order). */
+export function otherDetailsFieldIndex(block: OtherDetailsBlock, path: string): number {
+  return block.fields.findIndex(field => field.path === path);
+}
+
+/** The form state of a block that is edited inside another editor's form: its field texts. */
+export const otherDetailsTextsSchema = z.array(z.string());
+
+/**
+ * Adds the errors of a block edited inside another editor's form to that form's refinement
+ * context; `texts` are the block's field texts and `path` is where they are in the form.
+ */
+export function addOtherDetailsIssues(
+  ctx: { addIssue: (issue: { code: 'custom'; path: PropertyKey[]; message: string }) => void },
+  block: OtherDetailsBlock,
+  texts: readonly string[],
+  path: PropertyKey,
+): void {
+  const errors = otherDetailsFieldErrors(
+    block,
+    otherDetailsValuesFromForm(block, { values: [...texts] }),
+  );
+  for (const [index, field] of block.fields.entries()) {
+    const message = errors[field.path];
+    if (message) {
+      ctx.addIssue({ code: 'custom', path: [path, index], message });
+    }
+  }
+}
+
+/**
+ * The input of a block edited inside another editor's form: the block, `null` to clear it, or
+ * `undefined` when the texts do not parse (the form's schema runs the same checks first).
+ */
+export function otherDetailsTextsToInput<K extends OtherDetailsBlockKey>(
+  key: K,
+  texts: readonly string[],
+): Report1214ProfileInput[K] | undefined {
+  const block = otherDetailsBlock(key);
+  const input = otherDetailsBlockToInput(
+    block,
+    otherDetailsValuesFromForm(block, { values: [...texts] }),
+  );
+  return input.ok ? input.value : undefined;
 }

@@ -8,6 +8,8 @@ import type { IGetAllFinancialEntitiesResult } from '../../../../financial-entit
 import { LedgerProvider } from '../../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../../ledger/types.js';
 import { yearlyLedgerReport } from '../yearly-ledger-report.resolver.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 
 /**
  * The yearly ledger report (כרטסת) with invented figures. The fake ledger provider answers as the
@@ -100,6 +102,8 @@ function fakeInjector(ledger = LEDGER) {
     return Array.from(sums, ([entity_id, sum]) => ({ entity_id, sum: String(sum) }));
   });
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
@@ -382,6 +386,8 @@ describe('yearlyLedgerReport and the year-end trial balance', () => {
 
   async function trialBalance(year: number) {
     const providers = new Map<unknown, unknown>([
+      // no classification was ever changed from a tax year on
+      [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
       [
         AdminContextProvider,
         { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID, defaultLocalCurrency: 'ILS' }) },

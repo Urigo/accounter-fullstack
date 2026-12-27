@@ -20,6 +20,7 @@ import { FiatExchangeProvider } from '../modules/exchange-rates/providers/fiat-e
 import { FinancialAccountsProvider } from '../modules/financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesOperationProvider } from '../modules/financial-entities/providers/businesses-operation.provider.js';
 import { BusinessesProvider } from '../modules/financial-entities/providers/businesses.provider.js';
+import { ClassificationHistoryProvider } from '../modules/financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../modules/financial-entities/providers/financial-entities.provider.js';
 import { LockedPeriodUseProvider } from '../modules/financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../modules/financial-entities/providers/tax-categories.provider.js';
@@ -167,6 +168,7 @@ export function createLedgerTestContext(options: {
           adminContextProvider,
           new AuditLogsProvider(tenantAwareDB),
           new LockedPeriodUseProvider(adminContextProvider),
+          new ClassificationHistoryProvider(tenantAwareDB),
         );
       case ChargesProvider: {
         const chargesAuthorizationProvider = new ChargesAuthorizationProvider(
@@ -184,6 +186,7 @@ export function createLedgerTestContext(options: {
           adminContextProvider,
           new AuditLogsProvider(tenantAwareDB),
           new LockedPeriodUseProvider(adminContextProvider),
+          new ClassificationHistoryProvider(tenantAwareDB),
         );
         const businessesOperationStub: Pick<BusinessesOperationProvider, 'deleteBusinessById'> = {
           deleteBusinessById: async (_businessId: string) => {},
@@ -196,6 +199,7 @@ export function createLedgerTestContext(options: {
           adminContextProvider,
           new AuditLogsProvider(tenantAwareDB),
           new LockedPeriodUseProvider(adminContextProvider),
+          new ClassificationHistoryProvider(tenantAwareDB),
         );
       }
       case BusinessTripsProvider:
@@ -207,6 +211,7 @@ export function createLedgerTestContext(options: {
           adminContextProvider,
           new AuditLogsProvider(tenantAwareDB),
           new LockedPeriodUseProvider(adminContextProvider),
+          new ClassificationHistoryProvider(tenantAwareDB),
         );
         const businessesOperationStub: Pick<BusinessesOperationProvider, 'deleteBusinessById'> = {
           deleteBusinessById: async (_businessId: string) => {},
@@ -222,6 +227,7 @@ export function createLedgerTestContext(options: {
             adminContextProvider,
             new AuditLogsProvider(tenantAwareDB),
             new LockedPeriodUseProvider(adminContextProvider),
+            new ClassificationHistoryProvider(tenantAwareDB),
           ),
           businessesProvider,
           taxCategoriesProvider,

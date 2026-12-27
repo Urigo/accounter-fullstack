@@ -476,26 +476,11 @@ const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
   ...FlagDeclarationKey[],
 ];
 
-export const FORM_6111_OBLIGATION_OPTIONS = [
-  {
-    value: Report1214Form6111Obligation.Obliged,
-    label: t('Turnover above the threshold: must file form 6111'),
-  },
-  { value: Report1214Form6111Obligation.NotObliged, label: t('Not obliged to file form 6111') },
-  { value: Report1214Form6111Obligation.NotRelevant, label: t('Not relevant') },
-] as const;
-
-export const CONSOLIDATED_REPORT_OPTIONS = [
-  {
-    value: Report1214ConsolidatedReport.ConsolidatedUnderSection_23,
-    label: t('This report is consolidated under section 23'),
-  },
-  {
-    value: Report1214ConsolidatedReport.ConsolidatesWithParent,
-    label: t('The company consolidates with its parent'),
-  },
-  { value: Report1214ConsolidatedReport.NotRelevant, label: t('Not relevant') },
-] as const;
+/**
+ * The unanswered 834: the report sets it from the turnover (code 094) against the year's
+ * threshold, and an answer here overrides that.
+ */
+export const FORM_6111_OBLIGATION_UNSET_LABEL = t('Not answered: follow the turnover (094)');
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
 export const FORM_1214_MAX_REPORTABLE_POSITIONS = 5;

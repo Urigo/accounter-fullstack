@@ -361,6 +361,12 @@ export const ROUTES = {
      * Like 901א, the year is a query parameter and the owner is the active business.
      */
     FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
+    /**
+     * The annual financial statements (`components/screens/reports/financial-statements/`).
+     * Like 973, the year is a query parameter and the owner is the active business.
+     */
+    FINANCIAL_STATEMENTS: (year?: number) =>
+      year ? `/reports/financial-statements?year=${year}` : '/reports/financial-statements',
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',

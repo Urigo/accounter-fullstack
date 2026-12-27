@@ -1,4 +1,6 @@
 import { GraphQLError } from 'graphql';
+import { isProfitLossSortCode } from '../../financial-entities/helpers/business-transactions.helper.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
@@ -61,6 +63,31 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       ] as const) {
         if (value != null && !(value >= min && value <= max)) {
           throw new GraphQLError(`${field} must be between ${min} and ${max}`);
+        }
+      }
+      if (context.retainedEarningsTaxCategoryId) {
+        const [current, taxCategory] = await Promise.all([
+          injector.get(AdminContextProvider).getVerifiedAdminContext(),
+          injector
+            .get(FinancialEntitiesProvider)
+            .getFinancialEntityByIdLoader.load(context.retainedEarningsTaxCategoryId),
+        ]);
+        if (isProfitLossSortCode(taxCategory?.sort_code)) {
+          throw new GraphQLError(
+            'The retained earnings account must be a balance sheet tax category, not one with a profit and loss sort code (800 to 999)',
+          );
+        }
+        // Reports of every year open the earlier years' result on this account, so replacing it
+        // would rewrite the reports of the locked years too. Setting it for the first time does not.
+        const currentId = current.general.taxCategories.retainedEarningsTaxCategoryId;
+        if (
+          current.ledgerLock &&
+          currentId &&
+          currentId !== context.retainedEarningsTaxCategoryId
+        ) {
+          throw new GraphQLError(
+            'The retained earnings account cannot be replaced while a ledger lock is set, because the reports of the locked years open on it',
+          );
         }
       }
       // the foreign-securities inputs are stored in securities_context, which has no foreign keys:
@@ -632,6 +659,14 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
             injector,
             'donationsTaxCategory',
             dbAdminContext.general.taxCategories.donationsTaxCategoryId,
+          )
+        : null,
+    retainedEarningsTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.general.taxCategories.retainedEarningsTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'retainedEarningsTaxCategory',
+            dbAdminContext.general.taxCategories.retainedEarningsTaxCategoryId,
           )
         : null,
     ledgerLock: dbAdminContext => dbAdminContext.ledgerLock ?? null,

@@ -47,7 +47,16 @@ function buildInjector() {
 
   const providers = new Map<unknown, Record<string, unknown>>([
     [TenantAwareDBClient, { transaction }],
-    [AdminContextProvider, { getVerifiedAdminContext: vi.fn(record('adminContext')) }],
+    [
+      AdminContextProvider,
+      {
+        getVerifiedAdminContext: vi.fn(record('adminContext')),
+        getLedgerLockForWrite: vi.fn(async () => {
+          calls.push('ledgerLock');
+          return null;
+        }),
+      },
+    ],
     [ChargeTagsProvider, { clearAllChargeTags: vi.fn(record('tags')) }],
     [BusinessTripsProvider, { unlinkChargesFromBusinessTrips: vi.fn(record('businessTrips')) }],
     [LedgerProvider, { deleteLedgerRecordsByChargeIds: vi.fn(record('ledger')) }],
@@ -90,6 +99,8 @@ describe('deleteCharges', () => {
       `auth:[${ids}]`,
       'adminContext:[]',
       'begin',
+      // the admin-context row before any charge or ledger row
+      'ledgerLock',
       `tags:[${ids}]`,
       `businessTrips:[${ids}]`,
       `ledger:[${ids}]`,
