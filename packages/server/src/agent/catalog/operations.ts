@@ -33,6 +33,15 @@ const TRANSACTION_FIELDS = `
       counterparty { id name }
       account { id name }`;
 
+/** One row of the annual financial statements, with the year's figure and the prior year's. */
+const STATEMENT_ROW_FIELDS = `
+        key
+        kind
+        label
+        noteNumber
+        current { exact text }
+        prior { exact text }`;
+
 /** The money and parties of a document; they sit on two types that share no interface for them. */
 const DOCUMENT_FIELDS = `
       id
@@ -1213,6 +1222,55 @@ query balanceReportTransactions($filters: BalanceReportFilters!) {
         account { id name }
       }
     }
+  }
+}`,
+  },
+
+  {
+    document: `
+"""
+The annual financial statements (דוחות כספיים) of a year as they print: balance sheet (מאזן),
+profit and loss, retained earnings movement and notes, every figure beside the prior year's, and
+checks that name what is wrong. Null until the year has settings (financialStatementsSettings).
+In a figure, exact is the amount in the books and text is the rounded figure as printed.
+"""
+query annualFinancialStatements($year: Int!) {
+  financialStatements(year: $year) {
+    year
+    status
+    periodEnd
+    hasComparatives
+    priorSource
+    company { name registrationNumber }
+    balanceSheet {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    profitAndLoss {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    retainedEarnings {
+      title
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    notes {
+      number
+      title
+      blocks {
+        __typename
+        ... on FinancialStatementsTextBlock { paragraphs }
+        ... on FinancialStatementsTableBlock { columns tableRows }
+        ... on FinancialStatementsBreakdownBlock {
+          rows {${STATEMENT_ROW_FIELDS}
+          }
+          total {${STATEMENT_ROW_FIELDS}
+          }
+        }
+      }
+    }
+    checks { key status message details }
   }
 }`,
   },
