@@ -115,6 +115,7 @@ type Report = {
 };
 type ReportIncomeItem = {
   id: string;
+  ledgerRecordId: string;
   executionId: string | null;
   capitalLossOffsetEligible: boolean;
   capitalLossOffset: { raw: number };
@@ -150,7 +151,7 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
     expect(result.capitalLossOffsetAgainstIncome.raw).toBe(10_000);
     expect(
       result.incomeItems.map(item => ({
-        id: item.id,
+        id: item.ledgerRecordId,
         eligible: item.capitalLossOffsetEligible,
         offset: item.capitalLossOffset.raw,
       })),
@@ -192,6 +193,18 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
     expect(reordered.id).toBe(selected.id);
   });
 
+  it("gives each income record an id of its own in each report, since its offset depends on the selection", async () => {
+    const all = await report();
+    const selected = await report({
+      capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['charge-b'] },
+    });
+
+    expect(all.incomeItems[1]!.ledgerRecordId).toBe('b');
+    expect(selected.incomeItems[1]!.ledgerRecordId).toBe('b');
+    expect(selected.incomeItems[1]!.id).not.toBe(all.incomeItems[1]!.id);
+    expect(all.incomeItems[1]!.id.startsWith(all.id)).toBe(true);
+  });
+
   it('refuses item ids with a rule that does not take them', async () => {
     await expect(
       report({ capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD', itemIds: ['a'] } }),
@@ -216,13 +229,13 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
 
       expect(result.firstHalfCapitalLossOffsetAgainstOwnIncome?.raw).toBe(10_000);
       expect(
-        result.firstHalfIncomeItems?.map(item => [item.id, item.capitalLossOffset.raw]),
+        result.firstHalfIncomeItems?.map(item => [item.ledgerRecordId, item.capitalLossOffset.raw]),
       ).toEqual([
         ['a', 0],
         ['b', 10_000],
       ]);
       expect(result.lossesCarriedForward.raw).toBe(0);
-      expect(result.incomeItems.map(item => item.id)).toEqual(['c']);
+      expect(result.incomeItems.map(item => item.ledgerRecordId)).toEqual(['c']);
     });
 
     it("warns that the selection re-settles the first half, and shows a mismatch's effect", async () => {

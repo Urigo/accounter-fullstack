@@ -55,7 +55,7 @@ export function capitalLossOffsetInput(
   }
 }
 
-/** The ids the report accepts for an income record in a capital loss offset selection */
+/** The ids the report accepts for an income record in a capital loss offset selection: `id` is the ledger record's */
 export type LossOffsetItemIds = { id: string; chargeId: string; executionId?: string | null };
 
 /**

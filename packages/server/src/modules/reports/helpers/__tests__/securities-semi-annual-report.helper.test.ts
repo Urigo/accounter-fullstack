@@ -461,6 +461,73 @@ describe('computeSemiAnnualDeclaration', () => {
       ]);
     });
 
+    it('takes the expenses off the income the loss left, the least foreign tax first', () => {
+      // the loss takes 3000 of the selected interest; the expenses come off the 7000 left of it
+      const declaration = declare({
+        sales: [sale(-3000)],
+        income: [taxedDividend, untaxedInterest],
+        expenses: 1000,
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['record-b'] },
+      });
+
+      expect(bucket(declaration, 'INTEREST', 'FOREIGN').capitalLossOffset).toBe(3000);
+      expect(bucket(declaration, 'INTEREST', 'FOREIGN').expensesDeducted).toBe(1000);
+      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').expensesDeducted).toBe(0);
+      expect(declaration.foreignTaxCredit).toBe(2300);
+    });
+
+    it('takes the expenses off unselected income once the selected income is used up', () => {
+      // the selection limits the loss, not the expenses: they come off the dividend, and its
+      // foreign tax credit drops with its tax
+      const declaration = declare({
+        sales: [sale(-10_000)],
+        income: [taxedDividend, untaxedInterest],
+        expenses: 1000,
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['record-b'] },
+      });
+
+      expect(bucket(declaration, 'INTEREST', 'FOREIGN').capitalLossOffset).toBe(10_000);
+      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').capitalLossOffset).toBe(0);
+      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').expensesDeducted).toBe(1000);
+      expect(declaration.dividendsTax).toBe(2070);
+      expect(declaration.foreignTaxCredit).toBe(2070);
+    });
+
+    it('nets a selected reversal out of the income the loss may offset', () => {
+      // a dividend of 10,000 and its reversal of 4,000, both of one charge, which the selection names
+      const declaration = declare({
+        sales: [sale(-10_000)],
+        income: [
+          income('INTEREST', 'LOCAL', 10_000, { id: 'paid', chargeId: 'charge-x' }),
+          income('INTEREST', 'LOCAL', -4000, { id: 'reversed', chargeId: 'charge-x' }),
+          income('INTEREST', 'LOCAL', 5000, { id: 'other', chargeId: 'charge-y' }),
+        ],
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['charge-x'] },
+      });
+
+      expect(declaration.capitalLossOffsetAgainstIncome).toBe(6000);
+      expect(declaration.incomeItemOffsets).toEqual([
+        { eligible: true, capitalLossOffset: 6000 },
+        { eligible: true, capitalLossOffset: 0 },
+        { eligible: false, capitalLossOffset: 0 },
+      ]);
+      expect(declaration.interestTax).toBe(1150);
+    });
+
+    it('never offsets more than the bucket nets to, even with only the reversal left out', () => {
+      const declaration = declare({
+        sales: [sale(-10_000)],
+        income: [
+          income('INTEREST', 'LOCAL', 10_000, { id: 'paid' }),
+          income('INTEREST', 'LOCAL', -4000, { id: 'reversed' }),
+        ],
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['paid'] },
+      });
+
+      expect(declaration.capitalLossOffsetAgainstIncome).toBe(6000);
+      expect(declaration.interestTax).toBe(0);
+    });
+
     it('carries forward a loss larger than the selected income, as before', () => {
       // H1: a net loss of 5000, of which the selected 1000 of interest takes 1000
       const declaration = declare({

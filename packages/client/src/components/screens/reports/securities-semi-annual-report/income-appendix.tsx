@@ -28,6 +28,7 @@ const reportFragment = graphql`
     capitalLossOffsetRule
     incomeItems {
       id
+      ledgerRecordId
       kind
       locality
       chargeId
@@ -54,6 +55,7 @@ const reportFragment = graphql`
     }
     firstHalfIncomeItems {
       id
+      ledgerRecordId
       kind
       locality
       chargeId
@@ -216,7 +218,16 @@ function IncomeTables({
                             aria-label={t('Offset the capital loss against this income')}
                             checked={item.capitalLossOffsetEligible}
                             disabled={isExempt(item)}
-                            onCheckedChange={checked => onToggleLossOffset(item, checked === true)}
+                            onCheckedChange={checked =>
+                              onToggleLossOffset(
+                                {
+                                  id: item.ledgerRecordId,
+                                  chargeId: item.chargeId,
+                                  executionId: item.executionId,
+                                },
+                                checked === true,
+                              )
+                            }
                           />
                         </td>
                       )}

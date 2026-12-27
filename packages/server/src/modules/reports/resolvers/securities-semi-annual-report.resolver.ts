@@ -179,9 +179,11 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
       const incomeItems = (
         items: readonly SemiAnnualIncomeItem[],
         offsets: readonly IncomeItemOffset[],
+        itemsHalf: typeof half,
       ) =>
         items.map((item, index) => ({
-          id: item.id,
+          id: `${id}:income:${itemsHalf}:${item.id}`,
+          ledgerRecordId: item.id,
           kind: item.kind,
           locality: item.locality,
           chargeId: item.chargeId,
@@ -273,13 +275,13 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           israeliTaxWithheld: amount(sale.israeliTaxWithheld),
           error: sale.error,
         })),
-        incomeItems: incomeItems(securitiesIncome.income, declaration.incomeItemOffsets),
+        incomeItems: incomeItems(securitiesIncome.income, declaration.incomeItemOffsets, half),
         firstHalfCapitalLossOffsetAgainstOwnIncome: intOrNull(
           declaration.firstHalfCapitalLossOffsetAgainstOwnIncome,
         ),
         firstHalfIncomeItems:
           firstHalfIncome && declaration.firstHalfIncomeItemOffsets
-            ? incomeItems(firstHalfIncome.income, declaration.firstHalfIncomeItemOffsets)
+            ? incomeItems(firstHalfIncome.income, declaration.firstHalfIncomeItemOffsets, 'H1')
             : null,
         issues: issues.map((issue, index) => ({
           id: `${id}:issue:${index}`,

@@ -230,8 +230,10 @@ export default gql`
 
   " A dividend or interest ledger record of the half "
   type SecuritiesSemiAnnualIncomeItem {
-    " The ledger record id "
+    " Unique to this report: the report's id, which carries its capital loss offset selection, and the ledger record's. The offset on the record depends on the selection, so a record has an id of its own in each report "
     id: ID!
+    " The ledger record id "
+    ledgerRecordId: UUID!
     " The kind and locality of the securities income tax category the record is booked on "
     kind: SecuritiesIncomeKind!
     locality: SecuritiesIncomeLocality!
