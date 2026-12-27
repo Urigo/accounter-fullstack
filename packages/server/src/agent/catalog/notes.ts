@@ -249,4 +249,17 @@ export const notes: readonly Note[] = [
       'are positional: one entry per input, each a success or a CommonError. Several mutations ' +
       'write in more than one step, so after an error read the data again before retrying.',
   },
+  {
+    id: 'financial-statements',
+    title: 'Annual financial statements: how templates, settings and the printed document fit',
+    body:
+      'The annual financial statements (דוחות כספיים) of a business and year are built on every ' +
+      'read from three things. The dynamic report templates of the balance sheet and of the ' +
+      'profit and loss say which accounts sit under which heading. The settings ' +
+      '(financialStatementsSettings, saved with saveFinancialStatementsSettings) hold the layout: ' +
+      'rows linked to template headings, notes, texts and who signs. The ledger gives the ' +
+      'amounts, the same sums the dynamic report shows. annualFinancialStatements returns the ' +
+      'document with the prior year beside it and its checks. A failing check names the account, ' +
+      'row or note to fix in the settings, the template or the books; then read again.',
+  },
 ];

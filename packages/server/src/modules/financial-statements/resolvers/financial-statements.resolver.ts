@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { linkRowsToTemplate } from '../helpers/link-rows.helper.js';
 import {
@@ -9,6 +10,9 @@ import {
   type StatementsSettings,
 } from '../helpers/settings.helper.js';
 import { starterStatementsSettings } from '../helpers/starter-settings.helper.js';
+import { buildStatements } from '../helpers/statements-builder.helper.js';
+import { loadStatementsInput } from '../helpers/statements-data.helper.js';
+import type { ModelBlock, ModelRow, StatementsModel } from '../helpers/statements-model.helper.js';
 import { loadStatementTemplateNames, loadStatementTemplates } from '../helpers/templates.helper.js';
 import {
   FinancialStatementsProvider,
@@ -90,6 +94,79 @@ async function settingsInfo(
   };
 }
 
+const ROW_KINDS = {
+  heading: 'HEADING',
+  item: 'ITEM',
+  subtotal: 'SUBTOTAL',
+  total: 'TOTAL',
+  noteRow: 'NOTE_ROW',
+} as const;
+
+const PRIOR_SOURCES = { finalized: 'FINALIZED', books: 'BOOKS', none: 'NONE' } as const;
+
+const statementRow = (row: ModelRow) => ({ ...row, kind: ROW_KINDS[row.kind] });
+
+function noteBlock(block: ModelBlock) {
+  switch (block.type) {
+    case 'text':
+      return {
+        __typename: 'FinancialStatementsTextBlock' as const,
+        paragraphs: block.paragraphs,
+      };
+    case 'table':
+      return {
+        __typename: 'FinancialStatementsTableBlock' as const,
+        columns: block.columns,
+        tableRows: block.rows,
+      };
+    case 'breakdown':
+      return {
+        __typename: 'FinancialStatementsBreakdownBlock' as const,
+        rows: block.rows.map(statementRow),
+        total: statementRow(block.total),
+      };
+  }
+}
+
+/** The GraphQL `FinancialStatements` of a computed document. */
+function statementsInfo(model: StatementsModel, row: FinancialStatementsRow) {
+  return {
+    id: `${model.ownerId}:${model.year}`,
+    version: model.version,
+    ownerId: model.ownerId,
+    year: model.year,
+    // A draft on every read: the finalized copy is not served yet.
+    status: 'DRAFT' as const,
+    finalizedAt: row.finalized_at ?? null,
+    periodEnd: model.periodEnd as TimelessDateString,
+    priorPeriodEnd: model.priorPeriodEnd as TimelessDateString,
+    company: model.company,
+    balanceSheetTemplateName: model.templates.balanceSheet,
+    profitAndLossTemplateName: model.templates.profitAndLoss,
+    hasComparatives: model.hasComparatives,
+    priorSource: PRIOR_SOURCES[model.priorSource],
+    titles: model.titles,
+    contents: model.contents,
+    balanceSheet: { rows: model.balanceSheet.rows.map(statementRow) },
+    profitAndLoss: { rows: model.profitAndLoss.rows.map(statementRow) },
+    retainedEarnings: model.retainedEarnings && {
+      title: model.retainedEarnings.title,
+      rows: model.retainedEarnings.rows.map(statementRow),
+    },
+    notes: model.notes.map(note => ({ ...note, blocks: note.blocks.map(noteBlock) })),
+    auditorReport: model.auditorReport && {
+      ...model.auditorReport,
+      date: model.auditorReport.date as TimelessDateString | null,
+    },
+    approval: {
+      date: model.approval.date as TimelessDateString | null,
+      signatories: model.approval.signatories,
+    },
+    footnotes: model.footnotes,
+    checks: model.checks,
+  };
+}
+
 export const financialStatementsResolvers: FinancialStatementsModule.Resolvers = {
   Query: {
     financialStatementsSettings: async (_, { year, ownerId: requestedOwnerId }, { injector }) => {
@@ -103,6 +180,29 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
         return await settingsInfo(injector, ownerId, year);
       } catch (error) {
         throw errorSimplifier(`Failed to get the financial statements settings of ${year}`, error);
+      }
+    },
+    financialStatements: async (_, { year, ownerId: requestedOwnerId }, context, info) => {
+      const { injector } = context;
+      try {
+        const ownerId = await resolveReportOwner(
+          injector,
+          requestedOwnerId,
+          'read',
+          FINANCIAL_STATEMENTS_ACCESS,
+        );
+        const row = await injector.get(FinancialStatementsProvider).getByYear(ownerId, year);
+        if (!row) {
+          return null;
+        }
+        const input = await loadStatementsInput(context, info, {
+          ownerId,
+          year,
+          settings: storedSettings(row),
+        });
+        return statementsInfo(buildStatements(input), row);
+      } catch (error) {
+        throw errorSimplifier(`Failed to build the financial statements of ${year}`, error);
       }
     },
   },
