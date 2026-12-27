@@ -509,7 +509,7 @@ export default gql`
     NO_WORKERS
     " the payslips cannot be written as salary records "
     CANNOT_RECORD
-    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored after the run was approved. The reason names the months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords); a finalized month takes none, and then the business owner finalizes this month's run by hand "
+    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved or a later month was finalized. The reason names the months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords). A finalized month takes no records and its payslips do not change: then the business owner finalizes this month's run by hand "
     EARLIER_MONTH_MISSING
     " the payslips pay what the charge paid: they are ready to be attached (see SalaryCharge.calculatedPayroll) "
     MATCHES

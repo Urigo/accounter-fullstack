@@ -14,9 +14,9 @@ leave the earlier one out.
 - `regenerateLedgerRecords` generates the salary charges that have no salary records one at a time,
   oldest month first. The answers keep the order the charges were asked for.
 - A month is not attached while one of its workers has no payslip or salary record of an earlier
-  month of the year that they were employed in, or when its run was approved before such a month was
-  stored. `SalaryCharge.calculatedPayroll` has a new status for it, `EARLIER_MONTH_MISSING`, with a
-  reason that names the month. Regenerating a charge that the payroll pays exactly answers the same
-  reason and stores nothing.
+  month of the year that they were employed in, or when such a month was stored only after its run
+  was approved or a later month was finalized. `SalaryCharge.calculatedPayroll` has a new status for
+  it, `EARLIER_MONTH_MISSING`, with a reason that names the month. Regenerating a charge that the
+  payroll pays exactly answers the same reason and stores nothing.
 - `payrollAudit` finds finalized payslips whose year-to-date amounts leave out an earlier month
   (`YTD_MONTH_MISSING`). It changes nothing.

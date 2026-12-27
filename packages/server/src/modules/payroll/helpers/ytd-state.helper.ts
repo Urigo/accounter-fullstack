@@ -252,6 +252,34 @@ export function missingMonthsOfYear({
   );
 }
 
+/** The payslip that the year-to-date state of a month continues from: the latest one before it. */
+function latestPayslip({ month, payslips }: StoredHistory): StoredPayslipYtd | null {
+  let latest: StoredPayslipYtd | null = null;
+  for (const payslip of payslips) {
+    if (payslip.month < month && (!latest || payslip.month > latest.month)) {
+      latest = payslip;
+    }
+  }
+  return latest;
+}
+
+/**
+ * The month of the payslip that the year-to-date state of `month` continues from, when that payslip
+ * counts fewer months than the worker was employed in. A finalized payslip does not change, so a
+ * month stored after it stays out of the amounts for the rest of the tax year.
+ */
+export function incompletePayslipBefore(history: StoredHistory): YearMonth | null {
+  const latest = latestPayslip(history);
+  if (!latest) {
+    return null;
+  }
+  const month = latest.month as YearMonth;
+  return yearOf(month) === yearOf(history.month) &&
+    latest.ytd.payslips < monthsCountedInTaxYear(month, history.context?.startDate)
+    ? month
+    : null;
+}
+
 /**
  * The year-to-date state a worker starts `month` with.
  *
@@ -265,13 +293,7 @@ export function missingMonthsOfYear({
 export function buildYtdState(params: StoredHistory): YtdState {
   const { month } = params;
   const taxYear = yearOf(month);
-
-  let latest: StoredPayslipYtd | null = null;
-  for (const payslip of params.payslips) {
-    if (payslip.month < month && (!latest || payslip.month > latest.month)) {
-      latest = payslip;
-    }
-  }
+  const latest = latestPayslip(params);
 
   let state: YtdState;
   if (latest) {

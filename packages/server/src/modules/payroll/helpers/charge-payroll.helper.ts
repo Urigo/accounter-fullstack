@@ -14,6 +14,7 @@ import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import {
   PayrollCalculationProvider,
   type MonthCalculation,
+  type MonthOfWorker,
 } from '../providers/payroll-calculation.provider.js';
 import {
   PayrollRunsProvider,
@@ -380,6 +381,32 @@ function noCalculation(
 }
 
 /**
+ * Months of a payroll's workers as text. The workers are named where others on the payroll, who
+ * worked in the month too, are not among them.
+ */
+async function describeMonths(
+  injector: Injector,
+  ownerId: string,
+  list: readonly MonthOfWorker[],
+  payroll: MonthCalculation['workerMonths'],
+): Promise<string> {
+  const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
+  const months = [...new Set(list.map(({ month }) => month))].sort();
+  const described = await Promise.all(
+    months.map(async month => {
+      const listed = list.filter(item => item.month === month);
+      const workedInIt = payroll.filter(({ startDate }) => monthOfDate(startDate) <= month);
+      if (listed.length === workedInIt.length) {
+        return month;
+      }
+      const rows = await Promise.all(listed.map(({ workerId }) => workers.load(workerId)));
+      return `${month} (${rows.map(row => row && workerName(row)).join(', ')})`;
+    }),
+  );
+  return described.join(', ');
+}
+
+/**
  * Why the year-to-date amounts of a month's payslips leave out an earlier month of the tax year;
  * null when they count every month the workers were employed in. `calculation` is the month as it is
  * calculated now: the payslips themselves, or the same month again for those of an approved run.
@@ -392,32 +419,30 @@ async function earlierMonthMissingReason(
 ): Promise<string | null> {
   const { month } = calculation;
   const onPayroll = new Set(payslips.map(payslip => payslip.workerId));
-  const gaps = calculation.missingMonths.filter(({ workerId }) => onPayroll.has(workerId));
-  if (gaps.length) {
-    const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
-    const earlierMonths = [...new Set(gaps.flatMap(({ months }) => months))].sort();
-    const missingMonths = await Promise.all(
-      earlierMonths.map(async earlier => {
-        const lackIt = gaps.filter(({ months }) => months.includes(earlier));
-        const workedInIt = calculation.workerMonths.filter(
-          ({ workerId, startDate }) => onPayroll.has(workerId) && monthOfDate(startDate) <= earlier,
-        );
-        // the workers help only when others have the month
-        if (lackIt.length === workedInIt.length) {
-          return earlier;
-        }
-        const rows = await Promise.all(lackIt.map(({ workerId }) => workers.load(workerId)));
-        return `${earlier} (${rows.map(row => row && workerName(row)).join(', ')})`;
-      }),
+  const isOnPayroll = ({ workerId }: { workerId: string }) => onPayroll.has(workerId);
+  const describe = (list: readonly MonthOfWorker[]) =>
+    describeMonths(
+      injector,
+      ownerId,
+      list.filter(isOnPayroll),
+      calculation.workerMonths.filter(isOnPayroll),
     );
-    return `The payroll of ${month} cannot be attached yet, because its year-to-date amounts count the earlier months of the year and there is no payslip or salary record of ${missingMonths.join(', ')}. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records. If the missing month is already finalized, finalize the payroll run of ${month} by hand.`;
+
+  const missing = await describe(calculation.missingMonths);
+  if (missing) {
+    return `The payroll of ${month} cannot be attached yet, because its year-to-date amounts count the earlier months of the year and there is no payslip or salary record of ${missing}. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records. If the missing month is already finalized, finalize the payroll run of ${month} by hand.`;
   }
   const monthsCounted = new Map(
     calculation.payslips.map(({ workerId, ytd }) => [workerId, ytd.payslips]),
   );
-  return payslips.some(({ workerId, ytd }) => ytd.payslips < (monthsCounted.get(workerId) ?? 0))
-    ? `The approved payroll of ${month} cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.`
-    : null;
+  if (payslips.some(({ workerId, ytd }) => ytd.payslips < (monthsCounted.get(workerId) ?? 0))) {
+    return `The approved payroll of ${month} cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.`;
+  }
+  const incomplete = await describe(calculation.incompletePayslips);
+  if (incomplete) {
+    return `The payroll of ${month} cannot be attached, because its year-to-date amounts continue from the finalized payslips of ${incomplete}, which leave out an earlier month of the year. Check the amounts and finalize the payroll run of ${month} by hand.`;
+  }
+  return null;
 }
 
 /**
@@ -555,7 +580,7 @@ interface AttachablePayroll extends NonNullable<ChargePayrollCalculation['attach
 
 /**
  * The payroll of a salary charge's month when it can be attached to the charge, else null.
- * `missing` says why it cannot be yet, when an earlier month of the tax year is not stored.
+ * `missing` says why it cannot, when its year-to-date amounts leave out an earlier month.
  */
 async function attachablePayroll(
   injector: Injector,
@@ -739,7 +764,7 @@ export interface LedgerPayroll {
   salaryRecords: IGetSalaryRecordsByChargeIdsResult[];
   /** the expenses refunded with the salaries, per employee, in the local currency */
   refunds: Map<string, number>;
-  /** why the charge has no salaries yet, when an earlier month of the tax year is not stored */
+  /** why the charge has no salaries, when they would leave out an earlier month of the tax year */
   missingReason?: string;
 }
 

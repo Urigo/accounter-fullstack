@@ -115,17 +115,19 @@ records and the refund links are written in one transaction.
 - **The earlier months of the tax year come first.** Income tax and its credits add up over the
   year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
   them for good. A month is not attached while one of its workers has no payslip or salary record of
-  an earlier month of the year that they were employed in, or when its run was approved before such
-  a month was stored. The charge's calculated payroll says which month is missing, and for whom when
-  others have it (`EARLIER_MONTH_MISSING`); a charge that the payroll pays exactly is refused a
-  ledger until then, for the reason above. `regenerateLedgerRecords` generates the salary charges of
-  one call oldest month first.
+  an earlier month of the year that they were employed in, or when such a month was stored only
+  after the run was approved or a later month was finalized. The charge's calculated payroll says
+  which month it is, and for whom when others have it (`EARLIER_MONTH_MISSING`); a charge that the
+  payroll pays exactly is refused a ledger until then, for the reason above.
+  `regenerateLedgerRecords` generates the salary charges of one call oldest month first.
 
 A business that starts using Accounter in the middle of a year enters the earlier months as salary
-records, by hand or from a file; those count as stored. So does a record with no pay, for a month a
-worker was employed in and earned nothing. A month that was finalized without one of its workers
-takes no more records. A run that the owner approves and finalizes by hand is not held back, so that
-is the way on then, and the audit reports its payslips.
+records, by hand or from a file, before the first month is finalized; those count as stored. So does
+a record with no pay, for a month a worker was employed in and earned nothing. A finalized payslip
+does not change and the months after it continue from its amounts, so a month stored later stays out
+of them all; and a month that was finalized without one of its workers takes no more records. Then
+the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
+those payslips.
 
 ### Expenses refunded with the salary
 

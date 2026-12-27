@@ -49,21 +49,24 @@ const {
 
 const JUNE = '2026-06';
 const JULY = '2026-07';
+const AUGUST = '2026-08';
 const JUNE_CHARGE = uuid('charge', 'june');
 const JULY_CHARGE = uuid('charge', 'july');
+const AUGUST_CHARGE = uuid('charge', 'august');
 const UNKNOWN_CHARGE = uuid('charge', 'unknown');
 
 const juneMissing = (what = JUNE) =>
   `The payroll of 2026-07 cannot be attached yet, because its year-to-date amounts count the earlier months of the year and there is no payslip or salary record of ${what}. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records. If the missing month is already finalized, finalize the payroll run of 2026-07 by hand.`;
-const notGenerated = (reason: string) =>
-  `Failed to generate ledger records for charge ID="${JULY_CHARGE}"\nError: ${reason}`;
+const notGenerated = (reason: string, chargeId = JULY_CHARGE) =>
+  `Failed to generate ledger records for charge ID="${chargeId}"\nError: ${reason}`;
 const NO_RECORDS = `No salary records found for charge ${JULY_CHARGE}`;
 
 async function seedCharges(client: PoolClient) {
   await client.query(
     `INSERT INTO ${qualifyTable('charges')} (id, owner_id, type, user_description)
-     VALUES ($1, $3, 'PAYROLL', 'Salaries of 06/2026'), ($2, $3, 'PAYROLL', 'Salaries of 07/2026')`,
-    [JUNE_CHARGE, JULY_CHARGE, OWNER_ID],
+     VALUES ($1, $4, 'PAYROLL', 'Salaries of 06/2026'), ($2, $4, 'PAYROLL', 'Salaries of 07/2026'),
+            ($3, $4, 'PAYROLL', 'Salaries of 08/2026')`,
+    [JUNE_CHARGE, JULY_CHARGE, AUGUST_CHARGE, OWNER_ID],
   );
 }
 
@@ -188,6 +191,15 @@ const approveRun = (month: string) =>
     OWNER,
     `mutation { createPayrollRun(month: "${month}") { id } approvePayrollRun(month: "${month}") { id } }`,
   );
+
+/** The same, finalized onto the charge that paid it: nothing holds a person back. */
+async function finalizeByHand(month: string, chargeId: string) {
+  await approveRun(month);
+  await execute(
+    OWNER,
+    `mutation { finalizePayrollRun(month: "${month}", chargeId: "${chargeId}") { id } }`,
+  );
+}
 
 /** June's salaries entered by hand, as for a business that starts to use Accounter in July. */
 async function enterJuneRecords(salaries: ReadonlyArray<[workerId: string, salary: number]>) {
@@ -438,11 +450,7 @@ describe('July without all of June', () => {
       return payrollAudit.findings.filter(({ code }) => code === 'YTD_MONTH_MISSING');
     };
 
-    await approveRun(JULY);
-    await execute(
-      OWNER,
-      `mutation { finalizePayrollRun(month: "${JULY}", chargeId: "${JULY_CHARGE}") { id } }`,
-    );
+    await finalizeByHand(JULY, JULY_CHARGE);
     expect(await regenerate([JULY_CHARGE])).toEqual([ledgerOf(JULY_CHARGE)]);
     expect(await readLedger(JULY_CHARGE)).toEqual(COMPLETE);
     const found = [WORKER_A, WORKER_B].map(workerId => ({
@@ -472,5 +480,34 @@ describe('July without all of June', () => {
     await regenerate([JULY_CHARGE]);
     expect(await storedMonths()).toHaveLength(1);
     expect(await incompleteMonths()).toEqual([]);
+  });
+
+  it('holds back the months after it, which continue from its amounts', async () => {
+    const monthsCounted = async () =>
+      (await storedMonths()).map(({ month, months_counted }) => [month, months_counted]);
+
+    // July is finalized with June of one worker, and June of the other is entered too late
+    await enterJuneRecords([[WORKER_A, 5_000]]);
+    await finalizeByHand(JULY, JULY_CHARGE);
+    await enterJuneRecords([[WORKER_B, 5_500]]);
+    await payMonth(AUGUST, { chargeId: AUGUST_CHARGE, paidOn: '2026-09-09', payIncomeTax: true });
+
+    expect(await regenerate([AUGUST_CHARGE])).toEqual([
+      {
+        __typename: 'CommonError',
+        message: notGenerated(
+          'The payroll of 2026-08 cannot be attached, because its year-to-date amounts continue from the finalized payslips of 2026-07 (Bravo Example), which leave out an earlier month of the year. Check the amounts and finalize the payroll run of 2026-08 by hand.',
+          AUGUST_CHARGE,
+        ),
+      },
+    ]);
+    expect(await monthsCounted()).toEqual([[JULY, [2, 1]]]);
+
+    await finalizeByHand(AUGUST, AUGUST_CHARGE);
+    expect(await regenerate([AUGUST_CHARGE])).toEqual([ledgerOf(AUGUST_CHARGE)]);
+    expect(await monthsCounted()).toEqual([
+      [JULY, [2, 1]],
+      [AUGUST, [3, 2]],
+    ]);
   });
 });

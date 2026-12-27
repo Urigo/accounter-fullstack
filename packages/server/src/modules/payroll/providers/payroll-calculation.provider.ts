@@ -22,6 +22,7 @@ import {
 } from '../helpers/payroll-engine.js';
 import {
   buildYtdState,
+  incompletePayslipBefore,
   missingMonthsOfYear,
   type HistoryContext,
   type SalaryHistoryRow,
@@ -32,14 +33,22 @@ import { MonthInputsProvider, type MonthInputsRow } from './month-inputs.provide
 import { PayrollRunsProvider, payslipOfRow, ytdOfRow } from './payroll-runs.provider.js';
 import { PayrollWorkersProvider, type WorkerRow } from './workers.provider.js';
 
+/** A month of a worker. */
+export interface MonthOfWorker {
+  workerId: string;
+  month: YearMonth;
+}
+
 export interface MonthCalculation {
   month: YearMonth;
   rulesVersion: string;
   payslips: PayslipResult[];
   workerMonths: EngineWorkerMonth[];
   skipped: { workerId: string; reason: string }[];
-  /** what the year-to-date amounts leave out: see `missingMonthsOfYear` */
-  missingMonths: { workerId: string; months: YearMonth[] }[];
+  /** earlier months of the year that nothing is stored of: see `missingMonthsOfYear` */
+  missingMonths: MonthOfWorker[];
+  /** finalized payslips that leave an earlier month out: see `incompletePayslipBefore` */
+  incompletePayslips: MonthOfWorker[];
   unapprovedInputs: MonthInputsRow[];
   totals: PayrollTotalsValue;
   previousMonthDiff: WorkerDiff[];
@@ -210,9 +219,13 @@ export class PayrollCalculationProvider {
       payslips,
       workerMonths,
       skipped,
-      missingMonths: [...histories]
-        .map(([workerId, history]) => ({ workerId, months: missingMonthsOfYear(history) }))
-        .filter(({ months }) => months.length > 0),
+      missingMonths: [...histories].flatMap(([workerId, history]) =>
+        missingMonthsOfYear(history).map(missing => ({ workerId, month: missing })),
+      ),
+      incompletePayslips: [...histories].flatMap(([workerId, history]) => {
+        const incomplete = incompletePayslipBefore(history);
+        return incomplete ? [{ workerId, month: incomplete }] : [];
+      }),
       unapprovedInputs: monthInputs.filter(row => row.status === 'SUBMITTED'),
       totals: sumPayslips(payslips, form102Totals(month, payslips)),
       previousMonthDiff: diffAgainstPrevious(payslips, previous),

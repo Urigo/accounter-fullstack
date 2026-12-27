@@ -3,6 +3,7 @@ import { emptyYtdState, type YtdState } from '../payroll-engine.js';
 import {
   addSalaryRowToYtd,
   buildYtdState,
+  incompletePayslipBefore,
   missingMonthsOfYear,
   type SalaryHistoryRow,
 } from '../ytd-state.helper.js';
@@ -296,5 +297,45 @@ describe('missingMonthsOfYear', () => {
 
   it('is empty in January, whatever the year before has', () => {
     expect(missing('2026-01', '2020-01-01')).toEqual([]);
+  });
+});
+
+describe('incompletePayslipBefore', () => {
+  type Month = `${number}-${number}`;
+  /** `monthsCounted` has each stored payslip with how many months its year-to-date counts. */
+  const incomplete = (
+    month: Month,
+    startDate: string,
+    monthsCounted: Record<Month, number>,
+    records: string[] = [],
+  ) =>
+    incompletePayslipBefore({
+      month,
+      payslips: Object.entries(monthsCounted).map(([stored, payslips]) => ({
+        month: stored,
+        ytd: { ...emptyYtdState(Number(stored.slice(0, 4))), payslips },
+      })),
+      salaryRows: records.map(stored => salaryRow(stored)),
+      context: { startDate },
+    });
+
+  it('is the payslip the month continues from, when it leaves out a month of employment', () => {
+    expect(incomplete('2026-08', '2026-06-01', { '2026-07': 1 })).toBe('2026-07');
+    // entered since, June is still not in the amounts of July's payslip
+    expect(incomplete('2026-08', '2026-06-01', { '2026-07': 1 }, ['2026-06'])).toBe('2026-07');
+    expect(incomplete('2026-09', '2020-01-01', { '2026-02': 2, '2026-05': 3 })).toBe('2026-05');
+  });
+
+  it('is null when the latest payslip counts them all', () => {
+    expect(incomplete('2026-08', '2026-06-01', { '2026-06': 1, '2026-07': 2 })).toBeNull();
+    expect(incomplete('2026-08', '2026-06-01', { '2026-06': 1 })).toBeNull();
+    expect(incomplete('2026-09', '2026-06-01', { '2026-07': 1, '2026-08': 3 })).toBeNull();
+    expect(incomplete('2026-08', '2026-06-01', {}, ['2026-06', '2026-07'])).toBeNull();
+    // a payslip of the month itself, or of a later one, is not what it continues from
+    expect(incomplete('2026-07', '2026-06-01', { '2026-07': 1, '2026-08': 1 })).toBeNull();
+  });
+
+  it('is null in January: the amounts start from nothing', () => {
+    expect(incomplete('2027-01', '2020-01-01', { '2026-12': 3 })).toBeNull();
   });
 });
