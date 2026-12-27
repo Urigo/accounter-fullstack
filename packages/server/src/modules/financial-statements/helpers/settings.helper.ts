@@ -7,11 +7,26 @@ import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
  * business and year, and validated here on every save.
  */
 
-/** Keys name a row, a note row or a note from elsewhere in the settings. */
-const key = z.string().min(1);
+/**
+ * Keys name a row, a note row or a note from elsewhere in the settings. They are also property
+ * names (of the prior-year overrides, and of whatever a reader indexes by key), so a key that
+ * every object already has, such as "constructor", is refused.
+ */
+const key = z
+  .string()
+  .max(80)
+  .regex(
+    /^[A-Za-z][A-Za-z0-9_.-]*$/,
+    'A key must start with a letter and hold only letters, digits, dots, hyphens and underscores',
+  )
+  .refine(value => !(value in Object.prototype), 'This key is reserved; choose another one');
 /** A label that prints: something other than white space. */
-const label = z.string().regex(/\S/, 'A label must not be empty');
-const nodeIds = z.array(z.string().min(1));
+const label = z.string().max(300).regex(/\S/, 'A label must not be empty');
+/** A line of text that prints as it is, such as a name or a title */
+const line = z.string().max(300);
+/** Free text of a note or of the auditor's report */
+const body = z.string().max(100_000);
+const nodeIds = z.array(z.string().min(1).max(100)).max(2000);
 const side = z.enum(['debit', 'credit']);
 const date = z.string().regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd');
 
@@ -36,7 +51,7 @@ const itemRow = z
     nodeIds,
     splitBySignTo: key.optional(),
     noteKey: key.optional(),
-    noteRows: z.array(noteRow).optional(),
+    noteRows: z.array(noteRow).max(100).optional(),
     alwaysShow: z.boolean().optional(),
   })
   .strict();
@@ -48,20 +63,22 @@ const sumRow = z
     label,
     labelWhenNegative: label.optional(),
     side,
-    terms: z.array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict()),
+    terms: z
+      .array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict())
+      .max(200),
   })
   .strict();
 
 const row = z.discriminatedUnion('kind', [headingRow, itemRow, sumRow]);
 
 const block = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text'), body: z.string() }).strict(),
+  z.object({ type: z.literal('text'), body }).strict(),
   z.object({ type: z.literal('breakdown'), itemKey: key }).strict(),
   z
     .object({
       type: z.literal('table'),
-      columns: z.array(z.string()),
-      rows: z.array(z.array(z.string())),
+      columns: z.array(line).max(20),
+      rows: z.array(z.array(z.string().max(2000)).max(20)).max(500),
     })
     .strict(),
 ]);
@@ -71,7 +88,7 @@ const note = z
     key,
     title: label,
     reviewed: z.boolean(),
-    blocks: z.array(block),
+    blocks: z.array(block).max(50),
   })
   .strict();
 
@@ -80,51 +97,51 @@ export const statementsSettingsSchema = z
     version: z.literal(1),
     templates: z
       .object({
-        balanceSheet: z.string().min(1).nullable(),
-        profitAndLoss: z.string().min(1).nullable(),
+        balanceSheet: z.string().min(1).max(300).nullable(),
+        profitAndLoss: z.string().min(1).max(300).nullable(),
       })
       .strict(),
-    statements: z.object({ balanceSheet: z.array(row), profitAndLoss: z.array(row) }).strict(),
+    statements: z
+      .object({ balanceSheet: z.array(row).max(500), profitAndLoss: z.array(row).max(500) })
+      .strict(),
     retainedEarnings: z
       .object({
-        title: z.string(),
+        title: line,
         balanceSheetKey: key,
         profitKey: key,
         dividendNodeIds: nodeIds,
         labels: z
           .object({
-            opening: z.string(),
-            profit: z.string(),
-            loss: z.string(),
-            dividend: z.string(),
-            closing: z.string(),
+            opening: line,
+            profit: line,
+            loss: line,
+            dividend: line,
+            closing: line,
           })
           .strict(),
       })
       .strict()
       .nullable(),
-    notes: z.array(note),
+    notes: z.array(note).max(100),
     comparatives: z.enum(['auto', 'none']),
-    company: z.object({ nameOverride: z.string().nullable() }).strict(),
+    company: z.object({ nameOverride: line.nullable() }).strict(),
     approval: z
       .object({
         date: date.nullable(),
-        signatories: z.array(z.object({ name: z.string(), title: z.string() }).strict()),
+        signatories: z.array(z.object({ name: line, title: line }).strict()).max(20),
       })
       .strict(),
     auditorReport: z
       .object({
-        title: z.string(),
-        body: z.string(),
-        signerName: z.string(),
-        signerTitle: z.string(),
+        title: line,
+        body,
+        signerName: line,
+        signerTitle: line,
         date: date.nullable(),
       })
       .strict(),
-    priorOverrides: z.record(
-      z.string(),
-      z.object({ amount: z.number(), remark: z.string() }).strict(),
-    ),
+    // the keys are checked against the rows, whose keys are valid
+    priorOverrides: z.record(z.string(), z.object({ amount: z.number(), remark: line }).strict()),
   })
   .strict();
 
@@ -143,6 +160,8 @@ export type StatementKey = (typeof STATEMENT_KEYS)[number];
 export type StatementRowRef = {
   statement: StatementKey;
   kind: StatementRow['kind'] | 'noteRow';
+  /** The side the row's amount is positive on; a note row has its item's. Null for a heading. */
+  side: 'debit' | 'credit' | null;
 };
 
 /**
@@ -160,10 +179,11 @@ export function indexStatementRows(
   };
   for (const statement of STATEMENT_KEYS) {
     for (const statementRow of statements[statement]) {
-      add(statementRow.key, { statement, kind: statementRow.kind });
+      const rowSide = statementRow.kind === 'heading' ? null : statementRow.side;
+      add(statementRow.key, { statement, kind: statementRow.kind, side: rowSide });
       if (statementRow.kind === 'item') {
         for (const itemNoteRow of statementRow.noteRows ?? []) {
-          add(itemNoteRow.key, { statement, kind: 'noteRow' });
+          add(itemNoteRow.key, { statement, kind: 'noteRow', side: rowSide });
         }
       }
     }
@@ -184,7 +204,9 @@ function addsItselfUp(start: StatementSumRow, sums: Map<string, StatementSumRow>
       continue;
     }
     seen.add(next);
-    pending.push(...(sums.get(next)?.terms.map(term => term.key) ?? []));
+    for (const term of sums.get(next)?.terms ?? []) {
+      pending.push(term.key);
+    }
   }
   return false;
 }
@@ -259,6 +281,11 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
         errors.push(
           `The row "${source.key}" moves the balances of the other sign to "${target}", which is not another item or note row of the same statement.`,
         );
+      } else if (ref.side === rows.get(source.key)?.side) {
+        // a balance of the other sign is positive only in a row of the other side
+        errors.push(
+          `The row "${source.key}" moves the balances of the other sign to "${target}", which is on the same side; the target must be a row of the other side.`,
+        );
       }
     };
 
@@ -286,6 +313,9 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
             `The row "${statementRow.key}" adds up "${term.key}", which is not an item, a subtotal or a total of the same statement.`,
           );
         }
+      }
+      for (const termKey of repeated(statementRow.terms.map(term => term.key))) {
+        errors.push(`The row "${statementRow.key}" adds up "${termKey}" more than once.`);
       }
       if (addsItselfUp(statementRow, sums)) {
         errors.push(
