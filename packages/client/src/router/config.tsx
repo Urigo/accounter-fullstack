@@ -356,7 +356,8 @@ const WelcomePage = lazyScreen(() =>
 );
 
 // Public landing page
-const LandingPage = lazyScreen(() =>
+/** Exported for `index.tsx`, which loads it before it draws over the landing page in the HTML. */
+export const LandingPage = lazyScreen(() =>
   import('../components/landing/index.js').then(m => ({ default: m.LandingPage })),
 );
 

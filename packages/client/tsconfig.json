@@ -39,6 +39,8 @@
     "preload-route-chunks.ts",
     "preconnect-hints.ts",
     "landing-head.ts",
+    "app-paths.ts",
+    "prerender-landing.ts",
     "og-images.ts",
     "relay-compiler-plugin.ts",
     "mirror-charge-expansion.ts",

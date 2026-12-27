@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
-import { routes } from './router/config.js';
+import { LandingPage, routes } from './router/config.js';
 import './index.css';
 import 'json-bigint-patch';
 import { ROUTES } from '@/router/routes.js';
 import { SessionExpiryDialog } from './components/session-expiry-dialog.js';
+import { hasStoredAuth0Session } from './lib/auth0-session.js';
 import { createAuth0AccessTokenProvider } from './lib/auth0-token-provider.js';
 import { installStaleChunkReload } from './lib/stale-chunk-reload.js';
 import { setUrqlAccessTokenProvider } from './providers/urql.js';
@@ -57,6 +58,36 @@ function DevAuthApp() {
   setUrqlAccessTokenProvider(null);
   return <RouterProvider router={router} />;
 }
+
+/**
+ * The landing page arrives written into the HTML (`landing-head.ts`), and the first render replaces
+ * it. So that render waits until it can draw the same page: before that it would draw a blank one.
+ */
+async function landingPageIsReady(): Promise<void> {
+  const isShown = !!rootElement?.querySelector('[data-prerendered]');
+  if (!isShown || isDevAuthEnabled || hasStoredAuth0Session()) {
+    return;
+  }
+  // A chunk that fails to load is reported by the route, once rendered.
+  await Promise.allSettled([LandingPage.preload(), routerIsInitialized()]);
+}
+
+function routerIsInitialized(): Promise<void> {
+  return new Promise(resolve => {
+    if (router.state.initialized) {
+      resolve();
+      return;
+    }
+    const unsubscribe = router.subscribe(state => {
+      if (state.initialized) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+}
+
+await landingPageIsReady();
 
 root.render(
   <StrictMode>
