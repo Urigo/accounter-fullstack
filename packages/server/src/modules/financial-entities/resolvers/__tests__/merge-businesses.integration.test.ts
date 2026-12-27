@@ -23,6 +23,7 @@ import { FinancialEntitiesProvider } from '../../providers/financial-entities.pr
 import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
+import { ClassificationHistoryProvider } from '../../providers/classification-history.provider.js';
 
 /**
  * `mergeBusinesses` against a real database. The server shuts down on an unhandled rejection, so a
@@ -72,6 +73,7 @@ function createInjector(): Injector {
     adminContextProvider,
     auditLogsProvider,
     lockedPeriodUseProvider,
+    new ClassificationHistoryProvider(db),
   );
   const businessesOperationProvider = new BusinessesOperationProvider(
     db,
@@ -104,6 +106,7 @@ function createInjector(): Injector {
         adminContextProvider,
         auditLogsProvider,
         lockedPeriodUseProvider,
+        new ClassificationHistoryProvider(db),
       ),
     ],
   ]);

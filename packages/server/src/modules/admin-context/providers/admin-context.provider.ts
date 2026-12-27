@@ -21,6 +21,7 @@ import type {
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
   IGetAdminContextWithSecurityBusinessesQuery,
+  IGetLedgerLockForShareQuery,
   IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
   IGetSecurityBusinessIdsQuery,
@@ -413,6 +414,18 @@ const getLedgerLockForUpdate = sql<IGetLedgerLockForUpdateQuery>`
   WHERE id = $ownerId!
     AND default_tax_category_id IS NOT NULL
   FOR UPDATE;
+`;
+
+/**
+ * Read inside a ledger write's transaction. FOR SHARE lets ledger writes of one owner run side by
+ * side, while a lock or reopen (FOR UPDATE on the same row) waits for them to finish, and a write
+ * waits for a lock move that is under way and reads the date it left.
+ */
+const getLedgerLockForShare = sql<IGetLedgerLockForShareQuery>`
+  SELECT ledger_lock
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+  FOR SHARE;
 `;
 
 const updateLedgerLock = sql<IUpdateLedgerLockQuery>`
@@ -915,6 +928,30 @@ export class AdminContextProvider {
       });
     }
     return current.ledger_lock ?? null;
+  }
+
+  /**
+   * The stored ledger lock date of an owner (the request's own by default), for a write to the
+   * ledger: read inside the caller's transaction, not from the request's cache, with the
+   * admin-context row share-locked until that transaction ends. `moveLedgerLock` locks the same row
+   * for update, so the two take turns: either the write commits first and the lock then marks what
+   * it wrote, or the lock commits first and the write reads the new date and refuses.
+   *
+   * Call it first in the transaction, before any charge or ledger row is locked: `moveLedgerLock`,
+   * the merges and the classification guards all lock this row first, and a writer that took it
+   * last could deadlock with them. Ledger writes of one owner do not wait for each other.
+   *
+   * Undefined when the owner has no admin-context row the request can see.
+   */
+  public async getLedgerLockForWrite(
+    client: Parameters<typeof getLedgerLockForShare.run>[1],
+    ownerId?: string | null,
+  ): Promise<TimelessDateString | null | undefined> {
+    const [current] = await getLedgerLockForShare.run(
+      { ownerId: ownerId || (await this.resolveOwnerIdForRequest()) },
+      client,
+    );
+    return current ? (current.ledger_lock ?? null) : undefined;
   }
 
   /**

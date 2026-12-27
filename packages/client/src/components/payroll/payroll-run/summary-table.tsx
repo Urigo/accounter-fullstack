@@ -1,20 +1,21 @@
 import { Fragment, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, FileDown } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  PayrollFormKind,
-  PayrollMonthPayslipFieldsFragmentDoc,
-  type PayrollMonthPayslipFieldsFragment,
-  type PayrollMonthTotalsFieldsFragment,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { PayrollFormKind } from '../../../gql/schema-types.js';
 import { formatIls, NOTABLE_CHANGE, relativeChange, splitMonth } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
+import type {
+  SummaryTable_payslips$data,
+  SummaryTable_payslips$key,
+} from '../../../relay/__generated__/SummaryTable_payslips.graphql.js';
+import type { SummaryTable_previousMonth$key } from '../../../relay/__generated__/SummaryTable_previousMonth.graphql.js';
+import type { SummaryTable_totals$key } from '../../../relay/__generated__/SummaryTable_totals.graphql.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -29,12 +30,10 @@ import {
 } from '../../ui/table.js';
 import { PayslipView } from '../payslip-view.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment PayrollMonthPayslipFields on Payslip {
+const payslipsFragment = graphql`
+  fragment SummaryTable_payslips on Payslip @relay(plural: true) {
     id
     workerId
-    month
     gross
     taxableIncome
     incomeTax
@@ -51,24 +50,43 @@ import { PayslipView } from '../payslip-view.js';
       name
       controllingShareholder
     }
-    ...PayrollPayslipFields
+    ...PayslipView_payslip
   }
 `;
 
-export type PayslipDiff = {
-  previousGross?: number | null;
-  previousNet?: number | null;
-  previousEmployerCost?: number | null;
-};
+const totalsFragment = graphql`
+  fragment SummaryTable_totals on PayrollTotals {
+    workerCount
+    gross
+    net
+    netToPay
+    employerCost
+    incomeTax
+    nationalInsuranceEmployee
+    healthInsurance
+    pensionEmployee
+    trainingFundEmployee
+  }
+`;
 
-export type SummaryRow = PayrollMonthPayslipFieldsFragment & { diff: PayslipDiff | undefined };
+const previousMonthFragment = graphql`
+  fragment SummaryTable_previousMonth on PayrollWorkerDiff @relay(plural: true) {
+    workerId
+    previousGross
+  }
+`;
+
+type SummaryRow = SummaryTable_payslips$data[number] & {
+  /** last month's gross; missing for a worker who had no payslip then */
+  previousGross: number | null | undefined;
+};
 
 type Props = {
   month: string;
-  payslips: FragmentType<typeof PayrollMonthPayslipFieldsFragmentDoc>[];
-  totals: PayrollMonthTotalsFieldsFragment;
-  /** the previous month's figures, by worker id */
-  diffs: Map<string, PayslipDiff>;
+  payslips: SummaryTable_payslips$key;
+  totals: SummaryTable_totals$key;
+  /** the previous month's figures of each worker */
+  previousMonth: SummaryTable_previousMonth$key;
 };
 
 function Money({ value }: { value: number }): ReactElement {
@@ -76,22 +94,22 @@ function Money({ value }: { value: number }): ReactElement {
 }
 
 /** The change in gross against the previous month; new workers and big changes stand out. */
-export function GrossChange({ row }: { row: SummaryRow }): ReactElement {
-  if (!row.diff || row.diff.previousGross == null) {
+function GrossChange({ row }: { row: SummaryRow }): ReactElement {
+  if (row.previousGross == null) {
     return (
       <Badge variant="outline" className="border-blue-200 text-blue-800">
         {t('New')}
       </Badge>
     );
   }
-  const change = relativeChange(row.gross, row.diff.previousGross);
+  const change = relativeChange(row.gross, row.previousGross);
   if (change == null || Math.abs(change) < 0.0005) {
     return <span className="text-gray-400">—</span>;
   }
   const notable = Math.abs(change) >= NOTABLE_CHANGE;
   return (
     <span
-      title={t('Previous month: {amount}', { amount: formatIls(row.diff.previousGross) })}
+      title={t('Previous month: {amount}', { amount: formatIls(row.previousGross) })}
       className={cn(
         'tabular-nums',
         notable ? 'rounded bg-amber-100 px-1 font-medium text-amber-900' : 'text-gray-600',
@@ -170,7 +188,7 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
   money('employerCost', t('Employer cost')),
   {
     id: 'change',
-    accessorFn: row => relativeChange(row.gross, row.diff?.previousGross) ?? 0,
+    accessorFn: row => relativeChange(row.gross, row.previousGross) ?? 0,
     header: t('vs last month'),
     cell: ({ row }) => <GrossChange row={row.original} />,
     meta: { numeric: true },
@@ -178,18 +196,25 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
 ];
 
 /** Per-employee figures of a month's payroll, each row opening to the full payslip. */
-export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): ReactElement {
+export function PayrollSummaryTable({
+  month,
+  payslips: payslipsKey,
+  totals: totalsKey,
+  previousMonth: previousMonthKey,
+}: Props): ReactElement {
+  const payslips = useFragment(payslipsFragment, payslipsKey);
+  const totals = useFragment(totalsFragment, totalsKey);
+  const previousMonth = useFragment(previousMonthFragment, previousMonthKey);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const { downloading, downloadForm } = useDownloadPayrollForm();
-  const rows = useMemo<SummaryRow[]>(
-    () =>
-      payslips.map(payslip => {
-        const data = getFragmentData(PayrollMonthPayslipFieldsFragmentDoc, payslip);
-        return { ...data, diff: diffs.get(data.workerId) };
-      }),
-    [payslips, diffs],
-  );
+  const rows = useMemo<SummaryRow[]>(() => {
+    const previousGross = new Map(previousMonth.map(diff => [diff.workerId, diff.previousGross]));
+    return payslips.map(payslip => ({
+      ...payslip,
+      previousGross: previousGross.get(payslip.workerId),
+    }));
+  }, [payslips, previousMonth]);
 
   const table = useTable({
     features: tableFeaturesConfig,
@@ -293,7 +318,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                     <TableRow>
                       <TableCell colSpan={columns.length + 1} className="whitespace-normal">
                         <PayslipView
-                          data={row.original}
+                          payslip={row.original}
                           actions={
                             <Button
                               variant="outline"

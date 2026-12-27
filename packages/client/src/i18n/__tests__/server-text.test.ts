@@ -77,7 +77,7 @@ describe('Hebrew of the server messages', () => {
 describe('the refusal of a classification change in the locked period', () => {
   const translate = createServerTranslator(hebrew);
   const rest =
-    'The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with 2024-06-29 as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.';
+    'The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with 2024-06-29 as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again. Or keep the locked years as they were reported: make the change from the tax year 2025 on (classificationFromYear).';
 
   it.each([
     ['Business "Acme"', 'sort code', 'עסק "Acme"', 'קוד המיון'],
@@ -94,8 +94,9 @@ describe('the refusal of a classification change in the locked period', () => {
     expect(translated).toContain(hebrewSubject);
     expect(translated).toContain(hebrewWhat);
     expect(translated).toContain('2024-06-29');
-    // only the names and the mutation are left in Latin letters
-    expect(translated.replace(/"[^"]*"|\(Financing\)|unlockLedger/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(translated).toContain('2025');
+    // only the names, the mutation and the input field are left in Latin letters
+    expect(translated.replace(/"[^"]*"|\(Financing\)|unlockLedger|classificationFromYear/g, '')).not.toMatch(/[A-Za-z]/);
   });
 
   it('is whole in Hebrew for several businesses', () => {
@@ -107,7 +108,7 @@ describe('the refusal of a classification change in the locked period', () => {
 
     expect(translated).toContain('העסקים "Acme", "Beta" ועוד 3');
     expect(translated).toContain('קוד 6111');
-    expect(translated.replace(/"[^"]*"|unlockLedger/g, '')).not.toMatch(/[A-Za-z]/);
+    expect(translated.replace(/"[^"]*"|unlockLedger|classificationFromYear/g, '')).not.toMatch(/[A-Za-z]/);
   });
 });
 

@@ -177,6 +177,15 @@ export async function journalEntriesForUniformFormat(
   return entries;
 }
 
+/**
+ * The ledger sums are credit minus debit. The uniform format writes an account's opening balance
+ * (B110 fields 1414 and 1422) the other way round: a debit balance is positive and a credit balance
+ * is negative. Zero stays a plain zero, never -0.
+ */
+export function toDebitPositiveBalance(creditMinusDebit: number): number {
+  return creditMinusDebit === 0 ? 0 : -creditMinusDebit;
+}
+
 export async function accountsForUniformFormat(
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
@@ -361,13 +370,15 @@ export async function accountsForUniformFormat(
       // countryCode: businessesMap.get(businessId)?.countryCode,
       // parentAccountKey: businessesMap.get(businessId)?.parentAccountKey,
       vatId: businessesMap.get(businessId)?.vat_number ?? undefined,
-      accountOpeningBalance: balance.ILS.opening,
+      accountOpeningBalance: toDebitPositiveBalance(balance.ILS.opening),
       totalDebits: balance.ILS.debit || undefined,
       totalCredits: balance.ILS.credit || undefined,
       // accountingClassificationCode:
       //   businessesMap.get(businessId)?.accountingClassificationCode ?? '',
       // branchId: businessesMap.get(businessId)?.branchId ?? '',
-      openingBalanceForeignCurrency: balance.foreign?.total, // TODO: handle foreign currency
+      // TODO: an account with balances in several foreign currencies reports only one of them
+      openingBalanceForeignCurrency:
+        balance.foreign === undefined ? undefined : toDebitPositiveBalance(balance.foreign.total),
       foreignCurrencyCode: balance.foreign?.currency,
     });
   }

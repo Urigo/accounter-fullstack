@@ -100,7 +100,7 @@ export function salaryRowGross(row: SalaryHistoryRow): number {
 }
 
 /** The wage a deposit was made on: the amount over its rate, or the base salary without a rate. */
-function depositWage(amount: number, rate: Numeric, fallback: number): number {
+export function depositWage(amount: number, rate: Numeric, fallback: number): number {
   if (!amount) {
     return 0;
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CombinedError } from 'urql';
 import { GraphQLError } from 'graphql';
-import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/graphql.js';
+import { PayrollAuditSeverity, WorkerEmploymentType } from '../../../gql/schema-types.js';
 import { addMonths, describePayrollError, isUnavailableError, relativeChange } from '../../../helpers/payroll.js';
 import { groupFindings } from '../audit/index.js';
 import { workerTabsFor } from '../worker/index.js';
@@ -29,6 +29,13 @@ describe('payroll helpers', () => {
     expect(isUnavailableError(engine)).toBe(true);
     const finalized = describePayrollError(errorWithCode('PAYROLL_MONTH_FINALIZED'));
     expect(isUnavailableError(finalized)).toBe(false);
+  });
+
+  it('says who sets the deduction file number a form is missing', () => {
+    const missing = describePayrollError(errorWithCode('PAYROLL_EMPLOYER_SETTINGS_MISSING'));
+    expect(missing.message).toContain('deduction file number');
+    expect(missing.message).toContain('The business owner sets it');
+    expect(isUnavailableError(missing)).toBe(false);
   });
 
   it('explains invalid inputs and missing rules, keeping the server’s detail', () => {

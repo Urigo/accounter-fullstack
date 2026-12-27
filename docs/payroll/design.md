@@ -157,6 +157,9 @@ employee), Form 126 (employer annual report: data file and summary PDF), Form 10
 payslip itself. Rendering is in `@accounter/israeli-payroll-forms` with pdf-lib and an embedded
 Hebrew font.
 
+Form 106 covers months that were not paid through a payroll run from their salary records, as
+recorded. Form 126 still covers finalized payroll runs only, and says which months it leaves out.
+
 ## Market comparison
 
 `docs/payroll/market-research.md` surveys Israeli payroll software and lists the features worth

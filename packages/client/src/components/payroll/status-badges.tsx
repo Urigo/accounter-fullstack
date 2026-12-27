@@ -3,7 +3,7 @@ import {
   PayrollAuditSeverity,
   PayrollMonthInputsStatus,
   PayrollRunStatus,
-} from '../../gql/graphql.js';
+} from '../../gql/schema-types.js';
 import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Badge } from '../ui/badge.js';

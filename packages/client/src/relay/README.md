@@ -1,11 +1,12 @@
 # Relay in the client
 
-All Charges, the business page, the tax category page and every report under `/reports` read the
-server through [Relay](https://relay.dev). So do the accountant approvals, the app around every
-screen (the user context, the header's counts), the lists the pickers offer (see "Picker lists and
-the user context" below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as
-described in `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its
-own compiler and its own store, and they share the endpoint, the session and the business scope.
+All Charges, the business page, the tax category page, every report under `/reports` and the payroll
+screens (payroll, workers, pensions, salaries, an employee's own payroll) read the server through
+[Relay](https://relay.dev). So do the accountant approvals, the app around every screen (the user
+context, the header's counts), the lists the pickers offer (see "Picker lists and the user context"
+below) and the edit dialogs (see "Edit dialogs"). Everything else uses urql, as described in
+`packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
+and its own store, and they share the endpoint, the session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the
@@ -24,6 +25,7 @@ src/relay/
   lookup-query.ts        a list or a setting many components read: one copy, shared and kept
   form-query.ts          what an edit dialog's form starts from
   fetch-complete-answer.ts  a query sent on a click whose answer is no use in part: a file
+  fetch-of-business.ts   a question about one business, whatever the app is scoped to
   use-mutation.ts        how every save is sent, on every screen
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
@@ -163,9 +165,19 @@ The options a report uses:
 - **`asAnswered`**: each answer as the server gave it, and nothing from the store before or after
   it. For a screen that copies the data into a draft the user edits: the dynamic report rebuilds its
   trees from its template's answer, and a business renamed elsewhere must not undo unsaved drags.
-- **`quiet`**: a failure shows in `error`, with no toast. `requestErrorMessage(error)`
-  (`helpers/response-error.ts`) gives the server's own words.
+- **`quiet`**: a failure shows in `error`, with no toast, for a screen that says it in the page.
+  `requestErrorMessage(error)` (`helpers/response-error.ts`) gives the server's own words, and
+  `graphQLErrorsOf(error)` its codes.
 - **`hasNext`** in the result says whether deferred or streamed parts are still to come.
+
+**Errors beside data.** A nullable field that fails (`worker`, `payrollRun`) comes back as null,
+with its error beside the data, and Relay does not tell the reader. `useSectionQuery` with `quiet`
+and `useFormQuery` do: their `error` is set, so "it could not be read" is not taken for "there is
+none". An answer that brought errors is also not taken for fresh: a section that opens after a route
+loader got one asks again.
+
+A question about one business, whatever the app is scoped to, goes through `fetchOfBusiness`
+(`fetch-of-business.ts`). Its answer stays out of the store, whose data is of the whole scope.
 
 A file to download, and anything else that is no use in part, is fetched on the click with
 `fetchCompleteAnswer`, which throws when any part of the answer failed.
@@ -272,8 +284,7 @@ and why.
   the store, with no spinner and no section collapsing while the new data arrives.
 - Sections that not every charge has fetch their own data by charge id, each with a query in its own
   file: discussions, depreciation, asset disposals, the bank deposit, the charge matches and the
-  explanation of a year-end charge. The payroll part of a salary charge still reads through urql,
-  with the payroll screens.
+  explanation of a year-end charge, and the payroll and refunds of a salary charge.
 
 ### Fetched before the row is opened
 

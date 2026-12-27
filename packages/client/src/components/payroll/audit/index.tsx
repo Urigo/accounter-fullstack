@@ -1,22 +1,13 @@
 import { useMemo, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Link, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  PayrollAuditDocument,
-  PayrollAuditSeverity,
-  type PayrollAuditQuery,
-} from '../../../gql/graphql.js';
-import {
-  addMonths,
-  defaultPayrollMonth,
-  formatIls,
-  formatMonth,
-  isPayrollMonth,
-  type PayrollMonth,
-} from '../../../helpers/payroll.js';
+import { PayrollAuditSeverity } from '../../../gql/schema-types.js';
+import { auditedMonths, formatIls, formatMonth } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
+import type { AuditPayrollQuery } from '../../../relay/__generated__/AuditPayrollQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -28,13 +19,9 @@ import { PayrollMonthInput } from '../period-pickers.js';
 import { SeverityBadge } from '../status-badges.js';
 import { Form126Card } from './form-126-card.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollAudit($fromMonth: String!, $toMonth: String!) {
+const auditQuery = graphql`
+  query AuditPayrollQuery($fromMonth: String!, $toMonth: String!) {
     payrollAudit(fromMonth: $fromMonth, toMonth: $toMonth) {
-      id
-      fromMonth
-      toMonth
       rulesVersion
       checkedMonths
       findings {
@@ -58,7 +45,7 @@ import { Form126Card } from './form-126-card.js';
   }
 `;
 
-type Finding = PayrollAuditQuery['payrollAudit']['findings'][number];
+type Finding = AuditPayrollQuery['response']['payrollAudit']['findings'][number];
 
 const SEVERITIES = [
   PayrollAuditSeverity.Error,
@@ -75,7 +62,7 @@ export type WorkerFindings = {
 };
 
 /** Findings by employee (most errors first), then by month, the most severe first. */
-export function groupFindings(findings: Finding[]): WorkerFindings[] {
+export function groupFindings(findings: readonly Finding[]): WorkerFindings[] {
   const byWorker = new Map<string, WorkerFindings>();
   for (const finding of findings) {
     const group = byWorker.get(finding.workerId) ?? {
@@ -129,11 +116,7 @@ function parseSeverities(value: string | null): Set<PayrollAuditSeverity> {
 
 export function PayrollAuditScreen(): ReactElement {
   const [searchParams, setSearchParams] = useSearchParams();
-  const defaultTo = defaultPayrollMonth();
-  const toParam = searchParams.get('to');
-  const fromParam = searchParams.get('from');
-  const toMonth: PayrollMonth = isPayrollMonth(toParam) ? toParam : defaultTo;
-  const fromMonth: PayrollMonth = isPayrollMonth(fromParam) ? fromParam : addMonths(toMonth, -11);
+  const { fromMonth, toMonth } = auditedMonths(searchParams);
   const severities = parseSeverities(searchParams.get('severity'));
 
   const setParam = (key: string, value: string | null): void =>
@@ -150,11 +133,11 @@ export function PayrollAuditScreen(): ReactElement {
       { replace: true },
     );
 
-  const [{ data, fetching, error }] = useQuery({
-    query: PayrollAuditDocument,
-    variables: { fromMonth, toMonth },
-    pause: fromMonth > toMonth,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<AuditPayrollQuery>(
+    auditQuery,
+    { fromMonth, toMonth },
+    { pause: fromMonth > toMonth, keepPreviousData: true, quiet: true },
+  );
   const audit = data?.payrollAudit;
   const findings = useMemo(() => audit?.findings ?? [], [audit?.findings]);
   const counts = useMemo(() => {

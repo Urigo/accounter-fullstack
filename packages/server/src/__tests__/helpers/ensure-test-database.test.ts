@@ -74,10 +74,10 @@ const coded = (message: string, code: string): CodedError =>
   Object.assign(new Error(message), { code });
 
 /** Run it against a freshly evaluated config, so the environment of this test is what it reads. */
-async function ensure(): Promise<boolean> {
+async function ensure(database?: 'accounter_demo_seed_test'): Promise<boolean> {
   vi.resetModules();
   const { ensureTestDatabase } = await import('./ensure-test-database.js');
-  return ensureTestDatabase();
+  return ensureTestDatabase(database);
 }
 
 beforeEach(() => {
@@ -129,6 +129,16 @@ describe('ensureTestDatabase', () => {
       expect(server.databases.has('accounter_test')).toBe(true);
       // The one connection that opened is closed again.
       expect(server.ended).toBe(1);
+    });
+
+    it("creates the demo seed's database when asked for that one, and leaves the other alone", async () => {
+      await expect(ensure('accounter_demo_seed_test')).resolves.toBe(true);
+
+      expect(server.connections).toEqual(['accounter_demo_seed_test', 'postgres']);
+      expect(server.statements).toEqual([
+        { database: 'postgres', sql: 'CREATE DATABASE "accounter_demo_seed_test"' },
+      ]);
+      expect(server.databases.has('accounter_test')).toBe(false);
     });
 
     it('never touches the database POSTGRES_DB names', async () => {
@@ -245,7 +255,7 @@ describe('withTestDatabaseSetupLock', () => {
 
   async function locked<T>(
     work: () => Promise<T>,
-    options?: { pollMs?: number; giveUpAfterMs?: number },
+    options?: { database?: 'accounter_demo_seed_test'; pollMs?: number; giveUpAfterMs?: number },
   ): Promise<T> {
     vi.resetModules();
     const { withTestDatabaseSetupLock } = await import('./ensure-test-database.js');
@@ -274,6 +284,14 @@ describe('withTestDatabaseSetupLock', () => {
       { database: 'accounter_test', sql: UNLOCK },
     ]);
     expect(server.ended).toBe(1);
+  });
+
+  it('takes the lock on the database it is asked to', async () => {
+    server.databases.add('accounter_demo_seed_test');
+
+    await locked(async () => 'done', { database: 'accounter_demo_seed_test' });
+
+    expect(server.connections).toEqual(['accounter_demo_seed_test']);
   });
 
   it('keeps asking while another run holds it, and never waits inside a statement', async () => {

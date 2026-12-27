@@ -82,11 +82,17 @@ async function* readParts(response: Response): AsyncGenerator<ResponsePart> {
   }
 }
 
-/** When each query was last sent, and how many mutations had been answered by then. */
-const sentTimes = new Map<string, { at: number; generation: number }>();
+/**
+ * When each query was last sent, how many mutations had been answered by then, and the GraphQL
+ * errors its answer brought, so far.
+ */
+type Sent = { at: number; generation: number; errors: GraphQLError[] };
+const sentTimes = new Map<string, Sent>();
 
-const noteSent = (key: string): void => {
-  sentTimes.set(key, { at: Date.now(), generation: mutationGeneration() });
+const noteSent = (key: string): Sent => {
+  const sent: Sent = { at: Date.now(), generation: mutationGeneration(), errors: [] };
+  sentTimes.set(key, sent);
+  return sent;
 };
 
 /**
@@ -118,6 +124,18 @@ export const FRESH_MS = 30_000;
 export function wasSentRecently(query: GraphQLTaggedNode, variables: Variables): boolean {
   const sent = sentTimes.get(sentKey(query, variables));
   return !!sent && sent.generation === mutationGeneration() && Date.now() - sent.at <= FRESH_MS;
+}
+
+/**
+ * The GraphQL errors in the answer to the last send of the query with these variables. Relay keeps
+ * them from whoever reads the data beside them, and so from a reader that joined a request someone
+ * else sent (a route loader).
+ */
+export function errorsInAnswer(
+  query: GraphQLTaggedNode,
+  variables: Variables,
+): readonly GraphQLError[] {
+  return sentTimes.get(sentKey(query, variables))?.errors ?? [];
 }
 
 /**
@@ -221,7 +239,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
 
     const run = async (): Promise<void> => {
       // Relay hands the network its own form of the variables, the form `sentKey` puts others in.
-      noteSent(keyOf(request.name, variables));
+      const sent = noteSent(keyOf(request.name, variables));
       let reauthenticated = false;
       let networkFailures = 0;
       for (;;) {
@@ -246,6 +264,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
               reportGraphQLErrors(errors, request.operationKind === 'mutation');
             }
             if (errors.length > 0) {
+              sent.errors.push(...errors);
               onErrors?.(errors);
             }
             const responses = toRelayResponses(part);

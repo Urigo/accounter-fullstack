@@ -1,26 +1,36 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { MessageSquare } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { useCommentOnPayrollRun } from '../../../hooks/use-payroll-run-mutations.js';
 import { numericDateLocale, t } from '../../../i18n/index.js';
+import type { RunComments_run$key } from '../../../relay/__generated__/RunComments_run.graphql.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Textarea } from '../../ui/textarea.js';
 
-type Comment = {
-  id: string;
-  authorRole?: string | null;
-  workerId?: string | null;
-  text: string;
-  /** a `DateTime`: typed as a `Date`, sent as an ISO string */
-  createdAt: Date | string;
-};
+const runFragment = graphql`
+  fragment RunComments_run on PayrollRun {
+    comments {
+      id
+      authorRole
+      workerId
+      text
+      createdAt
+    }
+    payslips {
+      worker {
+        id
+        name
+      }
+    }
+  }
+`;
 
 type Props = {
   month: string;
-  comments: Comment[];
-  workers: { id: string; name: string }[];
+  run: RunComments_run$key;
   onChange: () => void;
 };
 
@@ -32,7 +42,9 @@ const ROLE_LABELS: Record<string, string> = {
 const GENERAL = 'general';
 
 /** The review conversation of a run, general or about one employee. */
-export function RunComments({ month, comments, workers, onChange }: Props): ReactElement {
+export function RunComments({ month, run, onChange }: Props): ReactElement {
+  const { comments, payslips } = useFragment(runFragment, run);
+  const workers = payslips.map(payslip => payslip.worker);
   const [text, setText] = useState('');
   const [workerId, setWorkerId] = useState<string>(GENERAL);
   const { fetching, execute } = useCommentOnPayrollRun();

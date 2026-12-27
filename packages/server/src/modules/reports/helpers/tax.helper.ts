@@ -7,6 +7,7 @@ import { BusinessTripsProvider } from '../../business-trips/providers/business-t
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import {
   getSortCodeTaxTreatments,
@@ -119,7 +120,17 @@ export async function calculateYearTax(
   );
 
   // the reported business's own sort codes, like its tax categories
-  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId);
+  // as they were in each tax year: the year itself and the two before it (section 20A)
+  const [twoYearsBefore, yearBefore, sortCodeTaxTreatments] = await Promise.all(
+    [year - 2, year - 1, year].map(treatmentsYear =>
+      getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId, treatmentsYear),
+    ),
+  );
+  const reservesByYear = new Map([
+    [year - 2, twoYearsBefore.RESERVES],
+    [year - 1, yearBefore.RESERVES],
+    [year, sortCodeTaxTreatments.RESERVES],
+  ]);
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
@@ -131,7 +142,7 @@ export async function calculateYearTax(
     calculateCumulativeRnDExpenses(
       year,
       decoratedLedgerByYear,
-      sortCodeTaxTreatments.RESERVES,
+      rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
       profitLossByYear,
     ) / 3;
 
@@ -181,7 +192,7 @@ export async function calculateTaxAmounts(
     REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
     BUSINESS_TRIPS: businessTripsSortCodes,
     NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
-  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId));
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId, year));
 
   const {
     general: {
@@ -225,10 +236,12 @@ export async function calculateTaxAmounts(
 
   // read over the whole scope, but only matched by id against the entities of the business's own
   // ledger records, so another business's categories never count
+  // The flag as it was in the tax year, not as it is now.
+  const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
   const excludedTaxCategories = await injector
     .get(TaxCategoriesProvider)
     .getAllTaxCategories()
-    .then(res => res.filter(tc => !!tc.tax_excluded).map(tc => tc.id));
+    .then(res => res.filter(tc => classificationTimeline.taxExcludedAt(tc, year)).map(tc => tc.id));
 
   const untaxableGiftsFilter: FilteringOptions = {
     rule: taxCategoryId => taxCategoryId === untaxableGiftsTaxCategoryId,
@@ -724,7 +737,8 @@ export function computeDeferredTax({
 export function calculateCumulativeRnDExpenses(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
-  reservesSortCodes: ReadonlySet<number>,
+  /** The reserves sort codes, or the ones of each of the three years when they differ by year */
+  reservesSortCodes: ReadonlySet<number> | ((year: number) => ReadonlySet<number>),
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
 ): number {
   let cumulativeResearchAndDevelopmentExpensesAmount = 0;
@@ -739,7 +753,7 @@ export function calculateCumulativeRnDExpenses(
     cumulativeResearchAndDevelopmentExpensesAmount += researchAndDevelopmentForTax(
       profitLossHelperReportAmounts.researchAndDevelopmentExpenses,
       rndYear,
-      reservesSortCodes,
+      typeof reservesSortCodes === 'function' ? reservesSortCodes(rndYear) : reservesSortCodes,
     ).amount;
   }
 

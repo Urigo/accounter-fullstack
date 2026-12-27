@@ -14,6 +14,7 @@ import { FinancialEntitiesProvider } from '../../providers/financial-entities.pr
 import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
+import { ClassificationHistoryProvider } from '../../providers/classification-history.provider.js';
 
 /**
  * `insertNewBusiness` against a real database: the financial entity, the business row and the tax
@@ -56,6 +57,7 @@ db,
 adminContextProvider,
 new AuditLogsProvider(db),
 new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(db),
 );
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     db,
@@ -65,6 +67,7 @@ new LockedPeriodUseProvider(adminContextProvider),
     adminContextProvider,
     new AuditLogsProvider(db),
     new LockedPeriodUseProvider(adminContextProvider),
+    new ClassificationHistoryProvider(db),
   );
   const providers = new Map<unknown, unknown>([
     [TenantAwareDBClient, db],

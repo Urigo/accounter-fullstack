@@ -16,6 +16,10 @@ import {
   monthsOutsidePayrollRunsWarning,
   monthsPaidOutsidePayrollRuns,
 } from '../helpers/form-coverage.helper.js';
+import {
+  recordedFormMonths,
+  type RecordedFormMonth,
+} from '../helpers/form106-salary-records.helper.js';
 import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
   monthRange,
@@ -35,12 +39,14 @@ import {
   buildEngineWorkerMonth,
   diffAgainstPrevious,
   fundAccountInMonth,
+  taxProfileInMonth,
   toEngineTaxProfile,
   workerName,
 } from '../helpers/payroll-calculation.helper.js';
 import {
   auditHistory,
   emptyYtdState,
+  entitledCreditPoints,
   PAYROLL_RULES_VERSION,
   recordedPayslipOf,
   type AuditHistoryEntry,
@@ -184,6 +190,40 @@ async function coverageWarnings(
     }),
   );
   return warnings.filter((warning): warning is string => warning !== null);
+}
+
+/** The months of a worker's Form 106 that were paid outside payroll runs, from their salary records. */
+async function recordedMonthsOfYear(
+  injector: Injector,
+  params: {
+    ownerId: string;
+    worker: WorkerRow;
+    year: number;
+    payslips: readonly PayslipResult[];
+  },
+): Promise<RecordedFormMonth[]> {
+  const { ownerId, worker, year, payslips } = params;
+  const [records, taxProfiles] = await Promise.all([
+    injector
+      .get(SalariesProvider)
+      .getSalaryRecordsByDates({ ownerId, fromDate: `${year}-01`, toDate: `${year}-12` }),
+    injector.get(EmployeeFactsProvider).taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
+  ]);
+  return recordedFormMonths({
+    year,
+    rows: records.filter(record => record.employee_id === worker.business_id),
+    payslips,
+    startDate: worker.start_work_date,
+    creditPointsOfMonth: month =>
+      entitledCreditPoints(
+        {
+          gender: worker.gender,
+          israelResident: worker.israel_resident ?? true,
+          taxProfile: toEngineTaxProfile(taxProfileInMonth(taxProfiles, month)),
+        },
+        month,
+      ),
+  });
 }
 
 /**
@@ -522,16 +562,21 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           break;
         }
         case 'FORM_106': {
-          const rows = await finalizedOfWorker(worker!);
-          warnings = await coverageWarnings(injector, ownerId, year, [
-            { worker: worker!, payslipMonths: rows.map(row => row.month) },
-          ]);
+          const payslips = (await finalizedOfWorker(worker!))
+            .map(row => payslipOfRow(row))
+            .reverse();
           request = {
             form,
             employer,
             worker: formWorker(worker!),
             year,
-            payslips: rows.map(row => payslipOfRow(row)).reverse(),
+            payslips,
+            recordedMonths: await recordedMonthsOfYear(injector, {
+              ownerId,
+              worker: worker!,
+              year,
+              payslips,
+            }),
           };
           break;
         }

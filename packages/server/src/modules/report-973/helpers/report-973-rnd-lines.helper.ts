@@ -60,10 +60,13 @@ function sidesOf(record: RndLedgerRecord): Side[] {
  */
 export function extractRndLines(
   records: readonly RndLedgerRecord[],
-  entities: ReadonlyMap<string, RndEntity>,
+  currentEntities: ReadonlyMap<string, RndEntity>,
+  /** The entities as they were classified in a tax year; each record is read by its own year */
+  entitiesOfYear?: (year: number) => ReadonlyMap<string, RndEntity>,
 ): PartDLine[] {
   const lines: PartDLine[] = [];
   for (const record of records) {
+    const entities = entitiesOfYear?.(Number(record.invoice_date.slice(0, 4))) ?? currentEntities;
     const sides = sidesOf(record);
     for (const side of sides) {
       const entity = entities.get(side.entityId);

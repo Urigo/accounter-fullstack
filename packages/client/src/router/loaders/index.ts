@@ -12,6 +12,15 @@ export {
   shouldRevalidateAllCharges,
 } from './all-charges-loader.js';
 
+export {
+  myPayrollLoader,
+  payrollAuditLoader,
+  payrollMonthLoader,
+  pensionsLoader,
+  salariesLoader,
+  workerLoader,
+  workersLoader,
+} from './payroll-loaders.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
 export {
   shouldRevalidateVatMonthlyReport,

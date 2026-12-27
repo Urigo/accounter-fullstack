@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
-import { useQuery } from 'urql';
-import { PayrollFundKind, PayrollFundsDocument } from '../../../gql/graphql.js';
+import { graphql, useFragment } from 'react-relay';
+import { PayrollFundKind } from '../../../gql/schema-types.js';
 import {
   defaultPayrollMonth,
   formatIls,
@@ -11,10 +11,15 @@ import {
   parseOptionalNumber,
   toTimelessDate,
 } from '../../../helpers/payroll.js';
+import { useGetFunds } from '../../../hooks/use-get-funds.js';
 import { useAddEmployeeFundAccount } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type {
+  FundsTab_worker$data,
+  FundsTab_worker$key,
+} from '../../../relay/__generated__/FundsTab_worker.graphql.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -23,21 +28,32 @@ import { Label } from '../../ui/label.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { Switch } from '../../ui/switch.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
-import type { FundAccountVersion } from './types.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollFunds {
-    allPensionFunds {
+const workerFragment = graphql`
+  fragment FundsTab_worker on Worker {
+    id
+    fundAccountsHistory {
       id
-      name
-    }
-    allTrainingFunds {
-      id
-      name
+      kind
+      fundId
+      fundName
+      effectiveFrom
+      active
+      policyNumber
+      memberId
+      fundStartDate
+      employeeRate
+      employerRate
+      severanceRate
+      disabilityRate
+      section14
+      section14Coverage
+      salaryCap
     }
   }
 `;
+
+type FundAccountVersion = FundsTab_worker$data['fundAccountsHistory'][number];
 
 const KIND_LABELS: Record<PayrollFundKind, string> = {
   [PayrollFundKind.Pension]: t('Pension'),
@@ -45,17 +61,17 @@ const KIND_LABELS: Record<PayrollFundKind, string> = {
 };
 
 type Props = {
-  workerId: string;
-  history: FundAccountVersion[];
+  worker: FundsTab_worker$key;
   canEdit: boolean;
   onChange: () => void;
 };
 
 /** Pension and training fund accounts, with the history of their rates. */
-export function FundsTab({ workerId, history, canEdit, onChange }: Props): ReactElement {
+export function FundsTab({ worker, canEdit, onChange }: Props): ReactElement {
+  const { id: workerId, fundAccountsHistory: history } = useFragment(workerFragment, worker);
   const [addingKind, setAddingKind] = useState<PayrollFundKind | null>(null);
   const byKind = useMemo(() => {
-    const sorted = [...history].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+    const sorted = history.toSorted((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
     return [PayrollFundKind.Pension, PayrollFundKind.TrainingFund].map(kind => ({
       kind,
       versions: sorted.filter(version => version.kind === kind),
@@ -224,10 +240,8 @@ function FundForm({
   onCancel: () => void;
   onSaved: () => void;
 }): ReactElement {
-  const [{ data: fundsData }] = useQuery({ query: PayrollFundsDocument });
-  const funds =
-    (kind === PayrollFundKind.Pension ? fundsData?.allPensionFunds : fundsData?.allTrainingFunds) ??
-    [];
+  const { pensionFunds, trainingFunds } = useGetFunds();
+  const funds = kind === PayrollFundKind.Pension ? pensionFunds : trainingFunds;
   const [form, setForm] = useState<FormState>(() => fromVersion(kind, base));
   // Plain data, compared with what the form opened with: comparing the serialized forms is exact
   useUnsavedChangesGuard(

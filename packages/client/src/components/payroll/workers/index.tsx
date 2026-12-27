@@ -1,15 +1,10 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  PayrollFundKind,
-  PayrollWorkersDocument,
-  WorkerEmploymentType,
-  type PayrollWorkersQuery,
-} from '../../../gql/graphql.js';
+import { PayrollFundKind, WorkerEmploymentType } from '../../../gql/schema-types.js';
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
@@ -19,6 +14,8 @@ import {
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { t, tc } from '../../../i18n/index.js';
+import type { WorkersQuery } from '../../../relay/__generated__/WorkersQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -30,9 +27,8 @@ import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { CreateWorkerDialog, PROVIDER_LABELS } from './create-worker-dialog.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollWorkers {
+const workersQuery = graphql`
+  query WorkersQuery {
     workers {
       id
       name
@@ -68,7 +64,7 @@ import { CreateWorkerDialog, PROVIDER_LABELS } from './create-worker-dialog.js';
   }
 `;
 
-export type WorkerRow = PayrollWorkersQuery['workers'][number];
+type WorkerRow = WorkersQuery['response']['workers'][number];
 
 /** `?kind=` values: one per employment type, and `all` */
 const KIND_PARAM = 'kind';
@@ -125,7 +121,7 @@ function SelfServiceBadge({ worker }: { worker: WorkerRow }): ReactElement | nul
 }
 
 /** Columns for the kind shown: Israeli employees carry payroll facts, the others their contract. */
-export function workerColumns(
+function workerColumns(
   kind: WorkerEmploymentType | 'all',
 ): ColumnDef<TableFeaturesConfig, WorkerRow>[] {
   const name: ColumnDef<TableFeaturesConfig, WorkerRow> = {
@@ -284,7 +280,7 @@ export function workerColumns(
 }
 
 /** Whether a worker matches the free-text search: name, national id, email or contract. */
-export function matchesSearch(worker: WorkerRow, search: string): boolean {
+function matchesSearch(worker: WorkerRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (!needle) {
     return true;
@@ -295,7 +291,11 @@ export function matchesSearch(worker: WorkerRow, search: string): boolean {
 }
 
 export function Workers(): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({ query: PayrollWorkersDocument });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<WorkersQuery>(
+    workersQuery,
+    {},
+    { quiet: true },
+  );
   const { isOwner } = usePayrollRole();
   const [searchParams, setSearchParams] = useSearchParams();
   const kind = parseKind(searchParams.get(KIND_PARAM));
@@ -364,7 +364,7 @@ export function Workers(): ReactElement {
         isOwner ? (
           <CreateWorkerDialog
             defaultType={kind === 'all' ? WorkerEmploymentType.IsraeliEmployee : kind}
-            onCreated={() => refetch({ requestPolicy: 'network-only' })}
+            onCreated={refetch}
           />
         ) : undefined
       }

@@ -13,6 +13,10 @@ import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/hel
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import {
+  assertClassificationFromYear,
+  planFieldChange,
+} from '../helpers/classification-history.helper.js';
 import type {
   IDeleteBusinessTaxCategoryParams,
   IDeleteBusinessTaxCategoryQuery,
@@ -40,6 +44,7 @@ import type {
   IUpdateTaxCategoryParams,
   IUpdateTaxCategoryQuery,
 } from '../types.js';
+import { ClassificationHistoryProvider } from './classification-history.provider.js';
 import { LockedPeriodUseProvider } from './locked-period-use.provider.js';
 
 /**
@@ -169,7 +174,7 @@ RETURNING *;
 
 // The tax category row, locked for the update, with the tax treatment of its sort code
 const getTaxCategoryForUpdate = sql<IGetTaxCategoryForUpdateQuery>`
-SELECT tc.id, tc.tax_excluded, fe.name, fe.sort_code, sc.tax_treatment
+SELECT tc.id, tc.tax_excluded, fe.name, fe.sort_code, fe.owner_id, sc.tax_treatment
 FROM accounter_schema.tax_categories tc
 INNER JOIN accounter_schema.financial_entities fe
   ON fe.id = tc.id
@@ -250,6 +255,7 @@ export class TaxCategoriesProvider {
     private adminContextProvider: AdminContextProvider,
     private auditLogsProvider: AuditLogsProvider,
     private lockedPeriodUseProvider: LockedPeriodUseProvider,
+    private classificationHistoryProvider: ClassificationHistoryProvider,
   ) {}
 
   private async batchTaxCategoryByBusinessIDs(
@@ -406,9 +412,13 @@ export class TaxCategoriesProvider {
    * share one transaction that holds the admin-context row lock, so the ledger lock cannot move
    * in between. Giving the sort code a treatment later, or moving the category under one that
    * has it, is refused the same way while a locked record uses them.
+   *
+   * With `fromYear` the new flag holds from that tax year on and the earlier years keep the one
+   * they had (`classification-history.helper.ts`); only locked records with an invoice date in
+   * that year or later are then in the way.
    */
   public async updateTaxCategory(
-    params: IUpdateTaxCategoryParams,
+    params: IUpdateTaxCategoryParams & { fromYear?: number | null },
     { userId }: { userId?: string | null } = {},
   ) {
     const taxCategoryId = params.taxCategoryId;
@@ -422,30 +432,68 @@ export class TaxCategoriesProvider {
           return [];
         }
 
+        const { fromYear = null, ...values } = params;
+        assertClassificationFromYear(fromYear);
         // a null flag in an update keeps the stored one
         const from = !!current.tax_excluded;
-        const to = params.taxExcluded ?? from;
-        const taxExcludedChanges = to !== from;
+        const to = values.taxExcluded ?? from;
+        // taken before the history is read, so the history is the one the write is made against
+        const timeline =
+          values.taxExcluded == null
+            ? null
+            : (await this.adminContextProvider.getLedgerLockForUpdate(client),
+              await this.classificationHistoryProvider.getTimeline(client));
+        const plan = timeline
+          ? planFieldChange(timeline.pastTaxExcluded(current.id), from, to, fromYear)
+          : null;
+        const taxExcludedChanges = plan != null;
 
-        if (taxExcludedChanges && current.tax_treatment) {
-          const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(client, [
-            current.id,
-          ]);
+        // The flag is read under a sort code with a tax treatment. Where the category or its sort
+        // code had another classification in some year, that year may have had one too.
+        const readByTaxComputation =
+          !!current.tax_treatment ||
+          (timeline != null &&
+            (timeline.pastSortCodes(current.id).length > 0 ||
+              (current.sort_code != null &&
+                current.owner_id != null &&
+                timeline.pastTaxTreatments(current.owner_id, current.sort_code).length > 0)));
+        if (plan && readByTaxComputation) {
+          const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(
+            client,
+            [current.id],
+            new Map([[current.id, plan.firstChangedYear ?? 0]]),
+          );
           const reopenTo = lockedUse?.reopenToByEntity.get(current.id);
           if (lockedUse && reopenTo) {
+            const earliestFromYear = lockedUse.earliestFromYearByEntity.get(current.id) ?? 0;
             throw new LockedPeriodClassificationError(
               lockedPeriodClassificationMessage({
                 subject: `Tax category "${current.name}"`,
                 what: 'tax-excluded flag',
                 ledgerLock: lockedUse.ledgerLock,
                 reopenTo,
+                earliestFromYear,
               }),
-              { financialEntityIds: [current.id], ledgerLock: lockedUse.ledgerLock, reopenTo },
+              {
+                financialEntityIds: [current.id],
+                ledgerLock: lockedUse.ledgerLock,
+                reopenTo,
+                earliestFromYear,
+              },
             );
           }
         }
 
-        const updated = await updateTaxCategory.run(params, client);
+        const updated = await updateTaxCategory.run(values, client);
+
+        if (plan) {
+          const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+          await this.classificationHistoryProvider.applyEntityPlan(
+            client,
+            { ownerId: current.owner_id ?? ownerId, entityId: current.id, field: 'TAX_EXCLUDED' },
+            plan,
+          );
+        }
 
         if (taxExcludedChanges) {
           const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
@@ -456,7 +504,12 @@ export class TaxCategoriesProvider {
               action: 'FINANCIAL_ENTITY_CLASSIFICATION_CHANGED',
               entity: 'FinancialEntity',
               entityId: current.id,
-              details: { name: current.name, type: 'tax_category', taxExcluded: { from, to } },
+              details: {
+                name: current.name,
+                type: 'tax_category',
+                taxExcluded: { from: !to, to },
+                ...(fromYear == null ? {} : { fromYear }),
+              },
             },
             client,
           );

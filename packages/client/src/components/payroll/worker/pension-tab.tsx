@@ -1,19 +1,41 @@
 import { useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
-import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type { PensionTabQuery } from '../../../relay/__generated__/PensionTabQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { DepositsTable } from '../pensions/deposits-table.js';
 import { YearStepper } from '../period-pickers.js';
 
+const depositsQuery = graphql`
+  query PensionTabQuery($year: Int!) {
+    pensionOverview(year: $year) {
+      workers {
+        worker {
+          id
+        }
+        pensionAccount {
+          fundName
+          policyNumber
+        }
+        trainingFundAccount {
+          fundName
+        }
+        ...DepositsTable_worker
+      }
+    }
+  }
+`;
+
 /** This worker's pension and training fund deposits of a year. */
 export function PensionTab({ workerId }: { workerId: string }): ReactElement {
   const [year, setYear] = useState(new Date().getFullYear());
-  const [{ data, fetching, error }] = useQuery({
-    query: PayrollPensionOverviewDocument,
-    variables: { year },
-  });
+  const [{ data, fetching, error }] = useSectionQuery<PensionTabQuery>(
+    depositsQuery,
+    { year },
+    { quiet: true },
+  );
   const entry = data?.pensionOverview.workers.find(worker => worker.worker.id === workerId);
 
   return (
