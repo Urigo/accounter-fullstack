@@ -67,7 +67,7 @@
     "@graphql-codegen/typescript": "7.0.2",
     "@graphql-codegen/typescript-operations": "7.0.5",
     "@graphql-codegen/typescript-resolvers": "7.0.1",
-    "@graphql-hive/cli": "0.70.2",
+    "@graphql-hive/cli": "0.70.3",
     "@graphql-inspector/cli": "8.0.1",
     "@graphql-tools/mock": "10.1.6",
     "@graphql-yoga/plugin-defer-stream": "4.2.1",
@@ -95,10 +95,10 @@
     "vitest": "5.1.2"
   },
   "resolutions": {
-    "@graphql-hive/cli/@oclif/plugin-update": "5.0.19",
+    "@graphql-hive/cli/@oclif/plugin-update": "5.0.21",
     "@slonik/pg-driver@npm:^49.15.0": "patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch",
-    "graphql-config/minimatch": "11.0.22",
-    "nodemon/minimatch": "11.0.22"
+    "graphql-config/minimatch": "11.0.23",
+    "nodemon/minimatch": "11.0.23"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"
