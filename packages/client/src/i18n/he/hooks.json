@@ -700,5 +700,11 @@
   "Saving explanation...": "שומר הסבר...",
   "Error saving the explanation": "שגיאה בשמירת ההסבר",
   "Explanation saved": "ההסבר נשמר",
-  "Explanation removed": "ההסבר הוסר"
+  "Explanation removed": "ההסבר הוסר",
+  "Saving the accumulated depreciation account": "שומר את חשבון הפחת שנצבר",
+  "Error saving the accumulated depreciation account": "שגיאה בשמירת חשבון הפחת שנצבר",
+  "The accumulated depreciation account was saved": "חשבון הפחת שנצבר נשמר",
+  "Removing the accumulated depreciation account": "מסיר את חשבון הפחת שנצבר",
+  "Error removing the accumulated depreciation account": "שגיאה בהסרת חשבון הפחת שנצבר",
+  "The accumulated depreciation account was removed": "חשבון הפחת שנצבר הוסר"
 }
