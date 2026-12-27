@@ -35,7 +35,11 @@ export interface ShareholderWorkerKey {
   businessId: string | null;
 }
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/**
+ * Rounds to whole shekels, half away from zero. Form 1214 amounts are whole shekels, and the report
+ * rejects a fraction rather than rounding it, so a figure with agorot would block the file.
+ */
+const roundToShekel = (value: number) => Math.sign(value) * Math.round(Math.abs(value));
 
 /**
  * The gross salary of every worker in `year`, by worker id, split into the salary months 1-9 and
@@ -48,7 +52,8 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
  * benefits), which the form reports under "other payments".
  *
  * A record belongs to the month it is the salary of, not the month it was paid in. Records of
- * other years, and records whose month cannot be read, are ignored. Amounts are rounded to agorot.
+ * other years, and records whose month cannot be read, are ignored. Each of the two sums is rounded once, after
+ * adding up, to whole shekels, the unit of the form.
  */
 export function payrollSalariesByWorker(
   records: ReadonlyArray<ShareholderSalaryRecord>,
@@ -76,8 +81,8 @@ export function payrollSalariesByWorker(
     salaries.set(record.employee_id, salary);
   }
   for (const salary of salaries.values()) {
-    salary.salaryMonths1To9 = round2(salary.salaryMonths1To9);
-    salary.salaryMonths10To12 = round2(salary.salaryMonths10To12);
+    salary.salaryMonths1To9 = roundToShekel(salary.salaryMonths1To9);
+    salary.salaryMonths10To12 = roundToShekel(salary.salaryMonths10To12);
   }
   return salaries;
 }

@@ -14,6 +14,7 @@ import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
+import { payrollSalariesByWorker } from '../shareholder-payroll-salary.helper.js';
 import {
   assembleReport1214Input,
   parseIsraeliPhone,
@@ -892,6 +893,35 @@ describe('assembleReport1214Input', () => {
       expect.objectContaining({ salaryMonths1To9: 90_000, salaryMonths10To12: 0 }),
       expect.not.objectContaining({ salaryMonths1To9: expect.anything() }),
     ]);
+  });
+
+  it('files a payroll salary that has agorot as whole shekels, which the form accepts', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const { input } = assemble({
+      payroll: {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: payrollSalariesByWorker(
+          [
+            {
+              month: '2025-03',
+              employee_id: workerId,
+              base_salary: '10000',
+              travel_and_subsistence: '250.55',
+            },
+            { month: '2025-11', employee_id: workerId, base_salary: '10000.49' },
+          ],
+          2025,
+        ),
+      },
+    });
+    expect(input!.shareholders[0]).toMatchObject({
+      salaryMonths1To9: 10_251,
+      salaryMonths10To12: 10_000,
+    });
+    // a fraction is a field.integer error on the shareholder, and the file is not produced
+    expect(
+      validate1214(input).errors.filter(error => error.path.startsWith('shareholders')),
+    ).toEqual([]);
   });
 
   it('maps shareholders to the generator shape', () => {
