@@ -24,6 +24,10 @@ export {
 } from './payroll-loaders.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
 export {
+  financialStatementsLoader,
+  shouldRevalidateFinancialStatements,
+} from './financial-statements-loader.js';
+export {
   shouldRevalidateVatMonthlyReport,
   vatMonthlyReportLoader,
 } from './vat-monthly-report-loader.js';

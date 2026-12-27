@@ -1,0 +1,213 @@
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import type { Figure, ModelRow, StatementsModel } from './statements-model.helper.js';
+
+/**
+ * The finalized copy of a year's statements (`docs/financial-statements/spec.md`, "Finalizing"):
+ * the document as it was computed, stored as JSON. A stored copy outlives the code that wrote it,
+ * so it is read through a schema: a field a later version of the document adds gets a default
+ * here, and a copy this code cannot read is refused instead of being printed half empty.
+ */
+
+const figure = z.object({ exact: z.number(), shown: z.number(), text: z.string() });
+
+const row = z.object({
+  key: z.string(),
+  kind: z.enum(['heading', 'item', 'subtotal', 'total', 'noteRow']),
+  label: z.string(),
+  noteNumber: z.number().nullable().default(null),
+  current: figure.nullable().default(null),
+  prior: figure.nullable().default(null),
+  footnote: z.string().nullable().default(null),
+});
+
+const block = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), paragraphs: z.array(z.string()) }),
+  z.object({
+    type: z.literal('table'),
+    columns: z.array(z.string()),
+    rows: z.array(z.array(z.string())),
+  }),
+  z.object({ type: z.literal('breakdown'), rows: z.array(row), total: row }),
+]);
+
+const signatory = z.object({ name: z.string(), title: z.string() });
+
+const storedModel = z.object({
+  version: z.literal(1),
+  ownerId: z.string(),
+  year: z.number().int(),
+  periodEnd: z.string(),
+  priorPeriodEnd: z.string(),
+  company: z.object({ name: z.string(), registrationNumber: z.string().nullable().default(null) }),
+  templates: z.object({
+    balanceSheet: z.string().nullable().default(null),
+    profitAndLoss: z.string().nullable().default(null),
+  }),
+  hasComparatives: z.boolean(),
+  priorSource: z.enum(['finalized', 'books', 'none']),
+  titles: z.object({
+    document: z.string(),
+    balanceSheet: z.string(),
+    profitAndLoss: z.string(),
+    notes: z.string(),
+    contents: z.string(),
+    note: z.string(),
+    currency: z.string(),
+  }),
+  contents: z.array(z.object({ key: z.string(), title: z.string() })),
+  balanceSheet: z.object({ rows: z.array(row) }),
+  profitAndLoss: z.object({ rows: z.array(row) }),
+  retainedEarnings: z
+    .object({ title: z.string(), rows: z.array(row) })
+    .nullable()
+    .default(null),
+  notes: z.array(
+    z.object({ key: z.string(), number: z.number(), title: z.string(), blocks: z.array(block) }),
+  ),
+  auditorReport: z
+    .object({
+      title: z.string(),
+      paragraphs: z.array(z.string()),
+      signerName: z.string(),
+      signerTitle: z.string(),
+      date: z.string().nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  approval: z.object({
+    date: z.string().nullable().default(null),
+    signatories: z.array(signatory).default([]),
+  }),
+  footnotes: z.array(z.object({ marker: z.string(), text: z.string() })).default([]),
+  checks: z
+    .array(
+      z.object({
+        key: z.string(),
+        status: z.enum(['PASS', 'FAIL', 'INFO']),
+        message: z.string(),
+        details: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+});
+
+/**
+ * A stored copy as a document; null when it is not one this code can read. Properties the schema
+ * does not know are dropped, so a copy a later version wrote still reads.
+ */
+export function parseStoredModel(raw: unknown): StatementsModel | null {
+  const parsed = storedModel.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+const printedFigure = (shown: Figure | null): string | null => shown?.text ?? null;
+
+const printedRow = (shown: ModelRow) => ({
+  key: shown.key,
+  kind: shown.kind,
+  label: shown.label,
+  noteNumber: shown.noteNumber,
+  current: printedFigure(shown.current),
+  prior: printedFigure(shown.prior),
+  footnote: shown.footnote,
+});
+
+/**
+ * What a reader of the printed document sees: the rows with their labels, note numbers and the
+ * figures as text, the notes, the contents, the auditor's report, the approval and the footnotes.
+ * The checks, the exact amounts and where the figures came from are not printed.
+ */
+export function printedContentOf(model: StatementsModel) {
+  return {
+    year: model.year,
+    periodEnd: model.periodEnd,
+    priorPeriodEnd: model.priorPeriodEnd,
+    company: model.company,
+    hasComparatives: model.hasComparatives,
+    titles: model.titles,
+    contents: model.contents,
+    balanceSheet: model.balanceSheet.rows.map(printedRow),
+    profitAndLoss: model.profitAndLoss.rows.map(printedRow),
+    retainedEarnings: model.retainedEarnings && {
+      title: model.retainedEarnings.title,
+      rows: model.retainedEarnings.rows.map(printedRow),
+    },
+    notes: model.notes.map(note => ({
+      ...note,
+      blocks: note.blocks.map(noteBlock =>
+        noteBlock.type === 'breakdown'
+          ? {
+              type: noteBlock.type,
+              rows: noteBlock.rows.map(printedRow),
+              total: printedRow(noteBlock.total),
+            }
+          : noteBlock,
+      ),
+    })),
+    auditorReport: model.auditorReport,
+    approval: model.approval,
+    footnotes: model.footnotes,
+  };
+}
+
+/** The id of a year's document: the draft and the final copy are two documents. */
+export function statementsId(ownerId: string, year: number, status: 'DRAFT' | 'FINAL'): string {
+  return status === 'FINAL' ? `${ownerId}:${year}:final` : `${ownerId}:${year}`;
+}
+
+/**
+ * What changed in a year's row between reading it, to compute the document, and locking it, to
+ * store the document: the settings the document was computed from, or the final copy, which
+ * another request stored meanwhile. Null when the row is as it was read.
+ */
+export function finalizeConflict(
+  read: { settings: unknown; finalized_at: Date | null },
+  locked: { settings: unknown; finalized_at: Date | null },
+): 'settings' | 'finalized' | null {
+  if (!isDeepStrictEqual(locked.settings, read.settings)) {
+    return 'settings';
+  }
+  return (locked.finalized_at?.getTime() ?? null) === (read.finalized_at?.getTime() ?? null)
+    ? null
+    : 'finalized';
+}
+
+/** Whether the document as computed now prints differently from the copy that was finalized. */
+export function differsFromFinal(live: StatementsModel, final: StatementsModel): boolean {
+  return !isDeepStrictEqual(printedContentOf(live), printedContentOf(final));
+}
+
+/**
+ * The figure the document printed for each row in its own year, by the row's key: the rows of the
+ * two statements, of the retained earnings movement and of the note breakdowns. This is what the
+ * next year prints as its prior year.
+ */
+export function printedCurrentFigures(model: StatementsModel): Map<string, Figure> {
+  return new Map([...printedCurrentRows(model)].map(([key, { figure }]) => [key, figure]));
+}
+
+/** The same, with the label each row had in the document. */
+export function printedCurrentRows(
+  model: StatementsModel,
+): Map<string, { label: string; figure: Figure }> {
+  const figures = new Map<string, { label: string; figure: Figure }>();
+  const add = (shown: ModelRow) => {
+    // An item is also the total of its breakdown, with the same figure: the first one counts.
+    if (shown.current && !figures.has(shown.key)) {
+      figures.set(shown.key, { label: shown.label, figure: shown.current });
+    }
+  };
+  model.balanceSheet.rows.forEach(add);
+  model.profitAndLoss.rows.forEach(add);
+  model.retainedEarnings?.rows.forEach(add);
+  for (const note of model.notes) {
+    for (const noteBlock of note.blocks) {
+      if (noteBlock.type === 'breakdown') {
+        noteBlock.rows.forEach(add);
+        add(noteBlock.total);
+      }
+    }
+  }
+  return figures;
+}

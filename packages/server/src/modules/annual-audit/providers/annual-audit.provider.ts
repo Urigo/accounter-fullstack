@@ -1,5 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -16,6 +18,7 @@ import type {
   AnnualAuditReportType,
   AnnualAuditStepStatus,
   AnnualAuditStepStatusResult,
+  ICompleteStepQuery,
   IGetBalanceChargeQuery,
   IGetStepStatusesQuery,
   IGetStepStatusQuery,
@@ -56,6 +59,17 @@ const upsertStepStatus = sql<IUpsertStepStatusQuery>`
             THEN NULL
           ELSE annual_audit_step_status.completed_at
         END
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
+// Marks a step as done and keeps its notes, its evidence and the time it was first completed
+const completeStep = sql<ICompleteStepQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, completed_at)
+  VALUES ($ownerId!, $year!, $stepId!, 'COMPLETED', now())
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET status       = 'COMPLETED',
+        completed_at = COALESCE(annual_audit_step_status.completed_at, now())
   RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
 `;
 
@@ -326,6 +340,22 @@ export class AnnualAuditProvider {
 
     if (!row) {
       throw new Error(`Failed to upsert annual audit step status for step ${stepId}`);
+    }
+    return this.mapStepStatusRow(row);
+  }
+
+  /**
+   * Marks a step COMPLETED because the action it stands for was done, such as step 12 when the
+   * financial statements are finalized. Its notes and evidence stay, and so does the time it was
+   * first completed. Pass the `client` of the transaction the action writes in.
+   */
+  public async completeStep(
+    params: { ownerId: string; year: number; stepId: string },
+    client?: PoolClient,
+  ): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await completeStep.run(params, client ?? this.db);
+    if (!row) {
+      throw new Error(`Failed to complete annual audit step ${params.stepId}`);
     }
     return this.mapStepStatusRow(row);
   }

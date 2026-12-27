@@ -46,6 +46,7 @@ import { Step16Shaam6111 } from './step-16-shaam-6111/index.js';
 import { Step18Form1214 } from './step-18-form-1214/index.js';
 import type { StepStatus } from './step-base.js';
 import { SimpleStep } from './step-simple.js';
+import { savedStep } from './step-statuses.js';
 import { YearPicker } from './year-picker.js';
 
 // What is saved for the steps, which every step reads its own part of. The facts a step checks (the
@@ -382,6 +383,10 @@ function AnnualAudit(): ReactElement | null {
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               savedSteps={savedSteps}
+              // Finalizing the year's statements completes the step on the server
+              defaultStatus={
+                savedStep(savedSteps, '12').status === 'completed' ? 'completed' : 'pending'
+              }
               actions={[auditLinkAction('FINANCIAL_REPORTS', t('Generate Reports'), year)]}
             />
 

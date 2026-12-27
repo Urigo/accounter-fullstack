@@ -1,0 +1,572 @@
+import { printedCurrentFigures } from './final-model.helper.js';
+import {
+  STATEMENT_KEYS,
+  type StatementItemRow,
+  type StatementKey,
+  type StatementNote,
+  type StatementRow,
+  type StatementSumRow,
+} from './settings.helper.js';
+import type { StatementAmounts } from './statements-amounts.helper.js';
+import type { StatementsComputation, YearColumn } from './statements-computation.helper.js';
+import {
+  RETAINED_EARNINGS_ROW_KEYS,
+  STATEMENTS_CAPTIONS,
+  type Figure,
+  type ModelBlock,
+  type ModelNote,
+  type ModelRow,
+  type StatementsModel,
+} from './statements-model.helper.js';
+import {
+  agorotOf,
+  figureOf,
+  fillVariables,
+  paragraphsOf,
+  textVariables,
+  wholeShekels,
+} from './statements-text.helper.js';
+
+/**
+ * The statements as they print (`docs/financial-statements/spec.md`, "Presentation"): which rows
+ * and notes are left out, the labels, the note numbers, the rounded figures and the texts.
+ */
+
+/** A text of the document that is not ready to print. */
+export type TextFinding = {
+  /** the title of the note the text is in; null for the auditor's report */
+  noteTitle: string | null;
+  /** the variables that have no value, as they were written: `{{approvalDate}}` */
+  unresolved: string[];
+  /** a text block with nothing in it */
+  hasEmptyText: boolean;
+};
+
+/** Where the prior-year figure of a row comes from (`spec.md`, "Prior year"). */
+export type PriorFigureSource = 'override' | 'final' | 'books';
+
+/** The prior-year figure of a row that prints, and what the books give for it. */
+export type PrintedPrior = {
+  key: string;
+  /** the row's label in the statement or the movement */
+  label: string;
+  source: PriorFigureSource;
+  figure: Figure;
+  /** the row's amount at the prior year in the books, in agorot */
+  books: number;
+  /** the remark of the override, when the figure is one; empty otherwise */
+  remark: string;
+};
+
+/** A column of the document as it prints: whole shekels, positive on each row's own side. */
+export type PrintedColumn = {
+  year: number;
+  /** the figure a row or note row of a statement shows; null when the statement has no figures */
+  shown: (statement: StatementKey, key: string) => number | null;
+  /** the retained earnings movement as printed, the dividend as a deduction; null without one */
+  roll: { opening: number; profit: number; dividend: number; closing: number } | null;
+};
+
+export type StatementsPresentation = Pick<
+  StatementsModel,
+  | 'company'
+  | 'hasComparatives'
+  | 'priorSource'
+  | 'balanceSheet'
+  | 'profitAndLoss'
+  | 'retainedEarnings'
+  | 'notes'
+  | 'auditorReport'
+  | 'footnotes'
+> & {
+  /**
+   * The years whose books the document prints: the year, and the prior year when its column is
+   * computed from the books. A prior year that was finalized is not checked again here.
+   */
+  columns: YearColumn[];
+  /** the columns as they print: the year, then the prior year when it is shown */
+  printedColumns: PrintedColumn[];
+  /** the prior-year figure of every row that prints one, once per key */
+  priorRows: PrintedPrior[];
+  /**
+   * Whether the prior column that prints is not simply the books: it holds figures of the
+   * finalized statements, or overrides. Such a column is not known to add up.
+   */
+  priorIsPresented: boolean;
+  /**
+   * The prior-year figure of a row or note row of a statement, printed or not; null when the
+   * prior year is not shown or the statement has no figures.
+   */
+  priorFigure: (statement: StatementKey, key: string) => Figure | null;
+  /** the keys of every row the document prints, in the statements, the movement and the notes */
+  printedKeys: ReadonlySet<string>;
+  /** the keys of the rows and note rows of each statement that print */
+  printed: Record<StatementKey, ReadonlySet<string>>;
+  /** the notes that print, as the settings have them, in order */
+  printedNotes: StatementNote[];
+  textFindings: TextFinding[];
+};
+
+const amountsOf = (column: YearColumn | null, statement: StatementKey): StatementAmounts | null =>
+  column ? column[statement] : null;
+
+const isSum = (row: StatementRow): row is StatementSumRow =>
+  row.kind === 'subtotal' || row.kind === 'total';
+
+/**
+ * The rows of a statement that print. An item or note row prints when it shows a figure in a year
+ * that prints (or is marked `alwaysShow`); a subtotal when a row it adds up prints, or it shows a
+ * figure itself; a total always; a heading when an item prints under it, before the next heading
+ * or sum. A statement with no template has no figures, and prints every row.
+ */
+function printedRows(
+  rows: readonly StatementRow[],
+  /** null when the statement has no template */
+  current: StatementAmounts | null,
+  /** whether the row shows a figure in a year that prints */
+  showsFigure: (key: string) => boolean,
+): Set<string> {
+  const printed = new Set<string>();
+
+  for (const row of rows) {
+    if (row.kind !== 'item') {
+      continue;
+    }
+    if (!current || row.alwaysShow || showsFigure(row.key)) {
+      printed.add(row.key);
+    }
+    for (const noteRow of row.noteRows ?? []) {
+      if (!current || showsFigure(noteRow.key)) {
+        printed.add(noteRow.key);
+      }
+    }
+  }
+
+  const byKey = new Map(rows.map(row => [row.key, row]));
+  const deciding = new Set<string>();
+  const sumPrints = (row: StatementSumRow): boolean => {
+    if (printed.has(row.key)) {
+      return true;
+    }
+    if (deciding.has(row.key)) {
+      return false;
+    }
+    deciding.add(row.key);
+    const prints =
+      row.kind === 'total' ||
+      !current ||
+      showsFigure(row.key) ||
+      row.terms.some(term => {
+        const termRow = byKey.get(term.key);
+        return !!termRow && (isSum(termRow) ? sumPrints(termRow) : printed.has(termRow.key));
+      });
+    deciding.delete(row.key);
+    if (prints) {
+      printed.add(row.key);
+    }
+    return prints;
+  };
+  rows.filter(isSum).forEach(sumPrints);
+
+  rows.forEach((row, index) => {
+    if (row.kind !== 'heading') {
+      return;
+    }
+    for (const next of rows.slice(index + 1)) {
+      if (next.kind !== 'item') {
+        break;
+      }
+      if (printed.has(next.key)) {
+        printed.add(row.key);
+        break;
+      }
+    }
+  });
+  return printed;
+}
+
+export function presentStatements(computation: StatementsComputation): StatementsPresentation {
+  const { input, current } = computation;
+  const { settings, year } = input;
+  const { statements, retainedEarnings } = settings;
+
+  // The prior year prints when it was finalized here, or when its books have a figure.
+  const priorFinal = settings.comparatives === 'auto' ? computation.priorFinal : null;
+  const hasComparatives =
+    settings.comparatives === 'auto' && (priorFinal !== null || computation.priorHasFigures);
+  const printedThen = priorFinal ? printedCurrentFigures(priorFinal) : new Map<string, Figure>();
+
+  /**
+   * The prior-year figure of a row: the override of the settings, else what the finalized
+   * statements of the prior year printed for the same key, else the books.
+   */
+  const priorOf = (
+    key: string,
+    books: number,
+  ): { figure: Figure; source: PriorFigureSource; remark: string } | null => {
+    if (!hasComparatives) {
+      return null;
+    }
+    const override = Object.hasOwn(settings.priorOverrides, key)
+      ? settings.priorOverrides[key]
+      : undefined;
+    if (override) {
+      return {
+        figure: figureOf(agorotOf(override.amount)),
+        source: 'override',
+        remark: override.remark,
+      };
+    }
+    const figureThen = printedThen.get(key);
+    if (figureThen) {
+      return { figure: { ...figureThen }, source: 'final', remark: '' };
+    }
+    return { figure: figureOf(books), source: 'books', remark: '' };
+  };
+  const booksPrior = (statement: StatementKey, key: string): number =>
+    amountsOf(computation.prior, statement)?.amounts.get(key) ?? 0;
+  /** A statement with no template has no figures, in either year. */
+  const statementPrior = (statement: StatementKey, key: string) =>
+    amountsOf(current, statement) ? priorOf(key, booksPrior(statement, key)) : null;
+
+  const priorRows = new Map<string, PrintedPrior>();
+  const printedPrior = (
+    key: string,
+    label: string,
+    books: number,
+    prior: ReturnType<typeof priorOf>,
+  ): Figure | null => {
+    if (!prior) {
+      return null;
+    }
+    if (!priorRows.has(key)) {
+      priorRows.set(key, { key, label, books, ...prior });
+    }
+    return prior.figure;
+  };
+
+  const printed = {} as Record<StatementKey, Set<string>>;
+  for (const statement of STATEMENT_KEYS) {
+    const amounts = amountsOf(current, statement);
+    printed[statement] = printedRows(
+      statements[statement],
+      amounts,
+      key =>
+        wholeShekels(amounts?.amounts.get(key) ?? 0) !== 0 ||
+        (statementPrior(statement, key)?.figure.shown ?? 0) !== 0,
+    );
+  }
+
+  const items = new Map<string, { statement: StatementKey; row: StatementItemRow }>();
+  for (const statement of STATEMENT_KEYS) {
+    for (const row of statements[statement]) {
+      if (row.kind === 'item') {
+        items.set(row.key, { statement, row });
+      }
+    }
+  }
+  const itemPrints = (itemKey: string): boolean => {
+    const item = items.get(itemKey);
+    return !!item && printed[item.statement].has(itemKey);
+  };
+
+  // A note that only breaks down items that are left out is left out with them.
+  const printedNotes = settings.notes.filter(
+    note =>
+      note.blocks.length === 0 ||
+      note.blocks.some(block => block.type !== 'breakdown' || itemPrints(block.itemKey)),
+  );
+  const noteNumbers = new Map(printedNotes.map((note, index) => [note.key, index + 1]));
+
+  const figure = (amounts: StatementAmounts | null, key: string): Figure | null =>
+    amounts ? figureOf(amounts.amounts.get(key) ?? 0) : null;
+
+  const figureRow = (
+    statement: StatementKey,
+    row: {
+      key: string;
+      label: string;
+      labelWhenNegative?: string;
+      noteKey?: string;
+    },
+    kind: ModelRow['kind'],
+  ): ModelRow => {
+    const currentFigure = figure(amountsOf(current, statement), row.key);
+    return {
+      key: row.key,
+      kind,
+      // The current year decides the label: a loss this year is "loss" whatever last year was.
+      label:
+        row.labelWhenNegative && currentFigure && currentFigure.shown < 0
+          ? row.labelWhenNegative
+          : row.label,
+      noteNumber: (row.noteKey === undefined ? undefined : noteNumbers.get(row.noteKey)) ?? null,
+      current: currentFigure,
+      prior: printedPrior(
+        row.key,
+        row.label,
+        booksPrior(statement, row.key),
+        statementPrior(statement, row.key),
+      ),
+      footnote: null,
+    };
+  };
+
+  const statementRows = (statement: StatementKey): ModelRow[] =>
+    statements[statement]
+      .filter(row => printed[statement].has(row.key))
+      .map(row =>
+        row.kind === 'heading'
+          ? {
+              key: row.key,
+              kind: 'heading',
+              label: row.label,
+              noteNumber: null,
+              current: null,
+              prior: null,
+              footnote: null,
+            }
+          : figureRow(statement, row, row.kind),
+      );
+  // Before the notes, so that a row is known by its label in the statement, not in a breakdown.
+  const balanceSheet = { rows: statementRows('balanceSheet') };
+  const profitAndLoss = { rows: statementRows('profitAndLoss') };
+
+  const company = {
+    name: settings.company.nameOverride?.trim() || input.company.name,
+    registrationNumber: input.company.registrationNumber,
+  };
+  const variables = textVariables({
+    company: company.name,
+    year,
+    approvalDate: settings.approval.date,
+  });
+  const textFindings: TextFinding[] = [];
+  /** Fills the variables of the texts of one note (or of the auditor's report). */
+  const filler = (noteTitle: string | null) => {
+    const finding: TextFinding = { noteTitle, unresolved: [], hasEmptyText: false };
+    return {
+      fill: (text: string): string => {
+        const filled = fillVariables(text, variables);
+        for (const variable of filled.unresolved) {
+          if (!finding.unresolved.includes(variable)) {
+            finding.unresolved.push(variable);
+          }
+        }
+        return filled.text;
+      },
+      empty: () => {
+        finding.hasEmptyText = true;
+      },
+      done: () => {
+        if (finding.unresolved.length > 0 || finding.hasEmptyText) {
+          textFindings.push(finding);
+        }
+      },
+    };
+  };
+
+  const notes: ModelNote[] = printedNotes.map(note => {
+    const text = filler(note.title);
+    const blocks = note.blocks.flatMap((block): ModelBlock[] => {
+      if (block.type === 'text') {
+        const paragraphs = paragraphsOf(text.fill(block.body));
+        if (paragraphs.length === 0) {
+          text.empty();
+        }
+        return [{ type: 'text', paragraphs }];
+      }
+      if (block.type === 'table') {
+        return [
+          {
+            type: 'table',
+            columns: block.columns.map(text.fill),
+            rows: block.rows.map(cells => cells.map(text.fill)),
+          },
+        ];
+      }
+      const item = items.get(block.itemKey);
+      if (!item || !itemPrints(block.itemKey)) {
+        return [];
+      }
+      const { statement, row } = item;
+      return [
+        {
+          type: 'breakdown',
+          rows: (row.noteRows ?? [])
+            .filter(noteRow => printed[statement].has(noteRow.key))
+            .map(noteRow => figureRow(statement, noteRow, 'noteRow')),
+          total: figureRow(statement, { key: row.key, label: STATEMENTS_CAPTIONS.total }, 'total'),
+        },
+      ];
+    });
+    text.done();
+    return { key: note.key, number: noteNumbers.get(note.key)!, title: note.title, blocks };
+  });
+
+  let auditorReport: StatementsModel['auditorReport'] = null;
+  if (settings.auditorReport.body.trim()) {
+    const text = filler(null);
+    auditorReport = {
+      title: settings.auditorReport.title.trim() || STATEMENTS_CAPTIONS.auditorReport,
+      paragraphs: paragraphsOf(text.fill(settings.auditorReport.body)),
+      signerName: settings.auditorReport.signerName,
+      signerTitle: settings.auditorReport.signerTitle,
+      date: settings.auditorReport.date,
+    };
+    text.done();
+  }
+
+  let retainedEarningsModel: StatementsModel['retainedEarnings'] = null;
+  if (retainedEarnings) {
+    const { labels } = retainedEarnings;
+    const rollRow = (
+      key: string,
+      kind: ModelRow['kind'],
+      label: string,
+      amountOf: (column: YearColumn) => number | null,
+    ): ModelRow => {
+      const amount = amountOf(current);
+      const books = amountOf(computation.prior) ?? 0;
+      return {
+        key,
+        kind,
+        label,
+        noteNumber: null,
+        current: amount === null ? null : figureOf(amount),
+        // A movement with no figures this year has none in the prior year either.
+        prior: amount === null ? null : printedPrior(key, label, books, priorOf(key, books)),
+        footnote: null,
+      };
+    };
+    const profit = rollRow(
+      RETAINED_EARNINGS_ROW_KEYS.profit,
+      'item',
+      labels.profit,
+      column => column.roll?.profit ?? null,
+    );
+    if (profit.current && profit.current.shown < 0) {
+      profit.label = labels.loss;
+    }
+    // A deduction: the amount that was distributed prints in brackets.
+    const dividend = rollRow(
+      RETAINED_EARNINGS_ROW_KEYS.dividend,
+      'item',
+      labels.dividend,
+      column => {
+        const distributed = column.roll?.dividend ?? null;
+        return distributed === null || distributed === 0 ? distributed : -distributed;
+      },
+    );
+    // Left out when nothing was distributed in a year that prints, as an item that is zero is.
+    const dividendPrints =
+      dividend.current === null ||
+      [dividend.current, dividend.prior].some(shown => shown !== null && shown.shown !== 0);
+    if (!dividendPrints) {
+      priorRows.delete(dividend.key);
+    }
+    retainedEarningsModel = {
+      title: retainedEarnings.title,
+      rows: [
+        rollRow(
+          RETAINED_EARNINGS_ROW_KEYS.opening,
+          'item',
+          labels.opening,
+          column => column.roll?.opening ?? null,
+        ),
+        profit,
+        ...(dividendPrints ? [dividend] : []),
+        rollRow(
+          RETAINED_EARNINGS_ROW_KEYS.closing,
+          'total',
+          labels.closing,
+          column => column.roll?.closing ?? null,
+        ),
+      ],
+    };
+  }
+
+  // The rows in the order they print: the footnotes of the overrides are numbered in it.
+  const rowsInPrintOrder: ModelRow[] = [
+    ...balanceSheet.rows,
+    ...profitAndLoss.rows,
+    ...(retainedEarningsModel?.rows ?? []),
+    ...notes.flatMap(note =>
+      note.blocks.flatMap(block =>
+        block.type === 'breakdown' ? [...block.rows, block.total] : [],
+      ),
+    ),
+  ];
+  const markers = new Map<string, string>();
+  const footnotes: StatementsModel['footnotes'] = [];
+  for (const row of rowsInPrintOrder) {
+    const prior = priorRows.get(row.key);
+    if (!row.prior || prior?.source !== 'override') {
+      continue;
+    }
+    let marker = markers.get(row.key);
+    if (marker === undefined) {
+      marker = String(markers.size + 1);
+      markers.set(row.key, marker);
+      footnotes.push({ marker, text: prior.remark });
+    }
+    row.footnote = marker;
+  }
+
+  const shownOf = (rows: readonly ModelRow[], column: 'current' | 'prior') => {
+    const shown = (key: string): number | null =>
+      rows.find(row => row.key === key)?.[column]?.shown ?? null;
+    const opening = shown(RETAINED_EARNINGS_ROW_KEYS.opening);
+    const profit = shown(RETAINED_EARNINGS_ROW_KEYS.profit);
+    const closing = shown(RETAINED_EARNINGS_ROW_KEYS.closing);
+    return opening === null || profit === null || closing === null
+      ? null
+      : // the dividend row is left out when no year that prints has one
+        { opening, profit, dividend: shown(RETAINED_EARNINGS_ROW_KEYS.dividend) ?? 0, closing };
+  };
+  const movementRows = retainedEarningsModel?.rows ?? [];
+  const printedColumns: PrintedColumn[] = [
+    {
+      year,
+      shown: (statement, key) => {
+        const amounts = amountsOf(current, statement);
+        return amounts ? wholeShekels(amounts.amounts.get(key) ?? 0) : null;
+      },
+      roll: shownOf(movementRows, 'current'),
+    },
+    ...(hasComparatives
+      ? [
+          {
+            year: year - 1,
+            shown: (statement: StatementKey, key: string) =>
+              statementPrior(statement, key)?.figure.shown ?? null,
+            roll: shownOf(movementRows, 'prior'),
+          },
+        ]
+      : []),
+  ];
+
+  return {
+    company,
+    hasComparatives,
+    priorSource: hasComparatives ? (priorFinal ? 'finalized' : 'books') : 'none',
+    // The books of a prior year that was finalized were checked when it was.
+    columns: hasComparatives && !priorFinal ? [current, computation.prior] : [current],
+    printedColumns,
+    priorRows: [...priorRows.values()],
+    priorIsPresented:
+      hasComparatives &&
+      (priorFinal !== null || [...priorRows.values()].some(row => row.source === 'override')),
+    priorFigure: (statement, key) => statementPrior(statement, key)?.figure ?? null,
+    printedKeys: new Set(rowsInPrintOrder.map(row => row.key)),
+    printed,
+    printedNotes,
+    textFindings,
+    balanceSheet,
+    profitAndLoss,
+    retainedEarnings: retainedEarningsModel,
+    notes,
+    auditorReport,
+    footnotes,
+  };
+}

@@ -22,8 +22,8 @@ const unlocked = `unlocked ${run}`;
 /** A year of its own: what other tests book does not change its counts. */
 const YEAR = 2021;
 const AUDIT = `/workflows/annual-audit/${YEAR}`;
-/** A later year, with a ledger record on an account that has no sort code. */
-const LEDGER_YEAR = 2024;
+/** A later year, with a ledger record on an account that has no sort code; the seeded books start after it. */
+const LEDGER_YEAR = 2023;
 const unsorted = `unsorted ${run}`;
 const sortCode = { key: 100_000 + (Date.now() % 800_000), name: `expenses ${run}` };
 

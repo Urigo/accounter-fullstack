@@ -64,8 +64,9 @@ export type Report1214CodeSources = Readonly<
  * to the profile's amount overrides until each mapping is confirmed with the accountant. 072, 081,
  * 263, 122 and 162 get a fixed default meanwhile (`AMOUNT_DEFAULTS`).
  *
- * 094 is the exception: the turnover without VAT, confirmed against a filed return (2024, where it
- * matched to the shekel) rather than by the specification's code tables.
+ * 094 is the exception: the turnover without VAT, taken as the year's P&L revenue rather than
+ * named by the specification's code tables. That it is the turnover the form asks for is still a
+ * question for the accountant.
  */
 export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
   // The turnover without VAT: the year's revenue, the same P&L revenue line the tax computation

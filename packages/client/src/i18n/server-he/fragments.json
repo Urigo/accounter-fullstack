@@ -44,5 +44,8 @@
   "tax treatment": "טיפול המס",
   "default IRS code": "קוד 6111 שמוגדר כברירת מחדל",
   "A label must not be empty": "תווית אינה יכולה להיות ריקה",
-  "Date must be in format yyyy-mm-dd": "התאריך צריך להיות בתבנית yyyy-mm-dd"
+  "Date must be in format yyyy-mm-dd": "התאריך צריך להיות בתבנית yyyy-mm-dd",
+  "A key must start with a letter and hold only letters, digits, dots, hyphens and underscores": "מפתח צריך להתחיל באות ולהכיל רק אותיות לטיניות, ספרות, נקודות, מקפים וקווים תחתונים",
+  "This key is reserved; choose another one": "המפתח הזה שמור; בחרו מפתח אחר",
+  "An amount must be a number of at most 10,000,000,000,000": "סכום צריך להיות מספר שאינו עולה על 10,000,000,000,000"
 }

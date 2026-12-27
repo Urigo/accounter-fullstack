@@ -1,0 +1,391 @@
+import { useMemo, useState, type ReactElement } from 'react';
+import { AlertTriangle, Plus } from 'lucide-react';
+import { t } from '../../../../i18n/index.js';
+import { cn } from '../../../../lib/utils.js';
+import { Badge } from '../../../ui/badge.js';
+import { Button } from '../../../ui/button.js';
+import { Checkbox } from '../../../ui/checkbox.js';
+import { Label } from '../../../ui/label.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../ui/select.js';
+import { ListActions, TextField, type ChangeSettings } from './fields.js';
+import { NodePicker } from './node-picker.js';
+import {
+  addNoteRow,
+  moveNoteRow,
+  removeNoteRow,
+  setAlwaysShow,
+  setLabelWhenNegative,
+  setLinks,
+  setRowLabel,
+  setSplitBySignTo,
+  splitTargets,
+  type NodeOption,
+  type SettingsFlags,
+} from './settings-draft.js';
+import type {
+  StatementItemRow,
+  StatementKey,
+  StatementNoteRow,
+  StatementRow,
+  StatementsSettings,
+  StatementSumRow,
+} from './settings-types.js';
+
+/** The label a new note row starts with: it prints in the Hebrew document, and must not be empty */
+const NEW_NOTE_ROW_LABEL = 'שורה חדשה';
+
+/** The value of the "keep them here" option: a select has no empty value */
+const NO_SPLIT = '__none__';
+
+function kindLabel(kind: StatementRow['kind'] | 'noteRow'): string {
+  switch (kind) {
+    case 'heading':
+      return t('Heading');
+    case 'item':
+      return t('Item');
+    case 'subtotal':
+      return t('Subtotal');
+    case 'total':
+      return t('Total');
+    case 'noteRow':
+      return t('Note row');
+  }
+}
+
+function sideLabel(side: StatementItemRow['side']): string {
+  return side === 'debit' ? t('Debit') : t('Credit');
+}
+
+type RowFlagsProps = { rowKey: string; flags: SettingsFlags };
+
+/** What a person should look at on a row: no links, or links the template no longer has. */
+function RowFlags({ rowKey, flags }: RowFlagsProps): ReactElement | null {
+  const unlinked = flags.unlinked.has(rowKey);
+  const missing = flags.missing.get(rowKey)?.length ?? 0;
+  if (!unlinked && missing === 0) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap gap-1">
+      {unlinked && (
+        <Badge
+          variant="outline"
+          className="gap-1 border-amber-400 text-amber-800"
+          data-flag="unlinked"
+        >
+          <AlertTriangle className="size-3" aria-hidden="true" />
+          {t('Not linked')}
+        </Badge>
+      )}
+      {missing > 0 && (
+        <Badge variant="destructive" className="gap-1" data-flag="missing">
+          <AlertTriangle className="size-3" aria-hidden="true" />
+          {missing === 1
+            ? t('1 link is not in the template')
+            : t('{count} links are not in the template', { count: missing })}
+        </Badge>
+      )}
+    </span>
+  );
+}
+
+type SplitSelectProps = {
+  row: StatementItemRow | StatementNoteRow;
+  targets: { key: string; label: string }[];
+  onChange: (target: string | null) => void;
+};
+
+/** Where the accounts whose balance is on the other side go. */
+function SplitSelect({ row, targets, onChange }: SplitSelectProps): ReactElement {
+  return (
+    <div className="flex min-w-56 flex-col gap-1.5">
+      <Label>{t('Balances of the other sign go to')}</Label>
+      <Select
+        value={row.splitBySignTo ?? NO_SPLIT}
+        onValueChange={value => onChange(value === NO_SPLIT ? null : value)}
+      >
+        <SelectTrigger
+          aria-label={t('Where the balances of the other sign of {name} go', { name: row.label })}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_SPLIT}>{t('They stay in this row')}</SelectItem>
+          {targets.map(target => (
+            <SelectItem key={target.key} value={target.key}>
+              {target.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+type ItemRowProps = {
+  statement: StatementKey;
+  item: StatementItemRow;
+  settings: StatementsSettings;
+  options: readonly NodeOption[] | null;
+  flags: SettingsFlags;
+  onChange: ChangeSettings;
+};
+
+function ItemRow({
+  statement,
+  item,
+  settings,
+  options,
+  flags,
+  onChange,
+}: ItemRowProps): ReactElement {
+  const [showMore, setShowMore] = useState(false);
+  const noteRows = item.noteRows ?? [];
+  return (
+    <li className="rounded-lg border bg-white p-3" data-row-key={item.key} data-row-kind="item">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary">{kindLabel('item')}</Badge>
+        <Badge variant="outline">{sideLabel(item.side)}</Badge>
+        <RowFlags rowKey={item.key} flags={flags} />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="ms-auto"
+          aria-expanded={showMore}
+          onClick={() => setShowMore(current => !current)}
+        >
+          {showMore ? t('Fewer options') : t('More options')}
+        </Button>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <TextField
+          label={t('Label')}
+          hebrew
+          value={item.label}
+          testId={`label-${item.key}`}
+          onChange={label => onChange(current => setRowLabel(current, statement, item.key, label))}
+        />
+        <div className="flex flex-col gap-1.5">
+          <Label>{t('Template rows it adds up')}</Label>
+          <NodePicker
+            options={options}
+            value={item.nodeIds}
+            label={item.label}
+            testId={`links-${item.key}`}
+            onChange={nodeIds =>
+              onChange(current => setLinks(current, statement, item.key, nodeIds))
+            }
+          />
+        </div>
+      </div>
+      {showMore && (
+        <div className="mt-3 flex flex-wrap items-end gap-4">
+          <TextField
+            label={t('Label when the amount is negative')}
+            hebrew
+            value={item.labelWhenNegative ?? ''}
+            testId={`negative-label-${item.key}`}
+            onChange={label =>
+              onChange(current => setLabelWhenNegative(current, statement, item.key, label))
+            }
+          />
+          <SplitSelect
+            row={item}
+            targets={splitTargets(settings, statement, item.key)}
+            onChange={target =>
+              onChange(current => setSplitBySignTo(current, statement, item.key, target))
+            }
+          />
+          <Label className="h-9">
+            <Checkbox
+              checked={item.alwaysShow === true}
+              onCheckedChange={checked =>
+                onChange(current => setAlwaysShow(current, statement, item.key, checked === true))
+              }
+            />
+            {t('Print the row even when it is zero in both years')}
+          </Label>
+        </div>
+      )}
+      <ul className="ms-6 mt-3 flex flex-col gap-2 border-s ps-3">
+        {noteRows.map((noteRow, index) => (
+          <li
+            key={noteRow.key}
+            className="rounded-md bg-gray-50 p-2"
+            data-row-key={noteRow.key}
+            data-row-kind="noteRow"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">{kindLabel('noteRow')}</Badge>
+              <RowFlags rowKey={noteRow.key} flags={flags} />
+              <div className="ms-auto">
+                <ListActions
+                  name={noteRow.label}
+                  onMoveUp={
+                    index > 0
+                      ? () =>
+                          onChange(current =>
+                            moveNoteRow(current, statement, item.key, noteRow.key, -1),
+                          )
+                      : undefined
+                  }
+                  onMoveDown={
+                    index < noteRows.length - 1
+                      ? () =>
+                          onChange(current =>
+                            moveNoteRow(current, statement, item.key, noteRow.key, 1),
+                          )
+                      : undefined
+                  }
+                  onRemove={() =>
+                    onChange(current => removeNoteRow(current, statement, item.key, noteRow.key))
+                  }
+                />
+              </div>
+            </div>
+            <div className="mt-2 grid gap-3 md:grid-cols-2">
+              <TextField
+                label={t('Label')}
+                hebrew
+                value={noteRow.label}
+                testId={`label-${noteRow.key}`}
+                onChange={label =>
+                  onChange(current => setRowLabel(current, statement, noteRow.key, label))
+                }
+              />
+              <div className="flex flex-col gap-1.5">
+                <Label>{t('Template rows it adds up')}</Label>
+                <NodePicker
+                  options={options}
+                  value={noteRow.nodeIds}
+                  label={noteRow.label}
+                  testId={`links-${noteRow.key}`}
+                  onChange={nodeIds =>
+                    onChange(current => setLinks(current, statement, noteRow.key, nodeIds))
+                  }
+                />
+              </div>
+            </div>
+            {showMore && (
+              <div className="mt-2">
+                <SplitSelect
+                  row={noteRow}
+                  targets={splitTargets(settings, statement, noteRow.key)}
+                  onChange={target =>
+                    onChange(current => setSplitBySignTo(current, statement, noteRow.key, target))
+                  }
+                />
+              </div>
+            )}
+          </li>
+        ))}
+        <li>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid={`add-note-row-${item.key}`}
+            onClick={() =>
+              onChange(current => addNoteRow(current, statement, item.key, NEW_NOTE_ROW_LABEL))
+            }
+          >
+            <Plus aria-hidden="true" />
+            {t('Add a note row')}
+          </Button>
+        </li>
+      </ul>
+    </li>
+  );
+}
+
+type SumRowProps = { row: StatementSumRow; labels: ReadonlyMap<string, string> };
+
+/** A subtotal or total: what it adds up is read-only here, and changed in the structure dialog. */
+function SumRow({ row, labels }: SumRowProps): ReactElement {
+  return (
+    <li
+      className={cn('rounded-lg border bg-gray-50 p-3', row.kind === 'total' && 'border-gray-400')}
+      data-row-key={row.key}
+      data-row-kind={row.kind}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary">{kindLabel(row.kind)}</Badge>
+        <Badge variant="outline">{sideLabel(row.side)}</Badge>
+        <bdi dir="auto" className="font-medium">
+          {row.label}
+        </bdi>
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-1.5 text-sm text-gray-600" aria-label={t('Adds up')}>
+        {row.terms.map(term => (
+          <li key={term.key} className="rounded bg-white px-1.5 py-0.5">
+            <span dir="ltr">{term.sign === 1 ? '+' : '−'}</span>{' '}
+            <bdi dir="auto">{labels.get(term.key) ?? term.key}</bdi>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+type Props = {
+  statement: StatementKey;
+  settings: StatementsSettings;
+  /** The nodes of the statement's template; null when it has none */
+  options: readonly NodeOption[] | null;
+  flags: SettingsFlags;
+  onChange: ChangeSettings;
+};
+
+/** The rows of one statement, in print order, with what each item and note row adds up. */
+export function StatementsSection({
+  statement,
+  settings,
+  options,
+  flags,
+  onChange,
+}: Props): ReactElement {
+  const rows = settings.statements[statement];
+  const labels = useMemo(() => new Map(rows.map(row => [row.key, row.label])), [rows]);
+  return (
+    <ul className="flex flex-col gap-2" data-testid={`statement-${statement}`}>
+      {rows.map(row => {
+        if (row.kind === 'heading') {
+          return (
+            <li
+              key={row.key}
+              className="mt-3 flex items-center gap-2 px-1"
+              data-row-key={row.key}
+              data-row-kind="heading"
+            >
+              <Badge variant="secondary">{kindLabel('heading')}</Badge>
+              <bdi dir="auto" className="text-lg font-semibold">
+                {row.label}
+              </bdi>
+            </li>
+          );
+        }
+        if (row.kind === 'item') {
+          return (
+            <ItemRow
+              key={row.key}
+              statement={statement}
+              item={row}
+              settings={settings}
+              options={options}
+              flags={flags}
+              onChange={onChange}
+            />
+          );
+        }
+        return <SumRow key={row.key} row={row} labels={labels} />;
+      })}
+    </ul>
+  );
+}

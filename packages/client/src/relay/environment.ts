@@ -39,7 +39,10 @@ const missingFieldHandlers: MissingFieldHandler[] = [
  * same account, in another place or under another name. An asset in the depreciation report has the
  * id of its depreciation record in every year's report, with other amounts in each. A security held
  * at a year's end, or missing its price then, has the security's id in every year. An account the
- * annual audit finds without a sort code or an IRS code has its own id in every year's check.
+ * annual audit finds without a sort code or an IRS code has its own id in every year's check. The
+ * financial statements of a year are read as the draft and as the finalized copy, two documents of
+ * one year: filed by the read that asked for them, neither can overwrite the other, whatever their
+ * ids.
  */
 const OWNED_BY_PARENT = new Set([
   'DynamicReportNode',
@@ -48,6 +51,7 @@ const OWNED_BY_PARENT = new Set([
   'SecuritiesFairValueMissingPrice',
   'AnnualAuditSortCodeEntity',
   'AnnualAuditIrsCodeEntity',
+  'FinancialStatements',
 ]);
 
 export function getDataID(fieldValue: { [key: string]: unknown }, typeName: string): unknown {

@@ -1,0 +1,633 @@
+import {
+  STATEMENT_KEYS,
+  type StatementItemRow,
+  type StatementKey,
+  type StatementNote,
+  type StatementNoteBlock,
+  type StatementNoteRow,
+  type StatementRow,
+  type StatementsSettings,
+  type StatementTableBlock,
+  type StatementTemplateNodes,
+  type TemplateNode,
+} from './settings-types.js';
+
+/**
+ * The editing of a settings draft, as pure functions: each takes the settings and returns new ones,
+ * leaving what it was given unchanged. The server validates on save; nothing here refuses a draft,
+ * apart from text that is not settings at all.
+ */
+
+// ── Reading and writing ───────────────────────────────────────────────────────────────────────
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a value has the parts of the settings the editor reads without checking. The rest is the
+ * server's to validate, with a sentence per problem.
+ */
+export function looksLikeSettings(value: unknown): value is StatementsSettings {
+  if (!isRecord(value) || !isRecord(value['statements']) || !Array.isArray(value['notes'])) {
+    return false;
+  }
+  const { statements } = value;
+  const rowsAreRows = STATEMENT_KEYS.every(statement => {
+    const rows = statements[statement];
+    return (
+      Array.isArray(rows) &&
+      rows.every(
+        row =>
+          isRecord(row) &&
+          typeof row['key'] === 'string' &&
+          (row['kind'] !== 'item' ||
+            (Array.isArray(row['nodeIds']) &&
+              (row['noteRows'] === undefined ||
+                (Array.isArray(row['noteRows']) &&
+                  row['noteRows'].every(
+                    noteRow => isRecord(noteRow) && Array.isArray(noteRow['nodeIds']),
+                  ))))) &&
+          ((row['kind'] !== 'subtotal' && row['kind'] !== 'total') || Array.isArray(row['terms'])),
+      )
+    );
+  });
+  const retained = value['retainedEarnings'];
+  return (
+    rowsAreRows &&
+    value['notes'].every(note => isRecord(note) && Array.isArray(note['blocks'])) &&
+    (retained === null ||
+      (isRecord(retained) &&
+        Array.isArray(retained['dividendNodeIds']) &&
+        isRecord(retained['labels']))) &&
+    isRecord(value['company']) &&
+    isRecord(value['approval']) &&
+    Array.isArray(value['approval']['signatories']) &&
+    isRecord(value['auditorReport'])
+  );
+}
+
+/** The saved settings of a year from the server's JSON string; null when the year has none. */
+export function parseSettings(json: string | null | undefined): StatementsSettings | null {
+  if (!json) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return looksLikeSettings(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The settings as they are sent to the server, and as two drafts are compared. */
+export function serializeSettings(settings: StatementsSettings): string {
+  return JSON.stringify(settings);
+}
+
+/** The settings as a person reads them in the structure dialog. */
+export function formatSettings(settings: StatementsSettings): string {
+  return JSON.stringify(settings, null, 2);
+}
+
+export type StructureResult =
+  { settings: StatementsSettings; problem: null } | { settings: null; problem: 'json' | 'shape' };
+
+/** What the structure dialog's text holds: settings, or why it cannot be taken as a draft. */
+export function parseStructure(text: string): StructureResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { settings: null, problem: 'json' };
+  }
+  return looksLikeSettings(parsed)
+    ? { settings: parsed, problem: null }
+    : { settings: null, problem: 'shape' };
+}
+
+/** A refusal of the server as its sentences: one per line of the message. */
+export function refusalSentences(message: string): string[] {
+  return message
+    .split('\n')
+    .map(sentence => sentence.trim())
+    .filter(sentence => sentence.length > 0);
+}
+
+// ── Rows of a statement ───────────────────────────────────────────────────────────────────────
+
+/** The items of a statement, in print order. */
+export function itemsOf(settings: StatementsSettings, statement: StatementKey): StatementItemRow[] {
+  return settings.statements[statement].filter(
+    (row): row is StatementItemRow => row.kind === 'item',
+  );
+}
+
+function mapRows(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  change: (row: StatementRow) => StatementRow,
+): StatementsSettings {
+  return {
+    ...settings,
+    statements: {
+      ...settings.statements,
+      [statement]: settings.statements[statement].map(change),
+    },
+  };
+}
+
+function mapItem(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  change: (item: StatementItemRow) => StatementItemRow,
+): StatementsSettings {
+  return mapRows(settings, statement, row =>
+    row.kind === 'item' && row.key === itemKey ? change(row) : row,
+  );
+}
+
+/** Changes the item or the note row that has the key, whichever it is. */
+function mapLinkable(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  change: <TRow extends StatementItemRow | StatementNoteRow>(row: TRow) => TRow,
+): StatementsSettings {
+  return mapRows(settings, statement, row => {
+    if (row.kind !== 'item') {
+      return row;
+    }
+    if (row.key === rowKey) {
+      return change(row);
+    }
+    if (!row.noteRows?.some(noteRow => noteRow.key === rowKey)) {
+      return row;
+    }
+    return {
+      ...row,
+      noteRows: row.noteRows.map(noteRow => (noteRow.key === rowKey ? change(noteRow) : noteRow)),
+    };
+  });
+}
+
+/** A copy of an object with one optional text set, or left out when it is empty. */
+function withOptional<TRow extends object, TField extends string>(
+  row: TRow,
+  field: TField,
+  value: string | null | undefined,
+): TRow {
+  const { [field]: _dropped, ...rest } = row as Record<string, unknown>;
+  return (value ? { ...rest, [field]: value } : rest) as TRow;
+}
+
+/** The label of any row or note row. */
+export function setRowLabel(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  label: string,
+): StatementsSettings {
+  return mapRows(settings, statement, row => {
+    if (row.key === rowKey) {
+      return { ...row, label };
+    }
+    if (row.kind === 'item' && row.noteRows?.some(noteRow => noteRow.key === rowKey)) {
+      return {
+        ...row,
+        noteRows: row.noteRows.map(noteRow =>
+          noteRow.key === rowKey ? { ...noteRow, label } : noteRow,
+        ),
+      };
+    }
+    return row;
+  });
+}
+
+/** The label an item prints when its amount is negative; empty removes it. */
+export function setLabelWhenNegative(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  label: string,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item =>
+    withOptional(item, 'labelWhenNegative', label.trim() ? label : null),
+  );
+}
+
+/** Whether an item prints when it is zero in both years. */
+export function setAlwaysShow(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  alwaysShow: boolean,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item => {
+    const { alwaysShow: _dropped, ...rest } = item;
+    return alwaysShow ? { ...rest, alwaysShow: true } : rest;
+  });
+}
+
+/** The template nodes an item or a note row adds up. */
+export function setLinks(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  nodeIds: readonly string[],
+): StatementsSettings {
+  const unique = [...new Set(nodeIds)];
+  return mapLinkable(settings, statement, rowKey, row => ({ ...row, nodeIds: unique }));
+}
+
+/** Where an item or a note row sends the balances of the other sign; null keeps them. */
+export function setSplitBySignTo(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  target: string | null,
+): StatementsSettings {
+  return mapLinkable(settings, statement, rowKey, row =>
+    withOptional(row, 'splitBySignTo', target),
+  );
+}
+
+/** The rows a row of the statement can send its other-sign balances to: every other item and note row. */
+export function splitTargets(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+): { key: string; label: string }[] {
+  return itemsOf(settings, statement)
+    .flatMap(item => [
+      { key: item.key, label: item.label },
+      ...(item.noteRows ?? []).map(noteRow => ({
+        key: noteRow.key,
+        label: `${item.label} > ${noteRow.label}`,
+      })),
+    ])
+    .filter(target => target.key !== rowKey);
+}
+
+/** Every key the rows and note rows of both statements use. */
+function rowKeys(settings: StatementsSettings): Set<string> {
+  return new Set(
+    STATEMENT_KEYS.flatMap(statement =>
+      settings.statements[statement].flatMap(row => [
+        row.key,
+        ...(row.kind === 'item' ? (row.noteRows ?? []) : []).map(noteRow => noteRow.key),
+      ]),
+    ),
+  );
+}
+
+/** `prefix1`, `prefix2`, …: the first one nothing uses yet. */
+export function unusedKey(taken: ReadonlySet<string>, prefix: string): string {
+  let index = 1;
+  while (taken.has(`${prefix}${index}`)) {
+    index += 1;
+  }
+  return `${prefix}${index}`;
+}
+
+/** Adds a note row at the end of an item's note table, with a key of its own and no links. */
+export function addNoteRow(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  label: string,
+): StatementsSettings {
+  const key = unusedKey(rowKeys(settings), `${itemKey}.row`);
+  return mapItem(settings, statement, itemKey, item => ({
+    ...item,
+    noteRows: [...(item.noteRows ?? []), { key, label, nodeIds: [] }],
+  }));
+}
+
+/**
+ * Removes a note row, with what pointed at it: rows that sent it their other-sign balances keep
+ * them, and its prior-year override goes.
+ */
+export function removeNoteRow(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  noteRowKey: string,
+): StatementsSettings {
+  const withoutRow = mapItem(settings, statement, itemKey, item => {
+    const noteRows = (item.noteRows ?? []).filter(noteRow => noteRow.key !== noteRowKey);
+    const { noteRows: _dropped, ...rest } = item;
+    return noteRows.length > 0 ? { ...rest, noteRows } : rest;
+  });
+  const unsplit = <TRow extends StatementItemRow | StatementNoteRow>(row: TRow): TRow =>
+    row.splitBySignTo === noteRowKey ? withOptional(row, 'splitBySignTo', null) : row;
+  const cleaned = mapRows(withoutRow, statement, row =>
+    row.kind === 'item'
+      ? unsplit(row.noteRows ? { ...row, noteRows: row.noteRows.map(unsplit) } : row)
+      : row,
+  );
+  if (!(noteRowKey in cleaned.priorOverrides)) {
+    return cleaned;
+  }
+  const { [noteRowKey]: _override, ...priorOverrides } = cleaned.priorOverrides;
+  return { ...cleaned, priorOverrides };
+}
+
+/** A copy of a list with one entry moved a place up (-1) or down (1); unchanged at either end. */
+function moved<TEntry>(list: readonly TEntry[], index: number, direction: -1 | 1): TEntry[] {
+  const target = index + direction;
+  const copy = [...list];
+  if (index < 0 || target < 0 || target >= copy.length) {
+    return copy;
+  }
+  [copy[index], copy[target]] = [copy[target]!, copy[index]!];
+  return copy;
+}
+
+/** Moves a note row a place up or down within its item. */
+export function moveNoteRow(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  noteRowKey: string,
+  direction: -1 | 1,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item => {
+    const noteRows = item.noteRows ?? [];
+    const index = noteRows.findIndex(noteRow => noteRow.key === noteRowKey);
+    return index < 0 ? item : { ...item, noteRows: moved(noteRows, index, direction) };
+  });
+}
+
+// ── Retained earnings ─────────────────────────────────────────────────────────────────────────
+
+/** Changes the retained earnings movement, when the settings have one. */
+export function updateRetainedEarnings(
+  settings: StatementsSettings,
+  change: (
+    current: NonNullable<StatementsSettings['retainedEarnings']>,
+  ) => NonNullable<StatementsSettings['retainedEarnings']>,
+): StatementsSettings {
+  return settings.retainedEarnings
+    ? { ...settings, retainedEarnings: change(settings.retainedEarnings) }
+    : settings;
+}
+
+// ── Notes ─────────────────────────────────────────────────────────────────────────────────────
+
+/** Adds a note at the end, not reviewed, with one empty text. */
+export function addNote(settings: StatementsSettings, title: string): StatementsSettings {
+  const key = unusedKey(new Set(settings.notes.map(note => note.key)), 'note');
+  return {
+    ...settings,
+    notes: [
+      ...settings.notes,
+      { key, title, reviewed: false, blocks: [{ type: 'text', body: '' }] },
+    ],
+  };
+}
+
+/** Removes a note; the items that named it as their note no longer do. */
+export function removeNote(settings: StatementsSettings, noteKey: string): StatementsSettings {
+  const statements = { ...settings.statements };
+  for (const statement of STATEMENT_KEYS) {
+    statements[statement] = statements[statement].map(row =>
+      row.kind === 'item' && row.noteKey === noteKey ? withOptional(row, 'noteKey', null) : row,
+    );
+  }
+  return {
+    ...settings,
+    statements,
+    notes: settings.notes.filter(note => note.key !== noteKey),
+  };
+}
+
+/** Moves a note a place up or down in the order the notes print. */
+export function moveNote(
+  settings: StatementsSettings,
+  noteKey: string,
+  direction: -1 | 1,
+): StatementsSettings {
+  const index = settings.notes.findIndex(note => note.key === noteKey);
+  return index < 0 ? settings : { ...settings, notes: moved(settings.notes, index, direction) };
+}
+
+/** Changes one note. */
+export function updateNote(
+  settings: StatementsSettings,
+  noteKey: string,
+  change: (note: StatementNote) => StatementNote,
+): StatementsSettings {
+  return {
+    ...settings,
+    notes: settings.notes.map(note => (note.key === noteKey ? change(note) : note)),
+  };
+}
+
+/** The items a breakdown block can show: the ones that have note rows, of both statements. */
+export function breakdownItems(settings: StatementsSettings): { key: string; label: string }[] {
+  return STATEMENT_KEYS.flatMap(statement =>
+    itemsOf(settings, statement)
+      .filter(item => (item.noteRows?.length ?? 0) > 0)
+      .map(item => ({ key: item.key, label: item.label })),
+  );
+}
+
+/** A new block of a kind; a breakdown starts on the first item that has note rows, if any. */
+export function newBlock(
+  settings: StatementsSettings,
+  type: StatementNoteBlock['type'],
+): StatementNoteBlock {
+  switch (type) {
+    case 'text':
+      return { type: 'text', body: '' };
+    case 'breakdown':
+      return { type: 'breakdown', itemKey: breakdownItems(settings)[0]?.key ?? '' };
+    case 'table':
+      return { type: 'table', columns: [''], rows: [] };
+  }
+}
+
+/** Adds a block at the end of a note. */
+export function addBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  type: StatementNoteBlock['type'],
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: [...note.blocks, newBlock(settings, type)],
+  }));
+}
+
+/** Removes the block at a place of a note. */
+export function removeBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  blockIndex: number,
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: note.blocks.filter((_block, index) => index !== blockIndex),
+  }));
+}
+
+/** Replaces the block at a place of a note. */
+export function setBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  blockIndex: number,
+  block: StatementNoteBlock,
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: note.blocks.map((current, index) => (index === blockIndex ? block : current)),
+  }));
+}
+
+// A typed table: every row keeps as many cells as the table has columns, which a save requires.
+
+export function addTableColumn(table: StatementTableBlock): StatementTableBlock {
+  return {
+    ...table,
+    columns: [...table.columns, ''],
+    rows: table.rows.map(cells => [...cells, '']),
+  };
+}
+
+export function removeTableColumn(table: StatementTableBlock, column: number): StatementTableBlock {
+  return {
+    ...table,
+    columns: table.columns.filter((_name, index) => index !== column),
+    rows: table.rows.map(cells => cells.filter((_cell, index) => index !== column)),
+  };
+}
+
+export function setTableColumnName(
+  table: StatementTableBlock,
+  column: number,
+  name: string,
+): StatementTableBlock {
+  return {
+    ...table,
+    columns: table.columns.map((current, index) => (index === column ? name : current)),
+  };
+}
+
+export function addTableRow(table: StatementTableBlock): StatementTableBlock {
+  return { ...table, rows: [...table.rows, table.columns.map(() => '')] };
+}
+
+export function removeTableRow(table: StatementTableBlock, row: number): StatementTableBlock {
+  return { ...table, rows: table.rows.filter((_cells, index) => index !== row) };
+}
+
+export function setTableCell(
+  table: StatementTableBlock,
+  row: number,
+  column: number,
+  text: string,
+): StatementTableBlock {
+  return {
+    ...table,
+    rows: table.rows.map((cells, rowIndex) =>
+      rowIndex === row
+        ? cells.map((cell, columnIndex) => (columnIndex === column ? text : cell))
+        : cells,
+    ),
+  };
+}
+
+// ── Template nodes ────────────────────────────────────────────────────────────────────────────
+
+/** A template node as the picker offers it. */
+export type NodeOption = {
+  id: string;
+  /** The node's place in the template: its headings from the top, then itself. */
+  path: string;
+  isHeading: boolean;
+};
+
+export const PATH_SEPARATOR = ' > ';
+
+/** Every node of a template with its path, in the template's order. */
+export function nodeOptions(nodes: readonly TemplateNode[]): NodeOption[] {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const pathOf = (node: TemplateNode): string => {
+    const labels = [node.label];
+    const seen = new Set([node.id]);
+    let parent = byId.get(node.parent);
+    while (parent && !seen.has(parent.id)) {
+      labels.unshift(parent.label);
+      seen.add(parent.id);
+      parent = byId.get(parent.parent);
+    }
+    return labels.join(PATH_SEPARATOR);
+  };
+  return nodes.map(node => ({ id: node.id, path: pathOf(node), isHeading: node.isHeading }));
+}
+
+// ── Flags ─────────────────────────────────────────────────────────────────────────────────────
+
+export type SettingsFlags = {
+  /**
+   * Keys of the items and note rows that add up nothing: no template node is linked to them. An
+   * item that has note rows is not flagged itself; its rows are.
+   */
+  unlinked: Set<string>;
+  /** By row key, the linked node IDs the statement's template no longer has. */
+  missing: Map<string, string[]>;
+  /** The dividend nodes the balance sheet template no longer has. */
+  missingDividendNodes: string[];
+};
+
+/**
+ * What a person should look at before the statements are computed: rows with no links, and links to
+ * template nodes that are gone. A statement whose template is not known is not checked for the
+ * second.
+ */
+export function findFlags(
+  settings: StatementsSettings,
+  templates: StatementTemplateNodes,
+): SettingsFlags {
+  const flags: SettingsFlags = {
+    unlinked: new Set(),
+    missing: new Map(),
+    missingDividendNodes: [],
+  };
+  for (const statement of STATEMENT_KEYS) {
+    const nodes = templates[statement];
+    const known = nodes ? new Set(nodes.map(node => node.id)) : null;
+    const check = (row: StatementItemRow | StatementNoteRow, countsAsUnlinked: boolean) => {
+      if (row.nodeIds.length === 0 && countsAsUnlinked) {
+        flags.unlinked.add(row.key);
+      }
+      const gone = known ? row.nodeIds.filter(nodeId => !known.has(nodeId)) : [];
+      if (gone.length > 0) {
+        flags.missing.set(row.key, gone);
+      }
+    };
+    for (const item of itemsOf(settings, statement)) {
+      const noteRows = item.noteRows ?? [];
+      check(item, noteRows.length === 0);
+      noteRows.forEach(noteRow => check(noteRow, true));
+    }
+  }
+  const { balanceSheet } = templates;
+  if (balanceSheet && settings.retainedEarnings) {
+    const known = new Set(balanceSheet.map(node => node.id));
+    flags.missingDividendNodes = settings.retainedEarnings.dividendNodeIds.filter(
+      nodeId => !known.has(nodeId),
+    );
+  }
+  return flags;
+}
+
+/** How many rows are flagged, for the line above the editor. */
+export function countFlags(flags: SettingsFlags): { unlinked: number; missing: number } {
+  return {
+    unlinked: flags.unlinked.size,
+    missing: flags.missing.size + (flags.missingDividendNodes.length > 0 ? 1 : 0),
+  };
+}
