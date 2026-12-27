@@ -8365,7 +8365,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@slonik/pg-driver@npm:^49.18.0":
+"@slonik/pg-driver@npm:49.18.0":
   version: 49.18.0
   resolution: "@slonik/pg-driver@npm:49.18.0"
   dependencies:
@@ -8382,6 +8382,26 @@ __metadata:
   peerDependencies:
     zod: ^3.25 || ^4
   checksum: 10c0/a1de4416093b81e4696fd1b54f17da37e74f246ea2eed254a1146b81c52a772c285d029b50bf6206d63febaf0a508d98557e7873dd4b59f2f4235b5f27a0514b
+  languageName: node
+  linkType: hard
+
+"@slonik/pg-driver@patch:@slonik/pg-driver@npm%3A49.18.0#~/.yarn/patches/@slonik-pg-driver-npm-49.18.0-e3eeb96387.patch":
+  version: 49.18.0
+  resolution: "@slonik/pg-driver@patch:@slonik/pg-driver@npm%3A49.18.0#~/.yarn/patches/@slonik-pg-driver-npm-49.18.0-e3eeb96387.patch::version=49.18.0&hash=72eecf"
+  dependencies:
+    "@slonik/driver": "npm:^49.18.0"
+    "@slonik/errors": "npm:^49.18.0"
+    "@slonik/sql-tag": "npm:^49.18.0"
+    "@slonik/types": "npm:^49.18.0"
+    "@slonik/utilities": "npm:^49.18.0"
+    "@types/pg": "npm:^8.16.0"
+    pg: "npm:^8.22.0"
+    pg-query-stream: "npm:^4.12.0"
+    pg-types: "npm:^4.1.0"
+    postgres-array: "npm:^3.0.4"
+  peerDependencies:
+    zod: ^3.25 || ^4
+  checksum: 10c0/e2f746474ce50e80abe7bc6dccedac590655130b879aad28df4a1ce36b9b5116f29de893bd011de55511bf2373064c5e0c0365913c8fa15c28e84047d3336f03
   languageName: node
   linkType: hard
 
