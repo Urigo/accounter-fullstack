@@ -144,4 +144,19 @@ describe('TenantAwareDBClient transactions against Postgres', () => {
 
     expect(await saved()).toEqual(['outer']);
   });
+
+  it('fails a transaction that went on after one of its statements had failed', async () => {
+    const swallow = () => undefined;
+    await expect(
+      client.transaction(async () => {
+        await client.transaction(() => Promise.reject(new Error('nested'))).catch(swallow);
+        await client.query(INSERT, ['a']);
+        // Postgres refuses everything after this one, the savepoint of the next scope included
+        await client.query(INSERT, ['a']).catch(swallow);
+        await client.transaction(() => client.query(INSERT, ['b'])).catch(swallow);
+      }),
+    ).rejects.toMatchObject({ extensions: { code: 'TRANSACTION_NOT_COMMITTED' } });
+
+    expect(await saved()).toEqual([]);
+  });
 });

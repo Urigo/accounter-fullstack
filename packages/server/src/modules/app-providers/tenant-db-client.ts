@@ -732,9 +732,11 @@ export class TenantAwareDBClient {
       // and allow partial success/failure within the shared transaction.
       if (parent) {
         const savepointName = `sp_${scope.depth}`;
+        // Outside the `try`: only a savepoint that this scope opened is rolled back to. One that an
+        // earlier scope of the same depth opened goes by the same name.
+        await client.query(`SAVEPOINT ${savepointName}`);
+        ensureNotOver(scope);
         try {
-          await client.query(`SAVEPOINT ${savepointName}`);
-          ensureNotOver(scope);
           result = await fn(trackedClient);
           scope.returned = true;
           await scope.siblings.runExclusive(() => {
