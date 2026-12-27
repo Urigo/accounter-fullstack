@@ -133,16 +133,12 @@ const PROFIT_LOSS_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   [5320, 5220],
 ]);
 
-const NEGATIVE_ALLOWED_PROFIT_LOSS_CODE_SET: ReadonlySet<number> = new Set(
-  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
-);
-
 /**
  * The line the net amount of P&L line `code` moves to when it falls on the other side. A line the
  * form accepts a negative amount on has none: its amount is reported as it is.
  */
 export function profitLossOppositeSideCode(code: number): number | undefined {
-  return NEGATIVE_ALLOWED_PROFIT_LOSS_CODE_SET.has(code)
+  return (NEGATIVE_ALLOWED_PROFIT_LOSS_CODES as readonly number[]).includes(code)
     ? undefined
     : PROFIT_LOSS_OPPOSITE_SIDE_CODES.get(code);
 }
