@@ -1,11 +1,17 @@
-import { useMemo, type ReactElement } from 'react';
+import { useMemo, type ReactElement, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
+import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  Report1214ConsolidatedReport,
+  Report1214Form6111Obligation,
+} from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { useUpdateReport1214Profile } from '../../../../hooks/use-update-report-1214-profile.js';
-import { language, t } from '../../../../i18n/index.js';
+import { t } from '../../../../i18n/index.js';
 import { DatePickerInput } from '../../../common/index.js';
+import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
 import {
@@ -24,7 +30,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { Separator } from '../../../ui/separator.js';
+import { BlockField } from './editors/block-field.js';
+import {
+  addOtherDetailsIssues,
+  otherDetailsBlock,
+  otherDetailsFormFromBlock,
+  otherDetailsTextsSchema,
+  otherDetailsTextsToInput,
+} from './editors/other-details.js';
 import {
   EditorActions,
   TextField,
@@ -34,67 +47,147 @@ import {
   useResetAfterSave,
 } from './profile-editor-parts.js';
 import {
-  CONSOLIDATED_REPORT_OPTIONS,
   declarationsFormSchema,
   declarationsFormToInput,
   declarationsToForm,
   FORM_1214_MAX_REPORTABLE_POSITIONS,
-  FORM_6111_OBLIGATION_OPTIONS,
   FORM_6111_OBLIGATION_UNSET_LABEL,
   OPTIONAL_FLAG_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
   reportablePositionsFromForm,
   REQUIRED_DECLARATIONS,
-  type DeclarationsFormState,
   type DeclarationsValue,
   type FlagDeclarationKey,
   type TriState,
   type TriStateKey,
 } from './profile-forms.js';
 import { useForm1214Report } from './report-context.js';
+import { FormText } from './sections/section-layout.js';
 
-type DeclarationItem<K extends string = string> = {
-  key: K;
+const QUALIFYING_COMPANY = otherDetailsBlock('qualifyingCompany');
+
+/**
+ * Part א is one form: the declarations block, and item 26 (the purchase of a "qualifying company"),
+ * which the profile keeps as a block of its own.
+ */
+const partAFormSchema = z.intersection(
+  declarationsFormSchema,
+  z.object({ qualifyingCompany: otherDetailsTextsSchema }).superRefine((form, ctx) => {
+    addOtherDetailsIssues(ctx, QUALIFYING_COMPANY, form.qualifyingCompany, 'qualifyingCompany');
+  }),
+);
+
+type PartAFormState = z.infer<typeof partAFormSchema>;
+
+type DeclarationText = {
+  /** The item's position in record 1000 of the transmitted file. */
   field: string;
+  /** The item in English, shown under the form's wording in the English interface. */
   label: string;
+  /** The wording of the printed form. */
   labelHe: string;
 };
 
-function DeclarationLabel({ item }: { item: DeclarationItem }): ReactElement {
+const DECLARATIONS: Record<string, DeclarationText> = Object.fromEntries(
+  [...REQUIRED_DECLARATIONS, ...OPTIONAL_YES_NO_DECLARATIONS, ...OPTIONAL_FLAG_DECLARATIONS].map(
+    item => [item.key, item],
+  ),
+);
+
+const REQUIRED_KEYS: ReadonlySet<string> = new Set(REQUIRED_DECLARATIONS.map(item => item.key));
+
+/** The turnover above which form 6111 is due, as the form of each tax year prints it. */
+const FORM_6111_TURNOVER_THRESHOLD: Record<number, string> = { 2025: '256,410' };
+
+const FORM_6111_LABELS: Record<Report1214Form6111Obligation, string> = {
+  [Report1214Form6111Obligation.Obliged]: 'חייב בטופס 6111',
+  [Report1214Form6111Obligation.NotObliged]: 'לא חייב',
+  [Report1214Form6111Obligation.NotRelevant]: t('Not relevant'),
+};
+
+const CONSOLIDATED_REPORT_LABELS: Record<Report1214ConsolidatedReport, string> = {
+  [Report1214ConsolidatedReport.ConsolidatedUnderSection_23]:
+    'דוח זה מאוחד לפי סעיף 23 לחוק עידוד תעשייה מסים',
+  [Report1214ConsolidatedReport.ConsolidatesWithParent]:
+    'החברה מאחדת את הדו"ח עם חברת האם לפי סעיף 23 לחוק עידוד תעשייה מסים',
+  [Report1214ConsolidatedReport.NotRelevant]: t('Not relevant'),
+};
+
+/** An item of part א: its number on the form, then its content. */
+function Item({ n, children }: { n?: string; children: ReactNode }): ReactElement {
   return (
-    <span className="flex flex-col">
-      <span>
-        {item.label} <span className="text-muted-foreground">({item.field})</span>
+    <div className="grid break-inside-avoid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-1 border-b py-2.5">
+      <span className="pt-0.5 text-sm font-semibold text-muted-foreground" aria-hidden="true">
+        {n && `${n}.`}
       </span>
-      {/* In Hebrew the label above already is the official wording: the gloss would repeat it */}
-      {language !== 'he' && (
-        <span dir="rtl" lang="he" className="text-xs text-muted-foreground">
-          {item.labelHe}
-        </span>
-      )}
-    </span>
+      <div className="min-w-0 space-y-2">{children}</div>
+    </div>
   );
 }
 
-function TriStateRow({
-  control,
-  item,
+/** The form's wording of an item, with its position in the file and whether it must be answered. */
+function ItemText({
+  text,
+  he,
+  required,
 }: {
-  control: Control<DeclarationsFormState>;
-  item: DeclarationItem<TriStateKey>;
+  text: DeclarationText;
+  /** The wording, when the form splits the item's text differently from the catalogue. */
+  he?: string;
+  required?: boolean;
 }): ReactElement {
+  return (
+    <FormText
+      he={
+        <>
+          {he ?? text.labelHe}{' '}
+          <span
+            dir="ltr"
+            className="font-mono text-xs text-muted-foreground"
+            title={t('Position {field} of the transmitted file', { field: text.field })}
+          >
+            {text.field}
+          </span>
+          {required && (
+            <Badge variant="outline" className="ms-1.5 align-middle text-xs font-normal">
+              {t('Required')}
+            </Badge>
+          )}
+        </>
+      }
+      en={text.label}
+    />
+  );
+}
+
+function YesNo({
+  control,
+  name,
+  yes,
+  he,
+  required,
+}: {
+  control: Control<PartAFormState>;
+  name: TriStateKey;
+  /** The form's wording of "yes" where it names a form to attach. */
+  yes?: string;
+  he?: string;
+  required?: boolean;
+}): ReactElement {
+  const text = DECLARATIONS[name];
   return (
     <FormField
       control={control}
-      name={`answers.${item.key}`}
+      name={`answers.${name}`}
       render={({ field }): ReactElement => (
-        <FormItem className="flex flex-row flex-wrap items-center justify-between gap-2 py-1">
+        <FormItem className="flex flex-row flex-wrap items-center justify-between gap-2">
           <FormLabel className="font-normal">
-            <DeclarationLabel item={item} />
+            <ItemText text={text} he={he} required={required ?? REQUIRED_KEYS.has(name)} />
           </FormLabel>
           <FormControl>
             <TriStateControl
-              label={item.label}
+              label={text.labelHe}
+              yesLabel={yes}
               value={(field.value ?? '') as TriState}
               onChange={field.onChange}
             />
@@ -105,19 +198,21 @@ function TriStateRow({
   );
 }
 
-function FlagRow({
+function Flag({
   control,
-  item,
+  name,
+  he,
 }: {
-  control: Control<DeclarationsFormState>;
-  item: DeclarationItem<FlagDeclarationKey>;
+  control: Control<PartAFormState>;
+  name: FlagDeclarationKey;
+  he?: string;
 }): ReactElement {
   return (
     <FormField
       control={control}
-      name={`flags.${item.key}`}
+      name={`flags.${name}`}
       render={({ field }): ReactElement => (
-        <FormItem className="flex flex-row items-start gap-3 py-1">
+        <FormItem className="flex flex-row items-start gap-3">
           <FormControl>
             <Checkbox
               checked={!!field.value}
@@ -125,7 +220,7 @@ function FlagRow({
             />
           </FormControl>
           <FormLabel className="font-normal">
-            <DeclarationLabel item={item} />
+            <ItemText text={DECLARATIONS[name]} he={he} />
           </FormLabel>
         </FormItem>
       )}
@@ -134,21 +229,21 @@ function FlagRow({
 }
 
 /** A checkbox that reveals the details of a nested declaration while it is checked. */
-function ToggleField({
+function Toggle({
   control,
   name,
-  item,
+  text,
 }: {
-  control: Control<DeclarationsFormState>;
+  control: Control<PartAFormState>;
   name: 'isFamilyCompany' | 'isBeneficiaryEnterprise' | 'isSpecialYear';
-  item: DeclarationItem;
+  text: DeclarationText;
 }): ReactElement {
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }): ReactElement => (
-        <FormItem className="flex flex-row items-start gap-3 py-1">
+        <FormItem className="flex flex-row items-start gap-3">
           <FormControl>
             <Checkbox
               checked={field.value}
@@ -156,7 +251,7 @@ function ToggleField({
             />
           </FormControl>
           <FormLabel className="font-normal">
-            <DeclarationLabel item={item} />
+            <ItemText text={text} />
           </FormLabel>
         </FormItem>
       )}
@@ -169,17 +264,17 @@ function DateField({
   name,
   label,
 }: {
-  control: Control<DeclarationsFormState>;
+  control: Control<PartAFormState>;
   name: 'beneficiaryNoticeDate' | 'specialYearBalanceSheetDate';
-  label: string;
+  label: ReactNode;
 }): ReactElement {
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }): ReactElement => (
-        <FormItem className="ms-7 max-w-xs">
-          <FormLabel>{label}</FormLabel>
+        <FormItem className="ms-7 max-w-md">
+          <FormLabel className="font-normal">{label}</FormLabel>
           <FormControl>
             <DatePickerInput
               value={(field.value || undefined) as TimelessDateString | undefined}
@@ -193,18 +288,19 @@ function DateField({
   );
 }
 
-function EnumSelect({
+/** One of the answers the form prints for an item, each with the form's wording. */
+function Choice({
   control,
   name,
   label,
   options,
   unsetLabel,
 }: {
-  control: Control<DeclarationsFormState>;
+  control: Control<PartAFormState>;
   name: 'form6111Obligation' | 'consolidatedReport';
-  label: string;
-  options: ReadonlyArray<{ value: string; label: string }>;
-  /** The option that leaves the declaration unanswered; "Not answered" by default. */
+  label: ReactNode;
+  options: Record<string, string>;
+  /** The option that leaves the item unanswered; "Not answered" by default. */
   unsetLabel?: string;
 }): ReactElement {
   return (
@@ -212,22 +308,23 @@ function EnumSelect({
       control={control}
       name={name}
       render={({ field }): ReactElement => (
-        <FormItem>
-          <FormLabel>{label}</FormLabel>
+        <FormItem className="gap-1.5">
+          <FormLabel className="font-normal">{label}</FormLabel>
           <Select
+            dir="rtl"
             value={field.value || UNSET_OPTION}
             onValueChange={value => field.onChange(value === UNSET_OPTION ? '' : value)}
           >
             <FormControl>
-              <SelectTrigger className="w-full">
+              <SelectTrigger className="w-full [&>span]:truncate">
                 <SelectValue />
               </SelectTrigger>
             </FormControl>
             <SelectContent>
               <SelectItem value={UNSET_OPTION}>{unsetLabel ?? t('Not answered')}</SelectItem>
-              {options.map(option => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
+              {Object.entries(options).map(([value, text]) => (
+                <SelectItem key={value} value={value}>
+                  {text}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -239,18 +336,14 @@ function EnumSelect({
   );
 }
 
-function ReportablePositions({
-  control,
-}: {
-  control: Control<DeclarationsFormState>;
-}): ReactElement {
+function ReportablePositions({ control }: { control: Control<PartAFormState> }): ReactElement {
   const { fields, append, remove } = useFieldArray({ control, name: 'reportablePositions' });
   const positions = useWatch({ control, name: 'reportablePositions' });
   const count = reportablePositionsFromForm(positions ?? []).length;
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 rounded-md border bg-muted/40 p-3">
       <div>
-        <span className="text-sm font-medium">{t('Reportable positions (1034-1046)')}</span>
+        <FormText he="מס' עמדה" en={t('Reportable positions (1034-1046)')} />
         <p className="text-sm text-muted-foreground">
           {t('Position numbers from form 1346, 1 to 999 each.')}
         </p>
@@ -266,6 +359,7 @@ function ReportablePositions({
                 <FormControl>
                   <Input
                     {...field}
+                    dir="ltr"
                     className="w-28"
                     inputMode="numeric"
                     aria-label={t('Reportable position {n}', { n: index + 1 })}
@@ -302,40 +396,55 @@ function ReportablePositions({
   );
 }
 
-const FAMILY_COMPANY = {
-  key: 'familyCompany',
+const FAMILY_COMPANY: DeclarationText = {
   field: '836',
   label: t('Family company'),
   labelHe: 'החברה היא חברה משפחתית לפי סעיף 64א לפקודה',
 };
-const BENEFICIARY_ENTERPRISE = {
-  key: 'beneficiaryEnterprise',
+const BENEFICIARY_ENTERPRISE: DeclarationText = {
   field: '851',
   label: t('Beneficiary enterprise'),
-  labelHe: 'במפעל מוטב יש לצרף טופסי 900 ו-901 בשנת הבחירה וטופס 901 בכל אחת משנות ההטבה',
+  labelHe: 'ב. במפעל מוטב יש לצרף טופסי 900 ו-901 בשנת הבחירה וטופס 901 בכל אחת משנות ההטבה',
 };
-const SPECIAL_YEAR = {
-  key: 'specialYear',
+const SPECIAL_YEAR: DeclarationText = {
   field: '863',
   label: t('Special (non-calendar) tax year'),
   labelHe: 'אושרה לחברה שנת מס מיוחדת',
 };
+const FORM_6111: DeclarationText = {
+  field: '834',
+  label: t('Form 6111 obligation (834)'),
+  labelHe: 'המחזור מכלל העסקים הוא מעל הסכום הקובע (ללא מע"מ)',
+};
+const CONSOLIDATED_REPORT: DeclarationText = {
+  field: '875',
+  label: t('Consolidated report (875)'),
+  labelHe: 'דוח מאוחד לפי סעיף 23 לחוק עידוד תעשייה מסים',
+};
 
 /**
- * The declarations of record 1000: the 7 required yes/no answers, then the optional ones. Saves the
- * whole `declarations` block.
+ * Part א of the form: its 26 items, in the form's order and wording. Saves the whole `declarations`
+ * block together with item 26, the `qualifyingCompany` block.
  */
 export function Form1214DeclarationsEditor({
   declarations,
+  qualifyingCompany,
 }: {
   declarations: DeclarationsValue | null | undefined;
+  qualifyingCompany?: object | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
-  const defaults = useMemo(() => declarationsToForm(declarations), [declarations]);
-  const form = useForm<DeclarationsFormState>({
+  const defaults = useMemo<PartAFormState>(
+    () => ({
+      ...declarationsToForm(declarations),
+      qualifyingCompany: otherDetailsFormFromBlock(QUALIFYING_COMPANY, qualifyingCompany).values,
+    }),
+    [declarations, qualifyingCompany],
+  );
+  const form = useForm<PartAFormState>({
     // Field errors show once a field is left (or on Save); Cancel and Save clear them
     mode: 'onTouched',
-    resolver: zodResolver(declarationsFormSchema),
+    resolver: zodResolver(partAFormSchema),
     defaultValues: defaults,
   });
   const { markSaved, cancel } = useResetAfterSave(form, defaults);
@@ -350,11 +459,16 @@ export function Form1214DeclarationsEditor({
   // The positions stay in form state while hidden; they are only checked and saved on "yes"
   const tookReportablePosition = useWatch({ control, name: 'answers.tookReportablePosition' });
 
-  const onSubmit = async (values: DeclarationsFormState): Promise<void> => {
+  const onSubmit = async (values: PartAFormState): Promise<void> => {
+    const qualifying = otherDetailsTextsToInput('qualifyingCompany', values.qualifyingCompany);
+    if (qualifying === undefined) {
+      // The schema ran the same checks: never expected, and nothing is sent
+      return;
+    }
     const saved = await updateReport1214Profile(
       {
         year,
-        input: { declarations: declarationsFormToInput(values) },
+        input: { declarations: declarationsFormToInput(values), qualifyingCompany: qualifying },
       },
       t('declarations'),
     );
@@ -364,86 +478,197 @@ export function Form1214DeclarationsEditor({
     }
   };
 
+  const threshold = FORM_6111_TURNOVER_THRESHOLD[year];
+  const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
+    <BlockField
+      control={control}
+      name="qualifyingCompany"
+      block={QUALIFYING_COMPANY}
+      path={path}
+      yesLabel={yesLabel}
+    />
+  );
+
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
         {/* No edits while a save is in flight: they would be lost when the saved block lands */}
         <fieldset disabled={fetching} className="min-w-0 space-y-4">
-          <div>
-            <h3 className="font-semibold">{t('Required declarations')}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t('The report needs an answer to each of these.')}
+          <p dir="auto" className="text-sm text-muted-foreground">
+            {t(
+              'The items follow part א of the printed form. The ones marked "Required" must be answered yes or no for the report to be transmitted.',
+            )}
+          </p>
+          {/* Two columns on a wide screen, as on the form: items 1 to 15, then 16 to 26 */}
+          <div className="gap-x-10 lg:columns-2">
+            <Item>
+              <Choice
+                control={control}
+                name="form6111Obligation"
+                label={
+                  <ItemText
+                    text={FORM_6111}
+                    he={threshold && `המחזור מכלל העסקים הוא מעל ${threshold} ש"ח (ללא מע"מ)`}
+                  />
+                }
+                options={FORM_6111_LABELS}
+                unsetLabel={FORM_6111_OBLIGATION_UNSET_LABEL}
+              />
+            </Item>
+            <Item n="1">
+              <Flag control={control} name="financialStatementsAttached" />
+            </Item>
+            <Item n="2">
+              <Toggle control={control} name="isFamilyCompany" text={FAMILY_COMPANY} />
+              {isFamilyCompany && (
+                <TextField
+                  control={control}
+                  name="representativeFileNumber"
+                  label="מספר תיק הנישום המייצג"
+                  placeholder={t('Up to 9 digits')}
+                  inputMode="numeric"
+                  className="ms-7 max-w-xs"
+                />
+              )}
+            </Item>
+            <Item n="3">
+              <Flag control={control} name="isHouseCompany" />
+            </Item>
+            <Item n="4">
+              {/* A mark in tax year 2024 ("no" is written like blank); required from 2025 */}
+              <YesNo control={control} name="fewMembersCompany62A" required={year >= 2025} />
+            </Item>
+            {/* The form has this item from tax year 2025; an earlier year's report leaves it out */}
+            {year >= 2025 && (
+              <Item n="5">
+                <YesNo control={control} name="undistributedProfitsSection6Applies" />
+              </Item>
+            )}
+            <Item n="6">
+              <Flag control={control} name="form1343Attached" />
+            </Item>
+            <Item n="7">
+              <Flag control={control} name="form1344Attached" />
+            </Item>
+            <Item n="8">
+              <Choice
+                control={control}
+                name="consolidatedReport"
+                label={<ItemText text={CONSOLIDATED_REPORT} />}
+                options={CONSOLIDATED_REPORT_LABELS}
+              />
+            </Item>
+            <Item n="9">
+              <Flag control={control} name="claimsCapitalInvestmentLawBenefits" />
+              <div className="space-y-2 ps-7">
+                <Flag
+                  control={control}
+                  name="preferredEnterprise"
+                  he="א. במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה"
+                />
+                <Toggle
+                  control={control}
+                  name="isBeneficiaryEnterprise"
+                  text={BENEFICIARY_ENTERPRISE}
+                />
+                {isBeneficiaryEnterprise && (
+                  <DateField
+                    control={control}
+                    name="beneficiaryNoticeDate"
+                    label={
+                      <FormText
+                        he='החברה (בתי מלון) מודיעה בזאת/הודיעה ביום זה על שנת המס כשנת בחירה, בהתאם להוראות סעיף 51ד לחוק (מצ"ב טופס 900)'
+                        en={t('Notice date (852)')}
+                      />
+                    }
+                  />
+                )}
+              </div>
+            </Item>
+            <Item n="10">
+              <Flag control={control} name="dividendDistributed" />
+            </Item>
+            <Item n="11">
+              <Toggle control={control} name="isSpecialYear" text={SPECIAL_YEAR} />
+              {isSpecialYear && (
+                <DateField
+                  control={control}
+                  name="specialYearBalanceSheetDate"
+                  label={<FormText he="תאריך המאזן" en={t('Balance sheet date (864)')} />}
+                />
+              )}
+            </Item>
+            <Item n="12">
+              <Flag control={control} name="foreignInvestors" />
+            </Item>
+            <Item n="13">
+              <Flag control={control} name="partnerInPartnership" />
+            </Item>
+            <Item n="14">
+              <Flag control={control} name="isKibbutz" />
+            </Item>
+            <Item n="15">
+              <YesNo control={control} name="hasTaxPlanningAction" yes='כן, מצ"ב טופס 1213' />
+            </Item>
+            <Item n="16">
+              <YesNo
+                control={control}
+                name="hadRelatedPartyTransactions"
+                yes='כן, מצ"ב טופס 1385'
+              />
+            </Item>
+            <Item n="17">
+              <YesNo control={control} name="partOfMultinationalGroup" yes='כן, מצ"ב טופס 1585' />
+            </Item>
+            <Item n="18">
+              <YesNo control={control} name="directorsReceivedOpinion" yes='כן, מצ"ב טופס 1345' />
+            </Item>
+            <Item n="19">
+              <YesNo control={control} name="tookReportablePosition" yes='כן, מצ"ב טופס 1346' />
+              {tookReportablePosition === 'yes' && <ReportablePositions control={control} />}
+            </Item>
+            <Item n="20">
+              <YesNo control={control} name="controlsBodyOfPersons" yes='כן, מצ"ב טופס 150' />
+              <YesNo control={control} name="holdsRightsInBodyOfPersons" yes='כן, מצ"ב טופס 150' />
+            </Item>
+            <Item n="21">
+              <YesNo control={control} name="appliesAccountingStandards" />
+            </Item>
+            <Item n="22">
+              <YesNo control={control} name="requestsAdvancePayments" yes='כן, מצ"ב טופס 1227' />
+            </Item>
+            <Item n="23">
+              <YesNo control={control} name="hasBuildingIncome" yes='כן, מצ"ב טופס 702' />
+            </Item>
+            <Item n="24">
+              <Flag control={control} name="isTrustBeneficiary" />
+            </Item>
+            <Item n="25">
+              <Flag control={control} name="nonDeductibleSalaryExpenses" />
+            </Item>
+            <Item n="26">
+              <p className="text-sm" lang="he">
+                החברה ביצעה בשנת המס:
+              </p>
+              {qualifyingField('purchased', 'כן, מצ"ב טופס 992')}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {qualifyingField('israeliPurchaseAmount')}
+                {qualifyingField('foreignPurchaseAmount')}
+              </div>
+              {qualifyingField('amortizationClaimed', 'כן, מצ"ב טופס 992')}
+              <div className="max-w-xs">{qualifyingField('amortizationAmount')}</div>
+            </Item>
+          </div>
+
+          <div className="rounded-md border bg-muted/40 p-3">
+            <p className="text-sm font-medium">
+              {t('Asked by the transmitted file, with no item on the printed form')}
             </p>
+            <div className="mt-2 grid grid-cols-1 gap-x-10 gap-y-2 lg:grid-cols-2">
+              <Flag control={control} name="noBankAccount" />
+              <Flag control={control} name="hasCapitalGainsAppendix" />
+            </div>
           </div>
-          <div className="divide-y">
-            {REQUIRED_DECLARATIONS.map(item => (
-              <TriStateRow key={item.key} control={control} item={item} />
-            ))}
-          </div>
-
-          <Separator />
-          <h3 className="font-semibold">{t('Optional declarations')}</h3>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <EnumSelect
-              control={control}
-              name="form6111Obligation"
-              label={t('Form 6111 obligation (834)')}
-              options={FORM_6111_OBLIGATION_OPTIONS}
-              unsetLabel={FORM_6111_OBLIGATION_UNSET_LABEL}
-            />
-            <EnumSelect
-              control={control}
-              name="consolidatedReport"
-              label={t('Consolidated report (875)')}
-              options={CONSOLIDATED_REPORT_OPTIONS}
-            />
-          </div>
-          <div className="divide-y">
-            {OPTIONAL_YES_NO_DECLARATIONS.map(item => (
-              <TriStateRow key={item.key} control={control} item={item} />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2">
-            {OPTIONAL_FLAG_DECLARATIONS.map(item => (
-              <FlagRow key={item.key} control={control} item={item} />
-            ))}
-          </div>
-
-          <div className="space-y-2">
-            <ToggleField control={control} name="isFamilyCompany" item={FAMILY_COMPANY} />
-            {isFamilyCompany && (
-              <TextField
-                control={control}
-                name="representativeFileNumber"
-                label={t("Representative's file number (837)")}
-                placeholder={t('Up to 9 digits')}
-                inputMode="numeric"
-                className="ms-7 max-w-xs"
-              />
-            )}
-            <ToggleField
-              control={control}
-              name="isBeneficiaryEnterprise"
-              item={BENEFICIARY_ENTERPRISE}
-            />
-            {isBeneficiaryEnterprise && (
-              <DateField
-                control={control}
-                name="beneficiaryNoticeDate"
-                label={t('Notice date (852)')}
-              />
-            )}
-            <ToggleField control={control} name="isSpecialYear" item={SPECIAL_YEAR} />
-            {isSpecialYear && (
-              <DateField
-                control={control}
-                name="specialYearBalanceSheetDate"
-                label={t('Balance sheet date (864)')}
-              />
-            )}
-          </div>
-
-          {tookReportablePosition === 'yes' && <ReportablePositions control={control} />}
         </fieldset>
         <EditorActions isDirty={form.formState.isDirty} saving={fetching} onCancel={cancel} />
       </form>

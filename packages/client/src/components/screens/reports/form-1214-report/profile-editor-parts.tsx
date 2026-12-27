@@ -82,7 +82,7 @@ export function TextField<T extends FieldValues>({
 }: {
   control: Control<T>;
   name: FieldPath<T>;
-  label: string;
+  label: ReactNode;
   placeholder?: string;
   description?: ReactNode;
   inputMode?: 'numeric' | 'email' | 'text';
@@ -94,7 +94,7 @@ export function TextField<T extends FieldValues>({
       name={name}
       render={({ field }): ReactElement => (
         <FormItem className={className}>
-          <FormLabel>{label}</FormLabel>
+          <FormLabel className="font-normal">{label}</FormLabel>
           <FormControl>
             <Input
               {...field}
@@ -117,20 +117,24 @@ export function PhoneFields<T extends FieldValues>({
   control,
   name,
   label,
+  text,
   placeholder,
 }: {
   control: Control<T>;
   /** Path of a `{ prefix, number }` member. */
   name: string;
+  /** The field's name, for the accessible names of its two inputs. */
   label: string;
+  /** What is shown above the inputs, when it is not `label`. */
+  text?: ReactNode;
   placeholder?: string;
 }): ReactElement {
   const prefixName = `${name}.prefix` as FieldPath<T>;
   const numberName = `${name}.number` as FieldPath<T>;
   return (
     <div className="space-y-2">
-      <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-start gap-2">
+      <span className="text-sm">{text ?? label}</span>
+      <div dir="ltr" className="flex items-start gap-2">
         <FormField
           control={control}
           name={prefixName}
@@ -181,9 +185,10 @@ export function PhoneFields<T extends FieldValues>({
   );
 }
 
+/** The form's own wording of the two answers: it is Hebrew in both languages. */
 const TRI_STATE_OPTIONS = [
-  { value: 'yes', label: t('Yes') },
-  { value: 'no', label: t('No') },
+  { value: 'yes', label: 'כן' },
+  { value: 'no', label: 'לא' },
   { value: 'unanswered', label: t('Not answered') },
 ] as const;
 
@@ -199,13 +204,15 @@ function fromToggleValue(value: string): TriState | undefined {
 }
 
 /**
- * Yes / No / Not answered, as a single-choice toggle group (arrow keys move between the options).
+ * כן / לא / Not answered, as a single-choice toggle group (arrow keys move between the options).
+ * `yesLabel` is the form's wording of "yes" where it names a form to attach ("כן, מצ"ב טופס 1213").
  * Other props (`id`, `aria-invalid`, `aria-describedby` from `FormControl`) reach the group.
  */
 export function TriStateControl({
   value,
   onChange,
   label,
+  yesLabel,
   ...props
 }: Omit<
   ComponentProps<typeof ToggleGroup.Root>,
@@ -214,6 +221,7 @@ export function TriStateControl({
   value: TriState;
   onChange: (value: TriState) => void;
   label: string;
+  yesLabel?: string;
 }): ReactElement {
   return (
     <ToggleGroup.Root
@@ -228,7 +236,7 @@ export function TriStateControl({
           onChange(answer);
         }
       }}
-      className="flex shrink-0 gap-1"
+      className="flex shrink-0 flex-wrap gap-1"
     >
       {TRI_STATE_OPTIONS.map(option => (
         <ToggleGroup.Item
@@ -239,7 +247,7 @@ export function TriStateControl({
             'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 ',
           )}
         >
-          {option.label}
+          {option.value === 'yes' && yesLabel ? yesLabel : option.label}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>
@@ -254,13 +262,15 @@ export function EditorActions({
   isDirty,
   saving,
   onCancel,
+  className,
 }: {
   isDirty: boolean;
   saving: boolean;
   onCancel: () => void;
+  className?: string;
 }): ReactElement {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className={cn('flex flex-wrap items-center justify-end gap-2', className)}>
       {isDirty ? (
         <Badge variant="outline">{t('Unsaved changes')}</Badge>
       ) : (
