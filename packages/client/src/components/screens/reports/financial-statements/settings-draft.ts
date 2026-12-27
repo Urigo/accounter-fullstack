@@ -1,5 +1,6 @@
 import {
   STATEMENT_KEYS,
+  type SplitBy,
   type StatementItemRow,
   type StatementKey,
   type StatementNote,
@@ -9,7 +10,11 @@ import {
   type StatementsSettings,
   type StatementTableBlock,
   type StatementTemplateNodes,
+  type TableHeaderGroup,
   type TemplateNode,
+  type TitleKey,
+  type ZeroText,
+  type ZeroTextKey,
 } from './settings-types.js';
 
 /**
@@ -24,9 +29,47 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Whether a note's block has the parts its form reads: a table's cells, a text, an item's key. */
+function looksLikeBlock(block: unknown): boolean {
+  if (!isRecord(block)) {
+    return false;
+  }
+  switch (block['type']) {
+    case 'text':
+      return typeof block['body'] === 'string';
+    case 'breakdown':
+      return typeof block['itemKey'] === 'string';
+    case 'table':
+      return (
+        Array.isArray(block['columns']) &&
+        block['columns'].every(column => typeof column === 'string') &&
+        Array.isArray(block['rows']) &&
+        block['rows'].every(
+          row => Array.isArray(row) && row.every(cell => typeof cell === 'string'),
+        ) &&
+        (block['headerGroups'] === undefined ||
+          (Array.isArray(block['headerGroups']) &&
+            block['headerGroups'].every(
+              group =>
+                isRecord(group) &&
+                typeof group['label'] === 'string' &&
+                typeof group['span'] === 'number',
+            )))
+      );
+    default:
+      return false;
+  }
+}
+
+/** A part that may be left out, and is an object of the given kind of values when it is there. */
+function optionalRecord(value: unknown, isValue: (entry: unknown) => boolean): boolean {
+  return value === undefined || (isRecord(value) && Object.values(value).every(isValue));
+}
+
 /**
- * Whether a value has the parts of the settings the editor reads without checking. The rest is the
- * server's to validate, with a sentence per problem.
+ * Whether a value has the parts of the settings the editor reads without checking: every list it
+ * walks and every text it puts in a field, so nothing typed into the structure dialog can take the
+ * editor down. The rest is the server's to validate, with a sentence per problem.
  */
 export function looksLikeSettings(value: unknown): value is StatementsSettings {
   if (!isRecord(value) || !isRecord(value['statements']) || !Array.isArray(value['notes'])) {
@@ -41,21 +84,35 @@ export function looksLikeSettings(value: unknown): value is StatementsSettings {
         row =>
           isRecord(row) &&
           typeof row['key'] === 'string' &&
+          typeof row['label'] === 'string' &&
           (row['kind'] !== 'item' ||
             (Array.isArray(row['nodeIds']) &&
               (row['noteRows'] === undefined ||
                 (Array.isArray(row['noteRows']) &&
                   row['noteRows'].every(
-                    noteRow => isRecord(noteRow) && Array.isArray(noteRow['nodeIds']),
+                    noteRow =>
+                      isRecord(noteRow) &&
+                      typeof noteRow['key'] === 'string' &&
+                      typeof noteRow['label'] === 'string' &&
+                      Array.isArray(noteRow['nodeIds']),
                   ))))) &&
-          ((row['kind'] !== 'subtotal' && row['kind'] !== 'total') || Array.isArray(row['terms'])),
+          ((row['kind'] !== 'subtotal' && row['kind'] !== 'total') ||
+            (Array.isArray(row['terms']) &&
+              row['terms'].every(term => isRecord(term) && typeof term['key'] === 'string'))),
       )
     );
   });
   const retained = value['retainedEarnings'];
   return (
     rowsAreRows &&
-    value['notes'].every(note => isRecord(note) && Array.isArray(note['blocks'])) &&
+    value['notes'].every(
+      note =>
+        isRecord(note) &&
+        typeof note['key'] === 'string' &&
+        typeof note['title'] === 'string' &&
+        Array.isArray(note['blocks']) &&
+        note['blocks'].every(looksLikeBlock),
+    ) &&
     (retained === null ||
       (isRecord(retained) &&
         Array.isArray(retained['dividendNodeIds']) &&
@@ -63,8 +120,26 @@ export function looksLikeSettings(value: unknown): value is StatementsSettings {
     isRecord(value['company']) &&
     isRecord(value['approval']) &&
     Array.isArray(value['approval']['signatories']) &&
-    isRecord(value['auditorReport'])
+    value['approval']['signatories'].every(isRecord) &&
+    isRecord(value['auditorReport']) &&
+    optionalRecord(
+      value['priorOverrides'],
+      override => isRecord(override) && typeof override['amount'] === 'number',
+    ) &&
+    optionalRecord(value['titles'], title => typeof title === 'string') &&
+    optionalRecord(value['texts'], text => typeof text === 'string') &&
+    optionalRecord(value['zeroText'], text => typeof text === 'string')
   );
+}
+
+/**
+ * Settings that passed `looksLikeSettings`, with the one part the editor always reads filled in
+ * when it was left out: the prior-year overrides, which the server takes as none.
+ */
+function withDefaults(settings: StatementsSettings): StatementsSettings {
+  return (settings.priorOverrides as unknown) === undefined
+    ? { ...settings, priorOverrides: {} }
+    : settings;
 }
 
 /** The saved settings of a year from the server's JSON string; null when the year has none. */
@@ -74,7 +149,7 @@ export function parseSettings(json: string | null | undefined): StatementsSettin
   }
   try {
     const parsed: unknown = JSON.parse(json);
-    return looksLikeSettings(parsed) ? parsed : null;
+    return looksLikeSettings(parsed) ? withDefaults(parsed) : null;
   } catch {
     return null;
   }
@@ -102,7 +177,7 @@ export function parseStructure(text: string): StructureResult {
     return { settings: null, problem: 'json' };
   }
   return looksLikeSettings(parsed)
-    ? { settings: parsed, problem: null }
+    ? { settings: withDefaults(parsed), problem: null }
     : { settings: null, problem: 'shape' };
 }
 
@@ -230,6 +305,16 @@ export function setAlwaysShow(
   });
 }
 
+/** The note that details an item, whose number prints beside it; null for none. */
+export function setNoteKey(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  noteKey: string | null,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item => withOptional(item, 'noteKey', noteKey));
+}
+
 /** The template nodes an item or a note row adds up. */
 export function setLinks(
   settings: StatementsSettings,
@@ -248,8 +333,24 @@ export function setSplitBySignTo(
   rowKey: string,
   target: string | null,
 ): StatementsSettings {
+  // How the row decides belongs to its target: with none, there is nothing to decide
   return mapLinkable(settings, statement, rowKey, row =>
-    withOptional(row, 'splitBySignTo', target),
+    withOptional(target ? row : withOptional(row, 'splitBy', null), 'splitBySignTo', target),
+  );
+}
+
+/**
+ * How a row that sends its other-sign balances elsewhere decides what moves. Per account is the
+ * default, and is left out; a row with no target has nothing to decide.
+ */
+export function setSplitBy(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  splitBy: SplitBy,
+): StatementsSettings {
+  return mapLinkable(settings, statement, rowKey, row =>
+    withOptional(row, 'splitBy', row.splitBySignTo && splitBy === 'net' ? 'net' : null),
   );
 }
 
@@ -282,23 +383,47 @@ function rowKeys(settings: StatementsSettings): Set<string> {
   );
 }
 
-/** `prefix1`, `prefix2`, …: the first one nothing uses yet. */
-export function unusedKey(taken: ReadonlySet<string>, prefix: string): string {
-  let index = 1;
-  while (taken.has(`${prefix}${index}`)) {
-    index += 1;
-  }
-  return `${prefix}${index}`;
+/**
+ * Every key settings name: their rows and note rows, their notes, and the rows their prior-year
+ * overrides are for, which may be gone. A new row or note takes none of them.
+ */
+export function namedKeys(settings: StatementsSettings): Set<string> {
+  return new Set([
+    ...rowKeys(settings),
+    ...settings.notes.map(note => note.key),
+    ...Object.keys(settings.priorOverrides ?? {}),
+  ]);
 }
 
-/** Adds a note row at the end of an item's note table, with a key of its own and no links. */
+/**
+ * `prefix1`, `prefix2`, …: the one after the highest that was ever taken, never the first gap. A
+ * key is what last year's final statements know a row by, so the key of a row that was removed
+ * must not come back on another row: it would print the old row's prior-year figure.
+ */
+export function unusedKey(taken: Iterable<string>, prefix: string): string {
+  let highest = 0;
+  for (const key of taken) {
+    const rest = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+    if (/^\d+$/.test(rest)) {
+      highest = Math.max(highest, Number(rest));
+    }
+  }
+  return `${prefix}${highest + 1}`;
+}
+
+/**
+ * Adds a note row at the end of an item's note table, with a key of its own and no links. `reserved`
+ * are keys the draft no longer has and a new row must still not take: those of the saved settings
+ * and of rows removed since the editor opened.
+ */
 export function addNoteRow(
   settings: StatementsSettings,
   statement: StatementKey,
   itemKey: string,
   label: string,
+  reserved: Iterable<string> = [],
 ): StatementsSettings {
-  const key = unusedKey(rowKeys(settings), `${itemKey}.row`);
+  const key = unusedKey([...namedKeys(settings), ...reserved], `${itemKey}.row`);
   return mapItem(settings, statement, itemKey, item => ({
     ...item,
     noteRows: [...(item.noteRows ?? []), { key, label, nodeIds: [] }],
@@ -307,7 +432,7 @@ export function addNoteRow(
 
 /**
  * Removes a note row, with what pointed at it: rows that sent it their other-sign balances keep
- * them, and its prior-year override goes.
+ * them (and forget how they decided what to send), and its prior-year override goes.
  */
 export function removeNoteRow(
   settings: StatementsSettings,
@@ -321,7 +446,10 @@ export function removeNoteRow(
     return noteRows.length > 0 ? { ...rest, noteRows } : rest;
   });
   const unsplit = <TRow extends StatementItemRow | StatementNoteRow>(row: TRow): TRow =>
-    row.splitBySignTo === noteRowKey ? withOptional(row, 'splitBySignTo', null) : row;
+    // with nowhere to send to there is nothing to decide: `splitBy` alone is refused by the server
+    row.splitBySignTo === noteRowKey
+      ? withOptional(withOptional(row, 'splitBy', null), 'splitBySignTo', null)
+      : row;
   const cleaned = mapRows(withoutRow, statement, row =>
     row.kind === 'item'
       ? unsplit(row.noteRows ? { ...row, noteRows: row.noteRows.map(unsplit) } : row)
@@ -376,9 +504,13 @@ export function updateRetainedEarnings(
 
 // ── Notes ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Adds a note at the end, not reviewed, with one empty text. */
-export function addNote(settings: StatementsSettings, title: string): StatementsSettings {
-  const key = unusedKey(new Set(settings.notes.map(note => note.key)), 'note');
+/** Adds a note at the end, not reviewed, with one empty text; `reserved` as for `addNoteRow`. */
+export function addNote(
+  settings: StatementsSettings,
+  title: string,
+  reserved: Iterable<string> = [],
+): StatementsSettings {
+  const key = unusedKey([...namedKeys(settings), ...reserved], 'note');
   return {
     ...settings,
     notes: [
@@ -473,6 +605,19 @@ export function removeBlock(
   }));
 }
 
+/** Moves the block at a place of a note a place up or down. */
+export function moveBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  blockIndex: number,
+  direction: -1 | 1,
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: moved(note.blocks, blockIndex, direction),
+  }));
+}
+
 /** Replaces the block at a place of a note. */
 export function setBlock(
   settings: StatementsSettings,
@@ -523,6 +668,36 @@ export function removeTableRow(table: StatementTableBlock, row: number): Stateme
   return { ...table, rows: table.rows.filter((_cells, index) => index !== row) };
 }
 
+/** Whether the last row of a table is its total. */
+export function setTableTotalRow(
+  table: StatementTableBlock,
+  totalRow: boolean,
+): StatementTableBlock {
+  const { totalRow: _dropped, ...rest } = table;
+  return totalRow ? { ...rest, totalRow: true } : rest;
+}
+
+/** The second header level of a table; an empty list is left out. */
+export function setHeaderGroups(
+  table: StatementTableBlock,
+  headerGroups: TableHeaderGroup[],
+): StatementTableBlock {
+  const { headerGroups: _dropped, ...rest } = table;
+  return headerGroups.length > 0 ? { ...rest, headerGroups } : rest;
+}
+
+/** Adds a group over the columns no group covers yet, or over one column when all are covered. */
+export function addHeaderGroup(table: StatementTableBlock): StatementTableBlock {
+  const groups = table.headerGroups ?? [];
+  const left = table.columns.length - headerGroupsSpan(table);
+  return setHeaderGroups(table, [...groups, { label: '', span: Math.max(1, left) }]);
+}
+
+/** How many columns the groups of a table cover: a save needs it to equal the columns. */
+export function headerGroupsSpan(table: StatementTableBlock): number {
+  return (table.headerGroups ?? []).reduce((sum, group) => sum + group.span, 0);
+}
+
 export function setTableCell(
   table: StatementTableBlock,
   row: number,
@@ -537,6 +712,215 @@ export function setTableCell(
         : cells,
     ),
   };
+}
+
+// ── Wording and print options ─────────────────────────────────────────────────────────────────
+
+/** A copy of the settings with one optional part set, or left out when it holds nothing. */
+function withPart<TPart extends 'titles' | 'texts' | 'zeroText'>(
+  settings: StatementsSettings,
+  part: TPart,
+  value: NonNullable<StatementsSettings[TPart]>,
+): StatementsSettings {
+  const next: StatementsSettings = { ...settings };
+  delete next[part];
+  if (Object.keys(value).length > 0) {
+    next[part] = value;
+  }
+  return next;
+}
+
+/** Replaces a caption of the document; a blank one goes back to the default. */
+export function setTitle(
+  settings: StatementsSettings,
+  key: TitleKey,
+  title: string,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'titles',
+    withOptional(settings.titles ?? {}, key, title.trim() ? title : null),
+  );
+}
+
+/**
+ * The line under each statement: a text of the person's own, `null` for the standard line, or
+ * `false` for no line (stored as an empty text).
+ */
+export function setIntegralNotesLine(
+  settings: StatementsSettings,
+  line: string | null | false,
+): StatementsSettings {
+  const { integralNotesLine: _dropped, ...texts } = settings.texts ?? {};
+  if (line === false) {
+    return withPart(settings, 'texts', { ...texts, integralNotesLine: '' });
+  }
+  return withPart(settings, 'texts', line?.trim() ? { ...texts, integralNotesLine: line } : texts);
+}
+
+/** Whether the line under each statement prints: an empty text turns it off. */
+export function printsIntegralNotesLine(settings: StatementsSettings): boolean {
+  return settings.texts?.integralNotesLine !== '';
+}
+
+/** How zero prints beside a figure of the other year; the dash is the default, and is left out. */
+export function setZeroText(
+  settings: StatementsSettings,
+  key: ZeroTextKey,
+  text: ZeroText,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'zeroText',
+    withOptional(settings.zeroText ?? {}, key, text === '0' ? '0' : null),
+  );
+}
+
+/** Whether the dividend prints in brackets; that is the default, and is left out. */
+export function setDividendInBrackets(
+  settings: StatementsSettings,
+  inBrackets: boolean,
+): StatementsSettings {
+  return updateRetainedEarnings(settings, retained => {
+    const { dividendInBrackets: _dropped, ...rest } = retained;
+    return inBrackets ? rest : { ...rest, dividendInBrackets: false };
+  });
+}
+
+/** Whether a line for the auditor's signature prints; none is the default, and is left out. */
+export function setAuditorSignatureLine(
+  settings: StatementsSettings,
+  signatureLine: boolean,
+): StatementsSettings {
+  const { signatureLine: _dropped, ...rest } = settings.auditorReport;
+  return { ...settings, auditorReport: signatureLine ? { ...rest, signatureLine: true } : rest };
+}
+
+// ── Prior-year figures ────────────────────────────────────────────────────────────────────────
+
+/** The fixed keys of the four rows of the retained earnings movement. */
+export const MOVEMENT_KEYS = ['opening', 'profit', 'dividend', 'closing'] as const;
+export type MovementKey = (typeof MOVEMENT_KEYS)[number];
+export const MOVEMENT_KEY_PREFIX = 'retainedEarningsMovement.';
+
+export type OverridableRow = {
+  key: string;
+  label: string;
+  kind: 'item' | 'noteRow' | 'subtotal' | 'total' | 'movement';
+};
+
+export type OverridableGroup = {
+  group: StatementKey | 'retainedEarnings';
+  rows: OverridableRow[];
+};
+
+/**
+ * The rows whose prior-year figure the settings can replace, in print order: the items, note rows,
+ * subtotals and totals of each statement, then the four rows of the retained earnings movement
+ * when the settings have one. A heading has no figure.
+ */
+export function overridableRows(settings: StatementsSettings): OverridableGroup[] {
+  const groups: OverridableGroup[] = STATEMENT_KEYS.map(statement => ({
+    group: statement,
+    rows: settings.statements[statement].flatMap((row): OverridableRow[] => {
+      if (row.kind === 'heading') {
+        return [];
+      }
+      if (row.kind !== 'item') {
+        return [{ key: row.key, label: row.label, kind: row.kind }];
+      }
+      return [
+        { key: row.key, label: row.label, kind: 'item' },
+        ...(row.noteRows ?? []).map((noteRow): OverridableRow => ({
+          key: noteRow.key,
+          label: noteRow.label,
+          kind: 'noteRow',
+        })),
+      ];
+    }),
+  }));
+  const movement = settings.retainedEarnings;
+  if (movement) {
+    groups.push({
+      group: 'retainedEarnings',
+      rows: MOVEMENT_KEYS.map(key => ({
+        key: `${MOVEMENT_KEY_PREFIX}${key}`,
+        label: movement.labels[key],
+        kind: 'movement',
+      })),
+    });
+  }
+  return groups;
+}
+
+/** The overrides whose key names no row any more: a save refuses them, so they can be removed. */
+export function orphanOverrides(settings: StatementsSettings): string[] {
+  const known = new Set(overridableRows(settings).flatMap(group => group.rows.map(row => row.key)));
+  return Object.keys(settings.priorOverrides ?? {}).filter(key => !known.has(key));
+}
+
+/**
+ * Sets the prior-year amount of a row, in shekels and positive on the row's own side. The remark
+ * the row already has is kept; a new override has none.
+ */
+export function setPriorOverrideAmount(
+  settings: StatementsSettings,
+  key: string,
+  amount: number,
+): StatementsSettings {
+  return {
+    ...settings,
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: { ...settings.priorOverrides?.[key], amount },
+    },
+  };
+}
+
+/**
+ * Sets the remark of a row's prior-year override; a row with no override has no remark. An empty
+ * remark is left out: the row then prints its amount with no footnote.
+ */
+export function setPriorOverrideRemark(
+  settings: StatementsSettings,
+  key: string,
+  remark: string,
+): StatementsSettings {
+  const current = settings.priorOverrides?.[key];
+  if (!current) {
+    return settings;
+  }
+  return {
+    ...settings,
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: remark === '' ? { amount: current.amount } : { amount: current.amount, remark },
+    },
+  };
+}
+
+/** Removes the prior-year override of a row. */
+export function removePriorOverride(settings: StatementsSettings, key: string): StatementsSettings {
+  if (!settings.priorOverrides || !(key in settings.priorOverrides)) {
+    return settings;
+  }
+  const { [key]: _removed, ...priorOverrides } = settings.priorOverrides;
+  return { ...settings, priorOverrides };
+}
+
+/**
+ * The amount a person typed, in shekels: digits with an optional minus sign and decimals. A comma
+ * is read only as the separator of thousands, between groups of three digits ("1,234,567.89"):
+ * anywhere else it may be a decimal comma, and "1,5" read as 15 would print. Null for anything
+ * else, an empty text included.
+ */
+export function parseAmount(text: string): number | null {
+  const compact = text.replace(/\s/g, '').replace(/^\u2212/, '-');
+  if (!/^-?((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$/.test(compact)) {
+    return null;
+  }
+  const amount = Number(compact.replaceAll(',', ''));
+  return Number.isFinite(amount) ? amount : null;
 }
 
 // ── Template nodes ────────────────────────────────────────────────────────────────────────────
@@ -630,4 +1014,20 @@ export function countFlags(flags: SettingsFlags): { unlinked: number; missing: n
     unlinked: flags.unlinked.size,
     missing: flags.missing.size + (flags.missingDividendNodes.length > 0 ? 1 : 0),
   };
+}
+
+/** Whether a note's block holds anything a person would miss: removing an empty one asks nothing. */
+export function blockHasContent(block: StatementNoteBlock): boolean {
+  switch (block.type) {
+    case 'text':
+      return block.body.trim() !== '';
+    case 'breakdown':
+      return block.itemKey !== '';
+    case 'table':
+      return (
+        block.rows.length > 0 ||
+        block.columns.some(column => column.trim() !== '') ||
+        (block.headerGroups ?? []).length > 0
+      );
+  }
 }

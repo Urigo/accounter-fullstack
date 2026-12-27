@@ -311,6 +311,28 @@ describe('ShareholdersEditor', () => {
     expect(button('Save').disabled).toBe(true);
   });
 
+  it('shows the payroll salary in a blank salary cell and offers it back over a typed one', () => {
+    render([
+      { ...SAVED[0], payrollSalaryMonths1To9: 90_000, payrollSalaryMonths10To12: 30_000.5 },
+      SAVED[1],
+    ]);
+    const [first, second] = inputs('Salary 1-9');
+    expect(first.placeholder).toBe('90,000');
+    expect(inputs('Salary 10-12')[0].placeholder).toBe('30,000.5');
+    // a shareholder payroll has nothing for gets no hint
+    expect(second.placeholder).toBe('');
+    expect(queryButton('Payroll: 90,000')).toBeUndefined();
+
+    type(first, '80000');
+    click(button('Payroll: 90,000'));
+    expect(inputs('Salary 1-9')[0].value).toBe('');
+    expect(hasText('Unsaved changes')).toBe(false);
+
+    // the payroll figure itself needs no offer
+    type(inputs('Salary 1-9')[0], '90000');
+    expect(queryButton('Payroll: 90,000')).toBeUndefined();
+  });
+
   it('includes the name or ID in row labels once entered', () => {
     render(SAVED);
     expect(inputs('ID number, row 1 (Dana)')).toHaveLength(1);

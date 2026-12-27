@@ -22,8 +22,8 @@ type Props = {
 };
 
 /**
- * The whole settings as JSON, for what the editor has no controls for yet: the rows themselves,
- * what a subtotal adds up, and the prior-year overrides.
+ * The whole settings as JSON, for what the editor has no controls for yet: the rows themselves
+ * and what a subtotal adds up.
  */
 export function StructureDialog({ settings, onApply }: Props): ReactElement {
   const [open, setOpen] = useState(false);
@@ -67,7 +67,7 @@ export function StructureDialog({ settings, onApply }: Props): ReactElement {
           <DialogTitle>{t('Structure of the statements')}</DialogTitle>
           <DialogDescription>
             {t(
-              'The whole settings as JSON. For now this is how rows are added or removed, what a subtotal adds up is changed, and prior-year figures are overridden. Applying changes the draft; nothing is saved until you save.',
+              'The whole settings as JSON. For now this is how rows are added or removed and what a subtotal adds up is changed. Applying changes the draft; nothing is saved until you save.',
             )}
           </DialogDescription>
         </DialogHeader>

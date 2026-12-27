@@ -46,8 +46,8 @@ describe('AMOUNT_DEFAULTS', () => {
 });
 
 describe('checkAmountOverridesAgainstDefaults', () => {
-  it('notes a non-zero 072 or 081', () => {
-    const issues = checkAmountOverridesAgainstDefaults({ '072': 0, '081': 1000 }, YEAR);
+  it('notes a non-zero 081, and not 072, which the books compute', () => {
+    const issues = checkAmountOverridesAgainstDefaults({ '072': 500, '081': 1000 }, YEAR);
     expect(issues).toEqual([
       {
         ruleId: REPORT_1214_DEFAULT_RULES.overrideDiffersFromDefault,

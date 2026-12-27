@@ -13,9 +13,52 @@ export type ShareholderData = {
   isMaterialShareholder?: boolean | null;
   salaryMonths1To9?: number | null;
   salaryMonths10To12?: number | null;
+  /** The gross salary payroll paid the shareholder as a worker, which a blank salary stands for. */
+  payrollSalaryMonths1To9?: number | null;
+  payrollSalaryMonths10To12?: number | null;
   otherPayments?: number | null;
   businessId?: string | null;
 };
+
+/** The salary fields the report fills from payroll while they are blank. */
+export const SALARY_FIELDS = ['salaryMonths1To9', 'salaryMonths10To12'] as const;
+export type SalaryField = (typeof SALARY_FIELDS)[number];
+
+/** The payroll salaries of one shareholder, by the salary field each one fills. */
+export type PayrollSalaries = Partial<Record<SalaryField, number>>;
+
+/**
+ * The payroll salaries of the saved shareholders, by ID number as the server stores it (zero-padded
+ * to 9 digits), so a row keeps its payroll figures through an edit and a save, which gives it a new
+ * row ID. Shareholders payroll has no salary for are left out.
+ */
+export function payrollSalariesByIdNumber(
+  shareholders: readonly ShareholderData[],
+): Map<string, PayrollSalaries> {
+  const byIdNumber = new Map<string, PayrollSalaries>();
+  for (const shareholder of shareholders) {
+    const salaries: PayrollSalaries = {};
+    if (shareholder.payrollSalaryMonths1To9 != null) {
+      salaries.salaryMonths1To9 = shareholder.payrollSalaryMonths1To9;
+    }
+    if (shareholder.payrollSalaryMonths10To12 != null) {
+      salaries.salaryMonths10To12 = shareholder.payrollSalaryMonths10To12;
+    }
+    const idNumber = shareholder.idNumber.padStart(9, '0');
+    if (Object.keys(salaries).length > 0 && !byIdNumber.has(idNumber)) {
+      byIdNumber.set(idNumber, salaries);
+    }
+  }
+  return byIdNumber;
+}
+
+/** The payroll salaries of an editor row: those of the saved shareholder with the row's ID. */
+export function payrollSalariesOfRow(
+  row: Pick<ShareholderRow, 'idNumber'>,
+  byIdNumber: ReadonlyMap<string, PayrollSalaries>,
+): PayrollSalaries | undefined {
+  return byIdNumber.get(row.idNumber.trim().padStart(9, '0'));
+}
 
 /** The numeric fields of a shareholder, edited as text so a half-typed number survives. */
 export const PERCENT_FIELDS = [

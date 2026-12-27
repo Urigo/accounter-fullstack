@@ -27,6 +27,8 @@ const TAX = {
     currentTaxExpense: 23_000.09,
     taxableLoss: 0,
     mixedRateLoss: false,
+    businessTripsExcessExpensesAmount: 1200.3,
+    salaryExcessExpensesAmount: 300.3,
   },
 } as unknown as AnnualTaxData;
 
@@ -59,7 +61,7 @@ afterEach(() => {
 
 describe('CODE_SOURCES', () => {
   it('maps only codes verified against the layout specification', () => {
-    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['094', '165']);
+    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['072', '094', '165']);
     for (const source of Object.values(CODE_SOURCES)) {
       expect(source!.label).not.toBe('');
       expect(source!.specRef).toMatch(/^p\.\d+$/);
@@ -70,7 +72,7 @@ describe('CODE_SOURCES', () => {
     expect(Object.isFrozen(CODE_SOURCES)).toBe(true);
   });
 
-  it('needs the books for the turnover (094) only', () => {
+  it('needs the books for the excess expenses (072) and the turnover (094) only', () => {
     expect(codeSourcesNeedTaxData(YEAR)).toBe(true);
     expect(codeSourcesNeedTaxData(YEAR, { '165': CODE_SOURCES['165']! })).toBe(false);
     const sources: Report1214CodeSources = { '072': taxSource() };
@@ -88,22 +90,43 @@ describe('computeMainFormAmounts', () => {
     const { amounts, issues } = computeMainFormAmounts(
       data({ profile: { rdInvestments: rdInvestments(1000, 2500.4, 99.5) } }),
     );
-    expect(amounts).toEqual({ '094': 1_000_000, '165': 1000 + 2500 + 100 });
+    expect(amounts).toEqual({ '072': 1501, '094': 1_000_000, '165': 1000 + 2500 + 100 });
     expect(issues).toEqual([]);
   });
 
   it('computes code 094 as the year\'s revenue, in whole shekels', () => {
-    expect(computeMainFormAmounts(data()).amounts).toEqual({ '094': 1_000_000 });
+    expect(computeMainFormAmounts(data()).amounts).toMatchObject({ '094': 1_000_000 });
+  });
+
+  it('computes code 072 as the excess expenses of the tax adjustment report, never negative', () => {
+    const withExcess = (businessTrips: number, salary: number) =>
+      ({
+        ...TAX,
+        taxAmounts: {
+          ...TAX.taxAmounts,
+          businessTripsExcessExpensesAmount: businessTrips,
+          salaryExcessExpensesAmount: salary,
+        },
+      }) as unknown as AnnualTaxData;
+    const code072 = (tax: AnnualTaxData) => computeMainFormAmounts(data({ tax })).amounts['072'];
+    // the sum is rounded once, as form 6111 rounds its line 110
+    expect(code072(TAX)).toBe(1501);
+    // the form requires the code and allows 0
+    expect(code072(withExcess(0, 0))).toBe(0);
+    // a net refund is not an excess expense
+    expect(code072(withExcess(100, -400))).toBe(0);
   });
 
   it('keeps a 094 of 0 (the layout allows it) and leaves out a negative revenue', () => {
     const withRevenue = (amount: number) =>
       ({ ...TAX, profitLoss: { revenue: { amount, records: [] } } }) as unknown as AnnualTaxData;
-    expect(computeMainFormAmounts(data({ tax: withRevenue(0) })).amounts).toEqual({ '094': 0 });
-    expect(computeMainFormAmounts(data({ tax: withRevenue(-5) })).amounts).toEqual({});
+    expect(computeMainFormAmounts(data({ tax: withRevenue(0) })).amounts['094']).toBe(0);
+    expect(computeMainFormAmounts(data({ tax: withRevenue(-5) })).amounts).not.toHaveProperty(
+      '094',
+    );
   });
 
-  it('leaves out 094 when the books were not loaded', () => {
+  it('leaves out 072 and 094 when the books were not loaded', () => {
     expect(computeMainFormAmounts(data({ tax: null })).amounts).toEqual({});
   });
 

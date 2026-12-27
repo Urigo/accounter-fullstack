@@ -442,6 +442,7 @@ export const PROFIT_AND_LOSS_NODES = nodesOf(
             },
             {
               id: 25,
+              // the caption the standard layout had before: its finance row still finds it
               label: 'הכנסות מימון, נטו',
               name: 'Finance income, net',
               accounts: ['bankFees', 'exchangeDifferences', 'interestIncome'],
@@ -455,7 +456,10 @@ export const PROFIT_AND_LOSS_NODES = nodesOf(
   0,
 );
 
-/** What starting a year from the standard layout links by itself: headings of the same name. */
+/**
+ * What starting a year from the standard layout links by itself: headings of the same name, and
+ * for the finance row the heading with the name the row had before.
+ */
 export const LINKED_BY_NAME: Record<StatementKey, Record<string, string[]>> = {
   balanceSheet: {
     cash: ['bs-cash'],
@@ -555,6 +559,10 @@ export function completedSettings(initialized: StatementsSettings, year: number)
   other.nodeIds = ['24'];
 
   settings.retainedEarnings!.dividendNodeIds = ['bs-dividends'];
+
+  // The standard layout keeps every supplier with the suppliers. This company shows a supplier
+  // that was paid ahead as an advance, each supplier by its own balance.
+  itemOf(settings, 'balanceSheet', 'suppliers').splitBySignTo = 'debtors.supplierAdvances';
 
   // The company holds no digital assets: neither the item nor its note prints.
   itemOf(settings, 'balanceSheet', 'digitalAssets').noteKey = 'digitalAssets';
