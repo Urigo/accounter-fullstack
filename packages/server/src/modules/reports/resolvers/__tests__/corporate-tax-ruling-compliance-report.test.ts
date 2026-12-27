@@ -4,6 +4,8 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { corporateTaxRulingComplianceReport } from '../reports/corporate-tax-ruling-compliance-report.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /**
  * Characterisation of the compliance report's R&D classification by sort code (invented data):
@@ -75,6 +77,8 @@ const records = [
 
 function injector(): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {

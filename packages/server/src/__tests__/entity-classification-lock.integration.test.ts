@@ -200,6 +200,26 @@ async function stored(key: EntityKey): Promise<StoredEntity> {
   return rows[0];
 }
 
+type PastValue = {
+  field: string;
+  until_year: number;
+  int_value: number | null;
+  bool_value: boolean | null;
+};
+
+/** What the entity was classified as in earlier tax years, oldest first. */
+async function pastValues(key: EntityKey): Promise<PastValue[]> {
+  const { rows } = await withSuperuserClient(client =>
+    client.query<PastValue>(
+      `SELECT field, until_year, int_value, bool_value
+       FROM ${qualifyTable('financial_entity_classification_history')}
+       WHERE financial_entity_id = $1 ORDER BY field, until_year`,
+      [ids[key]],
+    ),
+  );
+  return rows;
+}
+
 type AuditEntry = {
   user_id: string | null;
   entity: string;
@@ -251,6 +271,10 @@ async function reset() {
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = ANY($1)`, [
       OWNERS,
     ]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('financial_entity_classification_history')} WHERE owner_id = ANY($1)`,
+      [OWNERS],
+    );
   });
   await setLedgerLock(LOCK_DATE);
 }
@@ -979,6 +1003,163 @@ describe("a change of an entity's own IRS code", () => {
     const result = await updateTaxCategory('locked', { irsCode: 2300 }, AGENT_HEADERS);
 
     expectRefusal(result, { keys: ['locked'], what: 'IRS code', reopenTo: '2024-06-29' });
+  });
+});
+
+describe('a change from a tax year on', () => {
+  it('moves an entity with locked records when the change starts after them, and keeps the earlier years', async () => {
+    const result = await updateTaxCategory('locked', { sortCode: TO, classificationFromYear: 2025 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).sort_code).toBe(TO);
+    expect(await pastValues('locked')).toEqual([
+      { field: 'SORT_CODE', until_year: 2024, int_value: FROM, bool_value: null },
+    ]);
+    expect((await auditEntries()).map(entry => entry.details)).toEqual([
+      expect.objectContaining({ sortCode: { from: FROM, to: TO }, fromYear: 2025 }),
+    ]);
+  });
+
+  it('tells a refused change of every year the first tax year it could start from', async () => {
+    const result = await updateTaxCategory('locked', { sortCode: TO });
+
+    expectRefusal(result, { keys: ['locked'], what: 'sort code', reopenTo: '2024-06-29' });
+    expect(result.errors![0].extensions?.earliestFromYear).toBe(2025);
+    expect(result.errors![0].message).toContain('from the tax year 2025 on');
+  });
+
+  it('is refused when it starts in a year that has a locked record', async () => {
+    const result = await updateTaxCategory('locked', { sortCode: TO, classificationFromYear: 2024 });
+
+    expectRefusal(result, { keys: ['locked'], what: 'sort code', reopenTo: '2024-06-29' });
+    expect((await stored('locked')).sort_code).toBe(FROM);
+    expect(await pastValues('locked')).toEqual([]);
+  });
+
+  it('counts only the locked records of the years it reaches', async () => {
+    // records in 2022, 2023 and 2024: from 2024 only the last is in the way
+    const result = await updateTaxCategory('severalYears', {
+      sortCode: TO,
+      classificationFromYear: 2024,
+    });
+
+    expectRefusal(result, { keys: ['severalYears'], what: 'sort code', reopenTo: '2024-06-29' });
+    expect(result.errors![0].extensions?.earliestFromYear).toBe(2025);
+  });
+
+  it('counts a record locked by its value date in the year of its invoice date', async () => {
+    // invoiced 2025-01-05, value date 2024-12-30: locked, and reported in 2025
+    const refused = await updateTaxCategory('valueDateOnly', {
+      sortCode: TO,
+      classificationFromYear: 2025,
+    });
+    expectRefusal(refused, { keys: ['valueDateOnly'], what: 'sort code', reopenTo: '2024-12-29' });
+    expect(refused.errors![0].extensions?.earliestFromYear).toBe(2026);
+
+    const result = await updateTaxCategory('valueDateOnly', {
+      sortCode: TO,
+      classificationFromYear: 2026,
+    });
+    expect(result.errors).toBeUndefined();
+    expect(await pastValues('valueDateOnly')).toEqual([
+      { field: 'SORT_CODE', until_year: 2025, int_value: FROM, bool_value: null },
+    ]);
+  });
+
+  it('is undone by setting the earlier value back from the same year', async () => {
+    await updateTaxCategory('locked', { sortCode: TO, classificationFromYear: 2025 });
+    const result = await updateTaxCategory('locked', { sortCode: FROM, classificationFromYear: 2025 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).sort_code).toBe(FROM);
+    expect(await pastValues('locked')).toEqual([]);
+  });
+
+  it('keeps the earlier years when a later save sends the current value again', async () => {
+    await updateTaxCategory('locked', { sortCode: TO, classificationFromYear: 2025 });
+    const result = await updateTaxCategory('locked', { sortCode: TO, name: 'renamed' });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).name).toBe('renamed');
+    expect(await pastValues('locked')).toHaveLength(1);
+  });
+
+  it('refuses a later change of every year that would rewrite the locked years it kept', async () => {
+    await updateTaxCategory('locked', { sortCode: TO, classificationFromYear: 2025 });
+    const result = await updateTaxCategory('locked', { sortCode: TREATED });
+
+    expectRefusal(result, { keys: ['locked'], what: 'sort code', reopenTo: '2024-06-29' });
+    expect((await stored('locked')).sort_code).toBe(TO);
+    expect(await pastValues('locked')).toHaveLength(1);
+  });
+
+  it('lets a second change start later, and a change of every year replace them all', async () => {
+    await updateTaxCategory('open', { sortCode: TO, classificationFromYear: 2026 });
+    await updateTaxCategory('open', { sortCode: TREATED, classificationFromYear: 2028 });
+    expect(await pastValues('open')).toEqual([
+      { field: 'SORT_CODE', until_year: 2025, int_value: FROM, bool_value: null },
+      { field: 'SORT_CODE', until_year: 2027, int_value: TO, bool_value: null },
+    ]);
+
+    await setLedgerLock(null);
+    const result = await updateTaxCategory('open', { sortCode: FROM });
+    expect(result.errors).toBeUndefined();
+    expect((await stored('open')).sort_code).toBe(FROM);
+    expect(await pastValues('open')).toEqual([]);
+  });
+
+  it("dates a change of the entity's own IRS code and of the tax-excluded flag the same way", async () => {
+    const irsCode = await updateTaxCategory('locked', { irsCode: 2300, classificationFromYear: 2025 });
+    expect(irsCode.errors).toBeUndefined();
+    expect((await stored('locked')).irs_code).toBe(2300);
+    expect(await pastValues('locked')).toEqual([
+      { field: 'IRS_CODE', until_year: 2024, int_value: null, bool_value: null },
+    ]);
+
+    const refused = await updateTaxCategory('treatedLocked', { taxExcluded: true });
+    expect(refused.errors![0].extensions?.earliestFromYear).toBe(2025);
+    const flag = await updateTaxCategory('treatedLocked', {
+      taxExcluded: true,
+      classificationFromYear: 2025,
+    });
+    expect(flag.errors).toBeUndefined();
+    expect(await storedTaxExcluded('treatedLocked')).toBe(true);
+    expect(await pastValues('treatedLocked')).toEqual([
+      { field: 'TAX_EXCLUDED', until_year: 2024, int_value: null, bool_value: false },
+    ]);
+  });
+
+  it('moves a batch of businesses, each keeping its earlier years', async () => {
+    const result = await batchUpdateBusinesses(['businessLocked', 'businessLockedEarlier'], {
+      sortCode: TO,
+      classificationFromYear: 2025,
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('businessLocked')).sort_code).toBe(TO);
+    expect(await pastValues('businessLockedEarlier')).toEqual([
+      { field: 'SORT_CODE', until_year: 2024, int_value: FROM, bool_value: null },
+    ]);
+  });
+
+  it('refuses a year that is not a tax year', async () => {
+    const result = await updateTaxCategory('open', { sortCode: TO, classificationFromYear: 25 });
+
+    expect(result.errors?.[0]?.message ?? JSON.stringify(result.data)).toContain(
+      'classificationFromYear must be a tax year',
+    );
+    expect((await stored('open')).sort_code).toBe(FROM);
+  });
+
+  it('is open to an agent', async () => {
+    const result = await updateTaxCategory(
+      'locked',
+      { sortCode: TO, classificationFromYear: 2025 },
+      AGENT_HEADERS,
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect((await stored('locked')).sort_code).toBe(TO);
   });
 });
 

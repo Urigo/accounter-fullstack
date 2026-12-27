@@ -510,6 +510,8 @@
   "Moved {what} back": "{what} הועברו בחזרה",
   "Moved {what} to {target}": "{what} הועברו אל {target}",
   "Undo": "ביטול הפעולה",
+  "Apply from {year} on": "להחיל החל משנת {year}",
+  "Moved {what} from {year} on; earlier years stay as they were reported": "{what} הועברו החל משנת {year}; השנים הקודמות נשארות כפי שדווחו",
   "Unknown sort codes": "קודי מיון לא מוכרים",
   "IRS {code} · {name}": "קוד מס {code} · {name}",
   "IRS {code}": "קוד מס {code}",

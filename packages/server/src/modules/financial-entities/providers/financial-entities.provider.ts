@@ -11,6 +11,12 @@ import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import {
+  assertClassificationFromYear,
+  planFieldChange,
+  valueAt,
+  type ClassificationTimeline,
+} from '../helpers/classification-history.helper.js';
 import type {
   IDeleteFinancialEntityQuery,
   IGetAllFinancialEntitiesQuery,
@@ -28,6 +34,7 @@ import type {
 } from '../types.js';
 import { BusinessesOperationProvider } from './businesses-operation.provider.js';
 import { BusinessesProvider } from './businesses.provider.js';
+import { ClassificationHistoryProvider } from './classification-history.provider.js';
 import { LockedPeriodUseProvider } from './locked-period-use.provider.js';
 import { TaxCategoriesProvider } from './tax-categories.provider.js';
 
@@ -162,72 +169,143 @@ const replaceFinancialEntities = sql<IReplaceFinancialEntitiesQuery>`
   RETURNING id;
 `;
 
-/** The fields of an update that classify the entity in the reports. */
+/**
+ * The fields of an update that classify the entity in the reports, and the tax year the change
+ * starts from. Without `fromYear` a change covers every year.
+ */
 type ClassificationParams = Pick<
   IUpdateFinancialEntityParams,
   'sortCode' | 'irsCode' | 'clearIrsCode'
->;
+> & { fromYear?: number | null };
 
 type ClassificationChange = {
   sortCode?: { from: number | null; to: number | null };
   /** The entity's own IRS code; null is "follows the default IRS code of its sort code" */
   irsCode?: { from: number | null; to: number | null };
+  /** The tax year the change starts from; absent when it covers every year */
+  fromYear?: number;
 };
 
-/**
- * What an update really changes of an entity's classification, compared with the stored row.
- * A null sort code in an update keeps the stored one, so a sort code is never cleared. A null
- * IRS code keeps the stored one too, unless `clearIrsCode` is set.
- */
-function classificationChange(
-  current: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code' | 'irs_code'>,
-  params: ClassificationParams,
-): ClassificationChange | null {
-  const change: ClassificationChange = {};
-  const sortCode = params.sortCode ?? current.sort_code;
-  if (sortCode !== current.sort_code) {
-    change.sortCode = { from: current.sort_code, to: sortCode };
-  }
-  const irsCode = params.clearIrsCode === true ? null : (params.irsCode ?? current.irs_code);
-  if (irsCode !== current.irs_code) {
-    change.irsCode = { from: current.irs_code, to: irsCode };
-  }
-  return Object.keys(change).length > 0 ? change : null;
-}
+type FieldPlan = NonNullable<ReturnType<typeof planFieldChange<number | null>>>;
+
+/** What an update changes of one entity's classification, and in which years the reports see it. */
+type EntityClassificationPlan = {
+  entity: IGetFinancialEntitiesByIdsResult;
+  sortCode: FieldPlan | null;
+  irsCode: FieldPlan | null;
+  /** For the audit log */
+  change: ClassificationChange;
+  /** The parts of the change that move the entity in the reports of some year */
+  reported: Array<'sort code' | 'IRS code'>;
+  /** The earliest tax year whose reports the change moves the entity in; 0 is "every year" */
+  firstReportedYear: number;
+};
 
 /** The sort code of an owner, as the key of a map of the default IRS codes. */
 const sortCodeOf = (ownerId: string | null, sortCode: number) => `${ownerId}:${sortCode}`;
 
 /**
- * Which parts of a change move the entity in the reports of the years it has records in.
+ * What an update really changes of an entity's classification, compared with what is stored: the
+ * current values and the past ones (see `planFieldChange`). A null sort code in an update keeps
+ * the stored one, so a sort code is never cleared. A null IRS code keeps the stored one too,
+ * unless `clearIrsCode` is set. Null when the update changes no year.
  *
- * Another sort code always does. Another IRS code of the entity's own does only when the code the
- * reports resolve for it changes: they read the entity's own IRS code, or else the default IRS
- * code of its sort code (`irsCodesByEntity`, `groupLedgerRecordsByIrsCode`). So giving an entity
- * the code it already inherits, or clearing a code equal to the default, changes no report.
+ * `reported` says which parts move the entity in the reports of some year. Another sort code
+ * always does. Another IRS code of the entity's own does only when the code the reports resolve
+ * for it changes: they read the entity's own IRS code of the year, or else the default IRS code
+ * that its sort code of the year had that year (`irsCodesByEntity`,
+ * `groupLedgerRecordsByIrsCode`). So giving an entity the code it already inherits, or clearing a
+ * code equal to the default, changes no report.
  */
-function reportedChanges(
-  entity: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code' | 'irs_code' | 'owner_id'>,
-  change: ClassificationChange,
+function planClassificationChange(
+  entity: IGetFinancialEntitiesByIdsResult,
+  params: ClassificationParams,
+  timeline: ClassificationTimeline,
   defaultIrsCodes: ReadonlyMap<string, number | null>,
-): Array<'sort code' | 'IRS code'> {
-  const changes: Array<'sort code' | 'IRS code'> = [];
-  if (change.sortCode) {
-    changes.push('sort code');
+): EntityClassificationPlan | null {
+  const fromYear = params.fromYear ?? null;
+  const pastSortCodes = timeline.pastSortCodes(entity.id);
+  const pastIrsCodes = timeline.pastIrsCodes(entity.id);
+  const nextIrsCode = params.clearIrsCode === true ? null : (params.irsCode ?? undefined);
+  const sortCode =
+    params.sortCode == null
+      ? null
+      : planFieldChange(pastSortCodes, entity.sort_code, params.sortCode, fromYear);
+  const irsCode =
+    nextIrsCode === undefined
+      ? null
+      : planFieldChange(pastIrsCodes, entity.irs_code, nextIrsCode, fromYear);
+  if (!sortCode && !irsCode) {
+    return null;
   }
-  if (change.irsCode) {
-    const defaultOf = (sortCode: number | null) =>
-      sortCode == null
-        ? null
-        : (defaultIrsCodes.get(sortCodeOf(entity.owner_id, sortCode)) ?? null);
-    const sortCode = change.sortCode ? change.sortCode.to : entity.sort_code;
-    const before = entity.irs_code ?? defaultOf(entity.sort_code);
-    const after = change.irsCode.to ?? defaultOf(sortCode);
-    if (before !== after) {
-      changes.push('IRS code');
+
+  const change: ClassificationChange = {};
+  if (sortCode) {
+    change.sortCode = {
+      from: valueAt(pastSortCodes, entity.sort_code, sortCode.firstChangedYear ?? 0),
+      to: params.sortCode!,
+    };
+  }
+  if (irsCode) {
+    change.irsCode = {
+      from: valueAt(pastIrsCodes, entity.irs_code, irsCode.firstChangedYear ?? 0),
+      to: nextIrsCode!,
+    };
+  }
+  if (fromYear != null) {
+    change.fromYear = fromYear;
+  }
+
+  // One year of every period in which the classification of the entity, or the default IRS code
+  // of a sort code it has in some year, stays the same, from the first year the update reaches.
+  const sortCodes = new Set<number>(
+    [entity.sort_code, ...pastSortCodes.map(past => past.value), params.sortCode ?? null].filter(
+      (key): key is number => key != null,
+    ),
+  );
+  const starts = timeline.periodStarts(
+    entity.id,
+    entity.owner_id ? [...sortCodes].map(key => ({ ownerId: entity.owner_id!, key })) : [],
+  );
+  const firstYear = fromYear ?? 0;
+  const years = [...new Set([firstYear, ...starts.filter(year => year > firstYear)])];
+  const defaultAt = (key: number | null, year: number) =>
+    key == null || !entity.owner_id
+      ? null
+      : valueAt(
+          timeline.pastDefaultIrsCodes(entity.owner_id, key),
+          defaultIrsCodes.get(sortCodeOf(entity.owner_id, key)) ?? null,
+          year,
+        );
+  const reported = new Set<'sort code' | 'IRS code'>();
+  let firstReportedYear: number | null = null;
+  for (const year of years.sort((a, b) => a - b)) {
+    const sortCodeBefore = valueAt(pastSortCodes, entity.sort_code, year);
+    const sortCodeAfter = sortCode ? params.sortCode! : sortCodeBefore;
+    const irsCodeBefore = valueAt(pastIrsCodes, entity.irs_code, year);
+    const irsCodeAfter = irsCode ? nextIrsCode! : irsCodeBefore;
+    const sortCodeMoves = sortCodeBefore !== sortCodeAfter;
+    const irsCodeMoves =
+      (irsCodeBefore ?? defaultAt(sortCodeBefore, year)) !==
+      (irsCodeAfter ?? defaultAt(sortCodeAfter, year));
+    if (sortCodeMoves) {
+      reported.add('sort code');
+    }
+    if (irsCode && irsCodeMoves) {
+      reported.add('IRS code');
+    }
+    if ((sortCodeMoves || irsCodeMoves) && firstReportedYear == null) {
+      firstReportedYear = year;
     }
   }
-  return changes;
+  return {
+    entity,
+    sortCode,
+    irsCode,
+    change,
+    reported: [...reported],
+    firstReportedYear: firstReportedYear ?? firstYear,
+  };
 }
 
 /**
@@ -270,6 +348,7 @@ export class FinancialEntitiesProvider {
     private adminContextProvider: AdminContextProvider,
     private auditLogsProvider: AuditLogsProvider,
     private lockedPeriodUseProvider: LockedPeriodUseProvider,
+    private classificationHistoryProvider: ClassificationHistoryProvider,
   ) {}
 
   private async batchFinancialEntitiesByIds(ids: readonly string[]) {
@@ -345,79 +424,89 @@ export class FinancialEntitiesProvider {
     client: PoolClient,
     entities: readonly IGetFinancialEntitiesByIdsResult[],
     params: ClassificationParams,
-  ): Promise<LockedPeriodClassificationError | null> {
-    const changing = entities.flatMap(entity => {
-      const change = classificationChange(entity, params);
-      return change ? [{ entity, change }] : [];
-    });
-    if (changing.length === 0) {
-      return null;
+  ): Promise<{
+    refusal: LockedPeriodClassificationError | null;
+    plans: EntityClassificationPlan[];
+  }> {
+    assertClassificationFromYear(params.fromYear);
+    const asksForChange =
+      params.sortCode != null || params.irsCode != null || params.clearIrsCode === true;
+    if (entities.length === 0 || !asksForChange) {
+      return { refusal: null, plans: [] };
     }
-    const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(
-      client,
-      changing.map(({ entity }) => entity.id),
-    );
-    const locked = changing.filter(({ entity }) => lockedUse?.reopenToByEntity.has(entity.id));
-    if (!lockedUse || locked.length === 0) {
-      return null;
-    }
-
-    // Read after the admin-context row lock is taken: a change of a default IRS code takes the
-    // same lock (`SortCodesProvider.updateSortCode`), so the two cannot pass each other.
+    // Taken first: a change of a default IRS code takes the same lock
+    // (`SortCodesProvider.updateSortCode`), so the two cannot pass each other, and the history
+    // and the default IRS codes read below are the ones the write is made against.
+    await this.adminContextProvider.getLedgerLockForUpdate(client);
+    const timeline = await this.classificationHistoryProvider.getTimeline(client);
     const defaultIrsCodes = new Map<string, number | null>();
-    if (locked.some(({ change }) => change.irsCode)) {
-      const sortCodes = await getDefaultIrsCodes.run(
-        {
-          ownerIds: [...new Set(locked.flatMap(({ entity }) => entity.owner_id ?? []))],
-          keys: [
-            ...new Set(
-              locked.flatMap(({ entity, change }) => [
-                ...(entity.sort_code == null ? [] : [entity.sort_code]),
-                ...(change.sortCode?.to == null ? [] : [change.sortCode.to]),
-              ]),
-            ),
-          ],
-        },
-        client,
-      );
-      for (const sortCode of sortCodes) {
+    const ownerIds = [...new Set(entities.flatMap(entity => entity.owner_id ?? []))];
+    const keys = [
+      ...new Set(
+        entities.flatMap(entity => [
+          ...(entity.sort_code == null ? [] : [entity.sort_code]),
+          ...timeline.pastSortCodes(entity.id).flatMap(past => past.value ?? []),
+          ...(params.sortCode == null ? [] : [params.sortCode]),
+        ]),
+      ),
+    ];
+    if (ownerIds.length > 0 && keys.length > 0) {
+      for (const sortCode of await getDefaultIrsCodes.run({ ownerIds, keys }, client)) {
         defaultIrsCodes.set(sortCodeOf(sortCode.owner_id, sortCode.key), sortCode.default_irs_code);
       }
     }
 
-    const refused = locked.flatMap(({ entity, change }) => {
-      const what = reportedChanges(entity, change, defaultIrsCodes);
-      return what.length > 0 ? [{ entity, what }] : [];
+    const plans = entities.flatMap(entity => {
+      const plan = planClassificationChange(entity, params, timeline, defaultIrsCodes);
+      return plan ? [plan] : [];
     });
-    if (refused.length === 0) {
-      return null;
+    const reported = plans.filter(plan => plan.reported.length > 0);
+    if (reported.length === 0) {
+      return { refusal: null, plans };
+    }
+    const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(
+      client,
+      reported.map(({ entity }) => entity.id),
+      new Map(reported.map(plan => [plan.entity.id, plan.firstReportedYear])),
+    );
+    const refused = reported.filter(({ entity }) => lockedUse?.reopenToByEntity.has(entity.id));
+    if (!lockedUse || refused.length === 0) {
+      return { refusal: null, plans };
     }
     // the earliest of the dates: ISO dates sort as text
     const reopenTo = refused
       .map(({ entity }) => lockedUse.reopenToByEntity.get(entity.id)!)
       .reduce((earliest, date) => (date < earliest ? date : earliest));
-    const sortCodeRefused = refused.some(entry => entry.what.includes('sort code'));
-    const irsCodeRefused = refused.some(entry => entry.what.includes('IRS code'));
+    const earliestFromYear = Math.max(
+      ...refused.map(({ entity }) => lockedUse.earliestFromYearByEntity.get(entity.id) ?? 0),
+    );
+    const sortCodeRefused = refused.some(entry => entry.reported.includes('sort code'));
+    const irsCodeRefused = refused.some(entry => entry.reported.includes('IRS code'));
     const what =
       sortCodeRefused && irsCodeRefused
         ? 'sort code and IRS code'
         : sortCodeRefused
           ? 'sort code'
           : 'IRS code';
-    return new LockedPeriodClassificationError(
-      lockedPeriodClassificationMessage({
-        subject: describeEntities(refused.map(({ entity }) => entity)),
-        what,
-        ledgerLock: lockedUse.ledgerLock,
-        reopenTo,
-        plural: refused.length > 1,
-      }),
-      {
-        financialEntityIds: refused.map(({ entity }) => entity.id),
-        ledgerLock: lockedUse.ledgerLock,
-        reopenTo,
-      },
-    );
+    return {
+      plans,
+      refusal: new LockedPeriodClassificationError(
+        lockedPeriodClassificationMessage({
+          subject: describeEntities(refused.map(({ entity }) => entity)),
+          what,
+          ledgerLock: lockedUse.ledgerLock,
+          reopenTo,
+          earliestFromYear,
+          plural: refused.length > 1,
+        }),
+        {
+          financialEntityIds: refused.map(({ entity }) => entity.id),
+          ledgerLock: lockedUse.ledgerLock,
+          reopenTo,
+          earliestFromYear,
+        },
+      ),
+    };
   }
 
   /**
@@ -437,7 +526,7 @@ export class FinancialEntitiesProvider {
     }
     await this.db.transaction(async client => {
       const entities = await getFinancialEntitiesByIds.run({ ids: financialEntityIds }, client);
-      const refusal = await this.lockedPeriodRefusal(client, entities, params);
+      const { refusal } = await this.lockedPeriodRefusal(client, entities, params);
       if (refusal) {
         throw refusal;
       }
@@ -456,7 +545,7 @@ export class FinancialEntitiesProvider {
    * row lock, so the ledger lock cannot move in between.
    */
   public async updateFinancialEntity(
-    params: IUpdateFinancialEntityParams,
+    params: IUpdateFinancialEntityParams & { fromYear?: number | null },
     { userId }: { userId?: string | null } = {},
   ) {
     const id = params.financialEntityId;
@@ -469,16 +558,34 @@ export class FinancialEntitiesProvider {
         if (!current) {
           return [];
         }
-        const refusal = await this.lockedPeriodRefusal(client, [current], params);
+        const {
+          refusal,
+          plans: [plan],
+        } = await this.lockedPeriodRefusal(client, [current], params);
         if (refusal) {
           throw refusal;
         }
 
-        const updated = await updateFinancialEntity.run(params, client);
+        const { fromYear: _fromYear, ...values } = params;
+        const updated = await updateFinancialEntity.run(values, client);
 
-        const change = classificationChange(current, params);
-        if (change) {
+        if (plan) {
           const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+          const target = { ownerId: current.owner_id ?? ownerId, entityId: current.id };
+          if (plan.sortCode) {
+            await this.classificationHistoryProvider.applyEntityPlan(
+              client,
+              { ...target, field: 'SORT_CODE' },
+              plan.sortCode,
+            );
+          }
+          if (plan.irsCode) {
+            await this.classificationHistoryProvider.applyEntityPlan(
+              client,
+              { ...target, field: 'IRS_CODE' },
+              plan.irsCode,
+            );
+          }
           await this.auditLogsProvider.log(
             {
               ownerId,
@@ -486,7 +593,7 @@ export class FinancialEntitiesProvider {
               action: 'FINANCIAL_ENTITY_CLASSIFICATION_CHANGED',
               entity: 'FinancialEntity',
               entityId: current.id,
-              details: { name: current.name, type: current.type, ...change },
+              details: { name: current.name, type: current.type, ...plan.change },
             },
             client,
           );

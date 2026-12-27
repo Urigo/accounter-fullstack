@@ -86,6 +86,42 @@ export function irsCodesByEntity(
   return irsCodes;
 }
 
+/**
+ * The net amount of every entity from the start of the books, split by the 6111 code each year's
+ * amounts belong to, for books where a classification changed from some tax year on. An amount of
+ * a year in which the entity had a profit and loss code keeps that code: it was reported as
+ * profit or loss, and is part of the retained earnings whatever the entity is now. Any other
+ * amount is a balance, and the whole balance sits on the entity's balance sheet line of the
+ * report year. The keys of both maps are an entity and a code, not an entity alone.
+ */
+export function cumulativeNetByYearlyClassification(
+  ledgerByYear: ReadonlyMap<number, Parameters<typeof netAmountsByFinancialEntity>[0]>,
+  reportYearIrsCodes: ReadonlyMap<string, number>,
+  irsCodesAt: (year: number) => ReadonlyMap<string, number>,
+): { net: Map<string, number>; irsCodes: Map<string, number> } {
+  const net = new Map<string, number>();
+  const irsCodes = new Map<string, number>();
+  for (const [recordsYear, records] of ledgerByYear) {
+    const yearIrsCodes = irsCodesAt(recordsYear);
+    for (const [entityId, amount] of netAmountsByFinancialEntity(records)) {
+      const then = yearIrsCodes.get(entityId);
+      const now = reportYearIrsCodes.get(entityId);
+      const code =
+        then != null && isProfitLossCode(then)
+          ? then
+          : now != null && isBalanceSheetCode(now)
+            ? now
+            : (then ?? now);
+      const key = `${entityId}:${code ?? ''}`;
+      net.set(key, (net.get(key) ?? 0) + amount);
+      if (code != null) {
+        irsCodes.set(key, code);
+      }
+    }
+  }
+  return { net, irsCodes };
+}
+
 const formatAmount = (amount: number) =>
   Math.round(amount).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
@@ -435,43 +471,61 @@ export async function getShaam6111Data(
     financialEntities,
     financialEntitiesById,
     sortCodes,
+    classificationTimeline,
     profitLoss: { profitBeforeTax },
     researchAndDevelopmentAddBack,
     taxAmounts,
   } = await loadAnnualTaxData(injector, financialEntityId, year, undefined, ownerAdminContext);
 
-  const defaultIrsCodeBySortCode = new Map<string, number>();
   const sortCodeNames = new Map<number, string>();
   for (const sortCode of sortCodes) {
     if (sortCode.owner_id === financialEntityId || !sortCodeNames.has(sortCode.key)) {
       sortCodeNames.set(sortCode.key, sortCode.name);
     }
-    if (sortCode.default_irs_code != null) {
-      defaultIrsCodeBySortCode.set(
-        `${sortCode.owner_id}:${sortCode.key}`,
-        sortCode.default_irs_code,
-      );
-    }
   }
-  const irsCodeByEntity = irsCodesByEntity(financialEntities, defaultIrsCodeBySortCode);
-
-  const issues: Shaam6111Issue[] = [];
-
   // Declared dividends are debited to the admin context's dividend category: without an IRS code
   // of its own it is an appropriation of retained earnings (9980), never left out of the report
   const dividendTaxCategoryId = ownerAdminContext.dividends.dividendTaxCategoryId ?? null;
-  if (dividendTaxCategoryId && !irsCodeByEntity.has(dividendTaxCategoryId)) {
-    irsCodeByEntity.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
-  }
+  // The 6111 code of every entity as it was classified in a tax year: its own IRS code of that
+  // year, or else the default IRS code its sort code of that year had then.
+  const irsCodesAt = (classifiedYear: number) => {
+    const defaultIrsCodeBySortCode = new Map<string, number>();
+    for (const sortCode of classificationTimeline.sortCodesAt(sortCodes, classifiedYear)) {
+      if (sortCode.default_irs_code != null) {
+        defaultIrsCodeBySortCode.set(
+          `${sortCode.owner_id}:${sortCode.key}`,
+          sortCode.default_irs_code,
+        );
+      }
+    }
+    const codes = irsCodesByEntity(
+      classificationTimeline.entitiesAt(financialEntities, classifiedYear),
+      defaultIrsCodeBySortCode,
+    );
+    if (dividendTaxCategoryId && !codes.has(dividendTaxCategoryId)) {
+      codes.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
+    }
+    return codes;
+  };
+  const irsCodeByEntity = irsCodesAt(year);
+
+  const issues: Shaam6111Issue[] = [];
 
   // P&L for the tax year, and retained earnings from the P&L of every year up to it
   const yearNetByEntity = netAmountsByFinancialEntity(ledgerByYear.get(year) ?? []);
   const profitAndLoss = buildProfitAndLossEntries(yearNetByEntity, irsCodeByEntity);
   const cumulativeNetByEntity = netAmountsByFinancialEntity(ledgerRecords);
-  const cumulativeProfitAndLoss = buildProfitAndLossEntries(cumulativeNetByEntity, irsCodeByEntity);
+  // Where an entity or a sort code was classified differently in an earlier year, the amounts of
+  // that year keep the nature they were reported with: what was profit or loss then stays in the
+  // retained earnings, and what was a balance moves to the line the entity has in the report year.
+  const cumulative =
+    classificationTimeline.hasEntityHistory || classificationTimeline.hasSortCodeHistory
+      ? cumulativeNetByYearlyClassification(ledgerByYear, irsCodeByEntity, irsCodesAt)
+      : { net: cumulativeNetByEntity, irsCodes: irsCodeByEntity };
+  const cumulativeProfitAndLoss = buildProfitAndLossEntries(cumulative.net, cumulative.irsCodes);
   const balanceSheet = buildBalanceSheetEntries(
-    cumulativeNetByEntity,
-    irsCodeByEntity,
+    cumulative.net,
+    cumulative.irsCodes,
     retainedProfitFromProfitAndLoss(cumulativeProfitAndLoss),
     countRoundedLines(cumulativeProfitAndLoss, 'profitAndLoss'),
   );
