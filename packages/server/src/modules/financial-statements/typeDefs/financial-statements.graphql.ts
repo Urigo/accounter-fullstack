@@ -12,12 +12,14 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
 
-    " The annual financial statements (דוחות כספיים) of a business for one year, as the document prints: the balance sheet (מאזן, statement of financial position), the profit and loss statement (דוח רווח והפסד) with the retained earnings movement, the notes (ביאורים), the auditor's report and who signs, with the prior year beside the current one (comparatives), and the checks that say whether the document is ready. Computed on every read from the ledger, the year's balance sheet and profit and loss dynamic report templates and the saved settings, so it is a draft. Null when the year has no settings yet: start them with initializeFinancialStatementsSettings. Amounts are in the business's local currency "
+    " The annual financial statements (דוחות כספיים) of a business for one year, as the document prints: the balance sheet (מאזן, statement of financial position), the profit and loss statement (דוח רווח והפסד) with the retained earnings movement, the notes (ביאורים), the auditor's report and who signs, with the prior year beside the current one (comparatives), and the checks that say whether the document is ready. By default a draft: computed on every read from the ledger, the year's balance sheet and profit and loss dynamic report templates and the saved settings. With version FINAL, the copy that was stored when the year was finalized (finalizeFinancialStatements), unchanged by later changes to the books or the settings. The prior-year figures are those the prior year's finalized statements printed, once that year is finalized. Null when the year has no settings yet (start them with initializeFinancialStatementsSettings), and for version FINAL when the year is not finalized. Amounts are in the business's local currency "
     financialStatements(
       " the year of the statements, such as 2025: the profit and loss covers the year, the balance sheet is as of its 31 December "
       year: Int!
       " the business; omitted = the request's active business. An explicit one must be within your read scope, with you as its owner or accountant "
       ownerId: UUID
+      " DRAFT (the default): the statements as computed now. FINAL: the finalized copy as it was stored, null when the year is not finalized "
+      version: FinancialStatementsVersion = DRAFT
     ): FinancialStatements @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
@@ -46,6 +48,18 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Finalizes the annual financial statements (דוחות כספיים) of a business for one year: computes the document as financialStatements does at that moment and stores it as the year's final copy, with who finalized it and when. The final copy no longer changes with the books or the settings, it is what financialStatements returns for version FINAL, and its figures are the prior-year figures (comparatives) of the next year's statements. Also marks step 12 of the year's annual audit as completed. Refused when the year has no settings. When a check of the document is FAIL it is refused unless a reason is given, and the reason is stored. Finalizing a year again replaces its final copy, which cannot be brought back; the replacement is recorded in the audit log. Returns the final copy "
+    finalizeFinancialStatements(
+      " the year to finalize, such as 2025 "
+      year: Int!
+      " the business; omitted = the request's active business, which an explicit one must equal for the write to go through "
+      ownerId: UUID
+      " why the statements are finalized although a check fails, in a few words; required only then. Stored with the final copy "
+      reason: String
+    ): FinancialStatements!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
   }
 
   " The settings of a business's annual financial statements (דוחות כספיים) for one year, and what a year with no settings would start from "
@@ -78,9 +92,17 @@ export default gql`
     FINAL
   }
 
+  " Which copy of a year's financial statements to read "
+  enum FinancialStatementsVersion {
+    " the statements as computed now from the books and the settings "
+    DRAFT
+    " the copy stored when the year was finalized "
+    FINAL
+  }
+
   " Where the prior-year figures (comparatives) of the financial statements come from "
   enum FinancialStatementsPriorSource {
-    " the figures the prior year's finalized statements printed "
+    " the figures the prior year's finalized statements printed; a line they did not print takes its figure from the books, and the prior-year check names it "
     FINALIZED
     " computed from the ledger with this year's templates and settings, because the prior year was not finalized here "
     BOOKS
@@ -114,7 +136,7 @@ export default gql`
 
   " The annual financial statements (דוחות כספיים) of a business for one year, as the document prints "
   type FinancialStatements {
-    " the owner ID and the year, joined with a colon "
+    " the owner ID and the year, joined with a colon; the final copy adds :final, so the draft and the final copy of a year are two objects "
     id: ID!
     " the version of the document's shape "
     version: Int!
@@ -124,8 +146,12 @@ export default gql`
     year: Int!
     " DRAFT: computed now from the books. FINAL: the stored copy of a finalized year "
     status: FinancialStatementsStatus!
-    " when the year's statements were finalized; null while they are a draft "
+    " when the year's statements were finalized, on the draft as on the final copy; null when the year was never finalized "
     finalizedAt: DateTime
+    " why the year was finalized although a check failed, as typed by whoever finalized it; null when no reason was given or the year is not finalized "
+    finalizeReason: String
+    " on a draft of a finalized year: whether the document as computed now prints differently from the final copy (a line, a caption, a printed figure, a note, the contents, the auditor's report, the approval or a footnote; the checks do not count), so the year would need finalizing again to match. Null when the year is not finalized, and on the final copy itself "
+    differsFromFinal: Boolean
     " the balance sheet date and the end of the profit and loss year: 31 December of the year "
     periodEnd: TimelessDate!
     " the end of the prior year, the date of the comparatives "
@@ -136,7 +162,7 @@ export default gql`
     balanceSheetTemplateName: String
     " the name of the dynamic report template the profit and loss statement was built from; null when none is chosen, and then its lines have no amounts "
     profitAndLossTemplateName: String
-    " whether the prior year prints beside the current one (comparatives). False when the settings turn it off or the prior year has no figure at all; every prior amount is then null "
+    " whether the prior year prints beside the current one (comparatives). False when the settings turn it off, or when the prior year was not finalized and has no figure in the books; every prior amount is then null "
     hasComparatives: Boolean!
     " where the prior-year amounts come from "
     priorSource: FinancialStatementsPriorSource!
@@ -156,7 +182,7 @@ export default gql`
     auditorReport: FinancialStatementsAuditorReport
     " when the statements were approved and who signs them "
     approval: FinancialStatementsApproval!
-    " the footnotes the lines refer to by their marker "
+    " the footnotes the lines refer to by their marker: the remark of each prior-year figure the settings override, numbered in print order "
     footnotes: [FinancialStatementsFootnote!]!
     " the checks of the document: whether the balance sheet balances, every account is placed, the notes add up and are reviewed. A FAIL is something to fix before the statements are final "
     checks: [FinancialStatementsCheck!]!
@@ -214,9 +240,9 @@ export default gql`
     noteNumber: Int
     " the current year's amount; null for a heading, and when the statement has no template "
     current: FinancialStatementsFigure
-    " the prior year's amount (the comparative); null for a heading, and when the prior year is not shown "
+    " the prior year's amount (the comparative): the figure the settings override it with, else the one the prior year's finalized statements printed for this line, else computed from the books. Null for a heading, and when the prior year is not shown "
     prior: FinancialStatementsFigure
-    " the marker of the footnote that belongs to the line; null when it has none "
+    " the marker of the footnote that belongs to the line, which a line with an overridden prior-year figure has; null when it has none "
     footnote: String
   }
 
@@ -318,7 +344,7 @@ export default gql`
 
   " A check of the financial statements: one thing that must hold for the document to be right "
   type FinancialStatementsCheck {
-    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (assets equal liabilities and equity), retained-earnings (the movement ends at the balance sheet's retained earnings), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), notes-reviewed (the notes are reviewed and the texts complete) or shown-sums (where rounded figures do not add up to their rounded total) "
+    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (assets equal liabilities and equity), retained-earnings (the movement ends at the balance sheet's retained earnings), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), prior-year (the prior year was finalized, its figures are the ones printed here, and the year opens at its closing retained earnings), notes-reviewed (the notes are reviewed and the texts complete) or shown-sums (where rounded figures do not add up to their rounded total) "
     key: String!
     " PASS, FAIL or INFO "
     status: FinancialStatementsCheckStatus!

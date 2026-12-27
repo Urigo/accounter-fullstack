@@ -7,6 +7,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import type { StatementsSettings } from '../modules/financial-statements/helpers/settings.helper.js';
+import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import {
   accountId,
@@ -75,15 +76,15 @@ const YEAR = LAST_YEAR;
 // GraphQL
 // ---------------------------------------------------------------------------------------------
 
-const STATEMENTS = /* GraphQL */ `
-  query FinancialStatementsIntegration($year: Int!, $ownerId: UUID) {
-    financialStatements(year: $year, ownerId: $ownerId) {
+const STATEMENTS_FIELDS = /* GraphQL */ `
       id
       version
       ownerId
       year
       status
       finalizedAt
+      finalizeReason
+      differsFromFinal
       periodEnd
       priorPeriodEnd
       company {
@@ -170,9 +171,9 @@ const STATEMENTS = /* GraphQL */ `
         message
         details
       }
-    }
-  }
+`;
 
+const STATEMENT_ROW_FRAGMENT = /* GraphQL */ `
   fragment StatementRow on FinancialStatementsRow {
     key
     kind
@@ -190,6 +191,28 @@ const STATEMENTS = /* GraphQL */ `
       text
     }
   }
+`;
+
+const STATEMENTS = /* GraphQL */ `
+  query FinancialStatementsIntegration(
+    $year: Int!
+    $ownerId: UUID
+    $version: FinancialStatementsVersion
+  ) {
+    financialStatements(year: $year, ownerId: $ownerId, version: $version) {
+      ${STATEMENTS_FIELDS}
+    }
+  }
+  ${STATEMENT_ROW_FRAGMENT}
+`;
+
+const FINALIZE = /* GraphQL */ `
+  mutation FinancialStatementsIntegrationFinalize($year: Int!, $ownerId: UUID, $reason: String) {
+    finalizeFinancialStatements(year: $year, ownerId: $ownerId, reason: $reason) {
+      ${STATEMENTS_FIELDS}
+    }
+  }
+  ${STATEMENT_ROW_FRAGMENT}
 `;
 
 const SETTINGS_FIELDS = /* GraphQL */ `
@@ -270,6 +293,8 @@ type Statements = {
   year: number;
   status: string;
   finalizedAt: string | null;
+  finalizeReason: string | null;
+  differsFromFinal: boolean | null;
   periodEnd: string;
   priorPeriodEnd: string;
   company: { name: string; registrationNumber: string | null };
@@ -303,17 +328,28 @@ type SettingsInfo = {
 type GraphQLResponse<T> = {
   data?: T | null;
   errors?: Array<{ message: string; extensions?: { code?: string } }>;
+  extensions?: {
+    transaction?: { mode: string; committed: boolean };
+    confirmation?: { token: string; header: string; fields: string[] };
+  };
 };
 
 type Yoga = { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 let db: TestDatabase;
 let yoga: Yoga;
 let outsiderYoga: Yoga;
+/** The owner's requests as the server takes them from an AI agent, with the agent rules on */
+let agentYoga: Yoga;
 
-async function executeRaw<T>(query: string, variables: Record<string, unknown>, app: Yoga = yoga) {
+async function executeRaw<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  app: Yoga = yoga,
+  headers: Record<string, string> = {},
+) {
   const response = await app.fetch('http://localhost/graphql', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ query, variables }),
   });
   return (await response.json()) as GraphQLResponse<T>;
@@ -325,8 +361,37 @@ async function execute<T>(query: string, variables: Record<string, unknown>): Pr
   return json.data!;
 }
 
-const readStatements = (year: number, app: Yoga = yoga, ownerId: string | null = OWNER_ID) =>
-  executeRaw<{ financialStatements: Statements | null }>(STATEMENTS, { year, ownerId }, app);
+const readStatements = (
+  year: number,
+  app: Yoga = yoga,
+  ownerId: string | null = OWNER_ID,
+  version: 'DRAFT' | 'FINAL' | null = null,
+) =>
+  executeRaw<{ financialStatements: Statements | null }>(
+    STATEMENTS,
+    { year, ownerId, version },
+    app,
+  );
+
+/** The finalized copy of a year; null when it is not finalized. */
+async function finalOf(year: number): Promise<Statements | null> {
+  const { data, errors } = await readStatements(year, yoga, OWNER_ID, 'FINAL');
+  expect(errors).toBeUndefined();
+  return data!.financialStatements;
+}
+
+const finalize = (
+  year: number,
+  reason: string | null = null,
+  app: Yoga = yoga,
+  headers: Record<string, string> = {},
+) =>
+  executeRaw<{ finalizeFinancialStatements: Statements }>(
+    FINALIZE,
+    { year, ownerId: OWNER_ID, reason },
+    app,
+    headers,
+  );
 
 async function statementsOf(year: number): Promise<Statements> {
   const { data, errors } = await readStatements(year);
@@ -361,6 +426,9 @@ async function withOwnerClient<T>(fn: (client: PoolClient) => Promise<T>): Promi
 async function removeCompany() {
   const owners = [OWNER_ID, OUTSIDER_BUSINESS_ID];
   await withOwnerClient(async client => {
+    await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = ANY($1)`, [
+      owners,
+    ]);
     for (const table of [
       'financial_statements',
       'annual_audit_step_status',
@@ -1034,8 +1102,11 @@ const statuses = (statements: Statements): Record<string, string> =>
 const checkOf = (statements: Statements, key: string) =>
   statements.checks.find(check => check.key === key)!;
 
-/** Every check that can fail passes; the one about rounding only informs. */
-function expectChecksPass(statements: Statements) {
+/**
+ * Every check of the year's own books passes, and the one about rounding only informs. The check
+ * of the prior year fails for as long as that year has figures and is not finalized.
+ */
+function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
   const { 'shown-sums': shownSums, ...others } = statuses(statements);
   expect(others).toEqual({
     links: 'PASS',
@@ -1044,6 +1115,7 @@ function expectChecksPass(statements: Statements) {
     'retained-earnings': 'PASS',
     'profit-equals-ledger': 'PASS',
     'note-totals': 'PASS',
+    'prior-year': priorYear,
     'notes-reviewed': 'PASS',
   });
   expect(['PASS', 'INFO']).toContain(shownSums);
@@ -1076,6 +1148,22 @@ beforeAll(async () => {
     });
   yoga = yogaFor(USER_ID);
   outsiderYoga = yogaFor(OUTSIDER_ID);
+  agentYoga = createYoga({
+    maskedErrors: false,
+    logging: false,
+    plugins: [
+      dbCleanupPlugin(),
+      // the same order as the server: the agent rules before the modules plugin
+      ...agentPlugins(transformedSchema, { confirmationSecret: 'financial-statements-test-secret' }),
+      useGraphQLModules(application),
+      useSchema(transformedSchema),
+    ],
+    context: () => ({
+      env,
+      pool: db.getPool(),
+      rawAuth: { authType: 'devBypass', token: USER_ID },
+    }),
+  });
   await createTemplates();
 });
 
@@ -1218,6 +1306,8 @@ describe('financial statements', () => {
       year: YEAR,
       status: 'DRAFT',
       finalizedAt: null,
+      finalizeReason: null,
+      differsFromFinal: null,
       periodEnd: '2025-12-31',
       priorPeriodEnd: '2024-12-31',
       company: { name: COMPANY, registrationNumber: REGISTRATION_NUMBER },
@@ -1273,10 +1363,15 @@ describe('financial statements', () => {
       'retained-earnings',
       'profit-equals-ledger',
       'note-totals',
+      'prior-year',
       'notes-reviewed',
       'shown-sums',
     ]);
-    expectChecksPass(statements);
+    // 2024 has figures and is not finalized yet: its column is computed from the books
+    expectChecksPass(statements, 'FAIL');
+    expect(checkOf(statements, 'prior-year').message).toBe(
+      'The books of 2024 have figures and its financial statements are not finalized: finalize 2024 first, or accept prior-year figures computed from the books.',
+    );
   });
 
   it('prints the figures of the year as a reader would see them', async () => {
@@ -1460,7 +1555,7 @@ describe('financial statements', () => {
         ]);
       });
     }
-    expectChecksPass(await statementsOf(YEAR));
+    expectChecksPass(await statementsOf(YEAR), 'FAIL');
   });
 
   it('builds an earlier year from the templates its settings name', async () => {
@@ -1504,7 +1599,7 @@ describe('financial statements', () => {
     expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
     expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
     expect(statements.notes).toEqual(expected.notes);
-    expectChecksPass(statements);
+    expectChecksPass(statements, 'FAIL');
 
     // A profit after a loss: the year's own figure names each line.
     expect(printed(statements.profitAndLoss.rows)).toEqual(
@@ -1547,7 +1642,8 @@ describe('financial statements', () => {
     expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
     expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
     expect(statements.notes).toEqual(expected.notes);
-    expectChecksPass(statements);
+    // nothing was booked before the first year, so there is no prior year to finalize
+    expectChecksPass(statements, 'PASS');
 
     // no figure of a prior year anywhere
     const everyRow = [
@@ -1602,5 +1698,427 @@ describe('financial statements', () => {
     const own = await readStatements(YEAR, outsiderYoga, null);
     expect(own.errors).toBeUndefined();
     expect(own.data).toEqual({ financialStatements: null });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finalizing
+// ---------------------------------------------------------------------------------------------
+
+const AGENT_HEADERS = { 'x-agent-client': 'mcp/test; client=vitest' };
+/** A receipt from a customer booked into 2024 after 2024 was finalized */
+const LATE_CHARGE_ID = makeUUID('charge', 'financial-statements-example:late-receipt');
+
+/** Every row of the document that carries figures, in print order. */
+const figureRows = (statements: Statements): Row[] =>
+  [
+    ...statements.balanceSheet.rows,
+    ...statements.profitAndLoss.rows,
+    ...(statements.retainedEarnings?.rows ?? []),
+    ...statements.notes.flatMap(note =>
+      note.blocks.flatMap(block =>
+        block.__typename === 'FinancialStatementsBreakdownBlock'
+          ? [...block.rows, block.total]
+          : [],
+      ),
+    ),
+  ].filter(row => row.kind !== 'HEADING');
+
+/** What a reader sees of a document: everything but its checks and how it was read. */
+const printedDocument = ({
+  id: _id,
+  checks: _checks,
+  status: _status,
+  finalizedAt: _finalizedAt,
+  finalizeReason: _finalizeReason,
+  differsFromFinal: _differsFromFinal,
+  ...printedPart
+}: Statements) => printedPart;
+
+async function storedRow(year: number) {
+  return withOwnerClient(async client => {
+    const { rows } = await client.query<{
+      finalized: boolean;
+      finalized_at: Date | null;
+      finalized_by: string | null;
+      finalize_reason: string | null;
+    }>(
+      `SELECT final_model IS NOT NULL AS finalized, finalized_at, finalized_by, finalize_reason
+       FROM ${qualifyTable('financial_statements')} WHERE owner_id = $1 AND year = $2`,
+      [OWNER_ID, year],
+    );
+    return rows[0];
+  });
+}
+
+async function auditStep12(year: number) {
+  return withOwnerClient(async client => {
+    const { rows } = await client.query<{ status: string; completed_at: Date | null }>(
+      `SELECT status, completed_at FROM ${qualifyTable('annual_audit_step_status')}
+       WHERE owner_id = $1 AND year = $2 AND step_id = '12'`,
+      [OWNER_ID, year],
+    );
+    return rows[0];
+  });
+}
+
+async function auditLogOf(year: number) {
+  return withOwnerClient(async client => {
+    const { rows } = await client.query<{
+      action: string;
+      user_id: string | null;
+      details: { year: number; failedChecks: string[]; reason?: string; replaced?: object };
+    }>(
+      `SELECT action, user_id, details FROM ${qualifyTable('audit_logs')}
+       WHERE business_id = $1 AND entity = 'FinancialStatements' AND entity_id = $2
+       ORDER BY created_at`,
+      [OWNER_ID, `${OWNER_ID}:${year}`],
+    );
+    return rows;
+  });
+}
+
+// These build on the three years above, and on each other, in order.
+describe('finalizing the financial statements', () => {
+  /** The statements of 2024 as they were finalized */
+  let final2024: Statements;
+
+  it('refuses a year that has no settings', async () => {
+    const { data, errors } = await finalize(2022);
+    expect(data ?? null).toBeNull();
+    expect(errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(errors?.[0]?.message).toBe(
+      'The financial statements of 2022 have no settings, so there is nothing to finalize; start them with initializeFinancialStatementsSettings.',
+    );
+  });
+
+  it('refuses a year with a failing check until a reason is given', async () => {
+    // 2023 is not finalized, so the prior year of 2024 is computed from the books
+    expect(await finalOf(2024)).toBeNull();
+    for (const reason of [null, '   ']) {
+      const { data, errors } = await finalize(2024, reason);
+      expect(data ?? null).toBeNull();
+      expect(errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+      expect(errors?.[0]?.message).toBe(
+        'The financial statements of 2024 have checks that fail (prior-year); fix them, or give a reason to finalize the statements as they are.',
+      );
+    }
+    expect(await finalOf(2024)).toBeNull();
+    expect(await storedRow(2024)).toMatchObject({ finalized: false, finalized_at: null });
+    expect(await auditStep12(2024)).toBeUndefined();
+  });
+
+  it('stores the document of the year as computed, with who finalized it and why', async () => {
+    const draft = await statementsOf(2024);
+    expect(draft).toMatchObject({ status: 'DRAFT', finalizedAt: null, differsFromFinal: null });
+
+    const reason = '  The statements of 2023 were signed before the books moved here  ';
+    const { data, errors } = await finalize(2024, reason);
+    expect(errors).toBeUndefined();
+    final2024 = data!.finalizeFinancialStatements;
+    expect(final2024).toMatchObject({
+      // an object of its own beside the draft, for a client that stores objects by id
+      id: `${OWNER_ID}:2024:final`,
+      status: 'FINAL',
+      year: 2024,
+      priorSource: 'BOOKS',
+      finalizeReason: reason.trim(),
+      differsFromFinal: null,
+    });
+    expect(Date.parse(final2024.finalizedAt!)).toBeGreaterThan(Date.now() - 60_000);
+    expect(printedDocument(final2024)).toEqual(printedDocument(draft));
+    // the checks are stored as they stood
+    expect(final2024.checks).toEqual(draft.checks);
+
+    // what was returned is what is stored, and what the final version reads
+    expect(await finalOf(2024)).toEqual(final2024);
+    expect(await storedRow(2024)).toMatchObject({
+      finalized: true,
+      finalized_by: USER_ID,
+      finalize_reason: reason.trim(),
+    });
+    // the draft is still computed, and knows it has a final copy that prints the same
+    expect(await statementsOf(2024)).toMatchObject({
+      id: `${OWNER_ID}:2024`,
+      status: 'DRAFT',
+      finalizedAt: final2024.finalizedAt,
+      finalizeReason: reason.trim(),
+      differsFromFinal: false,
+    });
+
+    // step 12 of the year's annual audit is done, and the audit log has the action
+    expect(await auditStep12(2024)).toMatchObject({ status: 'COMPLETED' });
+    expect(await auditLogOf(2024)).toEqual([
+      {
+        action: 'FINANCIAL_STATEMENTS_FINALIZED',
+        user_id: USER_ID,
+        details: { year: 2024, failedChecks: ['prior-year'], reason: reason.trim() },
+      },
+    ]);
+  });
+
+  it('prints the finalized figures as the prior year of the next year, figure for figure', async () => {
+    const statements = await statementsOf(YEAR);
+    expect(statements).toMatchObject({ hasComparatives: true, priorSource: 'FINALIZED' });
+    expectChecksPass(statements, 'PASS');
+    expect(checkOf(statements, 'prior-year').message).toBe(
+      'The prior-year figures are those the finalized statements of 2024 printed, and the year opens at their closing retained earnings.',
+    );
+
+    const printedThen = new Map<string, Figure>();
+    for (const row of figureRows(final2024)) {
+      printedThen.set(row.key, row.current!);
+    }
+    const rows = figureRows(statements);
+    expect(rows.length).toBeGreaterThan(50);
+    const leftOutThen: string[] = [];
+    for (const row of rows) {
+      const figureThen = printedThen.get(row.key);
+      if (figureThen) {
+        expect(row.prior, row.key).toEqual(figureThen);
+      } else {
+        // a row 2024 left out had nothing to show then
+        leftOutThen.push(row.key);
+        expect(row.prior, row.key).toMatchObject({ shown: 0, text: '-' });
+      }
+    }
+    // no income tax and no dividend in 2024 or before it
+    expect(leftOutThen).toEqual(
+      expect.arrayContaining(['incomeTax', 'retainedEarningsMovement.dividend']),
+    );
+
+    // the design studio was paid ahead in 2024 and is owed in 2025: an advance in the prior column
+    const [debtors] = statements.notes.find(note => note.key === 'debtors')!.blocks;
+    const advances = rowOf((debtors as { rows: Row[] }).rows, 'debtors.supplierAdvances');
+    expect(printed([advances])).toEqual([['מקדמות לספקים', '28,444', '35,100']]);
+    // the books have not moved since, so it is also what they give
+    const expected = documentOf(BOOKS, YEAR, true);
+    expect(statements.balanceSheet).toEqual(expected.balanceSheet);
+    expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
+    expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
+    expect(statements.notes).toEqual(expected.notes);
+    // rounded each on its own in 2024, the figures still do not add up to every printed total
+    expect(checkOf(final2024, 'shown-sums').details.filter(detail => detail.includes('in 2024')))
+      .toEqual(
+        checkOf(statements, 'shown-sums').details.filter(detail => detail.includes('in 2024')),
+      );
+  });
+
+  it('keeps the comparatives when the books of the finalized year change, and says which rows moved', async () => {
+    const before = await statementsOf(YEAR);
+    await withOwnerClient(async client => {
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description)
+         VALUES ($1, $2, 'A receipt of 2024 that was booked late')`,
+        [LATE_CHARGE_ID, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('ledger_records')}
+           (owner_id, charge_id, currency, invoice_date, value_date,
+            debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+         VALUES ($1, $2, 'ILS', '2024-12-30', '2024-12-30', $3, 1234.56, $4, 1234.56)`,
+        [OWNER_ID, LATE_CHARGE_ID, accountId('bankIls'), accountId('customerOrchard')],
+      );
+    });
+    try {
+      const statements = await statementsOf(YEAR);
+      // the prior column is what 2024 printed, to the agora
+      expect(figureRows(statements).map(row => [row.key, row.prior])).toEqual(
+        figureRows(before).map(row => [row.key, row.prior]),
+      );
+      expect(statements.priorSource).toBe('FINALIZED');
+
+      const exact = (amount: number) =>
+        amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const cash = rowOf(final2024.balanceSheet.rows, 'cash').current!.exact;
+      const customers = rowOf(final2024.balanceSheet.rows, 'customers').current!.exact;
+      expect(checkOf(statements, 'prior-year')).toEqual({
+        key: 'prior-year',
+        status: 'INFO',
+        message:
+          'The prior-year figures are those the finalized statements of 2024 printed, and the books of 2024 have changed since: the comparatives were not changed.',
+        details: [
+          `"מזומנים ושווי מזומנים": the finalized statements of 2024 printed ${exact(cash)}, and the books of 2024 now give ${exact(cash + 1234.56)}.`,
+          `"לקוחות": the finalized statements of 2024 printed ${exact(customers)}, and the books of 2024 now give ${exact(customers - 1234.56)}.`,
+        ],
+      });
+      // the draft of 2024 itself has moved away from its final copy
+      expect(await statementsOf(2024)).toMatchObject({ status: 'DRAFT', differsFromFinal: true });
+      expect(await finalOf(2024)).toEqual(final2024);
+    } finally {
+      await withOwnerClient(async client => {
+        await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
+          LATE_CHARGE_ID,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [
+          LATE_CHARGE_ID,
+        ]);
+      });
+    }
+    expectChecksPass(await statementsOf(YEAR), 'PASS');
+  });
+
+  it('prints an override of a prior-year figure with its remark as a footnote', async () => {
+    const remark = 'סווג מחדש לצורכי השוואה';
+    const printedThen = rowOf(final2024.balanceSheet.rows, 'customers').current!;
+    const exact = (amount: number) =>
+      amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // a shekel more than 2024 printed: the column still adds up, to what rounding explains
+    const amount = printedThen.exact + 1;
+    await saveSettings(YEAR, { ...completed, priorOverrides: { customers: { amount, remark } } });
+    try {
+      const statements = await statementsOf(YEAR);
+      const customers = rowOf(statements.balanceSheet.rows, 'customers');
+      expect(customers.prior).toEqual(figure(Math.round(amount * 100)));
+      expect(customers.prior?.shown).toBe(printedThen.shown + 1);
+      expect(customers.footnote).toBe('1');
+      expect(statements.footnotes).toEqual([{ marker: '1', text: remark }]);
+      expect(figureRows(statements).filter(row => row.footnote !== null)).toHaveLength(1);
+      // every other row keeps what 2024 printed
+      expect(rowOf(statements.balanceSheet.rows, 'cash').prior).toEqual(
+        rowOf(final2024.balanceSheet.rows, 'cash').current,
+      );
+      expect(checkOf(statements, 'prior-year')).toMatchObject({
+        status: 'INFO',
+        details: [
+          `"לקוחות" prints a prior-year figure of ${exact(amount)} that the settings override, with the remark "${remark}".`,
+        ],
+      });
+
+      // an override the rest of the column contradicts fails the check, and is not called rounding
+      await saveSettings(YEAR, {
+        ...completed,
+        priorOverrides: { customers: { amount: printedThen.exact + 5000, remark } },
+      });
+      const contradicted = await statementsOf(YEAR);
+      const check = checkOf(contradicted, 'prior-year');
+      expect(check.status).toBe('FAIL');
+      expect(check.details).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /^"סה"כ נכסים שוטפים" in 2024: .* they differ by 5,000, which is more than rounding explains\.$/,
+          ),
+          expect.stringMatching(
+            /^In 2024 the debit side items of the balance sheet print .* which differ by 5,000, more than rounding explains\.$/,
+          ),
+        ]),
+      );
+      expect(
+        checkOf(contradicted, 'shown-sums').details.filter(detail => detail.includes('5,000')),
+      ).toEqual([]);
+    } finally {
+      await saveSettings(YEAR, completed);
+    }
+    expect((await statementsOf(YEAR)).footnotes).toEqual([]);
+  });
+
+  it('keeps the final copy of a year when its settings change, and tells the draft apart', async () => {
+    // every check passes now that 2024 is finalized: no reason is needed
+    const { data, errors } = await finalize(YEAR);
+    expect(errors).toBeUndefined();
+    const final = data!.finalizeFinancialStatements;
+    expect(final).toMatchObject({ status: 'FINAL', priorSource: 'FINALIZED', finalizeReason: null });
+    expect(await statementsOf(YEAR)).toMatchObject({ status: 'DRAFT', differsFromFinal: false });
+    expect(await auditStep12(YEAR)).toMatchObject({ status: 'COMPLETED' });
+
+    const relabeled: StatementsSettings = {
+      ...completed,
+      statements: {
+        ...completed.statements,
+        balanceSheet: completed.statements.balanceSheet.map(row =>
+          row.key === 'cash' ? { ...row, label: 'מזומנים בבנקים' } : row,
+        ),
+      },
+    };
+    await saveSettings(YEAR, relabeled);
+
+    const stored = await finalOf(YEAR);
+    expect(stored).toEqual(final);
+    expect(rowOf(stored!.balanceSheet.rows, 'cash').label).toBe('מזומנים ושווי מזומנים');
+    const draft = await statementsOf(YEAR);
+    expect(draft).toMatchObject({
+      status: 'DRAFT',
+      finalizedAt: final.finalizedAt,
+      differsFromFinal: true,
+    });
+    expect(rowOf(draft.balanceSheet.rows, 'cash').label).toBe('מזומנים בבנקים');
+  });
+
+  it('replaces the final copy when the year is finalized again, and records it', async () => {
+    const before = await storedRow(YEAR);
+    const first = await auditStep12(YEAR);
+    const { data, errors } = await finalize(YEAR, 'The cash line was renamed');
+    expect(errors).toBeUndefined();
+    const replaced = data!.finalizeFinancialStatements;
+    expect(rowOf(replaced.balanceSheet.rows, 'cash').label).toBe('מזומנים בבנקים');
+    expect(await finalOf(YEAR)).toEqual(replaced);
+    expect(await statementsOf(YEAR)).toMatchObject({ differsFromFinal: false });
+
+    const after = await storedRow(YEAR);
+    expect(after!.finalized_at!.getTime()).toBeGreaterThanOrEqual(before!.finalized_at!.getTime());
+    expect(after).toMatchObject({ finalize_reason: 'The cash line was renamed' });
+    // the step stays done, since when it first was
+    expect(await auditStep12(YEAR)).toEqual(first);
+    expect(await auditLogOf(YEAR)).toEqual([
+      {
+        action: 'FINANCIAL_STATEMENTS_FINALIZED',
+        user_id: USER_ID,
+        details: { year: YEAR, failedChecks: [] },
+      },
+      {
+        action: 'FINANCIAL_STATEMENTS_FINAL_REPLACED',
+        user_id: USER_ID,
+        details: {
+          year: YEAR,
+          failedChecks: [],
+          reason: 'The cash line was renamed',
+          replaced: {
+            finalizedAt: before!.finalized_at!.toISOString(),
+            finalizedBy: USER_ID,
+            reason: null,
+          },
+        },
+      },
+    ]);
+  });
+
+  it('is closed to a user of another business', async () => {
+    const before = await storedRow(YEAR);
+    const refused = await finalize(YEAR, 'Not mine to finalize', outsiderYoga);
+    expect(refused.data ?? null).toBeNull();
+    expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(await storedRow(YEAR)).toEqual(before);
+
+    const read = await readStatements(YEAR, outsiderYoga, OWNER_ID, 'FINAL');
+    expect(read.data?.financialStatements ?? null).toBeNull();
+    expect(read.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+  });
+
+  it('shows an AI agent what finalizing would store, and waits for a confirmation', async () => {
+    const year = FIRST_YEAR;
+    const preview = await finalize(year, null, agentYoga, AGENT_HEADERS);
+    expect(preview.errors).toHaveLength(1);
+    expect(preview.errors?.[0]?.extensions?.code).toBe('AGENT_CONFIRMATION_REQUIRED');
+    expect(preview.errors?.[0]?.message).toContain('Mutation.finalizeFinancialStatements');
+    // the preview: the final copy the mutation would return
+    expect(preview.data?.finalizeFinancialStatements).toMatchObject({ status: 'FINAL', year });
+    expect(preview.extensions?.transaction).toEqual({ mode: 'dryRun', committed: false });
+    expect(preview.extensions?.confirmation).toMatchObject({
+      header: 'x-agent-confirm',
+      fields: ['Mutation.finalizeFinancialStatements'],
+    });
+    // nothing was stored
+    expect(await storedRow(year)).toMatchObject({ finalized: false, finalized_at: null });
+    expect(await auditStep12(year)).toBeUndefined();
+    expect(await auditLogOf(year)).toEqual([]);
+
+    const confirmed = await finalize(year, null, agentYoga, {
+      ...AGENT_HEADERS,
+      'x-agent-confirm': preview.extensions!.confirmation!.token,
+    });
+    expect(confirmed.errors).toBeUndefined();
+    expect(confirmed.data?.finalizeFinancialStatements).toMatchObject({ status: 'FINAL', year });
+    expect(await storedRow(year)).toMatchObject({ finalized: true, finalized_by: USER_ID });
+    expect(await auditStep12(year)).toMatchObject({ status: 'COMPLETED' });
   });
 });

@@ -420,6 +420,56 @@ describe('validateStatementsSettings', () => {
     ]);
   });
 
+  it('accepts prior-year overrides of the rows of the retained earnings movement', () => {
+    const raw = validSettings();
+    raw.priorOverrides = {
+      'retainedEarningsMovement.opening': { amount: 100, remark: 'As signed' },
+      'retainedEarningsMovement.profit': { amount: -20.5, remark: '' },
+      'retainedEarningsMovement.dividend': { amount: -10, remark: '' },
+      'retainedEarningsMovement.closing': { amount: 69.5, remark: '' },
+    };
+    expect(validateStatementsSettings(raw).errors).toEqual([]);
+
+    // a movement has these four rows and no other, and settings without one have none
+    raw.priorOverrides = { 'retainedEarningsMovement.other': { amount: 1, remark: '' } };
+    expect(validateStatementsSettings(raw).errors).toEqual([
+      'The prior-year override "retainedEarningsMovement.other" does not name an item, a note row, a subtotal or a total of the statements.',
+    ]);
+    raw.priorOverrides = { 'retainedEarningsMovement.opening': { amount: 1, remark: '' } };
+    raw.retainedEarnings = null;
+    expect(validateStatementsSettings(raw).errors).toEqual([
+      'The prior-year override "retainedEarningsMovement.opening" does not name an item, a note row, a subtotal or a total of the statements.',
+    ]);
+  });
+
+  it('refuses a row or a note row whose key belongs to the retained earnings movement', () => {
+    const raw = validSettings();
+    raw.statements.balanceSheet[1]!.key = 'retainedEarningsMovement.opening';
+    const item = raw.statements.balanceSheet[2]!;
+    if (item.kind === 'item') {
+      item.noteRows![0]!.key = 'retainedEarningsMovement.mine';
+    }
+    expect(validateStatementsSettings(raw).errors).toEqual(
+      expect.arrayContaining([
+        'The key "retainedEarningsMovement.opening" starts with "retainedEarningsMovement.", which is kept for the rows of the retained earnings movement; give the row another key.',
+        'The key "retainedEarningsMovement.mine" starts with "retainedEarningsMovement.", which is kept for the rows of the retained earnings movement; give the row another key.',
+      ]),
+    );
+  });
+
+  it('refuses a prior-year override with an amount no statement could print', () => {
+    for (const amount of [1e13 + 1, -1e14, Number.POSITIVE_INFINITY, Number.NaN]) {
+      const raw = validSettings();
+      raw.priorOverrides = { cash: { amount, remark: '' } };
+      const { settings, errors } = validateStatementsSettings(raw);
+      expect(settings, String(amount)).toBeNull();
+      expect(errors[0]).toContain('priorOverrides.cash.amount');
+    }
+    const raw = validSettings();
+    raw.priorOverrides = { cash: { amount: -1e13, remark: '' } };
+    expect(validateStatementsSettings(raw).errors).toEqual([]);
+  });
+
   it('reports every problem at once', () => {
     const errors = errorsAfter(settings => {
       settings.retainedEarnings!.profitKey = 'missing';

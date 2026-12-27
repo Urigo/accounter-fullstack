@@ -249,7 +249,8 @@ describe('buildStatements: the whole document', () => {
   });
 
   it('passes every check, and reports where the rounded figures do not add up', () => {
-    expect(statuses(model)).toEqual({ ...ALL_PASS, 'shown-sums': 'INFO' });
+    // the prior year is computed from the books, which `statements-prior-year.helper.test.ts` covers
+    expect(statuses(model)).toEqual({ ...ALL_PASS, 'prior-year': 'FAIL', 'shown-sums': 'INFO' });
     expect(model.checks.map(check => check.key)).toEqual([
       'links',
       'all-placed',
@@ -257,6 +258,7 @@ describe('buildStatements: the whole document', () => {
       'retained-earnings',
       'profit-equals-ledger',
       'note-totals',
+      'prior-year',
       'notes-reviewed',
       'shown-sums',
     ]);
@@ -855,6 +857,46 @@ describe('buildStatements: the checks that fail', () => {
         'In 2024 the opening balance is 300.00, the result 900.10 and the dividend 0.00, which gives 1,200.10; the balance sheet has 1,100.10.',
       ],
     });
+  });
+
+  it('all-placed: a profit and loss account that the profit and loss template does not have', () => {
+    const model = buildStatements(
+      input({
+        // a new expense account that nobody put in the templates, used in both years
+        sums: sumsOf([
+          ...ENTRIES,
+          extra(2024, 'fines', 'bank', 40),
+          extra(2025, 'fines', 'bank', 120.5),
+          // a balance sheet account outside the templates is not a profit and loss one
+          extra(2025, 'bank', 'loan', 700),
+        ]),
+        accounts: new Map([
+          ...ACCOUNTS,
+          ['fines', { name: 'Fines', sortCode: 950 }],
+          ['loan', { name: 'Bank loan', sortCode: 550 }],
+        ]),
+      }),
+    );
+    expect(checkOf(model, 'all-placed')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        '"Bank loan" has a balance of -700.00 at the end of 2025 and is not in the balance sheet template.',
+        '"Fines" has a balance of 160.50 at the end of 2025 and is not in the balance sheet template.',
+        '"Fines" has a profit and loss sort code and a movement of 120.50 in 2025, and is not in the profit and loss template.',
+      ],
+    });
+  });
+
+  it('all-placed: such an account of the prior year alone is named with that year', () => {
+    const model = buildStatements(
+      input({
+        sums: sumsOf([...ENTRIES, extra(2024, 'fines', 'bank', 40)]),
+        accounts: new Map([...ACCOUNTS, ['fines', { name: 'Fines', sortCode: 950 }]]),
+      }),
+    );
+    expect(checkOf(model, 'all-placed').details).toContain(
+      '"Fines" has a profit and loss sort code and a movement of 40.00 in 2024, and is not in the profit and loss template.',
+    );
   });
 
   it('profit-equals-ledger: an account of another kind under a profit and loss row', () => {

@@ -262,4 +262,16 @@ export const notes: readonly Note[] = [
       'document with the prior year beside it and its checks. A failing check names the account, ' +
       'row or note to fix in the settings, the template or the books; then read again.',
   },
+  {
+    id: 'financial-statements-finalizing',
+    title: 'Finalizing financial statements, and where the prior-year figures come from',
+    body:
+      'finalizeAnnualFinancialStatements stores the document of a year as its final copy ' +
+      '(annualFinancialStatements with version FINAL), which later changes to the books or the ' +
+      'settings do not touch; differsFromFinal on the draft says when they have. The prior-year ' +
+      'figure of a row is, in this order: the override in the settings (printed with a ' +
+      'footnote), the figure the final copy of the prior year printed for the same row key, or ' +
+      'the books when that year is not finalized (priorSource BOOKS, and the prior-year check ' +
+      'fails). So finalize the years in order, earliest first.',
+  },
 ];
