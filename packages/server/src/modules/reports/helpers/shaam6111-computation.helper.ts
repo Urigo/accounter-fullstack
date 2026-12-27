@@ -104,40 +104,33 @@ export function isDebitNaturedProfitLossCode(code: number): boolean {
 }
 
 /**
- * P&L lines the form has on both sides, and the line a net amount moves to when it falls on the
- * other side: a net exchange rate gain on the financing expense line 5030 is financing income
- * (5130), and a net loss on the other capital gains line 5220 is another capital loss (5320).
- * These are the lines of financing expenses (1.9) against financing income (1.10), and of other
- * income (1.11) against other expenses (1.12), that name the same thing.
+ * P&L lines that are the two outcomes of one thing, and the line a net amount moves to when it
+ * falls on the other side. The form names each pair as a gain and a loss of the same subject:
+ * - exchange rate differences: financing expenses in foreign currency (5030) and financing income
+ *   from exchange rate differences (5130)
+ * - revaluation of financial assets and liabilities: the same name under financing expenses (5050)
+ *   and financing income (5150)
+ * - capital gain (5210) and capital loss (5310) on the sale of fixed assets
+ * - other capital gain (5220) and other capital loss (5320)
+ *
+ * Lines that only share a counterparty or a catch-all name are left out on purpose: banking
+ * corporations (5010, 5110), related parties (5020, 5121; 5025, 5122), other financing (5090, 5190)
+ * and miscellaneous (5290, 5390). Interest paid and interest received are different things, so a
+ * net amount on the other side of such a line is more likely a wrong IRS code or booking than
+ * income, and validation should show it.
  *
  * Unlike the balance sheet, the move is decided per line, on the net of its accounts: a line whose
  * accounts net to its own side is reported as it is, whatever side each account is on.
  */
 const PROFIT_LOSS_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
-  // banking corporations
-  [5010, 5110],
-  [5110, 5010],
-  // related parties, in Israel and abroad
-  [5020, 5121],
-  [5121, 5020],
-  [5025, 5122],
-  [5122, 5025],
-  // exchange rate differences
   [5030, 5130],
   [5130, 5030],
-  // revaluation of financial assets and liabilities
   [5050, 5150],
   [5150, 5050],
-  // other financing: 5090 may be negative, so only the income line moves
-  [5190, 5090],
-  // capital gain ↔ capital loss, on fixed assets and other
   [5210, 5310],
   [5310, 5210],
   [5220, 5320],
   [5320, 5220],
-  // miscellaneous other income ↔ miscellaneous other expenses
-  [5290, 5390],
-  [5390, 5290],
 ]);
 
 const NEGATIVE_ALLOWED_PROFIT_LOSS_CODE_SET: ReadonlySet<number> = new Set(

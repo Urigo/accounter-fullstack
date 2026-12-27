@@ -262,10 +262,21 @@ describe('P&L lines whose accounts net to the other side', () => {
     expect(amountOf(entries, 5000)).toBe(-60);
   });
 
-  it('moves a net expense on other financing income (5190) to 5090', () => {
-    const entries = build([entry('other-financing', 'bank', 60)], [['other-financing', 5190]]);
-    expect(amountOf(entries, 5190)).toBe(0);
-    expect(amountOf(entries, 5090)).toBe(60);
+  it('leaves a line that has no gain-or-loss counterpart where it is', () => {
+    // bank charges refunded beyond the year's charges: not interest income from banks
+    const entries = build(
+      [entry('bank', 'bank-fees', 60), entry('other-income', 'bank', 20)],
+      [
+        ['bank-fees', 5010],
+        ['other-income', 5290],
+      ],
+    );
+    expect(amountOf(entries, 5010)).toBe(-60);
+    expect(amountOf(entries, 5110)).toBe(0);
+    expect(amountOf(entries, 5290)).toBe(-20);
+    expect(amountOf(entries, 5390)).toBe(0);
+    // validation still refuses the two lines, and the total over 5290
+    expect(negativeLines(entries)).toEqual([5010, 5200, 5290]);
   });
 
   it('gives an amount that rounds to zero no side', () => {
@@ -376,13 +387,19 @@ describe('P&L lines whose accounts net to the other side', () => {
       .map(Number)
       .filter(code => profitLossOppositeSideCode(code) != null);
 
-    it('cover the exchange rate and capital gain lines', () => {
-      expect(profitLossOppositeSideCode(5030)).toBe(5130);
-      expect(profitLossOppositeSideCode(5130)).toBe(5030);
-      expect(profitLossOppositeSideCode(5220)).toBe(5320);
-      expect(profitLossOppositeSideCode(5320)).toBe(5220);
-      expect(profitLossOppositeSideCode(5210)).toBe(5310);
-      expect(profitLossOppositeSideCode(5310)).toBe(5210);
+    it('are the four gain-or-loss pairs of the form, in both directions', () => {
+      expect(
+        pairedCodes.map(code => [code, profitLossOppositeSideCode(code)]).sort(([a], [b]) => a! - b!),
+      ).toEqual([
+        [5030, 5130],
+        [5050, 5150],
+        [5130, 5030],
+        [5150, 5050],
+        [5210, 5310],
+        [5220, 5320],
+        [5310, 5210],
+        [5320, 5220],
+      ]);
     });
 
     it('join an expense line and an income line, neither of them a total', () => {
