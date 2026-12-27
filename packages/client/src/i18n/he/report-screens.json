@@ -810,6 +810,7 @@
   "Amounts": "סכומים",
   "Parts ו to יח follow the printed form. A line you fill in is reported as you wrote it, 0 included; an empty line is left to what Accounter computes or to the default of its code, or out of the report. The number beside each line is its code in the transmitted file.": "חלקים ו עד יח מסודרים כמו בטופס המודפס. שורה שתמלאו תדווח כפי שנכתבה, כולל 0; שורה ריקה מקבלת את מה ש-Accounter מחשב או את ברירת המחדל של הקוד שלה, או נשארת מחוץ לדוח. המספר שליד כל שורה הוא הקוד שלה בקובץ המשודר.",
   "The code's default": "ברירת המחדל של הקוד",
+  "Filled in here, in place of {amount} ({source})": "מולא כאן, במקום {amount} ({source})",
   "Codes of the transmitted file that have no line on the printed form. Add one by its 3-digit code.": "קודים של הקובץ המשודר שאין להם שורה בטופס המודפס. מוסיפים קוד לפי 3 הספרות שלו.",
   "Code {code}": "קוד {code}",
   "Remove code {code}": "הסרת קוד {code}",

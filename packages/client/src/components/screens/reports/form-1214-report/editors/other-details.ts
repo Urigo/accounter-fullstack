@@ -53,7 +53,10 @@ export type OtherDetailsBlock = {
   allOrNothing?: boolean;
 };
 
-/** Field texts by path. `yesNo` holds `yes` / `no` / ``, `flag` holds `true` / ``. */
+/**
+ * Field texts by path. `yesNo` holds `yes` / `no` / ``; `flag` holds `true` / ``, or `false` for a
+ * stored explicit false the user has not touched.
+ */
 export type OtherDetailsValues = Record<string, string>;
 
 export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
@@ -225,7 +228,8 @@ function valueToText(kind: OtherDetailsFieldKind, value: unknown): string {
     case 'yesNo':
       return value === true ? 'yes' : value === false ? 'no' : '';
     case 'flag':
-      return value === true ? 'true' : '';
+      // An explicit `false` (set through the API) is kept as it is while the box stays unmarked
+      return value === true ? 'true' : value === false ? 'false' : '';
     case 'count':
     case 'number':
       return typeof value === 'number' ? numberToText(value) : '';
@@ -269,7 +273,7 @@ function parseField(field: OtherDetailsField, text: string): FieldParse {
     case 'yesNo':
       return { ok: true, value: text === 'yes' ? true : text === 'no' ? false : null };
     case 'flag':
-      return { ok: true, value: text === 'true' ? true : null };
+      return { ok: true, value: text === 'true' ? true : text === 'false' ? false : null };
     default: {
       const trimmed = text.trim();
       return { ok: true, value: trimmed === '' ? null : trimmed };
