@@ -80,6 +80,7 @@ function fakeInjector(
   taxExcludedCategoryIds: string[] = [],
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
   businessTrips: Array<{ id: string; name: string }> = [],
+  undatedBusinessTrips: Array<{ id: string; name: string }> = [],
 ) {
   const providers = new Map<unknown, unknown>([
     // no classification was ever changed from a tax year on
@@ -101,8 +102,15 @@ function fakeInjector(
         getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => businessTrips }],
-    // no trip has attendees: each one fails to summarise
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => businessTrips,
+        getUndatedBusinessTripsWithLedgerByDates: async () => undatedBusinessTrips,
+      },
+    ],
+    // the summary of every trip the fake gives fails, for lack of attendees. The real query gives
+    // no such trip (an integration test covers which trips it gives): any summary error will do
     [
       BusinessTripAttendeesProvider,
       { getBusinessTripsAttendeesByBusinessTripIdLoader: { load: async () => [] } },
@@ -241,15 +249,21 @@ describe('business trips that could not be summarised', () => {
       { id: 'trip-1', name: 'Berlin 05/2025' },
       { id: 'trip-2', name: 'New York 09/2025' },
     ];
+    // a trip with no attendee dates is in no year: the tax computation only learns its name
+    const undated = [{ id: 'trip-3', name: 'Undated trip' }];
     const result = await calculateYearTax(
-      fakeInjector([], STANDARD_SORT_CODES, trips),
+      fakeInjector([], STANDARD_SORT_CODES, trips, undated),
       YEAR,
       new Map([[YEAR, [revenue(1000)]]]),
     );
     expect(result.businessTripsExcessExpensesAmount).toBe(0);
-    expect(result.unsummarisedBusinessTrips).toEqual(['Berlin 05/2025', 'New York 09/2025']);
+    expect(result.unsummarisedBusinessTrips).toEqual([
+      'Undated trip',
+      'Berlin 05/2025',
+      'New York 09/2025',
+    ]);
     expect(unsummarisedBusinessTripsWarning(YEAR, result.unsummarisedBusinessTrips)).toBe(
-      `The excess expenses of ${YEAR} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: Berlin 05/2025, New York 09/2025. Complete the trips' attendees, dates and expenses`,
+      `The excess expenses of ${YEAR} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: Undated trip, Berlin 05/2025, New York 09/2025. Complete the trips' attendees, dates and expenses`,
     );
   });
 

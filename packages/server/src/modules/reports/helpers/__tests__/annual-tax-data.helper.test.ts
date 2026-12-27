@@ -100,7 +100,13 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
         getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;

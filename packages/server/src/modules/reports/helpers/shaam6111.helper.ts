@@ -507,9 +507,12 @@ export function taxAdjustmentIssues(
     }
   }
   // Until excess expenses moved to line 110 they were part of the computed 190, so a manual amount
-  // typed for 190 back then holds them too, and line 110 now counts them a second time
+  // typed for 190 back then holds them too, and line 110 now counts them a second time. Taxable
+  // income (500) is then off the tax computation, which the error above reports without saying
+  // why. With 500 on its computed amount the manual amounts count nothing twice.
   const excessExpenses = taxAdjustment.find(line => line.code === 110)?.amount ?? 0;
-  if ('190' in overrides && !('110' in overrides) && excessExpenses !== 0) {
+  const taxableIncomeMoved = taxAdjustment.find(line => line.code === 500)?.computedAmount != null;
+  if ('190' in overrides && !('110' in overrides) && excessExpenses !== 0 && taxableIncomeMoved) {
     issues.push({
       severity: 'WARNING',
       path: 'taxAdjustment.190',

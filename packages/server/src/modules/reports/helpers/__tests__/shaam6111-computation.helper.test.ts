@@ -901,6 +901,29 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(small, 200)).toBe(0);
   });
 
+  it('keeps the totals where they were when sums land on half a shekel', () => {
+    // the adjustments sum to 51.5 less a floating-point hair, which rounds to 51: adding what
+    // rounding 110 left after the other terms, rather than in its place, gave 52
+    const entries = buildTaxAdjustmentEntries({
+      ...baseInputs,
+      profitBeforeTax: 0.12,
+      profitAndLossTotal: 0,
+      researchAndDevelopmentAddBack: 14.89,
+      researchAndDevelopmentForTax: -10.21,
+      fines: 10.68,
+      untaxableGifts: 4.32,
+      businessTripsExcessExpenses: 14.42,
+      salaryExcessExpenses: 3.17,
+      reserves: 0,
+      nontaxableLinkage: 0,
+      donations: -0.07,
+      securitiesFairValue: 14.18,
+    });
+    expect(amountOf(entries, 110)).toBe(18);
+    expect(amountOf(entries, 370)).toBe(51);
+    expect(amountOf(entries, 400)).toBe(51);
+  });
+
   it('takes a manual amount for the excess expenses (110)', () => {
     const entries = buildTaxAdjustmentEntries({ ...baseInputs, overrides: new Map([[110, 40]]) });
     expect(amountOf(entries, 110)).toBe(40);

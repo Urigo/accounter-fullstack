@@ -713,7 +713,9 @@ describe('report1214', () => {
     expect(parsed.report.rdInvestments).toHaveLength(2);
   });
 
-  it('computes code 072 from the excess expenses in the books, and notes an override of it', async () => {
+  it('computes code 072 from the excess expenses in the books, warns about a trip that is in no year, and notes an override', async () => {
+    const TRIP_NAME = 'Report 1214 undated trip';
+    const tripId = makeUUID('business-trip', 'report-1214-undated-trip');
     const excessId = makeUUID('tax-category', 'report-1214-salary-excess');
     const bankId = makeUUID('tax-category', 'report-1214-excess-bank');
     const chargeId = makeUUID('charge', 'report-1214-excess-books');
@@ -732,6 +734,11 @@ describe('report1214', () => {
       await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
         OWNER_ID,
       ]);
+      await client.query(
+        `DELETE FROM ${qualifyTable('business_trip_charges')} WHERE charge_id = $1`,
+        [chargeId],
+      );
+      await client.query(`DELETE FROM ${qualifyTable('business_trips')} WHERE id = $1`, [tripId]);
       await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [chargeId]);
       for (const [id, , sortCode] of entities) {
         await client.query(`DELETE FROM ${qualifyTable('tax_categories')} WHERE id = $1`, [id]);
@@ -776,6 +783,17 @@ describe('report1214', () => {
          VALUES ($1, $2, $3, 1500.40, $4, 1500.40, 'ILS', $5, $5)`,
         [OWNER_ID, chargeId, excessId, bankId, `${YEAR}-06-30`],
       );
+      // a trip without attendees, so without dates, whose charge is booked in the year: nothing
+      // summarises it, and its excess expenses are in no tax computation
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_trips')} (id, name, owner_id) VALUES ($1, $2, $3)`,
+        [tripId, TRIP_NAME, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_trip_charges')} (charge_id, business_trip_id, owner_id)
+         VALUES ($1, $2, $3)`,
+        [chargeId, tripId, OWNER_ID],
+      );
     });
 
     try {
@@ -805,8 +823,49 @@ describe('report1214', () => {
         defaultAmount: 0,
         label: 'הוצאות עודפות לפי סעיף 181ב',
       });
-      expect(computed.notes).toEqual([]);
+      // the trip is named on 072, in the tax report and on line 110 of form 6111
+      expect(computed.notes).toEqual(['accounter.amounts.excessExpensesIncomplete']);
       expect(computed.report.validation.errors).toEqual([]);
+      const { taxReport } = await execute<{ taxReport: { report: { warnings: string[] } } }>(
+        /* GraphQL */ `
+          query Report1214TaxReportWarningsTest($year: Int!) {
+            taxReport(reportYear: $year, referenceYears: []) {
+              report {
+                warnings
+              }
+            }
+          }
+        `,
+        { year: YEAR },
+      );
+      expect(taxReport.report.warnings).toEqual([
+        `The excess expenses of ${YEAR} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${TRIP_NAME}. Complete the trips' attendees, dates and expenses`,
+      ]);
+      const { shaam6111 } = await execute<{
+        shaam6111: {
+          validation: { issues: Array<{ severity: string; path: string; message: string }> };
+        };
+      }>(
+        /* GraphQL */ `
+          query Report1214Shaam6111WarningsTest($year: Int!, $businessId: UUID) {
+            shaam6111(year: $year, businessId: $businessId) {
+              validation {
+                issues {
+                  severity
+                  path
+                  message
+                }
+              }
+            }
+          }
+        `,
+        { year: YEAR, businessId: OWNER_ID },
+      );
+      expect(shaam6111.validation.issues).toContainEqual({
+        severity: 'WARNING',
+        path: 'taxAdjustment.110',
+        message: taxReport.report.warnings[0],
+      });
       const parsed = parse1214(
         new Uint8Array(Buffer.from(computed.report.file!.encodedContent, 'base64')),
       );
@@ -819,7 +878,10 @@ describe('report1214', () => {
       });
       const overridden = await code072();
       expect(overridden.row).toMatchObject({ amount: 0, source: 'OVERRIDE', computedAmount: 1500 });
-      expect(overridden.notes).toEqual(['accounter.amounts.excessExpensesOverridden']);
+      expect(overridden.notes).toEqual([
+        'accounter.amounts.excessExpensesIncomplete',
+        'accounter.amounts.excessExpensesOverridden',
+      ]);
     } finally {
       await withSuperuserClient(removeBooks);
     }

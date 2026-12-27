@@ -396,13 +396,12 @@ describe('manual tax-adjustment amounts', () => {
       'Line 190 has a manual amount, and the excess expenses of 1,500 are now reported on line 110 instead of inside line 190. If the manual amount of line 190 includes them, they are counted twice: enter line 190 again without the excess expenses.',
     );
 
-    // re-entered without the excess: balanced again, and the warning stays until 190 is checked
+    // re-entered without the excess: taxable income is back on the tax computation, so nothing
+    // is counted twice and the warning goes
     const reentered = { '190': 1800, '160': 200 };
     expect(
-      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, reentered), reentered).map(
-        issue => issue.path,
-      ),
-    ).toEqual(['taxAdjustment.190']);
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, reentered), reentered),
+    ).toEqual([]);
 
     // no excess expenses, or a manual 110 of its own: nothing to warn about
     expect(

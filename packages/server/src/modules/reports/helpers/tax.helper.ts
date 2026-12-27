@@ -228,9 +228,18 @@ export async function calculateTaxAmounts(
           })),
         ),
     );
-  const [taxRateVariables, businessTrips] = await Promise.all([
+  // trips with no attendee dates are in no year for the query above: they are only named
+  const undatedBusinessTripsPromise = injector
+    .get(BusinessTripsProvider)
+    .getUndatedBusinessTripsWithLedgerByDates({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    });
+  const [taxRateVariables, businessTrips, undatedBusinessTrips] = await Promise.all([
     taxRateVariablesPromise,
     businessTripsPromise,
+    undatedBusinessTripsPromise,
   ]);
 
   if (!taxRateVariables) {
@@ -362,10 +371,11 @@ export async function calculateTaxAmounts(
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
-  // A trip whose summary reports errors (no attendees, no dates, ...) has no total row, or one
-  // that lacks a part: its excess expenses are missing from the amount. The reports that use the
-  // amount say so (`unsummarisedBusinessTripsWarning`).
-  const unsummarisedBusinessTrips: string[] = [];
+  // A trip whose summary reports errors (no tax variables for its dates, a flight without a
+  // class, ...) has no total row, or one that lacks a part. A trip without attendee dates that has
+  // ledger in the year is not summarised at all. Either way its excess expenses are missing from
+  // the amount, and the reports that use the amount say so (`unsummarisedBusinessTripsWarning`).
+  const unsummarisedBusinessTrips: string[] = undatedBusinessTrips.map(trip => trip.name);
   for (const { name, summary } of businessTrips) {
     const amount = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
     businessTripsExcessExpensesAmount += amount;
