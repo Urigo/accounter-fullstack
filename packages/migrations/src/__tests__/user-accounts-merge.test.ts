@@ -106,6 +106,15 @@ describe('user accounts: merge split identities migration', () => {
           (${A2}, NULL, 'LOGIN', NULL, NULL),
           (${BOB_ID}, ${B1}, 'BUSINESS_USER_REMOVED', 'BusinessUser', ${A2})
       `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.audit_logs
+          (user_id, business_id, action, entity, entity_id, details)
+        SELECT ${A2}, ${B2}, 'FINANCIAL_STATEMENTS_FINAL_REPLACED', 'FinancialStatements',
+          'year-' || year,
+          jsonb_build_object('year', year, 'replaced',
+            jsonb_build_object('finalizedBy', finalized_by, 'reason', 'A late invoice'))
+        FROM (VALUES (2023, NULL), (2024, ${BOB_ID}), (2025, ${A2})) AS before (year, finalized_by)
+      `);
 
       await connection.query(sql.unsafe`
         INSERT INTO accounter_schema.user_permission_overrides
@@ -306,12 +315,15 @@ describe('user accounts: merge split identities migration', () => {
 
     const auditLogs = await withoutRls(connection =>
       connection.any(
-        sql.type(z.object({ action: z.string(), user_id: z.string(), entity_id: z.string().nullable() }))`SELECT action, user_id, entity_id FROM accounter_schema.audit_logs ORDER BY action`,
+        sql.type(z.object({ action: z.string(), user_id: z.string(), entity_id: z.string().nullable() }))`SELECT action, user_id, entity_id FROM accounter_schema.audit_logs ORDER BY action, entity_id`,
       ),
     );
     expect(auditLogs).toEqual([
       { action: 'API_KEY_CREATED', user_id: A1, entity_id: 'key-1' },
       { action: 'BUSINESS_USER_REMOVED', user_id: BOB_ID, entity_id: A1 },
+      { action: 'FINANCIAL_STATEMENTS_FINAL_REPLACED', user_id: A1, entity_id: 'year-2023' },
+      { action: 'FINANCIAL_STATEMENTS_FINAL_REPLACED', user_id: A1, entity_id: 'year-2024' },
+      { action: 'FINANCIAL_STATEMENTS_FINAL_REPLACED', user_id: A1, entity_id: 'year-2025' },
       { action: 'LOGIN', user_id: A1, entity_id: null },
     ]);
 
@@ -446,6 +458,25 @@ describe('user accounts: merge split identities migration', () => {
       { owner_id: B1, year: 2025, finalized_by: null, untouched: true },
       { owner_id: B2, year: 2024, finalized_by: BOB_ID, untouched: true },
       { owner_id: B2, year: 2025, finalized_by: A1, untouched: true },
+    ]);
+  });
+
+  it('repoints who had finalized a year that was finalized again, and nothing else of the entry', async () => {
+    const details = await withoutRls(connection =>
+      connection.anyFirst(
+        sql.type(z.object({ details: z.string() }))`
+          SELECT details::TEXT AS details
+          FROM accounter_schema.audit_logs
+          WHERE action = 'FINANCIAL_STATEMENTS_FINAL_REPLACED'
+          ORDER BY entity_id
+        `,
+      ),
+    );
+    const replaced = (finalizedBy: string | null) => ({ finalizedBy, reason: 'A late invoice' });
+    expect(details.map(entry => JSON.parse(entry))).toEqual([
+      { year: 2023, replaced: replaced(null) },
+      { year: 2024, replaced: replaced(BOB_ID) },
+      { year: 2025, replaced: replaced(A1) },
     ]);
   });
 

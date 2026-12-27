@@ -34,6 +34,10 @@ export const baselineSnapshotQuery = graphql`
           isOpen
           hebrewText
           sortCode
+          oppositeSide {
+            side
+            branchId
+          }
         }
       }
       values {

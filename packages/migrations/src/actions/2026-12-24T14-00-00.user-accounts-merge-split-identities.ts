@@ -14,11 +14,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *    of one identity in the same business collapse into one row with the more privileged role, so an
  *    owner is never locked out.
  * 3. Repoints everything that names a merged id: invitations (invitee and inviter), audit logs (actor,
- *    and the removed user of `BusinessUser` entries), permission overrides, and the dynamic report
- *    snapshot author, approval stamps (`leaf_approvals[*].setBy`), comment authors and thread resolvers,
- *    discussion authors, mentions and resolvers, saved report views, agent feedback, workspace request
- *    decisions, the employee a user is, who finalized financial statements, and who created or approved
- *    payroll records.
+ *    the removed user of `BusinessUser` entries, and who had finalized financial statements that were
+ *    finalized again), permission overrides, and the dynamic report snapshot author, approval stamps
+ *    (`leaf_approvals[*].setBy`), comment authors and thread resolvers, discussion authors, mentions
+ *    and resolvers, saved report views, agent feedback, workspace request decisions, the employee a
+ *    user is, who finalized financial statements, and who created or approved payroll records.
  * 4. Backfills `user_accounts` from `business_users` and points `business_users.user_id` at it.
  *
  * The foreign keys onto `business_users(user_id, business_id)` are re-added with `ON UPDATE CASCADE`,
@@ -172,6 +172,13 @@ export default {
     FROM user_id_merge m
     WHERE a.entity = 'BusinessUser'
       AND a.entity_id = m.old_id::TEXT;
+
+    -- Finalizing a year again records in the entry's details who had finalized it before.
+    UPDATE accounter_schema.audit_logs a
+    SET details = jsonb_set(a.details, '{replaced,finalizedBy}', to_jsonb(m.new_id::TEXT))
+    FROM user_id_merge m
+    WHERE a.action = 'FINANCIAL_STATEMENTS_FINAL_REPLACED'
+      AND a.details #>> '{replaced,finalizedBy}' = m.old_id::TEXT;
 
     -- Overrides that would collide once merged: keep the canonical id's, else the earliest.
     DELETE FROM accounter_schema.user_permission_overrides
