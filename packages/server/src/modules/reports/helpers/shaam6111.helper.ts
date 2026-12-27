@@ -180,7 +180,10 @@ export function unplacedReportBalances(
  * a year in which the entity had a profit and loss code keeps that code: it was reported as
  * profit or loss, and is part of the retained earnings whatever the entity is now. Any other
  * amount is a balance, and the whole balance sits on the entity's balance sheet line of the
- * report year. The keys of both maps are an entity and a code, not an entity alone.
+ * report year. When the report year's code is not a balance sheet line, the balance sits on the
+ * last balance sheet line the entity had: an entity has one balance, which the balance sheet then
+ * places by its sign, so its parts must not stay on the lines of each earlier year. The keys of
+ * both maps are an entity and a code, not an entity alone.
  */
 export function cumulativeNetByYearlyClassification(
   ledgerByYear: ReadonlyMap<number, Parameters<typeof netAmountsByFinancialEntity>[0]>,
@@ -189,9 +192,20 @@ export function cumulativeNetByYearlyClassification(
 ): { net: Map<string, number>; irsCodes: Map<string, number> } {
   const net = new Map<string, number>();
   const irsCodes = new Map<string, number>();
-  for (const [recordsYear, records] of ledgerByYear) {
-    const yearIrsCodes = irsCodesAt(recordsYear);
-    for (const [entityId, amount] of netAmountsByFinancialEntity(records)) {
+  const years = [...ledgerByYear.keys()].sort((a, b) => a - b);
+  const codesByYear = new Map(years.map(year => [year, irsCodesAt(year)]));
+  // The balance sheet line of each entity in the last year it had one
+  const lastBalanceSheetCode = new Map<string, number>();
+  for (const year of years) {
+    for (const [entityId, code] of codesByYear.get(year)!) {
+      if (isBalanceSheetCode(code)) {
+        lastBalanceSheetCode.set(entityId, code);
+      }
+    }
+  }
+  for (const recordsYear of years) {
+    const yearIrsCodes = codesByYear.get(recordsYear)!;
+    for (const [entityId, amount] of netAmountsByFinancialEntity(ledgerByYear.get(recordsYear)!)) {
       const then = yearIrsCodes.get(entityId);
       const now = reportYearIrsCodes.get(entityId);
       const code =
@@ -199,7 +213,7 @@ export function cumulativeNetByYearlyClassification(
           ? then
           : now != null && isBalanceSheetCode(now)
             ? now
-            : (then ?? now);
+            : (lastBalanceSheetCode.get(entityId) ?? then ?? now);
       const key = `${entityId}:${code ?? ''}`;
       net.set(key, (net.get(key) ?? 0) + amount);
       if (code != null) {

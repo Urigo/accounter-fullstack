@@ -30,6 +30,9 @@ export function balanceSide(value: number | null | undefined): BalanceSide | nul
  *
  * Only the presentation changes: the tree that is saved, dragged and edited keeps every leaf where
  * it was placed. Returns the tree itself when nothing moves.
+ *
+ * The server's Excel export applies the same rule (`splitReportBySign`, in the server's
+ * `modules/reports/helpers/dynamic-report-sign-split.helper.ts`): a change to one is a change to both.
  */
 export function splitBySign(tree: FlatNode<CustomData>[]): FlatNode<CustomData>[] {
   if (!tree.some(node => node.droppable && node.data.oppositeSide)) return tree;

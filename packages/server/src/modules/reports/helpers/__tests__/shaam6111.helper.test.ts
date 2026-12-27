@@ -13,6 +13,7 @@ import {
 import {
   ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
   convertLocalReportDataToShaam6111ReportData,
+  cumulativeNetByYearlyClassification,
   hasReportBalance,
   headerFromSettings,
   irsCodesByEntity,
@@ -188,6 +189,38 @@ describe('irsCodesByEntity', () => {
     );
     // owner-a's sort code 200 has no default: the entity stays unmapped (and gets flagged)
     expect(codes.has('unmapped')).toBe(false);
+  });
+});
+
+describe('cumulativeNetByYearlyClassification', () => {
+  // A supplier owed 100 in 2023 on 9210 (suppliers in Israel), paid 130 in 2024 when it was on 9220
+  // (suppliers abroad), and moved in 2025 to a profit and loss line (3540). Its balance is one
+  // debit of 30: the company paid it ahead.
+  const ledgerByYear = new Map([
+    [2023, [entry('expenses', 'supplier', 100)]],
+    [2024, [entry('supplier', 'bank', 130)]],
+  ]);
+  const codesByYear = new Map<number, Map<string, number>>([
+    [2023, new Map([['supplier', 9210]])],
+    [2024, new Map([['supplier', 9220]])],
+    [2025, new Map([['supplier', 3540]])],
+  ]);
+  const irsCodesAt = (year: number) => codesByYear.get(year) ?? new Map<string, number>();
+
+  it("keeps an entity's balance whole on its last balance sheet line when the report year's line is not one", () => {
+    const { net, irsCodes } = cumulativeNetByYearlyClassification(
+      ledgerByYear,
+      irsCodesAt(2025),
+      irsCodesAt,
+    );
+    expect([...net].filter(([key]) => key.startsWith('supplier:'))).toEqual([['supplier:9220', -30]]);
+    expect(irsCodes.get('supplier:9220')).toBe(9220);
+
+    // so the balance sheet places the one balance by its sign: an advance to suppliers, not a
+    // supplier owed 100 beside an advance of 130
+    const entries = buildBalanceSheetEntries(net, irsCodes, 0);
+    expect(entries.find(e => e.code === 7410)?.amount).toBe(30);
+    expect(entries.some(e => [9210, 9220].includes(e.code) && e.amount !== 0)).toBe(false);
   });
 });
 
