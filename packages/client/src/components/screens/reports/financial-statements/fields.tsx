@@ -1,4 +1,4 @@
-import { useId, type ReactElement, type ReactNode } from 'react';
+import { createContext, useId, type ReactElement, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
@@ -10,6 +10,13 @@ import type { StatementsSettings } from './settings-types.js';
 
 /** How a section changes the draft: by a function from the current settings to the next ones. */
 export type ChangeSettings = (change: (settings: StatementsSettings) => StatementsSettings) => void;
+
+/**
+ * The keys a new row or note must not take although the draft does not have them: those of the
+ * saved settings, and of everything the draft held since the editor opened. The editor fills the
+ * set; a section reads it at the moment it adds something.
+ */
+export const ReservedKeysContext = createContext<ReadonlySet<string>>(new Set());
 
 type TextFieldProps = {
   label: string;

@@ -207,7 +207,13 @@ function Content({
   referenceYear?: string;
   onSettingsSaved?: () => void;
 }) {
-  if (fetching) {
+  // A reload of the report on screen (after its settings or manual amounts are saved) keeps the
+  // report in place, with its open tab. Another year or business shows the loading state: the
+  // previous report's amounts are not this one's.
+  const shown = data?.shaam6111;
+  const isShown =
+    !!shown?.data && String(shown.year) === selectedYear && shown.business.id === selectedBusiness;
+  if (fetching && !isShown) {
     return (
       <div className="container mx-auto p-8 text-center" dir="rtl">
         <p className="text-lg text-gray-600">טוען נתונים...</p>

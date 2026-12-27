@@ -26,11 +26,14 @@ import {
   isDividendTotalComplete,
   MAX_SHAREHOLDERS,
   moveShareholderRow,
+  payrollSalariesByIdNumber,
+  payrollSalariesOfRow,
   rowToShareholderInput,
   sameShareholderRows,
   shareholderToRow,
   validateShareholderRows,
   type NumericField,
+  type PayrollSalaries,
   type ShareholderData,
   type ShareholderRow,
   type ShareholderRowErrors,
@@ -45,6 +48,7 @@ type Props = {
 };
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
+const amountFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 const NUMERIC_COLUMNS: Array<{
   field: NumericField;
@@ -89,7 +93,9 @@ const NUMERIC_COLUMNS: Array<{
 
 /**
  * The shareholders of the year (form 1214 records 1020), edited locally and saved as a whole list:
- * the list order is the report order. Format typos, repeated IDs and more than 99 rows are caught
+ * the list order is the report order. A salary left blank is filled by the report from the
+ * shareholder's payroll (the gross salary of its salary records), shown in the blank cell; a typed
+ * salary replaces it. Format typos, repeated IDs and more than 99 rows are caught
  * here, before the round trip: Save then shows every error and focuses the first instead of
  * sending. The generator reports the rest (the 100% dividend total among them) in the validation
  * panel.
@@ -109,6 +115,7 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
   );
 
   const propRows = useMemo(() => shareholders.map(shareholderToRow), [shareholders]);
+  const payrollSalaries = useMemo(() => payrollSalariesByIdNumber(shareholders), [shareholders]);
   // What the last save or copy stored, shown until the refreshed report catches up with it
   const [stored, setStored] = useState<ShareholderRow[] | null>(null);
   // Local edits; `null` while showing what is saved. Collapses back to `null` once equal to it
@@ -316,6 +323,7 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
                   index={index}
                   rowCount={rows.length}
                   errors={visibleErrors[index]}
+                  payrollSalaries={payrollSalariesOfRow(row, payrollSalaries)}
                   disabled={busy}
                   businesses={ownBusinesses}
                   fetchingBusinesses={fetchingBusinesses}
@@ -394,6 +402,8 @@ type RowProps = {
   index: number;
   rowCount: number;
   errors: ShareholderRowErrors;
+  /** What payroll paid the shareholder, which the report uses for a salary left blank. */
+  payrollSalaries: PayrollSalaries | undefined;
   disabled: boolean;
   businesses: Array<{ value: string; label: string }>;
   fetchingBusinesses: boolean;
@@ -408,6 +418,7 @@ function ShareholderEditorRow({
   index,
   rowCount,
   errors,
+  payrollSalaries,
   disabled,
   businesses,
   fetchingBusinesses,
@@ -425,20 +436,45 @@ function ShareholderEditorRow({
   const businessLinkedOutsideList =
     !!row.businessId && !businesses.some(business => business.value === row.businessId);
 
-  const numericCell = ({ field, label, widthClass }: (typeof NUMERIC_COLUMNS)[number]) => (
-    <TableCell key={field}>
-      <CellInput
-        value={row[field]}
-        error={errors[field]}
-        label={t('{label}, {row}', { label, row: rowLabel })}
-        className={cn(widthClass, 'text-end')}
-        inputMode="decimal"
-        disabled={disabled}
-        onChange={value => onChange({ [field]: value })}
-        onBlur={() => onBlur(field)}
-      />
-    </TableCell>
-  );
+  const numericCell = ({ field, label, widthClass }: (typeof NUMERIC_COLUMNS)[number]) => {
+    const payroll = (payrollSalaries as Partial<Record<NumericField, number>> | undefined)?.[field];
+    const text = row[field].trim();
+    const cellLabel = t('{label}, {row}', { label, row: rowLabel });
+    return (
+      <TableCell key={field} className="align-top">
+        <CellInput
+          value={row[field]}
+          error={errors[field]}
+          label={cellLabel}
+          className={cn(widthClass, 'text-end')}
+          inputMode="decimal"
+          placeholder={payroll === undefined ? undefined : amountFormat.format(payroll)}
+          disabled={disabled}
+          onChange={value => onChange({ [field]: value })}
+          onBlur={() => onBlur(field)}
+        />
+        {payroll !== undefined && text === '' && (
+          <p className="mt-1 text-end text-xs text-muted-foreground">{t('From payroll')}</p>
+        )}
+        {payroll !== undefined && text !== '' && Number(text) !== payroll && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="mt-1 h-auto w-full justify-end p-0 text-xs"
+            aria-label={t('Use the payroll salary of {amount} for {cell}', {
+              amount: amountFormat.format(payroll),
+              cell: cellLabel,
+            })}
+            disabled={disabled}
+            onClick={() => onChange({ [field]: '' })}
+          >
+            {t('Payroll: {amount}', { amount: amountFormat.format(payroll) })}
+          </Button>
+        )}
+      </TableCell>
+    );
+  };
 
   return (
     <TableRow>
@@ -561,6 +597,7 @@ type CellInputProps = {
   label: string;
   className?: string;
   inputMode?: 'numeric' | 'decimal';
+  placeholder?: string;
   maxLength?: number;
   dir?: 'auto';
   disabled: boolean;

@@ -24,7 +24,9 @@ import {
   BUSINESS_TYPE_OPTIONS,
   CURRENCY_TYPE_OPTIONS,
   IFRS_REPORTING_OPTIONS,
+  ifrsImplementationYearOf,
   REPORTING_METHOD_OPTIONS,
+  softwareRegistrationNumberOf,
 } from './header-labels.js';
 import { HeaderSettingsDialog } from './header-settings-dialog.js';
 import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
@@ -90,13 +92,17 @@ export function HeaderTab({
   const business = useFragment(businessFragment, businessInfo);
   const canEdit = useCanEditShaam6111Settings(businessId);
   const dollarRegulations = header.reportingMethod === ReportingMethod.DollarRegulations;
-  const softwareRegistered = !!header.softwareRegistrationNumber;
+  const softwareRegistrationNumber = softwareRegistrationNumberOf(
+    header.softwareRegistrationNumber,
+  );
+  const softwareRegistered = !!softwareRegistrationNumber;
   const isPartnership = !!header.isPartnership;
   const ifrsOption = IFRS_REPORTING_OPTIONS.find(
     option =>
       option.value === header.ifrsReportingOption && option.value !== IfrsReportingOption.None,
   );
-  const ifrs = !!header.ifrsImplementationYear || !!ifrsOption;
+  const ifrsImplementationYear = ifrsImplementationYearOf(header.ifrsImplementationYear);
+  const ifrs = !!ifrsImplementationYear || !!ifrsOption;
   return (
     <TabsContent value="header" className="pt-4">
       {canEdit && (
@@ -235,7 +241,7 @@ export function HeaderTab({
           <ChoiceQuestion question="חייב ברישום תוכנה">
             <CheckOption checked={!softwareRegistered}>לא</CheckOption>
             <CheckOption checked={softwareRegistered}>כן, מספר תעודת רישום</CheckOption>
-            <InlineValue value={header.softwareRegistrationNumber} />
+            <InlineValue value={softwareRegistrationNumber} />
           </ChoiceQuestion>
 
           <ChoiceQuestion question='דו"ח זה בגין שותפות'>
@@ -250,7 +256,7 @@ export function HeaderTab({
           <ChoiceQuestion question="יישום תקני חשבונאות (IFRS)">
             <CheckOption checked={!ifrs}>לא</CheckOption>
             <CheckOption checked={ifrs}>כן, החל משנת המס</CheckOption>
-            <InlineValue value={ifrs ? header.ifrsImplementationYear : null} />
+            <InlineValue value={ifrsImplementationYear} />
             <span className="text-sm text-muted-foreground">דווח בחלופה</span>
             <InlineValue value={ifrsOption?.code} />
             <span className="text-sm text-muted-foreground">

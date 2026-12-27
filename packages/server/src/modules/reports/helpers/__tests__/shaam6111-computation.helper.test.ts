@@ -8,6 +8,7 @@ import {
   buildProfitAndLoss,
   buildProfitAndLossEntries,
   buildTaxAdjustmentEntries,
+  excessExpensesAddBack,
   countRoundedLines,
   fileEntries,
   isCorporateRegistrationNumber,
@@ -758,25 +759,25 @@ describe('buildTaxAdjustmentEntries', () => {
   it('takes an unrealized securities fair value gain out as a deduction (200), a loss back in (190)', () => {
     const gainInputs = { ...baseInputs, securitiesFairValue: -300 };
     const gain = buildTaxAdjustmentEntries(gainInputs);
-    expect(amountOf(gain, 190)).toBe(25);
+    expect(amountOf(gain, 190)).toBe(15);
     expect(amountOf(gain, 200)).toBe(300);
     expect(amountOf(gain, 500)).toBe(taxReportTaxableIncome(gainInputs));
 
     const lossInputs = { ...baseInputs, securitiesFairValue: 120 };
     const loss = buildTaxAdjustmentEntries(lossInputs);
-    expect(amountOf(loss, 190)).toBe(25 + 120);
+    expect(amountOf(loss, 190)).toBe(15 + 120);
     expect(amountOf(loss, 200)).toBe(0);
     expect(amountOf(loss, 500)).toBe(taxReportTaxableIncome(lossInputs));
   });
 
-  it('spreads the adjustments over the form lines, excess expenses in 190 with the other additions', () => {
+  it('spreads the adjustments over the form lines, excess expenses on a line of their own (110)', () => {
     const entries = buildTaxAdjustmentEntries(baseInputs);
     expect(amountOf(entries, 100)).toBe(400);
     expect(amountOf(entries, 104)).toBe(400);
-    expect(amountOf(entries, 110)).toBe(0);
+    expect(amountOf(entries, 110)).toBe(7 + 3);
     expect(amountOf(entries, 150)).toBe(20);
     expect(amountOf(entries, 182)).toBe(4);
-    expect(amountOf(entries, 190)).toBe(10 + 5 + 7 + 3);
+    expect(amountOf(entries, 190)).toBe(10 + 5);
     expect(amountOf(entries, 200)).toBe(0);
     expect(amountOf(entries, 370)).toBe(25 + 20 + 4);
     expect(amountOf(entries, 510)).toBe(0);
@@ -801,7 +802,7 @@ describe('buildTaxAdjustmentEntries', () => {
       researchAndDevelopmentAddBack: 300,
       researchAndDevelopmentForTax: -250,
     });
-    expect(amountOf(addition, 190)).toBe(300 + 25);
+    expect(amountOf(addition, 190)).toBe(300 + 15);
     expect(amountOf(addition, 200)).toBe(250);
 
     const deductionInputs = {
@@ -810,7 +811,7 @@ describe('buildTaxAdjustmentEntries', () => {
       researchAndDevelopmentForTax: -400,
     };
     const deduction = buildTaxAdjustmentEntries(deductionInputs);
-    expect(amountOf(deduction, 190)).toBe(300 + 25);
+    expect(amountOf(deduction, 190)).toBe(300 + 15);
     expect(amountOf(deduction, 200)).toBe(400);
     expect(amountOf(deduction, 370)).toBe(25 + 20 + 4 - 100);
     expect(amountOf(deduction, 500)).toBe(taxReportTaxableIncome(deductionInputs));
@@ -834,16 +835,40 @@ describe('buildTaxAdjustmentEntries', () => {
   });
 
   it('reports a refund of excess expenses as a deduction (200), never a negative 110', () => {
-    const entries = buildTaxAdjustmentEntries({
+    const inputs = {
       ...baseInputs,
-      fines: -50,
+      fines: 0,
       untaxableGifts: 0,
-      businessTripsExcessExpenses: 0,
-      salaryExcessExpenses: 0,
+      businessTripsExcessExpenses: 20,
+      salaryExcessExpenses: -70,
       nontaxableLinkage: 0,
-    });
+    };
+    const entries = buildTaxAdjustmentEntries(inputs);
     expect(amountOf(entries, 110)).toBe(0);
+    expect(amountOf(entries, 190)).toBe(0);
     expect(amountOf(entries, 200)).toBe(50);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(inputs));
+  });
+
+  it('rounds the excess expenses (110) once, and leaves what rounding drops with 190 / 200', () => {
+    const inputs = {
+      ...baseInputs,
+      fines: 0,
+      untaxableGifts: 0,
+      businessTripsExcessExpenses: 7.3,
+      salaryExcessExpenses: 3.3,
+      nontaxableLinkage: 0,
+    };
+    const entries = buildTaxAdjustmentEntries(inputs);
+    expect(amountOf(entries, 110)).toBe(11);
+    expect(excessExpensesAddBack(inputs)).toBe(11);
+    expect(amountOf(entries, 500)).toBe(Math.round(taxReportTaxableIncome(inputs)));
+  });
+
+  it('takes a manual amount for the excess expenses (110)', () => {
+    const entries = buildTaxAdjustmentEntries({ ...baseInputs, overrides: new Map([[110, 40]]) });
+    expect(amountOf(entries, 110)).toBe(40);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs) + 30);
   });
 
   it('reports book and tax depreciation (120 / 130) as equal, leaving 370 unchanged', () => {
@@ -887,10 +912,10 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(entries, 100)).toBe(400);
     expect(amountOf(entries, 190)).toBe(0);
     expect(amountOf(entries, 160)).toBe(15);
-    expect(amountOf(entries, 370)).toBe(20 + 15 + 4);
-    expect(amountOf(entries, 400)).toBe(400 + 39);
+    expect(amountOf(entries, 370)).toBe(10 + 20 + 15 + 4);
+    expect(amountOf(entries, 400)).toBe(400 + 49);
     expect(amountOf(entries, 480)).toBe(100);
-    expect(amountOf(entries, 500)).toBe(439 - 100);
+    expect(amountOf(entries, 500)).toBe(449 - 100);
   });
 
   it('only accepts manual amounts for lines that are not computed totals', () => {

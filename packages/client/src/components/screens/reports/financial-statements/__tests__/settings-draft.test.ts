@@ -6,6 +6,7 @@ import {
   addNoteRow,
   addTableColumn,
   addTableRow,
+  blockHasContent,
   breakdownItems,
   countFlags,
   findFlags,
@@ -14,6 +15,7 @@ import {
   moveBlock,
   moveNote,
   moveNoteRow,
+  namedKeys,
   nodeOptions,
   orphanOverrides,
   overridableRows,
@@ -603,5 +605,105 @@ describe('wording and print options', () => {
     ]);
     expect(setHeaderGroups(first, [])).toEqual(table);
     expect(headerGroupsSpan(table)).toBe(0);
+  });
+});
+
+describe('keys that are never given twice', () => {
+  it('counts up from the highest key ever taken, never into a gap', () => {
+    expect(unusedKey([], 'note')).toBe('note1');
+    expect(unusedKey(['note1', 'note4'], 'note')).toBe('note5');
+    // other prefixes and keys that only start alike do not count
+    expect(unusedKey(['cash.row3', 'cash.row12x', 'cashier.row9', 'note7'], 'cash.row')).toBe(
+      'cash.row4',
+    );
+  });
+
+  it('names the rows, the notes and the rows of the prior-year overrides', () => {
+    const settings = settingsFixture();
+    settings.priorOverrides = { 'gone.row2': { amount: 1 } };
+    const keys = namedKeys(settings);
+    for (const key of ['cash', 'debtors.government', 'netProfit', 'general', 'gone.row2']) {
+      expect(keys.has(key), key).toBe(true);
+    }
+  });
+
+  it('gives a new note row a key that no row, override or reserved key has', () => {
+    const settings = settingsFixture();
+    settings.priorOverrides = { 'cash.row2': { amount: 1 } };
+    const added = addNoteRow(settings, 'balanceSheet', 'cash', 'שורה', ['cash.row5']);
+    expect(added.statements.balanceSheet[1]).toMatchObject({
+      noteRows: [{ key: 'cash.row6', label: 'שורה', nodeIds: [] }],
+    });
+    // removed and added again in the same draft: the key of the removed row is the caller's to
+    // reserve, as the editor does
+    const removed = removeNoteRow(added, 'balanceSheet', 'cash', 'cash.row6');
+    expect(
+      addNoteRow(removed, 'balanceSheet', 'cash', 'שורה', ['cash.row5', 'cash.row6']).statements
+        .balanceSheet[1],
+    ).toMatchObject({ noteRows: [{ key: 'cash.row7' }] });
+    expect(addNote(settings, 'ביאור', ['note3']).notes.at(-1)!.key).toBe('note4');
+  });
+});
+
+describe('what the structure dialog may apply', () => {
+  const parsed = (change: (settings: Record<string, any>) => void) => {
+    const settings = JSON.parse(JSON.stringify(settingsFixture())) as Record<string, any>;
+    change(settings);
+    return parseStructure(JSON.stringify(settings));
+  };
+
+  it('fills in prior-year overrides that were left out', () => {
+    const result = parsed(settings => {
+      delete settings['priorOverrides'];
+    });
+    expect(result.problem).toBeNull();
+    expect(result.settings!.priorOverrides).toEqual({});
+    // and the editor's own readers take them
+    expect(overridableRows(result.settings!).length).toBeGreaterThan(0);
+    expect(orphanOverrides(result.settings!)).toEqual([]);
+  });
+
+  it('refuses shapes the forms cannot show', () => {
+    const broken: [string, (settings: Record<string, any>) => void][] = [
+      ['a table without columns', s => delete s['notes'][2].blocks[0].columns],
+      ['a table whose rows are not lists', s => (s['notes'][2].blocks[0].rows = ['x'])],
+      ['a table cell that is a number', s => (s['notes'][2].blocks[0].rows = [[1, 2]])],
+      ['a text without a body', s => delete s['notes'][0].blocks[0].body],
+      ['a block of no known type', s => (s['notes'][0].blocks[0] = { type: 'chart' })],
+      ['a block that is not an object', s => (s['notes'][0].blocks[0] = 'text')],
+      ['a note without a title', s => delete s['notes'][0].title],
+      ['a row without a label', s => delete s['statements'].balanceSheet[1].label],
+      ['a note row without a key', s => delete s['statements'].balanceSheet[3].noteRows[0].key],
+      ['a term that is not an object', s => (s['statements'].balanceSheet[4].terms = ['cash'])],
+      ['overrides that are a list', s => (s['priorOverrides'] = [])],
+      ['an override without an amount', s => (s['priorOverrides'] = { cash: { remark: 'x' } })],
+      ['titles that are not texts', s => (s['titles'] = { note: 5 })],
+      ['header groups that are not groups', s => (s['notes'][2].blocks[0].headerGroups = ['x'])],
+      ['a signatory that is a text', s => (s['approval'].signatories = ['x'])],
+    ];
+    for (const [name, change] of broken) {
+      expect(parsed(change), name).toEqual({ settings: null, problem: 'shape' });
+    }
+    // while the whole fixture, and what the forms add, passes
+    expect(parsed(() => undefined).problem).toBeNull();
+    expect(
+      parsed(s => {
+        s['titles'] = { note: 'באור' };
+        s['texts'] = { integralNotesLine: '' };
+        s['zeroText'] = { notes: '0' };
+        s['notes'][2].blocks[0].headerGroups = [{ label: '', span: 2 }];
+        s['notes'][2].blocks[0].totalRow = true;
+      }).problem,
+    ).toBeNull();
+  });
+
+  it('tells a block that holds something from an empty one', () => {
+    expect(blockHasContent({ type: 'text', body: '  ' })).toBe(false);
+    expect(blockHasContent({ type: 'text', body: 'x' })).toBe(true);
+    expect(blockHasContent({ type: 'table', columns: [''], rows: [] })).toBe(false);
+    expect(blockHasContent({ type: 'table', columns: ['סוג'], rows: [] })).toBe(true);
+    expect(blockHasContent({ type: 'table', columns: [''], rows: [['']] })).toBe(true);
+    expect(blockHasContent({ type: 'breakdown', itemKey: '' })).toBe(false);
+    expect(blockHasContent({ type: 'breakdown', itemKey: 'debtors' })).toBe(true);
   });
 });

@@ -1,7 +1,12 @@
 import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buttonByText, click, typeInto } from '../../form-973-report/__tests__/dom.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
+import {
+  shouldBlockUnsavedChanges,
+} from '../../../../../hooks/use-unsaved-changes-guard.js';
+import { UserContext, type UserInfo } from '../../../../../providers/user-context.js';
 import { FinancialStatements } from '../index.js';
 import { serializeSettings } from '../settings-draft.js';
 import type { StatementsSettings } from '../settings-types.js';
@@ -59,7 +64,8 @@ vi.mock('react-router', () => ({
     React.createElement('a', { href: to }, children),
 }));
 
-vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', () => ({
+vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useSaveFinancialStatementsSettings: () => ({
     fetching: false,
     saveFinancialStatementsSettings: saveMock,
@@ -253,6 +259,15 @@ async function openTab(el: HTMLElement, name: string): Promise<void> {
   await act(async () => {
     tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   });
+}
+
+/** Mounts the screen on a root the test keeps, so it can render it again after the URL moved */
+async function renderWithRoot(element: React.ReactElement): Promise<{ root: Root; el: HTMLElement }> {
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  await act(async () => root.render(element));
+  return { root, el };
 }
 
 async function typeIntoArea(area: HTMLTextAreaElement, value: string): Promise<void> {
@@ -1194,6 +1209,325 @@ describe('FinancialStatements', () => {
     expect(el.querySelector('[data-flag="missing"]')).toBeNull();
   });
 
+  it('keeps what was typed while a save was on its way, as changes not saved yet', async () => {
+    answer(info());
+    let finish!: (result: unknown) => void;
+    saveMock.mockImplementation(
+      ({ settings }: { settings: string }) =>
+        new Promise(resolve => {
+          finish = () =>
+            resolve({ saved: info({ settings, updatedAt: '2026-03-02T10:00:00.000Z' }), refusal: null });
+        }),
+    );
+    const el = await render(<FinancialStatements />);
+    const cash = () => byTestId(el, 'label-cash') as HTMLInputElement;
+    await typeInto(cash(), 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    // typed before the server answered
+    await typeInto(cash(), 'קופה ובנקים');
+    await act(async () => finish(undefined));
+
+    expect(cash().value).toBe('קופה ובנקים');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    expect((byTestId(el, 'save-settings') as HTMLButtonElement).disabled).toBe(false);
+    // the next save sends it
+    await click(byTestId(el, 'save-settings'));
+    const second = JSON.parse(
+      (saveMock.mock.calls[1]![0] as { settings: string }).settings,
+    ) as StatementsSettings;
+    expect(second.statements.balanceSheet[1]).toMatchObject({ key: 'cash', label: 'קופה ובנקים' });
+  });
+
+  it('drops the copy a save left when the year changes, so a later read of the year wins', async () => {
+    const theirs = settingsFixture();
+    const [, cashRow] = theirs.statements.balanceSheet;
+    cashRow!.label = 'מזומנים של מישהו אחר';
+    answer(info());
+    const Screen = () => <FinancialStatements />;
+    const { root, el } = await renderWithRoot(<Screen />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+
+    location.search = '?year=2024';
+    answer(info({ id: 'owner:2024', year: 2024, settings: null }));
+    await act(async () => root.render(<Screen key="a" />));
+    expect(byTestId(el, 'no-settings')).toBeTruthy();
+
+    // back in 2025, which someone else has saved since
+    location.search = '?year=2025';
+    answer(info({ settings: serializeSettings(theirs), updatedAt: '2026-04-01T10:00:00.000Z' }));
+    await act(async () => root.render(<Screen key="a" />));
+    expect((byTestId(el, 'label-cash') as HTMLInputElement).value).toBe('מזומנים של מישהו אחר');
+    await act(async () => root.unmount());
+    el.remove();
+  });
+
+  it('asks before another page of the app is opened over unsaved changes', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const leaving = (pathname: string, search: string) =>
+      shouldBlockUnsavedChanges({
+        currentLocation: { pathname: '/reports/financial-statements', search: '?year=2025' },
+        nextLocation: { pathname, search },
+        historyAction: 'PUSH',
+      } as Parameters<typeof shouldBlockUnsavedChanges>[0]);
+    expect(leaving('/charges', '')).toBe(false);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    expect(leaving('/charges', '')).toBe(true);
+    // another year is this screen's own state: the year picker asks about it
+    expect(leaving('/reports/financial-statements', '?year=2024')).toBe(false);
+    await click(byTestId(el, 'save-settings'));
+    expect(leaving('/charges', '')).toBe(false);
+  });
+
+  it('never gives a new note row or note the key of one that was removed', async () => {
+    const settings = settingsFixture();
+    // an override that outlived its row, and a row the saved settings have
+    settings.priorOverrides = { 'customers.row4': { amount: 5 } };
+    const [, , customers] = settings.statements.balanceSheet;
+    if (customers?.kind !== 'item') {
+      throw new Error('The fixture changed');
+    }
+    customers.noteRows = [{ key: 'customers.row2', label: 'שורה ישנה', nodeIds: [] }];
+    settings.notes.push({ key: 'note7', title: 'ביאור ישן', reviewed: true, blocks: [] });
+    answer(info({ settings: serializeSettings(settings) }));
+    const el = await render(<FinancialStatements />);
+
+    // remove the saved row, then add one: not row2 again, and not the override's row4
+    await click(rowOf(el, 'customers').querySelector('[aria-label="Remove שורה ישנה"]'));
+    await click(buttonByText(rowOf(el, 'customers'), 'Add a note row'));
+    await click(buttonByText(rowOf(el, 'customers'), 'Add a note row'));
+    await openTab(el, 'Notes');
+    await click(el.querySelector('[aria-label="Remove ביאור ישן"]'));
+    await click(buttonByText(document.body, 'Remove'));
+    await click(buttonByText(el, 'Add a note'));
+    await click(byTestId(el, 'save-settings'));
+    const sent = sentSettings();
+    expect(
+      sent.statements.balanceSheet.flatMap(row =>
+        row.kind === 'item' && row.key === 'customers' ? row.noteRows!.map(r => r.key) : [],
+      ),
+    ).toEqual(['customers.row5', 'customers.row6']);
+    expect(sent.notes.at(-1)!.key).toBe('note8');
+  });
+
+  it('asks before a note, or a block that holds something, is removed', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    const dialogText = () => document.body.querySelector('[role="dialog"]')?.textContent ?? '';
+
+    // a table with a row: asked, and kept on Cancel
+    await click(byTestId(el, 'block-remove-shareCapital-0'));
+    expect(dialogText()).toContain('Remove the Table block of הון מניות?');
+    await click(buttonByText(document.body, 'Cancel'));
+    expect(byTestId(el, 'block-remove-shareCapital-0')).toBeTruthy();
+    // the note itself: asked, and removed on Remove
+    await click(el.querySelector('[aria-label="Remove הון מניות"]'));
+    expect(dialogText()).toContain('Remove the note הון מניות?');
+    await click(buttonByText(document.body, 'Remove'));
+    expect(el.querySelector('[data-note-key="shareCapital"]')).toBeNull();
+    // an empty text is nothing to ask about
+    await click(byTestId(el, 'block-remove-general-0'));
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().notes.map(note => [note.key, note.blocks.length])).toEqual([
+      ['general', 0],
+      ['debtors', 1],
+    ]);
+  });
+
+  it('says in the settings that the year is finalized, and what a change then means', async () => {
+    answer(info());
+    const draftOnly = await render(<FinancialStatements />);
+    expect(draftOnly.querySelector('[data-testid="settings-finalized"]')).toBeNull();
+    cleanup();
+    documentAnswer = statementsFixture(finalized({ differsFromFinal: false }));
+    finalAnswer = statementsFixture(finalized({ status: 'FINAL' }));
+    answer(info({ finalizedAt: '2026-04-01T09:00:00.000Z' }));
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'settings-finalized').textContent).toContain(
+      'The statements of 2025 are finalized.',
+    );
+    expect(byTestId(el, 'settings-finalized').textContent).toContain('finalized again');
+  });
+
+  it('names the business the statements belong to when the user has several', async () => {
+    answer(info());
+    const context = (memberships: { businessId: string; businessName: string }[]) =>
+      ({
+        userContext: {
+          context: {
+            memberships: memberships.map(membership => ({ ...membership, role: 'business_owner' })),
+            activeReadScope: memberships.map(membership => membership.businessId),
+          },
+        } as unknown as UserInfo,
+        setUserContext: () => undefined,
+      }) satisfies React.ContextType<typeof UserContext>;
+    const one = await render(
+      <UserContext.Provider value={context([{ businessId: 'owner', businessName: 'אקמה תוכנה' }])}>
+        <FinancialStatements />
+      </UserContext.Provider>,
+    );
+    expect(one.querySelector('[data-testid="statements-business"]')).toBeNull();
+    cleanup();
+    const el = await render(
+      <UserContext.Provider
+        value={context([
+          { businessId: 'other', businessName: 'גלובקס מדיה' },
+          { businessId: 'OWNER', businessName: 'אקמה תוכנה' },
+        ])}
+      >
+        <FinancialStatements />
+      </UserContext.Provider>,
+    );
+    // the business the settings came from, not the first in the list
+    expect(byTestId(el, 'statements-business').textContent).toContain('אקמה תוכנה');
+  });
+
+  it('shows a document that could not be read again as an earlier read, not to be printed', async () => {
+    answer(info());
+    const answerAll = useQueryMock.getMockImplementation()!;
+    const retry = vi.fn(async () => undefined);
+    useQueryMock.mockImplementation((options: { query: string }) =>
+      options.query === 'UseStatementsDocumentQuery'
+        ? [
+            {
+              data: { financialStatements: documentAnswer },
+              fetching: false,
+              error: new Error('The ledger is busy'),
+            },
+            retry,
+          ]
+        : answerAll(options),
+    );
+    const el = await render(<FinancialStatements />);
+    const stale = byTestId(el, 'document-stale');
+    expect(stale.textContent).toContain('Could not read the financial statements again');
+    expect(stale.textContent).toContain('The ledger is busy');
+    expect(stale.className).toContain('print:hidden');
+    expect(byTestId(el, 'statements-document')).toBeTruthy();
+    expect((byTestId(el, 'print') as HTMLButtonElement).disabled).toBe(true);
+    await click(byTestId(el, 'document-retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+    // the checks are of the same earlier read, and say so too
+    await openTab(el, 'Checks');
+    expect(byTestId(el, 'document-stale')).toBeTruthy();
+  });
+
+  it('sends each save with when the settings it changes were stored, and chains the saves', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const cash = byTestId(el, 'label-cash') as HTMLInputElement;
+    await typeInto(cash, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    // the read the draft started from
+    expect(saveMock.mock.calls[0]![0]).toMatchObject({
+      year: 2025,
+      expectedUpdatedAt: info().updatedAt,
+    });
+    await typeInto(cash, 'קופה ובנקים');
+    await click(byTestId(el, 'save-settings'));
+    // then what the first save answered
+    expect(saveMock.mock.calls[1]![0]).toMatchObject({
+      expectedUpdatedAt: '2026-03-02T10:00:00.000Z',
+    });
+  });
+
+  it('offers to read the stored settings when they changed since they were read', async () => {
+    const changed =
+      'The settings of the financial statements of 2025 were changed since they were read; read them again and make your change to what they are now.';
+    answer(info());
+    saveMock.mockResolvedValue({ saved: null, refusal: [changed] });
+    window.confirm ??= () => true;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const el = await render(<FinancialStatements />);
+    const cash = () => byTestId(el, 'label-cash') as HTMLInputElement;
+    await typeInto(cash(), 'קופה');
+    await click(byTestId(el, 'save-settings'));
+
+    // its own choice, not a list of problems; nothing was sent again, and the draft is whole
+    const conflict = byTestId(el, 'save-conflict');
+    expect(conflict.textContent).toContain(changed);
+    expect(el.querySelector('[data-testid="save-refusal"]')).toBeNull();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(cash().value).toBe('קופה');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+
+    // reading drops unsaved changes, so it asks; a no changes nothing
+    const theirs = settingsFixture();
+    theirs.statements.balanceSheet[1]!.label = 'מזומנים של מישהו אחר';
+    answer(info({ settings: serializeSettings(theirs), updatedAt: '2026-05-01T08:00:00.000Z' }));
+    await click(byTestId(el, 'read-stored'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]![0]).toContain('your unsaved changes are lost');
+    expect(cash().value).toBe('קופה');
+
+    // keep editing closes the choice and keeps the draft
+    await click(byTestId(el, 'keep-editing'));
+    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+    expect(cash().value).toBe('קופה');
+
+    // saved again it is refused again; this time the stored settings are read
+    await click(byTestId(el, 'save-settings'));
+    confirm.mockReturnValue(true);
+    await click(byTestId(el, 'read-stored'));
+    expect(cash().value).toBe('מזומנים של מישהו אחר');
+    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+    expect(byTestId(el, 'all-saved')).toBeTruthy();
+
+    // and the next save is a change of what was read now
+    saveMock.mockImplementation(async ({ settings }: { settings: string }) => ({
+      saved: info({ settings, updatedAt: '2026-05-01T09:00:00.000Z' }),
+      refusal: null,
+    }));
+    await typeInto(cash(), 'מזומנים');
+    await click(byTestId(el, 'save-settings'));
+    expect(saveMock.mock.calls.at(-1)![0]).toMatchObject({
+      expectedUpdatedAt: '2026-05-01T08:00:00.000Z',
+    });
+  });
+
+  it('lists the other problems of a refused save beside the changed-since-read choice', async () => {
+    answer(info());
+    saveMock.mockResolvedValue({
+      saved: null,
+      refusal: [
+        'The settings of the financial statements of 2025 were changed since they were read; read them again and make your change to what they are now.',
+        'The item "debtors" points at the note "gone", which does not exist.',
+      ],
+    });
+    const el = await render(<FinancialStatements />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    expect(byTestId(el, 'save-conflict')).toBeTruthy();
+    expect([...byTestId(el, 'save-refusal').querySelectorAll('li')].map(li => li.textContent)).toEqual(
+      ['The item "debtors" points at the note "gone", which does not exist.'],
+    );
+  });
+
+  it('asks for a reason to finalize a year that has not ended', async () => {
+    const thisYear = new Date().getFullYear();
+    location.search = `?year=${thisYear}`;
+    documentAnswer = statementsFixture({
+      id: `owner:${thisYear}`,
+      year: thisYear,
+      periodEnd: `${thisYear}-12-31`,
+      checks: [],
+    });
+    answer(info({ id: `owner:${thisYear}`, year: thisYear }));
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'open-finalize'));
+    const inBody = (testId: string) =>
+      document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    expect(inBody('finalize-not-ended')!.textContent).toContain(`The year ${thisYear} has not ended`);
+    expect(inBody('finalize-failed-checks')).toBeNull();
+    expect((inBody('confirm-finalize') as HTMLButtonElement).disabled).toBe(true);
+    finalizeMock.mockResolvedValue(undefined);
+    await typeIntoArea(inBody('finalize-reason') as HTMLTextAreaElement, 'An interim copy');
+    await click(inBody('confirm-finalize'));
+    expect(finalizeMock).toHaveBeenCalledWith({ year: thisYear, reason: 'An interim copy' });
+  });
+
   it('asks before leaving a year with unsaved changes', async () => {
     answer(info());
     window.confirm ??= () => true;
@@ -1429,7 +1763,8 @@ describe('FinancialStatements', () => {
       reason: 'The notes are reviewed on paper',
     });
     expect(document.body.querySelector('[data-testid="finalize-dialog"]')).toBeNull();
-    expect(refetchDocumentMock).toHaveBeenCalledTimes(1);
+    // the draft is read when the dialog opens, for its checks, and again once it is finalized
+    expect(refetchDocumentMock).toHaveBeenCalledTimes(2);
     expect(refetchFinalMock).toHaveBeenCalledTimes(1);
     expect(pressed(el)[1]).toEqual(['Final', 'true']);
     expect(byTestId(el, 'finalized-line')).toBeTruthy();

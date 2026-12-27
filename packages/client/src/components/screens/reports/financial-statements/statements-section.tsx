@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useContext, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { ListActions, TextField, type ChangeSettings } from './fields.js';
+import { ListActions, ReservedKeysContext, TextField, type ChangeSettings } from './fields.js';
 import { NodePicker } from './node-picker.js';
 import {
   addNoteRow,
@@ -227,6 +227,7 @@ function ItemRow({
   onChange,
 }: ItemRowProps): ReactElement {
   const [showMore, setShowMore] = useState(false);
+  const reserved = useContext(ReservedKeysContext);
   const noteRows = item.noteRows ?? [];
   return (
     <li className="rounded-lg border bg-white p-3" data-row-key={item.key} data-row-kind="item">
@@ -387,7 +388,9 @@ function ItemRow({
             size="sm"
             data-testid={`add-note-row-${item.key}`}
             onClick={() =>
-              onChange(current => addNoteRow(current, statement, item.key, NEW_NOTE_ROW_LABEL))
+              onChange(current =>
+                addNoteRow(current, statement, item.key, NEW_NOTE_ROW_LABEL, reserved),
+              )
             }
           >
             <Plus aria-hidden="true" />

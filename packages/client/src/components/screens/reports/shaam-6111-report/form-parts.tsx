@@ -70,7 +70,10 @@ function LineRow({
   const referenceValue = referenceEntries ? amountOf(referenceEntries, line.code) : 0;
   const comparing = !!referenceYear;
 
-  if (!showEmptyFields && value === 0 && (!comparing || referenceValue === 0)) {
+  // a manual amount keeps its line, even a manual 0: hiding it would hide that the computed
+  // amount was replaced
+  const manual = entry?.computedAmount != null;
+  if (!showEmptyFields && !manual && value === 0 && (!comparing || referenceValue === 0)) {
     return null;
   }
 
@@ -146,6 +149,7 @@ function hasVisibleLine(lines: readonly FormLine[], amounts: Amounts): boolean {
   return lines.some(
     ({ code }) =>
       amountOf(amounts.entries, code) !== 0 ||
+      amounts.entries.some(entry => entry.code === code && entry.computedAmount != null) ||
       (!!amounts.referenceYear && amountOf(amounts.referenceEntries ?? [], code) !== 0),
   );
 }
