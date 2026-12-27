@@ -297,7 +297,9 @@ export const TAX_ADJUSTMENT_LAYOUT: readonly FormBlock[] = [
   {
     title:
       'התאמות חשבונאיות למי שיישם את חלופה 3 בהוראת ביצוע 7/2010 בנושא IFRS שלא מצאו ביטויין בהתאמות הנדרשות לצרכי מס',
-    lines: [line(383, 'סך התאמות חשבוניות בעקבות השלכות IFRS')],
+    // the 2025 print reads "חשבוניות" here, a misprint: the section's title and line 103 read
+    // "חשבונאיות"
+    lines: [line(383, 'סך התאמות חשבונאיות בעקבות השלכות IFRS')],
     sum: line(400, 'הכנסה חייבת לפני יישום הוראות חוק נוספות'),
   },
   {
