@@ -56,132 +56,212 @@ export async function businessForUniformFormat(
   };
 }
 
-export async function journalEntriesForUniformFormat(
-  injector: Injector,
-  fromDate: TimelessDateString,
-  toDate: TimelessDateString,
-): Promise<JournalEntry[]> {
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+/** A journal line of the export, with the charge its ledger record belongs to */
+export type UniformFormatJournalEntry = JournalEntry & { chargeId: string };
 
-  const ledgerRecords = await injector
-    .get(LedgerProvider)
-    .getLedgerRecordsByDates({ ownerId, fromDate, toDate });
+type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByDates']>>[number];
 
-  const entries: JournalEntry[] = [];
+/**
+ * The journal lines (B100) of ledger records: one line for each of a record's four slots that
+ * names an account and carries an amount.
+ *
+ * - The amount of a line (field 1368, and 1369 for the foreign currency) is the amount of its own
+ *   slot, so the lines of a record that splits a side between two accounts add up to the other
+ *   side, and the lines of an account add up to its totals (B110 fields 1415 and 1416).
+ * - A slot with an amount and no account is not a line. A record may hold one side only: the
+ *   ledger of a charge balances as a whole, not record by record.
+ * - The side is field 1366, and the amount keeps its sign: by the instructions (2.4 יא) a negative
+ *   amount reduces the total of its side, which is how the account totals count it too.
+ * - The counter account is the first account of the other side.
+ */
+export function journalEntriesFromLedgerRecords(
+  ledgerRecords: readonly LedgerRecord[],
+): UniformFormatJournalEntry[] {
+  const entries: UniformFormatJournalEntry[] = [];
 
   for (const record of ledgerRecords) {
     const isCrypto = isCryptoCurrency(record.currency.toUpperCase() as Currency);
-    const commonEntry: Omit<
-      JournalEntry,
-      | 'accountId'
-      | 'amount'
-      | 'counterAccountKey'
-      | 'debitCreditIndicator'
-      | 'foreignCurrencyAmount'
-      | 'transactionLineNumber'
-    > = {
-      id: record.id,
-      date: record.invoice_date,
-      description: record.description ?? '',
-      transactionNumber: Number(record.id.replace(/\D/g, '').slice(-10)),
-      batchNumber: 1,
-      // "transactionType": '',
-      referenceDocument: record.reference1 ?? undefined,
-      // "referenceDocumentType": '',
-      referenceDocument2: undefined,
-      // "referenceDocumentType2": '',
-      valueDate: record.value_date,
-      currencyCode: isCrypto ? 'ILS' : (record.currency as unknown as CurrencyCode),
-      transactionAmount: Math.max(
-        Math.abs(Number(record.credit_local_amount1)),
-        Math.abs(Number(record.debit_local_amount1)),
-      ),
-      // "quantityField": '',
-      matchingField1: record.charge_id,
-      matchingField2: undefined,
-      // "branchId": '',
-      entryDate: dateToTimelessDateString(record.created_at),
-      // "operatorUsername": '',
-    };
+    const firstCreditAccount = record.credit_entity1 ?? record.credit_entity2 ?? undefined;
+    const firstDebitAccount = record.debit_entity1 ?? record.debit_entity2 ?? undefined;
+
+    const slots = [
+      {
+        key: 'c1',
+        isCredit: true,
+        accountId: record.credit_entity1,
+        localAmount: record.credit_local_amount1,
+        foreignAmount: record.credit_foreign_amount1,
+      },
+      {
+        key: 'c2',
+        isCredit: true,
+        accountId: record.credit_entity2,
+        localAmount: record.credit_local_amount2,
+        foreignAmount: record.credit_foreign_amount2,
+      },
+      {
+        key: 'd1',
+        isCredit: false,
+        accountId: record.debit_entity1,
+        localAmount: record.debit_local_amount1,
+        foreignAmount: record.debit_foreign_amount1,
+      },
+      {
+        key: 'd2',
+        isCredit: false,
+        accountId: record.debit_entity2,
+        localAmount: record.debit_local_amount2,
+        foreignAmount: record.debit_foreign_amount2,
+      },
+    ];
 
     let lineNumber = 1;
+    for (const slot of slots) {
+      const amount = Number(slot.localAmount ?? 0);
+      if (!slot.accountId || amount === 0) {
+        continue;
+      }
+      const foreignAmount = Number(slot.foreignAmount ?? 0);
 
-    // for credit1
-    if (record.credit_entity1 && Math.abs(Number(record.credit_local_amount1)) > 0) {
       entries.push({
-        ...commonEntry,
-        id: `c1-${commonEntry.id}`,
-        accountId: record.credit_entity1,
-        amount: Math.abs(Number(record.credit_local_amount1)),
-        counterAccountKey: record.debit_entity1 ?? undefined,
-        debitCreditIndicator: '2', // 2 for credit
-        foreignCurrencyAmount:
-          record.credit_foreign_amount1 && !isCrypto
-            ? Math.abs(Number(record.credit_foreign_amount1))
-            : undefined,
+        id: `${slot.key}-${record.id}`,
+        chargeId: record.charge_id,
+        date: record.invoice_date,
+        description: record.description ?? '',
+        transactionNumber: Number(record.id.replace(/\D/g, '').slice(-10)),
         transactionLineNumber: lineNumber,
+        batchNumber: 1,
+        referenceDocument: record.reference1 ?? undefined,
+        referenceDocument2: undefined,
+        valueDate: record.value_date,
+        accountId: slot.accountId,
+        counterAccountKey: slot.isCredit ? firstDebitAccount : firstCreditAccount,
+        debitCreditIndicator: slot.isCredit ? '2' : '1',
+        currencyCode: isCrypto ? 'ILS' : (record.currency as unknown as CurrencyCode),
+        amount,
+        foreignCurrencyAmount: foreignAmount !== 0 && !isCrypto ? foreignAmount : undefined,
+        matchingField1: record.charge_id,
+        matchingField2: undefined,
+        entryDate: dateToTimelessDateString(record.created_at),
       });
-
       lineNumber++;
-    }
-
-    // for credit2
-    if (record.credit_entity2 && Math.abs(Number(record.credit_local_amount1)) > 0) {
-      entries.push({
-        ...commonEntry,
-        id: `c2-${commonEntry.id}`,
-        accountId: record.credit_entity2,
-        amount: Math.abs(Number(record.credit_local_amount2)),
-        counterAccountKey: record.debit_entity1 ?? undefined,
-        debitCreditIndicator: '2', // 2 for credit
-        foreignCurrencyAmount:
-          record.credit_foreign_amount2 && !isCrypto
-            ? Math.abs(Number(record.credit_foreign_amount2))
-            : undefined,
-        transactionLineNumber: lineNumber,
-      });
-
-      lineNumber++;
-    }
-
-    // for debit1
-    if (record.debit_entity1 && Math.abs(Number(record.debit_local_amount1)) > 0) {
-      entries.push({
-        ...commonEntry,
-        id: `d1-${commonEntry.id}`,
-        accountId: record.debit_entity1,
-        amount: Math.abs(Number(record.debit_local_amount1)),
-        counterAccountKey: record.credit_entity1 ?? undefined,
-        debitCreditIndicator: '1', // 1 for debit
-        foreignCurrencyAmount:
-          record.debit_foreign_amount1 && !isCrypto
-            ? Math.abs(Number(record.debit_foreign_amount1))
-            : undefined,
-        transactionLineNumber: lineNumber,
-      });
-
-      lineNumber++;
-    }
-
-    // for debit2
-    if (record.debit_entity2 && Math.abs(Number(record.debit_local_amount2)) > 0) {
-      entries.push({
-        ...commonEntry,
-        id: `d2-${commonEntry.id}`,
-        accountId: record.debit_entity2,
-        amount: Math.abs(Number(record.debit_local_amount2)),
-        counterAccountKey: record.credit_entity1 ?? undefined,
-        debitCreditIndicator: '1', // 1 for debit
-        foreignCurrencyAmount:
-          record.debit_foreign_amount2 && !isCrypto
-            ? Math.abs(Number(record.debit_foreign_amount2))
-            : undefined,
-        transactionLineNumber: lineNumber,
-      });
     }
   }
 
   return entries;
+}
+
+export async function journalEntriesForUniformFormat(
+  injector: Injector,
+  fromDate: TimelessDateString,
+  toDate: TimelessDateString,
+): Promise<UniformFormatJournalEntry[]> {
+  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+
+  // The cut is by invoice date (field 1362), the date the books are kept by. The account records
+  // (accountsForUniformFormat) cut by the same date, so the journal lines add up to the account
+  // totals and both agree with the trial balance. The value date (field 1363) takes no part in
+  // it: a record invoiced in the period and paid after it is in, one invoiced before the period
+  // and paid in it is out.
+  const ledgerRecords = await injector
+    .get(LedgerProvider)
+    .getLedgerRecordsByDates({ ownerId, fromDate, toDate });
+
+  return journalEntriesFromLedgerRecords(ledgerRecords);
+}
+
+const MAX_LISTED_TIE_PROBLEMS = 20;
+// Ledger amounts are not rounded to agorot, and the two sums of a comparison add them up in a
+// different order. Under half an agora they are the same sum.
+const differ = (a: number, b: number) => Math.abs(a - b) >= 0.005;
+const money = (amount: number) => (Math.round(amount * 100) / 100 || 0).toFixed(2);
+
+/**
+ * What stops the journal lines (B100) and the account records (B110) of an export from agreeing,
+ * one sentence for each. Empty when the file ties.
+ *
+ * - The debit lines of the period and its credit lines add up to different sums. The charges
+ *   whose own lines in the period do not balance follow, as the places to look. A charge like
+ *   that is not a problem when the lines of the period balance: the ledger of a charge may span
+ *   two periods.
+ * - The lines of an account do not add up to its totals of the period (fields 1415 and 1416), or
+ *   an account has lines and no account record.
+ */
+export function uniformFormatTieProblems(
+  journalEntries: readonly UniformFormatJournalEntry[],
+  accounts: readonly Account[],
+): string[] {
+  const problems: string[] = [];
+
+  const file = { debit: 0, credit: 0 };
+  const charges = new Map<string, { debit: number; credit: number }>();
+  const lineTotals = new Map<string, { debit: number; credit: number }>();
+  for (const entry of journalEntries) {
+    const side = entry.debitCreditIndicator === '2' ? 'credit' : 'debit';
+    file[side] += entry.amount;
+
+    const charge = charges.get(entry.chargeId) ?? { debit: 0, credit: 0 };
+    charge[side] += entry.amount;
+    charges.set(entry.chargeId, charge);
+
+    const totals = lineTotals.get(entry.accountId) ?? { debit: 0, credit: 0 };
+    totals[side] += entry.amount;
+    lineTotals.set(entry.accountId, totals);
+  }
+
+  if (differ(file.debit, file.credit)) {
+    problems.push(
+      `The journal lines of the period do not balance: debit ${money(file.debit)}, credit ${money(file.credit)}`,
+    );
+    for (const [chargeId, charge] of charges) {
+      if (differ(charge.debit, charge.credit)) {
+        problems.push(
+          `Charge ${chargeId} (/charges/${chargeId}): its lines in the period add up to debit ${money(charge.debit)}, credit ${money(charge.credit)}`,
+        );
+      }
+    }
+  }
+
+  const accountsById = new Map(accounts.map(account => [account.id, account]));
+  for (const accountId of new Set([...accountsById.keys(), ...lineTotals.keys()])) {
+    const account = accountsById.get(accountId);
+    const lines = lineTotals.get(accountId) ?? { debit: 0, credit: 0 };
+    if (!account) {
+      problems.push(
+        `Account ${accountId} has journal lines (debit ${money(lines.debit)}, credit ${money(lines.credit)}) and no account record`,
+      );
+      continue;
+    }
+    const totalDebit = account.totalDebits ?? 0;
+    const totalCredit = account.totalCredits ?? 0;
+    if (differ(lines.debit, totalDebit) || differ(lines.credit, totalCredit)) {
+      problems.push(
+        `Account "${account.name ?? ''}" (${accountId}): its journal lines add up to debit ${money(lines.debit)}, credit ${money(lines.credit)}, and its totals for the period are debit ${money(totalDebit)}, credit ${money(totalCredit)}`,
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Refuses an export whose journal lines and account records do not agree: such a file fails the
+ * comparison of its movements with its trial balance. The message lists what does not agree, up to
+ * {@link MAX_LISTED_TIE_PROBLEMS} items, and says how many there are.
+ */
+export function assertUniformFormatTies(
+  journalEntries: readonly UniformFormatJournalEntry[],
+  accounts: readonly Account[],
+): void {
+  const problems = uniformFormatTieProblems(journalEntries, accounts);
+  if (problems.length === 0) {
+    return;
+  }
+  const listed = problems.slice(0, MAX_LISTED_TIE_PROBLEMS);
+  const more = problems.length - listed.length;
+  throw new Error(
+    `The uniform format files were not produced, because the journal lines do not agree with the accounts (${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}). Fix the ledger of the charges and the accounts listed and try again. ${listed.join('. ')}${more > 0 ? `. And ${more} more` : ''}`,
+  );
 }
 
 /**

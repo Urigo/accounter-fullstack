@@ -7,6 +7,7 @@ import { FinancialEntitiesProvider } from '../../financial-entities/providers/fi
 import { getEntryTypeByRecord } from '../helpers/pcn.helper.js';
 import {
   accountsForUniformFormat,
+  assertUniformFormatTies,
   businessForUniformFormat,
   journalEntriesForUniformFormat,
 } from '../helpers/uniform-format.helper.js';
@@ -67,6 +68,9 @@ export const reportsResolvers: ReportsModule.Resolvers = {
         businessPromise,
         journalEntriesPromise,
       ]);
+
+      // a file whose journal lines and account totals disagree is not handed out
+      assertUniformFormatTies(journalEntries, accounts);
 
       // generate files
       const report = generateUniformFormatReport(
