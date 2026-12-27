@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateReport, parseReport } from '@accounter/shaam6111-generator';
 import type { Shaam6111Data } from '../../../../__generated__/types.js';
+import { ClassificationTimeline } from '../../../financial-entities/helpers/classification-history.helper.js';
 import {
   buildBalanceSheetEntries,
   buildProfitAndLossEntries,
@@ -12,10 +13,15 @@ import {
 import {
   ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
   convertLocalReportDataToShaam6111ReportData,
+  hasReportBalance,
   headerFromSettings,
   irsCodesByEntity,
+  reportPlacementProblem,
+  RETAINED_EARNINGS_CODE,
+  reportIrsCodesAt,
   taxAdjustmentIssues,
   taxAdjustmentWithOverrides,
+  unplacedReportBalances,
   validateShaam6111Report,
 } from '../shaam6111.helper.js';
 
@@ -374,5 +380,114 @@ describe('manual tax-adjustment amounts', () => {
 
   it('has nothing to say without manual amounts or depreciation', () => {
     expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, {}), {})).toEqual([]);
+  });
+});
+
+describe('reportIrsCodesAt', () => {
+  const entity = (id: string, irsCode: number | null, sortCode: number | null) =>
+    ({ id, irs_code: irsCode, sort_code: sortCode, owner_id: 'owner-a' }) as never;
+  const sortCode = (key: number, defaultIrsCode: number | null) => ({
+    owner_id: 'owner-a',
+    key,
+    name: `Sort code ${key}`,
+    default_irs_code: defaultIrsCode,
+    tax_treatment: null,
+  });
+  const SORT_CODES = [sortCode(100, 7110), sortCode(200, null)];
+  const ENTITIES = [
+    entity('default', null, 100),
+    entity('own-code', 7120, 200),
+    entity('unmapped', null, 200),
+    entity('dividends', null, 200),
+    entity('own-dividends', 9990, null),
+  ];
+
+  it('uses the sort code default of the entity owner when it has no IRS code of its own', () => {
+    const codes = reportIrsCodesAt({
+      financialEntities: ENTITIES,
+      sortCodes: SORT_CODES,
+      classificationTimeline: new ClassificationTimeline(),
+    })(2025);
+    expect(codes.get('default')).toBe(7110);
+    expect(codes.get('own-code')).toBe(7120);
+    expect(codes.has('unmapped')).toBe(false);
+    expect(codes.has('dividends')).toBe(false);
+  });
+
+  it('places the dividend category in retained earnings when it has no IRS code', () => {
+    const at = (dividendTaxCategoryId: string) =>
+      reportIrsCodesAt({
+        financialEntities: ENTITIES,
+        sortCodes: SORT_CODES,
+        classificationTimeline: new ClassificationTimeline(),
+        dividendTaxCategoryId,
+      })(2025);
+    expect(at('dividends').get('dividends')).toBe(RETAINED_EARNINGS_CODE);
+    // its own IRS code wins
+    expect(at('own-dividends').get('own-dividends')).toBe(9990);
+  });
+
+  it('resolves the code an entity had in the year asked for', () => {
+    // "unmapped" had its own IRS code up to 2024, and none from 2025 on
+    const timeline = new ClassificationTimeline([
+      {
+        financial_entity_id: 'unmapped',
+        field: 'IRS_CODE',
+        until_year: 2024,
+        int_value: 7130,
+        bool_value: null,
+      },
+    ]);
+    const at = reportIrsCodesAt({
+      financialEntities: ENTITIES,
+      sortCodes: SORT_CODES,
+      classificationTimeline: timeline,
+    });
+    expect(at(2024).get('unmapped')).toBe(7130);
+    expect(at(2025).has('unmapped')).toBe(false);
+  });
+});
+
+describe('hasReportBalance', () => {
+  it('counts a balance that rounds to a whole shekel', () => {
+    expect(hasReportBalance(0)).toBe(false);
+    expect(hasReportBalance(0.4)).toBe(false);
+    expect(hasReportBalance(-0.4)).toBe(false);
+    expect(hasReportBalance(0.5)).toBe(true);
+    expect(hasReportBalance(-100)).toBe(true);
+  });
+});
+
+describe('unplacedReportBalances', () => {
+  it('returns the entities with a balance up to year end that the report cannot place', () => {
+    const cumulative = new Map([
+      ['placed', 500],
+      ['no-code', -300],
+      ['no-code-zero', 0.2],
+      ['summary-code', 40],
+      ['not-a-code', 10],
+    ]);
+    const irsCodes = new Map([
+      ['placed', 1010],
+      ['summary-code', 1000],
+      ['not-a-code', 100],
+    ]);
+    expect(unplacedReportBalances(cumulative, irsCodes)).toEqual(
+      new Map([
+        ['no-code', { amount: -300, problem: 'NO_IRS_CODE' }],
+        ['summary-code', { amount: 40, problem: 'NOT_A_REPORT_LINE' }],
+        ['not-a-code', { amount: 10, problem: 'NOT_A_REPORT_LINE' }],
+      ]),
+    );
+  });
+});
+
+describe('reportPlacementProblem', () => {
+  it('places a profit and loss or balance sheet line, and nothing else', () => {
+    expect(reportPlacementProblem(1010)).toBeNull();
+    expect(reportPlacementProblem(7110)).toBeNull();
+    expect(reportPlacementProblem(undefined)).toBe('NO_IRS_CODE');
+    expect(reportPlacementProblem(6666)).toBe('NOT_A_REPORT_LINE');
+    expect(reportPlacementProblem(100)).toBe('NOT_A_REPORT_LINE');
   });
 });

@@ -64,6 +64,13 @@
   "Answer {0} in the 1214 profile": "יש להשיב בפרופיל 1214: {0}",
   "Answer whether the company is a company of few members under section 62A (1032) in the 1214 profile": "יש להשיב בפרופיל 1214 אם החברה היא חברת מעטים לפי סעיף 62א (1032)",
   "The stored amount of code {0} was left out: the {1} report derives this code from other data. Remove the override from the 1214 profile": "הסכום השמור של קוד {0} הושמט: דו\"ח {1} גוזר את הקוד הזה מנתונים אחרים. הסירו את העקיפה מפרופיל 1214",
+  "Code {0} is set by hand to {1}; its default is {2}, as nothing in the books maps to it. Check it before filing": "קוד {0} הוגדר ידנית ל-{1}; ברירת המחדל שלו היא {2}, כי אין בספרים דבר שממופה אליו. בדקו אותו לפני ההגשה",
+  "Code {0} is not set and takes its default of {1}, which the accountant has yet to confirm. Set it in the 1214 profile if it does not apply": "קוד {0} לא הוגדר ומקבל את ברירת המחדל שלו, {1}, שרואה החשבון טרם אישר. הגדירו אותו בפרופיל 1214 אם היא אינה מתאימה",
+  "Codes {0} are not set and take their defaults, which the accountant has yet to confirm. Set them in the 1214 profile if they do not apply": "הקודים {0} לא הוגדרו ומקבלים את ברירות המחדל שלהם, שרואה החשבון טרם אישר. הגדירו אותם בפרופיל 1214 אם הן אינן מתאימות",
+  "Form 6111 obligation (834) is set from the turnover: the turnover (code 094) of {0} is above the {1} threshold of {2}, so the company must file form 6111. Answer it in the 1214 profile to override": "החובה להגיש טופס 6111 (834) נקבעה לפי המחזור: המחזור (קוד 094) בסך {0} עולה על הסף לשנת {1} ({2}), ולכן החברה חייבת להגיש טופס 6111. השיבו על כך בפרופיל 1214 כדי לעקוף",
+  "Form 6111 obligation (834) is set from the turnover: the turnover (code 094) of {0} is not above the {1} threshold of {2}, so the company need not file form 6111. Answer it in the 1214 profile to override": "החובה להגיש טופס 6111 (834) נקבעה לפי המחזור: המחזור (קוד 094) בסך {0} אינו עולה על הסף לשנת {1} ({2}), ולכן החברה אינה חייבת להגיש טופס 6111. השיבו על כך בפרופיל 1214 כדי לעקוף",
+  "The 1214 profile says the company must file form 6111 (834), but the turnover (code 094) of {0} is not above the {1} threshold of {2}. The profile's answer is used": "בפרופיל 1214 נקבע שהחברה חייבת להגיש טופס 6111 (834), אבל המחזור (קוד 094) בסך {0} אינו עולה על הסף לשנת {1} ({2}). נעשה שימוש בתשובת הפרופיל",
+  "The 1214 profile says the company need not file form 6111 (834), but the turnover (code 094) of {0} is above the {1} threshold of {2}. The profile's answer is used": "בפרופיל 1214 נקבע שהחברה אינה חייבת להגיש טופס 6111 (834), אבל המחזור (קוד 094) בסך {0} עולה על הסף לשנת {1} ({2}). נעשה שימוש בתשובת הפרופיל",
   "Form 1214 cannot be generated for {0}: supported tax years are {1}": "לא ניתן להפיק טופס 1214 לשנת {0}: שנות המס הנתמכות הן {1}",
   "The stored bank account lacks its bank, branch or account number, so no changed bank account is reported: complete it or clear it in the 1214 profile": "בחשבון הבנק השמור חסר מספר בנק, סניף או חשבון, ולכן לא מדווח שינוי בחשבון הבנק: השלימו אותו או נקו אותו בפרופיל 1214",
   "Amounts could not be computed from the books of {0} ({1}): set them in the 1214 profile": "לא ניתן היה לחשב סכומים מהספרים של שנת {0} ({1}): הגדירו אותם בפרופיל 1214",
@@ -373,5 +380,7 @@
   "The financial statements settings are not valid JSON.": "הגדרות הדוחות הכספיים אינן JSON תקין.",
   "Failed to get the financial statements settings of {0}": "טעינת הגדרות הדוחות הכספיים לשנת {0} נכשלה",
   "Failed to save the financial statements settings of {0}": "שמירת הגדרות הדוחות הכספיים לשנת {0} נכשלה",
-  "Failed to initialize the financial statements settings of {0}": "אתחול הגדרות הדוחות הכספיים לשנת {0} נכשל"
+  "Failed to initialize the financial statements settings of {0}": "אתחול הגדרות הדוחות הכספיים לשנת {0} נכשל",
+  "Invalid year {0}: expected a tax year from 2000 to 2100": "שנה לא תקינה {0}: נדרשת שנת מס בין 2000 ל-2100",
+  "Failed to get the annual audit sort code checks for owner {0}, year {1}": "טעינת בדיקת קודי המיון של הביקורת השנתית נכשלה עבור הבעלים {0}, שנת {1}"
 }

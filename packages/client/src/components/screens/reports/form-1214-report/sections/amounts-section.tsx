@@ -27,9 +27,12 @@ import {
   buildAmountOverridesInput,
   newOverrideCodeError,
   overrideAmountError,
+  overrideDiffersFromReference,
   overrideInsertIndex,
   RD_TOTAL_CODE,
+  rowReferenceAmount,
   type AmountOverridesFormState,
+  type AmountReferenceSource,
 } from '../editors/amount-overrides.js';
 import { numberToText } from '../editors/form-values.js';
 import { TableTextField } from '../editors/table-fields.js';
@@ -53,6 +56,7 @@ const reportFragment = graphql`
       amount
       source
       computedAmount
+      defaultAmount
       label
     }
   }
@@ -78,6 +82,9 @@ export function Form1214AmountsSection({ data }: Props): ReactElement {
         {t(
           'An override replaces the computed amount of its code. An override of 0 is kept, not removed: for a code that does not allow zero, it leaves the code out of the report. Remove an override to go back to the computed amount. Code {code} is the total of the R&D investments and always follows them, unless an override was set through the API.',
           { code: RD_TOTAL_CODE },
+        )}{' '}
+        {t(
+          "Code 094 is the year's revenue. Codes 072 and 081 default to 0, and 122, 162 and 263 to their not-applicable value, until an override says otherwise.",
         )}
       </p>
       <AmountsEditor key={year} overrides={profile.amountOverrides} amounts={amounts} />
@@ -172,7 +179,7 @@ function AmountsEditor({
                 <TableRow>
                   <TableHead>{t('Code')}</TableHead>
                   <TableHead>{t('Name')}</TableHead>
-                  <TableHead className="text-end">{t('Computed')}</TableHead>
+                  <TableHead className="text-end">{t('Computed / default')}</TableHead>
                   <TableHead className="text-end">{t('Override')}</TableHead>
                   <TableHead>{t('Source')}</TableHead>
                   <TableHead className="w-10">
@@ -183,13 +190,12 @@ function AmountsEditor({
               <TableBody>
                 {rows.map(row => {
                   const index = indexByCode.get(row.code);
+                  const reference = rowReferenceAmount(row);
                   return (
                     <TableRow key={row.code} className="align-top">
                       <TableCell className="font-mono">{row.code}</TableCell>
                       <TableCell dir="auto">{row.label ?? ''}</TableCell>
-                      <TableCell className="text-end">
-                        {formatNumber(row.computedAmount ?? row.regimeAmount)}
-                      </TableCell>
+                      <TableCell className="text-end">{formatNumber(reference?.amount)}</TableCell>
                       <TableCell className="text-end">
                         {index === undefined ? (
                           row.readOnly ? (
@@ -202,12 +208,7 @@ function AmountsEditor({
                               variant="link"
                               size="sm"
                               aria-label={t('Override code {code}', { code: row.code })}
-                              onClick={() =>
-                                addOverride(
-                                  row.code,
-                                  numberToText(row.computedAmount ?? row.regimeAmount),
-                                )
-                              }
+                              onClick={() => addOverride(row.code, numberToText(reference?.amount))}
                             >
                               {t('Override')}
                             </Button>
@@ -236,18 +237,20 @@ function AmountsEditor({
                       </TableCell>
                       <TableCell>
                         {index === undefined ? (
-                          row.regimeAmount === null ? (
-                            <Badge variant="secondary">{t('Computed')}</Badge>
-                          ) : (
-                            <Badge
-                              variant="secondary"
-                              title={t("Filled in from the business's tax incentive regimes")}
-                            >
-                              {t('Regime')}
-                            </Badge>
-                          )
+                          <SourceBadge source={reference?.source ?? 'COMPUTED'} />
                         ) : (
-                          <Badge variant="outline">{t('Override')}</Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline">{t('Override')}</Badge>
+                            {reference && overrideDiffersFromReference(row) && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-500 text-amber-700 dark:text-amber-400"
+                                title={referenceTitle(reference.source, reference.amount)}
+                              >
+                                {t('Differs')}
+                              </Badge>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                       <TableCell>
@@ -313,6 +316,39 @@ function AmountsEditor({
       </form>
     </Form>
   );
+}
+
+/** What an override that differs is compared with, as one sentence per source. */
+function referenceTitle(source: AmountReferenceSource, amount: number): string {
+  const formatted = formatNumber(amount);
+  switch (source) {
+    case 'REGIME':
+      return t('The regime amount is {amount}', { amount: formatted });
+    case 'DEFAULT':
+      return t('The default amount is {amount}', { amount: formatted });
+    default:
+      return t('The computed amount is {amount}', { amount: formatted });
+  }
+}
+
+/** Where a row without an override takes its amount from. */
+function SourceBadge({ source }: { source: AmountReferenceSource }): ReactElement {
+  switch (source) {
+    case 'REGIME':
+      return (
+        <Badge variant="secondary" title={t("Filled in from the business's tax incentive regimes")}>
+          {t('Regime')}
+        </Badge>
+      );
+    case 'DEFAULT':
+      return (
+        <Badge variant="secondary" title={t("The code's default: add an override to change it")}>
+          {t('Default')}
+        </Badge>
+      );
+    default:
+      return <Badge variant="secondary">{t('Computed')}</Badge>;
+  }
 }
 
 function AddError({ id, message }: { id: string; message: string }): ReactElement {
