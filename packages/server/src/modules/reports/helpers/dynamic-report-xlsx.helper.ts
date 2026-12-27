@@ -1,3 +1,4 @@
+import { isProfitLossSortCode } from '../../financial-entities/helpers/business-transactions.helper.js';
 import type { DynamicReportNodeType } from './dynamic-report.helper.js';
 import { roundAmount, xlsxSheet, type XlsxColumn, type XlsxSheet } from './report-xlsx.helper.js';
 
@@ -8,7 +9,10 @@ import { roundAmount, xlsxSheet, type XlsxColumn, type XlsxSheet } from './repor
  * - "Report": the report's tree from top to bottom. A heading's row has its total; under it, one
  *   row per account, with its ID and codes
  * - "Not in the report": the accounts with a balance in the period that the report does not place
- *   anywhere, and what they add up to. When it has rows, the report's figures leave them out.
+ *   anywhere, and what they add up to: the amount that the report's figures leave out. A profit and
+ *   loss report leaves out every balance sheet account by nature, so those come after its own
+ *   accounts, with a total of their own. A balance sheet includes the year's result, so for it
+ *   every account counts.
  */
 
 /** The parent of the report's top nodes: 'report', or 0 in older templates */
@@ -47,6 +51,27 @@ type Row = {
   label: string | null;
   amount: number;
 };
+
+/** An account with no sort code may belong to either statement, so it is not counted as one */
+function isBalanceSheetAccount(account: Entity | null): boolean {
+  return account?.sort_code != null && !isProfitLossSortCode(account.sort_code);
+}
+
+function statementOf(account: Entity | null): string | null {
+  if (account?.sort_code == null) {
+    return null;
+  }
+  return isProfitLossSortCode(account.sort_code) ? 'Profit and loss' : 'Balance sheet';
+}
+
+function totalRow(label: string, rows: readonly Row[]): Row {
+  return {
+    path: '',
+    account: null,
+    label,
+    amount: rows.reduce((sum, row) => sum + row.amount, 0),
+  };
+}
 
 /** Whether the balance shows as anything but zero */
 function hasBalance(amount: number): boolean {
@@ -108,6 +133,8 @@ export function dynamicReportSheets({
     return { rows, total };
   };
 
+  const report = visit('report', []);
+
   const placedIds = new Set(template.filter(node => !node.droppable).map(node => String(node.id)));
   const unplaced = [...amounts]
     .filter(([id, amount]) => !placedIds.has(id) && hasBalance(amount))
@@ -120,12 +147,34 @@ export function dynamicReportSheets({
         (a.account?.sort_code ?? 0) - (b.account?.sort_code ?? 0) ||
         (a.label ?? '').localeCompare(b.label ?? ''),
     );
-  const unplacedTotal: Row = {
-    path: '',
-    account: null,
-    label: unplaced.length > 0 ? 'Total' : 'Every account with a balance is in the report',
-    amount: unplaced.reduce((sum, row) => sum + row.amount, 0),
-  };
+  // By the accounts that have a balance: one left in the template from an earlier year says nothing
+  // about what the report is.
+  const placed = report.rows.filter(row => row.account !== null);
+  const isProfitAndLoss =
+    placed.some(row => isProfitLossSortCode(row.account?.sort_code)) &&
+    !placed.some(row => isBalanceSheetAccount(row.account));
+  const ofOtherStatement = isProfitAndLoss
+    ? unplaced.filter(row => isBalanceSheetAccount(row.account))
+    : [];
+  const missing = unplaced.filter(row => !ofOtherStatement.includes(row));
+  const unplacedRows: Row[] = [
+    ...missing,
+    totalRow(
+      missing.length > 0
+        ? 'Total missing from the report'
+        : `Every ${isProfitAndLoss ? 'profit and loss ' : ''}account with a balance is in the report`,
+      missing,
+    ),
+  ];
+  if (ofOtherStatement.length > 0) {
+    unplacedRows.push(
+      ...ofOtherStatement,
+      totalRow(
+        'Total of the balance sheet accounts, which are not part of a profit and loss report',
+        ofOtherStatement,
+      ),
+    );
+  }
 
   const sortCodeOf = (row: Row) => sortCodesByKey.get(row.account?.sort_code ?? Number.NaN);
   const accountColumns: XlsxColumn<Row>[] = [
@@ -150,16 +199,17 @@ export function dynamicReportSheets({
         { heading: 'Name', width: 34, kind: 'text', value: row => row.label },
         ...accountColumns,
       ],
-      rows: visit('report', []).rows,
+      rows: report.rows,
       isBold: row => row.account === null,
     }),
     xlsxSheet<Row>({
       name: 'Not in the report',
       columns: [
         { heading: 'Name', width: 44, kind: 'text', value: row => row.label },
+        { heading: 'Statement', width: 16, kind: 'text', value: row => statementOf(row.account) },
         ...accountColumns,
       ],
-      rows: [...unplaced, unplacedTotal],
+      rows: unplacedRows,
       isBold: row => row.account === null,
     }),
   ];
