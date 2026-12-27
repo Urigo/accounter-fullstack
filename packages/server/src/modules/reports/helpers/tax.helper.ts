@@ -222,7 +222,10 @@ export async function calculateTaxAmounts(
     .then(
       async businessTrips =>
         await Promise.all(
-          businessTrips.map(trip => businessTripSummary(injector, trip as BusinessTripProto)),
+          businessTrips.map(async trip => ({
+            name: trip.name ?? trip.id,
+            summary: await businessTripSummary(injector, trip as BusinessTripProto),
+          })),
         ),
     );
   const [taxRateVariables, businessTrips] = await Promise.all([
@@ -359,10 +362,17 @@ export async function calculateTaxAmounts(
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
-  businessTrips.map(summary => {
+  // A trip whose summary reports errors (no attendees, no dates, ...) has no total row, or one
+  // that lacks a part: its excess expenses are missing from the amount. The reports that use the
+  // amount say so (`unsummarisedBusinessTripsWarning`).
+  const unsummarisedBusinessTrips: string[] = [];
+  for (const { name, summary } of businessTrips) {
     const amount = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
     businessTripsExcessExpensesAmount += amount;
-  });
+    if (summary.errors?.length) {
+      unsummarisedBusinessTrips.push(name);
+    }
+  }
 
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
@@ -466,6 +476,7 @@ export async function calculateTaxAmounts(
     untaxableGifts,
     donations,
     businessTripsExcessExpensesAmount,
+    unsummarisedBusinessTrips,
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
@@ -477,6 +488,22 @@ export async function calculateTaxAmounts(
     securitiesCapitalResult,
     ...currentTax,
   };
+}
+
+/**
+ * The warning the tax report and the annual forms (6111 line 110, 1214 code 072) show when some of
+ * the year's business trips could not be summarised: their excess expenses are missing from the
+ * tax computation. `null` when every trip was summarised.
+ */
+export function unsummarisedBusinessTripsWarning(
+  year: number,
+  tripNames: readonly string[] | undefined,
+): string | null {
+  if (!tripNames?.length) {
+    return null;
+  }
+  const names = tripNames.join(', ');
+  return `The excess expenses of ${year} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${names}. Complete the trips' attendees, dates and expenses`;
 }
 
 /**

@@ -101,6 +101,7 @@ describe('taxReportSheets', () => {
     profitBeforeTax: line(800, { sales: 1000 }),
     researchAndDevelopmentExpensesByRecords: line(),
     researchAndDevelopmentExpensesForTax: -50,
+    warnings: [],
     fines: line(),
     untaxableGifts: line(),
     businessTripsExcessExpensesAmount: 0,
