@@ -4,6 +4,7 @@ import {
   type MainFormInputCode,
 } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
+import { excessExpensesAddBack } from '../../reports/helpers/shaam6111-computation.helper.js';
 import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
 
 /** Rule IDs of the mapping issues raised while computing record 1000 amounts. */
@@ -59,16 +60,30 @@ export type Report1214CodeSources = Readonly<
  * A code is listed only when the layout specification (`opcn1214-generator/documentation/
  * specifications/1214-2024.pdf`) states its meaning unambiguously AND Accounter holds exactly that
  * value. The code tables (p.13–20) give most codes no name at all, only a length, so their meaning
- * cannot be verified from the specification; those codes (including the required 018, 072, 081
+ * cannot be verified from the specification; those codes (including the required 018, 081
  * and 263, the tax-rate codes 020/030 and the tax-advance and loss carry-forward amounts) are left
- * to the profile's amount overrides until each mapping is confirmed with the accountant. 072, 081,
+ * to the profile's amount overrides until each mapping is confirmed with the accountant. 081,
  * 263, 122 and 162 get a fixed default meanwhile (`AMOUNT_DEFAULTS`).
  *
- * 094 is the exception: the turnover without VAT, taken as the year's P&L revenue rather than
- * named by the specification's code tables. That it is the turnover the form asks for is still a
- * question for the accountant.
+ * 094 and 072 are the exceptions, named by the printed form rather than by the specification's
+ * code tables. 094 is the turnover without VAT, taken as the year's P&L revenue; that it is the
+ * turnover the form asks for is still a question for the accountant. 072 is the excess expenses
+ * of the tax adjustment report, the amount form 6111 reports in line 110.
  */
 export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
+  // The excess expenses (section 181ב) of the tax adjustment report: the business trips' and the
+  // salary excess expenses the tax computation adds back, as form 6111 reports them in line 110
+  // (`excessExpensesAddBack`). 0 when there are none: the form requires the code and allows 0.
+  '072': {
+    label: 'הוצאות עודפות לפי סעיף 181ב',
+    specRef: 'p.15',
+    requiresTaxData: true,
+    compute: ({ tax }) =>
+      excessExpensesAddBack({
+        businessTripsExcessExpenses: tax.taxAmounts.businessTripsExcessExpensesAmount,
+        salaryExcessExpenses: tax.taxAmounts.salaryExcessExpensesAmount,
+      }),
+  },
   // The turnover without VAT: the year's revenue, the same P&L revenue line the tax computation
   // and form 901א read (`REVENUE_SORT_CODES`). The form's own words for it are the ones printed at
   // declaration 834, which compares it with the form 6111 threshold. A negative revenue is not a

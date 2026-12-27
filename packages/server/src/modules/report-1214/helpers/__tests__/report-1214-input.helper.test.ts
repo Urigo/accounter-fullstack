@@ -524,7 +524,7 @@ describe('assembleReport1214Input', () => {
       source,
       computedAmount: null,
       defaultAmount: defaults[code] ?? null,
-      label: code === '094' ? CODE_SOURCES['094']!.label : null,
+      label: CODE_SOURCES[code as keyof typeof CODE_SOURCES]?.label ?? null,
     });
     expect(amounts).toEqual([
       row('018', 4, 'OVERRIDE'),
@@ -606,7 +606,11 @@ describe('assembleReport1214Input', () => {
   it('computes the codes that need the books from the loaded books, under the overrides', () => {
     const tax = {
       profitLoss: { revenue: { amount: 1234.4, records: [] } },
-      taxAmounts: { taxableIncomeAmount: 4321.6 },
+      taxAmounts: {
+        taxableIncomeAmount: 4321.6,
+        businessTripsExcessExpensesAmount: 0,
+        salaryExcessExpensesAmount: 0,
+      },
     } as unknown as AnnualTaxData;
     const codeSources: Report1214CodeSources = {
       ...CODE_SOURCES,
@@ -665,10 +669,13 @@ describe('assembleReport1214Input', () => {
   });
 
   describe('turnover (094), the 6111 obligation (834) and the fixed defaults', () => {
-    const books = (revenue: number): Report1214TaxDataResult => ({
+    const books = (revenue: number, excessExpenses = 0): Report1214TaxDataResult => ({
       tax: {
         profitLoss: { revenue: { amount: revenue, records: [] } },
-        taxAmounts: {},
+        taxAmounts: {
+          businessTripsExcessExpensesAmount: excessExpenses,
+          salaryExcessExpensesAmount: 0,
+        },
       } as unknown as AnnualTaxData,
       issues: [],
     });
@@ -676,8 +683,10 @@ describe('assembleReport1214Input', () => {
     const { form6111Obligation: _834, ...declarationsWithout834 } = completeDeclarations;
     const fromBooks = (overrides: Report1214ProfileProto['amountOverrides'] = { '018': 4 }) =>
       profile({ declarations: declarationsWithout834, amountOverrides: overrides });
-    // the note naming the defaults used, here all five unless a test overrides some
-    const defaultsNote = (list = '072 = 0, 081 = 0, 122 = 2, 162 = 9, 263 = 9') =>
+    // the note naming the defaults used: all five without the books (which compute 072), unless a
+    // test overrides some
+    const withBooks = '081 = 0, 122 = 2, 162 = 9, 263 = 9';
+    const defaultsNote = (list = `072 = 0, ${withBooks}`) =>
       expect.objectContaining({
         ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
         severity: 'info',
@@ -696,7 +705,7 @@ describe('assembleReport1214Input', () => {
       });
       expect(input!.declarations.form6111Obligation).toBe('obliged');
       expect(mappingIssues).toEqual([
-        defaultsNote(),
+        defaultsNote(withBooks),
         expect.objectContaining({
           ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
           severity: 'info',
@@ -724,7 +733,7 @@ describe('assembleReport1214Input', () => {
       });
       expect(above.input!.declarations.form6111Obligation).toBe('obliged');
       expect(above.mappingIssues).toEqual([
-        defaultsNote(),
+        defaultsNote(withBooks),
         expect.objectContaining({
           ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
           message: expect.stringContaining('above the 2025 threshold of 256410'),
@@ -794,16 +803,49 @@ describe('assembleReport1214Input', () => {
       });
     });
 
-    it('notes a non-zero 072 or 081 override', () => {
-      const { mappingIssues } = assemble({ profile: fromBooks({ '018': 4, '072': 5 }) });
+    it('notes a non-zero 081 override, and not one of 072, which the books compute', () => {
+      const { mappingIssues } = assemble({
+        profile: fromBooks({ '018': 4, '072': 5, '081': 5 }),
+      });
       expect(mappingIssues).toEqual([
         expect.objectContaining({
           ruleId: REPORT_1214_DEFAULT_RULES.overrideDiffersFromDefault,
           severity: 'info',
-          code: '072',
+          code: '081',
         }),
-        defaultsNote('081 = 0, 122 = 2, 162 = 9, 263 = 9'),
+        defaultsNote('122 = 2, 162 = 9, 263 = 9'),
       ]);
+    });
+
+    it('computes 072 from the excess expenses of the tax adjustment report, under an override', () => {
+      const computed = assemble({ taxData: books(1_000_000, 1500.4), profile: fromBooks() });
+      expect(computed.input!.amounts['072']).toBe(1500);
+      expect(computed.amounts.find(row => row.code === '072')).toEqual({
+        code: '072',
+        amount: 1500,
+        source: 'COMPUTED',
+        computedAmount: 1500,
+        defaultAmount: 0,
+        label: CODE_SOURCES['072']!.label,
+      });
+      expect(validate1214(computed.input).errors).toEqual([]);
+
+      // no excess expenses: the required code is reported as 0, as a computed amount
+      const none = assemble({ taxData: books(1_000_000), profile: fromBooks() });
+      expect(none.amounts.find(row => row.code === '072')).toMatchObject({
+        amount: 0,
+        source: 'COMPUTED',
+      });
+
+      const overridden = assemble({
+        taxData: books(1_000_000, 1500.4),
+        profile: fromBooks({ '018': 4, '072': 900 }),
+      });
+      expect(overridden.amounts.find(row => row.code === '072')).toMatchObject({
+        amount: 900,
+        source: 'OVERRIDE',
+        computedAmount: 1500,
+      });
     });
 
     it('fills the required 263 so a report with no override of it validates', () => {
