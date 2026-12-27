@@ -210,3 +210,13 @@ export function countFailedChecks(
 export function statementsFileName(year: number): string {
   return `financial-statements-${year}`;
 }
+
+/**
+ * Whether a cell of a typed table is a figure: digits with the signs, separators, brackets and
+ * currency marks that go with them ("-500", "(1,200)", "6%-7%", "01/01/2025-31/12/2025"), and no
+ * letters. In a right-to-left cell such a text is reordered around its signs ("-500" shows as
+ * "500-"), so the page sets it left to right, as the figures of the statements are.
+ */
+export function isFigureCell(text: string): boolean {
+  return /\d/.test(text) && /^[\d\s.,:/%()+\u2212\u20aa$\u20ac-]+$/.test(text);
+}

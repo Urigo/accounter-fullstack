@@ -663,6 +663,16 @@ amounts with their optional remarks, the wording (the captions, the line under e
 zero) and who signs, with the auditor's signature line. Rows are added and removed, and the terms of
 a sum changed, in the whole settings as JSON.
 
+**While editing.** The settings are a draft in the browser until they are saved. Leaving the screen
+with unsaved changes asks first, and what is typed while a save is on its way stays as unsaved
+changes. A key is what the prior year's final copy knows a row by, so a new note row or note never
+takes a key the saved settings, the draft or a prior-year override has named, also after its row was
+removed. Removing a note, or a block that holds something, asks first. A figure in a cell of a typed
+table ("-500", "6%-7%") is set left to right inside its cell. When the document cannot be read
+again, the earlier read stays on screen, marked as such, and cannot be printed. The finalize dialog
+reads the checks again when it opens. With several businesses, the screen names the one the
+statements belong to.
+
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:
 there the pages print without them, and the draft mark prints only where a section starts. The

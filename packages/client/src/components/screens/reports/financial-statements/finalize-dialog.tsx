@@ -27,6 +27,13 @@ type Props = {
   blocked?: string;
   /** Told once the server stored the final copy */
   onFinalized: () => void;
+  /**
+   * Reads the draft and its checks again. The dialog asks when it opens and after a finalize that
+   * failed, so the checks it lists, and whether a reason is needed, are the server's of now.
+   */
+  onRefresh?: () => unknown;
+  /** The checks are being read again: nothing is confirmed on the ones shown */
+  refreshing?: boolean;
 };
 
 /**
@@ -40,6 +47,8 @@ export function FinalizeDialog({
   again,
   blocked,
   onFinalized,
+  onRefresh,
+  refreshing = false,
 }: Props): ReactElement {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -55,7 +64,10 @@ export function FinalizeDialog({
     if (finalized) {
       setOpen(false);
       onFinalized();
+      return;
     }
+    // Refused or failed: often because the checks moved on from the ones listed here
+    void onRefresh?.();
   };
 
   return (
@@ -64,6 +76,7 @@ export function FinalizeDialog({
       onOpenChange={next => {
         if (next) {
           setReason('');
+          void onRefresh?.();
         }
         setOpen(next);
       }}
@@ -137,13 +150,22 @@ export function FinalizeDialog({
             </div>
           </div>
         )}
+        {refreshing && (
+          <p
+            className="flex items-center gap-2 text-sm text-gray-600"
+            data-testid="finalize-checking"
+          >
+            <Spinner />
+            {t('Reading the checks again…')}
+          </p>
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             {t('Cancel')}
           </Button>
           <Button
             type="button"
-            disabled={fetching || (needsReason && typedReason === '')}
+            disabled={fetching || refreshing || (needsReason && typedReason === '')}
             data-testid="confirm-finalize"
             onClick={finalize}
           >

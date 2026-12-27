@@ -8,6 +8,7 @@ import {
   figureText,
   hebrewLongDate,
   isBoldLine,
+  isFigureCell,
   keepAbbreviationStops,
   noteHeading,
   referencedFootnotes,
@@ -244,5 +245,19 @@ describe('rowBreakClasses', () => {
 describe('statementsFileName', () => {
   it('names the PDF after the year', () => {
     expect(statementsFileName(2025)).toBe('financial-statements-2025');
+  });
+});
+
+describe('isFigureCell', () => {
+  it('takes digits with their signs, separators and brackets for a figure', () => {
+    for (const text of ['-500', '\u2212500', '(1,200)', '15%', '6%-7%', '1,234.50', '01/01/2025-31/12/2025', '₪ 300', '+12']) {
+      expect(isFigureCell(text), text).toBe(true);
+    }
+  });
+
+  it('leaves words, and text with no digit, as they are', () => {
+    for (const text of ['', '-', '%', 'מחשבים', 'ריהוט (Furniture)', 'פריט 3', 'IFRS 15', '3 שנים']) {
+      expect(isFigureCell(text), text).toBe(false);
+    }
   });
 });

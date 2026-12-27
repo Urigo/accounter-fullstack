@@ -107,6 +107,36 @@ describe('FinalizeDialog', () => {
     expect(inBody<HTMLTextAreaElement>('finalize-reason')!.value).toBe('A reason');
   });
 
+  it('reads the checks again when it opens and after a finalize that failed', async () => {
+    finalizeMock.mockResolvedValue(undefined);
+    const onRefresh = vi.fn();
+    const el = await render(
+      <FinalizeDialog year={2025} failedChecks={[]} again={false} onFinalized={onFinalized} onRefresh={onRefresh} />,
+    );
+    expect(onRefresh).not.toHaveBeenCalled();
+    await click(byTestId(el, 'open-finalize'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    await click(inBody('confirm-finalize'));
+    expect(onFinalized).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+    // and not after one that went through: the screen reads everything then
+    finalizeMock.mockResolvedValue({ id: 'owner:2025', year: 2025, status: 'FINAL' });
+    await click(inBody('confirm-finalize'));
+    expect(onFinalized).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('confirms nothing while the checks are read again', async () => {
+    const el = await render(
+      <FinalizeDialog year={2025} failedChecks={[]} again={false} onFinalized={onFinalized} refreshing />,
+    );
+    await click(byTestId(el, 'open-finalize'));
+    expect(inBody('finalize-checking')!.textContent).toContain('Reading the checks again');
+    expect(inBody<HTMLButtonElement>('confirm-finalize')!.disabled).toBe(true);
+    await click(inBody('confirm-finalize'));
+    expect(finalizeMock).not.toHaveBeenCalled();
+  });
+
   it('says that finalizing again replaces the final copy', async () => {
     const el = await render(
       <FinalizeDialog year={2025} failedChecks={[]} again onFinalized={onFinalized} />,

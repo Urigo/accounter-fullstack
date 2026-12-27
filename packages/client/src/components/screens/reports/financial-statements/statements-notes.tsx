@@ -5,6 +5,7 @@ import type { StatementsNotes_statements$key } from '../../../../relay/__generat
 import {
   boldRuns,
   isBoldLine,
+  isFigureCell,
   keepAbbreviationStops,
   noteHeading,
   rowBreakClasses,
@@ -163,7 +164,14 @@ export function StatementsNotes({ data }: { data: StatementsNotes_statements$key
                                   total && 'border-t-2 border-b-4 [border-bottom-style:double]',
                                 )}
                               >
-                                {cell}
+                                {isFigureCell(cell) ? (
+                                  // Left to right inside the cell, which keeps its side
+                                  <bdi dir="ltr" data-figure>
+                                    {cell}
+                                  </bdi>
+                                ) : (
+                                  cell
+                                )}
                               </td>
                             ))}
                           </tr>

@@ -886,5 +886,15 @@
   "It prints when the statements have notes. Left empty, it is the standard line.": "היא מודפסת כשיש לדוחות ביאורים. כשהיא ריקה, מודפס הנוסח הרגיל.",
   "Zero beside a figure of the other year": "אפס לצד מספר של השנה האחרת",
   "A dash (-)": "מקף (-)",
-  "A zero (0)": "אפס (0)"
+  "A zero (0)": "אפס (0)",
+  "The settings of {year} have unsaved changes. Discard them and leave?": "בהגדרות של {year} יש שינויים שלא נשמרו. לבטל אותם ולצאת?",
+  "The statements of {year} are finalized. The settings can still be changed: what is saved here shows in the draft as a difference from the final copy, until the year is finalized again.": "הדוחות של {year} סופיים. עדיין אפשר לשנות את ההגדרות: מה שנשמר כאן מופיע בטיוטה כהבדל מהעותק הסופי, עד שהשנה תסומן שוב כסופית.",
+  "Reading the checks again…": "קוראים שוב את הבדיקות…",
+  "Business whose statements these are": "העסק שאלה הדוחות שלו",
+  "Could not read the financial statements again": "לא ניתן היה לקרוא שוב את הדוחות הכספיים",
+  "What is shown below was read earlier and may not include the latest changes, so it cannot be printed.": "מה שמוצג למטה נקרא קודם לכן וייתכן שאינו כולל את השינויים האחרונים, ולכן אי אפשר להדפיס אותו.",
+  "Remove the note {name}?": "להסיר את הביאור {name}?",
+  "Its texts and tables go with it, and items that refer to it no longer do. It comes back only by leaving without saving.": "הטקסטים והטבלאות שלו מוסרים איתו, וסעיפים שהפנו אליו כבר אינם מפנים. הוא חוזר רק ביציאה בלי לשמור.",
+  "Remove the {kind} block of {name}?": "להסיר את בלוק ה{kind} של {name}?",
+  "What it holds is removed. It comes back only by leaving without saving.": "מה שיש בו מוסר. הוא חוזר רק ביציאה בלי לשמור."
 }

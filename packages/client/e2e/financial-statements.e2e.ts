@@ -459,6 +459,7 @@ test('financial statements print: long notes over pages, with a running header a
           ['ציוד', '15%'],
           ['מחשבים', '33%'],
           ['ריהוט (Furniture)', '6%-7%'],
+          ['הפרשה (Provision)', '-500'],
         ],
       },
     ],
@@ -478,6 +479,27 @@ test('financial statements print: long notes over pages, with a running header a
   await expect(note).toContainText('פסקה 35: ');
   await expect(note).not.toContainText('**');
   await expect(note.locator('[data-block="table"] tbody tr')).toHaveCount(60);
+  // A figure in a typed table reads left to right inside its right-to-left cell: the minus sign
+  // stays in front of the number, and a range keeps its order.
+  const figures = page.getByTestId('note-e2eShortTable').locator('bdi[data-figure]');
+  await expect(figures).toHaveText(['15%', '33%', '6%-7%', '-500']);
+  for (const figure of await figures.all()) {
+    await expect(figure).toHaveAttribute('dir', 'ltr');
+  }
+  const minus = figures.last();
+  // the sign is drawn left of the digits: the cell's text starts at the sign
+  expect(
+    await minus.evaluate(element => {
+      const range = document.createRange();
+      const text = element.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      const sign = range.getBoundingClientRect();
+      range.setStart(text, 1);
+      range.setEnd(text, 4);
+      return sign.left < range.getBoundingClientRect().left;
+    }),
+  ).toBe(true);
 
   // On paper: the statements' own page, with room for the header and the page number, and
   // the long note over several pages.
