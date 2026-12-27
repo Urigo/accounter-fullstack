@@ -11,15 +11,15 @@ import type {
   IncomeAppendix_report$data,
   IncomeAppendix_report$key,
 } from '../../../../relay/__generated__/IncomeAppendix_report.graphql.js';
-import { Checkbox } from '../../../ui/checkbox.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { Amount, BilingualLabel, SectionHeading } from './declaration-line.js';
 import {
   formatShekels,
-  type LossOffsetItemIds,
   formatShortDate,
   INCOME_KIND_LABELS,
   INCOME_LOCALITY_LABELS,
+  type LossOffsetItemIds,
 } from './helpers.js';
 
 const reportFragment = graphql`

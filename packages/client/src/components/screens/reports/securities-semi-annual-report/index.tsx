@@ -1,6 +1,7 @@
 import { useCallback, useContext, useMemo, type ReactElement } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql } from 'react-relay';
+import { SecuritiesCapitalLossOffsetRule } from '../../../../gql/schema-types.js';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
@@ -17,7 +18,6 @@ import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import { AnnualTurnover } from './annual-turnover.js';
 import { DeclarationDocument } from './declaration-document.js';
-import { SecuritiesCapitalLossOffsetRule } from '../../../../gql/schema-types.js';
 import {
   capitalLossOffsetInput,
   defaultSemiAnnualFilter,
