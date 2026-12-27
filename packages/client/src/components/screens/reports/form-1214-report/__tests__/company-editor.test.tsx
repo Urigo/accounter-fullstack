@@ -70,7 +70,7 @@ function field(label: string): HTMLInputElement {
     return byAria as HTMLInputElement;
   }
   const labelElement = [...container.querySelectorAll('label')].find(
-    candidate => candidate.textContent?.trim() === label,
+    candidate => candidate.textContent?.trim().endsWith(label),
   );
   const found = labelElement && document.getElementById(labelElement.htmlFor);
   if (!found) {
@@ -145,7 +145,7 @@ describe('Form1214CompanyEditor', () => {
     updateMock.mockResolvedValue(true);
     await save();
 
-    expect(updateMock.mock.calls).toEqual([[{ year: YEAR, input: { company: null } }, 'company details']]);
+    expect(updateMock.mock.calls).toEqual([[{ year: YEAR, input: { company: null, bankAccount: null } }, 'company details']]);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(hasText('Unsaved changes')).toBe(false);
   });

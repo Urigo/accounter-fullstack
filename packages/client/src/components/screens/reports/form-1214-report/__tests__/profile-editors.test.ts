@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Report1214RelatedCompanyRelationType } from '../../../../../gql/schema-types.js';
 import {
-  addAmountOverrideDraft,
-  amountEditorRows,
-  amountOverrideDraftsFromProfile,
+  amountDiffersFromHint,
+  amountFormDrafts,
   buildAmountOverridesInput,
+  lineAmountError,
   newOverrideCodeError,
   overrideAmountError,
-  overrideDiffersFromReference,
-  rowReferenceAmount,
+  reportAmountHints,
 } from '../editors/amount-overrides.js';
 import { parseOptionalNumber } from '../editors/form-values.js';
 import {
@@ -190,99 +189,66 @@ describe('amount overrides', () => {
     { code: '018', label: 'Income', computedAmount: 500 },
   ];
 
-  it('merges computed codes with the overrides, sorted by code, with 165 read-only', () => {
-    const drafts = amountOverrideDraftsFromProfile([
-      { code: '263', amount: 7 },
-      { code: '018', amount: 0 },
-    ]);
-    expect(amountEditorRows(amounts, drafts)).toEqual([
-      {
-        code: '018',
-        label: 'Income',
-        computedAmount: 500,
-        regimeAmount: null,
-        defaultAmount: null,
-        override: '0',
-        readOnly: false,
-      },
-      {
-        code: '165',
-        label: 'R&D total',
-        computedAmount: 2001,
-        regimeAmount: null,
-        defaultAmount: null,
-        override: undefined,
-        readOnly: true,
-      },
-      {
-        code: '263',
-        label: null,
-        computedAmount: null,
-        regimeAmount: null,
-        defaultAmount: null,
-        override: '7',
-        readOnly: false,
-      },
-    ]);
-  });
-
-  it('carries the amount a tax incentive regime gives a code as its regime amount', () => {
-    const rows = amountEditorRows(
+  it('has a row per line of the form, in its order, then the other stored codes by code', () => {
+    const drafts = amountFormDrafts(
+      ['030', '018'],
       [
-        { code: '018', amount: 2, source: 'REGIME', computedAmount: null },
-        { code: '030', amount: 5, source: 'COMPUTED', computedAmount: 5 },
+        { code: '263', amount: 7 },
+        { code: '018', amount: 0 },
+        { code: '021', amount: 1 },
       ],
-      [],
     );
-    expect(rows.map(row => [row.code, row.computedAmount, row.regimeAmount])).toEqual([
-      ['018', null, 2],
-      ['030', 5, null],
+    expect(drafts).toEqual([
+      { code: '030', amount: '' },
+      { code: '018', amount: '0' },
+      { code: '021', amount: '1' },
+      { code: '263', amount: '7' },
     ]);
   });
 
-  it('carries the default amount of a code the report fills by default', () => {
-    const rows = amountEditorRows(
-      [{ code: '072', amount: 0, source: 'DEFAULT', computedAmount: null, defaultAmount: 0 }],
-      amountOverrideDraftsFromProfile([{ code: '072', amount: 1200 }]),
-    );
-    expect(rows.map(row => [row.code, row.defaultAmount, row.override])).toEqual([
-      ['072', 0, '1200'],
+  it('hints at what the report holds for a code: computed, or the regime amount', () => {
+    const hints = reportAmountHints([
+      ...amounts,
+      { code: '102', amount: 2, source: 'REGIME', computedAmount: null },
+      { code: '030', amount: 5, source: 'OVERRIDE', computedAmount: null },
+    ]);
+    expect(hints.get('018')).toEqual({ amount: 500, source: 'COMPUTED', label: 'Income' });
+    expect(hints.get('102')).toEqual({ amount: 2, source: 'REGIME', label: null });
+    expect(hints.has('030')).toBe(false);
+  });
+
+  it('hints at the computed amount first, then the regime, then the default of the code', () => {
+    const hints = reportAmountHints([
+      { code: '018', amount: 2, source: 'REGIME', computedAmount: 7, defaultAmount: 9 },
+      { code: '102', amount: 2, source: 'REGIME', computedAmount: null, defaultAmount: 9 },
+      // the default is kept as the reference also while an override replaces it
+      { code: '162', amount: 1, source: 'OVERRIDE', computedAmount: null, defaultAmount: 9 },
+      { code: '072', amount: 0, source: 'DEFAULT', computedAmount: null, defaultAmount: 0 },
+    ]);
+    expect([...hints].map(([code, hint]) => [code, hint.amount, hint.source])).toEqual([
+      ['018', 7, 'COMPUTED'],
+      ['102', 2, 'REGIME'],
+      ['162', 9, 'DEFAULT'],
+      ['072', 0, 'DEFAULT'],
     ]);
   });
 
-  it('compares an override with the computed amount first, then the regime, then the default', () => {
-    const row = { computedAmount: null, regimeAmount: null, defaultAmount: null };
-    expect(rowReferenceAmount(row)).toBeNull();
-    expect(rowReferenceAmount({ ...row, defaultAmount: 9 })).toEqual({
-      amount: 9,
-      source: 'DEFAULT',
-    });
-    expect(rowReferenceAmount({ ...row, regimeAmount: 2, defaultAmount: 9 })).toEqual({
-      amount: 2,
-      source: 'REGIME',
-    });
-    expect(rowReferenceAmount({ computedAmount: 5, regimeAmount: 2, defaultAmount: 9 })).toEqual({
-      amount: 5,
-      source: 'COMPUTED',
-    });
+  it('tells a filled-in line that differs from what the report would use', () => {
+    const hint = { amount: 9, source: 'DEFAULT', label: null } as const;
+    expect(amountDiffersFromHint('1', hint)).toBe(true);
+    expect(amountDiffersFromHint('9', hint)).toBe(false);
+    expect(amountDiffersFromHint('', hint)).toBe(false);
+    expect(amountDiffersFromHint('abc', hint)).toBe(false);
+    expect(amountDiffersFromHint('1', undefined)).toBe(false);
   });
 
-  it('flags an override that differs from the amount the report would use', () => {
-    const row = { computedAmount: null, regimeAmount: null, defaultAmount: 0 };
-    expect(overrideDiffersFromReference({ ...row, override: undefined })).toBe(false);
-    expect(overrideDiffersFromReference({ ...row, override: '0' })).toBe(false);
-    expect(overrideDiffersFromReference({ ...row, override: '1200' })).toBe(true);
-    expect(overrideDiffersFromReference({ ...row, override: '' })).toBe(false);
-    expect(
-      overrideDiffersFromReference({ ...row, defaultAmount: null, override: '1200' }),
-    ).toBe(false);
-  });
-
-  it('builds the list from the overrides only, keeping 0', () => {
-    const drafts = addAmountOverrideDraft(
-      amountOverrideDraftsFromProfile([{ code: '263', amount: 7 }]),
-      ' 018 ',
-      '0',
+  it('builds the list from the filled-in rows only, sorted by code, keeping 0', () => {
+    const drafts = amountFormDrafts(
+      ['263', '030', '018'],
+      [
+        { code: '263', amount: 7 },
+        { code: '018', amount: 0 },
+      ],
     );
     expect(buildAmountOverridesInput(drafts)).toEqual({
       ok: true,
@@ -294,11 +260,28 @@ describe('amount overrides', () => {
     expect(buildAmountOverridesInput([])).toEqual({ ok: true, value: [] });
   });
 
-  it('refuses a blank override amount', () => {
+  it('takes a blank line as no override, and refuses text that is not a number', () => {
     expect(buildAmountOverridesInput([{ code: '018', amount: ' ' }])).toEqual({
-      ok: false,
-      error: 'Code 018: Enter the amount as a number, or remove the override',
+      ok: true,
+      value: [],
     });
+    expect(lineAmountError('')).toBeNull();
+    expect(buildAmountOverridesInput([{ code: '018', amount: 'abc' }])).toEqual({
+      ok: false,
+      error: 'Code 018: Enter a number, or leave it empty',
+    });
+  });
+
+  it('sends a new code that has a line on the form to that line', () => {
+    const drafts = [{ code: '018', amount: '' }];
+    const onForm = new Set(['018', '273']);
+    expect(newOverrideCodeError('018', drafts, onForm)).toBe(
+      'Code 018 has a line on the form: fill it in there',
+    );
+    expect(newOverrideCodeError('273', drafts, onForm)).toBe(
+      'Code 273 is set by the report from other parts of the form',
+    );
+    expect(newOverrideCodeError('021', drafts, onForm)).toBeNull();
   });
 
   it('checks a new code locally only for shape, 165 and duplicates', () => {
