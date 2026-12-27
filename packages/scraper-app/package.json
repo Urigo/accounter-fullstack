@@ -32,7 +32,7 @@
     "@fastify/websocket": "11.3.8",
     "date-fns": "4.4.0",
     "fastify": "5.12.10",
-    "lucide-react": "1.94.0",
+    "lucide-react": "1.95.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "ws": "8.23.4",
