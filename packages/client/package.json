@@ -103,7 +103,7 @@
     "tailwindcss-animate": "1.0.7",
     "typescript": "7.1.2",
     "vite": "8.4.4",
-    "wrangler": "4.176.0"
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "react-is": "19.3.1"
