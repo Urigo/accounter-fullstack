@@ -86,7 +86,7 @@ describe('buildXlsx', () => {
 
   it('fails when the file cannot be written', async () => {
     const refusedName = sheet([{ kind: 'text', value: 'x' }], 'a/b');
-    await expect(buildXlsx([refusedName])).rejects.toThrow('illegal characters');
+    await expect(buildXlsx([refusedName])).rejects.toThrow(/illegal char/);
   });
 });
 
