@@ -44,10 +44,10 @@
     "@testing-library/user-event": "14.6.15",
     "@vitejs/plugin-react": "6.4.0",
     "concurrently": "10.1.0",
-    "msw": "3.0.12",
+    "msw": "3.0.13",
     "tsup": "9.0.0",
     "typescript": "7.1.2",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "publishConfig": {
