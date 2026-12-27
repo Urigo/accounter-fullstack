@@ -149,25 +149,45 @@ export function reportPlacementProblem(irsCode: number | undefined): ReportPlace
   return isLeaf ? null : 'NOT_A_REPORT_LINE';
 }
 
+/** An entity the report cannot place, with the balances of it the report would leave out */
+export interface UnplacedReportBalance {
+  /** credit − debit up to year end: what the balance sheet (and retained earnings) leaves out */
+  amount: number;
+  /** credit − debit of the report year: what the year's profit and loss leaves out */
+  yearAmount: number;
+  problem: ReportPlacementProblem;
+}
+
 /**
- * The entities whose balance the report leaves out: a balance up to year end (credit − debit,
- * `cumulativeNetByEntity`) that `reportPlacementProblem` cannot place under its code of the report
- * year. Without a usable code an entity's section is unknown, and either way the balance is
- * missing from the balance sheet, on its own line or through retained earnings. Anything that
- * checks the books before the report (the annual audit) must use this.
+ * The entities whose balance the report leaves out: those that `reportPlacementProblem` cannot
+ * place under their code of the report year and that have a balance the report would file, either
+ * up to year end (`cumulativeNetByEntity`) or in the year (`yearNetByEntity`), both credit − debit.
+ * Without a usable code an entity's section is unknown: a balance up to year end is missing from
+ * the balance sheet, on its own line or through retained earnings, and a balance of the year is
+ * missing from the year's profit and loss even when the year's postings bring the entity back to
+ * zero (an opening balance of -1,000 and +1,000 in the year). The 6111 report's mapping warnings
+ * and the annual audit's sort code step (5a) both use this, so they always agree.
  */
 export function unplacedReportBalances(
-  cumulativeNetByEntity: ReadonlyMap<string, number>,
+  {
+    yearNetByEntity,
+    cumulativeNetByEntity,
+  }: {
+    yearNetByEntity: ReadonlyMap<string, number>;
+    cumulativeNetByEntity: ReadonlyMap<string, number>;
+  },
   irsCodeByEntity: ReadonlyMap<string, number>,
-): Map<string, { amount: number; problem: ReportPlacementProblem }> {
-  const unplaced = new Map<string, { amount: number; problem: ReportPlacementProblem }>();
-  for (const [entityId, amount] of cumulativeNetByEntity) {
-    if (!hasReportBalance(amount)) {
+): Map<string, UnplacedReportBalance> {
+  const unplaced = new Map<string, UnplacedReportBalance>();
+  for (const entityId of new Set([...cumulativeNetByEntity.keys(), ...yearNetByEntity.keys()])) {
+    const amount = cumulativeNetByEntity.get(entityId) ?? 0;
+    const yearAmount = yearNetByEntity.get(entityId) ?? 0;
+    if (!hasReportBalance(amount) && !hasReportBalance(yearAmount)) {
       continue;
     }
     const problem = reportPlacementProblem(irsCodeByEntity.get(entityId));
     if (problem) {
-      unplaced.set(entityId, { amount, problem });
+      unplaced.set(entityId, { amount, yearAmount, problem });
     }
   }
   return unplaced;
@@ -227,38 +247,75 @@ const formatAmount = (amount: number) =>
   Math.round(amount).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
 /**
- * Flags entities whose balance can't reach the report: no IRS code at all, or an IRS code that
- * is not a P&L / balance sheet line (a typo, a tax-adjustment code, or a summary code, which is
- * always computed from its lines). Groups them per sort code so a large client list stays short.
+ * Flags entities whose balance can't reach the report (`unplacedReportBalances`): no IRS code at
+ * all, or an IRS code that is not a P&L / balance sheet line (a typo, a tax-adjustment code, or a
+ * summary code, which is always computed from its lines). An entity with a balance up to year end
+ * is reported by that balance; one whose year's postings net to zero by year end, by its amount in
+ * the year, which the year's profit and loss leaves out. Groups the entities without an IRS code
+ * per sort code so a large client list stays short.
  */
-function mappingIssues(
-  cumulativeNetByEntity: ReadonlyMap<string, number>,
-  financialEntitiesById: ReadonlyMap<string, IGetAllFinancialEntitiesResult>,
+export function shaam6111MappingIssues(
+  {
+    yearNetByEntity,
+    cumulativeNetByEntity,
+  }: {
+    yearNetByEntity: ReadonlyMap<string, number>;
+    cumulativeNetByEntity: ReadonlyMap<string, number>;
+  },
+  financialEntitiesById: ReadonlyMap<
+    string,
+    Pick<IGetAllFinancialEntitiesResult, 'name' | 'sort_code'>
+  >,
   irsCodeByEntity: ReadonlyMap<string, number>,
   sortCodeNames: ReadonlyMap<number, string>,
 ): Shaam6111Issue[] {
-  const unmappedBySortCode = new Map<number | null, { total: number; names: string[] }>();
+  type Group = { total: number; names: string[] };
+  const unmappedBySortCode = new Map<number | null, Group>();
+  const yearOnlyUnmappedBySortCode = new Map<number | null, Group>();
   const invalidCodes: string[] = [];
-  for (const [entityId, { amount, problem }] of unplacedReportBalances(
-    cumulativeNetByEntity,
+  const yearOnlyInvalidCodes: string[] = [];
+  for (const [entityId, { amount, yearAmount, problem }] of unplacedReportBalances(
+    { yearNetByEntity, cumulativeNetByEntity },
     irsCodeByEntity,
   )) {
     const entity = financialEntitiesById.get(entityId);
+    const name = entity?.name ?? entityId;
+    // A balance up to year end keeps its existing message; a year that nets back to zero gets its own
+    const yearOnly = !hasReportBalance(amount);
     if (problem === 'NOT_A_REPORT_LINE') {
-      invalidCodes.push(`${entity?.name ?? entityId} (${irsCodeByEntity.get(entityId)})`);
+      const label = `${name} (${irsCodeByEntity.get(entityId)})`;
+      if (yearOnly) {
+        yearOnlyInvalidCodes.push(`${label}: ${formatAmount(yearAmount)}`);
+      } else {
+        invalidCodes.push(label);
+      }
       continue;
     }
+    const bySortCode = yearOnly ? yearOnlyUnmappedBySortCode : unmappedBySortCode;
     const sortCode = entity?.sort_code ?? null;
-    const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
-    group.total += amount;
-    group.names.push(entity?.name ?? entityId);
-    unmappedBySortCode.set(sortCode, group);
+    const group = bySortCode.get(sortCode) ?? { total: 0, names: [] };
+    group.total += yearOnly ? yearAmount : amount;
+    group.names.push(name);
+    bySortCode.set(sortCode, group);
   }
 
+  // Each message is one template with its words inline, so the client's Hebrew test can read it
   const issues: Shaam6111Issue[] = [];
-  for (const [sortCode, { total, names }] of [...unmappedBySortCode.entries()].sort(
-    ([a], [b]) => (a ?? 0) - (b ?? 0),
-  )) {
+  const groups = [
+    ...[...unmappedBySortCode].map(([sortCode, group]) => ({ sortCode, group, yearOnly: false })),
+    ...[...yearOnlyUnmappedBySortCode].map(([sortCode, group]) => ({
+      sortCode,
+      group,
+      yearOnly: true,
+    })),
+  ].sort(
+    (a, b) => Number(a.yearOnly) - Number(b.yearOnly) || (a.sortCode ?? 0) - (b.sortCode ?? 0),
+  );
+  for (const {
+    sortCode,
+    group: { total, names },
+    yearOnly,
+  } of groups) {
     const sortCodeLabel =
       sortCode == null
         ? 'without a sort code'
@@ -267,7 +324,9 @@ function mappingIssues(
     issues.push({
       severity: 'WARNING',
       path: 'mapping',
-      message: `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with a balance of ${formatAmount(total)} (credit − debit, up to year end) have no IRS code and are left out of the report: ${examples}`,
+      message: yearOnly
+        ? `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with ${formatAmount(total)} in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: ${examples}`
+        : `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with a balance of ${formatAmount(total)} (credit − debit, up to year end) have no IRS code and are left out of the report: ${examples}`,
     });
   }
   if (invalidCodes.length) {
@@ -275,6 +334,13 @@ function mappingIssues(
       severity: 'WARNING',
       path: 'mapping',
       message: `Entities mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed) are left out of the report: ${invalidCodes.slice(0, 10).join(', ')}${invalidCodes.length > 10 ? ', …' : ''}`,
+    });
+  }
+  if (yearOnlyInvalidCodes.length) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Entities with amounts in the year (credit − debit) and no balance at year end, mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed), are left out of the year's profit and loss: ${yearOnlyInvalidCodes.slice(0, 10).join(', ')}${yearOnlyInvalidCodes.length > 10 ? ', …' : ''}`,
     });
   }
   return issues;
@@ -661,7 +727,12 @@ export async function getShaam6111Data(
   );
 
   issues.push(
-    ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
+    ...shaam6111MappingIssues(
+      { yearNetByEntity, cumulativeNetByEntity },
+      financialEntitiesById,
+      irsCodeByEntity,
+      sortCodeNames,
+    ),
   );
   for (const move of profitAndLossMoves) {
     issues.push({

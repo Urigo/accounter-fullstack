@@ -87,7 +87,8 @@ const debitBalance = (net: number | undefined): number => (net ? -net : 0);
 /**
  * The sort code check of the annual audit (step 5a). The accounts checked are those with postings in
  * the audited year, and those whose balance up to year end the 6111 report would leave out
- * (`unplacedReportBalances`), postings in the year or not.
+ * (`unplacedReportBalances`, which the report's own mapping warnings use), postings in the year or
+ * not.
  *
  * - An account without a sort code blocks the step: the reports cannot place it.
  * - An account with a sort code that the report cannot place (`reportPlacementProblem`: no IRS
@@ -117,7 +118,10 @@ export function buildSortCodeChecks({
   defaultTaxCategoryId?: string | null;
 }): SortCodeChecks {
   const yearNetByEntity = netAmountsByFinancialEntity(yearLedgerRecords);
-  const unplaced = unplacedReportBalances(cumulativeNetByEntity, irsCodeByEntity);
+  const unplaced = unplacedReportBalances(
+    { yearNetByEntity, cumulativeNetByEntity },
+    irsCodeByEntity,
+  );
   const missingSortCode: SortCodeCheckEntity[] = [];
   const missingIrsCode: IrsCodeCheckEntity[] = [];
 
@@ -143,7 +147,7 @@ export function buildSortCodeChecks({
         ...entity,
         irsCode: irsCode ?? null,
         irsCodeProblem,
-        blocking: unplaced.has(entityId) || hasReportBalance(yearNetByEntity.get(entityId) ?? 0),
+        blocking: unplaced.has(entityId),
       });
     }
   }
