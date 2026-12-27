@@ -60,14 +60,19 @@ function DevAuthApp() {
 }
 
 /**
+ * Whether to draw over the landing page that is in the HTML, which only someone without a session
+ * is shown.
+ */
+function showsLandingPage(): boolean {
+  const isInPage = !!rootElement?.querySelector('[data-prerendered]');
+  return isInPage && !isDevAuthEnabled && !hasStoredAuth0Session();
+}
+
+/**
  * The landing page arrives written into the HTML (`landing-head.ts`), and the first render replaces
  * it. So that render waits until it can draw the same page: before that it would draw a blank one.
  */
 async function landingPageIsReady(): Promise<void> {
-  const isShown = !!rootElement?.querySelector('[data-prerendered]');
-  if (!isShown || isDevAuthEnabled || hasStoredAuth0Session()) {
-    return;
-  }
   // A chunk that fails to load is reported by the route, once rendered.
   await Promise.allSettled([LandingPage.preload(), routerIsInitialized()]);
 }
@@ -87,27 +92,35 @@ function routerIsInitialized(): Promise<void> {
   });
 }
 
-await landingPageIsReady();
+function renderApp(): void {
+  root.render(
+    <StrictMode>
+      {isDevAuthEnabled ? (
+        <DevAuthApp />
+      ) : (
+        <Auth0Provider
+          domain={domain}
+          clientId={clientId}
+          authorizationParams={{
+            redirect_uri: redirectUri,
+            audience,
+            scope: 'openid profile email offline_access',
+          }}
+          useRefreshTokens
+          cacheLocation="localstorage"
+          skipRedirectCallback={shouldSkipRedirectCallback}
+        >
+          <Auth0UrqlTokenBridge />
+        </Auth0Provider>
+      )}
+    </StrictMode>,
+  );
+}
 
-root.render(
-  <StrictMode>
-    {isDevAuthEnabled ? (
-      <DevAuthApp />
-    ) : (
-      <Auth0Provider
-        domain={domain}
-        clientId={clientId}
-        authorizationParams={{
-          redirect_uri: redirectUri,
-          audience,
-          scope: 'openid profile email offline_access',
-        }}
-        useRefreshTokens
-        cacheLocation="localstorage"
-        skipRedirectCallback={shouldSkipRedirectCallback}
-      >
-        <Auth0UrqlTokenBridge />
-      </Auth0Provider>
-    )}
-  </StrictMode>,
-);
+// Not a top-level `await`: with one in the entry, the bundler splits the first download into dozens
+// of files.
+if (showsLandingPage()) {
+  void landingPageIsReady().then(renderApp);
+} else {
+  renderApp();
+}
