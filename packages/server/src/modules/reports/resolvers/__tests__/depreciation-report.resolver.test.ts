@@ -1,3 +1,4 @@
+import { depreciationCategoryRow } from '../../../../test-utils/depreciation-category-row.js';
 import type { Injector } from 'graphql-modules';
 import xlsx from 'node-xlsx';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,10 +35,10 @@ const REFUND_CHARGE_ID = 'refund-charge';
 const REFUND_DATE = '2024-04-14';
 
 const categories: IGetAllDepreciationCategoriesResult[] = [
-  { id: 'category-software', name: 'Software', percentage: '33' },
-  { id: 'category-intangibles', name: 'Customer relationships', percentage: '12.5' },
-  { id: 'category-goodwill', name: 'Goodwill', percentage: '10' },
-  { id: 'category-trademarks', name: 'Trademarks', percentage: '0' },
+  depreciationCategoryRow({ id: 'category-software', name: 'Software', percentage: '33' }),
+  depreciationCategoryRow({ id: 'category-intangibles', name: 'Customer relationships', percentage: '12.5' }),
+  depreciationCategoryRow({ id: 'category-goodwill', name: 'Goodwill', percentage: '10' }),
+  depreciationCategoryRow({ id: 'category-trademarks', name: 'Trademarks', percentage: '0' }),
 ];
 
 function asset(id: string, category: string, amount: number): IGetDepreciationRecordsByDatesResult {

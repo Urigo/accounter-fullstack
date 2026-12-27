@@ -45,9 +45,12 @@ const insertDepreciationCategory = sql<IInsertDepreciationCategoryQuery>`
   VALUES ($name!, $percentage!)
   RETURNING *`;
 
+// A row of the statutory list (is_system) is never deleted: it would only come back on the next
+// correction of the list.
 const deleteDepreciationCategory = sql<IDeleteDepreciationCategoryQuery>`
   DELETE FROM accounter_schema.depreciation_categories
   WHERE id = $depreciationCategoryId
+    AND is_system = FALSE
   RETURNING id;
 `;
 

@@ -9,6 +9,7 @@ import {
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { resolveAssetLocalCost } from '../helpers/asset-cost.helper.js';
+import { form6111CodesOfAssetClass } from '../helpers/depreciation-asset-class.helper.js';
 import { validateDepreciationPercentage } from '../helpers/depreciation-categories.helper.js';
 import { DepreciationCategoriesProvider } from '../providers/depreciation-categories.provider.js';
 import { DepreciationProvider } from '../providers/depreciation.provider.js';
@@ -312,5 +313,17 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
     id: dbCategory => dbCategory.id,
     name: dbCategory => dbCategory.name,
     percentage: dbCategory => Number(dbCategory.percentage),
+    nameHe: dbCategory => dbCategory.name_he,
+    isSystem: dbCategory => dbCategory.is_system,
+    legalReference: dbCategory => dbCategory.legal_reference,
+    notes: dbCategory => dbCategory.notes,
+    assetClass: dbCategory => dbCategory.asset_class,
+    form6111CostCode: dbCategory => form6111CodesOfAssetClass(dbCategory.asset_class).cost,
+    form6111AccumulatedDepreciationCode: dbCategory =>
+      form6111CodesOfAssetClass(dbCategory.asset_class).accumulatedDepreciation,
+    inUse: async (dbCategory, _, { injector }) => {
+      const used = await injector.get(DepreciationProvider).getUsedCategoryIds();
+      return used.has(dbCategory.id);
+    },
   },
 };

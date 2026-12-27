@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Every depreciation category (the asset classes of the depreciation regulations, each with its annual rate), in no fixed order. The list is shared by all businesses, not owned by one. Use a category's ID as categoryId when recording an asset "
+    " Every depreciation category, each with its annual rate, in no fixed order: the statutory list of the Israeli Income Tax (Depreciation) Regulations 1941 (about 150 asset kinds, isSystem true, each with its legal reference) and the categories users added. The list is shared by all businesses, not owned by one; inUse tells which ones this business has assets in. Use a category's ID as categoryId when recording an asset "
     depreciationCategories: [DepreciationCategory!]!
     " The depreciation records (fixed assets) bought with one charge; an empty list when the charge has none. For all the assets of the business use depreciationRecords, and for the yearly figures depreciationReport "
     depreciationRecordsByCharge(
@@ -53,8 +53,48 @@ export default gql`
     id: UUID!
     " the category's name, such as the asset class "
     name: String!
-    " annual rate in percent; 0 for a category that is not depreciated "
+    " annual rate in percent, with up to four decimals (6.6667 for a rate of 6 and two thirds); 0 for a category that is not depreciated "
     percentage: Float!
+    " the category's name in Hebrew, as the regulations word it; null for a category a user added "
+    nameHe: String
+    " true when the category comes from the depreciation regulations (the statutory rate list); false for one a user added "
+    isSystem: Boolean!
+    " the regulation and item that set this rate, in Hebrew; null for a category a user added "
+    legalReference: String
+    " conditions of the rate, such as which assets or dates it applies to; null when there are none "
+    notes: String
+    " the fixed asset group the category normally belongs to on Form 6111 and in the financial statements; a suggestion, null when not set "
+    assetClass: DepreciationAssetClass
+    " the Form 6111 line of the cost of this group of assets (8010 to 8090 for fixed assets, 8610 to 8690 for intangibles), derived from assetClass; null when the category has no asset class "
+    form6111CostCode: Int
+    " the Form 6111 line of the accumulated depreciation of this group (8110 to 8190), derived from assetClass; null when the category has no asset class, and for intangibles, which Form 6111 reports net "
+    form6111AccumulatedDepreciationCode: Int
+    " true when the business of the request has at least one asset recorded in this category "
+    inUse: Boolean! @requiresAuth
+  }
+
+  " the group of fixed or intangible assets a depreciation category belongs to, as Form 6111 groups them "
+  enum DepreciationAssetClass {
+    " land and buildings (6111 lines 8010 and 8110) "
+    BUILDINGS
+    " leasehold improvements (8020 and 8120) "
+    LEASEHOLD_IMPROVEMENTS
+    " machinery and equipment (8030 and 8130) "
+    MACHINERY_AND_EQUIPMENT
+    " vehicles (8040 and 8140) "
+    VEHICLES
+    " computers and data processing equipment (8050 and 8150) "
+    COMPUTERS
+    " furniture and fittings (8060 and 8160) "
+    FURNITURE
+    " other fixed assets (8090 and 8190) "
+    OTHER_FIXED
+    " goodwill (8610) "
+    GOODWILL
+    " patents and copyrights (8630) "
+    PATENTS_AND_COPYRIGHTS
+    " other intangible assets (8690) "
+    OTHER_INTANGIBLE
   }
 
   extend type Mutation {
@@ -92,7 +132,7 @@ export default gql`
     ): InsertDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Deletes a depreciation category for all businesses. Returns true even when no category has that ID "
+    " Deletes a depreciation category that a user added, for all businesses. A category of the statutory list (isSystem) is not deleted. Returns true even when nothing was deleted "
     deleteDepreciationCategory(" the category's ID " depreciationCategoryId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
