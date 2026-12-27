@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { AlertCircle, ExternalLink } from 'lucide-react';
-import { useQuery } from 'urql';
-import {
-  AnnualAuditStepStatus,
-  AnnualAuditTaxPayableRollForwardDocument,
-} from '../../../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { AnnualAuditStepStatus } from '../../../../../gql/graphql.js';
 import { t } from '../../../../../i18n/index.js';
+import type { Step13TaxReportQuery } from '../../../../../relay/__generated__/Step13TaxReportQuery.graphql.js';
+import { useSectionQuery } from '../../../../../relay/section-query.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { AccounterBarSpinner } from '../../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
@@ -14,6 +13,126 @@ import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { TaxPayableRollForward } from './tax-payable-roll-forward.js';
+
+const rollForwardQuery = graphql`
+  query Step13TaxReportQuery($ownerId: UUID!, $year: Int!) {
+    annualAuditTaxPayableRollForward(ownerId: $ownerId, year: $year) {
+      id
+      year
+      accounts {
+        id
+        name
+      }
+      accountsSource
+      sortCode
+      missingAccounts {
+        id
+        name
+      }
+      outsideLineAccounts {
+        id
+        name
+      }
+      openingBalance {
+        raw
+        formatted
+      }
+      lines {
+        id
+        kind
+        amount {
+          raw
+          formatted
+        }
+        movements {
+          id
+          charge {
+            id
+          }
+          amount {
+            raw
+            formatted
+          }
+          date
+          description
+          relatedYear
+          reason
+          advancePeriod
+          advancePeriodDeduced
+          expenseAccounts {
+            id
+            account {
+              id
+              name
+            }
+            amount {
+              formatted
+            }
+            addedBack
+          }
+          note
+        }
+      }
+      closingBalance {
+        raw
+        formatted
+      }
+      ledgerClosingBalance {
+        formatted
+      }
+      advancesForYear {
+        id
+        amount {
+          formatted
+        }
+        movements {
+          id
+          charge {
+            id
+          }
+          amount {
+            raw
+            formatted
+          }
+          date
+          description
+          relatedYear
+          reason
+          advancePeriod
+          advancePeriodDeduced
+          expenseAccounts {
+            id
+            account {
+              id
+              name
+            }
+            amount {
+              formatted
+            }
+            addedBack
+          }
+          note
+        }
+      }
+      closingBalanceMeaning
+      computedTax {
+        formatted
+      }
+      computedTaxError
+      taxForYearDifference {
+        raw
+        formatted
+      }
+      checks {
+        id
+        kind
+        passed
+        message
+      }
+      checksPassed
+    }
+  }
+`;
 
 interface Step13Props extends BaseStepProps {
   year: number;
@@ -52,12 +171,12 @@ export function Step13TaxReport(props: Step13Props): ReactElement {
   const [isExpanded, setIsExpanded] = useState(false);
   const taxReportHref = useMemo(() => ROUTES.REPORTS.TAX(year), [year]);
 
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: AnnualAuditTaxPayableRollForwardDocument,
-    variables: { ownerId: adminBusinessId!, year },
-    pause: !adminBusinessId,
-  });
-  const refresh = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
+  const [{ data, fetching, error }, refetch] = useSectionQuery<Step13TaxReportQuery>(
+    rollForwardQuery,
+    { ownerId: adminBusinessId ?? '', year },
+    { pause: !adminBusinessId },
+  );
+  const refresh = useCallback(() => void refetch(), [refetch]);
 
   const savedRecord = useMemo(
     () => (Array.isArray(manualData) ? manualData.find(record => record.stepId === id) : undefined),
@@ -89,18 +208,20 @@ export function Step13TaxReport(props: Step13Props): ReactElement {
       <BaseStepCard
         {...props}
         status={status}
-        description="Review the tax report, and roll the tax payable forward to its ledger balance"
+        description={t(
+          'Review the tax report, and roll the tax payable forward to its ledger balance',
+        )}
         isExpanded={isExpanded}
         onToggleExpanded={() => setIsExpanded(!isExpanded)}
       />
 
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent className="space-y-3 pb-4 pl-8 pt-2">
+          <CollapsibleContent className="space-y-3 pb-4 ps-8 pt-2">
             <Button variant="outline" size="sm" asChild>
               <a href={taxReportHref} target="_blank" rel="noreferrer">
-                <ExternalLink size={16} className="mr-1.5" />
-                Open Tax Report
+                <ExternalLink size={16} className="me-1.5" />
+                {t('Open Tax Report')}
               </a>
             </Button>
 
@@ -108,7 +229,7 @@ export function Step13TaxReport(props: Step13Props): ReactElement {
             {error && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>The tax payable roll-forward could not be loaded</AlertTitle>
+                <AlertTitle>{t('The tax payable roll-forward could not be loaded')}</AlertTitle>
                 <AlertDescription>{error.message}</AlertDescription>
               </Alert>
             )}

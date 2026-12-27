@@ -281,10 +281,6 @@ export function deducedAdvancePeriod(date: TimelessDateString): TaxPayableAdvanc
     : { year, month: month - 1, deduced: true };
 }
 
-function formatPeriod(period: { year: number; month: number }) {
-  return `${String(period.month).padStart(2, '0')}/${period.year}`;
-}
-
 function chargeText(charge: RollForwardChargeInfo | undefined, records: RollForwardLedgerRecord[]) {
   return [
     charge?.userDescription ?? '',
@@ -331,7 +327,8 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
   const advance = (reason: string, period: TaxPayableAdvancePeriod | null) => ({
     kind: 'ADVANCES' as const,
     relatedYear: period?.year ?? relatedYear,
-    reason: period ? `${reason}, for ${formatPeriod(period)}` : reason,
+    // the month is the movement's advancePeriod, shown beside the reason
+    reason,
     advancePeriod: period,
   });
   /** The deduced period, unless the years of relevance say otherwise */
@@ -686,27 +683,31 @@ export function buildTaxPayableRollForward(
   const outsideLineAccountIds =
     input.sortCode == null ? [] : input.accountIds.filter(id => !lineAccountIds.has(id));
   const ledgerDifference = toCents(closingBalance - ledgerClosingBalance);
-  const line = input.sortCode == null ? 'the tax payable accounts' : `sort code ${input.sortCode}`;
-  const problems = [
-    Math.abs(ledgerDifference) >= 0.01
-      ? `The closing balance differs from the ledger balance of ${line} by ${ledgerDifference.toFixed(2)}`
-      : null,
-    missing.length > 0
-      ? `on ${line} with a balance but not counted as tax payable: ${missing
-          .map(account => `${account.name} (${account.balance.toFixed(2)})`)
-          .join(', ')}`
-      : null,
-    outsideLineAccountIds.length > 0
-      ? `${outsideLineAccountIds.length} tax payable accounts are not on ${line}`
-      : null,
-  ].filter(Boolean);
+  const difference = ledgerDifference.toFixed(2);
+  const sortCode = input.sortCode;
+  const missingNames = missing
+    .map(account => `${account.name} (${account.balance.toFixed(2)})`)
+    .join(', ');
+  // one sentence, the most telling problem first; the accounts are also returned as lists
+  let closingMessage: string | null = null;
+  if (missing.length > 0) {
+    closingMessage = `Accounts on sort code ${sortCode} with a balance are not counted as tax payable: ${missingNames}`;
+  } else if (outsideLineAccountIds.length > 0) {
+    closingMessage = `${outsideLineAccountIds.length} tax payable accounts are not on sort code ${sortCode}`;
+  } else if (Math.abs(ledgerDifference) >= 0.01) {
+    closingMessage =
+      sortCode == null
+        ? `The closing balance differs from the ledger balance of the tax payable accounts by ${difference}`
+        : `The closing balance differs from the ledger balance of sort code ${sortCode} by ${difference}`;
+  }
   checks.push({
     kind: 'CLOSING_BALANCE_MATCHES_LEDGER',
-    passed: problems.length === 0,
+    passed: closingMessage == null,
     message:
-      problems.length === 0
-        ? `The closing balance equals the ledger balance of ${line}${input.sortCode == null ? '' : ', the balance-sheet line'}`
-        : problems.join('; '),
+      closingMessage ??
+      (sortCode == null
+        ? 'The closing balance equals the ledger balance of the tax payable accounts'
+        : `The closing balance equals the ledger balance of sort code ${sortCode}, the balance-sheet line`),
   });
 
   return {

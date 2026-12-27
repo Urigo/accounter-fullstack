@@ -13,7 +13,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import type { AdminContext } from '../../admin-context/types.js';
 import { isActiveReportOwner, resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
-import { findExistingFinancialCharges } from '../../charges/helpers/financial-charge-lookup.helper.js';
+import { findYearEndFinancialCharges } from '../../charges/helpers/financial-charge-lookup.helper.js';
 import { ChargeSpreadProvider } from '../../charges/providers/charge-spread.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
@@ -111,8 +111,10 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
       toDate: advancesWindowEnd,
     }),
     injector.get(TaxCategoriesProvider).getAllTaxCategories(),
-    findExistingFinancialCharges(injector, ownerId, adminContext, yearEnd, ['taxExpenses']),
-    injector.get(LedgerProvider).getLedgerBalanceToDate(nextYearStart),
+    findYearEndFinancialCharges(injector, ownerId, adminContext, yearEnd, ['taxExpenses']),
+    injector
+      .get(LedgerProvider)
+      .getLedgerBalancesBeforeDate({ beforeDate: nextYearStart, ownerId }),
     injector.get(AnnualAuditProvider).getTaxPayableNotes(ownerId, year),
     computeYearTax(injector, year).then(
       tax => ({ tax, error: null }),
@@ -191,7 +193,12 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     records,
     charges,
     entities,
-    taxExpensesChargeId: existingCharges.taxExpenses?.id ?? null,
+    // the charge registered for the year's slot, or the one look-alike not registered yet
+    taxExpensesChargeId:
+      existingCharges.registered.taxExpenses?.id ??
+      (existingCharges.unassigned.taxExpenses?.length === 1
+        ? existingCharges.unassigned.taxExpenses[0].id
+        : null),
     withholdingAccountIds: withholdingAccountIds(adminContext),
     internalWalletIds: adminContext.financialAccounts.internalWalletsIds,
     fineTaxCategoryId: adminContext.general.taxCategories.fineTaxCategoryId,

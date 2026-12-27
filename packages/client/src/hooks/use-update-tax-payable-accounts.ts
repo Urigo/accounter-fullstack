@@ -1,13 +1,11 @@
-import {
-  UpdateTaxPayableAccountsDocument,
-  type UpdateTaxPayableAccountsMutation,
-  type UpdateTaxPayableAccountsMutationVariables,
-} from '../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { t } from '../i18n/index.js';
+import type { UseUpdateTaxPayableAccountsMutation } from '../relay/__generated__/UseUpdateTaxPayableAccountsMutation.graphql.js';
+import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  mutation UpdateTaxPayableAccounts($ownerId: UUID!, $accountIds: [UUID!]!) {
+const mutation: MutationNode<UseUpdateTaxPayableAccountsMutation> = graphql`
+  mutation UseUpdateTaxPayableAccountsMutation($ownerId: UUID!, $accountIds: [UUID!]!) {
     updateAdminContext(context: { ownerId: $ownerId, taxPayableAccountIds: $accountIds }) {
       id
       taxPayableAccounts {
@@ -21,18 +19,18 @@ import { useApiMutation } from './use-api-mutation.js';
 type UseUpdateTaxPayableAccounts = {
   fetching: boolean;
   updateTaxPayableAccounts: (
-    variables: UpdateTaxPayableAccountsMutationVariables,
-  ) => Promise<UpdateTaxPayableAccountsMutation['updateAdminContext'] | void>;
+    variables: UseUpdateTaxPayableAccountsMutation['variables'],
+  ) => Promise<UseUpdateTaxPayableAccountsMutation['response']['updateAdminContext'] | void>;
 };
 
 export const useUpdateTaxPayableAccounts = (): UseUpdateTaxPayableAccounts => {
   const { fetching, execute } = useApiMutation({
-    document: UpdateTaxPayableAccountsDocument,
+    mutation,
     notificationId: 'updateTaxPayableAccounts',
-    loadingMessage: 'Saving tax payable accounts',
-    errorMessage: 'Error saving tax payable accounts',
+    loadingMessage: t('Saving tax payable accounts'),
+    errorMessage: t('Error saving tax payable accounts'),
     select: data => data.updateAdminContext,
-    successToast: { description: 'Tax payable accounts were saved' },
+    successToast: { description: t('Tax payable accounts were saved') },
   });
 
   return { fetching, updateTaxPayableAccounts: execute };
