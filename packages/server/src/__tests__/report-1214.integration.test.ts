@@ -181,7 +181,7 @@ const SET_SHAREHOLDERS_MUTATION = /* GraphQL */ `
 type Issue = {
   ruleId: string;
   path: string | null;
-  severity: 'ERROR' | 'WARNING';
+  severity: 'ERROR' | 'WARNING' | 'INFO';
   code?: string | null;
 };
 type Report = {
@@ -397,6 +397,17 @@ const parsedCompleteDeclarations = {
  * The required amounts the report cannot fill in by itself: 094 is computed from the books, and
  * 072 / 081 take their default of 0
  */
+/**
+ * The note naming the amounts that took their defaults (072, 081, 122 and 162 here), which the
+ * accountant has yet to confirm. It is listed with the warnings and never blocks the file.
+ */
+const DEFAULTS_NOTE: Issue = {
+  ruleId: 'accounter.amounts.defaultUsed',
+  path: 'amounts',
+  severity: 'INFO',
+  code: null,
+};
+
 const requiredAmounts = [
   { code: '018', amount: 4 },
   { code: '263', amount: 1 },
@@ -504,10 +515,10 @@ describe('report1214', () => {
       profile: { id: `${OWNER_ID}:${YEAR}` },
       shareholders: [{ idNumber: '123456782' }, { idNumber: '000000018' }],
     });
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [DEFAULTS_NOTE] });
     expect(report.file).not.toBeNull();
     expect(report.file!.fileName).toBe(`1214_${COMPANY_NUMBER}_${YEAR}.txt`);
-    expect(report.file!.warnings).toEqual([]);
+    expect(report.file!.warnings).toEqual([DEFAULTS_NOTE]);
     expect(report.file!.omittedZeroCodes).toEqual([
       { record: '1000', recordIndex: 0, code: '070' },
     ]);
@@ -617,7 +628,7 @@ describe('report1214', () => {
     expect(data.report1214.companyDbValues).toEqual(expectedCompany);
 
     const { report, errors } = await getReport();
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [DEFAULTS_NOTE] });
     expect(errors).toEqual([]);
     expect(parseFile(report.file!).parsed.report.company).toEqual({
       ...expectedCompany,
@@ -683,12 +694,12 @@ describe('report1214', () => {
       override('263', 1, 9),
     ]);
     expect(report.validation.errors).toEqual([]);
-    // the books of the active owner were loaded: nothing was skipped or failed
+    // the books of the owner were loaded: nothing was skipped or failed, only the defaults noted
     expect(
       report.validation.warnings.filter(
         ({ ruleId }) => ruleId.startsWith('accounter.amounts.') || ruleId.startsWith('main.rd.'),
       ),
-    ).toEqual([]);
+    ).toEqual([{ ruleId: DEFAULTS_NOTE.ruleId }]);
 
     const parsed = parse1214(new Uint8Array(Buffer.from(report.file!.encodedContent, 'base64')));
     expect(parsed.report.amounts).toMatchObject({ '165': 3500 });
@@ -776,7 +787,7 @@ describe('report1214', () => {
 
     const { report, errors } = await getReport();
     expect(errors).toEqual([]);
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [DEFAULTS_NOTE] });
 
     const { parsed } = parseFile(report.file!);
     expect(parsed.issues.filter(issue => issue.severity === 'error')).toEqual([]);
@@ -896,8 +907,12 @@ describe('report1214', () => {
       severity: 'WARNING',
       code: '008',
     };
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [dropped] });
-    expect(report.file!.warnings).toEqual([dropped]);
+    expect(report.validation).toEqual({
+      isValid: true,
+      errors: [],
+      warnings: [dropped, DEFAULTS_NOTE],
+    });
+    expect(report.file!.warnings).toEqual([dropped, DEFAULTS_NOTE]);
     expect(parseFile(report.file!).parsed.report.amounts).not.toHaveProperty('008');
   });
 

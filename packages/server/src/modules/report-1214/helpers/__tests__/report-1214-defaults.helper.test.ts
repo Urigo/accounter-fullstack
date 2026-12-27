@@ -5,6 +5,7 @@ import {
   amountDefaultsFor,
   applyForm6111ObligationDefault,
   checkAmountOverridesAgainstDefaults,
+  defaultAmountIssues,
   FORM_6111_TURNOVER_THRESHOLDS,
   form6111ObligationFromTurnover,
   REPORT_1214_DEFAULT_RULES,
@@ -152,5 +153,36 @@ describe('applyForm6111ObligationDefault', () => {
     const declarations = {};
     expect(applyForm6111ObligationDefault(declarations, undefined, YEAR)).toEqual([]);
     expect(declarations).toEqual({});
+  });
+});
+
+describe('defaultAmountIssues', () => {
+  const row = (code: string, amount: number, source: 'COMPUTED' | 'OVERRIDE' | 'DEFAULT') => ({
+    code,
+    amount,
+    source,
+  });
+
+  it('says nothing when no amount took its default', () => {
+    expect(defaultAmountIssues([row('094', 5, 'COMPUTED'), row('263', 1, 'OVERRIDE')])).toEqual([]);
+  });
+
+  it('names one default by its code, and several in one note, in row order', () => {
+    expect(defaultAmountIssues([row('263', 9, 'DEFAULT')])).toEqual([
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        severity: 'info',
+        path: 'amounts["263"]',
+        code: '263',
+      }),
+    ]);
+    const [note] = defaultAmountIssues([
+      row('122', 2, 'DEFAULT'),
+      row('162', 9, 'DEFAULT'),
+      row('263', 1, 'OVERRIDE'),
+    ]);
+    expect(note).toMatchObject({ path: 'amounts', severity: 'info' });
+    expect(note).not.toHaveProperty('code');
+    expect(note!.message).toMatch(/^Codes 122 = 2, 162 = 9 are not set and take their defaults/);
   });
 });

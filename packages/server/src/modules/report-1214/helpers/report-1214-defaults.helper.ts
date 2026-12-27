@@ -1,5 +1,9 @@
 import type { Declarations, MainFormInputCode } from '@accounter/opcn1214-generator';
-import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
+import type {
+  Report1214AmountProto,
+  Report1214IssueProto,
+  Report1214ProfileProto,
+} from '../types.js';
 import { amountOverrideCodes } from './report-1214-profile.helper.js';
 
 /**
@@ -13,6 +17,8 @@ import { amountOverrideCodes } from './report-1214-profile.helper.js';
 
 /** Rule IDs of the issues raised while applying the defaults. */
 export const REPORT_1214_DEFAULT_RULES = {
+  /** info: amounts took their defaults, which the accountant has yet to confirm. */
+  defaultUsed: 'accounter.amounts.defaultUsed',
   /** info: a stored amount override differs from the code's default. */
   overrideDiffersFromDefault: 'accounter.amounts.overrideDiffersFromDefault',
   /** info: declaration 834 was left unset in the profile and was set from the turnover. */
@@ -98,6 +104,40 @@ export function checkAmountOverridesAgainstDefaults(
     });
   }
   return issues;
+}
+
+/**
+ * One info issue naming the amounts the report took from their defaults (`source` DEFAULT), or
+ * none. The rule behind each default is still a question for the accountant, and a default fills
+ * a code the form requires (263) that would otherwise be reported missing, so the user sees them.
+ */
+export function defaultAmountIssues(
+  rows: ReadonlyArray<Pick<Report1214AmountProto, 'code' | 'amount' | 'source'>>,
+): Report1214IssueProto[] {
+  const defaulted = rows.filter(row => row.source === 'DEFAULT');
+  const [first] = defaulted;
+  if (!first) {
+    return [];
+  }
+  const issue = { ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed, severity: 'info' as const };
+  if (defaulted.length === 1) {
+    return [
+      {
+        ...issue,
+        path: `amounts["${first.code}"]`,
+        code: first.code,
+        message: `Code ${first.code} is not set and takes its default of ${first.amount}, which the accountant has yet to confirm. Set it in the 1214 profile if it does not apply`,
+      },
+    ];
+  }
+  const list = defaulted.map(({ code, amount }) => `${code} = ${amount}`).join(', ');
+  return [
+    {
+      ...issue,
+      path: 'amounts',
+      message: `Codes ${list} are not set and take their defaults, which the accountant has yet to confirm. Set them in the 1214 profile if they do not apply`,
+    },
+  ];
 }
 
 /**

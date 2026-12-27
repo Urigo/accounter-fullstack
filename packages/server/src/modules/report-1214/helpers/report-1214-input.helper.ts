@@ -49,6 +49,7 @@ import {
   amountDefaultsFor,
   applyForm6111ObligationDefault,
   checkAmountOverridesAgainstDefaults,
+  defaultAmountIssues,
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
 import {
@@ -665,6 +666,7 @@ export function assembleReport1214Input({
   );
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
+    ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,
       (amounts as Record<string, number | undefined>)[TURNOVER_CODE],

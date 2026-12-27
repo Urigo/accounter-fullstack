@@ -118,7 +118,7 @@ function profile(overrides: Partial<Report1214ProfileProto> = {}): Report1214Pro
     qualifyingCompany: {},
     relatedCompanies: [],
     rdInvestments: [],
-    amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '263': 1 },
+    amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 },
     updatedAt: null,
     ...overrides,
   };
@@ -525,6 +525,10 @@ describe('assembleReport1214Input', () => {
         path: `amounts["${derived}"]`,
         code: derived,
       }),
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        message: expect.stringContaining('Codes 072 = 0, 081 = 0, 122 = 2, 162 = 9, 263 = 9 are not set'),
+      }),
     ]);
   });
 
@@ -534,7 +538,9 @@ describe('assembleReport1214Input', () => {
   });
 
   it('lists the amounts as rows sorted by code: the overrides, then the fixed defaults', () => {
-    const { amounts } = assemble();
+    const { amounts, mappingIssues } = assemble({
+      profile: profile({ amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '263': 1 } }),
+    });
     const defaults: Record<string, number> = { '072': 0, '081': 0, '122': 2, '162': 9, '263': 9 };
     const row = (code: string, amount: number, source: string) => ({
       code,
@@ -552,6 +558,16 @@ describe('assembleReport1214Input', () => {
       row('122', 2, 'DEFAULT'),
       row('162', 9, 'DEFAULT'),
       row('263', 1, 'OVERRIDE'),
+    ]);
+    // the defaults used are named, as the accountant has yet to confirm them
+    expect(mappingIssues).toEqual([
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        severity: 'info',
+        path: 'amounts',
+        message:
+          'Codes 122 = 2, 162 = 9 are not set and take their defaults, which the accountant has yet to confirm. Set them in the 1214 profile if they do not apply',
+      },
     ]);
   });
 
@@ -684,6 +700,13 @@ describe('assembleReport1214Input', () => {
     const { form6111Obligation: _834, ...declarationsWithout834 } = completeDeclarations;
     const fromBooks = (overrides: Report1214ProfileProto['amountOverrides'] = { '018': 4 }) =>
       profile({ declarations: declarationsWithout834, amountOverrides: overrides });
+    // the note naming the defaults used, here all five unless a test overrides some
+    const defaultsNote = (list = '072 = 0, 081 = 0, 122 = 2, 162 = 9, 263 = 9') =>
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+        severity: 'info',
+        message: expect.stringContaining(`Codes ${list} are not set`),
+      });
 
     it('computes 094 from the revenue and sets 834 from it', () => {
       const { input, amounts, mappingIssues } = assemble({
@@ -697,6 +720,7 @@ describe('assembleReport1214Input', () => {
       });
       expect(input!.declarations.form6111Obligation).toBe('obliged');
       expect(mappingIssues).toEqual([
+        defaultsNote(),
         expect.objectContaining({
           ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
           severity: 'info',
@@ -724,6 +748,7 @@ describe('assembleReport1214Input', () => {
       });
       expect(above.input!.declarations.form6111Obligation).toBe('obliged');
       expect(above.mappingIssues).toEqual([
+        defaultsNote(),
         expect.objectContaining({
           ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
           message: expect.stringContaining('above the 2025 threshold of 256410'),
@@ -758,6 +783,7 @@ describe('assembleReport1214Input', () => {
       });
       expect(input!.declarations.form6111Obligation).toBe('notObliged');
       expect(ruleIds(mappingIssues)).toEqual([
+        REPORT_1214_DEFAULT_RULES.defaultUsed,
         REPORT_1214_DEFAULT_RULES.form6111ObligationConflict,
       ]);
     });
@@ -766,7 +792,7 @@ describe('assembleReport1214Input', () => {
       const { input, mappingIssues } = assemble({ profile: fromBooks() });
       expect(input!.amounts).not.toHaveProperty('094');
       expect(input!.declarations.form6111Obligation).toBeUndefined();
-      expect(mappingIssues).toEqual([]);
+      expect(mappingIssues).toEqual([defaultsNote()]);
     });
 
     it.each([
@@ -800,6 +826,7 @@ describe('assembleReport1214Input', () => {
           severity: 'info',
           code: '072',
         }),
+        defaultsNote('081 = 0, 122 = 2, 162 = 9, 263 = 9'),
       ]);
     });
 
@@ -807,6 +834,24 @@ describe('assembleReport1214Input', () => {
       const { input } = assemble({ profile: profile({ amountOverrides: { '018': 4, '094': 0 } }) });
       expect(input!.amounts).toMatchObject({ '072': 0, '081': 0, '263': 9 });
       expect(validate1214(input).errors).toEqual([]);
+    });
+
+    it('names a single default used, with its code', () => {
+      const { mappingIssues } = assemble({
+        profile: profile({
+          amountOverrides: { '018': 4, '072': 0, '081': 0, '094': 0, '122': 2, '162': 9 },
+        }),
+      });
+      expect(mappingIssues).toEqual([
+        {
+          ruleId: REPORT_1214_DEFAULT_RULES.defaultUsed,
+          severity: 'info',
+          path: 'amounts["263"]',
+          code: '263',
+          message:
+            'Code 263 is not set and takes its default of 9, which the accountant has yet to confirm. Set it in the 1214 profile if it does not apply',
+        },
+      ]);
     });
   });
 
@@ -973,7 +1018,9 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
   it('takes codes 018 and 102 and declarations 849 / 850 from the regime when the profile has none', () => {
     const result = assemble({
       taxIncentives: regimes({}),
-      profile: profile({ amountOverrides: { '072': 0, '081': 0, '094': 0, '263': 1 } }),
+      profile: profile({
+        amountOverrides: { '072': 0, '081': 0, '094': 0, '122': 2, '162': 9, '263': 1 },
+      }),
     });
     expect(result.mappingIssues.filter(issue => issue.severity !== 'info')).toEqual([]);
     // each declaration filled from the regime is announced as an INFO issue
