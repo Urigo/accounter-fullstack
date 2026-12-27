@@ -68,15 +68,43 @@ type Declarations = {
   appliesAccountingStandards: boolean | null;
 };
 
-function report(overrides: Override[], declarations?: Declarations): AmountsSection_report$key {
+/** The small blocks the amounts form edits beside the lines, as the profile stores them. */
+type Blocks = {
+  attachments: Record<string, unknown> | null;
+  otherTaxableIncome: Record<string, unknown> | null;
+  capitalGainsSummary: Record<string, unknown> | null;
+};
+
+const NO_BLOCKS: Blocks = { attachments: null, otherTaxableIncome: null, capitalGainsSummary: null };
+
+const STORED_BLOCKS: Blocks = {
+  attachments: { donationReceiptsCount: 5, withholdingCertificatesCount: 2 },
+  otherTaxableIncome: { source: 'Royalties', amount: 100, ratePercent: 4 },
+  capitalGainsSummary: {
+    totalAppendicesCount: 3,
+    untransmittedCount: 1,
+    reasons: {
+      lossOrNoGain: true,
+      // an explicit false, as an API caller may store it
+      overFiveImprovementBalances: false,
+      over14Appendices: null,
+      other: null,
+      otherText: null,
+    },
+  },
+};
+
+function report(
+  overrides: Override[],
+  declarations?: Declarations,
+  blocks: Blocks = NO_BLOCKS,
+): AmountsSection_report$key {
   return {
     id: 'report',
     profile: {
       id: 'profile',
       amountOverrides: overrides,
-      attachments: null,
-      otherTaxableIncome: null,
-      capitalGainsSummary: null,
+      ...blocks,
       declarations: declarations ?? null,
     },
     amounts: [
@@ -89,20 +117,22 @@ function report(overrides: Override[], declarations?: Declarations): AmountsSect
   } as unknown as AmountsSection_report$key;
 }
 
-/** What a save sends for the three small blocks while they are empty. */
-const NO_BLOCKS = { attachments: null, otherTaxableIncome: null, capitalGainsSummary: null };
-
 const SAVED: Override[] = [{ code: '020', amount: 0 }];
 
 let mounted: ReturnType<typeof mountRoot>;
 let refresh: ReturnType<typeof vi.fn<() => void>>;
 let setDirty: ReturnType<typeof vi.fn<(section: string, dirty: boolean) => void>>;
 
-function render(overrides: Override[], year = 2025, declarations?: Declarations): void {
+function render(
+  overrides: Override[],
+  year = 2025,
+  declarations?: Declarations,
+  blocks?: Blocks,
+): void {
   act(() =>
     mounted.root.render(
       <Form1214ReportProvider year={year} refresh={refresh} setDirty={setDirty}>
-        <Form1214AmountsSection data={report(overrides, declarations)} />
+        <Form1214AmountsSection data={report(overrides, declarations, blocks)} />
       </Form1214ReportProvider>,
     ),
   );
@@ -159,7 +189,9 @@ describe('Form1214AmountsSection', () => {
     expect(row('020')?.textContent).toContain('רגילה בשיעור של 23%');
     // the saved override of 0 is in its line, and the computed amount stays visible beside it
     expect(lineInput('020').value).toBe('0');
-    expect(row('020')?.textContent).toContain('Computed by Accounter: 500');
+    expect(row('020')?.textContent).toContain(
+      'Filled in here, in place of 500 (Computed by Accounter)',
+    );
     expect(lineInput('030').value).toBe('');
     expect(lineInput('030').placeholder).toBe('12.5');
     expect(button('Save').disabled).toBe(true);
@@ -194,7 +226,7 @@ describe('Form1214AmountsSection', () => {
     expect(hint().className).not.toContain('amber');
 
     choose(lineSelect('263'), '1');
-    expect(hint().textContent).toBe("The code's default: 9 - אין");
+    expect(hint().textContent).toBe("Filled in here, in place of 9 - אין (The code's default)");
     expect(hint().className).toContain('amber');
   });
 
@@ -239,7 +271,6 @@ describe('Form1214AmountsSection', () => {
             { code: '020', amount: 0 },
             { code: '030', amount: -5 },
           ],
-          ...NO_BLOCKS,
         },
       },
       'amounts',
@@ -258,7 +289,7 @@ describe('Form1214AmountsSection', () => {
 
     updateMock.mockResolvedValue(true);
     await clickAndSettle(button('Save'));
-    expect(updateMock.mock.calls[0][0].input).toEqual({ amountOverrides: [], ...NO_BLOCKS });
+    expect(updateMock.mock.calls[0][0].input).toEqual({ amountOverrides: [] });
   });
 
   it('saves the number of attached receipts beside its line and the other taxable income', async () => {
@@ -274,11 +305,71 @@ describe('Form1214AmountsSection', () => {
 
     updateMock.mockResolvedValue(true);
     await clickAndSettle(button('Save'));
-    expect(updateMock.mock.calls[0][0].input).toMatchObject({
+    // only the blocks that were edited: the overrides and the appendices are left as stored
+    expect(updateMock.mock.calls[0][0].input).toEqual({
       attachments: { donationReceiptsCount: 3 },
       otherTaxableIncome: { source: 'Royalties', amount: 100, ratePercent: 4 },
-      capitalGainsSummary: null,
     });
+  });
+
+  it('leaves the stored small blocks alone when only an amount line is edited', async () => {
+    render(SAVED, 2025, undefined, STORED_BLOCKS);
+    typeInto(lineInput('030'), '7');
+    updateMock.mockResolvedValue(true);
+    await clickAndSettle(button('Save'));
+
+    // a block that is sent is replaced whole: sending these would write back a stale copy
+    expect(updateMock.mock.calls[0][0].input).toEqual({
+      amountOverrides: [
+        { code: '020', amount: 0 },
+        { code: '030', amount: 7 },
+      ],
+    });
+  });
+
+  it('sends one small block whole, with every stored value, and none of the others', async () => {
+    render(SAVED, 2025, undefined, STORED_BLOCKS);
+    const [receipts] = row('070')!.querySelectorAll<HTMLInputElement>('input');
+    expect(receipts.value).toBe('5');
+    typeInto(receipts, '6');
+    updateMock.mockResolvedValue(true);
+    await clickAndSettle(button('Save'));
+    expect(updateMock.mock.calls[0][0].input).toEqual({
+      attachments: { donationReceiptsCount: 6, withholdingCertificatesCount: 2 },
+    });
+  });
+
+  it('keeps a reason stored as an explicit false when the appendices block is saved', async () => {
+    render(SAVED, 2025, undefined, STORED_BLOCKS);
+    const summary = container().querySelector<HTMLElement>(
+      '[aria-labelledby="form-1214-capital-gains-summary"]',
+    )!;
+    typeInto(summary.querySelectorAll<HTMLInputElement>('input')[0], '4');
+    updateMock.mockResolvedValue(true);
+    await clickAndSettle(button('Save'));
+    expect(updateMock.mock.calls[0][0].input).toEqual({
+      capitalGainsSummary: {
+        totalAppendicesCount: 4,
+        untransmittedCount: 1,
+        reasons: { lossOrNoGain: true, overFiveImprovementBalances: false },
+      },
+    });
+  });
+
+  it('says a filled-in line no longer follows the report, also with the same amount', () => {
+    render(SAVED);
+    typeInto(lineInput('030'), '12.5');
+    const hint = row('030')!.querySelector<HTMLElement>('p')!;
+    expect(hint.textContent).toBe('Filled in here, in place of 12.5 (Computed by Accounter)');
+    expect(hint.className).not.toContain('amber');
+  });
+
+  it('shows a stored override of a code the report sets by itself once, in its line', () => {
+    render([...SAVED, { code: '273', amount: 2 }]);
+    const chips = [...container().querySelectorAll('span[dir="ltr"]')].filter(
+      chip => chip.textContent === '273',
+    );
+    expect(chips).toHaveLength(1);
   });
 
   it('adds a code that has no line on the form, on Enter too, without saving the block', () => {

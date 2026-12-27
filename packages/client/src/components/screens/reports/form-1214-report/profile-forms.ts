@@ -599,6 +599,11 @@ export function reportablePositionsFromForm(
  */
 export function declarationsFormToInput(
   form: DeclarationsFormState,
+  /**
+   * The stored block. A flag stored as an explicit `false` (set through the API) that is still not
+   * marked stays `false`: left out, the report could fill it in again from a default.
+   */
+  stored?: DeclarationsValue | null,
 ): Report1214DeclarationsInput | null {
   const input: Report1214DeclarationsInput = {};
   for (const key of TRI_STATE_KEYS) {
@@ -610,6 +615,8 @@ export function declarationsFormToInput(
   for (const key of FLAG_KEYS) {
     if (form.flags[key]) {
       input[key] = true;
+    } else if (stored?.[key] === false) {
+      input[key] = false;
     }
   }
   if (form.form6111Obligation) {

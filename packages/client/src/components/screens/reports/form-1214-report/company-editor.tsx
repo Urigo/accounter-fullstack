@@ -6,6 +6,7 @@ import { useUpdateReport1214Profile } from '../../../../hooks/use-update-report-
 import { t } from '../../../../i18n/index.js';
 import { Form } from '../../../ui/form.js';
 import { BlockField } from './editors/block-field.js';
+import { hasDirtyField } from './editors/form-values.js';
 import {
   addOtherDetailsIssues,
   otherDetailsBlock,
@@ -62,7 +63,7 @@ const NOT_REPORTED = t('Not reported');
 /**
  * Part ב of the form: the company details, in the form's order and wording. An empty field leaves
  * the value the books supply (shown in grey); a filled one replaces it in the report. Saves the
- * whole `company` block together with the `bankAccount` block.
+ * `company` block and the `bankAccount` block, each only when its fields were edited.
  */
 export function Form1214CompanyEditor({
   company,
@@ -90,9 +91,12 @@ export function Form1214CompanyEditor({
   });
   const { markSaved, cancel } = useResetAfterSave(form, defaults);
   const { updateReport1214Profile, fetching } = useUpdateReport1214Profile();
-  useReportDirtyState('company', form.formState.isDirty);
+  // Read while rendering, so the form state tracks them for the submit handler below
+  const { isDirty, dirtyFields } = form.formState;
+  useReportDirtyState('company', isDirty);
 
   const onSubmit = async (values: PartBFormState): Promise<void> => {
+    const { bankAccount: bankAccountDirty, ...companyDirty } = dirtyFields;
     const bank = otherDetailsTextsToInput('bankAccount', values.bankAccount);
     if (bank === undefined) {
       // The schema ran the same checks: never expected, and nothing is sent
@@ -101,7 +105,11 @@ export function Form1214CompanyEditor({
     const saved = await updateReport1214Profile(
       {
         year,
-        input: { company: companyFormToInput(values), bankAccount: bank },
+        // Only the blocks that were edited: one that is sent is replaced whole
+        input: {
+          ...(hasDirtyField(companyDirty) && { company: companyFormToInput(values) }),
+          ...(hasDirtyField(bankAccountDirty) && { bankAccount: bank }),
+        },
       },
       t('company details'),
     );
@@ -110,6 +118,14 @@ export function Form1214CompanyEditor({
       refresh();
     }
   };
+
+  /**
+   * The grey text of an empty field: what the books give. "From the books" only until they are
+   * loaded; once they are and have nothing, the detail is not reported, and saying otherwise would
+   * make clearing an override look safe when it removes the detail from the report.
+   */
+  const fromBooks = (value: string | null | undefined, whileLoading: string): string =>
+    books ? (value ?? NOT_REPORTED) : whileLoading;
 
   const { control } = form;
   const bankField = (path: string): ReactElement => (
@@ -132,13 +148,13 @@ export function Form1214CompanyEditor({
                 control={control}
                 name="registeredName"
                 label={<FormText he="השם הרשום" en={t('Registered name')} />}
-                placeholder={books?.registeredName ?? t('From the books (business name)')}
+                placeholder={fromBooks(books?.registeredName, t('From the books (business name)'))}
               />
               <TextField
                 control={control}
                 name="withholdingFileNumber"
                 label={<FormText he="מספר תיק ניכויים" en={t('Withholding file number')} />}
-                placeholder={books?.withholdingFileNumber ?? FROM_BOOKS}
+                placeholder={fromBooks(books?.withholdingFileNumber, FROM_BOOKS)}
                 inputMode="numeric"
               />
               <TextField
@@ -179,13 +195,19 @@ export function Form1214CompanyEditor({
                 control={control}
                 name="mailingAddress"
                 label={<FormText he="כתובת למשלוח דואר (כולל מיקוד)" en={t('Mailing address')} />}
-                placeholder={books?.mailingAddress ?? t('From the books (business address)')}
+                placeholder={fromBooks(
+                  books?.mailingAddress,
+                  t('From the books (business address)'),
+                )}
               />
               <TextField
                 control={control}
                 name="businessAddress"
                 label={<FormText he="כתובת העסק" en={t('Business address')} />}
-                placeholder={books?.businessAddress ?? t('From the books (business address)')}
+                placeholder={fromBooks(
+                  books?.businessAddress,
+                  t('From the books (business address)'),
+                )}
               />
               <TextField
                 control={control}
@@ -202,7 +224,7 @@ export function Form1214CompanyEditor({
                 control={control}
                 name="email"
                 label={<FormText he="כתובת דואר אלקטרוני של מורשה חתימה" en={t('Email')} />}
-                placeholder={books?.email ?? FROM_BOOKS}
+                placeholder={fromBooks(books?.email, FROM_BOOKS)}
                 inputMode="email"
               />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -211,7 +233,7 @@ export function Form1214CompanyEditor({
                   name="phone"
                   label={t('Phone')}
                   text={<FormText he="מספר טלפון נייד של מורשה חתימה" en={t('Phone')} />}
-                  placeholder={books?.phone?.number ?? FROM_BOOKS}
+                  placeholder={fromBooks(books?.phone?.number, FROM_BOOKS)}
                 />
                 <PhoneFields
                   control={control}
