@@ -264,7 +264,7 @@ export function formatNexusRatio(ratio: number | null): string {
 // The classification table
 // ---------------------------------------------------------------------------------------------
 
-export type ClassificationSource = 'DEFAULT' | 'BUSINESS' | 'OVERRIDE';
+export type ClassificationSource = 'DEFAULT' | 'BUSINESS' | 'PROFILE' | 'OVERRIDE';
 
 export type ClassificationRowView = {
   id: string;
@@ -296,8 +296,28 @@ export type PartDView = {
 export const CLASSIFICATION_SOURCE_LABELS: Readonly<Record<ClassificationSource, string>> = {
   DEFAULT: t('Default'),
   BUSINESS: t('Vendor setting'),
+  PROFILE: t('Tools used in Israel'),
   OVERRIDE: t('Override'),
 };
+
+/** The sort codes of R&D salaries: never a tool */
+const RND_SALARY_SORT_CODES: readonly number[] = [930, 931];
+
+/**
+ * The tax categories the profile's list of R&D tools used in Israel can name: those of the
+ * classification table, each once, without the salary categories, by name.
+ */
+export function rndToolsTaxCategoryOptions(
+  rows: readonly Pick<ClassificationRowView, 'taxCategoryId' | 'taxCategoryName' | 'sortCode'>[],
+): { id: string; name: string | null }[] {
+  const options = new Map<string, { id: string; name: string | null }>();
+  for (const row of rows) {
+    if (!RND_SALARY_SORT_CODES.includes(row.sortCode) && !options.has(row.taxCategoryId)) {
+      options.set(row.taxCategoryId, { id: row.taxCategoryId, name: row.taxCategoryName });
+    }
+  }
+  return [...options.values()].toSorted((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+}
 
 /** Where an override in force was saved: "this year" or "set in 2023" */
 export function overrideOriginText(overrideYear: number | null, year: number): string {

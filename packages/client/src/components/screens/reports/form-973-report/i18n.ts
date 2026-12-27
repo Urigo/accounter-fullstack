@@ -189,6 +189,47 @@ export const LABELS = {
   },
   removeAcquisition: { en: 'Remove acquisition {n}', he: 'הסרת רכישה {n}' },
   addAcquisition: { en: 'Add acquisition', he: 'הוספת רכישה' },
+  toolsInIsrael: {
+    en: 'R&D tools used in Israel (row 20)',
+    he: 'כלי מו"פ שהשימוש בהם היה בישראל (שורה 20)',
+  },
+  toolsInIsraelGroup: { en: 'R&D tools used in Israel', he: 'כלי מו"פ שהשימוש בהם היה בישראל' },
+  toolsInIsraelHint: {
+    en: 'The tax categories of software, cloud services and other tools the company’s developers in Israel work with. Their R&D counts as the enterprise’s own R&D in Israel even when the vendor is abroad: the place of a tool is where it is used. The list is kept as a whole: a year that saves one replaces the earlier year’s list from then on.',
+    he: 'קטגוריות המס של תוכנות, שירותי ענן וכלים אחרים שהמפתחים של החברה בישראל עובדים איתם. המו"פ שלהן נחשב מו"פ של המפעל עצמו בישראל גם כשהספק בחו"ל: מקום ההוצאה על כלי הוא המקום שבו משתמשים בו. הרשימה נשמרת כמכלול: שנה ששומרת רשימה מחליפה את רשימת השנה הקודמת מאותה שנה ואילך.',
+  },
+  toolsRemoves: {
+    en: 'Saving as Inherit removes {year}’s list: the latest earlier year’s list applies again.',
+    he: 'שמירה כ"בירושה" מוחקת את הרשימה של {year}: שוב חלה הרשימה של השנה הקודמת האחרונה.',
+  },
+  toolsNoneFrom: {
+    en: 'No tax category from {year} on: a tool bought abroad counts as R&D abroad. An earlier year’s list stops applying.',
+    he: 'אין קטגוריות מס מ-{year} ואילך: כלי שנרכש בחו"ל נחשב מו"פ בחו"ל. רשימה של שנה קודמת מפסיקה לחול.',
+  },
+  toolsNoYear: {
+    en: 'No year up to this one lists tax categories: a tool bought abroad counts as R&D abroad.',
+    he: 'אף שנה עד שנה זו אינה מפרטת קטגוריות מס: כלי שנרכש בחו"ל נחשב מו"פ בחו"ל.',
+  },
+  toolsInForceNone: {
+    en: 'In force: no tax category, from {year}.',
+    he: 'בתוקף: אין קטגוריות מס, החל מ-{year}.',
+  },
+  toolsInForceOne: {
+    en: 'In force: 1 tax category, from {year}.',
+    he: 'בתוקף: קטגוריית מס אחת, החל מ-{year}.',
+  },
+  toolsInForceMany: {
+    en: 'In force: {count} tax categories, from {year}.',
+    he: 'בתוקף: {count} קטגוריות מס, החל מ-{year}.',
+  },
+  toolsNoCategories: {
+    en: 'The books have no R&D tax category to choose from in the years Part D counts.',
+    he: 'אין בספרים קטגוריית מס של מו"פ לבחירה בשנים שחלק ד סופר.',
+  },
+  toolsUnknownCategory: {
+    en: 'Tax category with no R&D in the period ({id})',
+    he: 'קטגוריית מס בלי מו"פ בתקופה ({id})',
+  },
   startEmpty: { en: 'Start empty', he: 'התחלה מרשימה ריקה' },
   copyInForce: { en: 'Copy the list in force ({year})', he: 'העתקת הרשימה שבתוקף ({year})' },
 
@@ -210,6 +251,14 @@ export const LABELS = {
   errorAddAcquisition: {
     en: 'Add an acquisition, or choose "None from this year on"',
     he: 'הוסיפו רכישה, או בחרו "אין, משנה זו ואילך"',
+  },
+  errorPickToolsCategory: {
+    en: 'Tick a tax category, or choose "None from this year on"',
+    he: 'סמנו קטגוריית מס, או בחרו "אין, משנה זו ואילך"',
+  },
+  errorTooManyToolsCategories: {
+    en: 'At most {max} tax categories',
+    he: 'לכל היותר {max} קטגוריות מס',
   },
   errorTooManyAcquisitions: { en: 'At most {max} acquisitions', he: 'לכל היותר {max} רכישות' },
   errorAcquisitionYear: { en: 'A year from {min} to {max}', he: 'שנה מ-{min} עד {max}' },

@@ -27,6 +27,10 @@ function renderForm(
     <ProfileEditorForm
       profile={{ partDInputs }}
       effectivePartDInputs={effectivePartDInputs}
+      rndTaxCategories={[
+        { id: 'tc-tools', name: 'R&D Tools' },
+        { id: 'tc-subs', name: 'Foreign Development Subcontracts' },
+      ]}
       year={2024}
       saving={false}
       onSave={onSave}
@@ -176,6 +180,32 @@ describe('the Part D inputs of the profile editor', () => {
     await click(buttonByText(byTestId(el, 'field-partDInputs.acquisitions'), 'List'));
     expect(input(el, 'acq-0-year').value).toBe('');
     expect(el.querySelector('[data-testid="acquisition-1"]')).toBeNull();
+  });
+
+  it('saves the tax categories of R&D tools used in Israel, starting from the list in force', async () => {
+    const { el, onSave } = await renderForm(null, {
+      knowledgeAcquisitions: [],
+      toolsInIsraelTaxCategoryIds: ['tc-tools'],
+      toolsInIsraelTaxCategoryIdsYear: 2022,
+    });
+    const tools = byTestId(el, 'field-partDInputs.tools');
+    expect(byTestId(el, 'tools-note').textContent).toBe('In force: 1 tax category, from 2022.');
+    await click(buttonByText(tools, 'List'));
+    const tick = (id: string) => byTestId(el, `tools-option-${id}`);
+    expect(tick('tc-tools').getAttribute('aria-checked')).toBe('true');
+    expect(tick('tc-subs').getAttribute('aria-checked')).toBe('false');
+    await click(tick('tc-subs'));
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave.mock.calls[0][0]).toEqual({
+      partDInputs: { toolsInIsraelTaxCategoryIds: ['tc-tools', 'tc-subs'] },
+    });
+  });
+
+  it('stops the inherited tools list with "None from this year on"', async () => {
+    const { el, onSave } = await renderForm();
+    await click(buttonByText(byTestId(el, 'field-partDInputs.tools'), 'None from this year on'));
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave.mock.calls[0][0]).toEqual({ partDInputs: { toolsInIsraelTaxCategoryIds: [] } });
   });
 
   it('keeps the other blocks out of the input when only Part D changes', async () => {

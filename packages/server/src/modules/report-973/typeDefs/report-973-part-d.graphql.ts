@@ -12,10 +12,11 @@ export default gql`
     ABROAD
   }
 
-  " What decided how a group of R&D lines was classified: OVERRIDE (the profile's classification overrides), BUSINESS (the counterparty's R&D role, relation to the owner or country), DEFAULT (the sort code and Israel) "
+  " What decided how a group of R&D lines was classified: OVERRIDE (the profile's classification overrides), PROFILE (the profile lists the tax category as R&D tools used in Israel, which made the lines the enterprise's own R&D in Israel, row 20, although the vendor is abroad or the sort code is that of subcontractors), BUSINESS (the counterparty's R&D role, relation to the owner or country), DEFAULT (the sort code and Israel) "
   enum Report973RndClassificationSource {
     DEFAULT
     BUSINESS
+    PROFILE
     OVERRIDE
   }
 
@@ -96,6 +97,10 @@ export default gql`
     knowledgeAcquisitions: [Report973KnowledgeAcquisition!]!
     " The year of the profile that stored knowledgeAcquisitions (an empty list stored there counts); null when none does "
     knowledgeAcquisitionsYear: Int
+    " The tax categories of R&D tools used in Israel in force: the whole list of the latest profile up to the year that stores one; empty when none does "
+    toolsInIsraelTaxCategoryIds: [UUID!]!
+    " The year of the profile that stored toolsInIsraelTaxCategoryIds (an empty list stored there counts); null when none does "
+    toolsInIsraelTaxCategoryIdsYear: Int
   }
 
   " Part D settings and inputs "
@@ -104,6 +109,8 @@ export default gql`
     unrelatedAbroadQualifying: Boolean
     " Acquisitions of knowledge that were capitalised, so are not in the R&D ledger: they make row 21 together with the records of KNOWLEDGE_ACQUISITION counterparties. This is the whole list in force from this year on: an empty list means none from this year on, null means not stored on this year, so the latest earlier year's list is inherited "
     knowledgeAcquisitions: [Report973KnowledgeAcquisition!]
+    " The tax categories of R&D tools (software, cloud services, subscriptions the company's developers work with) that were used in Israel. Their R&D lines are the enterprise's own R&D in Israel (Part D row 20, the Israel columns, qualifying) whatever the country of the vendor, since the place of a tool is where it is used, not where it is bought. A vendor with an rndRole of its own keeps it, and a classification override of a charge still wins. This is the whole list in force from this year on: an empty list means none from this year on, null means not stored on this year, so the latest earlier year's list is inherited "
+    toolsInIsraelTaxCategoryIds: [UUID!]
   }
 
   " A capitalised acquisition of knowledge (Part D row 21) "
@@ -135,12 +142,14 @@ export default gql`
     rndClassificationOverrides: [Report973RndClassificationOverrideInput!]
   }
 
-  " Part D settings and inputs. The block is replaced as a whole on this year's profile, but each member is inherited on its own: a member left out (or null) is not stored on this year, so the latest earlier year that stores it applies (the default, true, for unrelatedAbroadQualifying; none for acquisitions). Passing partDInputs: null, or {}, inherits everything. At most 50 acquisitions "
+  " Part D settings and inputs. The block is replaced as a whole on this year's profile, but each member is inherited on its own: a member left out (or null) is not stored on this year, so the latest earlier year that stores it applies (the default, true, for unrelatedAbroadQualifying; none for acquisitions and for the R&D tools tax categories). Passing partDInputs: null, or {}, inherits everything. At most 50 acquisitions and 50 tax categories "
   input Report973PartDInputsInput {
     " Whether R&D by an unrelated party abroad is qualifying; left out or null inherits "
     unrelatedAbroadQualifying: Boolean
     " The whole list of acquisitions from this year on. An empty list means none from this year on and stops the inheritance; left out or null inherits the earlier year's list "
     knowledgeAcquisitions: [Report973KnowledgeAcquisitionInput!]
+    " The whole list, from this year on, of the tax categories of R&D tools used in Israel (ids of R&D tax categories, as Report973RndClassificationRow.taxCategoryId gives them): their R&D lines count as the enterprise's own R&D in Israel (row 20) even when the vendor is abroad. Use it for software and cloud tools bought abroad and used by developers in Israel. An empty list means none from this year on and stops the inheritance; left out or null inherits the earlier year's list "
+    toolsInIsraelTaxCategoryIds: [UUID!]
   }
 
   " A capitalised acquisition of knowledge (Part D row 21) "

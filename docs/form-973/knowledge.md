@@ -285,6 +285,17 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   of the R&D categories before filing. `973.partD.directRelated` warns when row 20 holds R&D paid to
   a business that has a relation to the owner and no explicit `rndRole` (direct R&D is the company's
   own; an explicit role is the person's statement and is not second-guessed).
+- **Classification: R&D tools used in Israel.** Software, cloud services and other tools the
+  company's developers work with are the enterprise's own R&D (row 20), and their place is where
+  they are used, not where the vendor sits: a subscription bought from a vendor abroad and used by
+  developers in Israel is R&D in Israel. The books cannot tell where a tool was used, so the profile
+  lists the tax categories of such tools (`partDInputs.toolsInIsraelTaxCategoryIds`). A line on a
+  listed category is DIRECT and in Israel whatever the counterparty's country, sort code 924 or the
+  foreign development tax category say (source `PROFILE`, INFO `973.partD.toolsInIsrael` with the
+  amount the list moved). A counterparty with an explicit `rndRole` keeps its role and country, and
+  a charge whose tools were used abroad takes a place override. Without the list a foreign tool
+  vendor reads as an unrelated subcontractor abroad (row 23), which is qualifying only by the
+  `unrelatedAbroadQualifying` setting and is reported outside Israel.
 - **Classification: qualifying.** Israel yes; row 21 no (the profile lists acquisitions whose
   seller's R&D qualifies under regulations 4 and 7 separately); abroad related no; abroad unrelated
   by the profile setting `unrelatedAbroadQualifying` (default qualifying, INFO
@@ -304,11 +315,11 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   table reports the profile year of the override in force (`overrideYear`). The `partDInputs`
   members are inherited one by one, as the Part E baseline is: `unrelatedAbroadQualifying` from the
   latest profile up to the year that stores a value; `knowledgeAcquisitions` from the latest profile
-  whose block has the key, as a whole list. A stored empty list means none from that year on and
-  stops the inheritance; a missing key (or `{}`) inherits. `Report973Profile.effectivePartDInputs`
-  returns what is in force with the year each member comes from. Each acquisition has a year (1959
-  to 2100) and counts only when it is not before the year the counting starts and not after the
-  report year.
+  whose block has the key, as a whole list, and `toolsInIsraelTaxCategoryIds` the same way. A stored
+  empty list means none from that year on and stops the inheritance; a missing key (or `{}`)
+  inherits. `Report973Profile.effectivePartDInputs` returns what is in force with the year each
+  member comes from. Each acquisition has a year (1959 to 2100) and counts only when it is not
+  before the year the counting starts and not after the report year.
 - **Opening balance.** The pooled opening (up to and including `opening_as_of_year`) is added to
   rows 25 and 26. It has no place of activity, so it goes in the Israel columns
   (`973.partD.openingAssumedIsrael`); the books' R&D counts from the year after. `973.partD.poolGap`
@@ -521,6 +532,7 @@ and the nexus ratio to come) with its calculators.
 | `973.partD.ratioBelowOne`                   | INFO     | D    | The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.                                                                                                                                                                                                                                                                                 |
 | `973.partD.unrelatedAbroadAssumed`          | INFO     | D    | R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.                                                                                                                                    |
 | `973.partD.foreignCategoryAbroad`           | INFO     | D    | R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.                                                                                                                                                  |
+| `973.partD.toolsInIsrael`                   | INFO     | D    | R&D booked on a tax category the profile lists as R&D tools used in Israel (toolsInIsraelTaxCategoryIds) is taken as the own R&D of the enterprise in Israel (row 20), although its vendor is abroad or its sort code is that of subcontractors: the place of a tool is where it is used. Override the place of a charge whose tools were used abroad.                        |
 | `973.partD.loanedEmployer`                  | INFO     | D    | Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.                                                                                                                                             |
 | `973.partD.openingYearsDiffer`              | WARNING  | D    | The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).                                                                                                   |
 | `973.partD.openingAssumedIsrael`            | INFO     | D    | The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.                                                                                                                                                                                                                                             |

@@ -478,6 +478,13 @@ export const RULES = [
       'R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.',
   },
   {
+    id: '973.partD.toolsInIsrael',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D booked on a tax category the profile lists as R&D tools used in Israel (toolsInIsraelTaxCategoryIds) is taken as the own R&D of the enterprise in Israel (row 20), although its vendor is abroad or its sort code is that of subcontractors: the place of a tool is where it is used. Override the place of a charge whose tools were used abroad.',
+  },
+  {
     id: '973.partD.loanedEmployer',
     severity: 'INFO',
     part: 'D',
