@@ -364,9 +364,7 @@
   "Each of the {0} other movements is explained with a note": "לכל אחת מ-{0} התנועות האחרות יש הערה שמסבירה אותה",
   "{0} of the {1} other movements have no note": "ל-{0} מתוך {1} התנועות האחרות אין הערה",
   "Linkage, interest and fines paid on tax are booked to accounts the tax computation adds back": "הפרשי הצמדה, ריבית וקנסות ששולמו על מס נרשמים בחשבונות שחישוב המס מוסיף בחזרה",
-  "{0} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on sort code 990)": "{0} תנועות רושמות הוצאה מול המס לשלם בחשבון שחישוב המס אינו מוסיף בחזרה (לא קטגוריית המס של הקנסות ולא חשבון מוחרג ממס בקוד מיון 990)",
   "Linkage and interest received on tax refunds are booked to accounts left out of taxable income": "הפרשי הצמדה וריבית שהתקבלו על החזרי מס נרשמים בחשבונות שאינם נכללים בהכנסה החייבת",
-  "{0} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on sort code 990)": "{0} תנועות רושמות הכנסה מול המס לשלם בחשבון שחישוב המס אינו מוציא מההכנסה החייבת (חשבון מוחרג ממס בקוד מיון 990)",
   "Accounts on sort code {0} with a balance are not counted as tax payable: {1}": "חשבונות בקוד המיון {0} עם יתרה אינם נספרים כמס לשלם: {1}",
   "{0} tax payable accounts are not on sort code {1}": "{0} חשבונות מס לשלם אינם בקוד המיון {1}",
   "The closing balance differs from the ledger balance of the tax payable accounts by {0}": "יתרת הסגירה שונה מיתרת חשבונות המס לשלם בהנהלת החשבונות ב-{0}",
@@ -376,5 +374,8 @@
   "Failed to save the tax payable movement note": "שמירת ההערה לתנועת המס לשלם נכשלה",
   "Failed to get the tax payable roll-forward for owner {0}, year {1}": "טעינת גלגול המס לשלם של הבעלים {0} לשנת {1} נכשלה",
   "Failed to save the tax payable note for owner {0}, year {1}": "שמירת הערת המס לשלם של הבעלים {0} לשנת {1} נכשלה",
-  "Switch the active business to {0} to read its tax payable roll-forward: the tax computation reads the active business's settings": "החליפו את העסק הפעיל ל-{0} כדי לקרוא את גלגול המס לשלם שלו: חישוב המס קורא את ההגדרות של העסק הפעיל"
+  "Switch the active business to {0} to read its tax payable roll-forward: the tax computation reads the active business's settings": "החליפו את העסק הפעיל ל-{0} כדי לקרוא את גלגול המס לשלם שלו: חישוב המס קורא את ההגדרות של העסק הפעיל",
+  "{0} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on a non-taxable linkage sort code)": "{0} תנועות רושמות הוצאה מול המס לשלם בחשבון שחישוב המס אינו מוסיף בחזרה (לא קטגוריית המס של הקנסות ולא חשבון מוחרג ממס בקוד מיון של הפרשי הצמדה שאינם חייבים במס)",
+  "{0} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on a non-taxable linkage sort code)": "{0} תנועות רושמות הכנסה מול המס לשלם בחשבון שחישוב המס אינו מוציא מההכנסה החייבת (חשבון מוחרג ממס בקוד מיון של הפרשי הצמדה שאינם חייבים במס)",
+  "the foreign tax credit the tax-expense charge moves from the withholding account to the tax authority": "זיכוי המס הזר שחיוב הוצאות המס מעביר מחשבון הניכוי במקור לרשות המסים"
 }

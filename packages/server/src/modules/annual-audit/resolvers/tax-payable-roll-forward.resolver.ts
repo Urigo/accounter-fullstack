@@ -17,6 +17,7 @@ import { findYearEndFinancialCharges } from '../../charges/helpers/financial-cha
 import { ChargeSpreadProvider } from '../../charges/providers/charge-spread.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
@@ -26,6 +27,7 @@ import {
   type DecoratedLedgerRecord,
 } from '../../reports/helpers/profit-and-loss.helper.js';
 import { calculateYearTax } from '../../reports/helpers/tax.helper.js';
+import { getSortCodeTaxTreatments } from '../../sort-codes/helpers/tax-treatment.helper.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import {
   buildTaxPayableRollForward,
@@ -58,23 +60,46 @@ export async function resolveTaxPayableOwner(
 }
 
 /** The current tax of `year` as the tax report computes it */
-async function computeYearTax(injector: Injector, year: number): Promise<number> {
+/**
+ * The current tax of `year` as the tax-expense charge computes it: the business's own records,
+ * each with the classification its entities had in its tax year
+ */
+async function computeYearTax(
+  injector: Injector,
+  ownerId: string,
+  adminContext: AdminContext,
+  year: number,
+): Promise<number> {
   const fromYear = year - 2;
-  const ledgerRecords = await injector.get(LedgerProvider).getLedgerRecordsByDates({
-    fromDate: startOfTimelessYear(fromYear),
-    toDate: endOfTimelessYear(year),
-  });
-  const financialEntities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+  const [ledgerRecords, financialEntities, classificationTimeline] = await Promise.all([
+    injector.get(LedgerProvider).getLedgerRecordsByDates({
+      fromDate: startOfTimelessYear(fromYear),
+      toDate: endOfTimelessYear(year),
+      ownerId,
+    }),
+    injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+    injector.get(ClassificationHistoryProvider).getTimeline(),
+  ]);
   const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
   for (let ledgerYear = fromYear; ledgerYear <= year; ledgerYear++) {
     decoratedLedgerByYear.set(ledgerYear, []);
   }
   for (const record of ledgerRecords) {
-    const [decoratedRecord] = decorateLedgerRecords([record], financialEntitiesDict);
-    decoratedLedgerByYear.get(getTimelessDateYear(record.invoice_date))?.push(decoratedRecord);
+    const recordYear = getTimelessDateYear(record.invoice_date);
+    const [decoratedRecord] = decorateLedgerRecords(
+      [record],
+      classificationTimeline.entitiesByIdAt(financialEntitiesDict, recordYear),
+    );
+    decoratedLedgerByYear.get(recordYear)?.push(decoratedRecord);
   }
-  const { currentTaxExpense } = await calculateYearTax(injector, year, decoratedLedgerByYear);
+  const { currentTaxExpense } = await calculateYearTax(
+    injector,
+    year,
+    decoratedLedgerByYear,
+    undefined,
+    adminContext,
+  );
   return currentTaxExpense;
 }
 
@@ -116,7 +141,7 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
       .get(LedgerProvider)
       .getLedgerBalancesBeforeDate({ beforeDate: nextYearStart, ownerId }),
     injector.get(AnnualAuditProvider).getTaxPayableNotes(ownerId, year),
-    computeYearTax(injector, year).then(
+    computeYearTax(injector, ownerId, adminContext, year).then(
       tax => ({ tax, error: null }),
       (error: unknown) => ({
         tax: null,
@@ -161,9 +186,20 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
 
   // sort codes of every account the records name, and whether each tax category is tax-excluded
   const financialEntities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
-  const taxExcluded = new Set(taxCategories.filter(tc => tc.tax_excluded).map(tc => tc.id));
+  // as classified in the audited year (#6042): sort codes, tax exclusion and treatments
+  const [classificationTimeline, sortCodeTaxTreatments] = await Promise.all([
+    injector.get(ClassificationHistoryProvider).getTimeline(),
+    getSortCodeTaxTreatments(injector, ownerId, year),
+  ]);
+  const taxExcluded = new Set(
+    taxCategories.filter(tc => classificationTimeline.taxExcludedAt(tc, year)).map(tc => tc.id),
+  );
+  const entitiesAtYear = classificationTimeline.entitiesByIdAt(
+    new Map(financialEntities.map(entity => [entity.id, entity])),
+    year,
+  );
   const entities = new Map<string, RollForwardEntityInfo>(
-    financialEntities.map(entity => [
+    [...entitiesAtYear.values()].map(entity => [
       entity.id,
       { sortCode: entity.sort_code ?? null, taxExcluded: taxExcluded.has(entity.id) },
     ]),
@@ -203,6 +239,7 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     internalWalletIds: adminContext.financialAccounts.internalWalletsIds,
     fineTaxCategoryId: adminContext.general.taxCategories.fineTaxCategoryId,
     profitLossSortCodes: PROFIT_LOSS_SORT_CODES,
+    nontaxableLinkageSortCodes: [...sortCodeTaxTreatments.NONTAXABLE_LINKAGE],
     computedTax: computed.tax,
     notes,
   });
@@ -248,7 +285,7 @@ export async function taxPayableRollForwardResponse(
   };
 
   const movementResponse = async (movement: TaxPayableMovement) => ({
-    id: `${ownerId}:${year}:tax-payable:${movement.chargeId}`,
+    id: `${ownerId}:${year}:tax-payable:${movement.key}`,
     charge: await chargeById(movement.chargeId),
     amount: amount(movement.amount),
     date: movement.date,
@@ -261,7 +298,7 @@ export async function taxPayableRollForwardResponse(
     advancePeriodDeduced: movement.advancePeriod?.deduced ?? false,
     expenseAccounts: await Promise.all(
       movement.expenseAccounts.map(async account => ({
-        id: `${ownerId}:${year}:tax-payable:${movement.chargeId}:${account.entityId}`,
+        id: `${ownerId}:${year}:tax-payable:${movement.key}:${account.entityId}`,
         account: await entityById(account.entityId),
         amount: amount(account.amount),
         addedBack: account.addedBack,

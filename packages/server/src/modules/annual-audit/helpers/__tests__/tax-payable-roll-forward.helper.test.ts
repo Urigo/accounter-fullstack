@@ -92,7 +92,8 @@ function input({
     withholdingAccountIds: [WITHHOLDING],
     internalWalletIds: [BANK],
     fineTaxCategoryId: FINES,
-    profitLossSortCodes: [948, 990],
+    profitLossSortCodes: [948, 985, 990],
+    nontaxableLinkageSortCodes: [990],
     computedTax: 8000,
     notes: new Map(),
     ...overrides,
@@ -608,5 +609,77 @@ describe('the refund linkage check', () => {
   it('passes it on a tax-excluded account on sort code 990', () => {
     const result = buildTaxPayableRollForward(input({ ...base, records: correction(LINKAGE_EXCLUDED) }));
     expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(true);
+  });
+});
+
+describe('the foreign tax credit of the tax-expense charge', () => {
+  /** The year's tax of 8,000, of which 300 is paid by foreign tax withheld (a credit) */
+  const taxCharge = () => [
+    record('tax-charge-2025', '2025-12-31', [TAX_EXPENSES, 8000], [TAX_AUTHORITY, 8000]),
+    {
+      ...record(
+        'tax-charge-2025',
+        '2025-12-31',
+        [TAX_AUTHORITY, 300],
+        [FOREIGN_WITHHOLDING, 300],
+        'Foreign tax credit for 2025',
+      ),
+      reference1: 'foreign-tax-credit',
+    },
+  ];
+
+  it('counts the credit as withholding, so the tax for the year stays the tax computed', () => {
+    const result = buildTaxPayableRollForward(
+      input({ records: taxCharge(), ledgerClosingBalance: 7700 }),
+    );
+    expect(result.lines.find(line => line.kind === 'TAX_FOR_YEAR')!.amount).toBe(8000);
+    const [credit] = result.lines.find(line => line.kind === 'WITHHOLDING')!.movements;
+    expect(credit).toMatchObject({ chargeId: 'tax-charge-2025', amount: -300 });
+    expect(credit.key).not.toBe(credit.chargeId);
+    expect(result.taxForYearDifference).toBe(0);
+    expect(result.checks.find(c => c.kind === 'TAX_FOR_YEAR_MATCHES')!.passed).toBe(true);
+    expect(result.closingBalance).toBe(7700);
+  });
+
+  it('nets the credit away when the withholding account is a tax payable account too', () => {
+    const result = buildTaxPayableRollForward(
+      input({
+        accountIds: [TAX_AUTHORITY, FOREIGN_WITHHOLDING],
+        withholdingAccountIds: [WITHHOLDING, FOREIGN_WITHHOLDING],
+        lineAccounts: [
+          { entityId: TAX_AUTHORITY, name: 'Tax authority', balance: 7700 },
+          { entityId: FOREIGN_WITHHOLDING, name: 'Foreign withholding', balance: 300 },
+        ],
+        records: taxCharge(),
+      }),
+    );
+    expect(result.lines.find(line => line.kind === 'TAX_FOR_YEAR')!.amount).toBe(8000);
+    expect(result.lines.find(line => line.kind === 'WITHHOLDING')!.movements).toEqual([]);
+    expect(result.checks.find(c => c.kind === 'TAX_FOR_YEAR_MATCHES')!.passed).toBe(true);
+  });
+});
+
+describe('the non-taxable linkage sort codes', () => {
+  it('follow the business settings, not a fixed sort code', () => {
+    const LINKAGE_985 = 'linkage-985-category';
+    const records = [
+      record('late-payment', '2025-03-01', [LINKAGE_985, 30], [TAX_AUTHORITY, 30]),
+    ];
+    const base = {
+      records,
+      charges: new Map([['late-payment', charge('late-payment', { yearsOfRelevance: [2024] })]]),
+      entities: new Map([...entities, [LINKAGE_985, { sortCode: 985, taxExcluded: true }]]),
+      computedTax: 0,
+      taxExpensesChargeId: null,
+      ledgerClosingBalance: 30,
+    };
+    const without = buildTaxPayableRollForward(input(base));
+    expect(without.checks.find(c => c.kind === 'NON_DEDUCTIBLE_ADDED_BACK')!.passed).toBe(false);
+    const withSetting = buildTaxPayableRollForward(
+      input({ ...base, nontaxableLinkageSortCodes: [985] }),
+    );
+    expect(withSetting.checks.find(c => c.kind === 'NON_DEDUCTIBLE_ADDED_BACK')!.passed).toBe(
+      true,
+    );
   });
 });

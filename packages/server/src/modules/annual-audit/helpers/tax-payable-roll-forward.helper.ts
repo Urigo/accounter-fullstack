@@ -1,4 +1,5 @@
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { FOREIGN_TAX_CREDIT_REFERENCE } from '../../reports/helpers/tax.helper.js';
 
 /**
  * The tax payable roll-forward of the annual audit (step 13): how the corporate tax payable moved
@@ -67,6 +68,8 @@ export interface RollForwardLedgerRecord {
   credit_local_amount1: string | null;
   credit_entity2: string | null;
   credit_local_amount2: string | null;
+  /** The record's reference; the tax-expense charge marks its foreign tax credit record with one */
+  reference1?: string | null;
 }
 
 /** What the data says about a charge that moves the tax payable */
@@ -116,6 +119,11 @@ export interface TaxPayableRollForwardInput {
   internalWalletIds: readonly string[];
   /** The admin context's fines tax category: added back in the tax computation */
   fineTaxCategoryId: string | null;
+  /**
+   * The business's sort codes whose tax-excluded accounts the tax computation treats as
+   * non-taxable linkage (the sort codes' NONTAXABLE_LINKAGE tax treatment, as in the audited year)
+   */
+  nontaxableLinkageSortCodes: readonly number[];
   /** Sort codes that are lines of the profit and loss report */
   profitLossSortCodes: readonly number[];
   /** The current tax computed in step 13 for the year, or null when it could not be computed */
@@ -130,14 +138,16 @@ export interface TaxPayableExpenseAccount {
   amount: number;
   /**
    * Whether the tax computation treats it as it must: an expense (linkage, interest, fines paid)
-   * is added back when on the fines tax category or a tax-excluded account on sort code 990, and
-   * income (linkage and interest on a refund) is left out of taxable income when on a tax-excluded
-   * account on sort code 990
+   * is added back when on the fines tax category or a tax-excluded account on a non-taxable
+   * linkage sort code, and income (linkage and interest on a refund) is left out of taxable income
+   * when on a tax-excluded account on a non-taxable linkage sort code
    */
   addedBack: boolean;
 }
 
 export interface TaxPayableMovement {
+  /** Unique per movement: the charge, and apart from it the foreign tax credit record of a charge */
+  key: string;
   chargeId: string;
   kind: TaxPayableMovementKind;
   amount: number;
@@ -457,9 +467,12 @@ function buildMovements(
   const withholdingAccountIds = new Set(input.withholdingAccountIds.filter(Boolean));
   const internalWalletIds = new Set(input.internalWalletIds.filter(Boolean));
   const profitLossSortCodes = new Set(input.profitLossSortCodes);
+  const nontaxableLinkageSortCodes = new Set(input.nontaxableLinkageSortCodes);
 
   const movements: TaxPayableMovement[] = [];
-  for (const [chargeId, records] of recordsByCharge) {
+  for (const [key, records] of recordsByCharge) {
+    const chargeId = records[0].charge_id;
+    const isForeignTaxCredit = key !== chargeId;
     let amount = 0;
     const counterAccountIds = new Set<string>();
     const payableAccountIds = new Set<string>();
@@ -509,24 +522,38 @@ function buildMovements(
       .map(record => record.invoice_date)
       .sort()
       .at(-1)!;
-    const { kind, relatedYear, reason, advancePeriod } = classifyTaxPayableMovement({
-      chargeId,
-      year,
-      amount,
-      date,
-      counterAccountIds,
-      payableAccountIds,
-      relatedYears: relatedYearsOfCharge(charge, records),
-      text: chargeText(charge, records),
-      isTaxExpensesCharge: chargeId === input.taxExpensesChargeId,
-      withholdingAccountIds,
-      internalWalletIds,
-    });
+    // the tax-expense charge also moves the year's foreign tax credit from the withholding account
+    // to the tax authority (#5959): that record pays part of the tax, and is withholding
+    const classification = isForeignTaxCredit
+      ? {
+          kind: 'WITHHOLDING' as const,
+          relatedYear: year,
+          reason:
+            'the foreign tax credit the tax-expense charge moves from the withholding account to the tax authority',
+          advancePeriod: null,
+        }
+      : classifyTaxPayableMovement({
+          chargeId,
+          year,
+          amount,
+          date,
+          counterAccountIds,
+          payableAccountIds,
+          relatedYears: relatedYearsOfCharge(charge, records),
+          text: chargeText(charge, records),
+          isTaxExpensesCharge: chargeId === input.taxExpensesChargeId,
+          withholdingAccountIds,
+          internalWalletIds,
+        });
+    const { kind, relatedYear, reason, advancePeriod } = classification;
 
     const expenseAccounts: TaxPayableExpenseAccount[] = [...profitLossByEntity]
       .map(([entityId, value]) => {
         const entity = input.entities.get(entityId);
-        const nontaxableLinkage = entity?.sortCode === 990 && entity.taxExcluded;
+        const nontaxableLinkage =
+          entity?.sortCode != null &&
+          nontaxableLinkageSortCodes.has(entity.sortCode) &&
+          entity.taxExcluded;
         return {
           entityId,
           amount: toCents(value),
@@ -539,6 +566,7 @@ function buildMovements(
       .filter(account => Math.abs(account.amount) >= 0.005);
 
     movements.push({
+      key,
       chargeId,
       kind,
       amount,
@@ -552,9 +580,7 @@ function buildMovements(
       recordIds: records.map(record => record.id),
     });
   }
-  return movements.sort(
-    (a, b) => a.date.localeCompare(b.date) || a.chargeId.localeCompare(b.chargeId),
-  );
+  return movements.sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
 }
 
 export function buildTaxPayableRollForward(
@@ -576,9 +602,14 @@ export function buildTaxPayableRollForward(
       continue;
     }
     const byCharge = record.invoice_date > yearEnd ? nextYearRecordsByCharge : recordsByCharge;
-    const chargeRecords = byCharge.get(record.charge_id) ?? [];
+    // the foreign tax credit record of the tax-expense charge is a movement of its own
+    const key =
+      record.reference1 === FOREIGN_TAX_CREDIT_REFERENCE
+        ? `${record.charge_id}#${FOREIGN_TAX_CREDIT_REFERENCE}`
+        : record.charge_id;
+    const chargeRecords = byCharge.get(key) ?? [];
     chargeRecords.push(record);
-    byCharge.set(record.charge_id, chargeRecords);
+    byCharge.set(key, chargeRecords);
   }
   openingBalance = toCents(openingBalance);
 
@@ -661,7 +692,7 @@ export function buildTaxPayableRollForward(
     message:
       notAddedBack.length === 0
         ? 'Linkage, interest and fines paid on tax are booked to accounts the tax computation adds back'
-        : `${notAddedBack.length} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on sort code 990)`,
+        : `${notAddedBack.length} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on a non-taxable linkage sort code)`,
   });
   // income on the tax authority side, whether or not money moved with it (a year-end correction, an
   // assessment), is linkage or interest on tax; income against a withholding account is left out
@@ -673,7 +704,7 @@ export function buildTaxPayableRollForward(
     message:
       refundIncomeTaxed.length === 0
         ? 'Linkage and interest received on tax refunds are booked to accounts left out of taxable income'
-        : `${refundIncomeTaxed.length} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on sort code 990)`,
+        : `${refundIncomeTaxed.length} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on a non-taxable linkage sort code)`,
   });
 
   const lineAccountIds = new Set(input.lineAccounts.map(account => account.entityId));

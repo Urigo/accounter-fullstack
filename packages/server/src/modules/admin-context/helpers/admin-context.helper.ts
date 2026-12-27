@@ -137,22 +137,27 @@ export function getFinancialAccountsBusinessesIds({
 
 /**
  * Checks the tax payable accounts of an admin context update: each must be a business or a tax
- * category of the business the request acts on.
+ * category of the business the request acts on, or its tax authority (the default list always
+ * holds it, and a shared tax authority belongs to no business).
  */
 export async function validateTaxPayableAccounts(
   injector: Injector,
   accountIds: readonly string[],
 ): Promise<void> {
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const {
+    ownerId,
+    authorities: { taxBusinessId },
+  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const entities = await Promise.all(
     accountIds.map(id =>
       injector.get(FinancialEntitiesProvider).getFinancialEntityByIdLoader.load(id),
     ),
   );
   const unknown = accountIds.filter(
-    (_, index) =>
-      entities[index]?.owner_id !== ownerId ||
-      !['business', 'tax_category'].includes(entities[index]?.type ?? ''),
+    (id, index) =>
+      id !== taxBusinessId &&
+      (entities[index]?.owner_id !== ownerId ||
+        !['business', 'tax_category'].includes(entities[index]?.type ?? '')),
   );
   if (unknown.length) {
     throw new GraphQLError(
