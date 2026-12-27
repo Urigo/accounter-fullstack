@@ -117,8 +117,9 @@ const BALANCE_SHEET_DEBIT_CONTRA_LIABILITY_CODES: ReadonlySet<number> = new Set(
  * to when it is on the other side: an overdrawn bank account is a bank liability, a supplier the
  * company paid ahead is an advance to suppliers, a tax account the company is owed is a receivable.
  *
- * The lines an entry connects are one position (see `BALANCE_SHEET_NETTED_GROUPS`): their accounts
- * are netted together, and only the side of the net balance carries an amount.
+ * The move is decided per account: each supplier, customer, shareholder or bank account is reported
+ * on the side of its own balance, as the audited statements present them. Only the lines of one
+ * position are netted together (see `BALANCE_SHEET_NETTED_GROUPS`).
  */
 const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // cash ↔ banks and overdrafts
@@ -160,23 +161,19 @@ export function balanceSheetOppositeSideCode(code: number): number | undefined {
 }
 
 /**
- * The groups of lines `BALANCE_SHEET_OPPOSITE_SIDE_CODES` connects, each sorted by code: cash and
- * banks (7110, 7120, 9110), suppliers and advances to them (7410, 9210, 9220, 9290), income tax
- * (7430, 9340) and so on. A group is one position, reported on one side only.
+ * The pairs of lines that are one position, so their accounts are netted together and only the
+ * side of the net balance carries an amount: income tax advances and the provision for it (7430,
+ * 9340), and the balances with other government institutions, such as input and output VAT (7440,
+ * 9350). Each is one balance with the state, however many accounts the books keep it in.
+ *
+ * Counterparties are not netted: a supplier the company paid ahead is an asset (7410) while the
+ * suppliers it owes are a liability (9210-9290), and the same goes for customers, shareholders,
+ * related parties, employees, other debtors and creditors, and bank accounts.
  */
-const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = (() => {
-  const groupByCode = new Map<number, Set<number>>();
-  for (const [code, opposite] of BALANCE_SHEET_OPPOSITE_SIDE_CODES) {
-    const group = groupByCode.get(code) ?? new Set([code]);
-    for (const member of groupByCode.get(opposite) ?? [opposite]) {
-      group.add(member);
-    }
-    for (const member of group) {
-      groupByCode.set(member, group);
-    }
-  }
-  return [...new Set(groupByCode.values())].map(group => [...group].sort((a, b) => a - b));
-})();
+const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = [
+  [7430, 9340],
+  [7440, 9350],
+];
 
 /** Whether a balance sheet code is presented on its debit side (assets) rather than credit side. */
 export function isDebitNaturedBalanceSheetCode(code: number): boolean {

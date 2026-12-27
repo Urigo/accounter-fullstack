@@ -243,12 +243,12 @@ describe('buildBalanceSheetEntries', () => {
       retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(net, codes)),
     );
 
-    it('nets suppliers against advances to suppliers: only the net side is reported', () => {
-      expect(amountOf(entries, 9220)).toBe(100);
-      expect(amountOf(entries, 7410)).toBe(0);
+    it('splits suppliers by the side of each balance: owed (9220) and paid ahead (7410)', () => {
+      expect(amountOf(entries, 9220)).toBe(300);
+      expect(amountOf(entries, 7410)).toBe(200);
     });
 
-    it('reports net advances to suppliers (7410) when the advances are larger', () => {
+    it('does not net the advances against the suppliers owed when the advances are larger', () => {
       const advancesNet = netAmountsByFinancialEntity([
         ...LEDGER,
         entry('salaries', 'supplier-a', 100),
@@ -259,12 +259,34 @@ describe('buildBalanceSheetEntries', () => {
         codes,
         retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(advancesNet, codes)),
       );
-      expect(amountOf(advances, 9220)).toBe(0);
-      expect(amountOf(advances, 7410)).toBe(150);
+      expect(amountOf(advances, 9220)).toBe(100);
+      expect(amountOf(advances, 7410)).toBe(250);
       expect(amountOf(advances, 9999)).toBe(amountOf(advances, 8888));
     });
 
-    it('nets an overdrawn bank account against the other bank accounts', () => {
+    it('splits shareholders by the side of each balance', () => {
+      const shareholders = new Map<string, number>([
+        ...codes,
+        ['shareholder-a', 7450],
+        ['shareholder-b', 7450],
+      ]);
+      const shareholdersNet = netAmountsByFinancialEntity([
+        ...LEDGER,
+        // shareholder A owes the company 80; the company owes shareholder B 30
+        entry('shareholder-a', 'bank', 80),
+        entry('bank', 'shareholder-b', 30),
+      ]);
+      const result = buildBalanceSheetEntries(
+        shareholdersNet,
+        shareholders,
+        retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(shareholdersNet, shareholders)),
+      );
+      expect(amountOf(result, 7450)).toBe(80);
+      expect(amountOf(result, 9435)).toBe(30);
+      expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
+    });
+
+    it('reports an overdrawn bank account as a bank liability next to the other bank accounts', () => {
       const banks = new Map<string, number>([...codes, ['bank-b', 7110]]);
       const banksNet = netAmountsByFinancialEntity([...LEDGER, entry('salaries', 'bank-b', 60)]);
       const result = buildBalanceSheetEntries(
@@ -277,8 +299,8 @@ describe('buildBalanceSheetEntries', () => {
         IRS_CODES,
         retainedProfit,
       );
-      expect(amountOf(result, 9110)).toBe(0);
-      expect(amountOf(result, 7110)).toBe((amountOf(before, 7110) ?? 0) - 60);
+      expect(amountOf(result, 9110)).toBe(60);
+      expect(amountOf(result, 7110)).toBe(amountOf(before, 7110));
       expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
     });
 
