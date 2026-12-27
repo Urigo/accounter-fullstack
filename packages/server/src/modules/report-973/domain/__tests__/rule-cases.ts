@@ -465,6 +465,32 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
         counterparties: [counterparty({ id: 'vendor', country: 'USA' })],
       }),
   },
+  '973.partD.toolsSubcontractorCategory': {
+    pass: () =>
+      partD({
+        toolsInIsraelTaxCategoryIds: ['tc-tools'],
+        lines: [rndLine({ taxCategoryId: 'tc-tools', counterpartyId: 'vendor' })],
+        counterparties: [counterparty({ id: 'vendor', country: 'USA' })],
+      }),
+    fail: () =>
+      partD({
+        toolsInIsraelTaxCategoryIds: ['tc-subs'],
+        lines: [rndLine({ taxCategoryId: 'tc-subs', sortCode: 924, counterpartyId: 'vendor' })],
+        counterparties: [counterparty({ id: 'vendor', country: 'ISR' })],
+      }),
+  },
+  '973.partD.unmatchedToolsCategory': {
+    pass: () =>
+      partD({
+        toolsInIsraelTaxCategoryIds: ['tc-tools'],
+        lines: [rndLine({ taxCategoryId: 'tc-tools' })],
+      }),
+    fail: () =>
+      partD({
+        toolsInIsraelTaxCategoryIds: ['tc-typo'],
+        lines: [rndLine({ taxCategoryId: 'tc-tools' })],
+      }),
+  },
   '973.partD.loanedEmployer': {
     pass: () => partD({}),
     fail: () =>

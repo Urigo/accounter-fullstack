@@ -195,16 +195,16 @@ export const LABELS = {
   },
   toolsInIsraelGroup: { en: 'R&D tools used in Israel', he: 'כלי מו"פ שהשימוש בהם היה בישראל' },
   toolsInIsraelHint: {
-    en: 'The tax categories of software, cloud services and other tools the company’s developers in Israel work with. Their R&D counts as the enterprise’s own R&D in Israel even when the vendor is abroad: the place of a tool is where it is used. The list is kept as a whole: a year that saves one replaces the earlier year’s list from then on.',
-    he: 'קטגוריות המס של תוכנות, שירותי ענן וכלים אחרים שהמפתחים של החברה בישראל עובדים איתם. המו"פ שלהן נחשב מו"פ של המפעל עצמו בישראל גם כשהספק בחו"ל: מקום ההוצאה על כלי הוא המקום שבו משתמשים בו. הרשימה נשמרת כמכלול: שנה ששומרת רשימה מחליפה את רשימת השנה הקודמת מאותה שנה ואילך.',
+    en: 'The tax categories of software, cloud services and other tools the company’s developers in Israel work with. Their R&D counts as the enterprise’s own R&D in Israel even when the vendor is abroad: the place of a tool is where it is used. Do not tick a category of subcontractors. Vendors that are related parties, or that have an R&D role of their own, are not affected. The list applies to all the R&D this year’s report counts, purchases of earlier years included, and to later years that inherit it; a year that saves a list replaces the earlier year’s list.',
+    he: 'קטגוריות המס של תוכנות, שירותי ענן וכלים אחרים שהמפתחים של החברה בישראל עובדים איתם. המו"פ שלהן נחשב מו"פ של המפעל עצמו בישראל גם כשהספק בחו"ל: מקום ההוצאה על כלי הוא המקום שבו משתמשים בו. אל תסמנו קטגוריה של קבלני משנה. ספקים שהם צדדים קשורים, או שהוגדר להם תפקיד מו"פ משלהם, אינם מושפעים. הרשימה חלה על כל המו"פ שהדוח של שנה זו סופר, כולל רכישות של שנים קודמות, ועל שנים מאוחרות שיורשות אותה; שנה ששומרת רשימה מחליפה את רשימת השנה הקודמת.',
   },
   toolsRemoves: {
     en: 'Saving as Inherit removes {year}’s list: the latest earlier year’s list applies again.',
     he: 'שמירה כ"בירושה" מוחקת את הרשימה של {year}: שוב חלה הרשימה של השנה הקודמת האחרונה.',
   },
   toolsNoneFrom: {
-    en: 'No tax category from {year} on: a tool bought abroad counts as R&D abroad. An earlier year’s list stops applying.',
-    he: 'אין קטגוריות מס מ-{year} ואילך: כלי שנרכש בחו"ל נחשב מו"פ בחו"ל. רשימה של שנה קודמת מפסיקה לחול.',
+    en: 'No tax category in the reports of {year} and later: a tool bought abroad counts as R&D abroad there, purchases of earlier years included. An earlier year’s list stops applying.',
+    he: 'אין קטגוריות מס בדוחות של {year} ואילך: כלי שנרכש בחו"ל נחשב בהם מו"פ בחו"ל, כולל רכישות של שנים קודמות. רשימה של שנה קודמת מפסיקה לחול.',
   },
   toolsNoYear: {
     en: 'No year up to this one lists tax categories: a tool bought abroad counts as R&D abroad.',

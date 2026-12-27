@@ -123,7 +123,8 @@ export interface PartDInput {
    * The tax categories of R&D tools that were used in Israel (software, cloud services and the like
    * the company's own developers work with). A line on one of them is the enterprise's own R&D in
    * Israel (row 20, Israel), whatever the country of the vendor: the place of a tool is where it is
-   * used, not where it is bought. Default none.
+   * used, not where it is bought. The list applies to every line the part counts, whatever its
+   * year. Default none.
    */
   toolsInIsraelTaxCategoryIds?: readonly string[];
   classificationOverrides?: readonly PartDClassificationOverride[];
@@ -284,6 +285,11 @@ interface ClassifiedLine {
    * vendor's country, the sort code or the foreign development tax category said otherwise.
    */
   decidedByTools: boolean;
+  /**
+   * `decidedByTools` on a line that sort code 924 or the foreign development tax category mark as
+   * subcontractor work: the list overruled the bookkeeper's own statement.
+   */
+  toolsOverSubcontractor: boolean;
   /** The profile year of the override that applied; `null` without one. */
   overrideYear: number | null;
 }
@@ -299,8 +305,10 @@ interface ClassifiedLine {
  * - **R&D tools used in Israel**: a line on a tax category the profile lists as such
  *   (`toolsInIsraelTaxCategoryIds`) is direct (row 20) and in Israel, whatever the vendor's
  *   country, the sort code or the foreign development tax category say: a tool is used where the
- *   developers are, not where it is bought. A counterparty with an explicit `rndRole` is not
- *   touched (the role is the more specific statement), and a classification override still wins.
+ *   developers are, not where it is bought. It does not apply to a counterparty with an explicit
+ *   `rndRole` or a relation to the owner (those are the more specific statements, and R&D bought
+ *   from a related party is never the enterprise's own), to a salary line, or to a charge an
+ *   override moves to another row (its place is then the country's). A place override still wins.
  * - **Row**: direct 20, knowledge acquisition 21, loaned employer 24; a subcontractor is related
  *   (row 22) when the counterparty has a relation, else unrelated (row 23).
  * - **Location**: the counterparty's country, whatever the row (not known = Israel), except that a
@@ -338,9 +346,16 @@ function classifyLine(
   const subcontractorByOrigin =
     onForeignCategory ||
     (!salaryLine && (abroadByCountry || line.sortCode === SUBCONTRACTORS_SORT_CODE));
-  // R&D tools used in Israel: the enterprise's own R&D, in Israel, unless the business has a role
+  // R&D tools used in Israel: the enterprise's own R&D, in Israel. Not for a business with a role
+  // or a relation (those are the more specific statements, and a related party is never the
+  // enterprise's own R&D), not for a salary line (a worker is not a tool), and not when an
+  // override puts the charge in another row (its place is then the country's, as for any line).
   const toolsInIsrael =
-    role === null && settings.toolsInIsraelTaxCategoryIds.has(line.taxCategoryId);
+    role === null &&
+    relation === null &&
+    !salaryLine &&
+    (override?.row == null || override.row === 20) &&
+    settings.toolsInIsraelTaxCategoryIds.has(line.taxCategoryId);
   const defaultRole: RndRole = subcontractorByOrigin && !toolsInIsrael ? 'SUBCONTRACTOR' : 'DIRECT';
   const effectiveRole: RndRole = role ?? defaultRole;
 
@@ -378,7 +393,7 @@ function classifyLine(
     }
   }
   const decidedByCategory = abroadByCategory && location === 'ABROAD' && override?.location == null;
-  const decidedByTools = changedByTools && override?.row == null && override?.location == null;
+  const decidedByTools = changedByTools && override?.location == null;
 
   const related = row === 22 || (row !== 23 && relation !== null);
   let qualifying: boolean;
@@ -414,6 +429,8 @@ function classifyLine(
     decidedBySetting,
     decidedByCategory,
     decidedByTools,
+    toolsOverSubcontractor:
+      decidedByTools && (onForeignCategory || line.sortCode === SUBCONTRACTORS_SORT_CODE),
     overrideYear: hasOverride ? (override.year ?? null) : null,
   };
 }
@@ -476,7 +493,9 @@ function emptyLeaves(value: number | null): Leaves {
  *   `973.partD.qualifyingAboveTotal`; `973.partD.ratioBelowOne`; `973.partD.negativeCell`;
  *   `973.partD.directRelated`; `973.partD.poolGap`; `973.partD.openingYearTooLate`;
  *   `973.partD.unmatchedOverride`; `973.partD.qualifyingRowsDiffer`; and the stated assumptions `973.partD.unrelatedAbroadAssumed`,
- *   `973.partD.foreignCategoryAbroad`, `973.partD.toolsInIsrael`, `973.partD.loanedEmployer` and
+ *   `973.partD.foreignCategoryAbroad`, `973.partD.toolsInIsrael`,
+ *   `973.partD.toolsSubcontractorCategory`, `973.partD.unmatchedToolsCategory`,
+ *   `973.partD.loanedEmployer` and
  *   `973.partD.openingAssumedIsrael`.
  */
 export function buildPartD(input: PartDInput): PartDResult {
@@ -877,14 +896,45 @@ export function buildPartD(input: PartDInput): PartDResult {
       );
     }
     const byTools = classified.filter(entry => entry.decidedByTools);
-    if (byTools.length > 0) {
+    const byToolsAmount = roundHalfAwayFromZero(
+      byTools.reduce((sum, entry) => sum + entry.line.amount, 0),
+    );
+    const overSubcontractor = classified.filter(entry => entry.toolsOverSubcontractor);
+    if (overSubcontractor.length > 0) {
       const amount = roundHalfAwayFromZero(
-        byTools.reduce((sum, entry) => sum + entry.line.amount, 0),
+        overSubcontractor.reduce((sum, entry) => sum + entry.line.amount, 0),
       );
       issues.push(
         issue(
+          '973.partD.toolsSubcontractorCategory',
+          `R&D of ${amount} that the books mark as subcontractor work (sort code 924 or the foreign development tax category) was moved to the enterprise's own R&D in Israel (row 20), because the profile lists its tax category (${[...new Set(overSubcontractor.map(entry => entry.line.taxCategoryName ?? entry.line.taxCategoryId))].join(', ')}) as R&D tools used in Israel. Check that the category holds tools and not the work of subcontractors; if it holds both, take it off the list and override the charges of the tools.`,
+          'partD.toolsInIsraelTaxCategoryIds',
+        ),
+      );
+    }
+    // a listed category no line of the period can be tools of: a mistyped or deleted category, one
+    // that is not R&D or of another business, or one that holds salaries only
+    const toolCandidates = new Set(
+      classified
+        .filter(entry => !SALARY_SORT_CODES.includes(entry.line.sortCode))
+        .map(entry => entry.line.taxCategoryId),
+    );
+    const unmatchedTools = [...toolsInIsraelTaxCategoryIds].filter(id => !toolCandidates.has(id));
+    if (unmatchedTools.length > 0) {
+      issues.push(
+        issue(
+          '973.partD.unmatchedToolsCategory',
+          `Tax categories the profile lists as R&D tools used in Israel have no R&D line other than salaries counted from ${startDate} through ${input.taxYear}, so listing them has no effect (${unmatchedTools.length} in all, the first: ${unmatchedTools.slice(0, 3).join(', ')}).`,
+          'partD.toolsInIsraelTaxCategoryIds',
+        ),
+      );
+    }
+    if (byTools.length > 0 && byToolsAmount !== 0) {
+      const amount = byToolsAmount;
+      issues.push(
+        issue(
           '973.partD.toolsInIsrael',
-          `R&D of ${amount} is taken as the enterprise's own R&D in Israel (row 20), although its vendor is abroad or its sort code is that of subcontractors, because it is booked on a tax category the profile lists as R&D tools used in Israel (toolsInIsraelTaxCategoryIds). Override the place of a charge whose tools were used abroad.`,
+          `R&D of ${amount} is taken as the enterprise's own R&D in Israel (row 20), although its vendor is abroad or its sort code is that of subcontractors, because it is booked on a tax category the profile lists as R&D tools used in Israel (toolsInIsraelTaxCategoryIds). The list in force for ${input.taxYear} applies to all the R&D this report counts, the purchases of earlier years included. Override the place of a charge whose tools were used abroad.`,
           partDCellId(20, 'israelQualifying'),
         ),
       );

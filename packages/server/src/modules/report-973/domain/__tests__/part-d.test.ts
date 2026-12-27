@@ -276,6 +276,94 @@ describe('default classification', () => {
       expect(result.ruleIds).not.toContain('973.partD.toolsInIsrael');
     });
 
+    it('leaves a related party to its relation: never the own R&D of the enterprise', () => {
+      const abroad = tools({
+        counterparties: [counterparty({ id: 'b1', country: 'USA', relation: 'PARENT' })],
+      });
+      expect(abroad.value('D.r20.israelQualifying')).toBe(0);
+      expect(abroad.value('D.r22.abroadNonQualifying')).toBe(470);
+      expect(abroad.ruleIds).not.toContain('973.partD.toolsInIsrael');
+      const local924 = tools({
+        lines: [
+          rndLine({ taxCategoryId: 'tc-tools', counterpartyId: 'b1', sortCode: 924, amount: 400 }),
+        ],
+        counterparties: [counterparty({ id: 'b1', country: 'ISR', relation: 'SISTER_COMPANY' })],
+      });
+      expect(local924.value('D.r22.israelQualifying')).toBe(400);
+      expect(local924.value('D.r20.israelQualifying')).toBe(0);
+    });
+
+    it('never takes a salary line: a worker abroad stays row 20 abroad', () => {
+      const result = tools({
+        lines: [
+          rndLine({ taxCategoryId: 'tc-tools', counterpartyId: 'b1', sortCode: 930, amount: 400 }),
+        ],
+      });
+      expect(result.value('D.r20.abroadQualifying')).toBe(400);
+      expect(result.value('D.r20.israelQualifying')).toBe(0);
+      expect(result.ruleIds).not.toContain('973.partD.toolsInIsrael');
+      // a category with salaries only can hold no tools
+      expect(result.ruleIds).toContain('973.partD.unmatchedToolsCategory');
+    });
+
+    it('keeps the place of the country when an override moves the charge to another row', () => {
+      const result = tools({
+        classificationOverrides: [{ chargeId: 'c1', taxCategoryId: 'tc-tools', row: 23 }],
+      });
+      expect(result.value('D.r23.abroadQualifying')).toBe(470);
+      expect(result.value('D.r23.israelQualifying')).toBe(0);
+      expect(result.ruleIds).not.toContain('973.partD.toolsInIsrael');
+      // an override that restates row 20 changes nothing
+      const row20 = tools({
+        classificationOverrides: [{ chargeId: 'c1', taxCategoryId: 'tc-tools', row: 20 }],
+      });
+      expect(row20.value('D.r20.israelQualifying')).toBe(400);
+    });
+
+    it('warns when the list overrules a subcontractor category, naming it', () => {
+      const result = tools({
+        lines: [
+          rndLine({
+            taxCategoryId: 'tc-tools',
+            taxCategoryName: 'Dev subcontractors',
+            counterpartyId: 'b1',
+            sortCode: 924,
+            amount: 400,
+          }),
+        ],
+      });
+      const found = result.issues.find(
+        issue => issue.ruleId === '973.partD.toolsSubcontractorCategory',
+      );
+      expect(found?.message).toContain('R&D of 400 ');
+      expect(found?.message).toContain('(Dev subcontractors)');
+      expect(tools().ruleIds).not.toContain('973.partD.toolsSubcontractorCategory');
+    });
+
+    it('reports a listed category with no line, and says nothing of a moved amount of 0', () => {
+      const result = tools({ toolsInIsraelTaxCategoryIds: ['tc-tools', 'tc-typo'] });
+      const found = result.issues.find(issue => issue.ruleId === '973.partD.unmatchedToolsCategory');
+      expect(found?.message).toContain('(1 in all, the first: tc-typo)');
+      const refunded = tools({
+        lines: [
+          rndLine({ chargeId: 'c1', taxCategoryId: 'tc-tools', counterpartyId: 'b1', amount: 400 }),
+          rndLine({ chargeId: 'c2', taxCategoryId: 'tc-tools', counterpartyId: 'b1', amount: -400 }),
+          rndLine({ chargeId: 'c3', amount: 100 }),
+        ],
+      });
+      expect(refunded.ruleIds).not.toContain('973.partD.toolsInIsrael');
+    });
+
+    it('applies the list to the lines of every year the report counts', () => {
+      const result = tools({
+        lines: [
+          rndLine({ taxCategoryId: 'tc-tools', counterpartyId: 'b1', date: '2021-05-01', amount: 300 }),
+          rndLine({ taxCategoryId: 'tc-tools', counterpartyId: 'b1', date: '2023-05-01', amount: 100 }),
+        ],
+      });
+      expect(result.value('D.r20.israelQualifying')).toBe(400);
+    });
+
     it('raises the nexus ratio that a non-qualifying setting for R&D abroad lowered', () => {
       const lines = [
         rndLine({ chargeId: 'c1', taxCategoryId: 'tc-tools', counterpartyId: 'b1', amount: 600 }),
