@@ -357,6 +357,36 @@ describe('TenantAwareDBClient', () => {
         await expect(started.orphan).resolves.toMatchObject({ rows: [] });
       });
 
+      it('reads as the rest of the request does', async () => {
+        let started!: ReturnType<typeof startInside>;
+        await tenantDBClient.transaction(async () => {
+          started = startInside(() => tenantDBClient.query('SELECT 1'));
+        });
+        vi.mocked(mockPoolClient.query).mockClear();
+        started.release();
+        await started.orphan;
+
+        // On a session, which carries the tenant's variables
+        expect(vi.mocked(mockPoolClient.query).mock.calls.map(call => call[0])).toEqual([
+          'BEGIN',
+          expect.stringContaining('set_config'),
+          'SELECT 1',
+        ]);
+      });
+
+      it('reads in the transaction that is open by then, if there is one', async () => {
+        let started!: ReturnType<typeof startInside>;
+        await tenantDBClient.transaction(async () => {
+          started = startInside(() => tenantDBClient.query('SELECT 1'));
+        });
+
+        // The second one waits for the read, so the read must not wait for the second one
+        await tenantDBClient.transaction(async () => {
+          started.release();
+          await expect(started.orphan).resolves.toMatchObject({ rows: [] });
+        });
+      });
+
       it('may still write when it left a nested scope and the outer transaction is open', async () => {
         await tenantDBClient.transaction(async () => {
           let started!: ReturnType<typeof startInside>;

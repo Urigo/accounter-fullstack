@@ -68,7 +68,8 @@ function setPipelineMode(client: PoolClient, on: boolean): void {
  *
  * `siblings` orders the work issued directly in the scope: a nested scope holds it exclusively
  * for as long as its savepoint is open, and a stand-alone write holds it shared. Reads do not take
- * it. Each scope has its own, so a nested scope never waits for the scope that contains it.
+ * it, and neither does what a callback sends on the connection it is handed. Each scope has its
+ * own, so a nested scope never waits for the scope that contains it.
  *
  * A scope whose callback returned closes when the writes and nested scopes under way in it are
  * done, so they are saved with it. One whose callback failed closes at once, and whatever is still
@@ -358,8 +359,8 @@ export class TenantAwareDBClient {
   private storage = new AsyncLocalStorage<TransactionScope>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
-  /** Whether a `transaction()` holds the session. */
-  private inTransaction = false;
+  /** The latest `transaction()` that was given the session. */
+  private latestTransaction: TransactionScope['root'] | null = null;
   private isDisposed = false;
   private disposalRequested = false;
   private lateReadLogged = false;
@@ -522,10 +523,13 @@ export class TenantAwareDBClient {
     // Inside an explicit transaction() scope — run on its client directly.
     const scope = this.storage.getStore();
     if (scope && scopeIsOver(scope) && isDataModifyingQuery(text)) {
-      // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
+      // A read is left alone: it changes nothing.
       throw transactionEnded();
     }
-    if (scope && this.activeClient) {
+    // A read that outlived its transaction joins the one that is open by now, which may be waiting
+    // for it. With none open it is a read of the request like any other, and takes the lock: the
+    // connection must not be handed back while it is in flight.
+    if (scope && this.inTransaction && this.activeClient) {
       const client = this.activeClient;
       const run = async () => {
         this.markActivity(text);
@@ -661,6 +665,11 @@ export class TenantAwareDBClient {
     return this.sessionOpening;
   }
 
+  /** Whether a `transaction()` has the session open: until just before it commits or rolls back. */
+  private get inTransaction(): boolean {
+    return this.latestTransaction?.ended === false;
+  }
+
   /**
    * Whether a read has failed on the open session, which leaves its transaction aborted: Postgres
    * refuses every further statement on it with 25P02.
@@ -718,7 +727,7 @@ export class TenantAwareDBClient {
     const client = await this.ensureSession();
     ensureNotOver(scope);
     const generation = this.sessionGeneration;
-    this.inTransaction = true;
+    this.latestTransaction = scope.root;
 
     try {
       let result: T;
@@ -786,7 +795,6 @@ export class TenantAwareDBClient {
       throw error;
     } finally {
       if (!parent) {
-        this.inTransaction = false;
         if (this.autoRelease) {
           this.releaseClient();
         }
