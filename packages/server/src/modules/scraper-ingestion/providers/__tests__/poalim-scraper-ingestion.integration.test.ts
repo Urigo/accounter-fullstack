@@ -26,6 +26,7 @@ import { TransferOrdersProvider } from '../../../transactions/providers/transfer
 import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { PoalimScraperIngestionProvider } from '../poalim-scraper-ingestion.provider.js';
 import { removeAccountsOf, setUpAccount, unusedNumber } from './financial-accounts.fixtures.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 let pool: Pool;
 let provider: PoalimScraperIngestionProvider;
@@ -85,6 +86,7 @@ dbClient,
 adminContextProvider,
 new AuditLogsProvider(dbClient),
 new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(dbClient),
 );
   provider = new PoalimScraperIngestionProvider(
     dbClient,
@@ -101,6 +103,7 @@ new LockedPeriodUseProvider(adminContextProvider),
         adminContextProvider,
         new AuditLogsProvider(dbClient),
         new LockedPeriodUseProvider(adminContextProvider),
+        new ClassificationHistoryProvider(dbClient),
       ),
       businessesProvider,
       taxCategoriesProvider,

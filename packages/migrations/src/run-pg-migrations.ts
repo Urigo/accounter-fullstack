@@ -293,6 +293,7 @@ import migration_2026_12_24T15_00_00_own_sign_in from './actions/2026-12-24T15-0
 import migration_2026_12_24T15_10_00_access_tokens from './actions/2026-12-24T15-10-00.access-tokens.js';
 import migration_2026_12_24T15_20_00_oauth_server from './actions/2026-12-24T15-20-00.oauth-server.js';
 import migration_2026_12_24T15_30_00_people_by_account from './actions/2026-12-24T15-30-00.people-by-account.js';
+import migration_2026_12_26T10_00_00_classification_history from './actions/2026-12-26T10-00-00.classification-history.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -585,6 +586,7 @@ export const MIGRATIONS = [
   migration_2026_12_23T10_00_00_swift_fee_per_transfer,
   migration_2026_12_24T10_00_00_saved_report_views,
   migration_2026_12_24T12_00_00_workspace_requests,
+  migration_2026_12_26T10_00_00_classification_history,
   migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
   migration_2026_12_24T15_00_00_own_sign_in,
   migration_2026_12_24T15_10_00_access_tokens,

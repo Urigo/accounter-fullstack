@@ -16,6 +16,7 @@ import {
   closeProfitLossBalances,
   isProfitLossSortCode,
 } from '../../../financial-entities/helpers/business-transactions.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
@@ -78,7 +79,11 @@ export async function getYearlyLedger(injector: Injector, year: number) {
     }),
   ]);
 
-  const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
+  // the accounts as they were classified in the report year
+  const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
+  const financialEntitiesMap = new Map(
+    classificationTimeline.entitiesAt(financialEntities, year).map(entity => [entity.id, entity]),
+  );
   const getEntity = (id: string): IGetAllFinancialEntitiesResult => {
     const entity = financialEntitiesMap.get(id);
     if (!entity) {

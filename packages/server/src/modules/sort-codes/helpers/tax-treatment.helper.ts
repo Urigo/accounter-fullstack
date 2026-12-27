@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { SortCodesProvider } from '../providers/sort-codes.provider.js';
 import type { sort_code_tax_treatment } from '../types.js';
 
@@ -49,14 +50,22 @@ export function groupSortCodeTaxTreatments(
   return treatments;
 }
 
-/** The tax treatments of the sort codes of the business the request acts on. */
+/**
+ * The tax treatments of the sort codes of the business the request acts on. With `year`, the ones
+ * they had in that tax year (`classification-history.helper.ts`); the current ones otherwise.
+ */
 export async function getSortCodeTaxTreatments(
   injector: Injector,
   /** whose sort codes; the logged-in owner's when omitted */
   ownerIdOverride?: string,
+  year?: number,
 ): Promise<SortCodeTaxTreatments> {
   const ownerId =
     ownerIdOverride ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
   const sortCodes = await injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId);
-  return groupSortCodeTaxTreatments(sortCodes);
+  if (year == null) {
+    return groupSortCodeTaxTreatments(sortCodes);
+  }
+  const timeline = await injector.get(ClassificationHistoryProvider).getTimeline();
+  return groupSortCodeTaxTreatments(timeline.sortCodesAt(sortCodes, year));
 }

@@ -3,6 +3,7 @@ import { AdminBusinessesProvider } from './providers/admin-businesses.provider.j
 import { BusinessesOperationProvider } from './providers/businesses-operation.provider.js';
 import { BusinessUsageProvider } from './providers/businesses-usage.provider.js';
 import { BusinessesProvider } from './providers/businesses.provider.js';
+import { ClassificationHistoryProvider } from './providers/classification-history.provider.js';
 import { ClientsProvider } from './providers/clients.provider.js';
 import { EntityEnsureProvider } from './providers/entity-ensure.provider.js';
 import { FinancialEntitiesProvider } from './providers/financial-entities.provider.js';
@@ -60,6 +61,7 @@ export const financialEntitiesModule = createModule({
     ClientsProvider,
     EntityEnsureProvider,
     LockedPeriodUseProvider,
+    ClassificationHistoryProvider,
   ],
 });
 
