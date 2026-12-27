@@ -226,6 +226,40 @@ describe('TenantAwareDBClient connection-leak safeguards', () => {
     await expect(client.query('SELECT 2')).rejects.toThrow('already disposed');
   });
 
+  it.each([
+    ['read', 'SELECT * FROM charges'],
+    ['write', 'UPDATE charges SET a = 1'],
+  ])('hands the connection back after a %s that outlasted the wait to dispose', async (_, slow) => {
+    vi.useFakeTimers();
+    const client = buildClient(poolClient);
+    await client.query('SELECT 1');
+    let finish!: () => void;
+    const started = new Promise<void>(resolve => {
+      poolClient.query.mockImplementation(async (text: string) => {
+        if (text === slow) {
+          resolve();
+          await new Promise<void>(done => {
+            finish = done;
+          });
+        }
+        return { rows: [], rowCount: 0 };
+      });
+    });
+
+    const running = client.query(slow);
+    await started;
+    const disposal = client.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    await disposal;
+    // The statement is still using it.
+    expect(poolClient.release).not.toHaveBeenCalled();
+
+    finish();
+    await running;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poolClient.release).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the connection back for long external work, then reopens on demand', async () => {
     const client = buildClient(poolClient, requestContext({ executionInFlight: true }));
     await client.query('SELECT 1');

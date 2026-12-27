@@ -909,8 +909,11 @@ describe('TenantAwareDBClient', () => {
       // 3. isDisposed SHOULD be true to prevent further usage of this instance
       expect((tenantDBClient as any).isDisposed).toBe(true);
 
-      // Cleanup: releasing the mutex lets the deferred cleanup run
+      // The operation in flight ends and frees the mutex: the deferred cleanup has its turn
       release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockPoolClient.release).toHaveBeenCalledTimes(1);
+      expect((tenantDBClient as any).activeClient).toBeNull();
       vi.useRealTimers();
     });
   });

@@ -1063,11 +1063,12 @@ export class TenantAwareDBClient {
     // Use a timeout to prevent hanging indefinitely if a query is stuck
     // holding the mutex — we don't want to block the request handler.
     const TIMEOUT_MS = 5000;
+    const lock = this.mutex.acquire();
     let release: (() => void) | undefined;
 
     try {
       release = await Promise.race([
-        this.mutex.acquire(),
+        lock,
         new Promise<() => void>((_, reject) =>
           setTimeout(() => reject(new Error('Timeout acquiring mutex')), TIMEOUT_MS),
         ),
@@ -1080,12 +1081,16 @@ export class TenantAwareDBClient {
       });
       // Mark disposed to prevent further usage, and schedule cleanup for when
       // the in-flight operation finishes — otherwise the held connection would
-      // leak from the pool.
+      // leak from the pool. That is when the lock asked for above is granted.
       this.markDisposed();
-      void this.mutex
-        .runExclusive(async () => {
-          await this.endSession('ROLLBACK');
-          this.releaseClient();
+      void lock
+        .then(async releaseLock => {
+          try {
+            await this.endSession('ROLLBACK');
+            this.releaseClient();
+          } finally {
+            releaseLock();
+          }
         })
         .catch(e2 => {
           log('error', 'db-deferred-cleanup-failed', {
