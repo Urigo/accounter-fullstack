@@ -269,6 +269,17 @@ describe('6111 header from stored settings', () => {
     expect(header.ifrsImplementationYear).toBe('9999');
   });
 
+  it('refuses amounts in thousands, which the report does not scale', () => {
+    const { header, issues } = headerFromSettings(
+      { auditOpinionType: 'UNQUALIFIED', amountsInThousands: true },
+      sharedFacts,
+    );
+    expect(header.amountsInThousands).toBe(true);
+    expect(issues.map(issue => [issue.path, issue.severity])).toEqual([
+      ['header.amountsInThousands', 'ERROR'],
+    ]);
+  });
+
   it('reports dollars only for books kept in dollars', () => {
     expect(headerFromSettings({}, { localCurrency: 'USD' }).header.currencyType).toBe('DOLLARS');
     expect(headerFromSettings({}, { localCurrency: 'ILS' }).header.currencyType).toBe('SHEKELS');

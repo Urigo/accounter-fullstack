@@ -249,10 +249,14 @@ const { bank, customers, shareCapital, revenues, expenses } = STATEMENT_ACCOUNTS
  * - `year`: the settings test starts and saves this year's settings; no other test reads the year.
  * - `documentYear`: the document test starts this year's settings and reads its statements, with
  *   `year` as the prior year beside it. `figures` is what the ledger makes of two linked rows.
+ * - `earlierYear`: the settings test starts it after `year`, as a copy of that later year.
+ * - `printYear`: the print test starts it and prints its notes; it has no books and no templates.
  */
 export const STATEMENTS = {
   year: 2024,
   documentYear: 2025,
+  earlierYear: 2023,
+  printYear: 2022,
   booksCharge: 'Statements books',
   ledger: STATEMENT_LEDGER,
   figures: {

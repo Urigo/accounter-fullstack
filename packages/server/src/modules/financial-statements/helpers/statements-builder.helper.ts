@@ -2,10 +2,12 @@ import { checkStatements } from './statements-checks.helper.js';
 import { computeStatements, type StatementsInput } from './statements-computation.helper.js';
 import {
   currencyCaption,
+  INTEGRAL_NOTES_LINE,
   SECTION_KEYS,
   STATEMENTS_CAPTIONS,
   STATEMENTS_MODEL_VERSION,
   type StatementsModel,
+  type StatementsTitles,
 } from './statements-model.helper.js';
 import { presentStatements } from './statements-presentation.helper.js';
 
@@ -26,15 +28,21 @@ export function buildStatements(input: StatementsInput): StatementsModel {
   const { settings, year } = input;
   const { hasComparatives, auditorReport, notes } = presentation;
 
-  const titles = {
-    document: STATEMENTS_CAPTIONS.document,
-    balanceSheet: STATEMENTS_CAPTIONS.balanceSheet,
-    profitAndLoss: STATEMENTS_CAPTIONS.profitAndLoss,
-    notes: STATEMENTS_CAPTIONS.notes,
-    contents: STATEMENTS_CAPTIONS.contents,
-    note: STATEMENTS_CAPTIONS.note,
-    currency: currencyCaption(input.currency),
+  // A caption of the settings replaces the document's own; a blank one does not.
+  const caption = (key: keyof StatementsTitles, fallback: string): string =>
+    settings.titles?.[key]?.trim() || fallback;
+  const titles: StatementsTitles = {
+    document: caption('document', STATEMENTS_CAPTIONS.document),
+    balanceSheet: caption('balanceSheet', STATEMENTS_CAPTIONS.balanceSheet),
+    profitAndLoss: caption('profitAndLoss', STATEMENTS_CAPTIONS.profitAndLoss),
+    notes: caption('notes', STATEMENTS_CAPTIONS.notes),
+    contents: caption('contents', STATEMENTS_CAPTIONS.contents),
+    note: caption('note', STATEMENTS_CAPTIONS.note),
+    currency: caption('currency', currencyCaption(input.currency)),
   };
+  // Nothing to be a part of when no note prints.
+  const integralNotesLine =
+    notes.length > 0 ? (settings.texts?.integralNotesLine ?? INTEGRAL_NOTES_LINE).trim() : '';
 
   return {
     version: STATEMENTS_MODEL_VERSION,
@@ -66,6 +74,7 @@ export function buildStatements(input: StatementsInput): StatementsModel {
       signatories: settings.approval.signatories.map(({ name, title }) => ({ name, title })),
     },
     footnotes: presentation.footnotes,
+    integralNotesLine: integralNotesLine || null,
     checks: checkStatements(computation, presentation),
   };
 }

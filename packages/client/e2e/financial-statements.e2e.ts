@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { STATEMENTS } from './data.js';
@@ -12,21 +12,100 @@ import { errorToasts, recordErrorToasts, trackUrqlOperations } from './helpers.j
  *   person links and types is still there after a reload.
  * - The document: once a year has settings, its statements are computed from the seeded ledger
  *   and shown as they print, with the prior year beside the current one, and their checks. The
- *   year is then finalized, with a reason because checks fail, and its final copy is what a
- *   reload shows.
+ *   Captions of the person's own and a typed table with grouped columns and a total row, set in
+ *   the settings forms, print in it. The year is then finalized, with a reason because checks
+ *   fail, and its final copy is what a reload shows.
+ * - The print: a note with a text of several pages, bold sub-headings and a long table prints
+ *   over pages that carry the company's name on top and their number at the bottom.
  *
  * `FS_SHOTS_DIR=<folder>` also saves pictures of the three tabs and a PDF of the document there,
- * for a person to look at; nothing is written without it.
+ * and the PDF of the long notes (`long-notes.pdf`), for a person to look at; nothing is written
+ * without it.
  *
- * Each test starts the settings of a year of its own (`STATEMENTS.year`,
- * `STATEMENTS.documentYear`), which can be done once: they are not retried.
+ * Each test starts the settings of a year of its own (`STATEMENTS.year` and then
+ * `STATEMENTS.earlierYear`, `STATEMENTS.documentYear`, `STATEMENTS.printYear`), which can be done
+ * once: they are not retried.
  */
 test.describe.configure({ retries: 0 });
 
-const { year, documentYear, figures, balanceSheet, profitAndLoss } = STATEMENTS;
+const { year, documentYear, earlierYear, printYear, figures, balanceSheet, profitAndLoss } =
+  STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
+/** What a second page of the same year saves first */
+const OTHER_PAGE_TEXT = 'טקסט שנשמר מדף אחר.';
 const FINALIZE_REASON = 'The notes are reviewed on paper this year';
+/** Invented wording that the settings give the document of `documentYear` */
+const WORDING = {
+  balanceSheet: 'דוח על המצב הכספי',
+  note: 'באור',
+  group: 'ליום 31 בדצמבר',
+  total: 'סך הכל',
+};
+/** The standard line under each statement, as the server words it */
+const INTEGRAL_NOTES_LINE = 'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.';
 const SHOTS_DIR = process.env.FS_SHOTS_DIR;
+
+/**
+ * Invented sentences that mix Hebrew with what bidirectional text gets wrong most easily: Latin
+ * names, numbers, percentages, dates, amounts, and round and square brackets.
+ */
+const MIXED_SENTENCES = [
+  'החברה מפתחת מערכת בשם Orbit Ledger (גרסה 4.2) ומוכרת אותה ללקוחות בישראל ובחו"ל.',
+  'שיעור הפחת השנתי הוא 15% על ציוד ו-33% על מחשבים, לפי הערכת ההנהלה מיום 31.12.2024.',
+  'ההכנסות מוכרות לפי תקן IFRS 15 (הכנסות מחוזים עם לקוחות), עם אספקת השירות ללקוח.',
+  'ביום 1 במרץ 2025 נחתם הסכם עם Bluefern Demo Ltd. בסך 120,000 ש"ח (כ-32,000 USD).',
+  'יתרות במטבע חוץ מתורגמות לפי שער של 3.75 ש"ח לדולר [שער יציג], וההפרש נזקף לרווח והפסד.',
+  'ריבית בשיעור פריים + 1.5% (כלומר 7.5%) חושבה לתקופה 01/01/2025-31/12/2025.',
+  'ההפרשה קטנה ב-2,500 ש"ח בין השנים 2024-2025, ראו גם סעיף 3(א) להלן.',
+];
+const SUB_HEADINGS = ['כללי', 'בסיס הדיווח', 'רכוש קבוע (Fixed assets)', 'הכרה בהכנסה', 'מטבע חוץ'];
+
+/**
+ * A note text of several printed pages: numbered bold sub-headings, each over numbered paragraphs
+ * of the mixed sentences, so the order can be followed across a page break.
+ */
+function longNoteText(): string {
+  const paragraphs: string[] = [];
+  let number = 0;
+  for (const [at, heading] of SUB_HEADINGS.entries()) {
+    paragraphs.push(`**${at + 1}. ${heading}**`);
+    for (let index = 0; index < 7; index += 1) {
+      number += 1;
+      const sentences = MIXED_SENTENCES.map(
+        (_sentence, offset) => MIXED_SENTENCES[(index + offset) % MIXED_SENTENCES.length],
+      );
+      paragraphs.push(`פסקה ${number}: ${sentences.join(' ')}`);
+    }
+  }
+  return paragraphs.join('\n\n');
+}
+
+/** The pages of a PDF Chromium wrote: its page objects, which it does not compress. */
+/**
+ * What the statements' page rule puts in the top corner: the draft mark on every page, read from
+ * the property the document sets, and nothing on the first page, the cover. Runs in the page.
+ */
+function draftMarginBox(): { every: boolean; first: string | null } {
+  const found = { every: false, first: null as string | null };
+  for (const sheet of document.styleSheets) {
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSPageRule) || !rule.selectorText.startsWith('statements')) {
+        continue;
+      }
+      const corner = /@top-left\s*\{([^}]*)\}/.exec(rule.cssText)?.[1] ?? '';
+      if (rule.selectorText.includes(':first')) {
+        found.first = /content:\s*([^;]+);/.exec(corner)?.[1] ?? null;
+      } else {
+        found.every = corner.includes('var(--statements-draft');
+      }
+    }
+  }
+  return found;
+}
+
+function pdfPageCount(pdf: Buffer): number {
+  return pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
+}
 
 /**
  * Saves pictures of the three tabs and a PDF of the document into `SHOTS_DIR`, on a window tall
@@ -65,6 +144,7 @@ async function saves(page: Page, mutation: string, save: () => Promise<void>): P
 
 test('financial statements settings: started from annual audit step 12, linked, saved and kept', async ({
   page,
+  context,
 }) => {
   await page.addInitScript(recordErrorToasts);
 
@@ -125,6 +205,67 @@ test('financial statements settings: started from annual audit step 12, linked, 
   await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
   await expect(page.getByTestId('all-saved')).toBeVisible();
 
+  // The year before has no settings and this later one now has: it is offered a copy of them,
+  // before the standard layout, and the server copies from the year that is named.
+  await page.goto(`/reports/financial-statements?year=${earlierYear}`);
+  const source = page.getByTestId('start-source');
+  await expect(source.getByTestId(`start-from-later:${year}`)).toBeChecked();
+  await expect(source.getByTestId('start-from-standard')).not.toBeChecked();
+  await expect(page.getByTestId('no-settings')).toContainText(`copied from ${year}`);
+  const start = page.waitForRequest(
+    request =>
+      request.postDataJSON()?.operationName === 'UseInitializeFinancialStatementsSettingsMutation',
+  );
+  await saves(page, 'UseInitializeFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('start-settings').click(),
+  );
+  expect((await start).postDataJSON().variables).toEqual({ year: earlierYear, fromYear: year });
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
+
+  // Two pages on the same year: the second saves first, so the first page's save would write
+  // over it. The server refuses it, nothing is lost, and reading the stored settings recovers.
+  const other = await context.newPage();
+  await other.goto(`/reports/financial-statements?year=${earlierYear}`);
+  await other.getByRole('tab', { name: 'Settings' }).click();
+  await other.getByRole('tab', { name: 'Notes' }).click();
+  await other.getByTestId('note-text-general-0').fill(OTHER_PAGE_TEXT);
+  await saves(other, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    other.getByTestId('save-settings').click(),
+  );
+  await expect(other.getByTestId('all-saved')).toBeVisible();
+
+  await page.getByTestId('note-text-general-0').fill('טקסט שנכתב על עותק ישן.');
+  const refused = page.waitForResponse(
+    response =>
+      response.request().postDataJSON()?.operationName ===
+      'UseSaveFinancialStatementsSettingsMutation',
+  );
+  await page.getByTestId('save-settings').click();
+  const { errors } = (await (await refused).json()) as { errors?: { message: string }[] };
+  expect(errors?.[0]?.message).toContain('were changed since they were read');
+  const conflict = page.getByTestId('save-conflict');
+  await expect(conflict).toContainText('were changed since they were read');
+  // the draft is still there, unsaved
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+  // reading the stored settings drops it, so the app asks first
+  await conflict.getByTestId('read-stored').click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  // the editor opens anew on what was read, at its first section
+  await expect(conflict).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(OTHER_PAGE_TEXT);
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  // and a save from here goes through again
+  await page.getByTestId('note-text-general-0').fill(NOTE_TEXT);
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  await other.close();
+
   expect(await errorToasts(page)).toEqual([]);
   expect(sent.urql).toEqual([]);
 });
@@ -180,8 +321,62 @@ test('financial statements document: computed from the ledger, checked, printed 
   await expect(page.getByTestId('check-balance-sheet-equal')).toBeVisible();
   await expect(document).toHaveCount(0);
 
-  // On paper the document is alone: no header, sidebar, controls or tabs around it.
+  // The wording and a typed table, set in the forms: a caption of the person's own, another word
+  // for "note", and a table whose columns are grouped and whose last row is its total.
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Wording' }).click();
+  await expect(page.getByTestId('title-balanceSheet')).toHaveAttribute('placeholder', 'מאזן');
+  await page.getByTestId('title-balanceSheet').fill(WORDING.balanceSheet);
+  await page.getByTestId('title-note').fill(WORDING.note);
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  const noteForm = page.locator('[data-note-key]').first();
+  const noteKey = (await noteForm.getAttribute('data-note-key'))!;
+  await page.getByTestId(`add-table-${noteKey}`).click();
+  await noteForm.getByRole('button', { name: 'Add a column' }).click();
+  await noteForm.getByRole('button', { name: 'Add a row' }).click();
+  await noteForm.getByRole('button', { name: 'Add a row' }).click();
+  for (const [label, text] of [
+    ['Name of column 1', 'סוג'],
+    ['Name of column 2', 'עלות'],
+    ['Row 1, column 1', 'מחשבים (Demo)'],
+    ['Row 1, column 2', '9,000'],
+    ['Row 2, column 1', WORDING.total],
+    ['Row 2, column 2', '9,000'],
+  ] as const) {
+    await noteForm.getByLabel(label, { exact: true }).fill(text);
+  }
+  await noteForm.getByTestId('table-total-row').click();
+  await noteForm.getByTestId('add-header-group').click();
+  await noteForm.getByLabel('Caption of group 1').fill(WORDING.group);
+  await expect(noteForm.getByTestId('header-groups-mismatch')).toHaveCount(0);
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
   await page.getByRole('tab', { name: 'Document' }).click();
+  await expect(document.getByTestId('section-balanceSheet').locator('header h3')).toHaveText(
+    WORDING.balanceSheet,
+  );
+  await expect(document.getByTestId('section-contents')).toContainText(WORDING.balanceSheet);
+  await expect(balance.getByTestId('note-heading')).toHaveText(WORDING.note);
+  const typedNote = document.getByTestId(`note-${noteKey}`);
+  await expect(typedNote.locator('h3')).toContainText(new RegExp(`^${WORDING.note} \\d+ - `));
+  await expect(typedNote.locator('[data-header-level="groups"] th')).toHaveText([WORDING.group]);
+  await expect(typedNote.locator('[data-header-level="groups"] th')).toHaveAttribute(
+    'colspan',
+    '2',
+  );
+  const totalRow = typedNote.locator('tr[data-total-row]');
+  await expect(totalRow).toHaveText(`${WORDING.total}9,000`);
+  await expect(totalRow).toHaveCSS('font-weight', '700');
+  // The line about the notes, under the balance sheet and under the profit and loss.
+  await expect(document.getByTestId('integral-notes-line')).toHaveText([
+    INTEGRAL_NOTES_LINE,
+    INTEGRAL_NOTES_LINE,
+  ]);
+
+  // On paper the document is alone: no header, sidebar, controls or tabs around it.
   await expect(document).toBeVisible();
   const chrome = [
     page.getByRole('heading', { name: `Financial statements ${documentYear}` }),
@@ -261,4 +456,122 @@ test('financial statements document: computed from the ledger, checked, printed 
     .locator('xpath=ancestor::div[contains(@class, "mb-4")][1]');
   await expect(step12).toContainText('With comparison numbers from last year');
   await expect(step12.getByText('Completed', { exact: true })).toBeVisible();
+});
+
+test('financial statements print: long notes over pages, with a running header and page numbers', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(recordErrorToasts);
+
+  await page.goto(`/reports/financial-statements?year=${printYear}`);
+  await expect(page.getByTestId('no-settings')).toBeVisible();
+  await saves(page, 'UseInitializeFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('start-settings').click(),
+  );
+
+  // The notes are typed through the structure dialog: the first note gets a text of several
+  // pages, a table too long for one page and a closing line, and a second note a short table.
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByTestId('open-structure').click();
+  const json = page.getByTestId('structure-json');
+  const settings = JSON.parse(await json.inputValue()) as {
+    notes: { key: string; title: string; reviewed: boolean; blocks: unknown[] }[];
+  };
+  const first = settings.notes[0]!;
+  first.blocks = [
+    { type: 'text', body: longNoteText() },
+    {
+      type: 'table',
+      columns: ['פריט', 'שיעור', 'הערה'],
+      rows: Array.from({ length: 60 }, (_unused, at) => [
+        `פריט ${at + 1} (Item ${at + 1})`,
+        `${(at % 9) + 1}%`,
+        at % 2 === 0 ? 'לפי IFRS 15' : '01/01/2025-31/12/2025',
+      ]),
+    },
+    { type: 'text', body: '**סיכום**\n\nסוף הביאור (End of note).' },
+  ];
+  settings.notes.push({
+    key: 'e2eShortTable',
+    title: 'טבלה קצרה',
+    reviewed: true,
+    blocks: [
+      {
+        type: 'table',
+        columns: ['סוג', 'שיעור'],
+        rows: [
+          ['ציוד', '15%'],
+          ['מחשבים', '33%'],
+          ['ריהוט (Furniture)', '6%-7%'],
+          ['הפרשה (Provision)', '-500'],
+        ],
+      },
+    ],
+  });
+  await json.fill(JSON.stringify(settings));
+  await page.getByTestId('apply-structure').click();
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+
+  // The document: the sub-headings are bold, and nothing else of the text is markup.
+  await page.getByRole('tab', { name: 'Document' }).click();
+  const note = page.getByTestId(`note-${first.key}`);
+  await expect(note.locator('strong').first()).toHaveText('1. כללי');
+  await expect(note.locator('strong')).toHaveCount(SUB_HEADINGS.length + 1);
+  await expect(note).toContainText('פסקה 35: ');
+  await expect(note).not.toContainText('**');
+  await expect(note.locator('[data-block="table"] tbody tr')).toHaveCount(60);
+  // A figure in a typed table reads left to right inside its right-to-left cell: the minus sign
+  // stays in front of the number, and a range keeps its order.
+  const figures = page.getByTestId('note-e2eShortTable').locator('bdi[data-figure]');
+  await expect(figures).toHaveText(['15%', '33%', '6%-7%', '-500']);
+  for (const figure of await figures.all()) {
+    await expect(figure).toHaveAttribute('dir', 'ltr');
+  }
+  const minus = figures.last();
+  // the sign is drawn left of the digits: the cell's text starts at the sign
+  expect(
+    await minus.evaluate(element => {
+      const range = document.createRange();
+      const text = element.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      const sign = range.getBoundingClientRect();
+      range.setStart(text, 1);
+      range.setEnd(text, 4);
+      return sign.left < range.getBoundingClientRect().left;
+    }),
+  ).toBe(true);
+
+  // On paper: the statements' own page, with room for the header and the page number, and
+  // the long note over several pages.
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('page'))).toBe(
+    'statements',
+  );
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--statements-company'),
+    ),
+  ).not.toBe('');
+  // The draft mark is handed to the page rule too, so the pages the note continues on carry it.
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--statements-draft'),
+    ),
+  ).toBe('"טיוטה"');
+  expect(await page.evaluate(draftMarginBox)).toEqual({ every: true, first: 'none' });
+  const pdf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
+  // the cover, the contents, the two statements, and at least four pages of notes
+  expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(8);
+  if (SHOTS_DIR) {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    writeFileSync(join(SHOTS_DIR, 'long-notes.pdf'), pdf);
+  }
+  await page.emulateMedia({ media: 'screen' });
+
+  expect(await errorToasts(page)).toEqual([]);
 });

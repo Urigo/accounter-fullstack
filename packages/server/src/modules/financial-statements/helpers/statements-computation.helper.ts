@@ -1,3 +1,4 @@
+import { splitReportBySign } from '../../reports/helpers/dynamic-report-sign-split.helper.js';
 import type { DynamicReportNodeType } from '../../reports/helpers/dynamic-report.helper.js';
 import {
   STATEMENT_KEYS,
@@ -15,7 +16,7 @@ import {
   type TemplateIndex,
 } from './statements-claims.helper.js';
 import type { StatementsModel } from './statements-model.helper.js';
-import { agorotOf } from './statements-text.helper.js';
+import { isNothing } from './statements-text.helper.js';
 
 /**
  * The exact figures of the statements, for the year and the two year ends before it
@@ -23,7 +24,10 @@ import { agorotOf } from './statements-text.helper.js';
  * the checks are both made from this.
  */
 
-/** Each account's sum of the ledger over a period, in shekels: credit less debit. */
+/**
+ * Each account's sum of the ledger over a period, in shekels: credit less debit. The ledger holds
+ * amounts with fractions of an agora (currency conversions), and so do these sums.
+ */
 export type AccountSums = Readonly<Record<string, number>>;
 
 export type StatementsInput = {
@@ -67,13 +71,22 @@ export type RetainedEarningsRoll = {
   closing: number | null;
 };
 
-/** One year as the statements show it. Amounts are whole agorot. */
+/**
+ * One year as the statements show it. Amounts are agorot as the ledger adds up to them, with
+ * fractions of an agora: rounding each account would make the two sides of the balance sheet
+ * differ by a few agorot. A figure is rounded once, when it is printed.
+ */
 export type YearColumn = {
   year: number;
   /** each account's balance at the end of the year, credit less debit */
   balances: ReadonlyMap<string, number>;
   /** each account's movement in the year, credit less debit */
   movements: ReadonlyMap<string, number>;
+  /**
+   * What the balances of all the accounts add up to: zero in books that balance, whatever the
+   * templates and the settings say.
+   */
+  ledgerDifference: number;
   /** null when the statement has no template */
   balanceSheet: StatementAmounts | null;
   profitAndLoss: StatementAmounts | null;
@@ -85,6 +98,10 @@ export type StatementsComputation = {
   input: StatementsInput;
   templates: Record<StatementKey, { name: string; index: TemplateIndex } | null>;
   claimingRows: Record<StatementKey, ClaimingRow[]>;
+  /**
+   * The row each account belongs to in the template as it is written. The claims of a year are in
+   * its `StatementAmounts`: they differ where the template moves balances of one side.
+   */
   claims: Record<StatementKey, StatementClaims | null>;
   /** the accounts under the dividend nodes, and the dividend nodes the template does not have */
   dividend: { accountIds: string[]; missingNodes: string[] };
@@ -98,11 +115,15 @@ export type StatementsComputation = {
   accountName: (accountId: string) => string;
 };
 
+/** What floating point leaves of a sum that is zero, in agorot. */
+const FLOAT_DUST = 1e-6;
+
+/** The sums in agorot, unrounded. */
 const agorotMap = (sums: AccountSums): Map<string, number> =>
   new Map(
     Object.entries(sums)
-      .map(([accountId, sum]) => [accountId, agorotOf(sum)] as const)
-      .filter(([, agorot]) => agorot !== 0),
+      .map(([accountId, sum]) => [accountId, sum * 100] as const)
+      .filter(([, agorot]) => Math.abs(agorot) >= FLOAT_DUST),
   );
 
 const added = (
@@ -112,7 +133,7 @@ const added = (
   const total = new Map(first);
   for (const [accountId, amount] of second) {
     const sum = (total.get(accountId) ?? 0) + amount;
-    if (sum === 0) {
+    if (Math.abs(sum) < FLOAT_DUST) {
       total.delete(accountId);
     } else {
       total.set(accountId, sum);
@@ -156,18 +177,44 @@ export function computeStatements(input: StatementsInput): StatementsComputation
       : [],
   };
 
+  /**
+   * The amounts of a statement from each account's figure at a date or in a year. A template whose
+   * branches send balances of one side elsewhere (`oppositeSide`) is first split by these figures,
+   * as the dynamic report screen and form 6111 split it, and each account goes to the row linked
+   * nearest above where the split places it. A template with no such rule is read as it is.
+   */
   const amountsOf = (
     statement: StatementKey,
     sums: ReadonlyMap<string, number>,
-  ): StatementAmounts | null =>
-    claims[statement]
-      ? computeStatementAmounts(
-          statements[statement],
-          claimingRows[statement],
-          claims[statement],
-          accountId => sums.get(accountId) ?? 0,
-        )
-      : null;
+  ): StatementAmounts | null => {
+    const template = input.templates[statement];
+    const ownClaims = claims[statement];
+    if (!template || !ownClaims) {
+      return null;
+    }
+    // the split takes shekels with a debit as positive
+    const split = splitReportBySign(template.nodes, accountId => {
+      const sum = sums.get(accountId);
+      return sum === undefined || sum === 0 ? sum : -sum / 100;
+    });
+    const isSplit = split !== template.nodes;
+    const branchName = new Map(
+      template.nodes.map(node => [String(node.id), node.data.hebrewText ?? node.text]),
+    );
+    return computeStatementAmounts(
+      statements[statement],
+      claimingRows[statement],
+      isSplit ? claimAccounts(claimingRows[statement], indexTemplate(split)) : ownClaims,
+      accountId => sums.get(accountId) ?? 0,
+      new Map(
+        split.flatMap(node =>
+          node.shownFrom
+            ? [[String(node.id), branchName.get(String(node.parent)) ?? String(node.parent)]]
+            : [],
+        ),
+      ),
+    );
+  };
 
   const movementsBefore = agorotMap(input.sums.beforePriorYear);
   const priorMovements = agorotMap(input.sums.priorYear);
@@ -214,7 +261,19 @@ export function computeStatements(input: StatementsInput): StatementsComputation
             : opening + profit - dividendOfYear,
       };
     }
-    return { year: columnYear, balances, movements, balanceSheet, profitAndLoss, roll };
+    let ledgerDifference = 0;
+    for (const balance of balances.values()) {
+      ledgerDifference += balance;
+    }
+    return {
+      year: columnYear,
+      balances,
+      movements,
+      ledgerDifference,
+      balanceSheet,
+      profitAndLoss,
+      roll,
+    };
   };
 
   const prior = column(year - 1, priorBalances, priorMovements, balanceSheetBefore);
@@ -228,7 +287,10 @@ export function computeStatements(input: StatementsInput): StatementsComputation
     dividend,
     current,
     prior,
-    priorHasFigures: priorBalances.size > 0 || priorMovements.size > 0,
+    // A balance under half an agora is not a figure.
+    priorHasFigures: [...priorBalances.values(), ...priorMovements.values()].some(
+      amount => !isNothing(amount),
+    ),
     // A copy of another year is not this year's prior year.
     priorFinal: input.priorFinal && input.priorFinal.year === year - 1 ? input.priorFinal : null,
     accountName: accountId => input.accounts.get(accountId)?.name ?? accountId,

@@ -367,6 +367,16 @@ export function headerFromSettings(
     });
   }
 
+  // nothing divides the amounts by a thousand, so a file that declares thousands would carry
+  // whole amounts: refuse the answer until the report can scale them
+  if (settings.amountsInThousands) {
+    issues.push({
+      severity: 'ERROR',
+      path: 'header.amountsInThousands',
+      message: `The report is set to amounts in thousands (הסכום באלפי שקלים / דולרים), which Accounter does not support yet: it writes whole amounts. Set it to no on the 6111 report header tab (עריכת פרטי הכותרת).`,
+    });
+  }
+
   const defaults = {
     reportingMethod: 'ACCRUAL',
     accountingMethod: 'DOUBLE_ENTRY',
