@@ -426,7 +426,7 @@ describe('advances', () => {
       [
         'december-advance',
         charge('december-advance', {
-          userDescription: 'Advance Tax for 12/2024',
+          userDescription: 'Tax advance 12/2024',
           yearsOfRelevance: [2024],
         }),
       ],
@@ -508,7 +508,7 @@ describe('advances', () => {
   });
 
   it('reads MM/YYYY as a period, and not the tail of a full date', () => {
-    expect(periodInText('Advance Tax for 12/2024')).toEqual({ year: 2024, month: 12 });
+    expect(periodInText('Tax advance 12/2024')).toEqual({ year: 2024, month: 12 });
     expect(periodInText('מקדמה 03-2025')).toEqual({ year: 2025, month: 3 });
     expect(periodInText('Payment of 15/01/2025')).toBeNull();
   });
