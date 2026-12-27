@@ -45,8 +45,8 @@ export interface Report1214AmountDefault {
 /**
  * The record 1000 codes with a default, used when nothing computes, regime-fills or overrides them.
  *
- * - 072 and 081 are 0: the form allows 0, and the 2024 return was filed with 0 in both. The rule
- *   behind each is still a question for the accountant, so they stay defaults with an override, not
+ * - 072 and 081 are 0: the form allows 0, and nothing in the books maps to either. The rule behind
+ *   each is still a question for the accountant, so they stay defaults with an override, not
  *   computed values.
  * - 263, 122 and 162 take their "not applicable" value (9 / 2 / 9), what a company in none of the
  *   situations they describe files. Filling them from the declarations they summarise waits for the
