@@ -13,6 +13,7 @@
 import {
   BALANCE_SHEET_CODE_NAMES,
   isValidIsraeliID,
+  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
   PROFIT_LOSS_CODE_NAMES,
   SECTION_1_1,
   SECTION_1_4,
@@ -44,6 +45,7 @@ import {
   SECTION_1_51,
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
+import { balanceSide } from './dynamic-report-sign-split.helper.js';
 
 export type Shaam6111Entry = {
   code: number;
@@ -99,6 +101,57 @@ export function isDebitNaturedProfitLossCode(code: number): boolean {
     // taxes on income, appropriation of profits (dividends)
     (code >= 5600 && code < 5800)
   );
+}
+
+/**
+ * P&L lines the form has on both sides, and the line a net amount moves to when it falls on the
+ * other side: a net exchange rate gain on the financing expense line 5030 is financing income
+ * (5130), and a net loss on the other capital gains line 5220 is another capital loss (5320).
+ * These are the lines of financing expenses (1.9) against financing income (1.10), and of other
+ * income (1.11) against other expenses (1.12), that name the same thing.
+ *
+ * Unlike the balance sheet, the move is decided per line, on the net of its accounts: a line whose
+ * accounts net to its own side is reported as it is, whatever side each account is on.
+ */
+const PROFIT_LOSS_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
+  // banking corporations
+  [5010, 5110],
+  [5110, 5010],
+  // related parties, in Israel and abroad
+  [5020, 5121],
+  [5121, 5020],
+  [5025, 5122],
+  [5122, 5025],
+  // exchange rate differences
+  [5030, 5130],
+  [5130, 5030],
+  // revaluation of financial assets and liabilities
+  [5050, 5150],
+  [5150, 5050],
+  // other financing: 5090 may be negative, so only the income line moves
+  [5190, 5090],
+  // capital gain ↔ capital loss, on fixed assets and other
+  [5210, 5310],
+  [5310, 5210],
+  [5220, 5320],
+  [5320, 5220],
+  // miscellaneous other income ↔ miscellaneous other expenses
+  [5290, 5390],
+  [5390, 5290],
+]);
+
+const NEGATIVE_ALLOWED_PROFIT_LOSS_CODE_SET: ReadonlySet<number> = new Set(
+  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
+);
+
+/**
+ * The line the net amount of P&L line `code` moves to when it falls on the other side. A line the
+ * form accepts a negative amount on has none: its amount is reported as it is.
+ */
+export function profitLossOppositeSideCode(code: number): number | undefined {
+  return NEGATIVE_ALLOWED_PROFIT_LOSS_CODE_SET.has(code)
+    ? undefined
+    : PROFIT_LOSS_OPPOSITE_SIDE_CODES.get(code);
 }
 
 /**
@@ -438,6 +491,35 @@ function leafAmounts(
   return rounded;
 }
 
+/**
+ * Moves, in place, the amount of every P&L line that came out on the other side of the line to the
+ * line `profitLossOppositeSideCode` names, where it is positive. The amounts are the rounded ones,
+ * each oriented to its line's natural side, so a move only changes which line carries an amount:
+ * expenses less income is the same before and after, to the shekel. An amount that rounds to zero
+ * has no side and stays.
+ *
+ * Every move is read from the amounts as they were, so two lines of a pair that are both on the
+ * other side swap, and no amount moves twice.
+ */
+function moveProfitLossLinesToTheirSide(map: CodeAmounts) {
+  const moves: Array<{ from: number; to: number; amount: number }> = [];
+  for (const [code, amount] of map) {
+    const to = profitLossOppositeSideCode(code);
+    if (to == null) {
+      continue;
+    }
+    const isDebitNatured = isDebitNaturedProfitLossCode(code);
+    const side = balanceSide(isDebitNatured ? amount : -amount);
+    if (side && side !== (isDebitNatured ? 'debit' : 'credit')) {
+      moves.push({ from: code, to, amount });
+    }
+  }
+  for (const { from, to, amount } of moves) {
+    map.set(from, (map.get(from) ?? 0) - amount);
+    map.set(to, (map.get(to) ?? 0) - amount);
+  }
+}
+
 /** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
 export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
 export const SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE =
@@ -496,7 +578,12 @@ export function isBalanceSheetCode(code: number): boolean {
  * Report sections
  * ---------------------------------------------------------------------------------------------- */
 
-/** Profit and loss section (חלק א), from entity balances for the period. */
+/**
+ * Profit and loss section (חלק א), from entity balances for the period. A line whose accounts net
+ * to the other side of it is reported on its opposite line (see
+ * `PROFIT_LOSS_OPPOSITE_SIDE_CODES`), so a year of net exchange rate gains or of net capital
+ * losses still gives the form positive amounts.
+ */
 export function buildProfitAndLossEntries(
   netByEntity: ReadonlyMap<string, number>,
   irsCodeByEntity: ReadonlyMap<string, number>,
@@ -508,6 +595,7 @@ export function buildProfitAndLossEntries(
     PROFIT_LOSS_SUMMARY_CODES,
     isDebitNaturedProfitLossCode,
   );
+  moveProfitLossLinesToTheirSide(map);
   applyRules(map, PROFIT_LOSS_SUMMARY_RULES);
   return toEntries(map, PROFIT_LOSS_CODE_NAMES);
 }
