@@ -1264,7 +1264,7 @@ query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersio
       blocks {
         __typename
         ... on FinancialStatementsTextBlock { paragraphs }
-        ... on FinancialStatementsTableBlock { columns tableRows }
+        ... on FinancialStatementsTableBlock { columns tableRows totalRow }
         ... on FinancialStatementsBreakdownBlock {
           rows {${STATEMENT_ROW_FIELDS}
           }

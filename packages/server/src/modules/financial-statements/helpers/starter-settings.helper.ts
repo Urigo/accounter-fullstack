@@ -1,3 +1,4 @@
+import type { LinkNames } from './link-rows.helper.js';
 import type {
   StatementItemRow,
   StatementNote,
@@ -15,6 +16,17 @@ import type {
  */
 
 type Side = StatementItemRow['side'];
+
+/**
+ * The captions the preset's rows had before they were renamed, for linking a row to a template
+ * heading that still has the earlier one (`linkRowsToTemplate`). Only items and note rows are
+ * linked, so a renamed subtotal or total needs none. Not part of the settings: nothing is stored.
+ */
+export const STARTER_LINK_NAMES: LinkNames = {
+  profitAndLoss: {
+    financeIncome: ['הכנסות מימון, נטו', 'הוצאות מימון, נטו'],
+  },
+};
 
 const heading = (key: string, label: string): StatementRow => ({ kind: 'heading', key, label });
 
@@ -68,24 +80,21 @@ function balanceSheetRows(): StatementRow[] {
       ['customers', 1],
       ['debtors', 1],
     ]),
-    heading('nonCurrentAssetsHeading', 'נכסים בלתי שוטפים'),
+    // Lines of their own after the current assets: under no heading and in no subtotal, each
+    // counted in the total. A small company has one or two of them, mostly the fixed assets.
     item('longTermInvestments', 'השקעות לטווח ארוך', 'debit'),
     item('intangibleAssets', 'נכסים בלתי מוחשיים, נטו', 'debit'),
     item('fixedAssets', 'רכוש קבוע, נטו', 'debit'),
-    sum('subtotal', 'nonCurrentAssets', 'סה"כ נכסים בלתי שוטפים', 'debit', [
+    sum('total', 'totalAssets', 'סה"כ נכסים', 'debit', [
+      ['currentAssets', 1],
       ['longTermInvestments', 1],
       ['intangibleAssets', 1],
       ['fixedAssets', 1],
     ]),
-    sum('total', 'totalAssets', 'סה"כ נכסים', 'debit', [
-      ['currentAssets', 1],
-      ['nonCurrentAssets', 1],
-    ]),
     heading('currentLiabilitiesHeading', 'התחייבויות שוטפות'),
-    // A supplier that was paid ahead is an advance, shown with the debtors.
-    item('suppliers', 'ספקים ונותני שירותים', 'credit', {
-      splitBySignTo: 'debtors.supplierAdvances',
-    }),
+    // Not split by default: a supplier that was paid ahead stays here. To show such balances as
+    // advances, give this row `splitBySignTo: 'debtors.supplierAdvances'`, which prints only then.
+    item('suppliers', 'ספקים ונותני שירותים', 'credit'),
     item('creditors', 'זכאים ויתרות זכות', 'credit', {
       noteKey: 'creditors',
       noteRows: noteRows('creditors', [
@@ -157,18 +166,17 @@ function profitAndLossRows(): StatementRow[] {
     sum(
       'subtotal',
       'operatingProfit',
-      'רווח תפעולי',
+      'רווח הפעלה',
       'credit',
       [
         ['grossProfit', 1],
         ['researchAndDevelopment', -1],
         ['generalAndAdministrative', -1],
       ],
-      'הפסד תפעולי',
+      'הפסד הפעלה',
     ),
-    item('financeIncome', 'הכנסות מימון, נטו', 'credit', {
-      labelWhenNegative: 'הוצאות מימון, נטו',
-    }),
+    // one caption for both signs: an expense prints in brackets
+    item('financeIncome', 'הכנסות (הוצאות) מימון, נטו', 'credit'),
     sum(
       'subtotal',
       'profitBeforeTax',
@@ -187,13 +195,13 @@ function profitAndLossRows(): StatementRow[] {
     sum(
       'total',
       'netProfit',
-      'רווח לתקופה',
+      'רווח נקי השנה',
       'credit',
       [
         ['profitBeforeTax', 1],
         ['incomeTax', -1],
       ],
-      'הפסד לתקופה',
+      'הפסד השנה',
     ),
   ];
 }

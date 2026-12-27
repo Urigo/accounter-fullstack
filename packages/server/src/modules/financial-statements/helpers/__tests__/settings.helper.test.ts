@@ -425,10 +425,16 @@ describe('validateStatementsSettings', () => {
     raw.priorOverrides = {
       'retainedEarningsMovement.opening': { amount: 100, remark: 'As signed' },
       'retainedEarningsMovement.profit': { amount: -20.5, remark: '' },
-      'retainedEarningsMovement.dividend': { amount: -10, remark: '' },
+      'retainedEarningsMovement.dividend': { amount: 10, remark: '' },
       'retainedEarningsMovement.closing': { amount: 69.5, remark: '' },
     };
     expect(validateStatementsSettings(raw).errors).toEqual([]);
+
+    // the dividend is the amount that was distributed: how it prints is not its sign to say
+    raw.priorOverrides['retainedEarningsMovement.dividend'] = { amount: -10, remark: '' };
+    expect(validateStatementsSettings(raw).errors).toEqual([
+      'The prior-year override of the dividend (retainedEarningsMovement.dividend) is the amount that was distributed, so it cannot be negative: type it as a positive number, and it prints in brackets or as a plain figure as dividendInBrackets says.',
+    ]);
 
     // a movement has these four rows and no other, and settings without one have none
     raw.priorOverrides = { 'retainedEarningsMovement.other': { amount: 1, remark: '' } };

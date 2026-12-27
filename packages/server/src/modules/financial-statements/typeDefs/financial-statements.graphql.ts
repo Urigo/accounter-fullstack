@@ -70,7 +70,7 @@ export default gql`
     ownerId: UUID!
     " the year of the statements "
     year: Int!
-    " The saved settings as a JSON string; null when nothing is saved for the year (start them with initializeFinancialStatementsSettings). An object with: version (1); templates { balanceSheet, profitAndLoss }: dynamic report template names, null for the year's own; statements { balanceSheet, profitAndLoss }: the rows of each statement in print order; retainedEarnings (or null): title, balanceSheetKey (the balance sheet item holding retained earnings), profitKey (the profit and loss row that is the year's result), dividendNodeIds, labels { opening, profit, loss, dividend, closing }; notes; comparatives (auto prints the prior year, none hides it); company { nameOverride }; approval { date as yyyy-mm-dd or null, signatories [{ name, title }] }; auditorReport { title, body, signerName, signerTitle, date }; priorOverrides: by row key, { amount, remark } replacing the prior-year figure. A row has kind, key (unique among all rows and note rows) and label. kind heading: a caption. kind item: side (debit or credit, where the amount is positive), nodeIds (IDs of the template nodes it adds up), and optionally labelWhenNegative, splitBySignTo (key of the item or note row of the same statement that takes the accounts whose balance is on the other side), noteKey (key of the note that details it), noteRows [{ key, label, nodeIds, splitBySignTo }] and alwaysShow. kind subtotal or total: side, optional labelWhenNegative, and terms [{ key, sign: 1 or -1 }] naming items, subtotals or totals of the same statement. A note has key, title, reviewed and blocks, each one of { type text, body }, { type breakdown, itemKey } (the note rows of that item) or { type table, columns, rows } (cells as text) "
+    " The saved settings as a JSON string; null when nothing is saved for the year (start them with initializeFinancialStatementsSettings). An object with: version (1); templates { balanceSheet, profitAndLoss }: dynamic report template names, null for the year's own; statements { balanceSheet, profitAndLoss }: the rows of each statement in print order; retainedEarnings (or null): title, balanceSheetKey (the balance sheet item holding retained earnings), profitKey (the profit and loss row that is the year's result), dividendNodeIds, labels { opening, profit, loss, dividend, closing }; notes; comparatives (auto prints the prior year, none hides it); company { nameOverride }; approval { date as yyyy-mm-dd or null, signatories [{ name, title }] }; auditorReport { title, body, signerName, signerTitle, date }; priorOverrides: by row key, { amount, remark } replacing the prior-year figure with the one that was filed (amount is positive on the row's own side; for retainedEarningsMovement.dividend it is the amount distributed, never negative, and prints in brackets or plain as dividendInBrackets says; remark is optional: with one, the line takes a footnote that prints it; without, no footnote); and optionally titles { document, balanceSheet, profitAndLoss, notes, contents, note, currency } (captions that replace the document's own, such as another name for the balance sheet or באור for the word before a note's number), texts { integralNotesLine } (the line under each statement saying the notes are part of the statements; an empty string prints none) and zeroText { statements, notes } (each 0 or -, how zero prints beside a figure; - when omitted). retainedEarnings also takes dividendInBrackets (true when omitted; false prints the dividend as a plain figure, for a label that says it is deducted) and auditorReport takes signatureLine (true prints a line for the auditor to sign on). A row has kind, key (unique among all rows and note rows) and label (a subtotal may have an empty one). kind heading: a caption. kind item: side (debit or credit, where the amount is positive), nodeIds (IDs of the template nodes it adds up), and optionally labelWhenNegative, splitBySignTo (key of the item or note row of the same statement that takes the accounts whose balance is on the other side), splitBy (only with splitBySignTo: account, the default, moves each account by its own balance; net moves the row's own accounts in a year when its line, its own accounts and its note rows together, is on the other side, and nothing otherwise), noteKey (key of the note that details it), noteRows [{ key, label, nodeIds, splitBySignTo, splitBy }] and alwaysShow. kind subtotal or total: side, optional labelWhenNegative, and terms [{ key, sign: 1 or -1 }] naming items, subtotals or totals of the same statement. A note has key, title, reviewed and blocks, each one of { type text, body }, { type breakdown, itemKey } (the note rows of that item) or { type table, columns, rows } (cells as text; optionally totalRow: true when the last row is the table's total, and headerGroups [{ label, span }], a second header level above the columns whose spans add up to the number of columns) "
     settings: String
     " the latest earlier year that has saved settings: the year initializeFinancialStatementsSettings copies from when no fromYear is given. Null when no earlier year has any "
     inheritFromYear: Int
@@ -166,7 +166,7 @@ export default gql`
     hasComparatives: Boolean!
     " where the prior-year amounts come from "
     priorSource: FinancialStatementsPriorSource!
-    " the fixed Hebrew captions of the document "
+    " the Hebrew captions of the document: the standard ones, or those the settings give instead "
     titles: FinancialStatementsTitles!
     " the table of contents: the sections that print, in order "
     contents: [FinancialStatementsSection!]!
@@ -182,8 +182,10 @@ export default gql`
     auditorReport: FinancialStatementsAuditorReport
     " when the statements were approved and who signs them "
     approval: FinancialStatementsApproval!
-    " the footnotes the lines refer to by their marker: the remark of each prior-year figure the settings override, numbered in print order "
+    " the footnotes the lines refer to by their marker: the remark of each prior-year figure the settings override with a remark, numbered in print order. An override with no remark has no footnote "
     footnotes: [FinancialStatementsFootnote!]!
+    " the line that prints under each statement and says the notes are an integral part of the financial statements (הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים), as the settings word it. Null when the settings turn it off with an empty text, when no note prints, and on a final copy stored before the line existed "
+    integralNotesLine: String
     " the checks of the document: whether the balance sheet balances, every account is placed, the notes add up and are reviewed. A FAIL is something to fix before the statements are final "
     checks: [FinancialStatementsCheck!]!
   }
@@ -196,9 +198,9 @@ export default gql`
     registrationNumber: String
   }
 
-  " The fixed Hebrew captions of the financial statements "
+  " The Hebrew captions of the financial statements: the standard ones, each replaced by the caption the settings give for it "
   type FinancialStatementsTitles {
-    " the document's name: דוחות כספיים "
+    " the document's name: דוחות כספיים unless the settings give another "
     document: String!
     " the caption of the balance sheet "
     balanceSheet: String!
@@ -242,7 +244,7 @@ export default gql`
     current: FinancialStatementsFigure
     " the prior year's amount (the comparative): the figure the settings override it with, else the one the prior year's finalized statements printed for this line, else computed from the books. Null for a heading, and when the prior year is not shown "
     prior: FinancialStatementsFigure
-    " the marker of the footnote that belongs to the line, which a line with an overridden prior-year figure has; null when it has none "
+    " the marker of the footnote that belongs to the line, which a line has when its prior-year figure is overridden with a remark; null when it has none "
     footnote: String
   }
 
@@ -250,9 +252,9 @@ export default gql`
   type FinancialStatementsFigure {
     " the exact amount with agorot, positive on the line's own side (an asset as a debit, a liability, equity or income as a credit) and negative on the other "
     exact: Float!
-    " the amount as it prints: exact rounded to whole units, half away from zero "
+    " the amount as it prints, in whole units, half away from zero: rounded from the sum itself, not from exact, so a sum of 100.495 has exact 100.50 and shown 100 "
     shown: Float!
-    " the printed text: 1,234 for a positive amount, (1,234) in brackets for a negative one, - for zero "
+    " the printed text: 1,234 for a positive amount, (1,234) in brackets for a negative one, and for zero a dash (-) or, when the settings say so, 0 "
     text: String!
   }
 
@@ -260,8 +262,10 @@ export default gql`
   type FinancialStatementsRetainedEarnings {
     " the caption of the movement "
     title: String!
-    " the opening balance, the year's profit or loss, the dividend (in brackets, as a deduction; left out when nothing was distributed) and the closing balance "
+    " the opening balance, the year's profit or loss, the dividend (a deduction: in brackets, or a plain figure when dividendInBrackets is false; left out when nothing was distributed) and the closing balance "
     rows: [FinancialStatementsRow!]!
+    " how the dividend line shows that it is deducted. True, the default: its amount is negative and prints in brackets. False: its amount is positive and prints plain, under a caption that says it is deducted, and the closing balance is still the opening balance plus the result less the dividend "
+    dividendInBrackets: Boolean!
   }
 
   " A note (ביאור) of the financial statements "
@@ -294,6 +298,18 @@ export default gql`
     columns: [String!]!
     " the rows of the table, each with one text per column. Named apart from the rows of a breakdown, so one query can ask for both kinds of block "
     tableRows: [[String!]!]!
+    " whether the last of tableRows is the table's total row, to print set apart from the rows above it; false when the table has none "
+    totalRow: Boolean!
+    " a second header level printed above the column captions, left to right in the order of the columns: each caption spans a number of columns, and the spans add up to the number of columns. Empty when the table has one header level "
+    headerGroups: [FinancialStatementsTableHeaderGroup!]!
+  }
+
+  " A caption of the upper header level of a note's typed table, over one or more columns "
+  type FinancialStatementsTableHeaderGroup {
+    " the caption; may be empty over columns that have no group "
+    label: String!
+    " how many columns the caption spans, counted from where the previous group ends "
+    span: Int!
   }
 
   " The breakdown of a statement item in its note: the lines that make it up, with both years "
@@ -316,6 +332,8 @@ export default gql`
     signerTitle: String!
     " the date of the report; null when not set "
     date: TimelessDate
+    " whether a line for the auditor's signature prints under the report, above the signer's name; false unless the settings ask for it "
+    signatureLine: Boolean!
   }
 
   " The approval of the financial statements "
@@ -344,7 +362,7 @@ export default gql`
 
   " A check of the financial statements: one thing that must hold for the document to be right "
   type FinancialStatementsCheck {
-    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (assets equal liabilities and equity), retained-earnings (the movement ends at the balance sheet's retained earnings), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), prior-year (the prior year was finalized, its figures are the ones printed here, and the year opens at its closing retained earnings), notes-reviewed (the notes are reviewed and the texts complete) or shown-sums (where rounded figures do not add up to their rounded total) "
+    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (the debit side items equal the credit side items, total assets and total liabilities and equity each come to the items of their side and print the same figure, and the ledger itself balances to under one shekel), retained-earnings (the movement ends at the balance sheet's retained earnings), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), prior-year (the prior year was finalized, its figures are the ones printed here and add up, and the year opens at its closing retained earnings), notes-reviewed (the notes are reviewed, the texts complete and no typed table is left without rows) or shown-sums (where rounded figures do not add up to their rounded total) "
     key: String!
     " PASS, FAIL or INFO "
     status: FinancialStatementsCheckStatus!
