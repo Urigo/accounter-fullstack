@@ -12,6 +12,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
 
 /**
  * `mergeCharges`, `mergeBusinesses` and the ledger lock, through the real application and a real
@@ -198,7 +199,10 @@ async function exists(table: string, id: string): Promise<boolean> {
 async function removeData(includingOwner: boolean) {
   await withSuperuserClient(async client => {
     for (const table of ['ledger_records', 'charges']) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [OWNER_ID])
+        : client.query(sql, [OWNER_ID]));
     }
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = $1`, [
       OWNER_ID,

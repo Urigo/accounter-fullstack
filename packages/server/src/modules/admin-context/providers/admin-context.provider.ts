@@ -916,6 +916,9 @@ export class AdminContextProvider {
    * The owner's ledger lock date, read inside the caller's transaction with the admin-context row
    * locked until that transaction ends. `moveLedgerLock` takes the same row lock, so the lock
    * cannot move between a check made on this date and a write that follows it on `client`.
+   *
+   * A scope that needs both this lock and `getLedgerLockForWrite` (any ledger write) takes this one
+   * first: two transactions that each hold the share lock and then ask for this one deadlock.
    */
   public async getLedgerLockForUpdate(
     client: Parameters<typeof getLedgerLockForUpdate.run>[1],
