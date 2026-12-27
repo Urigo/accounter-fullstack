@@ -3,6 +3,8 @@ import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../../../shared/enums.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import type { DepreciationCategoryAccountRow } from '../../../../depreciation/helpers/depreciation-category-accounts.helper.js';
+import { DepreciationCategoryAccountsProvider } from '../../../../depreciation/providers/depreciation-category-accounts.provider.js';
 import { DepreciationDisposalsProvider } from '../../../../depreciation/providers/depreciation-disposals.provider.js';
 import type { IGetDepreciationDisposalsByIdsResult } from '../../../../depreciation/types.js';
 import { calculateDepreciationAmount } from '../../../../reports/helpers/depreciation-report.helper.js';
@@ -73,7 +75,10 @@ function disposal(
   };
 }
 
-function makeInjector(disposals: IGetDepreciationDisposalsByIdsResult[]) {
+function makeInjector(
+  disposals: IGetDepreciationDisposalsByIdsResult[],
+  categoryAccounts: DepreciationCategoryAccountRow[] = [],
+) {
   const getDisposalsByDates = vi.fn(async () => disposals);
   const injector: Injector = makeMockInjector(
     new Map<unknown, unknown>([
@@ -92,6 +97,10 @@ function makeInjector(disposals: IGetDepreciationDisposalsByIdsResult[]) {
         },
       ],
       [DepreciationDisposalsProvider, { getDisposalsByDates }],
+      [
+        DepreciationCategoryAccountsProvider,
+        { getAccountsByOwnerIdLoader: { load: async () => categoryAccounts } },
+      ],
     ]),
   );
   return { injector, getDisposalsByDates };
@@ -134,6 +143,7 @@ describe('generateLedgerRecordsForDepreciationExpenses', () => {
       gnmDepreciationYearlyAmount: 2500,
       marketingDepreciationYearlyAmount: 0,
       totalDepreciationYearlyAmount: 2500,
+      yearlyAmountsByCategory: [{ categoryId: 'category-furniture', amount: 2500 }],
     });
   });
 
@@ -180,5 +190,164 @@ describe('generateLedgerRecordsForDepreciationExpenses', () => {
         valueDate: '2024-06-30',
       }),
     ]);
+  });
+
+  /*
+   * An accumulated depreciation account per depreciation category (asset group). The charge is the
+   * one of 2024; all categories, accounts and amounts are made up.
+   */
+  describe('accumulated depreciation accounts per category', () => {
+    const COMPUTERS_AD = 'tax-category-accumulated-depreciation-computers';
+    const FURNITURE_AD = 'tax-category-accumulated-depreciation-furniture';
+    const RND_EXPENSES_ID = 'tax-category-rnd-depreciation';
+
+    const account = (
+      categoryId: string,
+      effectiveFromYear: number,
+      accountId: string | null,
+    ): DepreciationCategoryAccountRow => ({
+      category_id: categoryId,
+      effective_from_year: effectiveFromYear,
+      accumulated_depreciation_tax_category_id: accountId,
+    });
+
+    const noDisposals = () =>
+      vi.mocked(generateDepreciationDisposalsLedger).mockResolvedValue({
+        entries: [],
+        errors: [],
+        expectedProceeds: null,
+        proceedsDisposals: [],
+        counterpartyRefunds: [],
+        proceedsToAssetAccount: false,
+      });
+
+    /** [debit, credit, amount] of each generated record */
+    const lines = (records: Parameters<typeof summarize>[0][]) =>
+      records.map(summarize).map(({ debit, credit, localAmount }) => [debit, credit, localAmount]);
+
+    const twoGroups = () =>
+      vi.mocked(calculateDepreciationAmount).mockResolvedValue({
+        rndDepreciationYearlyAmount: 6600,
+        gnmDepreciationYearlyAmount: 2500,
+        marketingDepreciationYearlyAmount: 0,
+        totalDepreciationYearlyAmount: 9100,
+        yearlyAmountsByCategory: [
+          { categoryId: 'category-furniture', amount: 2500 },
+          { categoryId: 'category-computers', amount: 6600 },
+        ],
+      });
+
+    beforeEach(() => {
+      noDisposals();
+    });
+
+    it('credits each mapped account with its category, and the credits add up to the debits', async () => {
+      twoGroups();
+      const { injector } = makeInjector(
+        [],
+        [
+          account('category-computers', 2024, COMPUTERS_AD),
+          account('category-furniture', 2023, FURNITURE_AD),
+        ],
+      );
+
+      const { records } = await generate(injector);
+
+      expect(lines(records)).toEqual([
+        [RND_EXPENSES_ID, null, 6600],
+        [GNM_EXPENSES_ID, null, 2500],
+        [null, COMPUTERS_AD, 6600],
+        [null, FURNITURE_AD, 2500],
+      ]);
+    });
+
+    it("books a category without an account to the business's one account", async () => {
+      twoGroups();
+      const { injector } = makeInjector([], [account('category-computers', 2024, COMPUTERS_AD)]);
+
+      const { records } = await generate(injector);
+
+      expect(lines(records).slice(2)).toEqual([
+        [null, ACCUMULATED_DEPRECIATION_ID, 2500],
+        [null, COMPUTERS_AD, 6600],
+      ]);
+    });
+
+    it('generates a year before the first year of every account exactly as without accounts', async () => {
+      twoGroups();
+      const { records: before } = await generate(makeInjector([]).injector);
+      // the accounts start in 2025: the charge of 2024, a year that may be locked, is untouched
+      const { records: after } = await generate(
+        makeInjector(
+          [],
+          [
+            account('category-computers', 2025, COMPUTERS_AD),
+            account('category-furniture', 2025, FURNITURE_AD),
+          ],
+        ).injector,
+      );
+
+      expect(lines(before).slice(2)).toEqual([[null, ACCUMULATED_DEPRECIATION_ID, 9100]]);
+      expect(lines(after)).toEqual(lines(before));
+    });
+
+    it('goes back to the one account from the year a row without an account starts', async () => {
+      twoGroups();
+      const { injector } = makeInjector(
+        [],
+        [account('category-computers', 2022, COMPUTERS_AD), account('category-computers', 2024, null)],
+      );
+
+      const { records } = await generate(injector);
+
+      expect(lines(records).slice(2)).toEqual([[null, ACCUMULATED_DEPRECIATION_ID, 9100]]);
+    });
+
+    it('gives the agorot that rounding leaves over to the largest credit', async () => {
+      // three assets of 100.005 each: two computers and one piece of furniture
+      vi.mocked(calculateDepreciationAmount).mockResolvedValue({
+        rndDepreciationYearlyAmount: 0,
+        gnmDepreciationYearlyAmount: 300.015,
+        marketingDepreciationYearlyAmount: 0,
+        totalDepreciationYearlyAmount: 300.015,
+        yearlyAmountsByCategory: [
+          { categoryId: 'category-computers', amount: 200.014 },
+          { categoryId: 'category-furniture', amount: 100.001 },
+        ],
+      });
+      const { injector } = makeInjector(
+        [],
+        [
+          account('category-computers', 2024, COMPUTERS_AD),
+          account('category-furniture', 2024, FURNITURE_AD),
+        ],
+      );
+
+      const { records } = await generate(injector);
+      const credits = lines(records).filter(([debit]) => debit === null);
+
+      // 200.01 + 100.00 is an agora short of the 300.02 the debit rounds to
+      expect(credits).toEqual([
+        [null, COMPUTERS_AD, 200.02],
+        [null, FURNITURE_AD, 100],
+      ]);
+    });
+
+    it('generates the same records twice', async () => {
+      twoGroups();
+      const rows = [
+        account('category-furniture', 2024, FURNITURE_AD),
+        account('category-computers', 2024, COMPUTERS_AD),
+      ];
+
+      const first = await generate(makeInjector([], rows).injector);
+      const second = await generate(makeInjector([], [...rows].reverse()).injector);
+
+      expect(lines(second.records)).toEqual(lines(first.records));
+      expect(lines(first.records).slice(2)).toEqual([
+        [null, COMPUTERS_AD, 6600],
+        [null, FURNITURE_AD, 2500],
+      ]);
+    });
   });
 });

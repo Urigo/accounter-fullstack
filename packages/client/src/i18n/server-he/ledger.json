@@ -60,6 +60,8 @@
   "Depreciation record with id {0} not found": "רשומת פחת עם מזהה {0} לא נמצאה",
   "Unable to convert depreciation disposal {0}": "לא ניתן להמיר את מימוש הנכס {0}",
   "Depreciation category with id {0} not found": "קטגוריית פחת עם מזהה {0} לא נמצאה",
+  "The first tax year must be a year from 2000 to 2100.": "שנת המס הראשונה חייבת להיות בין 2000 ל-2100.",
+  "The ledger is locked until {0}, so the accumulated depreciation account of a depreciation category cannot change from {1}. Start it from {2} or later, or reopen the ledger first.": "הנהלת החשבונות נעולה עד {0}, ולכן לא ניתן לשנות את חשבון הפחת שנצבר של קטגוריית פחת החל מ-{1}. התחילו אותו משנת {2} ואילך, או פתחו תחילה את הנהלת החשבונות מחדש.",
   "Unable to compute depreciation disposal {0}": "לא ניתן לחשב את מימוש הנכס {0}",
   "The depreciation record belongs to a different business": "רשומת הפחת שייכת לעסק אחר",
   "Charge with id {0} not found": "חיוב עם מזהה {0} לא נמצא",
