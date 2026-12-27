@@ -61,6 +61,8 @@ export default gql`
     BUSINESS_TRIPS
     " R&D (922 in the standard chart) whose tax-excluded tax categories are added back with R&D for tax, as non-deductible "
     NON_DEDUCTIBLE_RND
+    " depreciation of R&D assets, booked inside R&D expenses: deducted in its year as depreciation (6111 lines 120 and 130), so it is kept out of R&D for tax, which means out of the R&D add-back and out of the section 20A three-year spread. No sort code has it by default. Set it with classificationFromYear from the tax year the filing changes: the years before keep their depreciation inside R&D for tax, their thirds in the following years included "
+    RND_DEPRECIATION
   }
 
   " The numeric chart-of-accounts grouping (kod miyun) that financial reports bucket by. Attached to businesses and tax categories "

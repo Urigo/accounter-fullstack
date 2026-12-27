@@ -640,6 +640,30 @@ describe('a change from a tax year on', () => {
     ]);
   });
 
+  it('sets R&D depreciation from the year after a locked one without rewriting the locked year', async () => {
+    // the filed, locked year keeps "no treatment": its depreciation stays in R&D for tax
+    const everyYear = await updateSortCode(LOCKED, { taxTreatment: 'RND_DEPRECIATION' });
+    expectRefusal(everyYear, LOCKED);
+    expect((await storedSortCode(LOCKED)).tax_treatment).toBeNull();
+
+    const result = await updateSortCode(LOCKED, {
+      taxTreatment: 'RND_DEPRECIATION',
+      classificationFromYear: 2025,
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect((await storedSortCode(LOCKED)).tax_treatment).toBe('RND_DEPRECIATION');
+    expect(await pastValues()).toEqual([
+      {
+        sort_code_key: LOCKED,
+        field: 'TAX_TREATMENT',
+        until_year: 2024,
+        tax_treatment: null,
+        int_value: null,
+      },
+    ]);
+  });
+
   it('is refused when it starts in a year that has a locked record', async () => {
     const result = await updateSortCode(LOCKED, {
       taxTreatment: 'RESERVES',

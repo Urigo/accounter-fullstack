@@ -2,6 +2,7 @@ import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import z from 'zod';
 import migration from '../actions/2026-12-22T10-00-00.sort-code-tax-treatment.js';
+import rndDepreciationMigration from '../actions/2026-12-28T10-00-00.rnd-depreciation-tax-treatment.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -104,6 +105,37 @@ describe('sort code tax treatment migration', () => {
   it('keeps a treatment that is already set', async () => {
     const byKey = await treatments();
     expect(byKey.get(`${OWNER_B}:931`)).toBe('REGULAR_RATE_INCOME');
+  });
+
+  it('adds RND_DEPRECIATION as a treatment no sort code has, and can run again', async () => {
+    // again, in a transaction of its own as the migrator runs it
+    await testPool.transaction(async connection => {
+      await connection.query(rndDepreciationMigration.run({ sql: sql.unsafe }));
+    });
+
+    const values = await testPool.anyFirst(
+      sql.type(z.object({ value: z.string() }))`
+        SELECT unnest(enum_range(NULL::accounter_schema.sort_code_tax_treatment))::text AS value`,
+    );
+    expect(values).toContain('RND_DEPRECIATION');
+    expect([...(await treatments()).values()]).not.toContain('RND_DEPRECIATION');
+
+    // an owner can set it, and only that sort code gets it
+    await testPool.transaction(async connection => {
+      await connection.query(sql.unsafe`SET LOCAL row_security = off`);
+      await connection.query(sql.unsafe`
+        UPDATE accounter_schema.sort_codes SET tax_treatment = 'RND_DEPRECIATION'
+        WHERE owner_id = ${OWNER_A} AND key = 930`);
+    });
+    const byKey = await treatments();
+    expect(byKey.get(`${OWNER_A}:930`)).toBe('RND_DEPRECIATION');
+    expect(byKey.get(`${OWNER_A}:922`)).toBe('NON_DEDUCTIBLE_RND');
+    await testPool.transaction(async connection => {
+      await connection.query(sql.unsafe`SET LOCAL row_security = off`);
+      await connection.query(sql.unsafe`
+        UPDATE accounter_schema.sort_codes SET tax_treatment = NULL
+        WHERE owner_id = ${OWNER_A} AND key = 930`);
+    });
   });
 
   it('restores forced row level security on sort_codes', async () => {

@@ -10,6 +10,7 @@ import {
 } from '../../../sort-codes/helpers/tax-treatment.helper.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import { DecoratedLedgerRecord, getProfitLossReportAmounts } from '../profit-and-loss.helper.js';
+import { buildTaxAdjustmentEntries } from '../shaam6111-computation.helper.js';
 import {
   calculateCumulativeRnDExpenses,
   calculateTaxAmounts,
@@ -18,7 +19,10 @@ import {
   computeDeferredTax,
   researchAndDevelopmentForTax,
 } from '../tax.helper.js';
-import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import {
+  ClassificationTimeline,
+  EMPTY_CLASSIFICATION_TIMELINE,
+} from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 const YEAR = 2025;
@@ -55,7 +59,13 @@ const reserve = (amount: number, entityId = 'vacation-reserve') =>
 /** The reserves sort codes of the standard chart */
 const STANDARD_RESERVES = new Set([931]);
 
-type SortCodeRow = { key: number; tax_treatment: SortCodeTaxTreatment | null };
+type SortCodeRow = {
+  key: number;
+  tax_treatment: SortCodeTaxTreatment | null;
+  /** only read with a classification history, which is kept per owner */
+  owner_id?: string;
+  default_irs_code?: number | null;
+};
 
 /** The owner's sort codes with a tax treatment: those of the standard chart unless given */
 const STANDARD_SORT_CODES: SortCodeRow[] = [...STANDARD_SORT_CODE_TAX_TREATMENTS].map(
@@ -77,10 +87,11 @@ const adminContext = (ownerId: string) => ({
 function fakeInjector(
   taxExcludedCategoryIds: string[] = [],
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
+  /** no classification was ever changed from a tax year on, unless given */
+  timeline: ClassificationTimeline = EMPTY_CLASSIFICATION_TIMELINE,
 ) {
   const providers = new Map<unknown, unknown>([
-    // no classification was ever changed from a tax year on
-    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
+    [ClassificationHistoryProvider, { getTimeline: async () => timeline }],
     [
       SortCodesProvider,
       { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } },
@@ -116,9 +127,10 @@ async function taxableIncome(
   year = YEAR,
   taxExcludedCategoryIds: string[] = [],
   sortCodes?: SortCodeRow[],
+  timeline?: ClassificationTimeline,
 ) {
   const result = await calculateYearTax(
-    fakeInjector(taxExcludedCategoryIds, sortCodes),
+    fakeInjector(taxExcludedCategoryIds, sortCodes, timeline),
     year,
     ledgerByYear,
   );
@@ -310,6 +322,246 @@ describe('the tax treatments come from the owner\'s sort codes', () => {
     expect(standard.specialTaxableIncome.amount).toBe(200);
     expect(standard.businessTripsExcessExpensesAmount).toBe(300);
     expect(standard.researchAndDevelopmentExpensesForTax).toBe(400);
+  });
+});
+
+describe('depreciation of R&D assets (the RND_DEPRECIATION tax treatment)', () => {
+  const RND_DEPRECIATION_SORT_CODE = 923;
+  const CUTOVER = 2025;
+  const rndDepreciation = (amount: number) =>
+    entry(['rnd-depreciation', RND_DEPRECIATION_SORT_CODE], ['accumulated-depreciation', 210], amount);
+
+  /** The standard chart: no sort code has the treatment */
+  const neverSet = STANDARD_SORT_CODES;
+  /** The owner set the treatment on its R&D depreciation sort code, from the tax year CUTOVER on */
+  const setFromCutover: SortCodeRow[] = [
+    ...STANDARD_SORT_CODES,
+    {
+      key: RND_DEPRECIATION_SORT_CODE,
+      tax_treatment: 'RND_DEPRECIATION',
+      owner_id: 'owner',
+      default_irs_code: null,
+    },
+  ];
+  const untilBeforeCutover = new ClassificationTimeline(
+    [],
+    [
+      {
+        owner_id: 'owner',
+        sort_code_key: RND_DEPRECIATION_SORT_CODE,
+        field: 'TAX_TREATMENT',
+        until_year: CUTOVER - 1,
+        tax_treatment: null,
+        int_value: null,
+      },
+    ],
+  );
+
+  const withTreatment = (ledgerByYear: Map<number, DecoratedLedgerRecord[]>, year: number) =>
+    taxableIncome(ledgerByYear, year, [], setFromCutover, untilBeforeCutover);
+  const withoutTreatment = (ledgerByYear: Map<number, DecoratedLedgerRecord[]>, year: number) =>
+    taxableIncome(ledgerByYear, year, [], neverSet);
+
+  /** R&D and R&D depreciation in every year, growing, so no two years can be mistaken */
+  const everyYear = new Map([
+    [2023, [rnd(300), rndDepreciation(30)]],
+    [2024, [rnd(600), rndDepreciation(60)]],
+    [2025, [revenue(10_000), rnd(900), rndDepreciation(90)]],
+    [2026, [revenue(10_000), rnd(1200), rndDepreciation(120)]],
+  ]);
+
+  /** Depreciation in the cutover year only, to see what the following years lose */
+  const cutoverYearOnly = new Map<number, DecoratedLedgerRecord[]>([
+    [2023, [rnd(300)]],
+    [2024, [rnd(600)]],
+    [2025, [revenue(10_000), rnd(900), rndDepreciation(90)]],
+    [2026, [revenue(10_000), rnd(1200)]],
+    [2027, [revenue(10_000), rnd(1500)]],
+    [2028, [revenue(10_000), rnd(1800)]],
+  ]);
+
+  it('changes nothing for a business that never sets it: depreciation stays in R&D for tax', async () => {
+    const {
+      profitBeforeTax,
+      researchAndDevelopment,
+      researchAndDevelopmentAddBack,
+      researchAndDevelopmentExpensesForTax,
+      taxableIncomeAmount,
+    } = await withoutTreatment(everyYear, 2025);
+
+    expect(profitBeforeTax).toBe(9010);
+    expect(researchAndDevelopment.records.map(record => record.sortCode).toSorted()).toEqual([
+      RND_DEPRECIATION_SORT_CODE,
+      930,
+    ]);
+    // the whole R&D line of the P&L, depreciation included
+    expect(researchAndDevelopmentAddBack).toBe(990);
+    // a third of 330 (2023), 660 (2024) and 990 (2025)
+    expect(researchAndDevelopmentExpensesForTax).toBe(-660);
+    expect(taxableIncomeAmount).toBe(9340);
+
+    // an empty set is the same as none: the R&D of the P&L itself, not a copy
+    const rndOfYear = getProfitLossReportAmounts(everyYear.get(2025)!).researchAndDevelopmentExpenses;
+    expect(researchAndDevelopmentForTax(rndOfYear, 2025, new Set(), new Set())).toBe(rndOfYear);
+    expect(calculateCumulativeRnDExpenses(2025, everyYear, STANDARD_RESERVES)).toBe(-1980);
+  });
+
+  it('leaves a year before the cutover exactly as it was', async () => {
+    const before = await withoutTreatment(everyYear, 2024);
+    const after = await withTreatment(everyYear, 2024);
+
+    expect(after.researchAndDevelopmentAddBack).toBe(660);
+    // a third of 330 (2023) and 660 (2024)
+    expect(after.researchAndDevelopmentExpensesForTax).toBe(-330);
+    expect(after.taxableIncomeAmount).toBe(-330);
+    expect(after.researchAndDevelopmentAddBack).toBe(before.researchAndDevelopmentAddBack);
+    expect(after.researchAndDevelopmentExpensesForTax).toBe(
+      before.researchAndDevelopmentExpensesForTax,
+    );
+    expect(after.taxableIncomeAmount).toBe(before.taxableIncomeAmount);
+    expect(after.researchAndDevelopment.records.map(record => record.sortCode).toSorted()).toEqual([
+      RND_DEPRECIATION_SORT_CODE,
+      930,
+    ]);
+  });
+
+  it('deducts the depreciation of the cutover year in full, and keeps the earlier years in the spread', async () => {
+    const {
+      profitBeforeTax,
+      profitAndLoss,
+      researchAndDevelopment,
+      researchAndDevelopmentAddBack,
+      researchAndDevelopmentExpensesForTax,
+      taxableIncomeAmount,
+    } = await withTreatment(everyYear, 2025);
+
+    // the P&L still presents the depreciation as R&D
+    expect(profitBeforeTax).toBe(9010);
+    expect(profitAndLoss.researchAndDevelopmentExpenses.amount).toBe(-990);
+    // R&D for tax is without it
+    expect(researchAndDevelopment.records.map(record => record.sortCode)).toEqual([930]);
+    expect(researchAndDevelopmentAddBack).toBe(900);
+    // a third of 330 (2023, with its 30 of depreciation), 660 (2024, with its 60) and 900 (2025)
+    expect(researchAndDevelopmentExpensesForTax).toBe(-630);
+    // 90 less added back, 30 less deducted: 60 below the 9340 of a business without the treatment
+    expect(taxableIncomeAmount).toBe(9280);
+  });
+
+  it('moves 6111 lines 190, 200, 370, 400 and 500 in the cutover year, and not 120, 130 or 150', async () => {
+    const lines = async (result: Awaited<ReturnType<typeof taxableIncome>>) => {
+      const entries = buildTaxAdjustmentEntries({
+        profitBeforeTax: result.profitBeforeTax,
+        researchAndDevelopmentAddBack: result.researchAndDevelopmentAddBack,
+        researchAndDevelopmentForTax: result.researchAndDevelopmentExpensesForTax,
+        fines: 0,
+        untaxableGifts: 0,
+        businessTripsExcessExpenses: 0,
+        salaryExcessExpenses: 0,
+        reserves: result.reserves.amount,
+        nontaxableLinkage: 0,
+        taxableIncome: result.taxableIncomeAmount,
+        hasPreferredTaxRate: false,
+        // the depreciation report's total, which this treatment does not touch
+        depreciation: 140,
+      });
+      return Object.fromEntries(
+        [100, 120, 130, 150, 190, 200, 370, 400, 500].map(code => [
+          code,
+          entries.find(e => e.code === code)?.amount,
+        ]),
+      );
+    };
+    const ledgerByYear = new Map(everyYear);
+    ledgerByYear.set(2025, [...everyYear.get(2025)!, reserve(50)]);
+
+    const before = await lines(await withoutTreatment(ledgerByYear, 2025));
+    const after = await lines(await withTreatment(ledgerByYear, 2025));
+
+    expect(before).toEqual({
+      100: 8960,
+      120: 140,
+      130: 140,
+      150: 50,
+      190: 990,
+      200: 660,
+      370: 380,
+      400: 9340,
+      500: 9340,
+    });
+    expect(after).toEqual({
+      100: 8960,
+      120: 140,
+      130: 140,
+      150: 50,
+      190: 900,
+      200: 630,
+      370: 320,
+      400: 9280,
+      500: 9280,
+    });
+  });
+
+  it('costs each of the two following years only the third they would have deducted', async () => {
+    for (const year of [2026, 2027]) {
+      const before = await withoutTreatment(cutoverYearOnly, year);
+      const after = await withTreatment(cutoverYearOnly, year);
+
+      // no depreciation of their own, so the add-back is the same
+      expect(after.researchAndDevelopmentAddBack).toBe(before.researchAndDevelopmentAddBack);
+      // a third of the 90 that the cutover year already deducted in full
+      expect(
+        after.researchAndDevelopmentExpensesForTax - before.researchAndDevelopmentExpensesForTax,
+      ).toBeCloseTo(30);
+      expect(after.taxableIncomeAmount - before.taxableIncomeAmount).toBeCloseTo(30);
+    }
+
+    // over the three years the same 90 is deducted either way: 60 earlier, then 30 and 30 later
+    const cutover = [
+      await withoutTreatment(cutoverYearOnly, 2025),
+      await withTreatment(cutoverYearOnly, 2025),
+    ];
+    expect(cutover[1].taxableIncomeAmount - cutover[0].taxableIncomeAmount).toBeCloseTo(-60);
+
+    // the year after them is back to the same figures
+    const before = await withoutTreatment(cutoverYearOnly, 2028);
+    const after = await withTreatment(cutoverYearOnly, 2028);
+    expect(after.researchAndDevelopmentExpensesForTax).toBe(
+      before.researchAndDevelopmentExpensesForTax,
+    );
+    expect(after.taxableIncomeAmount).toBe(before.taxableIncomeAmount);
+  });
+
+  it('deducts each later year in full as well, with only pre-cutover depreciation left in the spread', async () => {
+    const { researchAndDevelopmentAddBack, researchAndDevelopmentExpensesForTax, taxableIncomeAmount } =
+      await withTreatment(everyYear, 2026);
+
+    expect(researchAndDevelopmentAddBack).toBe(1200);
+    // a third of 660 (2024, with its 60 of depreciation), 900 (2025) and 1200 (2026)
+    expect(researchAndDevelopmentExpensesForTax).toBe(-920);
+    // 8680 profit + 1200 − 920
+    expect(taxableIncomeAmount).toBe(8960);
+  });
+
+  it('applies to every year when it is set with no starting year', async () => {
+    // a correction of every year: no history row, so 2023 and 2024 leave the spread too
+    const { researchAndDevelopmentAddBack, researchAndDevelopmentExpensesForTax } =
+      await taxableIncome(everyYear, 2025, [], setFromCutover);
+
+    expect(researchAndDevelopmentAddBack).toBe(900);
+    expect(researchAndDevelopmentExpensesForTax).toBe(-600);
+  });
+
+  it('leaves reserves on another sort code as they are', async () => {
+    const ledgerByYear = new Map([[2025, [revenue(1000), rnd(600), reserve(300), rndDepreciation(90)]]]);
+
+    const { reserves, researchAndDevelopmentAddBack, researchAndDevelopmentExpensesForTax, taxableIncomeAmount } =
+      await withTreatment(ledgerByYear, 2025);
+
+    expect(reserves.amount).toBe(300);
+    expect(researchAndDevelopmentAddBack).toBe(600);
+    expect(researchAndDevelopmentExpensesForTax).toBe(-200);
+    // 10 profit + 600 R&D add-back + 300 reserves − 200 (a third of the R&D)
+    expect(taxableIncomeAmount).toBe(710);
   });
 });
 

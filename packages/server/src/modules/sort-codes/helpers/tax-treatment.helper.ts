@@ -41,6 +41,7 @@ export function groupSortCodeTaxTreatments(
     NON_DEDUCTIBLE_RND: new Set(),
     REGULAR_RATE_INCOME: new Set(),
     RESERVES: new Set(),
+    RND_DEPRECIATION: new Set(),
   };
   for (const { key, tax_treatment } of sortCodes) {
     if (tax_treatment) {

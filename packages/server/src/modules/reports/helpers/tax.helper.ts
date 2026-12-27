@@ -31,21 +31,42 @@ const RESERVES_RND_CUTOVER_YEAR = 2025;
 
 type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
 
+const NO_SORT_CODES: ReadonlySet<number> = new Set();
+
+/** Sort codes that are the same in every year, or the ones of each tax year when they differ. */
+type SortCodesByYear = ReadonlySet<number> | ((year: number) => ReadonlySet<number>);
+
+function sortCodesOf(sortCodes: SortCodesByYear, year: number): ReadonlySet<number> {
+  return typeof sortCodes === 'function' ? sortCodes(year) : sortCodes;
+}
+
 /**
  * R&D of `year` for the tax computation. Reserves (`reservesSortCodes`) are part of R&D in the P&L,
  * but from {@link RESERVES_RND_CUTOVER_YEAR} on, tax adjusts them once, as reserves (6111 line 150),
  * and never through the section 20A spread. With no reserves sort code, R&D for tax is the P&L's.
+ *
+ * Depreciation of R&D assets (`rndDepreciationSortCodes`, the sort codes that had the
+ * `RND_DEPRECIATION` tax treatment in `year`) is part of R&D in the P&L too, and is left out of R&D
+ * for tax: it is deducted in its year as depreciation (6111 lines 120 / 130), so it is neither added
+ * back with R&D nor spread. No year is named here: a business sets the treatment from the tax year
+ * its filing changes (the classification history), and the years before keep their depreciation in
+ * R&D for tax, their share of the following years' spread included. A business that never sets the
+ * treatment has no such sort code, and nothing changes for it.
  */
 export function researchAndDevelopmentForTax(
   researchAndDevelopment: CommentaryProto,
   year: number,
   reservesSortCodes: ReadonlySet<number>,
+  rndDepreciationSortCodes: ReadonlySet<number> = NO_SORT_CODES,
 ): CommentaryProto {
-  if (year < RESERVES_RND_CUTOVER_YEAR || reservesSortCodes.size === 0) {
+  const reservesLeftOut = year >= RESERVES_RND_CUTOVER_YEAR && reservesSortCodes.size > 0;
+  if (!reservesLeftOut && rndDepreciationSortCodes.size === 0) {
     return researchAndDevelopment;
   }
   const records = researchAndDevelopment.records.filter(
-    record => !reservesSortCodes.has(record.sortCode),
+    record =>
+      !(reservesLeftOut && reservesSortCodes.has(record.sortCode)) &&
+      !rndDepreciationSortCodes.has(record.sortCode),
   );
   return {
     amount: records.reduce((sum, record) => sum + record.amount, 0),
@@ -126,24 +147,28 @@ export async function calculateYearTax(
       getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId, treatmentsYear),
     ),
   );
-  const reservesByYear = new Map([
-    [year - 2, twoYearsBefore.RESERVES],
-    [year - 1, yearBefore.RESERVES],
-    [year, sortCodeTaxTreatments.RESERVES],
+  const treatmentsByYear = new Map([
+    [year - 2, twoYearsBefore],
+    [year - 1, yearBefore],
+    [year, sortCodeTaxTreatments],
   ]);
+  const treatmentsOf = (rndYear: number) => treatmentsByYear.get(rndYear) ?? sortCodeTaxTreatments;
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
     year,
     sortCodeTaxTreatments.RESERVES,
+    sortCodeTaxTreatments.RND_DEPRECIATION,
   );
   const researchAndDevelopmentAddBack = researchAndDevelopment.amount * -1;
   const taxableCumulativeResearchAndDevelopment =
     calculateCumulativeRnDExpenses(
       year,
       decoratedLedgerByYear,
-      rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
+      rndYear => treatmentsOf(rndYear).RESERVES,
       profitLossByYear,
+      // each year by its own treatment: a year before the business set it stays in the spread
+      rndYear => treatmentsOf(rndYear).RND_DEPRECIATION,
     ) / 3;
 
   const taxAmounts = await calculateTaxAmounts(
@@ -738,8 +763,10 @@ export function calculateCumulativeRnDExpenses(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   /** The reserves sort codes, or the ones of each of the three years when they differ by year */
-  reservesSortCodes: ReadonlySet<number> | ((year: number) => ReadonlySet<number>),
+  reservesSortCodes: SortCodesByYear,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
+  /** The R&D depreciation sort codes (`RND_DEPRECIATION`), likewise; none when omitted */
+  rndDepreciationSortCodes: SortCodesByYear = NO_SORT_CODES,
 ): number {
   let cumulativeResearchAndDevelopmentExpensesAmount = 0;
   for (const rndYear of [year - 2, year - 1, year]) {
@@ -753,7 +780,8 @@ export function calculateCumulativeRnDExpenses(
     cumulativeResearchAndDevelopmentExpensesAmount += researchAndDevelopmentForTax(
       profitLossHelperReportAmounts.researchAndDevelopmentExpenses,
       rndYear,
-      typeof reservesSortCodes === 'function' ? reservesSortCodes(rndYear) : reservesSortCodes,
+      sortCodesOf(reservesSortCodes, rndYear),
+      sortCodesOf(rndDepreciationSortCodes, rndYear),
     ).amount;
   }
 

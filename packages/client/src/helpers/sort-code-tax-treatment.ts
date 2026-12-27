@@ -8,6 +8,7 @@ export const SORT_CODE_TAX_TREATMENT_LABELS: Record<SortCodeTaxTreatment, string
   [SortCodeTaxTreatment.RegularRateIncome]: t('Regular-rate income'),
   [SortCodeTaxTreatment.BusinessTrips]: t('Business trips'),
   [SortCodeTaxTreatment.NonDeductibleRnd]: t('Non-deductible R&D'),
+  [SortCodeTaxTreatment.RndDepreciation]: t('R&D depreciation'),
 };
 
 export const SORT_CODE_TAX_TREATMENT_DESCRIPTIONS: Record<SortCodeTaxTreatment, string> = {
@@ -25,5 +26,8 @@ export const SORT_CODE_TAX_TREATMENT_DESCRIPTIONS: Record<SortCodeTaxTreatment, 
   ),
   [SortCodeTaxTreatment.NonDeductibleRnd]: t(
     'Its tax-excluded tax categories are added back with R&D for tax',
+  ),
+  [SortCodeTaxTreatment.RndDepreciation]: t(
+    'Deducted in its year as depreciation, and kept out of R&D for tax and its three-year spread',
   ),
 };
