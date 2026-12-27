@@ -3,6 +3,7 @@ import { graphql } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
 import type { StartSettingsLaterYearsQuery } from '../../../../relay/__generated__/StartSettingsLaterYearsQuery.graphql.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
+import { Alert, AlertDescription } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import {
   Empty,
@@ -126,7 +127,7 @@ export function StartSettings({
 }: Props): ReactElement {
   const name = useId();
   const candidates = useMemo(() => laterYearCandidates(year, currentYear), [year, currentYear]);
-  const [{ data, fetching }] = useSectionQuery<StartSettingsLaterYearsQuery>(
+  const [{ data, fetching, error }] = useSectionQuery<StartSettingsLaterYearsQuery>(
     laterYearsQuery,
     laterYearsVariables(year, candidates),
     { quiet: true, pause: candidates.length === 0 },
@@ -208,6 +209,17 @@ export function StartSettings({
               </label>
             ))}
           </fieldset>
+        )}
+        {error && (
+          // The start still works from what is offered; a later year may be missing from it
+          <Alert variant="destructive" className="text-start" data-testid="later-years-error">
+            <AlertDescription>
+              {t(
+                'Could not check which later years have settings, so none of them is offered here: {message}',
+                { message: error.message },
+              )}
+            </AlertDescription>
+          </Alert>
         )}
         <Button
           type="button"

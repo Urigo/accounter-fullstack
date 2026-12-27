@@ -386,6 +386,16 @@ describe('prior-year figures', () => {
       expect(parseAmount(text), text).toBeNull();
     }
   });
+
+  it('reads a comma only between groups of three digits', () => {
+    expect(parseAmount('1,500')).toBe(1500);
+    expect(parseAmount('-12,345.5')).toBe(-12_345.5);
+    expect(parseAmount('999,999,999')).toBe(999_999_999);
+    // a decimal comma, a slip of the hand or a group of the wrong size is never guessed at
+    for (const text of ['1,5', '1,00', '1,50', '12,34', '1,2345', '1234,567', ',500', '1,', '1,,500', '1,500,5', '1.5,000', '0,5']) {
+      expect(parseAmount(text), text).toBeNull();
+    }
+  });
 });
 
 describe('template nodes and flags', () => {

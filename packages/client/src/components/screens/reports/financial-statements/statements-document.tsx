@@ -84,6 +84,14 @@ const documentFragment = graphql`
  */
 export const COMPANY_PROPERTY = '--statements-company';
 
+/**
+ * The custom property the printed pages read the draft mark from: every page but the cover has it
+ * in its top corner while the statements are not final, so a page a long note continues on is not
+ * taken for a final one. The mark in each section's header stays as well: it is what the screen
+ * shows, and what a browser that draws no page margin boxes prints.
+ */
+export const DRAFT_PROPERTY = '--statements-draft';
+
 /** The serif face and the text size of the whole document, on screen as in print */
 const DOCUMENT_STYLE = 'font-serif text-sm leading-relaxed';
 
@@ -180,6 +188,13 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
       root.style.removeProperty(COMPANY_PROPERTY);
     };
   }, [company.name]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty(DRAFT_PROPERTY, cssString(draft ? DOCUMENT_CAPTIONS.draft : ''));
+    return () => {
+      root.style.removeProperty(DRAFT_PROPERTY);
+    };
+  }, [draft]);
   const approvalDate = hebrewLongDate(approval.date);
   const reportDate = hebrewLongDate(auditorReport?.date);
 
@@ -200,6 +215,11 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
           {t('Print / Save PDF')}
         </Button>
       </div>
+      <p className="text-end text-xs text-gray-500 print:hidden" data-testid="print-hint">
+        {t(
+          'The company name on top of each page, the page numbers and the draft mark on every page print from Chrome and Edge; other browsers may leave them out.',
+        )}
+      </p>
       {notice != null && <div className="flex flex-col gap-2 print:hidden">{notice}</div>}
 
       <ReloadingFade fetching={fetching}>

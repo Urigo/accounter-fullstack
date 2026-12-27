@@ -843,5 +843,9 @@
   "Prior-year amount of {name}": "סכום השנה הקודמת של {name}",
   "Remark on the prior-year amount of {name}": "הערה לסכום השנה הקודמת של {name}",
   "Remove the prior-year amount of {name}": "הסרת סכום השנה הקודמת של {name}",
-  "Amounts of rows the statements no longer have": "סכומים של שורות שכבר אינן בדוחות"
+  "Amounts of rows the statements no longer have": "סכומים של שורות שכבר אינן בדוחות",
+  "Not an amount, so the row has none. Write 1500 or 1,500.": "זה אינו סכום, ולכן לשורה אין סכום. כתבו 1500 או 1,500.",
+  "Not an amount, so the row keeps {amount}. Write 1500 or 1,500.": "זה אינו סכום, ולכן לשורה נשאר {amount}. כתבו 1500 או 1,500.",
+  "Could not check which later years have settings, so none of them is offered here: {message}": "לא ניתן היה לבדוק לאילו שנים מאוחרות יש הגדרות, ולכן אף אחת מהן אינה מוצעת כאן: {message}",
+  "The company name on top of each page, the page numbers and the draft mark on every page print from Chrome and Edge; other browsers may leave them out.": "שם החברה בראש כל עמוד, מספרי העמודים וסימון הטיוטה בכל עמוד מודפסים מ-Chrome ומ-Edge; דפדפנים אחרים עשויים להשמיט אותם."
 }

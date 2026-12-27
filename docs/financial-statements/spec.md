@@ -582,6 +582,11 @@ Annual audit step 12 opens the statements screen: the document as it prints, the
 checks, and the finalize action. Printing goes through the browser (A4, right to left), each section
 on a page of its own.
 
+The company's name on top of each printed page, the page numbers and the draft mark on every page of
+a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:
+there the pages print without them, and the draft mark prints only where a section starts. The
+screen says so beside the print button.
+
 ## Later
 
 - Roles and stable keys on the template nodes themselves, replacing the links by node id

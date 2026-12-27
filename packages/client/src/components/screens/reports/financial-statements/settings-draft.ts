@@ -670,15 +670,17 @@ export function removePriorOverride(settings: StatementsSettings, key: string): 
 }
 
 /**
- * The amount a person typed, in shekels: digits with an optional minus sign, thousands separators
- * and decimals. Null for anything else, an empty text included.
+ * The amount a person typed, in shekels: digits with an optional minus sign and decimals. A comma
+ * is read only as the separator of thousands, between groups of three digits ("1,234,567.89"):
+ * anywhere else it may be a decimal comma, and "1,5" read as 15 would print. Null for anything
+ * else, an empty text included.
  */
 export function parseAmount(text: string): number | null {
-  const compact = text.replace(/[\s,]/g, '').replace(/^\u2212/, '-');
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(compact)) {
+  const compact = text.replace(/\s/g, '').replace(/^\u2212/, '-');
+  if (!/^-?((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$/.test(compact)) {
     return null;
   }
-  const amount = Number(compact);
+  const amount = Number(compact.replaceAll(',', ''));
   return Number.isFinite(amount) ? amount : null;
 }
 

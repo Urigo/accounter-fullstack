@@ -69,6 +69,28 @@ function longNoteText(): string {
 }
 
 /** The pages of a PDF Chromium wrote: its page objects, which it does not compress. */
+/**
+ * What the statements' page rule puts in the top corner: the draft mark on every page, read from
+ * the property the document sets, and nothing on the first page, the cover. Runs in the page.
+ */
+function draftMarginBox(): { every: boolean; first: string | null } {
+  const found = { every: false, first: null as string | null };
+  for (const sheet of document.styleSheets) {
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSPageRule) || !rule.selectorText.startsWith('statements')) {
+        continue;
+      }
+      const corner = /@top-left\s*\{([^}]*)\}/.exec(rule.cssText)?.[1] ?? '';
+      if (rule.selectorText.includes(':first')) {
+        found.first = /content:\s*([^;]+);/.exec(corner)?.[1] ?? null;
+      } else {
+        found.every = corner.includes('var(--statements-draft');
+      }
+    }
+  }
+  return found;
+}
+
 function pdfPageCount(pdf: Buffer): number {
   return pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
 }
@@ -404,6 +426,13 @@ test('financial statements print: long notes over pages, with a running header a
       document.documentElement.style.getPropertyValue('--statements-company'),
     ),
   ).not.toBe('');
+  // The draft mark is handed to the page rule too, so the pages the note continues on carry it.
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--statements-draft'),
+    ),
+  ).toBe('"טיוטה"');
+  expect(await page.evaluate(draftMarginBox)).toEqual({ every: true, first: 'none' });
   const pdf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
   // the cover, the contents, the two statements, and at least four pages of notes
   expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(8);

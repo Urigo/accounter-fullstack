@@ -144,6 +144,7 @@ let finalAnswer: ReturnType<typeof statementsFixture> | null = null;
 let finalPauses: (boolean | undefined)[] = [];
 /** The years after the one shown that have settings, and what was asked about them */
 let laterYearsWithSettings: number[] = [];
+let laterYearsError: Error | undefined;
 let laterYearsVariables: Variables[] = [];
 let laterYearsPauses: (boolean | undefined)[] = [];
 
@@ -169,6 +170,9 @@ function answer(settingsInfo: Info, templatesError?: Error) {
                   : null,
               };
         };
+        if (laterYearsError) {
+          return [{ data: undefined, fetching: false, error: laterYearsError }, vi.fn()];
+        }
         return [
           {
             data: pause
@@ -276,6 +280,7 @@ describe('FinancialStatements', () => {
     finalAnswer = null;
     finalPauses = [];
     laterYearsWithSettings = [];
+    laterYearsError = undefined;
     laterYearsVariables = [];
     laterYearsPauses = [];
     refetchDocumentMock.mockClear();
@@ -463,6 +468,18 @@ describe('FinancialStatements', () => {
     await click(byTestId(el, 'start-from-later:2026'));
     await click(byTestId(el, 'start-settings'));
     expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2026 });
+  });
+
+  it('says so when the later years could not be checked, and still starts', async () => {
+    laterYearsError = new Error('Made-up failure');
+    answer(info({ settings: null, inheritFromYear: 2024 }));
+    initializeMock.mockResolvedValue(undefined);
+    const el = await render(<FinancialStatements />);
+    expect(byTestId(el, 'later-years-error').textContent).toBe(
+      'Could not check which later years have settings, so none of them is offered here: Made-up failure',
+    );
+    await click(byTestId(el, 'start-settings'));
+    expect(initializeMock).toHaveBeenLastCalledWith({ year: 2025, fromYear: 2024 });
   });
 
   it('keeps the empty state when the start failed', async () => {
@@ -736,6 +753,77 @@ describe('FinancialStatements', () => {
           .priorOverrides,
       ),
     ).toEqual(['debtors.government', 'retainedEarningsMovement.opening']);
+  });
+
+  it('does not read a comma that is no thousands separator, and says so in the field', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    const amount = (key: string) => byTestId(el, `prior-amount-${key}`) as HTMLInputElement;
+    const focus = (input: HTMLInputElement) => act(async () => input.focus());
+    const blur = (input: HTMLInputElement) => act(async () => input.blur());
+
+    // "1,5" may be a decimal comma: the row gets no amount, not 15, and not the 1 typed first
+    await focus(amount('customers'));
+    await typeInto(amount('customers'), '1');
+    await typeInto(amount('customers'), '1,5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBe('true');
+    expect(byTestId(el, 'prior-amount-customers-invalid').textContent).toBe(
+      'Not an amount, so the row has none. Write 1500 or 1,500.',
+    );
+    // and it stays in sight after the field is left
+    await blur(amount('customers'));
+    expect(amount('customers').value).toBe('1,5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBe('true');
+
+    // a row that had an amount keeps it, with its remark
+    await focus(amount('debtors.government'));
+    await typeInto(amount('debtors.government'), '1,20');
+    expect(byTestId(el, 'prior-amount-debtors.government-invalid').textContent).toBe(
+      'Not an amount, so the row keeps 1200. Write 1500 or 1,500.',
+    );
+    // nothing of the draft changed: neither row took a figure from the text
+    expect(el.querySelector('[data-testid="unsaved"]')).toBeNull();
+
+    // finished as a grouped figure, it is read
+    await typeInto(amount('debtors.government'), '1,250');
+    expect(el.querySelector('[data-testid="prior-amount-debtors.government-invalid"]')).toBeNull();
+    await typeInto(amount('customers'), '1.5');
+    expect(amount('customers').getAttribute('aria-invalid')).toBeNull();
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      sentSettings().priorOverrides,
+    ).toEqual({
+      'debtors.government': { amount: 1250, remark: 'reclassified' },
+      customers: { amount: 1.5, remark: '' },
+    });
+  });
+
+  it('gives back the remark of an amount that was emptied and typed again', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Prior year');
+    const amount = byTestId(el, 'prior-amount-debtors.government') as HTMLInputElement;
+    const remark = () => byTestId(el, 'prior-remark-debtors.government') as HTMLInputElement;
+    await typeInto(amount, '');
+    // no amount: nothing of the row is saved, and the remark waits, shown but not editable
+    expect(remark().disabled).toBe(true);
+    expect(remark().value).toBe('reclassified');
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().priorOverrides).toEqual({});
+    await typeInto(amount, '900');
+    expect(remark().disabled).toBe(false);
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .priorOverrides,
+    ).toEqual({ 'debtors.government': { amount: 900, remark: 'reclassified' } });
+
+    // removed with its button, the remark is gone for good
+    await click(byTestId(el, 'prior-remove-debtors.government'));
+    expect(remark().value).toBe('');
+    await typeInto(amount, '700');
+    expect(remark().value).toBe('');
   });
 
   it('lists a prior-year amount whose row is gone, to be removed', async () => {

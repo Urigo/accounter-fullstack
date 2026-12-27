@@ -3,7 +3,7 @@ import type { StatementsDocument_statements$key } from '../../../../../relay/__g
 import { fragmentKey } from '../../../../../relay/testing.js';
 import { click } from '../../form-973-report/__tests__/dom.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
-import { COMPANY_PROPERTY, StatementsDocument } from '../statements-document.js';
+import { COMPANY_PROPERTY, DRAFT_PROPERTY, StatementsDocument } from '../statements-document.js';
 import { AUDITOR_REPORT, row, statementsFixture } from './document-fixture.js';
 
 vi.mock('react-relay', async importOriginal => ({
@@ -353,6 +353,24 @@ describe('StatementsDocument', () => {
     );
     cleanup();
     expect(document.documentElement.style.getPropertyValue(COMPANY_PROPERTY)).toBe('');
+  });
+
+  it('hands the draft mark to every printed page, and none once the statements are final', async () => {
+    const el = await renderDocument();
+    expect(document.documentElement.style.getPropertyValue(DRAFT_PROPERTY)).toBe('"טיוטה"');
+    // the marks in the page stay: the screen shows them, and so does a browser with no margin boxes
+    expect(el.querySelectorAll('[data-testid="draft-mark"]')).toHaveLength(5);
+    cleanup();
+    expect(document.documentElement.style.getPropertyValue(DRAFT_PROPERTY)).toBe('');
+    await renderDocument({ status: 'FINAL' });
+    expect(document.documentElement.style.getPropertyValue(DRAFT_PROPERTY)).toBe('""');
+  });
+
+  it('says which browsers print the page header, the numbers and the draft mark', async () => {
+    const el = await renderDocument();
+    const hint = byTestId(el, 'print-hint');
+    expect(hint.textContent).toContain('Chrome and Edge');
+    expect(hint.className).toContain('print:hidden');
   });
 
   it('has no notes section when no note prints', async () => {
