@@ -735,9 +735,27 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
 }
 
 /**
+ * Excess expenses (הוצאות עודפות, section 181ב) of the tax adjustment report, in whole shekels: the
+ * business trips' and the salary excess expenses the tax computation adds back. Form 6111 reports
+ * them in line 110 and form 1214 in code 072. Never negative: a net refund is not an excess
+ * expense (form 6111 reports it with the deductions, in 200).
+ */
+export function excessExpensesAddBack(amounts: {
+  businessTripsExcessExpenses: number;
+  salaryExcessExpenses: number;
+}): number {
+  return Math.max(
+    Math.round(amounts.businessTripsExcessExpenses + amounts.salaryExcessExpenses),
+    0,
+  );
+}
+
+/**
  * Tax adjustment section (חלק ב), in the same amounts the tax report (annual workflow step 13)
  * uses, spread over the form's lines the way the annual tax adjustment report (דוח התאמה למס)
  * presents them, each item gross:
+ * - 110 הוצאות עודפות: the business trips' and the salary excess expenses, when they add to taxable
+ *   income (a net refund is a deduction in 200); form 1214 reports the same amount in code 072
  * - 120 / 130 פחת בספרים / פחת לצרכי מס: the year's depreciation; equal while the book rates
  *   follow the tax regulations
  * - 150 עלייה/ירידה בהפרשה לחופשה והבראה: the year's change in those provisions
@@ -745,10 +763,9 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
  *   taxable income (a net credit is a deduction in 200)
  * - 183 הוצאות בגין תרומות: donations (a net refund is a deduction in 200)
  * - 190 הוצאות אחרות לתיאום: every other addition: the R&D expenses of the books, fines,
- *   non-deductible gifts, excess travel and salary expenses, an unrealized securities loss
+ *   non-deductible gifts, an unrealized securities loss
  * - 200 הכנסות אחרות לתיאום: every deduction: the section 20A R&D deduction, non-taxable linkage
  *   income, an unrealized securities gain, a refund of excess expenses
- * - 110 הוצאות עודפות stays empty: excess expenses are part of 190, as in the tax adjustment report
  * - 100 = 6666 when that only differs from the books by rounding; the difference joins 190 / 200
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
@@ -757,10 +774,11 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
  *   510 moves with 500 unless it has a manual amount of its own
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
-  // 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
+  // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
   // rounding leaves, stay with the other adjustments
   const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
   const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
+  const excessExpenses = excessExpensesAddBack(inputs);
   const depreciation = Math.round(inputs.depreciation ?? 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
@@ -769,8 +787,7 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     inputs.researchAndDevelopmentForTax,
     inputs.fines,
     inputs.untaxableGifts,
-    inputs.businessTripsExcessExpenses,
-    inputs.salaryExcessExpenses,
+    inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses,
     inputs.nontaxableLinkage - taxDebtFinancing,
     (inputs.donations ?? 0) - donations,
     inputs.securitiesFairValue ?? 0,
@@ -786,7 +803,7 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
 
   const map: CodeAmounts = new Map([
     [100, accountingProfit],
-    [110, 0],
+    [110, excessExpenses],
     [120, depreciation],
     [130, depreciation],
     [150, Math.round(inputs.reserves)],
