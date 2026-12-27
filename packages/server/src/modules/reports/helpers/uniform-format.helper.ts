@@ -240,7 +240,7 @@ export async function accountsForUniformFormat(
       context,
       info,
     );
-    if (result.__typename !== 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult') {
+    if (!('businessTransactionsSum' in result)) {
       throw new Error(`Failed to sum the ledger records: ${result.message}`);
     }
     return Promise.all(result.businessTransactionsSum);
