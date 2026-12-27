@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
@@ -8,7 +7,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
-import { differsFromFinal } from '../helpers/final-model.helper.js';
+import { differsFromFinal, finalizeConflict, statementsId } from '../helpers/final-model.helper.js';
 import { linkRowsToTemplate } from '../helpers/link-rows.helper.js';
 import {
   settingsForAnotherYear,
@@ -151,7 +150,8 @@ function statementsInfo(
   differs: boolean | null = null,
 ) {
   return {
-    id: `${model.ownerId}:${model.year}`,
+    // Two documents to a client that stores objects by id: the draft and the final copy.
+    id: statementsId(model.ownerId, model.year, status),
     version: model.version,
     ownerId: model.ownerId,
     year: model.year,
@@ -343,10 +343,16 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           if (!locked) {
             throw noSettings();
           }
-          // What was computed above is the document of the settings read above.
-          if (!isDeepStrictEqual(locked.settings, saved.settings)) {
+          // What was computed above is the document of the row read above.
+          const conflict = finalizeConflict(saved, locked);
+          if (conflict === 'settings') {
             throw new GraphQLError(
               `The settings of the financial statements of ${year} were changed while the year was being finalized; finalize it again.`,
+            );
+          }
+          if (conflict === 'finalized') {
+            throw new GraphQLError(
+              `The financial statements of ${year} were finalized by another request while the year was being finalized; read them and finalize it again if needed.`,
             );
           }
           const finalized = await provider.storeFinalModel(

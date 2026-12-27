@@ -115,7 +115,12 @@ twice or when a key points at something of the wrong kind:
 - `noteKey` names a note; a `breakdown` names an item
 - `retainedEarnings.balanceSheetKey` names an item of the balance sheet, and `profitKey` an item,
   subtotal or total of the profit and loss
-- a `priorOverrides` key names an item, note row, subtotal or total
+- a `priorOverrides` key names an item, note row, subtotal or total, or, when `retainedEarnings` is
+  set, one of the four rows of the movement: `retainedEarningsMovement.opening`, `.profit`,
+  `.dividend`, `.closing`
+- no row or note row has a key that starts with `retainedEarningsMovement.`: those four keys belong
+  to the movement
+- a `priorOverrides` amount is a finite number of at most 10,000,000,000,000 either way
 - a `table` row has as many cells as the table has columns; the two dates are `yyyy-mm-dd`
 - lists and texts stay within fixed sizes (500 rows a statement, 100 notes, 100,000 characters a
   text)
@@ -257,7 +262,11 @@ reads.
 - When a check is `FAIL`, finalizing is refused in one sentence that names the failing checks,
   unless a reason is typed. The reason is stored.
 - The document is computed before the transaction opens. The transaction locks the year's row and
-  refuses when the settings changed in between.
+  refuses when the settings changed in between, or when another request finalized the year in
+  between. A change to the ledger or to the templates between computing and storing is not detected:
+  the stored copy is the document as it was computed.
+- The finalized copy and the draft of a year have different ids: the draft is `<owner>:<year>`, the
+  copy `<owner>:<year>:final`.
 - In the same transaction, step 12 of the year's annual audit is marked `COMPLETED` (its notes and
   the time it was first completed are kept), and the audit log gets `FINANCIAL_STATEMENTS_FINALIZED`
   with the year, the failing checks and the reason.
@@ -290,12 +299,12 @@ message of the server is, and the web app shows them in Hebrew.
 | Key                    | Check                                                                             |
 | ---------------------- | --------------------------------------------------------------------------------- |
 | `links`                | Every linked node exists in its template; no account is claimed twice             |
-| `all-placed`           | Every account with a balance sits under some row of its statement                 |
+| `all-placed`           | Every account with a balance or a movement sits under some row of its statement   |
 | `balance-sheet-equal`  | Total assets equal total liabilities and equity, in both years                    |
 | `retained-earnings`    | Opening plus profit less dividend equals the balance sheet's retained earnings    |
 | `profit-equals-ledger` | The year's result equals the year's sum of all profit and loss accounts           |
 | `note-totals`          | Each breakdown's rows add up to their item                                        |
-| `prior-year`           | The prior year comes from finalized statements; opening equals their closing      |
+| `prior-year`           | The prior year comes from finalized statements, whole, and agrees with itself     |
 | `notes-reviewed`       | No note is left unreviewed; every variable resolves                               |
 | `shown-sums`           | Information: where the printed figures do not add up to the printed total, and by |
 
@@ -306,7 +315,9 @@ What each one looks at:
 - `all-placed` covers the balance sheet accounts at the end of each printed year and the profit and
   loss accounts of each printed year. It tells an account that is not in the template at all from
   one that is in it under no linked row. An account is a profit and loss one by its sort code (800
-  to 999) in the year.
+  to 999) in the year. For each year whose figures come from the books, an account with a profit and
+  loss sort code and a movement that no profit and loss row counts fails the check, also when it is
+  not in the profit and loss template at all.
 - `balance-sheet-equal` compares the items on the debit side with the items on the credit side, in
   each printed year, so it does not depend on how the totals are built.
 - `retained-earnings` is `INFO` when the settings have no retained earnings movement.
@@ -318,7 +329,9 @@ What each one looks at:
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the
   signatories.
 - `shown-sums` never fails: it is `PASS` when every printed total equals its printed rows, and
-  `INFO` with the places and the differences otherwise.
+  `INFO` with the places and the differences otherwise. It lists only a difference that rounding can
+  explain: at most 1 shekel for each row that is added up. A larger one is not rounding, and
+  `prior-year` fails for it.
 - `prior-year`, without finalized statements of the prior year: `FAIL` when the prior year has a
   balance or a movement in the books, whatever `comparatives` says (finalize that year first, or
   finalize this one with a reason and accept figures computed from the books); `PASS` when there is
@@ -326,9 +339,19 @@ What each one looks at:
 - `prior-year`, with them: `FAIL` when this year's opening retained earnings in the books differ
   from the closing balance the finalized statements printed, and for each row that prints a prior
   figure computed from the books because the finalized statements have no row with its key (a figure
-  that rounds to zero is not counted: that row was left out for having nothing to show). `INFO`
-  listing the rows where the books now give another figure than the one that was printed: the books
-  of that year changed after it was finalized, and the comparatives did not. `PASS` otherwise.
+  that rounds to zero is not counted: that row was left out for having nothing to show). `FAIL` also
+  for each statement row, note row and movement row that the finalized statements printed with a
+  figure and that has no row with the same key in this year's document, naming the label it had: its
+  figure would drop out of the comparatives. `INFO` listing the rows where the books now give
+  another figure than the one that was printed: the books of that year changed after it was
+  finalized, and the comparatives did not. `PASS` otherwise.
+- `prior-year` also checks the prior column against itself whenever it is not computed from the
+  books alone, that is with finalized statements of the prior year or with an override: `FAIL` when
+  a printed subtotal, total or breakdown total differs from the sum of its printed rows by more than
+  1 shekel for each row, when the items on the debit side of the balance sheet and those on the
+  credit side differ by more than that, and when the movement's prior result or closing balance is
+  not the prior figure printed for `profitKey` or `balanceSheetKey`. An override that changes one
+  row and not the totals above it fails here.
 - `prior-year` lists every override that prints in its details, and is `INFO`, not `PASS`, when that
   is all it has to say.
 - A check that needs a template the statement does not have fails, saying it could not be checked.

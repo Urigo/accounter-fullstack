@@ -433,7 +433,6 @@
   "The retained earnings of {0} open at {1} in the books, and the finalized statements of {2} closed at {3}, a difference of {4}.": "יתרת העודפים לתחילת שנת {0} היא {1} בהנהלת החשבונות, והדוחות הסופיים של שנת {2} הסתיימו ביתרה של {3}, הפרש של {4}.",
   "\"{0}\" prints a prior-year figure of {1} computed from the books, because the finalized statements of {2} have no row with the key \"{3}\".": "בשורה \"{0}\" מודפס נתון שנה קודמת של {1} שחושב מהנהלת החשבונות, מפני שבדוחות הסופיים של שנת {2} אין שורה עם המפתח \"{3}\".",
   "\"{0}\": the finalized statements of {1} printed {2}, and the books of {3} now give {4}.": "\"{0}\": בדוחות הסופיים של שנת {1} הודפס {2}, ובהנהלת החשבונות של שנת {3} מתקבל כעת {4}.",
-  "The prior-year figures do not all come from the finalized statements of {0}, or the year does not open at their closing retained earnings.": "לא כל מספרי ההשוואה לקוחים מהדוחות הסופיים של שנת {0}, או שהשנה אינה נפתחת ביתרת העודפים שבה הם הסתיימו.",
   "The prior-year figures are those the finalized statements of {0} printed, and the books of {1} have changed since: the comparatives were not changed.": "מספרי ההשוואה הם אלה שהודפסו בדוחות הסופיים של שנת {0}, והנהלת החשבונות של שנת {1} השתנתה מאז: מספרי ההשוואה לא שונו.",
   "The prior-year figures are those the finalized statements of {0} printed, and the year opens at their closing retained earnings.": "מספרי ההשוואה הם אלה שהודפסו בדוחות הסופיים של שנת {0}, והשנה נפתחת ביתרת העודפים שבה הם הסתיימו.",
   "The finalized financial statements of {0} are stored in a form this version cannot read.": "הדוחות הכספיים הסופיים של שנת {0} שמורים במבנה שגרסה זו אינה יכולה לקרוא.",
@@ -441,5 +440,14 @@
   "The financial statements of {0} have no settings, so there is nothing to finalize; start them with initializeFinancialStatementsSettings.": "לדוחות הכספיים של שנת {0} אין הגדרות, ולכן אין מה לסמן כסופי; התחילו אותן באמצעות initializeFinancialStatementsSettings.",
   "The financial statements of {0} have checks that fail ({1}); fix them, or give a reason to finalize the statements as they are.": "בדוחות הכספיים של שנת {0} יש בדיקות שנכשלות ({1}); תקנו אותן, או ציינו סיבה לסימון הדוחות כסופיים כפי שהם.",
   "The settings of the financial statements of {0} were changed while the year was being finalized; finalize it again.": "הגדרות הדוחות הכספיים של שנת {0} שונו בזמן שהשנה סומנה כסופית; סמנו אותה כסופית שוב.",
-  "Failed to finalize the financial statements of {0}": "סימון הדוחות הכספיים של שנת {0} כסופיים נכשל"
+  "Failed to finalize the financial statements of {0}": "סימון הדוחות הכספיים של שנת {0} כסופיים נכשל",
+  "The key \"{0}\" starts with \"retainedEarningsMovement.\", which is kept for the rows of the retained earnings movement; give the row another key.": "המפתח \"{0}\" מתחיל ב-\"retainedEarningsMovement.\", קידומת השמורה לשורות התנועה ביתרת העודפים; תנו לשורה מפתח אחר.",
+  "\"{0}\" has a profit and loss sort code and a movement of {1} in {2}, and is not in the profit and loss template.": "לחשבון \"{0}\" יש קוד מיון של רווח והפסד ותנועה של {1} בשנת {2}, והוא אינו נמצא בתבנית רווח והפסד.",
+  "\"{0}\" in {1}: the printed figure of {2} is not the sum of its printed rows, {3}; they differ by {4}, which is more than rounding explains.": "\"{0}\" בשנת {1}: המספר המודפס {2} אינו סכום השורות המודפסות שלו, {3}; ההפרש ביניהם הוא {4}, יותר ממה שעיגול מסביר.",
+  "In {0} the debit side items of the balance sheet print {1} and the credit side items {2}, which differ by {3}, more than rounding explains.": "בשנת {0} סעיפי צד החובה במאזן מודפסים בסך {1} וסעיפי צד הזכות בסך {2}, הפרש של {3}, יותר ממה שעיגול מסביר.",
+  "The retained earnings movement prints a result of {0} for {1}, and the profit and loss statement prints {2}.": "בתנועה ביתרת העודפים מודפסת תוצאה של {0} לשנת {1}, ובדוח רווח והפסד מודפס {2}.",
+  "The retained earnings movement prints a closing balance of {0} for {1}, and the balance sheet prints {2}.": "בתנועה ביתרת העודפים מודפסת יתרת סגירה של {0} לשנת {1}, ובמאזן מודפס {2}.",
+  "The finalized statements of {0} printed {1} for \"{2}\", and the statements of {3} have no row with its key \"{4}\".": "בדוחות הסופיים של שנת {0} הודפס {1} בשורה \"{2}\", ובדוחות של שנת {3} אין שורה עם המפתח שלה \"{4}\".",
+  "The prior-year figures do not agree with the finalized statements of {0}, or with each other.": "מספרי ההשוואה אינם תואמים את הדוחות הסופיים של שנת {0}, או אינם תואמים זה את זה.",
+  "The financial statements of {0} were finalized by another request while the year was being finalized; read them and finalize it again if needed.": "הדוחות הכספיים של שנת {0} סומנו כסופיים בבקשה אחרת בזמן שהשנה סומנה כסופית; קראו אותם וסמנו אותה כסופית שוב אם צריך."
 }

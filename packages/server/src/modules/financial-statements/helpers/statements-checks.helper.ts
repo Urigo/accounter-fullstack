@@ -1,4 +1,5 @@
 import { isProfitLossSortCode } from '../../financial-entities/helpers/business-transactions.helper.js';
+import { printedCurrentRows } from './final-model.helper.js';
 import {
   STATEMENT_KEYS,
   type StatementItemRow,
@@ -95,6 +96,7 @@ function checkAllPlaced({ computation, presentation }: Context): ModelCheck {
   const outsideTemplate: { name: string; message: string }[] = [];
   const underNoRow: { name: string; message: string }[] = [];
   const movedUnderNoRow: { name: string; message: string }[] = [];
+  const movedOutsideTemplate: { name: string; message: string }[] = [];
 
   const balanceSheet = computation.templates.balanceSheet;
   const balanceSheetClaims = computation.claims.balanceSheet;
@@ -126,25 +128,35 @@ function checkAllPlaced({ computation, presentation }: Context): ModelCheck {
   const profitAndLoss = computation.templates.profitAndLoss;
   const profitAndLossClaims = computation.claims.profitAndLoss;
   if (profitAndLoss && profitAndLossClaims) {
+    const inTemplate = new Set(profitAndLoss.index.accountIds);
+    const { accounts } = computation.input;
     const reported = new Set<string>();
     for (const column of presentation.columns) {
-      for (const accountId of profitAndLossClaims.unclaimed) {
-        const movement = column.movements.get(accountId) ?? 0;
-        if (movement === 0 || reported.has(accountId)) {
+      for (const [accountId, movement] of column.movements) {
+        if (movement === 0 || profitAndLossClaims.rowOf.has(accountId) || reported.has(accountId)) {
           continue;
         }
-        reported.add(accountId);
         const name = computation.accountName(accountId);
-        movedUnderNoRow.push({
-          name,
-          message: `"${name}" has a movement of ${exactText(-movement)} in ${column.year} and sits in the profit and loss template under no linked row.`,
-        });
+        if (inTemplate.has(accountId)) {
+          reported.add(accountId);
+          movedUnderNoRow.push({
+            name,
+            message: `"${name}" has a movement of ${exactText(-movement)} in ${column.year} and sits in the profit and loss template under no linked row.`,
+          });
+        } else if (isProfitLossSortCode(accounts.get(accountId)?.sortCode)) {
+          // An account the template does not know is a profit and loss one by its sort code.
+          reported.add(accountId);
+          movedOutsideTemplate.push({
+            name,
+            message: `"${name}" has a profit and loss sort code and a movement of ${exactText(-movement)} in ${column.year}, and is not in the profit and loss template.`,
+          });
+        }
       }
     }
   }
 
-  const problems = [outsideTemplate, underNoRow, movedUnderNoRow].flatMap(group =>
-    group.sort(byName).map(({ message }) => message),
+  const problems = [outsideTemplate, underNoRow, movedOutsideTemplate, movedUnderNoRow].flatMap(
+    group => group.sort(byName).map(({ message }) => message),
   );
   return {
     key: 'all-placed',
@@ -377,8 +389,10 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
 function checkShownSums({ computation, presentation }: Context): ModelCheck {
   const { settings } = computation.input;
   const problems: string[] = [];
-  const compare = (label: string, year: number, parts: number, figure: number) => {
-    if (parts !== figure) {
+  /** @param terms how many figures were added up: each can be half a shekel off, as the sum can */
+  const compare = (label: string, year: number, parts: number, figure: number, terms: number) => {
+    // A larger gap is not rounding. The books cannot produce one; the prior-year check names it.
+    if (parts !== figure && Math.abs(parts - figure) <= terms) {
       problems.push(
         `"${label}" in ${year}: the printed rows add up to ${wholeText(parts)} and the printed figure is ${wholeText(figure)}, a difference of ${wholeText(Math.abs(parts - figure))}.`,
       );
@@ -401,6 +415,7 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
             column.year,
             row.terms.reduce((total, term) => total + term.sign * shown(term.key), 0),
             shown(row.key),
+            row.terms.length,
           );
         }
       }
@@ -413,6 +428,7 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
         column.year,
         opening + profit + dividend,
         closing,
+        3,
       );
     }
   }
@@ -434,6 +450,7 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
           column.year,
           (item.row.noteRows ?? []).reduce((total, noteRow) => total + shown(noteRow.key), 0),
           shown(item.row.key),
+          (item.row.noteRows ?? []).length,
         );
       }
     }
@@ -448,6 +465,113 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
         : 'Every printed total equals the sum of its printed rows.',
     details: problems,
   };
+}
+
+/**
+ * Where a prior column that does not come from the books contradicts itself: figures of the
+ * finalized statements and overrides are printed as they are, so nothing makes them add up.
+ * A sum may differ from its printed rows by what rounding explains, a shekel a row, and no more.
+ */
+function priorColumnProblems({ computation, presentation }: Context): string[] {
+  const problems: string[] = [];
+  const { settings, year } = computation.input;
+  const priorYear = year - 1;
+  if (!presentation.priorIsPresented) {
+    return problems;
+  }
+  const shownOf = (statement: StatementKey, key: string): number =>
+    presentation.priorFigure(statement, key)?.shown ?? 0;
+  const compare = (label: string, parts: number, figure: number, terms: number) => {
+    if (Math.abs(parts - figure) > terms) {
+      problems.push(
+        `"${label}" in ${priorYear}: the printed figure of ${wholeText(figure)} is not the sum of its printed rows, ${wholeText(parts)}; they differ by ${wholeText(Math.abs(parts - figure))}, which is more than rounding explains.`,
+      );
+    }
+  };
+
+  for (const statement of STATEMENT_KEYS) {
+    if (!computation.claims[statement]) {
+      continue;
+    }
+    for (const row of settings.statements[statement]) {
+      if (!presentation.printed[statement].has(row.key)) {
+        continue;
+      }
+      if (row.kind === 'subtotal' || row.kind === 'total') {
+        compare(
+          row.label,
+          row.terms.reduce((total, term) => total + term.sign * shownOf(statement, term.key), 0),
+          shownOf(statement, row.key),
+          row.terms.length,
+        );
+      }
+    }
+  }
+  const items = itemsOf(computation);
+  for (const note of presentation.printedNotes) {
+    for (const block of note.blocks) {
+      const item = block.type === 'breakdown' ? items.get(block.itemKey) : undefined;
+      if (
+        !item ||
+        !presentation.printed[item.statement].has(item.row.key) ||
+        !computation.claims[item.statement]
+      ) {
+        continue;
+      }
+      const noteRows = item.row.noteRows ?? [];
+      compare(
+        `${note.title}: ${item.row.label}`,
+        noteRows.reduce((total, noteRow) => total + shownOf(item.statement, noteRow.key), 0),
+        shownOf(item.statement, item.row.key),
+        noteRows.length,
+      );
+    }
+  }
+
+  if (computation.claims.balanceSheet) {
+    const sides = { debit: 0, credit: 0 };
+    const balanceSheetItems = settings.statements.balanceSheet.filter(isItem);
+    for (const row of balanceSheetItems) {
+      sides[row.side] += shownOf('balanceSheet', row.key);
+    }
+    const difference = Math.abs(sides.debit - sides.credit);
+    if (difference > balanceSheetItems.length) {
+      problems.push(
+        `In ${priorYear} the debit side items of the balance sheet print ${wholeText(sides.debit)} and the credit side items ${wholeText(sides.credit)}, which differ by ${wholeText(difference)}, more than rounding explains.`,
+      );
+    }
+  }
+
+  const { retainedEarnings } = settings;
+  const movement = presentation.retainedEarnings?.rows ?? [];
+  const movementPrior = (key: string): number | null => {
+    const figure = movement.find(row => row.key === key)?.prior;
+    return figure ? agorotOf(figure.exact) : null;
+  };
+  if (retainedEarnings) {
+    const profit = movementPrior(RETAINED_EARNINGS_ROW_KEYS.profit);
+    const statementProfit = presentation.priorFigure('profitAndLoss', retainedEarnings.profitKey);
+    if (profit !== null && statementProfit) {
+      const result = asCredit(
+        settings.statements.profitAndLoss,
+        retainedEarnings.profitKey,
+        agorotOf(statementProfit.exact),
+      );
+      if (profit !== result) {
+        problems.push(
+          `The retained earnings movement prints a result of ${exactText(profit)} for ${priorYear}, and the profit and loss statement prints ${exactText(result)}.`,
+        );
+      }
+    }
+    const closing = movementPrior(RETAINED_EARNINGS_ROW_KEYS.closing);
+    const balance = presentation.priorFigure('balanceSheet', retainedEarnings.balanceSheetKey);
+    if (closing !== null && balance && closing !== agorotOf(balance.exact)) {
+      problems.push(
+        `The retained earnings movement prints a closing balance of ${exactText(closing)} for ${priorYear}, and the balance sheet prints ${exactText(agorotOf(balance.exact))}.`,
+      );
+    }
+  }
+  return problems;
 }
 
 function checkPriorYear({ computation, presentation }: Context): ModelCheck {
@@ -473,7 +597,8 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
         key,
         status: 'FAIL',
         message: `The books of ${priorYear} have figures and its financial statements are not finalized: finalize ${priorYear} first, or accept prior-year figures computed from the books.`,
-        details: overrideWarnings,
+        // overrides over the books can leave the column not adding up
+        details: [...priorColumnProblems({ computation, presentation }), ...overrideWarnings],
       };
     }
     return {
@@ -497,6 +622,17 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
       );
     }
   }
+  // A row the finalized statements printed and this year's do not: deleted, or given another key.
+  if (presentation.hasComparatives) {
+    for (const [rowKey, { label, figure }] of printedCurrentRows(final)) {
+      if (figure.shown !== 0 && !presentation.printedKeys.has(rowKey)) {
+        problems.push(
+          `The finalized statements of ${priorYear} printed ${exactText(agorotOf(figure.exact))} for "${label}", and the statements of ${year} have no row with its key "${rowKey}".`,
+        );
+      }
+    }
+  }
+  problems.push(...priorColumnProblems({ computation, presentation }));
   const changedWarnings: string[] = [];
   for (const row of presentation.priorRows) {
     // A row the finalized statements left out because it had nothing to show is not missing.
@@ -517,7 +653,7 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
     return {
       key,
       status: 'FAIL',
-      message: `The prior-year figures do not all come from the finalized statements of ${priorYear}, or the year does not open at their closing retained earnings.`,
+      message: `The prior-year figures do not agree with the finalized statements of ${priorYear}, or with each other.`,
       details: [...problems, ...changedWarnings, ...overrideWarnings],
     };
   }

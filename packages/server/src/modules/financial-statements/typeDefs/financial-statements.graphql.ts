@@ -136,7 +136,7 @@ export default gql`
 
   " The annual financial statements (דוחות כספיים) of a business for one year, as the document prints "
   type FinancialStatements {
-    " the owner ID and the year, joined with a colon "
+    " the owner ID and the year, joined with a colon; the final copy adds :final, so the draft and the final copy of a year are two objects "
     id: ID!
     " the version of the document's shape "
     version: Int!

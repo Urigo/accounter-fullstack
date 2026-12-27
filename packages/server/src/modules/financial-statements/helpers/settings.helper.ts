@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
+import { RETAINED_EARNINGS_ROW_KEYS } from './statements-model.helper.js';
 
 /**
  * The settings of a year's financial statements: what the dynamic report templates do not say
@@ -92,6 +93,9 @@ const note = z
   })
   .strict();
 
+/** No figure of a company's statements comes near it; keeps a typo from printing. */
+const MAX_OVERRIDE_AMOUNT = 1e13;
+
 export const statementsSettingsSchema = z
   .object({
     version: z.literal(1),
@@ -141,7 +145,20 @@ export const statementsSettingsSchema = z
       })
       .strict(),
     // the keys are checked against the rows, whose keys are valid
-    priorOverrides: z.record(z.string(), z.object({ amount: z.number(), remark: line }).strict()),
+    priorOverrides: z.record(
+      z.string(),
+      z
+        .object({
+          amount: z
+            .number()
+            .refine(
+              value => Number.isFinite(value) && Math.abs(value) <= MAX_OVERRIDE_AMOUNT,
+              'An amount must be a number of at most 10,000,000,000,000',
+            ),
+          remark: line,
+        })
+        .strict(),
+    ),
   })
   .strict();
 
@@ -224,6 +241,9 @@ function repeated(keys: string[]): string[] {
   return [...twice];
 }
 
+/** What the keys of the retained earnings movement's rows start with. */
+const MOVEMENT_KEY_PREFIX = 'retainedEarningsMovement.';
+
 const hasFigure = (ref: StatementRowRef | undefined): boolean => !!ref && ref.kind !== 'heading';
 
 /**
@@ -253,6 +273,13 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
     errors.push(
       `The key "${noteKey}" is used by more than one note; every note needs a key of its own.`,
     );
+  }
+  for (const rowKey of new Set(rowKeys)) {
+    if (rowKey.startsWith(MOVEMENT_KEY_PREFIX)) {
+      errors.push(
+        `The key "${rowKey}" starts with "retainedEarningsMovement.", which is kept for the rows of the retained earnings movement; give the row another key.`,
+      );
+    }
   }
   // With a key used twice, what the other keys point at is not decided yet.
   if (errors.length > 0) {
@@ -362,8 +389,12 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
     }
   }
 
+  // The rows of the movement have no row in the settings; their keys are fixed.
+  const movementKeys = new Set<string>(
+    retainedEarnings ? Object.values(RETAINED_EARNINGS_ROW_KEYS) : [],
+  );
   for (const overrideKey of Object.keys(priorOverrides)) {
-    if (!hasFigure(rows.get(overrideKey))) {
+    if (!hasFigure(rows.get(overrideKey)) && !movementKeys.has(overrideKey)) {
       errors.push(
         `The prior-year override "${overrideKey}" does not name an item, a note row, a subtotal or a total of the statements.`,
       );

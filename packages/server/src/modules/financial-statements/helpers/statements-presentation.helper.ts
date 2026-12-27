@@ -88,6 +88,18 @@ export type StatementsPresentation = Pick<
   printedColumns: PrintedColumn[];
   /** the prior-year figure of every row that prints one, once per key */
   priorRows: PrintedPrior[];
+  /**
+   * Whether the prior column that prints is not simply the books: it holds figures of the
+   * finalized statements, or overrides. Such a column is not known to add up.
+   */
+  priorIsPresented: boolean;
+  /**
+   * The prior-year figure of a row or note row of a statement, printed or not; null when the
+   * prior year is not shown or the statement has no figures.
+   */
+  priorFigure: (statement: StatementKey, key: string) => Figure | null;
+  /** the keys of every row the document prints, in the statements, the movement and the notes */
+  printedKeys: ReadonlySet<string>;
   /** the keys of the rows and note rows of each statement that print */
   printed: Record<StatementKey, ReadonlySet<string>>;
   /** the notes that print, as the settings have them, in order */
@@ -542,6 +554,11 @@ export function presentStatements(computation: StatementsComputation): Statement
     columns: hasComparatives && !priorFinal ? [current, computation.prior] : [current],
     printedColumns,
     priorRows: [...priorRows.values()],
+    priorIsPresented:
+      hasComparatives &&
+      (priorFinal !== null || [...priorRows.values()].some(row => row.source === 'override')),
+    priorFigure: (statement, key) => statementPrior(statement, key)?.figure ?? null,
+    printedKeys: new Set(rowsInPrintOrder.map(row => row.key)),
     printed,
     printedNotes,
     textFindings,

@@ -151,6 +151,28 @@ export function printedContentOf(model: StatementsModel) {
   };
 }
 
+/** The id of a year's document: the draft and the final copy are two documents. */
+export function statementsId(ownerId: string, year: number, status: 'DRAFT' | 'FINAL'): string {
+  return status === 'FINAL' ? `${ownerId}:${year}:final` : `${ownerId}:${year}`;
+}
+
+/**
+ * What changed in a year's row between reading it, to compute the document, and locking it, to
+ * store the document: the settings the document was computed from, or the final copy, which
+ * another request stored meanwhile. Null when the row is as it was read.
+ */
+export function finalizeConflict(
+  read: { settings: unknown; finalized_at: Date | null },
+  locked: { settings: unknown; finalized_at: Date | null },
+): 'settings' | 'finalized' | null {
+  if (!isDeepStrictEqual(locked.settings, read.settings)) {
+    return 'settings';
+  }
+  return (locked.finalized_at?.getTime() ?? null) === (read.finalized_at?.getTime() ?? null)
+    ? null
+    : 'finalized';
+}
+
 /** Whether the document as computed now prints differently from the copy that was finalized. */
 export function differsFromFinal(live: StatementsModel, final: StatementsModel): boolean {
   return !isDeepStrictEqual(printedContentOf(live), printedContentOf(final));
@@ -162,11 +184,18 @@ export function differsFromFinal(live: StatementsModel, final: StatementsModel):
  * next year prints as its prior year.
  */
 export function printedCurrentFigures(model: StatementsModel): Map<string, Figure> {
-  const figures = new Map<string, Figure>();
+  return new Map([...printedCurrentRows(model)].map(([key, { figure }]) => [key, figure]));
+}
+
+/** The same, with the label each row had in the document. */
+export function printedCurrentRows(
+  model: StatementsModel,
+): Map<string, { label: string; figure: Figure }> {
+  const figures = new Map<string, { label: string; figure: Figure }>();
   const add = (shown: ModelRow) => {
     // An item is also the total of its breakdown, with the same figure: the first one counts.
     if (shown.current && !figures.has(shown.key)) {
-      figures.set(shown.key, shown.current);
+      figures.set(shown.key, { label: shown.label, figure: shown.current });
     }
   };
   model.balanceSheet.rows.forEach(add);

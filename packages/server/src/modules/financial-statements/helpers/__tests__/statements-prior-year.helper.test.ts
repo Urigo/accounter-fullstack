@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   differsFromFinal,
+  finalizeConflict,
   parseStoredModel,
   printedCurrentFigures,
+  statementsId,
 } from '../final-model.helper.js';
+import { validateStatementsSettings } from '../settings.helper.js';
 import { buildStatements } from '../statements-builder.helper.js';
 import type { Figure, ModelRow, StatementsModel } from '../statements-model.helper.js';
 import {
@@ -125,7 +128,7 @@ describe('the prior year from the finalized statements', () => {
     const check = checkOf(changed, 'prior-year');
     expect(check.status).toBe('FAIL');
     expect(check.message).toBe(
-      'The prior-year figures do not all come from the finalized statements of 2024, or the year does not open at their closing retained earnings.',
+      'The prior-year figures do not agree with the finalized statements of 2024, or with each other.',
     );
     expect(check.details[0]).toBe(
       'The retained earnings of 2025 open at 1,200.10 in the books, and the finalized statements of 2024 closed at 1,100.10, a difference of 100.00.',
@@ -151,6 +154,71 @@ describe('the prior year from the finalized statements', () => {
         '"לקוחות" prints a prior-year figure of 2,000.40 computed from the books, because the finalized statements of 2024 have no row with the key "customers".',
       ],
     });
+  });
+
+  it('fails for a row the finalized statements printed and this year no longer has', () => {
+    const withLoan = clone(final);
+    // a row of 2024 whose key the settings of 2025 do not have: deleted, or given another key
+    withLoan.balanceSheet.rows.push({
+      key: 'shareholderLoan',
+      kind: 'item',
+      label: 'הלוואת בעלים',
+      noteNumber: null,
+      current: figure(700.25, 700, '700'),
+      prior: null,
+      footnote: null,
+    });
+    // one that printed nothing is not missed
+    withLoan.balanceSheet.rows.push({
+      key: 'emptyThen',
+      kind: 'item',
+      label: 'ריק',
+      noteNumber: null,
+      current: figure(0, 0, '-'),
+      prior: null,
+      footnote: null,
+    });
+    const check = checkOf(buildStatements(input({ priorFinal: withLoan })), 'prior-year');
+    expect(check.status).toBe('FAIL');
+    expect(check.details).toEqual([
+      'The finalized statements of 2024 printed 700.25 for "הלוואת בעלים", and the statements of 2025 have no row with its key "shareholderLoan".',
+    ]);
+  });
+
+  it('fails when a sum of the finalized statements is not the sum of its rows', () => {
+    const tampered = clone(final);
+    tampered.balanceSheet.rows.find(row => row.key === 'currentAssets')!.current = figure(
+      3800,
+      3800,
+      '3,800',
+    );
+    const shown = buildStatements(input({ priorFinal: tampered }));
+    expect(checkOf(shown, 'prior-year')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        '"סה"כ נכסים שוטפים" in 2024: the printed figure of 3,800 is not the sum of its printed rows, 3,300; they differ by 500, which is more than rounding explains.',
+        '"סה"כ נכסים" in 2024: the printed figure of 3,300 is not the sum of its printed rows, 3,800; they differ by 500, which is more than rounding explains.',
+        '"סה"כ נכסים שוטפים": the finalized statements of 2024 printed 3,800.00, and the books of 2024 now give 3,300.40.',
+      ],
+    });
+    expect(
+      checkOf(shown, 'shown-sums').details.filter(detail => detail.includes('in 2024')),
+    ).toEqual([]);
+  });
+
+  it('fails when the movement of the finalized statements does not end at their balance sheet', () => {
+    const tampered = clone(final);
+    tampered.balanceSheet.rows.find(row => row.key === 'retained')!.current = figure(
+      1101.1,
+      1101,
+      '1,101',
+    );
+    const check = checkOf(buildStatements(input({ priorFinal: tampered })), 'prior-year');
+    expect(check.status).toBe('FAIL');
+    expect(check.details).toEqual([
+      'The retained earnings movement prints a closing balance of 1,100.10 for 2024, and the balance sheet prints 1,101.10.',
+      '"יתרת עודפים": the finalized statements of 2024 printed 1,101.10, and the books of 2024 now give 1,100.10.',
+    ]);
   });
 
   it('prints the prior column when the books of the prior year are empty', () => {
@@ -314,10 +382,34 @@ describe('prior-year overrides', () => {
     expect(model.balanceSheet.rows.map(row => row.key)).not.toContain('fixedAssets');
   });
 
-  it('lists the overrides in the prior-year check, as information', () => {
-    expect(checkOf(model, 'prior-year')).toMatchObject({
+  it('lists an override in the prior-year check, as information, when the column still adds up', () => {
+    const changed = settings();
+    // 2,000.40 was printed; a shekel more is within what rounding explains
+    changed.priorOverrides = { customers: { amount: 2001.4, remark: 'עוגל' } };
+    const shown = buildStatements(input({ settings: changed, priorFinal: final }));
+    expect(checkOf(shown, 'prior-year')).toMatchObject({
       status: 'INFO',
       details: [
+        '"לקוחות" prints a prior-year figure of 2,001.40 that the settings override, with the remark "עוגל".',
+      ],
+    });
+    expect(checkOf(shown, 'shown-sums').details).toContain(
+      '"סה"כ נכסים שוטפים" in 2024: the printed rows add up to 3,301 and the printed figure is 3,300, a difference of 1.',
+    );
+  });
+
+  it('fails where the overridden figures contradict the rest of the prior column', () => {
+    expect(checkOf(model, 'prior-year')).toEqual({
+      key: 'prior-year',
+      status: 'FAIL',
+      message:
+        'The prior-year figures do not agree with the finalized statements of 2024, or with each other.',
+      details: [
+        '"סה"כ נכסים שוטפים" in 2024: the printed figure of 3,300 is not the sum of its printed rows, 2,535; they differ by 765, which is more than rounding explains.',
+        '"רווח לתקופה" in 2024: the printed figure of -13 is not the sum of its printed rows, 800; they differ by 813, which is more than rounding explains.',
+        '"זכאים: זכאים" in 2024: the printed figure of 400 is not the sum of its printed rows, 420; they differ by 20, which is more than rounding explains.',
+        'In 2024 the debit side items of the balance sheet print 2,535 and the credit side items 3,300, which differ by 765, more than rounding explains.',
+        'The retained earnings movement prints a result of 800.10 for 2024, and the profit and loss statement prints -12.50.',
         '"לקוחות" prints a prior-year figure of 1,234.50 that the settings override, with the remark "סווג מחדש".',
         '"רווח לתקופה" prints a prior-year figure of -12.50 that the settings override, with the remark "הוצג מחדש".',
         '"עובדים" prints a prior-year figure of 320.00 that the settings override, with the remark "כולל הפרשה לחופשה".',
@@ -325,10 +417,41 @@ describe('prior-year overrides', () => {
     });
   });
 
-  it('reports where the overridden figures do not add up to the printed total', () => {
+  it('does not put down to rounding a gap that rounding cannot explain', () => {
+    const details = checkOf(model, 'shown-sums').details.filter(detail => detail.includes('2024'));
+    expect(details).toEqual([]);
+    // the books of 2025 still round as they did
     expect(checkOf(model, 'shown-sums').details).toContain(
-      '"סה"כ נכסים שוטפים" in 2024: the printed rows add up to 2,535 and the printed figure is 3,300, a difference of 765.',
+      '"רווח לפני מיסים" in 2025: the printed rows add up to 1,601 and the printed figure is 1,600, a difference of 1.',
     );
+  });
+
+  it('fails as well when overrides contradict a prior column computed from the books', () => {
+    const changed = settings();
+    changed.priorOverrides = { customers: { amount: 1234.5, remark: 'סווג מחדש' } };
+    const check = checkOf(buildStatements(input({ settings: changed })), 'prior-year');
+    expect(check.status).toBe('FAIL');
+    expect(check.details).toEqual([
+      '"סה"כ נכסים שוטפים" in 2024: the printed figure of 3,300 is not the sum of its printed rows, 2,535; they differ by 765, which is more than rounding explains.',
+      'In 2024 the debit side items of the balance sheet print 2,535 and the credit side items 3,300, which differ by 765, more than rounding explains.',
+      '"לקוחות" prints a prior-year figure of 1,234.50 that the settings override, with the remark "סווג מחדש".',
+    ]);
+  });
+
+  it('overrides a row of the retained earnings movement, which the settings accept', () => {
+    const changed = settings();
+    changed.priorOverrides = {
+      'retainedEarningsMovement.opening': { amount: 250, remark: 'כפי שנחתם' },
+    };
+    expect(validateStatementsSettings(changed).errors).toEqual([]);
+    const shown = buildStatements(input({ settings: changed, priorFinal: final }));
+    const opening = rowOf(shown, 'retainedEarningsMovement.opening');
+    expect([opening.current?.text, opening.prior?.text, opening.footnote]).toEqual([
+      '1,100',
+      '250',
+      '1',
+    ]);
+    expect(shown.footnotes).toEqual([{ marker: '1', text: 'כפי שנחתם' }]);
   });
 
   it('overrides a figure computed from the books as well, and zero prints as a dash', () => {
@@ -397,6 +520,33 @@ describe('differsFromFinal', () => {
     const fixedAssets = changed.statements.balanceSheet.find(row => row.key === 'fixedAssets')!;
     Object.assign(fixedAssets, { alwaysShow: true });
     expect(differsFromFinal(buildStatements(input({ settings: changed })), final)).toBe(true);
+  });
+});
+
+describe('the draft and the final copy of a year', () => {
+  it('have ids of their own', () => {
+    expect(statementsId('owner', 2025, 'DRAFT')).toBe('owner:2025');
+    expect(statementsId('owner', 2025, 'FINAL')).toBe('owner:2025:final');
+  });
+
+  it('are not stored over a row that changed since it was read', () => {
+    const at = (time: string) => new Date(time);
+    const read = { settings: { version: 1, notes: [] }, finalized_at: at('2026-04-01T10:00:00Z') };
+    expect(finalizeConflict(read, structuredClone(read))).toBeNull();
+    expect(
+      finalizeConflict(
+        { ...read, finalized_at: null },
+        { settings: { notes: [], version: 1 }, finalized_at: null },
+      ),
+    ).toBeNull();
+    expect(finalizeConflict(read, { ...read, settings: { version: 1, notes: ['x'] } })).toBe(
+      'settings',
+    );
+    // another request finalized the year in between: this computation is the older one
+    expect(finalizeConflict(read, { ...read, finalized_at: at('2026-04-01T10:00:05Z') })).toBe(
+      'finalized',
+    );
+    expect(finalizeConflict({ ...read, finalized_at: null }, read)).toBe('finalized');
   });
 });
 

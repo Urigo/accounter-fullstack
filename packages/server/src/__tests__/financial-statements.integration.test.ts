@@ -1726,6 +1726,7 @@ const figureRows = (statements: Statements): Row[] =>
 
 /** What a reader sees of a document: everything but its checks and how it was read. */
 const printedDocument = ({
+  id: _id,
   checks: _checks,
   status: _status,
   finalizedAt: _finalizedAt,
@@ -1816,6 +1817,8 @@ describe('finalizing the financial statements', () => {
     expect(errors).toBeUndefined();
     final2024 = data!.finalizeFinancialStatements;
     expect(final2024).toMatchObject({
+      // an object of its own beside the draft, for a client that stores objects by id
+      id: `${OWNER_ID}:2024:final`,
       status: 'FINAL',
       year: 2024,
       priorSource: 'BOOKS',
@@ -1836,6 +1839,7 @@ describe('finalizing the financial statements', () => {
     });
     // the draft is still computed, and knows it has a final copy that prints the same
     expect(await statementsOf(2024)).toMatchObject({
+      id: `${OWNER_ID}:2024`,
       status: 'DRAFT',
       finalizedAt: final2024.finalizedAt,
       finalizeReason: reason.trim(),
@@ -1956,14 +1960,17 @@ describe('finalizing the financial statements', () => {
 
   it('prints an override of a prior-year figure with its remark as a footnote', async () => {
     const remark = 'סווג מחדש לצורכי השוואה';
-    await saveSettings(YEAR, {
-      ...completed,
-      priorOverrides: { customers: { amount: 1000.4, remark } },
-    });
+    const printedThen = rowOf(final2024.balanceSheet.rows, 'customers').current!;
+    const exact = (amount: number) =>
+      amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // a shekel more than 2024 printed: the column still adds up, to what rounding explains
+    const amount = printedThen.exact + 1;
+    await saveSettings(YEAR, { ...completed, priorOverrides: { customers: { amount, remark } } });
     try {
       const statements = await statementsOf(YEAR);
       const customers = rowOf(statements.balanceSheet.rows, 'customers');
-      expect(customers.prior).toEqual({ exact: 1000.4, shown: 1000, text: '1,000' });
+      expect(customers.prior).toEqual(figure(Math.round(amount * 100)));
+      expect(customers.prior?.shown).toBe(printedThen.shown + 1);
       expect(customers.footnote).toBe('1');
       expect(statements.footnotes).toEqual([{ marker: '1', text: remark }]);
       expect(figureRows(statements).filter(row => row.footnote !== null)).toHaveLength(1);
@@ -1974,9 +1981,31 @@ describe('finalizing the financial statements', () => {
       expect(checkOf(statements, 'prior-year')).toMatchObject({
         status: 'INFO',
         details: [
-          `"לקוחות" prints a prior-year figure of 1,000.40 that the settings override, with the remark "${remark}".`,
+          `"לקוחות" prints a prior-year figure of ${exact(amount)} that the settings override, with the remark "${remark}".`,
         ],
       });
+
+      // an override the rest of the column contradicts fails the check, and is not called rounding
+      await saveSettings(YEAR, {
+        ...completed,
+        priorOverrides: { customers: { amount: printedThen.exact + 5000, remark } },
+      });
+      const contradicted = await statementsOf(YEAR);
+      const check = checkOf(contradicted, 'prior-year');
+      expect(check.status).toBe('FAIL');
+      expect(check.details).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /^"סה"כ נכסים שוטפים" in 2024: .* they differ by 5,000, which is more than rounding explains\.$/,
+          ),
+          expect.stringMatching(
+            /^In 2024 the debit side items of the balance sheet print .* which differ by 5,000, more than rounding explains\.$/,
+          ),
+        ]),
+      );
+      expect(
+        checkOf(contradicted, 'shown-sums').details.filter(detail => detail.includes('5,000')),
+      ).toEqual([]);
     } finally {
       await saveSettings(YEAR, completed);
     }
