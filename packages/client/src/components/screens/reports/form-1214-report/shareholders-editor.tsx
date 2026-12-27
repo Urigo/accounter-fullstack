@@ -46,13 +46,45 @@ type Props = {
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
-const NUMERIC_COLUMNS: Array<{ field: NumericField; label: string; widthClass: string }> = [
-  { field: 'dividendRightsPercent', label: t('Dividend %'), widthClass: 'w-24' },
-  { field: 'votingRightsPercent', label: t('Voting %'), widthClass: 'w-24' },
-  { field: 'otherRightsPercent', label: t('Other rights %'), widthClass: 'w-24' },
-  { field: 'salaryMonths1To9', label: t('Salary 1-9'), widthClass: 'w-28' },
-  { field: 'salaryMonths10To12', label: t('Salary 10-12'), widthClass: 'w-28' },
-  { field: 'otherPayments', label: t('Other payments'), widthClass: 'w-28' },
+const NUMERIC_COLUMNS: Array<{
+  field: NumericField;
+  /** The column's name, for the accessible names of its inputs. */
+  label: string;
+  /** The column's heading on the printed form. */
+  labelHe: string;
+  widthClass: string;
+}> = [
+  {
+    field: 'dividendRightsPercent',
+    label: t('Dividend %'),
+    labelHe: 'זכות לדיבידנד (3)',
+    widthClass: 'w-24',
+  },
+  { field: 'votingRightsPercent', label: t('Voting %'), labelHe: 'זכות הצבעה', widthClass: 'w-24' },
+  {
+    field: 'otherRightsPercent',
+    label: t('Other rights %'),
+    labelHe: 'זכויות אחרות',
+    widthClass: 'w-24',
+  },
+  {
+    field: 'salaryMonths1To9',
+    label: t('Salary 1-9'),
+    labelHe: 'משכורת לחודשים ינואר-ספטמבר',
+    widthClass: 'w-28',
+  },
+  {
+    field: 'salaryMonths10To12',
+    label: t('Salary 10-12'),
+    labelHe: 'משכורת לחודשים אוקטובר-דצמבר',
+    widthClass: 'w-28',
+  },
+  {
+    field: 'otherPayments',
+    label: t('Other payments'),
+    labelHe: 'תשלומים אחרים (5)',
+    widthClass: 'w-28',
+  },
 ];
 
 /**
@@ -244,26 +276,36 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow>
-                <TableHead className="w-8">#</TableHead>
-                <TableHead>{t('ID number')}</TableHead>
-                <TableHead>{t('Full name')}</TableHead>
-                <TableHead>{t('Controlling')}</TableHead>
-                {NUMERIC_COLUMNS.slice(0, 3).map(column => (
-                  <TableHead key={column.field} className="text-end">
-                    {column.label}
-                  </TableHead>
-                ))}
-                <TableHead>{t('Material')}</TableHead>
-                {NUMERIC_COLUMNS.slice(3).map(column => (
-                  <TableHead key={column.field} className="text-end">
-                    {column.label}
-                  </TableHead>
-                ))}
-                <TableHead>{t('Business')}</TableHead>
-                <TableHead>
+              {/* The form's two heading rows: three of its columns are grouped twice */}
+              <TableRow className="[&>th]:h-auto [&>th]:py-2 [&>th]:align-bottom [&>th]:whitespace-normal">
+                <TableHead rowSpan={2} className="w-8">
+                  #
+                </TableHead>
+                <TableHead rowSpan={2}>מספר זהות / תיק</TableHead>
+                <TableHead rowSpan={2}>שם מלא</TableHead>
+                <TableHead rowSpan={2} className="max-w-24">
+                  נישום בעל שליטה בחברה (2)
+                </TableHead>
+                <TableHead colSpan={3} className="border-b text-center">
+                  זכויות באחוזים בהון מניות המקנות
+                </TableHead>
+                <TableHead rowSpan={2} className="max-w-24">
+                  נישום בעל מניות מהותי (4)
+                </TableHead>
+                <TableHead colSpan={3} className="border-b text-center">
+                  סכומים ששולמו לבעלי מניות
+                </TableHead>
+                <TableHead rowSpan={2}>{t('Business')}</TableHead>
+                <TableHead rowSpan={2}>
                   <span className="sr-only">{t('Actions')}</span>
                 </TableHead>
+              </TableRow>
+              <TableRow className="[&>th]:h-auto [&>th]:py-2 [&>th]:align-bottom [&>th]:whitespace-normal">
+                {NUMERIC_COLUMNS.map(column => (
+                  <TableHead key={column.field} className="max-w-28 text-end">
+                    {column.labelHe}
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>

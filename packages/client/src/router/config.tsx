@@ -15,6 +15,7 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
@@ -27,6 +28,7 @@ import {
   shouldRevalidateAllCharges,
   shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
+  shouldRevalidateFinancialStatements,
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
@@ -233,6 +235,11 @@ const YearlyLedgerReport = lazyScreen(() =>
 const CorporateTaxRulingComplianceReport = lazyScreen(() =>
   import('../components/reports/corporate-tax-ruling-compliance-report/index.js').then(m => ({
     default: m.CorporateTaxRulingComplianceReport,
+  })),
+);
+const FinancialStatements = lazyScreen(() =>
+  import('../components/screens/reports/financial-statements/index.js').then(m => ({
+    default: m.FinancialStatements,
   })),
 );
 const BalanceReport = lazyScreen(() =>
@@ -795,6 +802,17 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Form 973'),
                       breadcrumb: t('Form 973'),
+                    },
+                  },
+                  {
+                    path: 'financial-statements',
+                    // Starts the settings' query without waiting for the screen; see the loader.
+                    loader: financialStatementsLoader,
+                    shouldRevalidate: shouldRevalidateFinancialStatements,
+                    element: withSuspense(FinancialStatements, <ReportSkeleton />),
+                    handle: {
+                      title: t('Financial Statements'),
+                      breadcrumb: t('Financial Statements'),
                     },
                   },
                   {

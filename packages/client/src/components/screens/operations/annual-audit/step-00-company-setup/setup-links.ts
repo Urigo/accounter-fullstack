@@ -23,8 +23,9 @@ export function setupTargetHref(
       return `${ROUTES.REPORTS.FORM_1214(year)}#company`;
     case 'REPORT_1214_DECLARATIONS':
       return `${ROUTES.REPORTS.FORM_1214(year)}#declarations`;
+    // The smaller blocks sit in the parts of the form that ask for them: no single anchor
     case 'REPORT_1214_OTHER_DETAILS':
-      return `${ROUTES.REPORTS.FORM_1214(year)}#other-details`;
+      return ROUTES.REPORTS.FORM_1214(year);
     case 'REPORT_1214_SHAREHOLDERS':
       return `${ROUTES.REPORTS.FORM_1214(year)}#shareholders`;
     case 'REPORT_1214_RELATED_COMPANIES':

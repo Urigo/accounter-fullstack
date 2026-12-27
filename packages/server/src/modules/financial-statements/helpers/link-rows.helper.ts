@@ -12,6 +12,13 @@ export type StatementTemplates = Partial<
   Record<StatementKey, readonly DynamicReportNodeType[] | null>
 >;
 
+/**
+ * Other names a row is known by, by statement and row key (an item's or a note row's): the caption
+ * a row had before it was renamed, which templates made at the time still carry. They are used
+ * for linking only and are not part of the settings.
+ */
+export type LinkNames = Partial<Record<StatementKey, Readonly<Record<string, readonly string[]>>>>;
+
 type Linkable = StatementItemRow | StatementNoteRow;
 
 /** A label as it is compared: trimmed, with every run of white space as one space. */
@@ -20,6 +27,7 @@ const comparable = (text: string): string => text.trim().replace(/\s+/g, ' ');
 function linkStatement(
   rows: StatementsSettings['statements'][StatementKey],
   nodes: readonly DynamicReportNodeType[],
+  otherNames: Readonly<Record<string, readonly string[]>>,
 ): void {
   const headingsByLabel = new Map<string, string[]>();
   const parentOf = new Map<string, string>();
@@ -30,8 +38,15 @@ function linkStatement(
       headingsByLabel.set(label, [...(headingsByLabel.get(label) ?? []), String(node.id)]);
     }
   }
-  const candidatesOf = (row: Linkable): string[] =>
-    headingsByLabel.get(comparable(row.label)) ?? [];
+  // The row's own label first; its other names only when no heading carries the label.
+  const candidatesOf = (row: Linkable): string[] => {
+    const byLabel = headingsByLabel.get(comparable(row.label));
+    if (byLabel) {
+      return byLabel;
+    }
+    const names = new Set((otherNames[row.key] ?? []).map(comparable));
+    return [...names].flatMap(name => headingsByLabel.get(name) ?? []);
+  };
 
   const isUnder = (nodeId: string, ancestors: ReadonlySet<string>): boolean => {
     const visited = new Set<string>();
@@ -108,17 +123,21 @@ function linkStatement(
  * a heading its item is linked to, if that leaves exactly one. A heading is given to one row at
  * most, and rows that already have links are never touched.
  *
+ * `otherNames` gives rows more names to be found by when no heading has their label: a preset row
+ * that was renamed still finds the heading of a template that has its earlier caption.
+ *
  * Returns new settings; the given ones are not changed.
  */
 export function linkRowsToTemplate(
   settings: StatementsSettings,
   templates: StatementTemplates,
+  otherNames: LinkNames = {},
 ): StatementsSettings {
   const linked = structuredClone(settings);
   for (const statement of STATEMENT_KEYS) {
     const nodes = templates[statement];
     if (nodes) {
-      linkStatement(linked.statements[statement], nodes);
+      linkStatement(linked.statements[statement], nodes, otherNames[statement] ?? {});
     }
   }
   return linked;

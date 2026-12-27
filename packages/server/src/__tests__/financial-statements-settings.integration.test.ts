@@ -90,8 +90,14 @@ const INITIALIZE = /* GraphQL */ `
     $year: Int!
     $ownerId: UUID
     $fromYear: Int
+    $fromStandardLayout: Boolean
   ) {
-    initializeFinancialStatementsSettings(year: $year, ownerId: $ownerId, fromYear: $fromYear) {
+    initializeFinancialStatementsSettings(
+      year: $year
+      ownerId: $ownerId
+      fromYear: $fromYear
+      fromStandardLayout: $fromStandardLayout
+    ) {
       ${FIELDS}
     }
   }
@@ -160,10 +166,15 @@ const save = (year: number, settings: unknown, app: Yoga = yoga) =>
     app,
   );
 
-const initialize = (year: number, fromYear?: number, app: Yoga = yoga) =>
+const initialize = (
+  year: number,
+  fromYear?: number,
+  app: Yoga = yoga,
+  fromStandardLayout?: boolean,
+) =>
   executeRaw<{ initializeFinancialStatementsSettings: SettingsInfo }>(
     INITIALIZE,
-    { year, ownerId: OWNER_ID, fromYear },
+    { year, ownerId: OWNER_ID, fromYear, fromStandardLayout },
     app,
   );
 
@@ -536,6 +547,26 @@ describe('financial statements settings', () => {
       starterStatementsSettings(),
     );
     expect(data?.initializeFinancialStatementsSettings.inheritFromYear).toBe(SECOND_YEAR);
+  });
+
+  it('starts a year from the standard layout although an earlier year has settings, when asked to', async () => {
+    // an earlier year whose settings are not the standard ones
+    const changed = starterStatementsSettings();
+    changed.statements.balanceSheet[0]!.label = 'Invented heading';
+    expect((await save(SECOND_YEAR + 3, changed)).errors).toBeUndefined();
+
+    const both = await initialize(SECOND_YEAR + 4, SECOND_YEAR + 3, yoga, true);
+    expect(both.data ?? null).toBeNull();
+    expect(both.errors?.map(error => error.message)).toEqual([
+      `The financial statements of ${SECOND_YEAR + 4} can start from the settings of ${SECOND_YEAR + 3} or from the standard layout, not from both; send fromYear or fromStandardLayout.`,
+    ]);
+
+    const { data, errors } = await initialize(SECOND_YEAR + 4, undefined, yoga, true);
+    expect(errors).toBeUndefined();
+    expect(data?.initializeFinancialStatementsSettings.inheritFromYear).toBe(SECOND_YEAR + 3);
+    expect(settingsOf(data?.initializeFinancialStatementsSettings)).toEqual(
+      starterStatementsSettings(),
+    );
   });
 
   it('refuses invalid settings with a sentence for each problem, and saves nothing', async () => {

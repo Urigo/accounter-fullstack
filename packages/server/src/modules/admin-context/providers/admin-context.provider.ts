@@ -9,6 +9,10 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import {
+  LedgerYearEndBalancesProvider,
+  yearEndsLockedBetween,
+} from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
@@ -510,6 +514,7 @@ export class AdminContextProvider {
     private db: TenantAwareDBClient,
     private auditLogsProvider: AuditLogsProvider,
     private ledgerRecordsLockProvider: LedgerRecordsLockProvider,
+    private ledgerYearEndBalancesProvider: LedgerYearEndBalancesProvider,
   ) {}
 
   public normalizeContext(row: IGetAdminContextsResult): AdminContext {
@@ -813,7 +818,9 @@ export class AdminContextProvider {
    * transaction. The current lock is re-read with `FOR UPDATE`, so concurrent lock/unlock calls
    * are checked against the stored value rather than the request cache.
    * - `LOCK` moves the lock forward only; locking to the current date is a no-op.
-   * - `LOCK` also flags the owner's records dated on or before `date` as locked.
+   * - `LOCK` also flags the owner's records dated on or before `date` as locked, and freezes the
+   *   balances of each 31 December it moves past (`LedgerYearEndBalancesProvider`): the figures
+   *   step 3 of the next annual audit checks the opening balances against.
    * - `LOCK` with `expectedFrom` is refused when the stored date is another one: the caller checked
    *   the charges against that date before opening this transaction (`checkLedgerLockReadiness`).
    * - `UNLOCK` moves the date back to an earlier date and requires a reason. Flagged records stay
@@ -889,6 +896,13 @@ export class AdminContextProvider {
       if (action === 'LOCK') {
         // per-record lock: reported records stay locked even if the date is moved back later
         await this.ledgerRecordsLockProvider.lockRecordsUpTo({ ownerId, date }, client);
+        // the year ends the lock now covers: their balances are what next year opens with
+        for (const year of yearEndsLockedBetween(from, date)) {
+          await this.ledgerYearEndBalancesProvider.freezeYearEnd(
+            { ownerId, year, ledgerLock: date },
+            client,
+          );
+        }
       }
       await this.auditLogsProvider.log(
         {

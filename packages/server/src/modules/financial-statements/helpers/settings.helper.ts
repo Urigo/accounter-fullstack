@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
+import { RETAINED_EARNINGS_ROW_KEYS } from './statements-model.helper.js';
 
 /**
  * The settings of a year's financial statements: what the dynamic report templates do not say
@@ -7,13 +8,35 @@ import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
  * business and year, and validated here on every save.
  */
 
-/** Keys name a row, a note row or a note from elsewhere in the settings. */
-const key = z.string().min(1);
+/**
+ * Keys name a row, a note row or a note from elsewhere in the settings. They are also property
+ * names (of the prior-year overrides, and of whatever a reader indexes by key), so a key that
+ * every object already has, such as "constructor", is refused.
+ */
+const key = z
+  .string()
+  .max(80)
+  .regex(
+    /^[A-Za-z][A-Za-z0-9_.-]*$/,
+    'A key must start with a letter and hold only letters, digits, dots, hyphens and underscores',
+  )
+  .refine(value => !(value in Object.prototype), 'This key is reserved; choose another one');
 /** A label that prints: something other than white space. */
-const label = z.string().regex(/\S/, 'A label must not be empty');
-const nodeIds = z.array(z.string().min(1));
+const label = z.string().max(300).regex(/\S/, 'A label must not be empty');
+/** A line of text that prints as it is, such as a name or a title */
+const line = z.string().max(300);
+/** Free text of a note or of the auditor's report */
+const body = z.string().max(100_000);
+const nodeIds = z.array(z.string().min(1).max(100)).max(2000);
 const side = z.enum(['debit', 'credit']);
 const date = z.string().regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd');
+/**
+ * How a row with `splitBySignTo` decides what moves: each account by its own balance, or the whole
+ * row by the net of its accounts.
+ */
+const splitBy = z.enum(['account', 'net']);
+/** How zero prints beside a figure of the other year */
+const zeroText = z.enum(['0', '-']);
 
 const noteRow = z
   .object({
@@ -21,6 +44,7 @@ const noteRow = z
     label,
     nodeIds,
     splitBySignTo: key.optional(),
+    splitBy: splitBy.optional(),
   })
   .strict();
 
@@ -35,33 +59,57 @@ const itemRow = z
     side,
     nodeIds,
     splitBySignTo: key.optional(),
+    splitBy: splitBy.optional(),
     noteKey: key.optional(),
-    noteRows: z.array(noteRow).optional(),
+    noteRows: z.array(noteRow).max(100).optional(),
     alwaysShow: z.boolean().optional(),
   })
   .strict();
 
-const sumRow = z
+const terms = z
+  .array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict())
+  .max(200);
+
+/** A subtotal may print with no label: a line with a figure under the rows it adds up. */
+const subtotalRow = z
   .object({
-    kind: z.enum(['subtotal', 'total']),
+    kind: z.literal('subtotal'),
+    key,
+    label: line,
+    labelWhenNegative: label.optional(),
+    side,
+    terms,
+  })
+  .strict();
+
+const totalRow = z
+  .object({
+    kind: z.literal('total'),
     key,
     label,
     labelWhenNegative: label.optional(),
     side,
-    terms: z.array(z.object({ key, sign: z.union([z.literal(1), z.literal(-1)]) }).strict()),
+    terms,
   })
   .strict();
 
-const row = z.discriminatedUnion('kind', [headingRow, itemRow, sumRow]);
+const row = z.discriminatedUnion('kind', [headingRow, itemRow, subtotalRow, totalRow]);
 
 const block = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text'), body: z.string() }).strict(),
+  z.object({ type: z.literal('text'), body }).strict(),
   z.object({ type: z.literal('breakdown'), itemKey: key }).strict(),
   z
     .object({
       type: z.literal('table'),
-      columns: z.array(z.string()),
-      rows: z.array(z.array(z.string())),
+      columns: z.array(line).max(20),
+      rows: z.array(z.array(z.string().max(2000)).max(20)).max(500),
+      /** the last row is the table's total */
+      totalRow: z.boolean().optional(),
+      /** a second header level above the columns; the spans add up to the number of columns */
+      headerGroups: z
+        .array(z.object({ label: line, span: z.number().int().min(1).max(20) }).strict())
+        .max(20)
+        .optional(),
     })
     .strict(),
 ]);
@@ -71,67 +119,112 @@ const note = z
     key,
     title: label,
     reviewed: z.boolean(),
-    blocks: z.array(block),
+    blocks: z.array(block).max(50),
   })
   .strict();
+
+/** No figure of a company's statements comes near it; keeps a typo from printing. */
+const MAX_OVERRIDE_AMOUNT = 1e13;
 
 export const statementsSettingsSchema = z
   .object({
     version: z.literal(1),
     templates: z
       .object({
-        balanceSheet: z.string().min(1).nullable(),
-        profitAndLoss: z.string().min(1).nullable(),
+        balanceSheet: z.string().min(1).max(300).nullable(),
+        profitAndLoss: z.string().min(1).max(300).nullable(),
       })
       .strict(),
-    statements: z.object({ balanceSheet: z.array(row), profitAndLoss: z.array(row) }).strict(),
+    statements: z
+      .object({ balanceSheet: z.array(row).max(500), profitAndLoss: z.array(row).max(500) })
+      .strict(),
     retainedEarnings: z
       .object({
-        title: z.string(),
+        title: line,
         balanceSheetKey: key,
         profitKey: key,
         dividendNodeIds: nodeIds,
         labels: z
           .object({
-            opening: z.string(),
-            profit: z.string(),
-            loss: z.string(),
-            dividend: z.string(),
-            closing: z.string(),
+            opening: line,
+            profit: line,
+            loss: line,
+            dividend: line,
+            closing: line,
           })
           .strict(),
+        /** false: the dividend prints as a plain figure, under a label that says it is deducted */
+        dividendInBrackets: z.boolean().optional(),
       })
       .strict()
       .nullable(),
-    notes: z.array(note),
+    notes: z.array(note).max(100),
     comparatives: z.enum(['auto', 'none']),
-    company: z.object({ nameOverride: z.string().nullable() }).strict(),
+    company: z.object({ nameOverride: line.nullable() }).strict(),
     approval: z
       .object({
         date: date.nullable(),
-        signatories: z.array(z.object({ name: z.string(), title: z.string() }).strict()),
+        signatories: z.array(z.object({ name: line, title: line }).strict()).max(20),
       })
       .strict(),
     auditorReport: z
       .object({
-        title: z.string(),
-        body: z.string(),
-        signerName: z.string(),
-        signerTitle: z.string(),
+        title: line,
+        body,
+        signerName: line,
+        signerTitle: line,
         date: date.nullable(),
+        /** print a line for the auditor to sign on */
+        signatureLine: z.boolean().optional(),
       })
       .strict(),
+    // the keys are checked against the rows, whose keys are valid
     priorOverrides: z.record(
       z.string(),
-      z.object({ amount: z.number(), remark: z.string() }).strict(),
+      z
+        .object({
+          amount: z
+            .number()
+            .refine(
+              value => Number.isFinite(value) && Math.abs(value) <= MAX_OVERRIDE_AMOUNT,
+              'An amount must be a number of at most 10,000,000,000,000',
+            ),
+          /** printed as a footnote of the row; none when omitted or blank */
+          remark: line.optional(),
+        })
+        .strict(),
     ),
+    /** captions that replace the document's own; a blank one keeps the default */
+    titles: z
+      .object({
+        document: line.optional(),
+        balanceSheet: line.optional(),
+        profitAndLoss: line.optional(),
+        notes: line.optional(),
+        contents: line.optional(),
+        note: line.optional(),
+        currency: line.optional(),
+      })
+      .strict()
+      .optional(),
+    texts: z
+      .object({
+        /** the line under each statement; an empty string prints none */
+        integralNotesLine: z.string().max(1000).optional(),
+      })
+      .strict()
+      .optional(),
+    zeroText: z
+      .object({ statements: zeroText.optional(), notes: zeroText.optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 
 export type StatementsSettings = z.infer<typeof statementsSettingsSchema>;
 export type StatementRow = z.infer<typeof row>;
 export type StatementItemRow = z.infer<typeof itemRow>;
-export type StatementSumRow = z.infer<typeof sumRow>;
+export type StatementSumRow = z.infer<typeof subtotalRow> | z.infer<typeof totalRow>;
 export type StatementNoteRow = z.infer<typeof noteRow>;
 export type StatementNote = z.infer<typeof note>;
 export type StatementNoteBlock = z.infer<typeof block>;
@@ -143,6 +236,8 @@ export type StatementKey = (typeof STATEMENT_KEYS)[number];
 export type StatementRowRef = {
   statement: StatementKey;
   kind: StatementRow['kind'] | 'noteRow';
+  /** The side the row's amount is positive on; a note row has its item's. Null for a heading. */
+  side: 'debit' | 'credit' | null;
 };
 
 /**
@@ -160,10 +255,11 @@ export function indexStatementRows(
   };
   for (const statement of STATEMENT_KEYS) {
     for (const statementRow of statements[statement]) {
-      add(statementRow.key, { statement, kind: statementRow.kind });
+      const rowSide = statementRow.kind === 'heading' ? null : statementRow.side;
+      add(statementRow.key, { statement, kind: statementRow.kind, side: rowSide });
       if (statementRow.kind === 'item') {
         for (const itemNoteRow of statementRow.noteRows ?? []) {
-          add(itemNoteRow.key, { statement, kind: 'noteRow' });
+          add(itemNoteRow.key, { statement, kind: 'noteRow', side: rowSide });
         }
       }
     }
@@ -184,7 +280,9 @@ function addsItselfUp(start: StatementSumRow, sums: Map<string, StatementSumRow>
       continue;
     }
     seen.add(next);
-    pending.push(...(sums.get(next)?.terms.map(term => term.key) ?? []));
+    for (const term of sums.get(next)?.terms ?? []) {
+      pending.push(term.key);
+    }
   }
   return false;
 }
@@ -201,6 +299,9 @@ function repeated(keys: string[]): string[] {
   }
   return [...twice];
 }
+
+/** What the keys of the retained earnings movement's rows start with. */
+const MOVEMENT_KEY_PREFIX = 'retainedEarningsMovement.';
 
 const hasFigure = (ref: StatementRowRef | undefined): boolean => !!ref && ref.kind !== 'heading';
 
@@ -232,6 +333,13 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
       `The key "${noteKey}" is used by more than one note; every note needs a key of its own.`,
     );
   }
+  for (const rowKey of new Set(rowKeys)) {
+    if (rowKey.startsWith(MOVEMENT_KEY_PREFIX)) {
+      errors.push(
+        `The key "${rowKey}" starts with "retainedEarningsMovement.", which is kept for the rows of the retained earnings movement; give the row another key.`,
+      );
+    }
+  }
   // With a key used twice, what the other keys point at is not decided yet.
   if (errors.length > 0) {
     return errors;
@@ -245,9 +353,14 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
           : [],
       ),
     );
-    const checkSplit = (source: { key: string; splitBySignTo?: string }) => {
+    const checkSplit = (source: { key: string; splitBySignTo?: string; splitBy?: string }) => {
       const target = source.splitBySignTo;
       if (target === undefined) {
+        if (source.splitBy !== undefined) {
+          errors.push(
+            `The row "${source.key}" says how its balances of the other sign are decided (splitBy) and names no row to move them to (splitBySignTo).`,
+          );
+        }
         return;
       }
       const ref = rows.get(target);
@@ -258,6 +371,11 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
       if (!isOtherRowOfStatement) {
         errors.push(
           `The row "${source.key}" moves the balances of the other sign to "${target}", which is not another item or note row of the same statement.`,
+        );
+      } else if (ref.side === rows.get(source.key)?.side) {
+        // a balance of the other sign is positive only in a row of the other side
+        errors.push(
+          `The row "${source.key}" moves the balances of the other sign to "${target}", which is on the same side; the target must be a row of the other side.`,
         );
       }
     };
@@ -287,6 +405,9 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
           );
         }
       }
+      for (const termKey of repeated(statementRow.terms.map(term => term.key))) {
+        errors.push(`The row "${statementRow.key}" adds up "${termKey}" more than once.`);
+      }
       if (addsItselfUp(statementRow, sums)) {
         errors.push(
           `The row "${statementRow.key}" adds itself up, directly or through the rows it adds up.`,
@@ -308,6 +429,19 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
       ) {
         errors.push(
           `A table of the note "${noteKey}" has a row whose number of cells differs from its ${noteBlock.columns.length} columns.`,
+        );
+      }
+      if (noteBlock.type === 'table' && noteBlock.headerGroups?.length) {
+        const spanned = noteBlock.headerGroups.reduce((total, group) => total + group.span, 0);
+        if (spanned !== noteBlock.columns.length) {
+          errors.push(
+            `The header groups of a table of the note "${noteKey}" span ${spanned} columns, and the table has ${noteBlock.columns.length}.`,
+          );
+        }
+      }
+      if (noteBlock.type === 'table' && noteBlock.totalRow && noteBlock.rows.length === 0) {
+        errors.push(
+          `A table of the note "${noteKey}" marks its last row as a total and has no rows.`,
         );
       }
     }
@@ -332,12 +466,27 @@ function crossReferenceErrors(settings: StatementsSettings): string[] {
     }
   }
 
+  // The rows of the movement have no row in the settings; their keys are fixed.
+  const movementKeys = new Set<string>(
+    retainedEarnings ? Object.values(RETAINED_EARNINGS_ROW_KEYS) : [],
+  );
   for (const overrideKey of Object.keys(priorOverrides)) {
-    if (!hasFigure(rows.get(overrideKey))) {
+    if (!hasFigure(rows.get(overrideKey)) && !movementKeys.has(overrideKey)) {
       errors.push(
         `The prior-year override "${overrideKey}" does not name an item, a note row, a subtotal or a total of the statements.`,
       );
     }
+  }
+  // The dividend's override is the amount that was distributed: `dividendInBrackets` decides how
+  // it prints, so its sign cannot.
+  if (
+    retainedEarnings &&
+    Object.hasOwn(priorOverrides, RETAINED_EARNINGS_ROW_KEYS.dividend) &&
+    priorOverrides[RETAINED_EARNINGS_ROW_KEYS.dividend]!.amount < 0
+  ) {
+    errors.push(
+      'The prior-year override of the dividend (retainedEarningsMovement.dividend) is the amount that was distributed, so it cannot be negative: type it as a positive number, and it prints in brackets or as a plain figure as dividendInBrackets says.',
+    );
   }
 
   return errors;

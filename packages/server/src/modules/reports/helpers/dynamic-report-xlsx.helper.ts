@@ -1,3 +1,4 @@
+import { splitReportBySign, type ShownFrom } from './dynamic-report-sign-split.helper.js';
 import type { DynamicReportNodeType } from './dynamic-report.helper.js';
 import { roundAmount, xlsxSheet, type XlsxColumn, type XlsxSheet } from './report-xlsx.helper.js';
 
@@ -6,7 +7,9 @@ import { roundAmount, xlsxSheet, type XlsxColumn, type XlsxSheet } from './repor
  * statement: which accounts make up each of its lines.
  *
  * - "Report": the report's tree from top to bottom. A heading's row has its total; under it, one
- *   row per account, with its ID and codes
+ *   row per account, with its ID and codes. Accounts are where the report shows them: a branch that
+ *   sends the balances of one side elsewhere (`oppositeSide`) has them under that other branch, as
+ *   on screen, with the branch the template places them under.
  * - "Not in the report": the accounts with a balance in the period that the report does not place
  *   anywhere, and what they add up to. When it has rows, the report's figures leave them out.
  */
@@ -46,6 +49,8 @@ type Row = {
   account: Entity | null;
   label: string | null;
   amount: number;
+  /** For an account the split by sign moved, where the template places it */
+  shownFrom?: ShownFrom;
 };
 
 /** Whether the balance shows as anything but zero */
@@ -67,7 +72,8 @@ export function dynamicReportSheets({
   const entityOf = (id: string, name: string): Entity =>
     entitiesById.get(id) ?? { id, name, sort_code: null, irs_code: null };
 
-  const childrenOf = Map.groupBy(template, node => {
+  const shown = splitReportBySign(template, id => amounts.get(id));
+  const childrenOf = Map.groupBy(shown, node => {
     const parent = String(node.parent);
     return ROOT_IDS.has(parent) ? 'report' : parent;
   });
@@ -101,6 +107,7 @@ export function dynamicReportSheets({
             account,
             label: account.name,
             amount,
+            shownFrom: 'shownFrom' in node ? node.shownFrom : undefined,
           });
         }
       }
@@ -149,6 +156,14 @@ export function dynamicReportSheets({
         { heading: 'Report line', width: 50, kind: 'text', value: row => row.path },
         { heading: 'Name', width: 34, kind: 'text', value: row => row.label },
         ...accountColumns,
+        {
+          heading: 'Placed in the template under',
+          width: 34,
+          kind: 'text',
+          value: row =>
+            row.shownFrom &&
+            `${row.shownFrom.branchText} (${row.shownFrom.side} balance shown here)`,
+        },
       ],
       rows: visit('report', []).rows,
       isBold: row => row.account === null,
