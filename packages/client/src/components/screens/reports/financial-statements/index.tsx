@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
@@ -8,13 +8,16 @@ import {
   useBusinessYearRange,
 } from '../../../../hooks/use-business-year-range.js';
 import { useInitializeFinancialStatementsSettings } from '../../../../hooks/use-initialize-financial-statements-settings.js';
+import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { t } from '../../../../i18n/index.js';
 import type { FinancialStatementsQuery } from '../../../../relay/__generated__/FinancialStatementsQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
+import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import {
   Empty,
@@ -25,8 +28,12 @@ import {
 } from '../../../ui/empty.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReportControls } from '../tax-form-print-kit/index.js';
+import { statementsFileName } from './document-format.js';
 import { parseSettings } from './settings-draft.js';
-import { SettingsEditor } from './settings-editor.js';
+import { SettingsEditor, type SavedStatementsSettings } from './settings-editor.js';
+import { StatementsChecks } from './statements-checks.js';
+import { StatementsDocument } from './statements-document.js';
+import { useStatementsDocument, type StatementsDocumentRead } from './use-statements-document.js';
 import { resolveStatementsYear } from './years.js';
 
 const financialStatementsQuery = graphql`
@@ -54,9 +61,11 @@ export function financialStatementsVariables(
 type StatementsInfo = FinancialStatementsQuery['response']['financialStatementsSettings'];
 
 /**
- * The tabs of the screen. The settings are the first; the document, the checks and finalizing
- * join them here, each with a value, a label and its content.
+ * The tabs of a year that has settings: the document as it prints, the checks of it, and the
+ * settings both are built from. Finalizing joins them here.
  */
+const DOCUMENT_TAB = 'document';
+const CHECKS_TAB = 'checks';
 const SETTINGS_TAB = 'settings';
 
 type TemplateLineProps = { label: string; name: string | null };
@@ -77,12 +86,18 @@ function TemplateLine({ label, name }: TemplateLineProps): ReactElement {
 }
 
 /**
- * The annual financial statements (דוחות כספיים) of a year: for now their settings, which say what
- * each statement row adds up from the year's dynamic report templates, the notes and who signs.
- * The year lives in the URL (`?year=`), so the annual audit can link to the year it closes; the
- * business is the active one.
+ * The annual financial statements (דוחות כספיים) of a year: the document as it prints, the checks
+ * that say whether it is ready, and the settings, which say what each statement row adds up from
+ * the year's dynamic report templates, the notes and who signs. The year lives in the URL
+ * (`?year=`), so the annual audit can link to the year it closes; the business is the active one.
  */
-export function FinancialStatements(): ReactElement {
+export const FinancialStatements = (): ReactElement => (
+  <RelayProvider>
+    <FinancialStatementsScreen />
+  </RelayProvider>
+);
+
+function FinancialStatementsScreen(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const yearParam = searchParams.get('year');
@@ -110,6 +125,21 @@ export function FinancialStatements(): ReactElement {
   const info = stored?.year === year ? stored : read?.year === year ? read : undefined;
   const settings = useMemo(() => parseSettings(info?.settings), [info?.settings]);
 
+  // The document and its checks are computed from the saved settings, so a year with none has
+  // neither, and each save is followed by another read.
+  const computed = useStatementsDocument(year, info?.settings == null);
+  const { refetch: refetchDocument } = computed;
+  const onSaved = useCallback(
+    (saved: SavedStatementsSettings) => {
+      setStored(saved);
+      void refetchDocument();
+    },
+    [refetchDocument],
+  );
+  usePrintDocumentTitle(statementsFileName(year));
+  // The tab the person chose; until then the document, which is what the screen is for.
+  const [tab, setTab] = useState(DOCUMENT_TAB);
+
   const { fetching: starting, initializeFinancialStatementsSettings } =
     useInitializeFinancialStatementsSettings();
   const start = useCallback(async () => {
@@ -119,24 +149,23 @@ export function FinancialStatements(): ReactElement {
     }
   }, [initializeFinancialStatementsSettings, year]);
 
-  const dirty = useRef(false);
-  const onDirtyChange = useCallback((next: boolean) => {
-    dirty.current = next;
-  }, []);
+  // The settings editor stays mounted behind the other tabs, so its draft outlives a look at the
+  // document; its tab says when there is something unsaved in it.
+  const [dirty, setDirty] = useState(false);
   const selectYear = useCallback(
     (next: number) => {
       if (
-        dirty.current &&
+        dirty &&
         !window.confirm(
           t('The settings have unsaved changes. Leave {year} without saving?', { year }),
         )
       ) {
         return;
       }
-      dirty.current = false;
+      setDirty(false);
       navigate({ search: `?year=${next}` }, { replace: true });
     },
-    [navigate, year],
+    [navigate, year, dirty],
   );
 
   // From the business's first year to the current one; the year shown stays listed outside it.
@@ -162,6 +191,7 @@ export function FinancialStatements(): ReactElement {
       description={t(
         'The annual statements the auditor signs: balance sheet, profit and loss, retained earnings and notes.',
       )}
+      hideHeaderInPrint
     >
       <ReportControls year={year} onYearChange={selectYear} years={years}>
         {info && (
@@ -176,7 +206,7 @@ export function FinancialStatements(): ReactElement {
       </ReportControls>
 
       {templateMissing && (
-        <Alert data-testid="template-hint">
+        <Alert className="print:hidden" data-testid="template-hint">
           <AlertTitle>{t('A dynamic report template is missing')}</AlertTitle>
           <AlertDescription>
             <p>
@@ -192,56 +222,86 @@ export function FinancialStatements(): ReactElement {
       )}
 
       {error && !info && (
-        <Alert variant="destructive" data-testid="statements-error">
+        <Alert variant="destructive" className="print:hidden" data-testid="statements-error">
           <AlertTitle>{t('Could not load the financial statements settings')}</AlertTitle>
           <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
         </Alert>
       )}
       {!info && fetching && <AccounterBarSpinner />}
 
-      {info && (
-        <Tabs defaultValue={SETTINGS_TAB}>
-          <TabsList>
-            <TabsTrigger value={SETTINGS_TAB}>{t('Settings')}</TabsTrigger>
+      {info && info.settings === null && (
+        <Empty className="border" data-testid="no-settings">
+          <EmptyHeader>
+            <EmptyTitle>{t('The statements of {year} have no settings yet', { year })}</EmptyTitle>
+            <EmptyDescription>
+              {info.inheritFromYear == null
+                ? t(
+                    'They will start from the standard layout of a small Israeli company. Rows are then linked to the template headings of the same name.',
+                  )
+                : t(
+                    'They will be copied from {fromYear}, with every note to be reviewed again. Rows are then linked to the template headings of the same name.',
+                    { fromYear: info.inheritFromYear },
+                  )}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" disabled={starting} data-testid="start-settings" onClick={start}>
+              {t('Start the settings')}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+
+      {info && info.settings !== null && (
+        <Tabs value={tab} onValueChange={setTab} className="print:block">
+          <TabsList className="print:hidden">
+            <TabsTrigger value={DOCUMENT_TAB}>{t('Document')}</TabsTrigger>
+            <TabsTrigger value={CHECKS_TAB}>
+              {t('Checks')}
+              {computed.failedChecks > 0 && (
+                <Badge variant="destructive" data-testid="failed-checks-count">
+                  {computed.failedChecks}
+                </Badge>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value={SETTINGS_TAB}>
+              {t('Settings')}
+              {dirty && (
+                <span
+                  role="img"
+                  aria-label={t('Unsaved changes')}
+                  title={t('Unsaved changes')}
+                  className="size-2 rounded-full bg-amber-500"
+                  data-testid="settings-unsaved-mark"
+                />
+              )}
+            </TabsTrigger>
           </TabsList>
-          <TabsContent value={SETTINGS_TAB}>
-            {info.settings === null ? (
-              <Empty className="border" data-testid="no-settings">
-                <EmptyHeader>
-                  <EmptyTitle>
-                    {t('The statements of {year} have no settings yet', { year })}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {info.inheritFromYear == null
-                      ? t(
-                          'They will start from the standard layout of a small Israeli company. Rows are then linked to the template headings of the same name.',
-                        )
-                      : t(
-                          'They will be copied from {fromYear}, with every note to be reviewed again. Rows are then linked to the template headings of the same name.',
-                          { fromYear: info.inheritFromYear },
-                        )}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button
-                    type="button"
-                    disabled={starting}
-                    data-testid="start-settings"
-                    onClick={start}
-                  >
-                    {t('Start the settings')}
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            ) : settings ? (
+          <TabsContent value={DOCUMENT_TAB}>
+            <StatementsRead read={computed} year={year}>
+              {statements => <StatementsDocument data={statements} fetching={computed.fetching} />}
+            </StatementsRead>
+          </TabsContent>
+          <TabsContent value={CHECKS_TAB} className="print:hidden">
+            <StatementsRead read={computed} year={year}>
+              {statements => <StatementsChecks data={statements} />}
+            </StatementsRead>
+          </TabsContent>
+          {/* Kept mounted while another tab shows, or leaving the tab would drop the draft */}
+          <TabsContent
+            value={SETTINGS_TAB}
+            forceMount
+            className="data-[state=inactive]:hidden print:hidden"
+          >
+            {settings ? (
               <SettingsEditor
                 // A draft belongs to one year
                 key={year}
                 year={year}
                 settings={settings}
                 templateNames={templateNames}
-                onSaved={setStored}
-                onDirtyChange={onDirtyChange}
+                onSaved={onSaved}
+                onDirtyChange={setDirty}
               />
             ) : (
               <Alert variant="destructive" data-testid="unreadable-settings">
@@ -255,5 +315,43 @@ export function FinancialStatements(): ReactElement {
         </Tabs>
       )}
     </PageLayout>
+  );
+}
+
+type StatementsReadProps = {
+  read: StatementsDocumentRead;
+  year: number;
+  children: (statements: NonNullable<StatementsDocumentRead['statements']>) => ReactElement;
+};
+
+/**
+ * What a tab that shows the computed statements shows around them: the wait, the failure, and the
+ * year the server built no document for. On screen only.
+ */
+function StatementsRead({ read, year, children }: StatementsReadProps): ReactElement {
+  const { statements, fetching, error } = read;
+  if (statements) {
+    return children(statements);
+  }
+  if (error) {
+    return (
+      <Alert variant="destructive" className="print:hidden" data-testid="document-error">
+        <AlertTitle>{t('Could not load the financial statements')}</AlertTitle>
+        <AlertDescription>{requestErrorMessage(error)}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (statements === undefined || fetching) {
+    return <AccounterBarSpinner />;
+  }
+  return (
+    <Empty className="border print:hidden" data-testid="no-document">
+      <EmptyHeader>
+        <EmptyTitle>{t('There are no statements for {year} yet', { year })}</EmptyTitle>
+        <EmptyDescription>
+          {t('Start the settings of the year, and its statements are built from them.')}
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
