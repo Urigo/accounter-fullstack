@@ -14,7 +14,10 @@ import {
   validateStatementsSettings,
   type StatementsSettings,
 } from '../helpers/settings.helper.js';
-import { starterStatementsSettings } from '../helpers/starter-settings.helper.js';
+import {
+  STARTER_LINK_NAMES,
+  starterStatementsSettings,
+} from '../helpers/starter-settings.helper.js';
 import { buildStatements } from '../helpers/statements-builder.helper.js';
 import { loadStatementsInput } from '../helpers/statements-data.helper.js';
 import type { ModelBlock, ModelRow, StatementsModel } from '../helpers/statements-model.helper.js';
@@ -124,6 +127,8 @@ function noteBlock(block: ModelBlock) {
         __typename: 'FinancialStatementsTableBlock' as const,
         columns: block.columns,
         tableRows: block.rows,
+        totalRow: block.totalRow,
+        headerGroups: block.headerGroups,
       };
     case 'breakdown':
       return {
@@ -173,6 +178,7 @@ function statementsInfo(
     retainedEarnings: model.retainedEarnings && {
       title: model.retainedEarnings.title,
       rows: model.retainedEarnings.rows.map(statementRow),
+      dividendInBrackets: model.retainedEarnings.dividendInBrackets,
     },
     notes: model.notes.map(note => ({ ...note, blocks: note.blocks.map(noteBlock) })),
     auditorReport: model.auditorReport && {
@@ -184,6 +190,7 @@ function statementsInfo(
       signatories: model.approval.signatories,
     },
     footnotes: model.footnotes,
+    integralNotesLine: model.integralNotesLine,
     checks: model.checks,
   };
 }
@@ -257,7 +264,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
     },
     initializeFinancialStatementsSettings: async (
       _,
-      { year, ownerId: requestedOwnerId, fromYear },
+      { year, ownerId: requestedOwnerId, fromYear, fromStandardLayout },
       { injector },
     ) => {
       try {
@@ -279,11 +286,13 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           ownerId,
           year,
           fromYear,
+          fromStandardLayout: fromStandardLayout === true,
           prepare: source =>
             settingsOrRefusal(
               linkRowsToTemplate(
                 source ? settingsForAnotherYear(source) : starterStatementsSettings(),
                 templates,
+                STARTER_LINK_NAMES,
               ),
             ),
         });

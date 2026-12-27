@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../../i18n/index.js';
@@ -6,7 +6,12 @@ import type { StatementsDocument_statements$key } from '../../../../relay/__gene
 import { Button } from '../../../ui/button.js';
 import { Blank, FormSheet, ReloadingFade } from '../tax-form-print-kit/index.js';
 import { DOCUMENT_CAPTIONS } from './document-captions.js';
-import { asOfYearEnd, hebrewLongDate } from './document-format.js';
+import {
+  asOfYearEnd,
+  cssString,
+  hebrewLongDate,
+  keepAbbreviationStops,
+} from './document-format.js';
 import { StatementTable } from './statement-table.js';
 import { StatementsNotes } from './statements-notes.js';
 
@@ -44,6 +49,7 @@ const documentFragment = graphql`
     }
     retainedEarnings {
       title
+      dividendInBrackets
       rows {
         ...StatementTable_rows
       }
@@ -57,6 +63,7 @@ const documentFragment = graphql`
       signerName
       signerTitle
       date
+      signatureLine
     }
     approval {
       date
@@ -69,9 +76,24 @@ const documentFragment = graphql`
       marker
       text
     }
+    integralNotesLine
     ...StatementsNotes_statements
   }
 `;
+
+/**
+ * The custom property the printed pages read the company's name from, for their running header
+ * (`@page statements` in `index.css`). A page's margin takes its values from the root element.
+ */
+export const COMPANY_PROPERTY = '--statements-company';
+
+/**
+ * The custom property the printed pages read the draft mark from: every page but the cover has it
+ * in its top corner while the statements are not final, so a page a long note continues on is not
+ * taken for a final one. The mark in each section's header stays as well: it is what the screen
+ * shows, and what a browser that draws no page margin boxes prints.
+ */
+export const DRAFT_PROPERTY = '--statements-draft';
 
 /** The serif face and the text size of the whole document, on screen as in print */
 const DOCUMENT_STYLE = 'font-serif text-sm leading-relaxed';
@@ -106,7 +128,9 @@ function DocumentSection({
         <header className="relative mb-6 text-center">
           {draft && (
             <span
-              className="absolute end-0 top-0 border border-gray-900 px-2 text-xs font-bold tracking-widest"
+              // A pixel under the top: at the very top of a section that starts a printed page,
+              // the browser draws the mark's upper border at the foot of the page before
+              className="absolute end-0 top-px border border-gray-900 px-2 text-xs font-bold tracking-widest"
               data-testid="draft-mark"
             >
               {DOCUMENT_CAPTIONS.draft}
@@ -119,6 +143,21 @@ function DocumentSection({
       )}
       {children}
     </FormSheet>
+  );
+}
+
+/**
+ * The line under a statement that says the notes are part of the statements, small, as filed
+ * statements print it. The server words it; with none, nothing prints.
+ */
+function IntegralNotesLine({ line }: { line: string | null | undefined }): ReactElement | null {
+  if (!line) {
+    return null;
+  }
+  return (
+    <p dir="rtl" className="mt-6 break-before-avoid text-xs" data-testid="integral-notes-line">
+      {line}
+    </p>
   );
 }
 
@@ -137,7 +176,8 @@ type Props = {
  * when there is one, the balance sheet with who approved it, the profit and loss with the retained
  * earnings movement, and the notes. Hebrew and right to left whatever the interface language is.
  * Each section is a sheet of the print kit, so the page prints as the document alone, on A4, a
- * section per page.
+ * section per page. Every printed page but the cover has the company's name on top and its number
+ * at the bottom (`@page statements` in `index.css`).
  */
 export function StatementsDocument({ data, fetching, toolbar, notice }: Props): ReactElement {
   const statements = useFragment(documentFragment, data);
@@ -154,15 +194,34 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
     auditorReport,
     approval,
     footnotes,
+    integralNotesLine,
   } = statements;
   const draft = statements.status === 'DRAFT';
   const table = { year, hasComparatives, noteCaption: titles.note, currency: titles.currency };
   const section = { company: company.name, draft };
+  // The running header of the printed pages: the company's name, handed to the page rule
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty(COMPANY_PROPERTY, cssString(company.name));
+    return () => {
+      root.style.removeProperty(COMPANY_PROPERTY);
+    };
+  }, [company.name]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty(DRAFT_PROPERTY, cssString(draft ? DOCUMENT_CAPTIONS.draft : ''));
+    return () => {
+      root.style.removeProperty(DRAFT_PROPERTY);
+    };
+  }, [draft]);
   const approvalDate = hebrewLongDate(approval.date);
   const reportDate = hebrewLongDate(auditorReport?.date);
 
   return (
-    <div className="flex flex-col gap-4 print:block" data-testid="statements-document">
+    <div
+      className="financial-statements-document flex flex-col gap-4 print:block"
+      data-testid="statements-document"
+    >
       <div className="flex flex-wrap items-center justify-end gap-3 print:hidden">
         {toolbar}
         <Button
@@ -175,6 +234,11 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
           {t('Print / Save PDF')}
         </Button>
       </div>
+      <p className="text-end text-xs text-gray-500 print:hidden" data-testid="print-hint">
+        {t(
+          'The company name on top of each page, the page numbers and the draft mark on every page print from Chrome and Edge; other browsers may leave them out.',
+        )}
+      </p>
       {notice != null && <div className="flex flex-col gap-2 print:hidden">{notice}</div>}
 
       <ReloadingFade fetching={fetching}>
@@ -215,12 +279,18 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
           <DocumentSection testId="section-auditorReport" title={auditorReport.title} {...section}>
             <div className="flex flex-col gap-3">
               {auditorReport.paragraphs.map((paragraph, index) => (
-                <p key={index} className="whitespace-pre-line text-justify">
-                  {paragraph}
+                <p key={index} dir="rtl" className="whitespace-pre-line text-justify">
+                  {keepAbbreviationStops(paragraph)}
                 </p>
               ))}
             </div>
             <div className="mt-10 break-inside-avoid" data-testid="auditor-signature">
+              {auditorReport.signatureLine && (
+                // The same line the signatories of the statements sign on
+                <div className="mt-12 w-48" data-testid="auditor-signature-line">
+                  <Blank className="w-full" />
+                </div>
+              )}
               <p className="font-bold">{auditorReport.signerName}</p>
               <p>{auditorReport.signerTitle}</p>
               {reportDate && (
@@ -245,6 +315,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
             footnotes={footnotes}
             {...table}
           />
+          <IntegralNotesLine line={integralNotesLine} />
           <div className="mt-10 break-inside-avoid" data-testid="approval">
             <p>
               {DOCUMENT_CAPTIONS.approvalDate}:{' '}
@@ -277,7 +348,11 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
             {...table}
           />
           {retainedEarnings && (
-            <div className="mt-10 break-inside-avoid">
+            // The server writes the dividend as it prints, in brackets or plain: nothing is added
+            <div
+              className="mt-10 break-inside-avoid"
+              data-dividend-in-brackets={retainedEarnings.dividendInBrackets}
+            >
               <h3 className="mb-3 text-center font-bold underline underline-offset-4">
                 {retainedEarnings.title}
               </h3>
@@ -290,6 +365,7 @@ export function StatementsDocument({ data, fetching, toolbar, notice }: Props): 
               />
             </div>
           )}
+          <IntegralNotesLine line={integralNotesLine} />
         </DocumentSection>
 
         {notes.length > 0 && (

@@ -76,12 +76,62 @@ describe('starterStatementsSettings', () => {
     ]);
   });
 
-  it('moves suppliers that were paid ahead to the advances row of the debtors', () => {
+  it('does not split the suppliers by sign, and keeps the advances row for who wants it', () => {
     const { balanceSheet } = starterStatementsSettings().statements;
     const suppliers = items(balanceSheet).find(item => item.key === 'suppliers');
     const debtors = items(balanceSheet).find(item => item.key === 'debtors');
-    expect(suppliers?.splitBySignTo).toBe('debtors.supplierAdvances');
+    expect(suppliers).not.toHaveProperty('splitBySignTo');
+    expect(suppliers).not.toHaveProperty('splitBy');
+    expect(items(balanceSheet).some(item => item.splitBySignTo !== undefined)).toBe(false);
+    // a note row prints only when it has a figure, so the empty advances row is left out
     expect(debtors?.noteRows?.map(row => row.key)).toContain('debtors.supplierAdvances');
+  });
+
+  it('puts the non-current assets after the current ones, each counted in the total alone', () => {
+    const { balanceSheet } = starterStatementsSettings().statements;
+    const keys = balanceSheet.map(row => row.key);
+    expect(keys.slice(keys.indexOf('currentAssets'), keys.indexOf('totalAssets') + 1)).toEqual([
+      'currentAssets',
+      'longTermInvestments',
+      'intangibleAssets',
+      'fixedAssets',
+      'totalAssets',
+    ]);
+    expect(balanceSheet.find(row => row.key === 'totalAssets')).toMatchObject({
+      kind: 'total',
+      terms: [
+        { key: 'currentAssets', sign: 1 },
+        { key: 'longTermInvestments', sign: 1 },
+        { key: 'intangibleAssets', sign: 1 },
+        { key: 'fixedAssets', sign: 1 },
+      ],
+    });
+  });
+
+  it('names the lines of the profit and loss as the filed statements do', () => {
+    const { profitAndLoss } = starterStatementsSettings().statements;
+    const labels = Object.fromEntries(profitAndLoss.map(row => [row.key, row.label]));
+    expect(labels).toMatchObject({
+      operatingProfit: 'רווח הפעלה',
+      financeIncome: 'הכנסות (הוצאות) מימון, נטו',
+      netProfit: 'רווח נקי השנה',
+    });
+    expect(profitAndLoss.find(row => row.key === 'operatingProfit')).toMatchObject({
+      labelWhenNegative: 'הפסד הפעלה',
+    });
+    // one caption for both signs
+    expect(profitAndLoss.find(row => row.key === 'financeIncome')).not.toHaveProperty(
+      'labelWhenNegative',
+    );
+  });
+
+  it('points the income tax line at the tax note', () => {
+    const settings = starterStatementsSettings();
+    const incomeTax = items(settings.statements.profitAndLoss).find(
+      item => item.key === 'incomeTax',
+    );
+    expect(incomeTax?.noteKey).toBe('incomeTax');
+    expect(settings.notes.map(note => note.key)).toContain('incomeTax');
   });
 
   it('ties the retained earnings movement to the balance sheet item and the result of the year', () => {
@@ -93,8 +143,8 @@ describe('starterStatementsSettings', () => {
     expect(settings.statements.profitAndLoss.at(-1)).toMatchObject({
       kind: 'total',
       key: 'netProfit',
-      label: 'רווח לתקופה',
-      labelWhenNegative: 'הפסד לתקופה',
+      label: 'רווח נקי השנה',
+      labelWhenNegative: 'הפסד השנה',
     });
   });
 

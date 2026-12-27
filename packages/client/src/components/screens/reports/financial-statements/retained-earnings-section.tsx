@@ -1,10 +1,15 @@
 import type { ReactElement } from 'react';
 import { t } from '../../../../i18n/index.js';
 import { Alert, AlertDescription } from '../../../ui/alert.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { Label } from '../../../ui/label.js';
 import { TextField, type ChangeSettings } from './fields.js';
 import { NodePicker } from './node-picker.js';
-import { updateRetainedEarnings, type NodeOption } from './settings-draft.js';
+import {
+  setDividendInBrackets,
+  updateRetainedEarnings,
+  type NodeOption,
+} from './settings-draft.js';
 import type { RetainedEarningsLabels, StatementsSettings } from './settings-types.js';
 
 function labelNames(): [keyof RetainedEarningsLabels, string][] {
@@ -63,6 +68,23 @@ export function RetainedEarningsSection({
             onChange(current => updateRetainedEarnings(current, r => ({ ...r, dividendNodeIds })))
           }
         />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label className="h-9">
+          <Checkbox
+            checked={retained.dividendInBrackets !== false}
+            data-testid="dividend-in-brackets"
+            onCheckedChange={checked =>
+              onChange(current => setDividendInBrackets(current, checked === true))
+            }
+          />
+          {t('Print the dividend in brackets')}
+        </Label>
+        <p className="text-xs text-gray-500">
+          {t(
+            'Without brackets it prints as a plain figure, for a dividend line whose caption says it is deducted. The closing balance is the same.',
+          )}
+        </p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         {labelNames().map(([name, label]) => (

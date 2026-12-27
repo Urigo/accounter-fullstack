@@ -21,6 +21,8 @@ export type ClaimingRow = {
   itemKey: string;
   nodeIds: readonly string[];
   splitBySignTo?: string;
+  /** how `splitBySignTo` decides: each account on its own (the default), or the row's net */
+  splitBy?: 'account' | 'net';
 };
 
 /** The items and note rows of a statement, in the order of the settings. */
@@ -29,9 +31,9 @@ export function claimingRowsOf(rows: readonly StatementRow[]): ClaimingRow[] {
     if (row.kind !== 'item') {
       return [];
     }
-    const { key, label, side, nodeIds, splitBySignTo } = row;
+    const { key, label, side, nodeIds, splitBySignTo, splitBy } = row;
     return [
-      { key, kind: 'item' as const, label, side, itemKey: key, nodeIds, splitBySignTo },
+      { key, kind: 'item' as const, label, side, itemKey: key, nodeIds, splitBySignTo, splitBy },
       ...(row.noteRows ?? []).map(noteRow => ({
         key: noteRow.key,
         kind: 'noteRow' as const,
@@ -40,6 +42,7 @@ export function claimingRowsOf(rows: readonly StatementRow[]): ClaimingRow[] {
         itemKey: key,
         nodeIds: noteRow.nodeIds,
         splitBySignTo: noteRow.splitBySignTo,
+        splitBy: noteRow.splitBy,
       })),
     ];
   });

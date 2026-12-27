@@ -184,15 +184,24 @@ export class FinancialStatementsProvider {
    * Gives a year that has no settings its first ones, in one transaction: reads the year they are
    * copied from (`fromYear`, else the latest earlier year that has settings), has `prepare` turn
    * them into the new year's (it gets null when there is no year to copy), and stores the result.
-   * Refuses a year that already has settings, and a `fromYear` that has none.
+   * With `fromStandardLayout` no year is read, and `prepare` gets null even when an earlier year
+   * has settings. Refuses a year that already has settings, a `fromYear` that has none, and
+   * `fromStandardLayout` together with a `fromYear`.
    */
   public async initializeSettings(params: {
     ownerId: string;
     year: number;
     fromYear?: number | null;
+    fromStandardLayout?: boolean;
     prepare: (source: StatementsSettings | null) => StatementsSettings;
   }): Promise<FinancialStatementsRow> {
-    const { ownerId, year, fromYear, prepare } = params;
+    const { ownerId, year, fromYear, fromStandardLayout = false, prepare } = params;
+    if (fromStandardLayout && fromYear != null) {
+      throw new GraphQLError(
+        `The financial statements of ${year} can start from the settings of ${fromYear} or from the standard layout, not from both; send fromYear or fromStandardLayout.`,
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
     const alreadySet = () =>
       new GraphQLError(
         `The financial statements of ${year} already have settings; save changes to them instead of initializing the year again.`,
@@ -202,10 +211,13 @@ export class FinancialStatementsProvider {
       if (await this.getByYear(ownerId, year, client)) {
         throw alreadySet();
       }
-      const source =
-        fromYear == null
-          ? await this.getLatestBefore(ownerId, year, client)
-          : await this.getByYear(ownerId, fromYear, client);
+      let source: FinancialStatementsRow | null | undefined = null;
+      if (!fromStandardLayout) {
+        source =
+          fromYear == null
+            ? await this.getLatestBefore(ownerId, year, client)
+            : await this.getByYear(ownerId, fromYear, client);
+      }
       if (fromYear != null && !source) {
         throw new GraphQLError(
           `No financial statements settings are saved for ${fromYear}, so ${year} cannot start from them.`,

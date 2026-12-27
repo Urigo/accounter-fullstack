@@ -33,3 +33,22 @@ export const DOCUMENT_CAPTIONS = {
     'דצמבר',
   ],
 } as const;
+
+/**
+ * The captions the document prints when the settings give no others, as the server holds them
+ * (`STATEMENTS_CAPTIONS`, `currencyCaption` and `INTEGRAL_NOTES_LINE` in the financial statements
+ * module). They are shown only as the placeholders of the settings form: the document itself
+ * prints the captions the server sends.
+ */
+export const DEFAULT_TITLES = {
+  document: 'דוחות כספיים',
+  balanceSheet: 'מאזן',
+  profitAndLoss: 'דוח רווח והפסד',
+  notes: 'ביאורים לדוחות הכספיים',
+  contents: 'תוכן העניינים',
+  note: 'ביאור',
+  currency: 'ש"ח',
+} as const;
+
+export const DEFAULT_INTEGRAL_NOTES_LINE =
+  'הביאורים המצורפים מהווים חלק בלתי נפרד מהדוחות הכספיים.';

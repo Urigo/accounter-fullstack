@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addBlock,
+  addHeaderGroup,
   addNote,
   addNoteRow,
   addTableColumn,
@@ -9,26 +10,44 @@ import {
   countFlags,
   findFlags,
   formatSettings,
+  headerGroupsSpan,
+  moveBlock,
   moveNote,
   moveNoteRow,
   nodeOptions,
+  orphanOverrides,
+  overridableRows,
+  parseAmount,
   parseSettings,
   parseStructure,
+  printsIntegralNotesLine,
   refusalSentences,
   removeBlock,
   removeNote,
   removeNoteRow,
+  removePriorOverride,
   removeTableColumn,
   removeTableRow,
   serializeSettings,
   setAlwaysShow,
+  setAuditorSignatureLine,
   setBlock,
+  setDividendInBrackets,
+  setHeaderGroups,
+  setIntegralNotesLine,
   setLabelWhenNegative,
   setLinks,
+  setNoteKey,
+  setPriorOverrideAmount,
+  setPriorOverrideRemark,
   setRowLabel,
+  setSplitBy,
   setSplitBySignTo,
   setTableCell,
   setTableColumnName,
+  setTableTotalRow,
+  setTitle,
+  setZeroText,
   splitTargets,
   unusedKey,
   updateRetainedEarnings,
@@ -166,6 +185,36 @@ describe('rows of a statement', () => {
     // the suppliers sent it their debit balances
     expect('splitBySignTo' in item(removed, 'suppliers')).toBe(false);
 
+    // and how a row decided what to send goes with where it sent it: alone it is refused
+    const byNet = setSplitBy(settingsFixture(), 'balanceSheet', 'suppliers', 'net');
+    const withNoteRowSplit = mapNoteRowForTest(byNet);
+    const cleaned = removeNoteRow(
+      withNoteRowSplit,
+      'balanceSheet',
+      'debtors',
+      'debtors.supplierAdvances',
+    );
+    expect(item(cleaned, 'suppliers')).not.toHaveProperty('splitBySignTo');
+    expect(item(cleaned, 'suppliers')).not.toHaveProperty('splitBy');
+    expect(item(cleaned, 'debtors').noteRows![0]).toEqual({
+      key: 'debtors.government',
+      label: 'מוסדות ממשלתיים',
+      nodeIds: ['bs-government'],
+    });
+    // a row that sends elsewhere is left as it is
+    const elsewhere = setSplitBy(
+      setSplitBySignTo(settingsFixture(), 'balanceSheet', 'suppliers', 'cash'),
+      'balanceSheet',
+      'suppliers',
+      'net',
+    );
+    expect(
+      item(
+        removeNoteRow(elsewhere, 'balanceSheet', 'debtors', 'debtors.supplierAdvances'),
+        'suppliers',
+      ),
+    ).toMatchObject({ splitBySignTo: 'cash', splitBy: 'net' });
+
     const none = removeNoteRow(removed, 'balanceSheet', 'debtors', 'debtors.government');
     expect('noteRows' in item(none, 'debtors')).toBe(false);
     expect(none.priorOverrides).toEqual({});
@@ -243,6 +292,28 @@ describe('notes', () => {
     ]);
   });
 
+  it('moves a block up and down, and not past either end', () => {
+    const settings = addBlock(settingsFixture(), 'general', 'table');
+    const types = (next: StatementsSettings) => next.notes[0]!.blocks.map(block => block.type);
+    expect(types(settings)).toEqual(['text', 'table']);
+    expect(types(moveBlock(settings, 'general', 1, -1))).toEqual(['table', 'text']);
+    expect(types(moveBlock(settings, 'general', 0, 1))).toEqual(['table', 'text']);
+    expect(types(moveBlock(settings, 'general', 0, -1))).toEqual(['text', 'table']);
+    expect(types(moveBlock(settings, 'general', 1, 1))).toEqual(['text', 'table']);
+    // the given settings are left alone
+    expect(types(settings)).toEqual(['text', 'table']);
+  });
+
+  it('sets the note an item refers to, and leaves the field out for none', () => {
+    const settings = settingsFixture();
+    const pointed = setNoteKey(settings, 'balanceSheet', 'cash', 'general');
+    expect(item(pointed, 'cash').noteKey).toBe('general');
+    expect(item(settings, 'cash')).not.toHaveProperty('noteKey');
+    expect(item(setNoteKey(pointed, 'balanceSheet', 'cash', null), 'cash')).not.toHaveProperty(
+      'noteKey',
+    );
+  });
+
   it('keeps every row of a table as wide as its columns', () => {
     let table: StatementTableBlock = { type: 'table', columns: ['סוג הנכס'], rows: [] };
     table = addTableRow(table);
@@ -265,6 +336,111 @@ describe('notes', () => {
       rows: [['33%'], ['']],
     });
     expect(removeTableRow(table, 0).rows).toEqual([['', '']]);
+  });
+});
+
+describe('prior-year figures', () => {
+  it('lists the rows that have a figure, then the four rows of the movement', () => {
+    const groups = overridableRows(settingsFixture());
+    expect(groups.map(group => group.group)).toEqual([
+      'balanceSheet',
+      'profitAndLoss',
+      'retainedEarnings',
+    ]);
+    expect(groups[0]!.rows.map(row => [row.key, row.kind])).toEqual([
+      ['cash', 'item'],
+      ['customers', 'item'],
+      ['debtors', 'item'],
+      ['debtors.government', 'noteRow'],
+      ['debtors.supplierAdvances', 'noteRow'],
+      ['currentAssets', 'subtotal'],
+      ['suppliers', 'item'],
+      ['retainedEarnings', 'item'],
+    ]);
+    expect(groups[2]!.rows).toEqual([
+      {
+        key: 'retainedEarningsMovement.opening',
+        label: 'יתרת עודפים ליום 1 בינואר',
+        kind: 'movement',
+      },
+      { key: 'retainedEarningsMovement.profit', label: 'רווח נקי לשנה', kind: 'movement' },
+      { key: 'retainedEarningsMovement.dividend', label: 'דיבידנד שחולק בשנה', kind: 'movement' },
+      {
+        key: 'retainedEarningsMovement.closing',
+        label: 'יתרת עודפים ליום 31 בדצמבר',
+        kind: 'movement',
+      },
+    ]);
+    // no movement, no movement rows
+    expect(
+      overridableRows({ ...settingsFixture(), retainedEarnings: null }).map(group => group.group),
+    ).toEqual(['balanceSheet', 'profitAndLoss']);
+  });
+
+  it('sets an amount with no remark, keeps the remark of a row that has one', () => {
+    const settings = settingsFixture();
+    const typed = setPriorOverrideAmount(settings, 'cash', 16_000);
+    expect(typed.priorOverrides['cash']).toEqual({ amount: 16_000 });
+    expect(
+      setPriorOverrideAmount(settings, 'debtors.government', 900).priorOverrides[
+        'debtors.government'
+      ],
+    ).toEqual({ amount: 900, remark: 'reclassified' });
+    expect(settings.priorOverrides).not.toHaveProperty('cash');
+  });
+
+  it('sets a remark only on a row that has an amount, and leaves an empty one out', () => {
+    const settings = settingsFixture();
+    expect(setPriorOverrideRemark(settings, 'cash', 'x')).toBe(settings);
+    expect(
+      setPriorOverrideRemark(settings, 'debtors.government', '').priorOverrides[
+        'debtors.government'
+      ],
+    ).toEqual({ amount: 1200 });
+    expect(
+      setPriorOverrideRemark(settings, 'debtors.government', 'As signed').priorOverrides[
+        'debtors.government'
+      ],
+    ).toEqual({ amount: 1200, remark: 'As signed' });
+  });
+
+  it('removes an override, and names the ones whose row is gone', () => {
+    const settings = settingsFixture();
+    expect(removePriorOverride(settings, 'debtors.government').priorOverrides).toEqual({});
+    expect(removePriorOverride(settings, 'cash')).toBe(settings);
+    expect(orphanOverrides(settings)).toEqual([]);
+    const stale = {
+      ...settings,
+      retainedEarnings: null,
+      priorOverrides: {
+        gone: { amount: 1, remark: '' },
+        'retainedEarningsMovement.opening': { amount: 2, remark: '' },
+        cash: { amount: 3, remark: '' },
+      },
+    };
+    expect(orphanOverrides(stale)).toEqual(['gone', 'retainedEarningsMovement.opening']);
+  });
+
+  it('reads a typed amount, and nothing from text that is not one', () => {
+    expect(parseAmount('1500')).toBe(1500);
+    expect(parseAmount(' 1,234,567.89 ')).toBe(1_234_567.89);
+    expect(parseAmount('-250')).toBe(-250);
+    expect(parseAmount('\u2212250')).toBe(-250);
+    expect(parseAmount('.5')).toBe(0.5);
+    expect(parseAmount('12.')).toBe(12);
+    for (const text of ['', ' ', '-', '.', '1e5', '(100)', '12a', '1.2.3', 'Infinity']) {
+      expect(parseAmount(text), text).toBeNull();
+    }
+  });
+
+  it('reads a comma only between groups of three digits', () => {
+    expect(parseAmount('1,500')).toBe(1500);
+    expect(parseAmount('-12,345.5')).toBe(-12_345.5);
+    expect(parseAmount('999,999,999')).toBe(999_999_999);
+    // a decimal comma, a slip of the hand or a group of the wrong size is never guessed at
+    for (const text of ['1,5', '1,00', '1,50', '12,34', '1,2345', '1234,567', ',500', '1,', '1,,500', '1,500,5', '1.5,000', '0,5']) {
+      expect(parseAmount(text), text).toBeNull();
+    }
   });
 });
 
@@ -317,5 +493,115 @@ describe('template nodes and flags', () => {
     const known = findFlags(settings, { balanceSheet: BALANCE_SHEET_NODES, profitAndLoss: null });
     expect(known.missingDividendNodes).toEqual(['bs-old-dividend']);
     expect(countFlags(known).missing).toBe(2);
+  });
+});
+
+/** The fixture's government note row, sending its other side to the advances row by its net. */
+function mapNoteRowForTest(settings: StatementsSettings): StatementsSettings {
+  return setSplitBy(
+    setSplitBySignTo(settings, 'balanceSheet', 'debtors.government', 'debtors.supplierAdvances'),
+    'balanceSheet',
+    'debtors.government',
+    'net',
+  );
+}
+
+describe('wording and print options', () => {
+  it('keeps a caption only while it has text, and drops the part when none is left', () => {
+    const settings = settingsFixture();
+    const one = setTitle(settings, 'note', 'באור');
+    expect(one.titles).toEqual({ note: 'באור' });
+    expect(setTitle(one, 'currency', 'אלפי ש"ח').titles).toEqual({
+      note: 'באור',
+      currency: 'אלפי ש"ח',
+    });
+    expect(setTitle(one, 'note', '   ')).not.toHaveProperty('titles');
+    expect(settings).not.toHaveProperty('titles');
+  });
+
+  it('tells the standard line under each statement from no line', () => {
+    const settings = settingsFixture();
+    expect(printsIntegralNotesLine(settings)).toBe(true);
+    const own = setIntegralNotesLine(settings, 'שורה בדויה.');
+    expect(own.texts).toEqual({ integralNotesLine: 'שורה בדויה.' });
+    expect(printsIntegralNotesLine(own)).toBe(true);
+    const off = setIntegralNotesLine(own, false);
+    expect(off.texts).toEqual({ integralNotesLine: '' });
+    expect(printsIntegralNotesLine(off)).toBe(false);
+    // the standard line again: nothing is written
+    expect(setIntegralNotesLine(off, null)).not.toHaveProperty('texts');
+    expect(setIntegralNotesLine(own, '  ')).not.toHaveProperty('texts');
+  });
+
+  it('writes the zero text only where it is not the dash', () => {
+    const settings = settingsFixture();
+    const zero = setZeroText(settings, 'statements', '0');
+    expect(zero.zeroText).toEqual({ statements: '0' });
+    expect(setZeroText(zero, 'notes', '0').zeroText).toEqual({ statements: '0', notes: '0' });
+    expect(setZeroText(zero, 'statements', '-')).not.toHaveProperty('zeroText');
+  });
+
+  it('writes the dividend brackets and the auditor line only off their defaults', () => {
+    const settings = settingsFixture();
+    const plain = setDividendInBrackets(settings, false);
+    expect(plain.retainedEarnings?.dividendInBrackets).toBe(false);
+    expect(setDividendInBrackets(plain, true).retainedEarnings).not.toHaveProperty(
+      'dividendInBrackets',
+    );
+    // no movement, nothing to set
+    const without = { ...settings, retainedEarnings: null };
+    expect(setDividendInBrackets(without, false).retainedEarnings).toBeNull();
+
+    const signed = setAuditorSignatureLine(settings, true);
+    expect(signed.auditorReport.signatureLine).toBe(true);
+    expect(setAuditorSignatureLine(signed, false).auditorReport).not.toHaveProperty(
+      'signatureLine',
+    );
+  });
+
+  it('decides by the net only on a row that sends its other side somewhere', () => {
+    const settings = settingsFixture();
+    const rowOf = (from: typeof settings, key: string) =>
+      from.statements.balanceSheet.find(row => row.key === key);
+    const net = setSplitBy(settings, 'balanceSheet', 'suppliers', 'net');
+    expect(rowOf(net, 'suppliers')).toMatchObject({ splitBy: 'net' });
+    expect(rowOf(setSplitBy(net, 'balanceSheet', 'suppliers', 'account'), 'suppliers')).not.toHaveProperty(
+      'splitBy',
+    );
+    // cash sends nothing
+    expect(rowOf(setSplitBy(settings, 'balanceSheet', 'cash', 'net'), 'cash')).not.toHaveProperty(
+      'splitBy',
+    );
+    // and a row that stops sending forgets how it decided
+    const stopped = rowOf(setSplitBySignTo(net, 'balanceSheet', 'suppliers', null), 'suppliers');
+    expect(stopped).not.toHaveProperty('splitBy');
+    expect(stopped).not.toHaveProperty('splitBySignTo');
+    // another target keeps it
+    expect(
+      rowOf(setSplitBySignTo(net, 'balanceSheet', 'suppliers', 'cash'), 'suppliers'),
+    ).toMatchObject({ splitBySignTo: 'cash', splitBy: 'net' });
+  });
+
+  it('marks the total row of a table and groups its columns', () => {
+    const table: StatementTableBlock = {
+      type: 'table',
+      columns: ['', 'עלות', 'פחת'],
+      rows: [['מחשבים', '9,000', '3,000']],
+    };
+    expect(setTableTotalRow(table, true)).toMatchObject({ totalRow: true });
+    expect(setTableTotalRow(setTableTotalRow(table, true), false)).toEqual(table);
+
+    const first = addHeaderGroup(table);
+    expect(first.headerGroups).toEqual([{ label: '', span: 3 }]);
+    expect(headerGroupsSpan(first)).toBe(3);
+    // all the columns are covered: one more is one too many, for the person to fix
+    expect(headerGroupsSpan(addHeaderGroup(first))).toBe(4);
+    const narrowed = setHeaderGroups(table, [{ label: '', span: 1 }]);
+    expect(addHeaderGroup(narrowed).headerGroups).toEqual([
+      { label: '', span: 1 },
+      { label: '', span: 2 },
+    ]);
+    expect(setHeaderGroups(first, [])).toEqual(table);
+    expect(headerGroupsSpan(table)).toBe(0);
   });
 });

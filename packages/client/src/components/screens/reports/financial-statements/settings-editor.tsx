@@ -12,6 +12,7 @@ import { Spinner } from '../../../ui/spinner.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import type { ChangeSettings } from './fields.js';
 import { NotesSection } from './notes-section.js';
+import { PriorYearSection } from './prior-year-section.js';
 import { RetainedEarningsSection } from './retained-earnings-section.js';
 import {
   countFlags,
@@ -26,6 +27,7 @@ import { SigningSection } from './signing-section.js';
 import { useStatementTemplates } from './statement-templates.js';
 import { StatementsSection } from './statements-section.js';
 import { StructureDialog } from './structure-dialog.js';
+import { WordingSection } from './wording-section.js';
 
 /** What a save hands back: the year's settings as the server now holds them. */
 export type SavedStatementsSettings = NonNullable<
@@ -179,6 +181,8 @@ export function SettingsEditor({
           <TabsTrigger value="profitAndLoss">{t('Profit and loss')}</TabsTrigger>
           <TabsTrigger value="retainedEarnings">{t('Retained earnings')}</TabsTrigger>
           <TabsTrigger value="notes">{t('Notes')}</TabsTrigger>
+          <TabsTrigger value="priorYear">{t('Prior year')}</TabsTrigger>
+          <TabsTrigger value="wording">{t('Wording')}</TabsTrigger>
           <TabsTrigger value="signing">{t('Signing')}</TabsTrigger>
         </TabsList>
         <TabsContent value="balanceSheet">
@@ -208,6 +212,12 @@ export function SettingsEditor({
         </TabsContent>
         <TabsContent value="notes">
           <NotesSection settings={draft} onChange={change} />
+        </TabsContent>
+        <TabsContent value="priorYear">
+          <PriorYearSection settings={draft} onChange={change} />
+        </TabsContent>
+        <TabsContent value="wording">
+          <WordingSection settings={draft} onChange={change} />
         </TabsContent>
         <TabsContent value="signing">
           <SigningSection settings={draft} onChange={change} />

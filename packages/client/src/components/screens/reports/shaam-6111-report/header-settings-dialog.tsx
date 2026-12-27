@@ -2,8 +2,11 @@
 
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
-import { AuditOpinionType, IfrsReportingOption } from '../../../../gql/schema-types.js';
-import type { Shaam6111HeaderInput } from '../../../../gql/schema-types.js';
+import type {
+  AuditOpinionType,
+  IfrsReportingOption,
+  Shaam6111HeaderInput,
+} from '../../../../gql/schema-types.js';
 import { useUpdateShaam6111Settings } from '../../../../hooks/use-update-shaam6111-settings.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -24,7 +27,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { getAuditOpinionTypeText, getIfrsReportingOptionText } from './header-labels.js';
+import {
+  AUDIT_OPINION_OPTIONS,
+  choiceOptionLabel,
+  IFRS_REPORTING_OPTIONS,
+  type ChoiceOption,
+} from './header-labels.js';
 
 /**
  * The header values the dialog starts from: what the report currently uses. `isPartnership` is
@@ -38,6 +46,12 @@ export type HeaderSettingsValues = {
   ifrsReportingOption?: IfrsReportingOption | null;
   amountsInThousands?: boolean | null;
   auditOpinionType?: AuditOpinionType | null;
+};
+
+/** An answer as the select lists it: its number in the file and the form's text */
+const optionLabel = <T extends string>(options: readonly ChoiceOption<T>[], value: T): string => {
+  const option = options.find(candidate => candidate.value === value);
+  return option ? choiceOptionLabel(option) : value;
 };
 
 const booleanText = (value: boolean) => (value ? 'כן' : 'לא');
@@ -182,33 +196,33 @@ export function HeaderSettingsDialog({
           <EnumField
             label="חוות דעת המבקר"
             value={values.auditOpinionType}
-            options={Object.values(AuditOpinionType)}
-            getText={getAuditOpinionTypeText}
+            options={AUDIT_OPINION_OPTIONS.map(option => option.value)}
+            getText={value => optionLabel(AUDIT_OPINION_OPTIONS, value)}
             onChange={value => set('auditOpinionType', value)}
           />
           <EnumField
-            label="הסכומים באלפים"
+            label="הסכום באלפי שקלים / דולרים"
             value={values.amountsInThousands == null ? null : String(values.amountsInThousands)}
             options={['true', 'false']}
             getText={value => booleanText(value === 'true')}
             onChange={value => set('amountsInThousands', value === 'true')}
           />
           <EnumField
-            label="דיווח בחלופה (IFRS), אם הוצהר על יישום תקני חשבונאות (882)"
+            label="דווח בחלופה (IFRS), אם הוצהר על יישום תקני חשבונאות (882)"
             value={values.ifrsReportingOption}
-            options={Object.values(IfrsReportingOption)}
-            getText={getIfrsReportingOptionText}
+            options={IFRS_REPORTING_OPTIONS.map(option => option.value)}
+            getText={value => optionLabel(IFRS_REPORTING_OPTIONS, value)}
             onChange={value => set('ifrsReportingOption', value)}
           />
           <TextField
-            label="שנת יישום תקני חשבונאות"
+            label="יישום תקני חשבונאות (IFRS) החל משנת המס"
             value={values.ifrsImplementationYear}
             onChange={value => set('ifrsImplementationYear', value)}
           />
           {initialValues.isPartnership && (
             <>
               <TextField
-                label="מספר שותפויות"
+                label="מספר השותפים"
                 type="number"
                 value={values.partnershipCount}
                 onChange={value => set('partnershipCount', toNumber(value))}

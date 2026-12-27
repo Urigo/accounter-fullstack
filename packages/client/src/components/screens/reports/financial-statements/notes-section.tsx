@@ -1,5 +1,5 @@
-import { type ReactElement } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useState, type ReactElement } from 'react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -16,18 +16,23 @@ import {
 import { ListActions, TextAreaField, TextField, type ChangeSettings } from './fields.js';
 import {
   addBlock,
+  addHeaderGroup,
   addNote,
   addTableColumn,
   addTableRow,
   breakdownItems,
+  headerGroupsSpan,
+  moveBlock,
   moveNote,
   removeBlock,
   removeNote,
   removeTableColumn,
   removeTableRow,
   setBlock,
+  setHeaderGroups,
   setTableCell,
   setTableColumnName,
+  setTableTotalRow,
   updateNote,
 } from './settings-draft.js';
 import type {
@@ -35,6 +40,7 @@ import type {
   StatementNoteBlock,
   StatementsSettings,
   StatementTableBlock,
+  TableHeaderGroup,
 } from './settings-types.js';
 
 /** The title a new note starts with: it prints in the Hebrew document, and must not be empty */
@@ -50,6 +56,35 @@ export const TEXT_VARIABLES = [
   '{{approvalDate}}',
 ] as const;
 
+type SpanInputProps = { span: number; label: string; onChange: (span: number) => void };
+
+/**
+ * How many columns a header group spans, as text: the field can be emptied and typed again, and
+ * the group follows whenever the text is a whole number from 1 up. Until then the group keeps its
+ * span and the field is marked; left that way, the field shows the span again.
+ */
+function SpanInput({ span, label, onChange }: SpanInputProps): ReactElement {
+  const [typed, setTyped] = useState<string | null>(null);
+  const valid = typed === null || /^[1-9]\d?$/.test(typed.trim());
+  return (
+    <Input
+      inputMode="numeric"
+      className="w-20"
+      value={typed ?? String(span)}
+      aria-label={label}
+      aria-invalid={!valid || undefined}
+      onChange={event => {
+        const next = event.target.value;
+        setTyped(next);
+        if (/^[1-9]\d?$/.test(next.trim())) {
+          onChange(Number(next.trim()));
+        }
+      }}
+      onBlur={() => setTyped(null)}
+    />
+  );
+}
+
 type TableEditorProps = {
   table: StatementTableBlock;
   onChange: (table: StatementTableBlock) => void;
@@ -57,8 +92,80 @@ type TableEditorProps = {
 
 /** A table typed by a person: column names, and cells as text. */
 function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
+  const groups = table.headerGroups ?? [];
+  const covered = headerGroupsSpan(table);
+  const setGroup = (at: number, patch: Partial<TableHeaderGroup>) =>
+    onChange(
+      setHeaderGroups(
+        table,
+        groups.map((current, index) => (index === at ? { ...current, ...patch } : current)),
+      ),
+    );
   return (
     <div className="flex flex-col gap-2" data-block="table">
+      <div
+        className="flex flex-col gap-2 rounded-md border bg-white p-2"
+        data-testid="header-groups"
+      >
+        <Label>{t('Upper header level')}</Label>
+        <p className="text-xs text-gray-500">
+          {t(
+            'Captions over groups of columns, in the order of the columns. Each spans a number of columns, and together they must cover every column.',
+          )}
+        </p>
+        {groups.map((group, at) => (
+          // A group has no identity but its place
+          // oxlint-disable-next-line react/no-array-index-key
+          <div key={at} className="flex items-center gap-2" data-header-group={at}>
+            <Input
+              dir="rtl"
+              value={group.label}
+              aria-label={t('Caption of group {number}', { number: at + 1 })}
+              onChange={event => setGroup(at, { label: event.target.value })}
+            />
+            <SpanInput
+              span={group.span}
+              label={t('Columns that group {number} spans', { number: at + 1 })}
+              onChange={span => setGroup(at, { span })}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('Remove group {number}', { number: at + 1 })}
+              onClick={() =>
+                onChange(
+                  setHeaderGroups(
+                    table,
+                    groups.filter((_group, index) => index !== at),
+                  ),
+                )
+              }
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </div>
+        ))}
+        {groups.length > 0 && covered !== table.columns.length && (
+          <p className="text-xs text-red-700" data-testid="header-groups-mismatch">
+            {t('The groups span {covered} columns, and the table has {columns}.', {
+              covered,
+              columns: table.columns.length,
+            })}
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          data-testid="add-header-group"
+          onClick={() => onChange(addHeaderGroup(table))}
+        >
+          <Plus aria-hidden="true" />
+          {t('Add a group')}
+        </Button>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-1" dir="rtl">
           <thead>
@@ -144,6 +251,14 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
           <Plus aria-hidden="true" />
           {t('Add a column')}
         </Button>
+        <Label className="ms-auto h-8">
+          <Checkbox
+            checked={table.totalRow === true}
+            data-testid="table-total-row"
+            onCheckedChange={checked => onChange(setTableTotalRow(table, checked === true))}
+          />
+          {t('The last row is a total')}
+        </Label>
       </div>
     </div>
   );
@@ -180,6 +295,10 @@ function BlockEditor({ note, block, index, breakdowns, onChange }: BlockEditorPr
             <>
               {t('The text can name these, and the document fills them in:')}{' '}
               <span dir="ltr">{TEXT_VARIABLES.join(' ')}</span>
+              <br />
+              {t(
+                'Two asterisks on each side make words bold, such as a numbered sub-heading: **1. Heading**. A blank line starts a new paragraph.',
+              )}
             </>
           }
           onChange={body => onChange({ type: 'text', body })}
@@ -285,15 +404,40 @@ function NoteCard({
                 onChange={next => onChange(current => setBlock(current, note.key, index, next))}
               />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
-              onClick={() => onChange(current => removeBlock(current, note.key, index))}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={index === 0}
+                aria-label={t('Move the {kind} block up', { kind: blockName(block.type) })}
+                data-testid={`block-up-${note.key}-${index}`}
+                onClick={() => onChange(current => moveBlock(current, note.key, index, -1))}
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={index === note.blocks.length - 1}
+                aria-label={t('Move the {kind} block down', { kind: blockName(block.type) })}
+                data-testid={`block-down-${note.key}-${index}`}
+                onClick={() => onChange(current => moveBlock(current, note.key, index, 1))}
+              >
+                <ArrowDown aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
+                data-testid={`block-remove-${note.key}-${index}`}
+                onClick={() => onChange(current => removeBlock(current, note.key, index))}
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

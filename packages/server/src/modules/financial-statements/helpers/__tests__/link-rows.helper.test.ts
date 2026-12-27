@@ -282,4 +282,71 @@ describe('linkRowsToTemplate', () => {
     });
     expect(links(linked)).toEqual({ debtors: ['h-debtors'], 'debtors.other': [] });
   });
+
+  it('finds a renamed row by one of its other names, when no heading has its label', () => {
+    const settings = settingsWith(
+      [],
+      [item('financeIncome', 'הכנסות (הוצאות) מימון, נטו'), item('revenues', 'הכנסות')],
+    );
+    const otherNames = {
+      profitAndLoss: { financeIncome: ['הכנסות מימון, נטו', 'הוצאות מימון, נטו'] },
+    };
+    const earlier = [heading('pl-finance', 0, 'Finance', 'הכנסות  מימון, נטו ')];
+    expect(links(linkRowsToTemplate(settings, { profitAndLoss: earlier }))).toMatchObject({
+      financeIncome: [],
+    });
+    const linked = linkRowsToTemplate(settings, { profitAndLoss: earlier }, otherNames);
+    expect(links(linked)).toMatchObject({ financeIncome: ['pl-finance'] });
+    // the other names are for linking only: the settings do not carry them
+    expect(JSON.stringify(linked)).not.toContain('"הכנסות מימון, נטו"');
+    expect(linked.statements.profitAndLoss[0]).toEqual({
+      ...settings.statements.profitAndLoss[0],
+      nodeIds: ['pl-finance'],
+    });
+  });
+
+  it('prefers the heading with the row label to one with another of its names', () => {
+    const settings = settingsWith([], [item('financeIncome', 'הכנסות (הוצאות) מימון, נטו')]);
+    const otherNames = { profitAndLoss: { financeIncome: ['הכנסות מימון, נטו'] } };
+    const linked = linkRowsToTemplate(
+      settings,
+      {
+        profitAndLoss: [
+          heading('old', 0, 'הכנסות מימון, נטו'),
+          heading('new', 0, 'הכנסות (הוצאות) מימון, נטו'),
+        ],
+      },
+      otherNames,
+    );
+    expect(links(linked)).toEqual({ financeIncome: ['new'] });
+  });
+
+  it('links no row when its other names match several headings, or one another row has', () => {
+    const otherNames = {
+      profitAndLoss: { financeIncome: ['הכנסות מימון, נטו', 'הוצאות מימון, נטו'] },
+    };
+    const several = linkRowsToTemplate(
+      settingsWith([], [item('financeIncome', 'הכנסות (הוצאות) מימון, נטו')]),
+      {
+        profitAndLoss: [
+          heading('income', 0, 'הכנסות מימון, נטו'),
+          heading('expenses', 0, 'הוצאות מימון, נטו'),
+        ],
+      },
+      otherNames,
+    );
+    expect(links(several)).toEqual({ financeIncome: [] });
+    const taken = linkRowsToTemplate(
+      settingsWith(
+        [],
+        [
+          item('financeIncome', 'הכנסות (הוצאות) מימון, נטו'),
+          item('finance', 'הכנסות מימון, נטו', undefined, ['income']),
+        ],
+      ),
+      { profitAndLoss: [heading('income', 0, 'הכנסות מימון, נטו')] },
+      otherNames,
+    );
+    expect(links(taken)).toEqual({ financeIncome: [], finance: ['income'] });
+  });
 });

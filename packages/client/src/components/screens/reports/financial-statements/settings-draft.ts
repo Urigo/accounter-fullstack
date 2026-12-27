@@ -1,5 +1,6 @@
 import {
   STATEMENT_KEYS,
+  type SplitBy,
   type StatementItemRow,
   type StatementKey,
   type StatementNote,
@@ -9,7 +10,11 @@ import {
   type StatementsSettings,
   type StatementTableBlock,
   type StatementTemplateNodes,
+  type TableHeaderGroup,
   type TemplateNode,
+  type TitleKey,
+  type ZeroText,
+  type ZeroTextKey,
 } from './settings-types.js';
 
 /**
@@ -230,6 +235,16 @@ export function setAlwaysShow(
   });
 }
 
+/** The note that details an item, whose number prints beside it; null for none. */
+export function setNoteKey(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  itemKey: string,
+  noteKey: string | null,
+): StatementsSettings {
+  return mapItem(settings, statement, itemKey, item => withOptional(item, 'noteKey', noteKey));
+}
+
 /** The template nodes an item or a note row adds up. */
 export function setLinks(
   settings: StatementsSettings,
@@ -248,8 +263,24 @@ export function setSplitBySignTo(
   rowKey: string,
   target: string | null,
 ): StatementsSettings {
+  // How the row decides belongs to its target: with none, there is nothing to decide
   return mapLinkable(settings, statement, rowKey, row =>
-    withOptional(row, 'splitBySignTo', target),
+    withOptional(target ? row : withOptional(row, 'splitBy', null), 'splitBySignTo', target),
+  );
+}
+
+/**
+ * How a row that sends its other-sign balances elsewhere decides what moves. Per account is the
+ * default, and is left out; a row with no target has nothing to decide.
+ */
+export function setSplitBy(
+  settings: StatementsSettings,
+  statement: StatementKey,
+  rowKey: string,
+  splitBy: SplitBy,
+): StatementsSettings {
+  return mapLinkable(settings, statement, rowKey, row =>
+    withOptional(row, 'splitBy', row.splitBySignTo && splitBy === 'net' ? 'net' : null),
   );
 }
 
@@ -307,7 +338,7 @@ export function addNoteRow(
 
 /**
  * Removes a note row, with what pointed at it: rows that sent it their other-sign balances keep
- * them, and its prior-year override goes.
+ * them (and forget how they decided what to send), and its prior-year override goes.
  */
 export function removeNoteRow(
   settings: StatementsSettings,
@@ -321,7 +352,10 @@ export function removeNoteRow(
     return noteRows.length > 0 ? { ...rest, noteRows } : rest;
   });
   const unsplit = <TRow extends StatementItemRow | StatementNoteRow>(row: TRow): TRow =>
-    row.splitBySignTo === noteRowKey ? withOptional(row, 'splitBySignTo', null) : row;
+    // with nowhere to send to there is nothing to decide: `splitBy` alone is refused by the server
+    row.splitBySignTo === noteRowKey
+      ? withOptional(withOptional(row, 'splitBy', null), 'splitBySignTo', null)
+      : row;
   const cleaned = mapRows(withoutRow, statement, row =>
     row.kind === 'item'
       ? unsplit(row.noteRows ? { ...row, noteRows: row.noteRows.map(unsplit) } : row)
@@ -473,6 +507,19 @@ export function removeBlock(
   }));
 }
 
+/** Moves the block at a place of a note a place up or down. */
+export function moveBlock(
+  settings: StatementsSettings,
+  noteKey: string,
+  blockIndex: number,
+  direction: -1 | 1,
+): StatementsSettings {
+  return updateNote(settings, noteKey, note => ({
+    ...note,
+    blocks: moved(note.blocks, blockIndex, direction),
+  }));
+}
+
 /** Replaces the block at a place of a note. */
 export function setBlock(
   settings: StatementsSettings,
@@ -523,6 +570,36 @@ export function removeTableRow(table: StatementTableBlock, row: number): Stateme
   return { ...table, rows: table.rows.filter((_cells, index) => index !== row) };
 }
 
+/** Whether the last row of a table is its total. */
+export function setTableTotalRow(
+  table: StatementTableBlock,
+  totalRow: boolean,
+): StatementTableBlock {
+  const { totalRow: _dropped, ...rest } = table;
+  return totalRow ? { ...rest, totalRow: true } : rest;
+}
+
+/** The second header level of a table; an empty list is left out. */
+export function setHeaderGroups(
+  table: StatementTableBlock,
+  headerGroups: TableHeaderGroup[],
+): StatementTableBlock {
+  const { headerGroups: _dropped, ...rest } = table;
+  return headerGroups.length > 0 ? { ...rest, headerGroups } : rest;
+}
+
+/** Adds a group over the columns no group covers yet, or over one column when all are covered. */
+export function addHeaderGroup(table: StatementTableBlock): StatementTableBlock {
+  const groups = table.headerGroups ?? [];
+  const left = table.columns.length - headerGroupsSpan(table);
+  return setHeaderGroups(table, [...groups, { label: '', span: Math.max(1, left) }]);
+}
+
+/** How many columns the groups of a table cover: a save needs it to equal the columns. */
+export function headerGroupsSpan(table: StatementTableBlock): number {
+  return (table.headerGroups ?? []).reduce((sum, group) => sum + group.span, 0);
+}
+
 export function setTableCell(
   table: StatementTableBlock,
   row: number,
@@ -537,6 +614,215 @@ export function setTableCell(
         : cells,
     ),
   };
+}
+
+// ── Wording and print options ─────────────────────────────────────────────────────────────────
+
+/** A copy of the settings with one optional part set, or left out when it holds nothing. */
+function withPart<TPart extends 'titles' | 'texts' | 'zeroText'>(
+  settings: StatementsSettings,
+  part: TPart,
+  value: NonNullable<StatementsSettings[TPart]>,
+): StatementsSettings {
+  const next: StatementsSettings = { ...settings };
+  delete next[part];
+  if (Object.keys(value).length > 0) {
+    next[part] = value;
+  }
+  return next;
+}
+
+/** Replaces a caption of the document; a blank one goes back to the default. */
+export function setTitle(
+  settings: StatementsSettings,
+  key: TitleKey,
+  title: string,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'titles',
+    withOptional(settings.titles ?? {}, key, title.trim() ? title : null),
+  );
+}
+
+/**
+ * The line under each statement: a text of the person's own, `null` for the standard line, or
+ * `false` for no line (stored as an empty text).
+ */
+export function setIntegralNotesLine(
+  settings: StatementsSettings,
+  line: string | null | false,
+): StatementsSettings {
+  const { integralNotesLine: _dropped, ...texts } = settings.texts ?? {};
+  if (line === false) {
+    return withPart(settings, 'texts', { ...texts, integralNotesLine: '' });
+  }
+  return withPart(settings, 'texts', line?.trim() ? { ...texts, integralNotesLine: line } : texts);
+}
+
+/** Whether the line under each statement prints: an empty text turns it off. */
+export function printsIntegralNotesLine(settings: StatementsSettings): boolean {
+  return settings.texts?.integralNotesLine !== '';
+}
+
+/** How zero prints beside a figure of the other year; the dash is the default, and is left out. */
+export function setZeroText(
+  settings: StatementsSettings,
+  key: ZeroTextKey,
+  text: ZeroText,
+): StatementsSettings {
+  return withPart(
+    settings,
+    'zeroText',
+    withOptional(settings.zeroText ?? {}, key, text === '0' ? '0' : null),
+  );
+}
+
+/** Whether the dividend prints in brackets; that is the default, and is left out. */
+export function setDividendInBrackets(
+  settings: StatementsSettings,
+  inBrackets: boolean,
+): StatementsSettings {
+  return updateRetainedEarnings(settings, retained => {
+    const { dividendInBrackets: _dropped, ...rest } = retained;
+    return inBrackets ? rest : { ...rest, dividendInBrackets: false };
+  });
+}
+
+/** Whether a line for the auditor's signature prints; none is the default, and is left out. */
+export function setAuditorSignatureLine(
+  settings: StatementsSettings,
+  signatureLine: boolean,
+): StatementsSettings {
+  const { signatureLine: _dropped, ...rest } = settings.auditorReport;
+  return { ...settings, auditorReport: signatureLine ? { ...rest, signatureLine: true } : rest };
+}
+
+// ── Prior-year figures ────────────────────────────────────────────────────────────────────────
+
+/** The fixed keys of the four rows of the retained earnings movement. */
+export const MOVEMENT_KEYS = ['opening', 'profit', 'dividend', 'closing'] as const;
+export type MovementKey = (typeof MOVEMENT_KEYS)[number];
+export const MOVEMENT_KEY_PREFIX = 'retainedEarningsMovement.';
+
+export type OverridableRow = {
+  key: string;
+  label: string;
+  kind: 'item' | 'noteRow' | 'subtotal' | 'total' | 'movement';
+};
+
+export type OverridableGroup = {
+  group: StatementKey | 'retainedEarnings';
+  rows: OverridableRow[];
+};
+
+/**
+ * The rows whose prior-year figure the settings can replace, in print order: the items, note rows,
+ * subtotals and totals of each statement, then the four rows of the retained earnings movement
+ * when the settings have one. A heading has no figure.
+ */
+export function overridableRows(settings: StatementsSettings): OverridableGroup[] {
+  const groups: OverridableGroup[] = STATEMENT_KEYS.map(statement => ({
+    group: statement,
+    rows: settings.statements[statement].flatMap((row): OverridableRow[] => {
+      if (row.kind === 'heading') {
+        return [];
+      }
+      if (row.kind !== 'item') {
+        return [{ key: row.key, label: row.label, kind: row.kind }];
+      }
+      return [
+        { key: row.key, label: row.label, kind: 'item' },
+        ...(row.noteRows ?? []).map((noteRow): OverridableRow => ({
+          key: noteRow.key,
+          label: noteRow.label,
+          kind: 'noteRow',
+        })),
+      ];
+    }),
+  }));
+  const movement = settings.retainedEarnings;
+  if (movement) {
+    groups.push({
+      group: 'retainedEarnings',
+      rows: MOVEMENT_KEYS.map(key => ({
+        key: `${MOVEMENT_KEY_PREFIX}${key}`,
+        label: movement.labels[key],
+        kind: 'movement',
+      })),
+    });
+  }
+  return groups;
+}
+
+/** The overrides whose key names no row any more: a save refuses them, so they can be removed. */
+export function orphanOverrides(settings: StatementsSettings): string[] {
+  const known = new Set(overridableRows(settings).flatMap(group => group.rows.map(row => row.key)));
+  return Object.keys(settings.priorOverrides ?? {}).filter(key => !known.has(key));
+}
+
+/**
+ * Sets the prior-year amount of a row, in shekels and positive on the row's own side. The remark
+ * the row already has is kept; a new override has none.
+ */
+export function setPriorOverrideAmount(
+  settings: StatementsSettings,
+  key: string,
+  amount: number,
+): StatementsSettings {
+  return {
+    ...settings,
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: { ...settings.priorOverrides?.[key], amount },
+    },
+  };
+}
+
+/**
+ * Sets the remark of a row's prior-year override; a row with no override has no remark. An empty
+ * remark is left out: the row then prints its amount with no footnote.
+ */
+export function setPriorOverrideRemark(
+  settings: StatementsSettings,
+  key: string,
+  remark: string,
+): StatementsSettings {
+  const current = settings.priorOverrides?.[key];
+  if (!current) {
+    return settings;
+  }
+  return {
+    ...settings,
+    priorOverrides: {
+      ...settings.priorOverrides,
+      [key]: remark === '' ? { amount: current.amount } : { amount: current.amount, remark },
+    },
+  };
+}
+
+/** Removes the prior-year override of a row. */
+export function removePriorOverride(settings: StatementsSettings, key: string): StatementsSettings {
+  if (!settings.priorOverrides || !(key in settings.priorOverrides)) {
+    return settings;
+  }
+  const { [key]: _removed, ...priorOverrides } = settings.priorOverrides;
+  return { ...settings, priorOverrides };
+}
+
+/**
+ * The amount a person typed, in shekels: digits with an optional minus sign and decimals. A comma
+ * is read only as the separator of thousands, between groups of three digits ("1,234,567.89"):
+ * anywhere else it may be a decimal comma, and "1,5" read as 15 would print. Null for anything
+ * else, an empty text included.
+ */
+export function parseAmount(text: string): number | null {
+  const compact = text.replace(/\s/g, '').replace(/^\u2212/, '-');
+  if (!/^-?((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$/.test(compact)) {
+    return null;
+  }
+  const amount = Number(compact.replaceAll(',', ''));
+  return Number.isFinite(amount) ? amount : null;
 }
 
 // ── Template nodes ────────────────────────────────────────────────────────────────────────────

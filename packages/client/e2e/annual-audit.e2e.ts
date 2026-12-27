@@ -87,12 +87,26 @@ test.beforeAll(async () => {
      FROM charge, account`,
     [TAGGABLE.descriptions[0], sortCode.key, sortCode.name, unsorted, `${LEDGER_YEAR}-05-01`],
   );
+  // The year was locked with 200 on that account (kept as credit minus debit); the books say 250.
+  await inDatabase(
+    `WITH unexplained AS (
+       DELETE FROM accounter_schema.annual_audit_step_status WHERE year = $1::int + 1 AND step_id = '3'
+     )
+     INSERT INTO accounter_schema.ledger_year_end_balances (owner_id, year, balances, ledger_lock)
+     SELECT owner_id, $1::int, jsonb_build_object(id::text, -200), make_date($1::int, 12, 31)
+     FROM accounter_schema.financial_entities WHERE name = $2
+     ON CONFLICT (owner_id, year) DO UPDATE SET balances = EXCLUDED.balances`,
+    [LEDGER_YEAR, unsorted],
+  );
 });
 
 test.afterAll(async () => {
   // The other tests' charges have no ledger.
   await inDatabase(`DELETE FROM accounter_schema.ledger_records WHERE description = $1`, [
     unsorted,
+  ]);
+  await inDatabase(`DELETE FROM accounter_schema.ledger_year_end_balances WHERE year = $1`, [
+    LEDGER_YEAR,
   ]);
 });
 
@@ -215,4 +229,37 @@ test('a sort code set in step 5a takes the account off its list', async ({ page 
   // The year before has a check of its own, with nothing in its ledger.
   await page.goto(`/workflows/annual-audit/${LEDGER_YEAR - 1}`);
   await expect(codes).toContainText('0 without a sort code');
+});
+
+test('step 3 is approved once each opening balance difference is explained', async ({ page }) => {
+  await page.goto(`/workflows/annual-audit/${LEDGER_YEAR + 1}`);
+  const opening = step(page, '3. Verify Opening Balance');
+  await opening.getByRole('button').first().click();
+  const difference = main(page)
+    .getByTestId('opening-balance-difference')
+    .filter({ hasText: unsorted });
+  await expect(difference).toContainText('Needs an explanation');
+  await expect(difference).toContainText('50.00');
+  // Later steps have an approval form on the page as well.
+  const approval = main(page)
+    .locator('div.rounded-xl')
+    .filter({ hasText: /^Accountant Approval/ })
+    .first();
+  await expect(approval).toContainText('1 difference has no explanation');
+  await approval.getByRole('combobox').click();
+  await expect(page.getByRole('option', { name: /^Completed$/i })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await difference.getByRole('textbox').fill('Posted after the lock');
+  await difference.getByRole('button', { name: 'Save explanation' }).click();
+  await expect(difference).toContainText('Explained');
+  await expect(approval).not.toContainText('no explanation');
+
+  await approval.getByRole('combobox').click();
+  await page.getByRole('option', { name: /^Completed$/i }).click();
+  await approval.getByRole('button', { name: 'Save Approval' }).click();
+  await expect(opening).toContainText('Completed');
+
+  await page.reload();
+  await expect(opening).toContainText('Completed');
 });
