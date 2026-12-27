@@ -700,5 +700,12 @@
   "Saving explanation...": "שומר הסבר...",
   "Error saving the explanation": "שגיאה בשמירת ההסבר",
   "Explanation saved": "ההסבר נשמר",
-  "Explanation removed": "ההסבר הוסר"
+  "Explanation removed": "ההסבר הוסר",
+  "Saving note...": "שומר הערה…",
+  "Error saving the note": "שגיאה בשמירת ההערה",
+  "Note saved": "ההערה נשמרה",
+  "Note removed": "ההערה הוסרה",
+  "Saving tax payable accounts": "שומר את חשבונות המס לשלם",
+  "Error saving tax payable accounts": "שגיאה בשמירת חשבונות המס לשלם",
+  "Tax payable accounts were saved": "חשבונות המס לשלם נשמרו"
 }

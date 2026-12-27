@@ -50,6 +50,7 @@ export function ApprovalControl({
   initialNotes,
   onSaved,
   completionBlockedReason,
+  notesRequiredForCompleted = false,
 }: {
   ownerId: string;
   stepId: string;
@@ -59,6 +60,8 @@ export function ApprovalControl({
   onSaved: (status: StepStatus) => void;
   /** set while the step may not be marked as done: COMPLETED cannot be chosen, and this says why */
   completionBlockedReason?: string | null;
+  /** The step's checks did not pass: marking it completed overrides them and needs a note */
+  notesRequiredForCompleted?: boolean;
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AnnualAuditStepStatus>(
     initialStatus ?? AnnualAuditStepStatus.Pending,
@@ -70,6 +73,10 @@ export function ApprovalControl({
     notes: initialNotes ?? '',
   });
   const { fetching, setStepStatus } = useSetAnnualAuditStepStatus();
+  const missingOverrideNote =
+    notesRequiredForCompleted &&
+    selectedStatus === AnnualAuditStepStatus.Completed &&
+    !notes.trim();
   useUnsavedChangesGuard(
     selectedStatus !== saved.status || notes !== saved.notes,
     t('You have an unsaved accountant approval. Discard it and leave?'),
@@ -131,7 +138,11 @@ export function ApprovalControl({
           )}
         </div>
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">{t('Notes (optional)')}</Label>
+          <Label className="text-xs text-muted-foreground">
+            {notesRequiredForCompleted
+              ? t('Notes (required to override the checks)')
+              : t('Notes (optional)')}
+          </Label>
           <Textarea
             value={notes}
             onChange={e => setNotes(e.target.value)}
@@ -140,11 +151,19 @@ export function ApprovalControl({
             placeholder={t('Add any review notes…')}
           />
         </div>
+        {missingOverrideNote && (
+          <p className="text-xs text-destructive">
+            {t(
+              'The checks have not passed: explain the override in the notes to mark the step completed.',
+            )}
+          </p>
+        )}
         <Button
           size="sm"
           className="w-fit"
           disabled={
             fetching ||
+            missingOverrideNote ||
             (!!completionBlockedReason && selectedStatus === AnnualAuditStepStatus.Completed)
           }
           onClick={handleSave}
