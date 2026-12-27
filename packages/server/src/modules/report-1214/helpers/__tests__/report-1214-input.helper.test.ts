@@ -831,6 +831,27 @@ describe('assembleReport1214Input', () => {
     });
   });
 
+  it('fills a salary that is not stored from the payroll of the shareholder', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const { input } = assemble({
+      shareholders: [
+        shareholder({ dividendRightsPercent: 60, salaryMonths10To12: 0 }),
+        shareholder({ id: 'sh-2', idNumber: '000000018', dividendRightsPercent: 40 }),
+      ],
+      payroll: {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: new Map([
+          [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+        ]),
+      },
+    });
+    // the stored 0 stays; the shareholder that is not a worker gets no salary
+    expect(input!.shareholders).toEqual([
+      expect.objectContaining({ salaryMonths1To9: 90_000, salaryMonths10To12: 0 }),
+      expect.not.objectContaining({ salaryMonths1To9: expect.anything() }),
+    ]);
+  });
+
   it('maps shareholders to the generator shape', () => {
     const { input } = assemble({
       shareholders: [
