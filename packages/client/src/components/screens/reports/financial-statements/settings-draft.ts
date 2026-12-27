@@ -338,7 +338,7 @@ export function addNoteRow(
 
 /**
  * Removes a note row, with what pointed at it: rows that sent it their other-sign balances keep
- * them, and its prior-year override goes.
+ * them (and forget how they decided what to send), and its prior-year override goes.
  */
 export function removeNoteRow(
   settings: StatementsSettings,
@@ -352,7 +352,10 @@ export function removeNoteRow(
     return noteRows.length > 0 ? { ...rest, noteRows } : rest;
   });
   const unsplit = <TRow extends StatementItemRow | StatementNoteRow>(row: TRow): TRow =>
-    row.splitBySignTo === noteRowKey ? withOptional(row, 'splitBySignTo', null) : row;
+    // with nowhere to send to there is nothing to decide: `splitBy` alone is refused by the server
+    row.splitBySignTo === noteRowKey
+      ? withOptional(withOptional(row, 'splitBy', null), 'splitBySignTo', null)
+      : row;
   const cleaned = mapRows(withoutRow, statement, row =>
     row.kind === 'item'
       ? unsplit(row.noteRows ? { ...row, noteRows: row.noteRows.map(unsplit) } : row)

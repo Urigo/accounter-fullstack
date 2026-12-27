@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
 import { Badge } from '../../../ui/badge.js';
@@ -56,6 +56,35 @@ export const TEXT_VARIABLES = [
   '{{approvalDate}}',
 ] as const;
 
+type SpanInputProps = { span: number; label: string; onChange: (span: number) => void };
+
+/**
+ * How many columns a header group spans, as text: the field can be emptied and typed again, and
+ * the group follows whenever the text is a whole number from 1 up. Until then the group keeps its
+ * span and the field is marked; left that way, the field shows the span again.
+ */
+function SpanInput({ span, label, onChange }: SpanInputProps): ReactElement {
+  const [typed, setTyped] = useState<string | null>(null);
+  const valid = typed === null || /^[1-9]\d?$/.test(typed.trim());
+  return (
+    <Input
+      inputMode="numeric"
+      className="w-20"
+      value={typed ?? String(span)}
+      aria-label={label}
+      aria-invalid={!valid || undefined}
+      onChange={event => {
+        const next = event.target.value;
+        setTyped(next);
+        if (/^[1-9]\d?$/.test(next.trim())) {
+          onChange(Number(next.trim()));
+        }
+      }}
+      onBlur={() => setTyped(null)}
+    />
+  );
+}
+
 type TableEditorProps = {
   table: StatementTableBlock;
   onChange: (table: StatementTableBlock) => void;
@@ -94,18 +123,10 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
               aria-label={t('Caption of group {number}', { number: at + 1 })}
               onChange={event => setGroup(at, { label: event.target.value })}
             />
-            <Input
-              type="number"
-              min={1}
-              className="w-20"
-              value={group.span}
-              aria-label={t('Columns that group {number} spans', { number: at + 1 })}
-              onChange={event => {
-                const span = Number.parseInt(event.target.value, 10);
-                if (Number.isInteger(span) && span >= 1) {
-                  setGroup(at, { span });
-                }
-              }}
+            <SpanInput
+              span={group.span}
+              label={t('Columns that group {number} spans', { number: at + 1 })}
+              onChange={span => setGroup(at, { span })}
             />
             <Button
               type="button"

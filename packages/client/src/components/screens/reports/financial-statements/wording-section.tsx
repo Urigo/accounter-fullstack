@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { t } from '../../../../i18n/index.js';
 import { Checkbox } from '../../../ui/checkbox.js';
 import { Label } from '../../../ui/label.js';
@@ -59,6 +59,9 @@ type Props = { settings: StatementsSettings; onChange: ChangeSettings };
  */
 export function WordingSection({ settings, onChange }: Props): ReactElement {
   const printsLine = printsIntegralNotesLine(settings);
+  // A line of the person's own, kept while the line is switched off: no line is stored as an empty
+  // text, which has no room for it, and switching it on again should not cost the typing.
+  const [keptLine, setKeptLine] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-6" data-testid="wording">
       <section className="flex flex-col gap-3">
@@ -87,9 +90,14 @@ export function WordingSection({ settings, onChange }: Props): ReactElement {
           <Checkbox
             checked={printsLine}
             data-testid="integral-line-on"
-            onCheckedChange={checked =>
-              onChange(current => setIntegralNotesLine(current, checked === true ? null : false))
-            }
+            onCheckedChange={checked => {
+              if (checked === true) {
+                onChange(current => setIntegralNotesLine(current, keptLine));
+                return;
+              }
+              setKeptLine(settings.texts?.integralNotesLine || null);
+              onChange(current => setIntegralNotesLine(current, false));
+            }}
           />
           {t('Print a line under the balance sheet and under the profit and loss')}
         </Label>

@@ -214,7 +214,7 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                       <Input
                         dir="rtl"
                         // of a row with no amount: the remark that comes back with one
-                        value={override ? override.remark : (keptRemarks[row.key] ?? '')}
+                        value={(override ? override.remark : keptRemarks[row.key]) ?? ''}
                         disabled={!override}
                         aria-label={t('Remark on the prior-year amount of {name}', {
                           name,

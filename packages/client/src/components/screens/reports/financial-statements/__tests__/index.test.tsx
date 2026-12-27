@@ -664,6 +664,52 @@ describe('FinancialStatements', () => {
     expect(line().value).toBe('');
   });
 
+  it('keeps a line of the person’s own while the line is switched off', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Wording');
+    await typeInto(byTestId(el, 'integral-line') as HTMLInputElement, 'שורה בדויה.');
+    await click(byTestId(el, 'integral-line-on'));
+    await click(byTestId(el, 'save-settings'));
+    expect(sentSettings().texts).toEqual({ integralNotesLine: '' });
+    await click(byTestId(el, 'integral-line-on'));
+    expect((byTestId(el, 'integral-line') as HTMLInputElement).value).toBe('שורה בדויה.');
+    await click(byTestId(el, 'save-settings'));
+    expect(
+      (JSON.parse((saveMock.mock.calls[1]![0] as { settings: string }).settings) as StatementsSettings)
+        .texts,
+    ).toEqual({ integralNotesLine: 'שורה בדויה.' });
+  });
+
+  it('lets the span of a header group be emptied and typed again', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Notes');
+    const note = el.querySelector<HTMLElement>('[data-note-key="shareCapital"]')!;
+    await click(note.querySelector('[data-testid="add-header-group"]'));
+    const span = () =>
+      note.querySelector<HTMLInputElement>('[data-header-group="0"] [aria-label^="Columns"]')!;
+    expect(span().value).toBe('2');
+    await typeInto(span(), '');
+    // empty while typing: marked, and the group keeps its span
+    expect(span().value).toBe('');
+    expect(span().getAttribute('aria-invalid')).toBe('true');
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')).toBeNull();
+    await typeInto(span(), '1');
+    expect(span().getAttribute('aria-invalid')).toBeNull();
+    expect(note.querySelector('[data-testid="header-groups-mismatch"]')?.textContent).toBe(
+      'The groups span 1 columns, and the table has 2.',
+    );
+    // not a span: nothing changes, and leaving the field shows the span again
+    await typeInto(span(), '0');
+    expect(span().getAttribute('aria-invalid')).toBe('true');
+    await act(async () => {
+      span().focus();
+      span().blur();
+    });
+    expect(span().value).toBe('1');
+  });
+
   it('opens with the wording the settings came with', async () => {
     const settings = settingsFixture();
     settings.titles = { currency: 'אלפי ש"ח' };
@@ -1046,7 +1092,7 @@ describe('FinancialStatements', () => {
       sentSettings().priorOverrides,
     ).toEqual({
       'debtors.government': { amount: 1250, remark: 'reclassified' },
-      customers: { amount: 1.5, remark: '' },
+      customers: { amount: 1.5 },
     });
   });
 

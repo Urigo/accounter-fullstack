@@ -185,6 +185,36 @@ describe('rows of a statement', () => {
     // the suppliers sent it their debit balances
     expect('splitBySignTo' in item(removed, 'suppliers')).toBe(false);
 
+    // and how a row decided what to send goes with where it sent it: alone it is refused
+    const byNet = setSplitBy(settingsFixture(), 'balanceSheet', 'suppliers', 'net');
+    const withNoteRowSplit = mapNoteRowForTest(byNet);
+    const cleaned = removeNoteRow(
+      withNoteRowSplit,
+      'balanceSheet',
+      'debtors',
+      'debtors.supplierAdvances',
+    );
+    expect(item(cleaned, 'suppliers')).not.toHaveProperty('splitBySignTo');
+    expect(item(cleaned, 'suppliers')).not.toHaveProperty('splitBy');
+    expect(item(cleaned, 'debtors').noteRows![0]).toEqual({
+      key: 'debtors.government',
+      label: 'מוסדות ממשלתיים',
+      nodeIds: ['bs-government'],
+    });
+    // a row that sends elsewhere is left as it is
+    const elsewhere = setSplitBy(
+      setSplitBySignTo(settingsFixture(), 'balanceSheet', 'suppliers', 'cash'),
+      'balanceSheet',
+      'suppliers',
+      'net',
+    );
+    expect(
+      item(
+        removeNoteRow(elsewhere, 'balanceSheet', 'debtors', 'debtors.supplierAdvances'),
+        'suppliers',
+      ),
+    ).toMatchObject({ splitBySignTo: 'cash', splitBy: 'net' });
+
     const none = removeNoteRow(removed, 'balanceSheet', 'debtors', 'debtors.government');
     expect('noteRows' in item(none, 'debtors')).toBe(false);
     expect(none.priorOverrides).toEqual({});
@@ -465,6 +495,16 @@ describe('template nodes and flags', () => {
     expect(countFlags(known).missing).toBe(2);
   });
 });
+
+/** The fixture's government note row, sending its other side to the advances row by its net. */
+function mapNoteRowForTest(settings: StatementsSettings): StatementsSettings {
+  return setSplitBy(
+    setSplitBySignTo(settings, 'balanceSheet', 'debtors.government', 'debtors.supplierAdvances'),
+    'balanceSheet',
+    'debtors.government',
+    'net',
+  );
+}
 
 describe('wording and print options', () => {
   it('keeps a caption only while it has text, and drops the part when none is left', () => {
