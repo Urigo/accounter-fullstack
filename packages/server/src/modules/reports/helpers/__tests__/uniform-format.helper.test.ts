@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { generateUniformFormatReport } from '@accounter/shaam-uniform-format-generator';
 import { Currency } from '../../../../shared/enums.js';
@@ -15,10 +16,12 @@ import type { IGetLedgerRecordsByChargesIdsResult } from '../../../ledger/types.
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import {
   accountsForUniformFormat,
-  assertUniformFormatTies,
   journalEntriesForUniformFormat,
+  listForMessage,
+  reconcileUniformFormat,
   toDebitPositiveBalance,
-  uniformFormatTieProblems,
+  UNIFORM_FORMAT_NOT_BALANCED,
+  uniformFormatNotBalancedError,
 } from '../uniform-format.helper.js';
 
 /*
@@ -104,6 +107,9 @@ const RECORDS: IGetLedgerRecordsByChargesIdsResult[] = [
   record('2026-01-10', 'loan', 'bank', 999),
 ];
 
+/** What each read of the ledger by dates was asked for */
+const ledgerReads: Record<string, unknown>[] = [];
+
 function makeContext(
   retainedEarningsTaxCategoryId: string | null = 'retained',
   records: IGetLedgerRecordsByChargesIdsResult[] = RECORDS,
@@ -129,19 +135,25 @@ function makeContext(
     [
       LedgerProvider,
       {
-        // the records in the date range, as the SQL queries filter them by invoice date
-        getLedgerRecordsByDates: async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
-          records.filter(r => r.invoice_date >= fromDate && r.invoice_date <= toDate),
+        // the records in the date range, as the SQL query filters them by invoice date
         getLedgerRecordsByEntities: async ({
           fromDate,
           toDate,
+          ...rest
         }: {
           fromDate?: string | null;
           toDate?: string | null;
-        }) =>
-          records.filter(
+        }) => {
+          ledgerReads.push({ fromDate, toDate, ...rest });
+          return records.filter(
             r => (!fromDate || r.invoice_date >= fromDate) && (!toDate || r.invoice_date <= toDate),
-          ),
+          );
+        },
+        // the whole ledger of a charge, whatever its dates
+        getLedgerRecordsByChargesIdLoader: {
+          loadMany: async (chargeIds: string[]) =>
+            chargeIds.map(chargeId => records.filter(r => r.charge_id === chargeId)),
+        },
       },
     ],
     [
@@ -434,11 +446,12 @@ const customerInvoice = () =>
 async function exportOf(records: IGetLedgerRecordsByChargesIdsResult[], period: Period = YEAR) {
   const context = makeContext('retained', records);
   const { injector } = context as { injector: never };
-  const [journalEntries, accounts] = await Promise.all([
+  const [journalEntries, ledgerAccounts] = await Promise.all([
     journalEntriesForUniformFormat(injector, period.fromDate, period.toDate),
     accountsForUniformFormat(context, {} as never, period.fromDate, period.toDate),
   ]);
-  return { journalEntries, accounts };
+  const reconciled = await reconcileUniformFormat(injector, journalEntries, ledgerAccounts);
+  return { injector, journalEntries, ledgerAccounts, ...reconciled };
 }
 
 /** The amount of a fixed-width monetary field: a sign and 14 digits, the last two agorot */
@@ -632,16 +645,25 @@ describe('uniform format export: one cut for the lines and the accounts', () => 
     expect(lines.map(line => line.valueDate)).not.toContain('20250105');
   });
 
-  it('adds up the totals of an account from the same records as its lines', async () => {
-    const { lines, totals } = await fileOf(records);
-    expect(totals.expense).toEqual({ debit: 160, credit: 0 });
-    expect(lineTotals({ lines, totals })).toEqual(totals);
+  it('reads the lines with the query and the arguments the accounts read their period with', async () => {
+    const context = makeContext('retained', records);
+    const { injector } = context as { injector: never };
+    ledgerReads.length = 0;
+    await journalEntriesForUniformFormat(injector, YEAR.fromDate, YEAR.toDate);
+    const linesRead = [...ledgerReads];
+    ledgerReads.length = 0;
+    await accountsForUniformFormat(context, {} as never, YEAR.fromDate, YEAR.toDate);
+
+    expect(linesRead).toEqual([{ ownerIds: ['owner'], ...YEAR }]);
+    // the accounts also read what came before the period; their read of the period is the same
+    expect(ledgerReads.filter(read => read.fromDate === YEAR.fromDate)).toEqual([
+      { ...linesRead[0], entityIds: undefined },
+    ]);
   });
 
-  it('passes the check of the lines against the accounts', async () => {
-    const { journalEntries, accounts } = await exportOf(records);
-    expect(uniformFormatTieProblems(journalEntries, accounts)).toEqual([]);
-    expect(() => assertUniformFormatTies(journalEntries, accounts)).not.toThrow();
+  it('has nothing to report about the lines and the accounts', async () => {
+    const { problems, warnings } = await exportOf(records);
+    expect({ problems, warnings }).toEqual({ problems: [], warnings: [] });
   });
 });
 
@@ -662,90 +684,182 @@ describe('journalEntriesForUniformFormat: a record that holds one side', () => {
     ]);
   });
 
-  it('passes the check of the lines against the accounts', async () => {
-    const { journalEntries, accounts } = await exportOf([debitOnly, creditOnly]);
-    expect(uniformFormatTieProblems(journalEntries, accounts)).toEqual([]);
+  it('has nothing to report', async () => {
+    const { problems, warnings } = await exportOf([debitOnly, creditOnly]);
+    expect({ problems, warnings }).toEqual({ problems: [], warnings: [] });
   });
 });
 
-describe('assertUniformFormatTies', () => {
+describe('uniform format export: whole agorot', () => {
+  // the ledger keeps fractions of an agora; the file has room for two decimals
+  const fraction = (count: number) =>
+    Array.from({ length: count }, () =>
+      splitRecord({ credit: [['supplier', 10.004]], debit: [['expense', 10.004]] }),
+    );
+
+  it('builds the totals of an account from its lines as written', async () => {
+    const { lines, totals } = await fileOf(fraction(100));
+    // the ledger adds up to 1000.40; a hundred lines of 10.00 are in the file
+    expect(totals.expense).toEqual({ debit: 1000, credit: 0 });
+    expect(lineTotals({ lines, totals })).toEqual(totals);
+  });
+
+  it('accepts totals that differ from the ledger by the rounding of the lines', async () => {
+    const { ledgerAccounts, accounts, problems } = await exportOf(fraction(100));
+    const expense = (list: typeof accounts) => list.find(account => account.id === 'expense');
+    expect(expense(ledgerAccounts)?.totalDebits).toBeCloseTo(1000.4, 6);
+    expect(expense(accounts)?.totalDebits).toBe(1000);
+    expect(problems).toEqual([]);
+  });
+
+  it('puts the rounding difference of a charge that balances on its largest line', async () => {
+    // 100.004 + 17.004 = 117.008: written line by line it would be 117.00 against 117.01
+    const { lines, totals } = await fileOf([
+      splitRecord({
+        credit: [['supplier', 117.008]],
+        debit: [
+          ['expense', 100.004],
+          ['vat', 17.004],
+        ],
+      }),
+    ]);
+    expect(linesOf(lines)).toEqual([
+      { account: 'supplier', side: 'credit', amount: 117 },
+      { account: 'expense', side: 'debit', amount: 100 },
+      { account: 'vat', side: 'debit', amount: 17 },
+    ]);
+    expect(lineTotals({ lines, totals })).toEqual(totals);
+  });
+
+  it('balances charges that are each a fraction of an agora off, and reports none', async () => {
+    const offByAFraction = () =>
+      splitRecord({ credit: [['supplier', 10.006]], debit: [['expense', 10.004]] });
+    const { lines } = await fileOf([offByAFraction(), offByAFraction(), offByAFraction()]);
+    expect(sum(lines.filter(line => line.side === 'debit').map(line => line.amount))).toBe(
+      sum(lines.filter(line => line.side === 'credit').map(line => line.amount)),
+    );
+    const { problems, warnings } = await exportOf([offByAFraction(), offByAFraction()]);
+    expect({ problems, warnings }).toEqual({ problems: [], warnings: [] });
+  });
+
+  it('writes no line for an amount that rounds to nothing', async () => {
+    const residue = splitRecord({
+      credit: [
+        ['customer', 50],
+        ['vat', -1e-13],
+      ],
+      debit: [['bank', 50]],
+    });
+    const { lines } = await fileOf([residue]);
+    expect(linesOf(lines)).toEqual([
+      { account: 'customer', side: 'credit', amount: 50 },
+      { account: 'bank', side: 'debit', amount: 50 },
+    ]);
+  });
+});
+
+describe('reconcileUniformFormat: a charge dated across the end of the period', () => {
+  // 1,000 leaves one bank account on 31 December and reaches the other on 2 January: an internal
+  // transfer writes one record for each leg, dated at that leg's own date
+  const leaves = splitRecord({ credit: [['bank', 1000]], debit: [] }, { invoice: '2025-12-31' });
+  leaves.debit_local_amount1 = '1000';
+  const arrives = splitRecord({ credit: [], debit: [['settled', 1000]] }, { invoice: '2026-01-02' });
+  arrives.credit_local_amount1 = '1000';
+  arrives.charge_id = leaves.charge_id;
+  const transfer = [leaves, arrives];
+
+  it('lets the export of the year it left in through, with a warning that names the charge', async () => {
+    const { problems, warnings } = await exportOf([supplierInvoice(), ...transfer]);
+    expect(problems).toEqual([]);
+    expect(warnings).toEqual([
+      'The journal lines of the period add up to debit 117.00 and credit 1117.00, because 1 of its charges have ledger records dated outside it',
+      `Charge ${leaves.charge_id} (/charges/${leaves.charge_id}) has ledger records dated outside the period, so its journal lines in the period do not balance: debit 0.00, credit 1000.00`,
+    ]);
+  });
+
+  it('does the same for the year it arrived in', async () => {
+    const { problems, warnings } = await exportOf(transfer, {
+      fromDate: '2026-01-01',
+      toDate: '2026-12-31',
+    });
+    expect(problems).toEqual([]);
+    expect(warnings[1]).toContain('debit 1000.00, credit 0.00');
+  });
+
+  it('still writes the leg of the period, and totals that are its lines', async () => {
+    const { lines, totals } = await fileOf(transfer);
+    expect(linesOf(lines)).toEqual([{ account: 'bank', side: 'credit', amount: 1000 }]);
+    expect(lineTotals({ lines, totals })).toEqual(totals);
+  });
+});
+
+describe('reconcileUniformFormat: what refuses an export', () => {
   const unbalanced = () => splitRecord({ credit: [['supplier', 117]], debit: [['expense', 100]] });
 
-  it('names the charges that do not balance when the lines of the period do not', async () => {
+  it('names a charge whose whole ledger does not balance, with both sums', async () => {
     const record = unbalanced();
-    const { journalEntries, accounts } = await exportOf([supplierInvoice(), record]);
-    expect(uniformFormatTieProblems(journalEntries, accounts)).toEqual([
-      'The journal lines of the period do not balance: debit 217.00, credit 234.00',
-      `Charge ${record.charge_id} (/charges/${record.charge_id}): its lines in the period add up to debit 100.00, credit 117.00`,
+    const { problems, warnings } = await exportOf([supplierInvoice(), record]);
+    expect(problems).toEqual([
+      `The ledger of charge ${record.charge_id} (/charges/${record.charge_id}) does not balance: debit 100.00, credit 117.00`,
     ]);
+    expect(warnings).toEqual([]);
   });
 
-  it('accepts charges that balance each other when the lines of the period balance', async () => {
-    const { journalEntries, accounts } = await exportOf([
-      splitRecord({ credit: [], debit: [['expense', 90]] }),
-      splitRecord({ credit: [['bank', 90]], debit: [] }),
-    ]);
-    expect(uniformFormatTieProblems(journalEntries, accounts)).toEqual([]);
+  it('names every such charge, however small each difference', async () => {
+    const slightlyOff = () =>
+      splitRecord({ credit: [['supplier', 10.01]], debit: [['expense', 10]] });
+    const records = [slightlyOff(), slightlyOff(), slightlyOff()];
+    const { problems } = await exportOf(records);
+    expect(problems).toHaveLength(3);
+    for (const [index, record] of records.entries()) {
+      expect(problems[index]).toContain(`charge ${record.charge_id} `);
+    }
   });
 
-  it('names an account whose lines do not add up to its totals, with both pairs of sums', async () => {
-    const { journalEntries, accounts } = await exportOf([supplierInvoice()]);
-    const withWrongTotal = accounts.map(account =>
+  it('names an account whose lines are not what the ledger has for it', async () => {
+    const { injector, journalEntries, ledgerAccounts } = await exportOf([supplierInvoice()]);
+    const otherLedger = ledgerAccounts.map(account =>
       account.id === 'vat' ? { ...account, totalDebits: 20 } : account,
     );
-    expect(uniformFormatTieProblems(journalEntries, withWrongTotal)).toEqual([
-      'Account "Account vat" (vat): its journal lines add up to debit 17.00, credit 0.00, and its totals for the period are debit 20.00, credit 0.00',
+    const { problems } = await reconcileUniformFormat(injector, journalEntries, otherLedger);
+    expect(problems).toEqual([
+      'Account "Account vat" (vat): its journal lines add up to debit 17.00, credit 0.00, and the ledger has debit 20.00, credit 0.00 for it in the period',
     ]);
   });
 
   it('names an account that has lines and no account record', async () => {
-    const { journalEntries, accounts } = await exportOf([supplierInvoice()]);
-    const withoutVat = accounts.filter(account => account.id !== 'vat');
-    expect(uniformFormatTieProblems(journalEntries, withoutVat)).toEqual([
+    const { injector, journalEntries, ledgerAccounts } = await exportOf([supplierInvoice()]);
+    const withoutVat = ledgerAccounts.filter(account => account.id !== 'vat');
+    const { problems } = await reconcileUniformFormat(injector, journalEntries, withoutVat);
+    expect(problems).toEqual([
       'Account vat has journal lines (debit 17.00, credit 0.00) and no account record',
     ]);
   });
+});
 
-  it('ignores a difference under half an agora', async () => {
-    const { journalEntries, accounts } = await exportOf([
-      splitRecord({ credit: [['supplier', 0.1 + 0.2]], debit: [['expense', 0.3]] }),
-      splitRecord({ credit: [['supplier', 10.004]], debit: [['expense', 10]] }),
-    ]);
-    expect(uniformFormatTieProblems(journalEntries, accounts)).toEqual([]);
-  });
+describe('uniformFormatNotBalancedError', () => {
+  const problems = Array.from({ length: 23 }, (_, index) => `Problem ${index + 1}`);
 
-  it('reports every problem in one message', async () => {
-    const records = [unbalanced(), unbalanced(), unbalanced()];
-    const { journalEntries, accounts } = await exportOf(records);
-    const withWrongTotal = accounts.map(account =>
-      account.id === 'expense' ? { ...account, totalDebits: 1 } : account,
+  it('is a GraphQLError, which reaches the user as written, with a code', () => {
+    const error = uniformFormatNotBalancedError(problems.slice(0, 2));
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect(error.extensions.code).toBe(UNIFORM_FORMAT_NOT_BALANCED);
+    expect(error.message).toBe(
+      'The uniform format files were not produced. Problems to fix first: 2\nProblem 1\nProblem 2',
     );
-    let message = '';
-    try {
-      assertUniformFormatTies(journalEntries, withWrongTotal);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain('(5 problems)');
-    expect(message).toContain('do not balance: debit 300.00, credit 351.00');
-    for (const record of records) {
-      expect(message).toContain(`Charge ${record.charge_id} (/charges/${record.charge_id})`);
-    }
-    expect(message).toContain('Account "Account expense" (expense)');
-    expect(message).not.toContain('more');
   });
 
-  it('lists the first 20 problems and counts the rest', async () => {
-    const records = Array.from({ length: 23 }, unbalanced);
-    const { journalEntries, accounts } = await exportOf(records);
-    let message = '';
-    try {
-      assertUniformFormatTies(journalEntries, accounts);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain('(24 problems)');
-    expect(message.match(/Charge charge-/g)).toHaveLength(19);
-    expect(message).toMatch(/\. And 4 more$/);
+  it('lists the first 20 problems in the message, counts the rest and carries them all', () => {
+    const error = uniformFormatNotBalancedError(problems);
+    const lines = error.message.split('\n');
+    expect(lines[0]).toContain('Problems to fix first: 23');
+    expect(lines.slice(1, 21)).toEqual(problems.slice(0, 20));
+    expect(lines.slice(21)).toEqual(['And 3 more']);
+    expect(error.extensions.problems).toEqual(problems);
+  });
+
+  it('lists warnings the same way', () => {
+    expect(listForMessage(problems)).toHaveLength(21);
+    expect(listForMessage(problems.slice(0, 20))).toEqual(problems.slice(0, 20));
   });
 });

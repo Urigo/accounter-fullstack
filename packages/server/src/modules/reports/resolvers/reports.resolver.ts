@@ -7,9 +7,11 @@ import { FinancialEntitiesProvider } from '../../financial-entities/providers/fi
 import { getEntryTypeByRecord } from '../helpers/pcn.helper.js';
 import {
   accountsForUniformFormat,
-  assertUniformFormatTies,
   businessForUniformFormat,
   journalEntriesForUniformFormat,
+  listForMessage,
+  reconcileUniformFormat,
+  uniformFormatNotBalancedError,
 } from '../helpers/uniform-format.helper.js';
 import type { ReportsModule } from '../types.js';
 import {
@@ -63,14 +65,21 @@ export const reportsResolvers: ReportsModule.Resolvers = {
         console.error(`${message}: ${err}`);
         throw new Error(message);
       });
-      const [accounts, business, journalEntries] = await Promise.all([
+      const [ledgerAccounts, business, journalEntries] = await Promise.all([
         accountsPromise,
         businessPromise,
         journalEntriesPromise,
       ]);
 
-      // a file whose journal lines and account totals disagree is not handed out
-      assertUniformFormatTies(journalEntries, accounts);
+      // a file whose journal lines and accounts disagree is not handed out
+      const { accounts, problems, warnings } = await reconcileUniformFormat(
+        injector,
+        journalEntries,
+        ledgerAccounts,
+      );
+      if (problems.length > 0) {
+        throw uniformFormatNotBalancedError(problems);
+      }
 
       // generate files
       const report = generateUniformFormatReport(
@@ -96,6 +105,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
       return {
         ini: report.iniText,
         bkmvdata: report.dataText,
+        warnings: listForMessage(warnings),
       };
     },
   },

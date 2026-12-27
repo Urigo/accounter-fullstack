@@ -1,4 +1,4 @@
-import { GraphQLResolveInfo } from 'graphql';
+import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import type {
   Account,
@@ -59,7 +59,64 @@ export async function businessForUniformFormat(
 /** A journal line of the export, with the charge its ledger record belongs to */
 export type UniformFormatJournalEntry = JournalEntry & { chargeId: string };
 
-type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByDates']>>[number];
+type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByEntities']>>[number];
+
+/** The code of the error that refuses an export; its `problems` extension lists every problem. */
+export const UNIFORM_FORMAT_NOT_BALANCED = 'UNIFORM_FORMAT_NOT_BALANCED';
+
+const MAX_LISTED = 20;
+/** Under half an agora two sums of ledger amounts are the same sum, as ledger generation has it */
+const BALANCE_TOLERANCE = 0.005;
+const toAgorot = (amount: number) => Math.round(amount * 100) || 0;
+const money = (agorot: number) => (agorot / 100).toFixed(2);
+
+type Sides = { debit: number; credit: number };
+const sideOf = (entry: JournalEntry) => (entry.debitCreditIndicator === '2' ? 'credit' : 'debit');
+
+/** The slots of a ledger record that name an account: up to two on each side */
+function slotsOf(record: LedgerRecord) {
+  return [
+    {
+      key: 'c1',
+      isCredit: true,
+      accountId: record.credit_entity1,
+      amount: Number(record.credit_local_amount1 ?? 0),
+      foreignAmount: Number(record.credit_foreign_amount1 ?? 0),
+    },
+    {
+      key: 'c2',
+      isCredit: true,
+      accountId: record.credit_entity2,
+      amount: Number(record.credit_local_amount2 ?? 0),
+      foreignAmount: Number(record.credit_foreign_amount2 ?? 0),
+    },
+    {
+      key: 'd1',
+      isCredit: false,
+      accountId: record.debit_entity1,
+      amount: Number(record.debit_local_amount1 ?? 0),
+      foreignAmount: Number(record.debit_foreign_amount1 ?? 0),
+    },
+    {
+      key: 'd2',
+      isCredit: false,
+      accountId: record.debit_entity2,
+      amount: Number(record.debit_local_amount2 ?? 0),
+      foreignAmount: Number(record.debit_foreign_amount2 ?? 0),
+    },
+  ].filter((slot): slot is typeof slot & { accountId: string } => !!slot.accountId);
+}
+
+/** What the slots of ledger records add up to on each side, as the ledger holds them */
+function ledgerSides(records: readonly LedgerRecord[]): Sides {
+  const sides = { debit: 0, credit: 0 };
+  for (const record of records) {
+    for (const slot of slotsOf(record)) {
+      sides[slot.isCredit ? 'credit' : 'debit'] += slot.amount;
+    }
+  }
+  return sides;
+}
 
 /**
  * The journal lines (B100) of ledger records: one line for each of a record's four slots that
@@ -72,58 +129,34 @@ type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByDates']
  *   ledger of a charge balances as a whole, not record by record.
  * - The side is field 1366, and the amount keeps its sign: by the instructions (2.4 יא) a negative
  *   amount reduces the total of its side, which is how the account totals count it too.
+ * - The amount is in whole agorot, as the file writes it, while the ledger keeps fractions of an
+ *   agora. A slot that rounds to nothing is not a line. Where the lines of a charge balance in the
+ *   ledger and their rounded amounts differ, the difference (an agora or a few) goes on the
+ *   largest line of the charge, so the lines balance as written.
  * - The counter account is the first account of the other side.
  */
 export function journalEntriesFromLedgerRecords(
   ledgerRecords: readonly LedgerRecord[],
 ): UniformFormatJournalEntry[] {
   const entries: UniformFormatJournalEntry[] = [];
+  const charges = new Map<string, { ledger: Sides; lines: UniformFormatJournalEntry[] }>();
 
   for (const record of ledgerRecords) {
     const isCrypto = isCryptoCurrency(record.currency.toUpperCase() as Currency);
     const firstCreditAccount = record.credit_entity1 ?? record.credit_entity2 ?? undefined;
     const firstDebitAccount = record.debit_entity1 ?? record.debit_entity2 ?? undefined;
-
-    const slots = [
-      {
-        key: 'c1',
-        isCredit: true,
-        accountId: record.credit_entity1,
-        localAmount: record.credit_local_amount1,
-        foreignAmount: record.credit_foreign_amount1,
-      },
-      {
-        key: 'c2',
-        isCredit: true,
-        accountId: record.credit_entity2,
-        localAmount: record.credit_local_amount2,
-        foreignAmount: record.credit_foreign_amount2,
-      },
-      {
-        key: 'd1',
-        isCredit: false,
-        accountId: record.debit_entity1,
-        localAmount: record.debit_local_amount1,
-        foreignAmount: record.debit_foreign_amount1,
-      },
-      {
-        key: 'd2',
-        isCredit: false,
-        accountId: record.debit_entity2,
-        localAmount: record.debit_local_amount2,
-        foreignAmount: record.debit_foreign_amount2,
-      },
-    ];
+    const charge = charges.get(record.charge_id) ?? { ledger: { debit: 0, credit: 0 }, lines: [] };
+    charges.set(record.charge_id, charge);
 
     let lineNumber = 1;
-    for (const slot of slots) {
-      const amount = Number(slot.localAmount ?? 0);
-      if (!slot.accountId || amount === 0) {
+    for (const slot of slotsOf(record)) {
+      charge.ledger[slot.isCredit ? 'credit' : 'debit'] += slot.amount;
+      const agorot = toAgorot(slot.amount);
+      if (agorot === 0) {
         continue;
       }
-      const foreignAmount = Number(slot.foreignAmount ?? 0);
 
-      entries.push({
+      const entry: UniformFormatJournalEntry = {
         id: `${slot.key}-${record.id}`,
         chargeId: record.charge_id,
         date: record.invoice_date,
@@ -138,17 +171,45 @@ export function journalEntriesFromLedgerRecords(
         counterAccountKey: slot.isCredit ? firstDebitAccount : firstCreditAccount,
         debitCreditIndicator: slot.isCredit ? '2' : '1',
         currencyCode: isCrypto ? 'ILS' : (record.currency as unknown as CurrencyCode),
-        amount,
-        foreignCurrencyAmount: foreignAmount !== 0 && !isCrypto ? foreignAmount : undefined,
+        amount: agorot / 100,
+        foreignCurrencyAmount:
+          slot.foreignAmount !== 0 && !isCrypto ? slot.foreignAmount : undefined,
         matchingField1: record.charge_id,
         matchingField2: undefined,
         entryDate: dateToTimelessDateString(record.created_at),
-      });
+      };
+      entries.push(entry);
+      charge.lines.push(entry);
       lineNumber++;
     }
   }
 
+  // rounding each line on its own can leave a charge that balances an agora or a few apart
+  for (const { ledger, lines } of charges.values()) {
+    if (lines.length === 0 || Math.abs(ledger.debit - ledger.credit) >= BALANCE_TOLERANCE) {
+      continue;
+    }
+    const written = agorotSides(lines);
+    const surplusDebit = written.debit - written.credit;
+    if (surplusDebit === 0) {
+      continue;
+    }
+    const largest = lines.reduce((a, b) => (Math.abs(b.amount) > Math.abs(a.amount) ? b : a));
+    const corrected =
+      toAgorot(largest.amount) + (sideOf(largest) === 'debit' ? -surplusDebit : surplusDebit);
+    largest.amount = corrected / 100;
+  }
+
   return entries;
+}
+
+/** What journal lines add up to on each side, in agorot */
+function agorotSides(entries: readonly JournalEntry[]): Sides {
+  const sides = { debit: 0, credit: 0 };
+  for (const entry of entries) {
+    sides[sideOf(entry)] += toAgorot(entry.amount);
+  }
+  return sides;
 }
 
 export async function journalEntriesForUniformFormat(
@@ -158,110 +219,127 @@ export async function journalEntriesForUniformFormat(
 ): Promise<UniformFormatJournalEntry[]> {
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-  // The cut is by invoice date (field 1362), the date the books are kept by. The account records
-  // (accountsForUniformFormat) cut by the same date, so the journal lines add up to the account
-  // totals and both agree with the trial balance. The value date (field 1363) takes no part in
-  // it: a record invoiced in the period and paid after it is in, one invoiced before the period
-  // and paid in it is out.
+  // The cut is by invoice date (field 1362), the date the books are kept by. This is the read the
+  // account records (accountsForUniformFormat) add up their period from, with the same arguments,
+  // so the journal lines and the accounts cover the same ledger records and both agree with the
+  // trial balance. The value date (field 1363) takes no part in it: a record invoiced in the
+  // period and paid after it is in, one invoiced before the period and paid in it is out.
   const ledgerRecords = await injector
     .get(LedgerProvider)
-    .getLedgerRecordsByDates({ ownerId, fromDate, toDate });
+    .getLedgerRecordsByEntities({ ownerIds: [ownerId], fromDate, toDate });
 
   return journalEntriesFromLedgerRecords(ledgerRecords);
 }
 
-const MAX_LISTED_TIE_PROBLEMS = 20;
-// Ledger amounts are not rounded to agorot, and the two sums of a comparison add them up in a
-// different order. Under half an agora they are the same sum.
-const differ = (a: number, b: number) => Math.abs(a - b) >= 0.005;
-const money = (amount: number) => (Math.round(amount * 100) / 100 || 0).toFixed(2);
-
 /**
- * What stops the journal lines (B100) and the account records (B110) of an export from agreeing,
- * one sentence for each. Empty when the file ties.
+ * Makes the account records (B110) and the journal lines (B100) of an export one set of books, and
+ * says what stands in the way.
  *
- * - The debit lines of the period and its credit lines add up to different sums. The charges
- *   whose own lines in the period do not balance follow, as the places to look. A charge like
- *   that is not a problem when the lines of the period balance: the ledger of a charge may span
- *   two periods.
- * - The lines of an account do not add up to its totals of the period (fields 1415 and 1416), or
- *   an account has lines and no account record.
+ * - The totals of an account for the period (fields 1415 and 1416) are its journal lines added
+ *   up, in whole agorot, so the file ties as written. They can differ from the trial balance,
+ *   which adds up the ledger's fractions of an agora, by the rounding of the account's lines. A
+ *   larger difference is a problem: the lines and the account were not read from the same ledger
+ *   records. So is an account that has lines and no account record.
+ * - A charge whose lines in the period do not balance is looked up whole. When its ledger
+ *   balances, part of it is dated outside the period (a transfer that left one account before the
+ *   year end and reached the other after it): the export goes through with a warning that names
+ *   the charge and the sums. When its ledger does not balance, it is a problem.
  */
-export function uniformFormatTieProblems(
+export async function reconcileUniformFormat(
+  injector: Injector,
   journalEntries: readonly UniformFormatJournalEntry[],
-  accounts: readonly Account[],
-): string[] {
+  ledgerAccounts: readonly Account[],
+): Promise<{ accounts: Account[]; problems: string[]; warnings: string[] }> {
   const problems: string[] = [];
+  const warnings: string[] = [];
 
-  const file = { debit: 0, credit: 0 };
-  const charges = new Map<string, { debit: number; credit: number }>();
-  const lineTotals = new Map<string, { debit: number; credit: number }>();
-  for (const entry of journalEntries) {
-    const side = entry.debitCreditIndicator === '2' ? 'credit' : 'debit';
-    file[side] += entry.amount;
-
-    const charge = charges.get(entry.chargeId) ?? { debit: 0, credit: 0 };
-    charge[side] += entry.amount;
-    charges.set(entry.chargeId, charge);
-
-    const totals = lineTotals.get(entry.accountId) ?? { debit: 0, credit: 0 };
-    totals[side] += entry.amount;
-    lineTotals.set(entry.accountId, totals);
-  }
-
-  if (differ(file.debit, file.credit)) {
-    problems.push(
-      `The journal lines of the period do not balance: debit ${money(file.debit)}, credit ${money(file.credit)}`,
-    );
-    for (const [chargeId, charge] of charges) {
-      if (differ(charge.debit, charge.credit)) {
-        problems.push(
-          `Charge ${chargeId} (/charges/${chargeId}): its lines in the period add up to debit ${money(charge.debit)}, credit ${money(charge.credit)}`,
-        );
-      }
+  const byCharge = Map.groupBy(journalEntries, entry => entry.chargeId);
+  const unbalanced = [...byCharge].filter(([, lines]) => {
+    const { debit, credit } = agorotSides(lines);
+    return debit !== credit;
+  });
+  const wholeLedgers = await injector
+    .get(LedgerProvider)
+    .getLedgerRecordsByChargesIdLoader.loadMany(unbalanced.map(([chargeId]) => chargeId));
+  for (const [index, [chargeId, lines]] of unbalanced.entries()) {
+    const wholeLedger = wholeLedgers[index];
+    if (wholeLedger instanceof Error) {
+      throw wholeLedger;
     }
-  }
-
-  const accountsById = new Map(accounts.map(account => [account.id, account]));
-  for (const accountId of new Set([...accountsById.keys(), ...lineTotals.keys()])) {
-    const account = accountsById.get(accountId);
-    const lines = lineTotals.get(accountId) ?? { debit: 0, credit: 0 };
-    if (!account) {
-      problems.push(
-        `Account ${accountId} has journal lines (debit ${money(lines.debit)}, credit ${money(lines.credit)}) and no account record`,
+    const inPeriod = agorotSides(lines);
+    const whole = ledgerSides(wholeLedger);
+    if (Math.abs(whole.debit - whole.credit) < BALANCE_TOLERANCE) {
+      warnings.push(
+        `Charge ${chargeId} (/charges/${chargeId}) has ledger records dated outside the period, so its journal lines in the period do not balance: debit ${money(inPeriod.debit)}, credit ${money(inPeriod.credit)}`,
       );
-      continue;
-    }
-    const totalDebit = account.totalDebits ?? 0;
-    const totalCredit = account.totalCredits ?? 0;
-    if (differ(lines.debit, totalDebit) || differ(lines.credit, totalCredit)) {
+    } else {
       problems.push(
-        `Account "${account.name ?? ''}" (${accountId}): its journal lines add up to debit ${money(lines.debit)}, credit ${money(lines.credit)}, and its totals for the period are debit ${money(totalDebit)}, credit ${money(totalCredit)}`,
+        `The ledger of charge ${chargeId} (/charges/${chargeId}) does not balance: debit ${money(toAgorot(whole.debit))}, credit ${money(toAgorot(whole.credit))}`,
       );
     }
   }
+  if (warnings.length > 0) {
+    const period = agorotSides(journalEntries);
+    const periodMessage = `The journal lines of the period add up to debit ${money(period.debit)} and credit ${money(period.credit)}, because ${warnings.length} of its charges have ledger records dated outside it`;
+    warnings.unshift(periodMessage);
+  }
 
-  return problems;
+  const byAccount = Map.groupBy(journalEntries, entry => entry.accountId);
+  const accountIds = new Set(ledgerAccounts.map(account => account.id));
+  for (const [accountId, lines] of byAccount) {
+    if (!accountIds.has(accountId)) {
+      const { debit, credit } = agorotSides(lines);
+      problems.push(
+        `Account ${accountId} has journal lines (debit ${money(debit)}, credit ${money(credit)}) and no account record`,
+      );
+    }
+  }
+  const accounts = ledgerAccounts.map(account => {
+    const lines = byAccount.get(account.id) ?? [];
+    const written = agorotSides(lines);
+    const ledgerDebit = account.totalDebits ?? 0;
+    const ledgerCredit = account.totalCredits ?? 0;
+    // each line is within half an agora of its slot, and a charge's correction adds a few more
+    const rounding = lines.length * 0.01 + BALANCE_TOLERANCE;
+    if (
+      Math.abs(written.debit / 100 - ledgerDebit) > rounding ||
+      Math.abs(written.credit / 100 - ledgerCredit) > rounding
+    ) {
+      problems.push(
+        `Account "${account.name || account.id}" (${account.id}): its journal lines add up to debit ${money(written.debit)}, credit ${money(written.credit)}, and the ledger has debit ${money(toAgorot(ledgerDebit))}, credit ${money(toAgorot(ledgerCredit))} for it in the period`,
+      );
+    }
+    return {
+      ...account,
+      totalDebits: written.debit / 100 || undefined,
+      totalCredits: written.credit / 100 || undefined,
+    };
+  });
+
+  return { accounts, problems, warnings };
+}
+
+/** A list for a person to read: its first {@link MAX_LISTED} items, and how many more there are */
+export function listForMessage(items: readonly string[]): string[] {
+  const more = items.length - MAX_LISTED;
+  if (more <= 0) {
+    return [...items];
+  }
+  const moreMessage = `And ${more} more`;
+  return [...items.slice(0, MAX_LISTED), moreMessage];
 }
 
 /**
- * Refuses an export whose journal lines and account records do not agree: such a file fails the
- * comparison of its movements with its trial balance. The message lists what does not agree, up to
- * {@link MAX_LISTED_TIE_PROBLEMS} items, and says how many there are.
+ * The error that refuses an export whose ledger does not agree with itself. A GraphQLError, so it
+ * reaches the user as written and is not masked as an unexpected one. The message says how many
+ * problems there are and lists the first {@link MAX_LISTED}, one a line; `extensions.problems`
+ * holds them all.
  */
-export function assertUniformFormatTies(
-  journalEntries: readonly UniformFormatJournalEntry[],
-  accounts: readonly Account[],
-): void {
-  const problems = uniformFormatTieProblems(journalEntries, accounts);
-  if (problems.length === 0) {
-    return;
-  }
-  const listed = problems.slice(0, MAX_LISTED_TIE_PROBLEMS);
-  const more = problems.length - listed.length;
-  throw new Error(
-    `The uniform format files were not produced, because the journal lines do not agree with the accounts (${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}). Fix the ledger of the charges and the accounts listed and try again. ${listed.join('. ')}${more > 0 ? `. And ${more} more` : ''}`,
-  );
+export function uniformFormatNotBalancedError(problems: readonly string[]): GraphQLError {
+  const headMessage = `The uniform format files were not produced. Problems to fix first: ${problems.length}`;
+  return new GraphQLError([headMessage, ...listForMessage(problems)].join('\n'), {
+    extensions: { code: UNIFORM_FORMAT_NOT_BALANCED, problems: [...problems] },
+  });
 }
 
 /**
