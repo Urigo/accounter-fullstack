@@ -896,5 +896,11 @@
   "Remove the note {name}?": "להסיר את הביאור {name}?",
   "Its texts and tables go with it, and items that refer to it no longer do. It comes back only by leaving without saving.": "הטקסטים והטבלאות שלו מוסרים איתו, וסעיפים שהפנו אליו כבר אינם מפנים. הוא חוזר רק ביציאה בלי לשמור.",
   "Remove the {kind} block of {name}?": "להסיר את בלוק ה{kind} של {name}?",
-  "What it holds is removed. It comes back only by leaving without saving.": "מה שיש בו מוסר. הוא חוזר רק ביציאה בלי לשמור."
+  "What it holds is removed. It comes back only by leaving without saving.": "מה שיש בו מוסר. הוא חוזר רק ביציאה בלי לשמור.",
+  "Reading the stored settings of {year} replaces what is on screen: your unsaved changes are lost. Read them?": "קריאת ההגדרות השמורות של {year} מחליפה את מה שעל המסך: השינויים שלא נשמרו יאבדו. לקרוא אותן?",
+  "Someone else, or another window, saved these settings after this page read them. Read the stored settings, which drops your unsaved changes, or keep editing to copy what you need first; saving again here is refused until they are read.": "מישהו אחר, או חלון אחר, שמר את ההגדרות האלה אחרי שהדף הזה קרא אותן. אפשר לקרוא את ההגדרות השמורות, מה שמבטל את השינויים שלא נשמרו, או להמשיך לערוך כדי להעתיק קודם את מה שנחוץ; שמירה נוספת מכאן תידחה עד שהן ייקראו.",
+  "Read the stored settings": "קריאת ההגדרות השמורות",
+  "The year {year} has not ended: these statements are as of {date}, and the books of the year are not whole yet.": "שנת {year} טרם הסתיימה: הדוחות האלה הם ליום {date}, וספרי השנה עדיין אינם שלמים.",
+  "Why are the statements finalized although a check fails and the year has not ended?": "מדוע הדוחות נסגרים סופית אף שבדיקה נכשלה והשנה טרם הסתיימה?",
+  "Why are the statements finalized before the year has ended?": "מדוע הדוחות נסגרים סופית לפני שהשנה הסתיימה?"
 }

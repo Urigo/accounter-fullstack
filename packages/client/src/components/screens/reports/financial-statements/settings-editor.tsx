@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import {
+  isChangedSinceRead,
   useSaveFinancialStatementsSettings,
   type SaveFinancialStatementsSettingsResult,
 } from '../../../../hooks/use-save-financial-statements-settings.js';
-import { useUnsavedChangesGuard } from '../../../../hooks/use-unsaved-changes-guard.js';
+import {
+  askToDiscardChanges,
+  useUnsavedChangesGuard,
+} from '../../../../hooks/use-unsaved-changes-guard.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -45,6 +50,20 @@ type Props = {
   onSaved: (saved: SavedStatementsSettings) => void;
   /** Told whenever the draft starts or stops differing from what is saved */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * When the settings the draft starts from were last changed, as the server said it. Each save
+   * sends it, so the server refuses a save over what someone else has saved since.
+   */
+  updatedAt: string | null;
+  /**
+   * Reads the year's settings again and opens the editor on them, dropping the draft: what the
+   * person chooses when a save was refused because the settings changed since they were read.
+   */
+  onReadStored: () => void;
+  /** The settings are being read again */
+  readingStored?: boolean;
+  /** Why they could not be read again */
+  readStoredError?: Error;
   /** When the year was finalized; null for a year that has no final copy */
   finalizedAt?: string | null;
 };
@@ -59,11 +78,19 @@ export function SettingsEditor({
   templateNames,
   onSaved,
   onDirtyChange,
+  updatedAt,
+  onReadStored,
+  readingStored = false,
+  readStoredError,
   finalizedAt = null,
 }: Props): ReactElement {
   const [baseline, setBaseline] = useState(() => serializeSettings(settings));
   const [draft, setDraft] = useState(settings);
   const [refusal, setRefusal] = useState<string[]>([]);
+  // The server's sentence when it refused a save over settings that changed since they were read
+  const [conflict, setConflict] = useState<string | null>(null);
+  // What the draft is a change of: the read it started from, then each save's own answer
+  const [baseUpdatedAt, setBaseUpdatedAt] = useState(updatedAt);
   const { fetching: saving, saveFinancialStatementsSettings } =
     useSaveFinancialStatementsSettings();
   const templates = useStatementTemplates(templateNames);
@@ -103,15 +130,25 @@ export function SettingsEditor({
 
   const save = useCallback(async () => {
     const sent = serializeSettings(draft);
-    const result = await saveFinancialStatementsSettings({ year, settings: sent });
+    const result = await saveFinancialStatementsSettings({
+      year,
+      settings: sent,
+      expectedUpdatedAt: baseUpdatedAt,
+    });
     if (!result) {
       return;
     }
     if (result.refusal) {
-      setRefusal(result.refusal.flatMap(refusalSentences));
+      // Someone else's save is not a problem of these settings: it gets its own choice, and
+      // the draft stays as it is. Nothing is sent again by itself.
+      const sentences = result.refusal.flatMap(refusalSentences);
+      setConflict(sentences.find(isChangedSinceRead) ?? null);
+      setRefusal(sentences.filter(sentence => !isChangedSinceRead(sentence)));
       return;
     }
     setRefusal([]);
+    setConflict(null);
+    setBaseUpdatedAt(result.saved.updatedAt ?? null);
     const stored = parseSettings(result.saved.settings);
     if (stored) {
       // What was typed while the save was on its way stays, as changes not saved yet: the draft
@@ -120,7 +157,21 @@ export function SettingsEditor({
       setBaseline(serializeSettings(stored));
     }
     onSaved(result.saved);
-  }, [saveFinancialStatementsSettings, year, draft, onSaved]);
+  }, [saveFinancialStatementsSettings, year, draft, baseUpdatedAt, onSaved]);
+
+  const readStored = useCallback(async () => {
+    const discard =
+      !dirty ||
+      (await askToDiscardChanges(
+        t(
+          'Reading the stored settings of {year} replaces what is on screen: your unsaved changes are lost. Read them?',
+          { year },
+        ),
+      ));
+    if (discard) {
+      onReadStored();
+    }
+  }, [dirty, onReadStored, year]);
 
   return (
     <ReservedKeysContext.Provider value={reservedKeys}>
@@ -179,6 +230,43 @@ export function SettingsEditor({
           </span>
         </div>
 
+        {conflict && (
+          <Alert variant="destructive" data-testid="save-conflict">
+            <AlertTitle>{t('The settings were not saved')}</AlertTitle>
+            <AlertDescription>
+              <p>{serverText(conflict)}</p>
+              <p>
+                {t(
+                  'Someone else, or another window, saved these settings after this page read them. Read the stored settings, which drops your unsaved changes, or keep editing to copy what you need first; saving again here is refused until they are read.',
+                )}
+              </p>
+              {readStoredError && (
+                <p data-testid="read-stored-error">{requestErrorMessage(readStoredError)}</p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={readingStored}
+                  data-testid="read-stored"
+                  onClick={readStored}
+                >
+                  {readingStored && <Spinner />}
+                  {t('Read the stored settings')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="keep-editing"
+                  onClick={() => setConflict(null)}
+                >
+                  {t('Keep editing')}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         {refusal.length > 0 && (
           <Alert variant="destructive" data-testid="save-refusal">
             <AlertTitle>{t('The settings were not saved')}</AlertTitle>

@@ -64,7 +64,8 @@ vi.mock('react-router', () => ({
     React.createElement('a', { href: to }, children),
 }));
 
-vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', () => ({
+vi.mock('../../../../../hooks/use-save-financial-statements-settings.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useSaveFinancialStatementsSettings: () => ({
     fetching: false,
     saveFinancialStatementsSettings: saveMock,
@@ -1411,6 +1412,120 @@ describe('FinancialStatements', () => {
     // the checks are of the same earlier read, and say so too
     await openTab(el, 'Checks');
     expect(byTestId(el, 'document-stale')).toBeTruthy();
+  });
+
+  it('sends each save with when the settings it changes were stored, and chains the saves', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const cash = byTestId(el, 'label-cash') as HTMLInputElement;
+    await typeInto(cash, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    // the read the draft started from
+    expect(saveMock.mock.calls[0]![0]).toMatchObject({
+      year: 2025,
+      expectedUpdatedAt: info().updatedAt,
+    });
+    await typeInto(cash, 'קופה ובנקים');
+    await click(byTestId(el, 'save-settings'));
+    // then what the first save answered
+    expect(saveMock.mock.calls[1]![0]).toMatchObject({
+      expectedUpdatedAt: '2026-03-02T10:00:00.000Z',
+    });
+  });
+
+  it('offers to read the stored settings when they changed since they were read', async () => {
+    const changed =
+      'The settings of the financial statements of 2025 were changed since they were read; read them again and make your change to what they are now.';
+    answer(info());
+    saveMock.mockResolvedValue({ saved: null, refusal: [changed] });
+    window.confirm ??= () => true;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const el = await render(<FinancialStatements />);
+    const cash = () => byTestId(el, 'label-cash') as HTMLInputElement;
+    await typeInto(cash(), 'קופה');
+    await click(byTestId(el, 'save-settings'));
+
+    // its own choice, not a list of problems; nothing was sent again, and the draft is whole
+    const conflict = byTestId(el, 'save-conflict');
+    expect(conflict.textContent).toContain(changed);
+    expect(el.querySelector('[data-testid="save-refusal"]')).toBeNull();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(cash().value).toBe('קופה');
+    expect(byTestId(el, 'unsaved')).toBeTruthy();
+
+    // reading drops unsaved changes, so it asks; a no changes nothing
+    const theirs = settingsFixture();
+    theirs.statements.balanceSheet[1]!.label = 'מזומנים של מישהו אחר';
+    answer(info({ settings: serializeSettings(theirs), updatedAt: '2026-05-01T08:00:00.000Z' }));
+    await click(byTestId(el, 'read-stored'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]![0]).toContain('your unsaved changes are lost');
+    expect(cash().value).toBe('קופה');
+
+    // keep editing closes the choice and keeps the draft
+    await click(byTestId(el, 'keep-editing'));
+    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+    expect(cash().value).toBe('קופה');
+
+    // saved again it is refused again; this time the stored settings are read
+    await click(byTestId(el, 'save-settings'));
+    confirm.mockReturnValue(true);
+    await click(byTestId(el, 'read-stored'));
+    expect(cash().value).toBe('מזומנים של מישהו אחר');
+    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+    expect(byTestId(el, 'all-saved')).toBeTruthy();
+
+    // and the next save is a change of what was read now
+    saveMock.mockImplementation(async ({ settings }: { settings: string }) => ({
+      saved: info({ settings, updatedAt: '2026-05-01T09:00:00.000Z' }),
+      refusal: null,
+    }));
+    await typeInto(cash(), 'מזומנים');
+    await click(byTestId(el, 'save-settings'));
+    expect(saveMock.mock.calls.at(-1)![0]).toMatchObject({
+      expectedUpdatedAt: '2026-05-01T08:00:00.000Z',
+    });
+  });
+
+  it('lists the other problems of a refused save beside the changed-since-read choice', async () => {
+    answer(info());
+    saveMock.mockResolvedValue({
+      saved: null,
+      refusal: [
+        'The settings of the financial statements of 2025 were changed since they were read; read them again and make your change to what they are now.',
+        'The item "debtors" points at the note "gone", which does not exist.',
+      ],
+    });
+    const el = await render(<FinancialStatements />);
+    await typeInto(byTestId(el, 'label-cash') as HTMLInputElement, 'קופה');
+    await click(byTestId(el, 'save-settings'));
+    expect(byTestId(el, 'save-conflict')).toBeTruthy();
+    expect([...byTestId(el, 'save-refusal').querySelectorAll('li')].map(li => li.textContent)).toEqual(
+      ['The item "debtors" points at the note "gone", which does not exist.'],
+    );
+  });
+
+  it('asks for a reason to finalize a year that has not ended', async () => {
+    const thisYear = new Date().getFullYear();
+    location.search = `?year=${thisYear}`;
+    documentAnswer = statementsFixture({
+      id: `owner:${thisYear}`,
+      year: thisYear,
+      periodEnd: `${thisYear}-12-31`,
+      checks: [],
+    });
+    answer(info({ id: `owner:${thisYear}`, year: thisYear }));
+    const el = await render(<FinancialStatements />);
+    await click(byTestId(el, 'open-finalize'));
+    const inBody = (testId: string) =>
+      document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    expect(inBody('finalize-not-ended')!.textContent).toContain(`The year ${thisYear} has not ended`);
+    expect(inBody('finalize-failed-checks')).toBeNull();
+    expect((inBody('confirm-finalize') as HTMLButtonElement).disabled).toBe(true);
+    finalizeMock.mockResolvedValue(undefined);
+    await typeIntoArea(inBody('finalize-reason') as HTMLTextAreaElement, 'An interim copy');
+    await click(inBody('confirm-finalize'));
+    expect(finalizeMock).toHaveBeenCalledWith({ year: thisYear, reason: 'An interim copy' });
   });
 
   it('asks before leaving a year with unsaved changes', async () => {

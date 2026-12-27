@@ -5,8 +5,16 @@ import type { MutationNode } from '../relay/use-mutation.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 const mutation: MutationNode<UseSaveFinancialStatementsSettingsMutation> = graphql`
-  mutation UseSaveFinancialStatementsSettingsMutation($year: Int!, $settings: String!) {
-    saveFinancialStatementsSettings(year: $year, settings: $settings) {
+  mutation UseSaveFinancialStatementsSettingsMutation(
+    $year: Int!
+    $settings: String!
+    $expectedUpdatedAt: DateTime
+  ) {
+    saveFinancialStatementsSettings(
+      year: $year
+      settings: $settings
+      expectedUpdatedAt: $expectedUpdatedAt
+    ) {
       id
       year
       settings
@@ -38,9 +46,23 @@ type UseSaveFinancialStatementsSettings = {
 };
 
 /**
+ * How the server's refusal of a save over someone else's change starts. The year and the rest of
+ * the sentence follow; the screen offers to read the stored settings when it sees it.
+ */
+const CHANGED_SINCE_READ =
+  /^The settings of the financial statements of \d+ were changed since they were read/;
+
+/** Whether a refused save was refused because the settings changed since the draft was read. */
+export function isChangedSinceRead(sentence: string): boolean {
+  return CHANGED_SINCE_READ.test(sentence);
+}
+
+/**
  * Saves the whole settings of a year's financial statements. The server refuses settings that do
  * not hold together with one sentence per problem, joined by line breaks in one error: the screen
- * lists them beside the editor, so they are handed back instead of raised as a toast.
+ * lists them beside the editor, so they are handed back instead of raised as a toast. With
+ * `expectedUpdatedAt`, the `updatedAt` the draft started from, the server also refuses a save over
+ * settings that someone else has saved since.
  */
 export const useSaveFinancialStatementsSettings = (): UseSaveFinancialStatementsSettings => {
   const { fetching, execute } = useApiMutation({

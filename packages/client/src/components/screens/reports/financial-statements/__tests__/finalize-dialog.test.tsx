@@ -137,6 +137,35 @@ describe('FinalizeDialog', () => {
     expect(finalizeMock).not.toHaveBeenCalled();
   });
 
+  it('needs a reason for a year that has not ended, with or without a failing check', async () => {
+    const el = await render(
+      <FinalizeDialog year={2026} failedChecks={[]} notEndedUntil="2026-12-31" again={false} onFinalized={onFinalized} />,
+    );
+    await click(byTestId(el, 'open-finalize'));
+    expect(inBody('finalize-not-ended')!.textContent).toContain('The year 2026 has not ended');
+    expect(inBody('finalize-not-ended')!.textContent).toContain('2026');
+    expect(inBody('finalize-failed-checks')).toBeNull();
+    expect(document.body.querySelector('label[for="finalize-reason"]')!.textContent).toBe(
+      'Why are the statements finalized before the year has ended?',
+    );
+    expect(inBody<HTMLButtonElement>('confirm-finalize')!.disabled).toBe(true);
+    await typeReason('  An interim copy for the bank ');
+    await click(inBody('confirm-finalize'));
+    expect(finalizeMock).toHaveBeenCalledWith({ year: 2026, reason: 'An interim copy for the bank' });
+    cleanup();
+    document.body.innerHTML = '';
+
+    const both = await render(
+      <FinalizeDialog year={2026} failedChecks={FAILED} notEndedUntil="2026-12-31" again={false} onFinalized={onFinalized} />,
+    );
+    await click(byTestId(both, 'open-finalize'));
+    expect(inBody('finalize-not-ended')).toBeTruthy();
+    expect(inBody('finalize-failed-checks')!.querySelectorAll('li')).toHaveLength(2);
+    expect(document.body.querySelector('label[for="finalize-reason"]')!.textContent).toBe(
+      'Why are the statements finalized although a check fails and the year has not ended?',
+    );
+  });
+
   it('says that finalizing again replaces the final copy', async () => {
     const el = await render(
       <FinalizeDialog year={2025} failedChecks={[]} again onFinalized={onFinalized} />,

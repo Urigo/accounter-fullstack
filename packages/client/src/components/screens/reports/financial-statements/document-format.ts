@@ -220,3 +220,23 @@ export function statementsFileName(year: number): string {
 export function isFigureCell(text: string): boolean {
   return /\d/.test(text) && /^[\d\s.,:/%()+\u2212\u20aa$\u20ac-]+$/.test(text);
 }
+
+/** The timezone the server takes a calendar day in (`TENANT_TIMEZONE` there) */
+const STATEMENTS_TIMEZONE = 'Asia/Jerusalem';
+
+/**
+ * The period end (yyyy-mm-dd) when it is today or later, as the server sees today; null once the
+ * day has passed. The statements of such a year are as of a day that has not come, and finalizing
+ * them needs a reason.
+ */
+export function notEndedUntil(
+  periodEnd: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!periodEnd) {
+    return null;
+  }
+  // en-CA writes a date as yyyy-mm-dd
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: STATEMENTS_TIMEZONE }).format(now);
+  return today <= periodEnd ? periodEnd : null;
+}

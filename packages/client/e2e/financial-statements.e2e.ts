@@ -31,6 +31,8 @@ test.describe.configure({ retries: 0 });
 const { year, documentYear, earlierYear, printYear, figures, balanceSheet, profitAndLoss } =
   STATEMENTS;
 const NOTE_TEXT = '{{company}} עוסקת בפיתוח תוכנה מאז 2019.';
+/** What a second page of the same year saves first */
+const OTHER_PAGE_TEXT = 'טקסט שנשמר מדף אחר.';
 const FINALIZE_REASON = 'The notes are reviewed on paper this year';
 /** Invented wording that the settings give the document of `documentYear` */
 const WORDING = {
@@ -142,6 +144,7 @@ async function saves(page: Page, mutation: string, save: () => Promise<void>): P
 
 test('financial statements settings: started from annual audit step 12, linked, saved and kept', async ({
   page,
+  context,
 }) => {
   await page.addInitScript(recordErrorToasts);
 
@@ -220,6 +223,48 @@ test('financial statements settings: started from annual audit step 12, linked, 
   await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('tab', { name: 'Notes' }).click();
   await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
+
+  // Two pages on the same year: the second saves first, so the first page's save would write
+  // over it. The server refuses it, nothing is lost, and reading the stored settings recovers.
+  const other = await context.newPage();
+  await other.goto(`/reports/financial-statements?year=${earlierYear}`);
+  await other.getByRole('tab', { name: 'Settings' }).click();
+  await other.getByRole('tab', { name: 'Notes' }).click();
+  await other.getByTestId('note-text-general-0').fill(OTHER_PAGE_TEXT);
+  await saves(other, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    other.getByTestId('save-settings').click(),
+  );
+  await expect(other.getByTestId('all-saved')).toBeVisible();
+
+  await page.getByTestId('note-text-general-0').fill('טקסט שנכתב על עותק ישן.');
+  const refused = page.waitForResponse(
+    response =>
+      response.request().postDataJSON()?.operationName ===
+      'UseSaveFinancialStatementsSettingsMutation',
+  );
+  await page.getByTestId('save-settings').click();
+  const { errors } = (await (await refused).json()) as { errors?: { message: string }[] };
+  expect(errors?.[0]?.message).toContain('were changed since they were read');
+  const conflict = page.getByTestId('save-conflict');
+  await expect(conflict).toContainText('were changed since they were read');
+  // the draft is still there, unsaved
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+  // reading the stored settings drops it, so the app asks first
+  await conflict.getByTestId('read-stored').click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  // the editor opens anew on what was read, at its first section
+  await expect(conflict).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue(OTHER_PAGE_TEXT);
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  // and a save from here goes through again
+  await page.getByTestId('note-text-general-0').fill(NOTE_TEXT);
+  await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
+    page.getByTestId('save-settings').click(),
+  );
+  await expect(page.getByTestId('all-saved')).toBeVisible();
+  await other.close();
 
   expect(await errorToasts(page)).toEqual([]);
   expect(sent.urql).toEqual([]);

@@ -11,6 +11,7 @@ import {
   isFigureCell,
   keepAbbreviationStops,
   noteHeading,
+  notEndedUntil,
   referencedFootnotes,
   rowBreakClasses,
   rowClasses,
@@ -259,5 +260,17 @@ describe('isFigureCell', () => {
     for (const text of ['', '-', '%', 'מחשבים', 'ריהוט (Furniture)', 'פריט 3', 'IFRS 15', '3 שנים']) {
       expect(isFigureCell(text), text).toBe(false);
     }
+  });
+});
+
+describe('notEndedUntil', () => {
+  it('is the period end until that day has passed, by the day in Israel', () => {
+    expect(notEndedUntil('2026-12-31', new Date('2026-06-01T10:00:00Z'))).toBe('2026-12-31');
+    // the last day itself has not passed
+    expect(notEndedUntil('2026-12-31', new Date('2026-12-31T12:00:00Z'))).toBe('2026-12-31');
+    // 22:30 UTC on the 31st is already the 1st in Israel
+    expect(notEndedUntil('2026-12-31', new Date('2026-12-31T22:30:00Z'))).toBeNull();
+    expect(notEndedUntil('2025-12-31', new Date('2026-06-01T10:00:00Z'))).toBeNull();
+    expect(notEndedUntil(null)).toBeNull();
   });
 });

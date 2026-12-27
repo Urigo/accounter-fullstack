@@ -24,7 +24,7 @@ import { Button } from '../../../ui/button.js';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../../ui/empty.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReportControls } from '../tax-form-print-kit/index.js';
-import { statementsFileName } from './document-format.js';
+import { notEndedUntil, statementsFileName } from './document-format.js';
 import { FinalizeDialog } from './finalize-dialog.js';
 import { parseSettings } from './settings-draft.js';
 import { SettingsEditor, type SavedStatementsSettings } from './settings-editor.js';
@@ -115,7 +115,7 @@ function FinancialStatementsScreen(): ReactElement {
 
   // Each answer as the server gave it: the editor copies it into a draft, and a store update
   // behind it must not be taken for a newer answer.
-  const [{ data, fetching, error }] = useSectionQuery<FinancialStatementsQuery>(
+  const [{ data, fetching, error }, refetchSettings] = useSectionQuery<FinancialStatementsQuery>(
     financialStatementsQuery,
     { year },
     { keepPreviousData: true, quiet: true, asAnswered: true },
@@ -148,6 +148,26 @@ function FinancialStatementsScreen(): ReactElement {
   const noSettings = info?.settings == null;
   const computed = useStatementsDocument(year, 'DRAFT', noSettings);
   const { refetch: refetchDocument } = computed;
+  // Reading the stored settings again, asked for after a save was refused because they changed:
+  // the copy of the last save is dropped, the year is read, and once the answer is here the editor
+  // opens anew on it. A read that fails leaves the editor and its draft as they are.
+  const [readingStored, setReadingStored] = useState(false);
+  const [editorRound, setEditorRound] = useState(0);
+  const readStored = useCallback(() => {
+    setReadingStored(true);
+    void refetchSettings();
+  }, [refetchSettings]);
+  useEffect(() => {
+    if (!readingStored || fetching) {
+      return;
+    }
+    setReadingStored(false);
+    if (!error) {
+      setStored(null);
+      setEditorRound(round => round + 1);
+      void refetchDocument();
+    }
+  }, [readingStored, fetching, error, refetchDocument]);
   const draft = computed.statements;
   // A finalized year has two copies to show: the stored one, and the draft as computed now. The
   // stored one is shown first unless the draft has moved on from it; the person's choice, made
@@ -362,6 +382,7 @@ function FinancialStatementsScreen(): ReactElement {
                       <FinalizeDialog
                         year={year}
                         failedChecks={failedChecks}
+                        notEndedUntil={notEndedUntil(draft?.periodEnd)}
                         again={finalizedAt !== null}
                         blocked={
                           dirty
@@ -416,10 +437,14 @@ function FinancialStatementsScreen(): ReactElement {
           >
             {settings ? (
               <SettingsEditor
-                // A draft belongs to one year
-                key={year}
+                // A draft belongs to one year, and to one read of it when it is read again
+                key={`${year}:${editorRound}`}
                 year={year}
                 settings={settings}
+                updatedAt={info.updatedAt ?? null}
+                onReadStored={readStored}
+                readingStored={readingStored}
+                readStoredError={error}
                 templateNames={templateNames}
                 onSaved={onSaved}
                 onDirtyChange={setDirty}

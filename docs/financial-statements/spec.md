@@ -670,8 +670,11 @@ takes a key the saved settings, the draft or a prior-year override has named, al
 removed. Removing a note, or a block that holds something, asks first. A figure in a cell of a typed
 table ("-500", "6%-7%") is set left to right inside its cell. When the document cannot be read
 again, the earlier read stays on screen, marked as such, and cannot be printed. The finalize dialog
-reads the checks again when it opens. With several businesses, the screen names the one the
-statements belong to.
+reads the checks again when it opens, and asks for the reason also when the year has not ended.
+Every save sends the `updatedAt` its draft started from; when the server refuses it because the
+settings changed since, the screen keeps the draft and offers to read the stored settings, after
+asking, or to keep editing. With several businesses, the screen names the one the statements belong
+to.
 
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:

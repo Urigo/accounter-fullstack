@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Stamp } from 'lucide-react';
+import { formatLongDate } from '../../../../helpers/dates.js';
 import { useFinalizeFinancialStatements } from '../../../../hooks/use-finalize-financial-statements.js';
 import { t } from '../../../../i18n/index.js';
 import { serverText } from '../../../../i18n/server-text.js';
@@ -21,6 +22,11 @@ type Props = {
   year: number;
   /** The checks of the draft that fail: finalizing with any of them needs a typed reason */
   failedChecks: readonly { readonly key: string; readonly message: string }[];
+  /**
+   * The last day of the year (yyyy-mm-dd) when that day has not passed yet: the statements are as
+   * of a day still to come, and the server finalizes them only with a reason. Null otherwise.
+   */
+  notEndedUntil?: string | null;
   /** The year already has a final copy, which this one would replace */
   again: boolean;
   /** Why the year cannot be finalized right now; the button is disabled and says so */
@@ -37,13 +43,15 @@ type Props = {
 };
 
 /**
- * The Finalize button and the dialog it opens: what finalizing does, the checks that fail, and,
- * when any does, the reason the server asks for. The year is finalized as the server computes it
+ * The Finalize button and the dialog it opens: what finalizing does, the checks that fail, whether
+ * the year has ended, and, when a check fails or the year has not ended, the reason the server
+ * asks for. The year is finalized as the server computes it
  * at that moment, from the saved settings.
  */
 export function FinalizeDialog({
   year,
   failedChecks,
+  notEndedUntil = null,
   again,
   blocked,
   onFinalized,
@@ -53,7 +61,8 @@ export function FinalizeDialog({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const { fetching, finalizeFinancialStatements } = useFinalizeFinancialStatements();
-  const needsReason = failedChecks.length > 0;
+  const checksFail = failedChecks.length > 0;
+  const needsReason = checksFail || notEndedUntil !== null;
   const typedReason = reason.trim();
 
   const finalize = async () => {
@@ -118,7 +127,15 @@ export function FinalizeDialog({
             ? t('The final copy the year already has is replaced, and cannot be brought back.')
             : t('Finalizing the year again later replaces this copy.')}
         </p>
-        {needsReason && (
+        {notEndedUntil !== null && (
+          <p className="text-sm font-medium text-red-700" data-testid="finalize-not-ended">
+            {t(
+              'The year {year} has not ended: these statements are as of {date}, and the books of the year are not whole yet.',
+              { year, date: formatLongDate(new Date(`${notEndedUntil}T00:00:00`)) },
+            )}
+          </p>
+        )}
+        {checksFail && (
           <div className="flex flex-col gap-3" data-testid="finalize-failed-checks">
             <p className="text-sm font-medium text-red-700">
               {failedChecks.length === 1
@@ -132,22 +149,30 @@ export function FinalizeDialog({
                 </li>
               ))}
             </ul>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="finalize-reason">
-                {t('Why are the statements finalized although a check fails?')}
-              </Label>
-              <Textarea
-                id="finalize-reason"
-                dir="auto"
-                rows={3}
-                value={reason}
-                data-testid="finalize-reason"
-                onChange={event => setReason(event.target.value)}
-              />
-              <p className="text-xs text-gray-500">
-                {t('The reason is stored with the final copy.')}
-              </p>
-            </div>
+          </div>
+        )}
+        {needsReason && (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="finalize-reason">
+              {checksFail && notEndedUntil !== null
+                ? t(
+                    'Why are the statements finalized although a check fails and the year has not ended?',
+                  )
+                : checksFail
+                  ? t('Why are the statements finalized although a check fails?')
+                  : t('Why are the statements finalized before the year has ended?')}
+            </Label>
+            <Textarea
+              id="finalize-reason"
+              dir="auto"
+              rows={3}
+              value={reason}
+              data-testid="finalize-reason"
+              onChange={event => setReason(event.target.value)}
+            />
+            <p className="text-xs text-gray-500">
+              {t('The reason is stored with the final copy.')}
+            </p>
           </div>
         )}
         {refreshing && (
