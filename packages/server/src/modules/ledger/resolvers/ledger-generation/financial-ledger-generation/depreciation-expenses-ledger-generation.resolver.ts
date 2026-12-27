@@ -157,7 +157,15 @@ export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = asy
             totalDepreciationYearlyAmount,
           );
     for (const credit of accumulatedCredits) {
-      addLedgerEntry(credit.amount, 'Accumulated', credit.accountId);
+      // addLedgerEntry books the absolute amount. With one account per category, a category
+      // whose year nets below zero (a record entered with a negative cost) is a debit to its
+      // account, or the credits would exceed the expense debits. The one-account path stays as
+      // it always was.
+      if (categoryAccounts.length > 0 && credit.amount < 0) {
+        addLedgerEntry(credit.amount, 'Accumulated', undefined, credit.accountId);
+      } else {
+        addLedgerEntry(credit.amount, 'Accumulated', credit.accountId);
+      }
     }
 
     // write-offs (and other disposals) with no charge of their own are booked here

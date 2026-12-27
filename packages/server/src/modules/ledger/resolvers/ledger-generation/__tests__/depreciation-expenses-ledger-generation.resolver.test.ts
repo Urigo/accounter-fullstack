@@ -261,6 +261,35 @@ describe('generateLedgerRecordsForDepreciationExpenses', () => {
       ]);
     });
 
+    it('debits the account of a category whose year nets below zero, so the record balances', async () => {
+      // a record entered with a negative cost: 2,970 of computers and -100 of furniture
+      vi.mocked(calculateDepreciationAmount).mockResolvedValue({
+        rndDepreciationYearlyAmount: 2870,
+        gnmDepreciationYearlyAmount: 0,
+        marketingDepreciationYearlyAmount: 0,
+        totalDepreciationYearlyAmount: 2870,
+        yearlyAmountsByCategory: [
+          { categoryId: 'category-computers', amount: 2970 },
+          { categoryId: 'category-furniture', amount: -100 },
+        ],
+      });
+      const { injector } = makeInjector(
+        [],
+        [
+          account('category-computers', 2024, COMPUTERS_AD),
+          account('category-furniture', 2024, FURNITURE_AD),
+        ],
+      );
+
+      const { records } = await generate(injector);
+
+      expect(lines(records)).toEqual([
+        [RND_EXPENSES_ID, null, 2870],
+        [null, COMPUTERS_AD, 2970],
+        [FURNITURE_AD, null, 100],
+      ]);
+    });
+
     it("books a category without an account to the business's one account", async () => {
       twoGroups();
       const { injector } = makeInjector([], [account('category-computers', 2024, COMPUTERS_AD)]);

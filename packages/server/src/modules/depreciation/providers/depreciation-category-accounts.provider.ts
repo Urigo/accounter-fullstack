@@ -13,6 +13,7 @@ import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-ca
 import { lockedDepreciationCategoryAccountMessage } from '../helpers/depreciation-category-accounts.helper.js';
 import type {
   IDeleteDepreciationCategoryAccountQuery,
+  IGetAssetsBookedOnTaxCategoryQuery,
   IGetDepreciationCategoryAccountForUpdateQuery,
   IGetDepreciationCategoryAccountsByOwnerIdsQuery,
   IGetDepreciationCategoryAccountsByOwnerIdsResult,
@@ -51,6 +52,16 @@ const deleteDepreciationCategoryAccount = sql<IDeleteDepreciationCategoryAccount
     AND category_id = $categoryId!
     AND effective_from_year = $effectiveFromYear!
   RETURNING category_id;`;
+
+// The cost account of an asset is the one set on its record or, without one, the tax category
+// of the charge that bought it
+const getAssetsBookedOnTaxCategory = sql<IGetAssetsBookedOnTaxCategoryQuery>`
+  SELECT d.id
+  FROM accounter_schema.depreciation d
+  LEFT JOIN accounter_schema.charges c ON c.id = d.charge_id
+  WHERE d.owner_id = $ownerId!
+    AND (d.asset_tax_category_id = $taxCategoryId! OR c.tax_category_id = $taxCategoryId!)
+  LIMIT 1;`;
 
 export type DepreciationCategoryAccount = IGetDepreciationCategoryAccountsByOwnerIdsResult;
 
@@ -95,7 +106,7 @@ export class DepreciationCategoryAccountsProvider {
     accumulatedDepreciationTaxCategoryId: string | null;
   }): Promise<DepreciationCategoryAccount> {
     const { categoryId, effectiveFromYear, accumulatedDepreciationTaxCategoryId } = params;
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const { ownerId, depreciation } = await this.adminContextProvider.getVerifiedAdminContext();
     if (
       !Number.isInteger(effectiveFromYear) ||
       effectiveFromYear < 2000 ||
@@ -117,6 +128,28 @@ export class DepreciationCategoryAccountsProvider {
       if (!taxCategory || taxCategory.owner_id !== ownerId) {
         throw new GraphQLError(
           `Tax category not found in this business: ${accumulatedDepreciationTaxCategoryId}`,
+        );
+      }
+      // The yearly charge debits the expense accounts and a disposal credits the cost account:
+      // with one of them as the accumulated account, both sides of a record would be one account
+      if (
+        [
+          depreciation.rndDepreciationExpensesTaxCategoryId,
+          depreciation.gnmDepreciationExpensesTaxCategoryId,
+          depreciation.marketingDepreciationExpensesTaxCategoryId,
+        ].includes(accumulatedDepreciationTaxCategoryId)
+      ) {
+        throw new GraphQLError(
+          'A depreciation expense account cannot be the accumulated depreciation account of a depreciation category.',
+        );
+      }
+      const assets = await getAssetsBookedOnTaxCategory.run(
+        { ownerId, taxCategoryId: accumulatedDepreciationTaxCategoryId },
+        this.db,
+      );
+      if (assets.length > 0) {
+        throw new GraphQLError(
+          'The cost account of a fixed asset cannot be the accumulated depreciation account of a depreciation category.',
         );
       }
     }

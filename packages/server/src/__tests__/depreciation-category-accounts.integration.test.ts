@@ -12,6 +12,7 @@ import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -72,6 +73,7 @@ type AccountKey =
   | 'gnmExpenses'
   | 'marketingExpenses'
   | 'assets'
+  | 'disposalLoss'
   | 'othersAccumulated'; // an account of the other business
 
 const accounts = {} as Record<AccountKey, string>;
@@ -399,6 +401,7 @@ beforeAll(async () => {
       'gnmExpenses',
       'marketingExpenses',
       'assets',
+      'disposalLoss',
     ] as const) {
       accounts[key] = await seedTaxCategory(client, OWNER_ID, key);
     }
@@ -408,7 +411,8 @@ beforeAll(async () => {
        SET accumulated_depreciation_tax_category_id = $2,
            rnd_depreciation_expenses_tax_category_id = $3,
            gnm_depreciation_expenses_tax_category_id = $4,
-           marketing_depreciation_expenses_tax_category_id = $5
+           marketing_depreciation_expenses_tax_category_id = $5,
+           depreciation_disposal_loss_tax_category_id = $6
        WHERE id = $1`,
       [
         OWNER_ID,
@@ -416,6 +420,7 @@ beforeAll(async () => {
         accounts.rndExpenses,
         accounts.gnmExpenses,
         accounts.marketingExpenses,
+        accounts.disposalLoss,
       ],
     );
 
@@ -443,6 +448,9 @@ beforeAll(async () => {
   });
 
   const pool = db.getPool();
+  await ensureRlsRole(pool, {
+    grants: [{ table: 'depreciation_category_accounts', privileges: 'SELECT, INSERT, UPDATE, DELETE' }],
+  });
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
   yoga = createYoga({
     maskedErrors: false,
@@ -477,6 +485,7 @@ afterAll(async () => {
     return;
   }
   await removeEverything();
+  await dropRlsRole(db.getPool());
   await db.close();
 });
 
@@ -618,6 +627,20 @@ describe('saving the account of a category', () => {
     const result = await setAccount(COMPUTERS, 2025, 'accumulatedComputers', AGENT_HEADERS);
 
     expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0].extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(await storedRows()).toEqual([]);
+  });
+
+  it('refuses a depreciation expense account and the cost account of an asset', async () => {
+    const expenseAccount = await setAccount(COMPUTERS, 2025, 'rndExpenses');
+    const costAccount = await setAccount(COMPUTERS, 2025, 'assets');
+
+    expect(expenseAccount.errors?.[0].message).toBe(
+      'A depreciation expense account cannot be the accumulated depreciation account of a depreciation category.',
+    );
+    expect(costAccount.errors?.[0].message).toBe(
+      'The cost account of a fixed asset cannot be the accumulated depreciation account of a depreciation category.',
+    );
     expect(await storedRows()).toEqual([]);
   });
 });
@@ -670,6 +693,71 @@ describe('another business', () => {
         accumulated_depreciation_tax_category_id: accounts.othersAccumulated,
       },
     ]);
+  });
+});
+
+describe('row-level security, without the owner condition of the queries', () => {
+  /** Runs `fn` as a role the policies apply to, with `ownerId` as the request's business */
+  async function asBusiness<T>(ownerId: string, fn: (client: PoolClient) => Promise<T>) {
+    return withSuperuserClient(async client => {
+      await client.query('BEGIN');
+      try {
+        await client.query("SELECT set_config('app.current_business_id', $1, true)", [ownerId]);
+        return await runAsRlsRole(client, () => fn(client));
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  }
+  const table = qualifyTable('depreciation_category_accounts');
+
+  it('shows a business only its own rows', async () => {
+    await seedRow(COMPUTERS, 2025, 'accumulatedComputers');
+    await seedRow(FURNITURE, 2025, 'othersAccumulated', OTHER_OWNER_ID);
+
+    const own = await asBusiness(OWNER_ID, client =>
+      client.query<{ owner_id: string }>(`SELECT owner_id FROM ${table}`),
+    );
+    const others = await asBusiness(OTHER_OWNER_ID, client =>
+      client.query<{ owner_id: string }>(`SELECT owner_id FROM ${table}`),
+    );
+
+    expect(own.rows).toEqual([{ owner_id: OWNER_ID }]);
+    expect(others.rows).toEqual([{ owner_id: OTHER_OWNER_ID }]);
+  });
+
+  it("lets a business neither write, change nor delete another's rows", async () => {
+    await seedRow(COMPUTERS, 2025, 'accumulatedComputers');
+
+    const insert = asBusiness(OTHER_OWNER_ID, client =>
+      client.query(
+        `INSERT INTO ${table} (owner_id, category_id, effective_from_year) VALUES ($1, $2, 2026)`,
+        [OWNER_ID, FURNITURE],
+      ),
+    );
+    await expect(insert).rejects.toMatchObject({ code: '42501' });
+    const updated = await asBusiness(OTHER_OWNER_ID, client =>
+      client.query(`UPDATE ${table} SET accumulated_depreciation_tax_category_id = NULL`),
+    );
+    const deleted = await asBusiness(OTHER_OWNER_ID, client => client.query(`DELETE FROM ${table}`));
+
+    expect(updated.rowCount).toBe(0);
+    expect(deleted.rowCount).toBe(0);
+  });
+});
+
+describe('what a row depends on', () => {
+  it('keeps a depreciation category that a business has a row for from being deleted', async () => {
+    await seedRow(COMPUTERS, 2025, 'accumulatedComputers', OWNER_ID);
+
+    const deletion = withSuperuserClient(client =>
+      client.query(`DELETE FROM ${qualifyTable('depreciation_categories')} WHERE id = $1`, [
+        COMPUTERS,
+      ]),
+    );
+
+    await expect(deletion).rejects.toMatchObject({ code: '23503' });
+    expect(await storedRows()).toHaveLength(1);
   });
 });
 
@@ -740,6 +828,43 @@ describe('the yearly depreciation charge', () => {
       ['2025-12-31', null, 'accumulated', 600],
       ['2025-12-31', null, 'accumulatedComputers', 2970],
     ]);
+  });
+
+  it('debits the group account for a write-off of the open year, and the one account without a row', async () => {
+    const writeOff = (rows: Awaited<ReturnType<typeof ledgerLines>>) =>
+      rows.filter(([, debit, credit]) => debit !== null && credit === 'assets');
+    await generateBothYears();
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('depreciation_disposals')}
+           (owner_id, depreciation_id, type, disposal_date, disposed_cost, proceeds)
+         SELECT owner_id, id, 'WRITE_OFF', '2025-06-30', amount, 0
+         FROM ${qualifyTable('depreciation')} WHERE owner_id = $1 AND category = $2`,
+        [OWNER_ID, FURNITURE],
+      ),
+    );
+    try {
+      await regenerate(charges.depreciation2025);
+      const withoutRow = writeOff(await ledgerLines(charges.depreciation2025));
+      await setAccount(FURNITURE, 2025, 'accumulatedFurniture');
+      const result = await regenerate(charges.depreciation2025);
+      const withRow = writeOff(await ledgerLines(charges.depreciation2025));
+
+      expect(result.errors).toBeUndefined();
+      expect(withoutRow.map(([, debit]) => debit)).toContain('accumulated');
+      expect(withRow.map(([, debit]) => debit)).toContain('accumulatedFurniture');
+      expect(withRow.map(([, debit]) => debit)).not.toContain('accumulated');
+      // the same amounts, on another account
+      expect(withRow.map(([, , , amount]) => amount)).toEqual(
+        withoutRow.map(([, , , amount]) => amount),
+      );
+    } finally {
+      await withSuperuserClient(client =>
+        client.query(`DELETE FROM ${qualifyTable('depreciation_disposals')} WHERE owner_id = $1`, [
+          OWNER_ID,
+        ]),
+      );
+    }
   });
 
   it("does not book by another business's rows", async () => {

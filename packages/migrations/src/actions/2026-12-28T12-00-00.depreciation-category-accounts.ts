@@ -11,7 +11,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   one accumulated depreciation account (`businesses_admin`) is used, as before this table.
  * - `accumulated_depreciation_tax_category_id` NULL means: from this year on, back to the
  *   business's one account. It ends a mapping without touching the rows of earlier years.
- * - Depreciation categories are shared by all businesses, so the mapping is keyed by owner.
+ * - Depreciation categories are shared by all businesses, so the mapping is keyed by owner. A
+ *   category that any business has a row for cannot be deleted (no ON DELETE action): deleting it
+ *   would otherwise remove every business's rows, locked years included, with no trace.
+ * - A tax category in use here cannot be deleted either; a merge of tax categories repoints the
+ *   rows (`replaceTaxCategories`).
  * - The table starts empty: nothing changes for a business until it saves a row.
  * - The foreign keys are declared with the table, which is new and empty, so there are no rows to
  *   validate (FORCE row-level security hides them from the table's owner).
@@ -30,7 +34,7 @@ export default {
                             REFERENCES accounter_schema.businesses (id) ON DELETE CASCADE,
       category_id         UUID        NOT NULL
                           CONSTRAINT depreciation_category_accounts_category_id_fk
-                            REFERENCES accounter_schema.depreciation_categories (id) ON DELETE CASCADE,
+                            REFERENCES accounter_schema.depreciation_categories (id),
       effective_from_year INT         NOT NULL
                           CONSTRAINT depreciation_category_accounts_year_check
                             CHECK (effective_from_year BETWEEN 2000 AND 2100),

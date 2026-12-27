@@ -42,9 +42,10 @@ export type AccumulatedDepreciationCredit = { accountId: string; amount: number 
  *
  * - One account (every business without a mapping, and every year before one starts): a single
  *   credit of `total`, the exact figure booked before the mapping existed.
- * - Several accounts: each credit is rounded to agorot, and the agorot the rounding leaves over
- *   or short go to the largest credit, so the credits add up to `total` rounded to agorot, which
- *   is what the expense debits add up to.
+ * - Several accounts: one amount per account, adding up to `total`. An amount below zero (a
+ *   category whose year nets negative) is a debit to that account; the caller books it so. The
+ *   depreciation engine gives whole shekels, so nothing is left over; the rounding to agorot and
+ *   the remainder that goes to the largest amount only guard against float noise in the sums.
  *
  * Accounts are ordered by id, so generating twice gives the same records in the same order.
  */
