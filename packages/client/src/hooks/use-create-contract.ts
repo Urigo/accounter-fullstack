@@ -12,34 +12,38 @@ const mutation: MutationNode<WithVariables<UseCreateContractMutation, Variables>
   mutation UseCreateContractMutation($input: CreateContractInput!) {
     createContract(input: $input) {
       id
+      client {
+        id
+        originalBusiness {
+          id
+          name
+        }
+      }
     }
   }
 `;
 
+type Contract = UseCreateContractMutation['response']['createContract'];
+
 type UseCreateContract = {
   creating: boolean;
-  createContract: (variables: Variables) => Promise<void>;
+  /** Resolves to nothing when it failed, which was then reported. */
+  createContract: (variables: Variables) => Promise<Contract | void>;
 };
 
 const NOTIFICATION_ID = 'createContract';
 
 export const useCreateContract = (): UseCreateContract => {
-  // TODO: add authentication
-  // TODO: add local data update method after change
-
   const { fetching, execute } = useApiMutation({
     mutation,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.input.clientId}`,
     loadingMessage: t('Creating contract'),
-    errorMessage: variables =>
-      t('Error creating new contract for client[{clientId}]', {
-        clientId: variables.input.clientId,
-      }),
-    select: () => void 0,
-    successToast: (_result, variables) => ({
-      description: t('Contract for client {clientId} was successfully created', {
-        clientId: variables.input.clientId,
+    errorMessage: t('Error creating the contract'),
+    select: data => data.createContract,
+    successToast: contract => ({
+      description: t('Contract created for {name}', {
+        name: contract.client.originalBusiness.name,
       }),
     }),
   });

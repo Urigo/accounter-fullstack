@@ -27,6 +27,12 @@ describe('preconnectOrigins', () => {
     ).toEqual(['https://accounter.onrender.com']);
   });
 
+  it("leaves Auth0 out with Accounter's own sessions, where few still need it", () => {
+    expect(
+      preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example', AUTH_SESSIONS: '1' }, 'production'),
+    ).toEqual(['https://accounter.onrender.com']);
+  });
+
   it('skips a relative API URL, which needs no connection of its own', () => {
     expect(preconnectOrigins({ GRAPHQL_URL: '/graphql' }, 'production')).toEqual([]);
   });
@@ -47,6 +53,22 @@ describe('preconnectHints', () => {
       {
         tag: 'link',
         attrs: { rel: 'preconnect', href: 'https://tenant.auth0.example', crossorigin: '' },
+        injectTo: 'head-prepend',
+      },
+    ]);
+  });
+
+  it('opens the connection that requests with a session cookie use', () => {
+    const plugin = preconnectHints({ GRAPHQL_URL: '', AUTH_SESSIONS: '1' });
+
+    expect((plugin.transformIndexHtml as () => unknown[])()).toEqual([
+      {
+        tag: 'link',
+        attrs: {
+          rel: 'preconnect',
+          href: 'https://accounter.onrender.com',
+          crossorigin: 'use-credentials',
+        },
         injectTo: 'head-prepend',
       },
     ]);

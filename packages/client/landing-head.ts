@@ -102,11 +102,16 @@ export function landingStructuredData(lang: LandingLang): Record<string, unknown
 
 /**
  * Someone with a session is sent on from the landing page into the app, so the page written into the
- * HTML stays hidden for them: it would only flash. The key is where the Auth0 SDK keeps a session
- * (`lib/auth0-session.ts`).
+ * HTML stays hidden for them: it would only flash. A session is noted where Accounter's own sign-in
+ * keeps its note (`lib/cookie-session.ts`; `"ended"` is one the server refused), or where the Auth0
+ * SDK keeps its own (`lib/auth0-session.ts`).
  */
 const SESSION_SCRIPT = `try {
-      if (Object.keys(localStorage).some(key => key.startsWith('@@auth0spajs@@'))) {
+      const note = localStorage.getItem('accounter:session') ?? 'null';
+      if (
+        !['null', '"ended"'].includes(note) ||
+        Object.keys(localStorage).some(key => key.startsWith('@@auth0spajs@@'))
+      ) {
         document.documentElement.dataset.session = '';
       }
     } catch {

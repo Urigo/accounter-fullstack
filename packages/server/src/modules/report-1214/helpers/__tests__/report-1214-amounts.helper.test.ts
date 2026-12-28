@@ -6,6 +6,7 @@ import {
   CODE_SOURCES,
   codeSourcesNeedTaxData,
   computeMainFormAmounts,
+  excessExpensesIssues,
   REPORT_1214_AMOUNT_RULES,
   type Report1214AmountsData,
   type Report1214CodeSources,
@@ -27,6 +28,8 @@ const TAX = {
     currentTaxExpense: 23_000.09,
     taxableLoss: 0,
     mixedRateLoss: false,
+    businessTripsExcessExpensesAmount: 1200.3,
+    salaryExcessExpensesAmount: 300.3,
   },
 } as unknown as AnnualTaxData;
 
@@ -59,7 +62,7 @@ afterEach(() => {
 
 describe('CODE_SOURCES', () => {
   it('maps only codes verified against the layout specification', () => {
-    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['094', '165']);
+    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['072', '094', '165']);
     for (const source of Object.values(CODE_SOURCES)) {
       expect(source!.label).not.toBe('');
       expect(source!.specRef).toMatch(/^p\.\d+$/);
@@ -70,7 +73,7 @@ describe('CODE_SOURCES', () => {
     expect(Object.isFrozen(CODE_SOURCES)).toBe(true);
   });
 
-  it('needs the books for the turnover (094) only', () => {
+  it('needs the books for the excess expenses (072) and the turnover (094) only', () => {
     expect(codeSourcesNeedTaxData(YEAR)).toBe(true);
     expect(codeSourcesNeedTaxData(YEAR, { '165': CODE_SOURCES['165']! })).toBe(false);
     const sources: Report1214CodeSources = { '072': taxSource() };
@@ -83,27 +86,133 @@ describe('CODE_SOURCES', () => {
   });
 });
 
+describe('excessExpensesIssues', () => {
+  type Row = Parameters<typeof excessExpensesIssues>[2][number];
+  const computed = (amount: number): Row => ({
+    code: '072',
+    amount,
+    source: 'COMPUTED',
+    computedAmount: amount,
+  });
+  const override = (code: string, amount: number, computedAmount: number | null = null): Row => ({
+    code,
+    amount,
+    source: 'OVERRIDE',
+    computedAmount,
+  });
+  const ruleIds = (rows: Row[], tax: AnnualTaxData | null = TAX) =>
+    excessExpensesIssues(YEAR, tax, rows).map(issue => issue.ruleId);
+
+  it('says nothing about a computed 072 with every trip summarised', () => {
+    expect(excessExpensesIssues(YEAR, TAX, [computed(1501)])).toEqual([]);
+    expect(excessExpensesIssues(YEAR, null, [])).toEqual([]);
+  });
+
+  it('warns that 072 may be too low when business trips could not be summarised', () => {
+    const tax = {
+      ...TAX,
+      taxAmounts: { ...TAX.taxAmounts, unsummarisedBusinessTrips: ['Berlin 05/2024'] },
+    } as unknown as AnnualTaxData;
+    expect(excessExpensesIssues(YEAR, tax, [computed(0)])).toEqual([
+      {
+        ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesIncomplete,
+        severity: 'warning',
+        path: 'amounts["072"]',
+        code: '072',
+        message: expect.stringContaining('could not be summarised in full'),
+      },
+    ]);
+  });
+
+  it('notes an override of 072 that differs from the computed amount', () => {
+    // an override typed while 072 had no computed amount, such as a 0
+    expect(excessExpensesIssues(YEAR, TAX, [override('072', 0, 1501)])).toEqual([
+      {
+        ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesOverridden,
+        severity: 'info',
+        path: 'amounts["072"]',
+        code: '072',
+        message:
+          'Code 072 (excess expenses) is set by hand to 0, while the tax adjustment report computes 1501. The amount set by hand is used: remove it from the 1214 profile to use the computed one',
+      },
+    ]);
+    // the same amount, or no computed amount to compare with (the books were not loaded)
+    expect(ruleIds([override('072', 1501, 1501)])).toEqual([]);
+    expect(ruleIds([override('072', 500)], null)).toEqual([]);
+  });
+
+  it('warns when 014 says 012 is greater than 072 and it is not', () => {
+    const conflict = REPORT_1214_AMOUNT_RULES.excessAdvancesChoiceConflict;
+    for (const choice of [2, 12]) {
+      // an answer given while 072 was 0, with advances of 1000
+      expect(ruleIds([override('012', 1000), override('014', choice), computed(1501)])).toEqual([
+        conflict,
+      ]);
+      // 012 missing counts as 0, and equal amounts are not "greater"
+      expect(ruleIds([override('014', choice), computed(0)])).toEqual([conflict]);
+      expect(ruleIds([override('012', 2000), override('014', choice), computed(1501)])).toEqual([]);
+    }
+    // 1 is about code 010 only, and an unanswered 014 is not checked
+    expect(ruleIds([override('012', 1000), override('014', 1), computed(1501)])).toEqual([]);
+    expect(ruleIds([override('012', 2000), computed(1501)])).toEqual([]);
+    expect(
+      excessExpensesIssues(YEAR, TAX, [
+        override('012', 1000),
+        override('014', 2),
+        computed(1501),
+      ])[0],
+    ).toMatchObject({
+      severity: 'warning',
+      path: 'amounts["014"]',
+      code: '014',
+      message:
+        'Code 014 is set to 2, which says that the advances on excess expenses (code 012) are greater than the excess expenses (code 072), but code 012 is 1000 and code 072 is 1501. Check codes 012, 014 and 072 in the 1214 profile',
+    });
+  });
+});
+
 describe('computeMainFormAmounts', () => {
   it('computes code 165 as the total of the R&D investments, in whole shekels', () => {
     const { amounts, issues } = computeMainFormAmounts(
       data({ profile: { rdInvestments: rdInvestments(1000, 2500.4, 99.5) } }),
     );
-    expect(amounts).toEqual({ '094': 1_000_000, '165': 1000 + 2500 + 100 });
+    expect(amounts).toEqual({ '072': 1501, '094': 1_000_000, '165': 1000 + 2500 + 100 });
     expect(issues).toEqual([]);
   });
 
   it('computes code 094 as the year\'s revenue, in whole shekels', () => {
-    expect(computeMainFormAmounts(data()).amounts).toEqual({ '094': 1_000_000 });
+    expect(computeMainFormAmounts(data()).amounts).toMatchObject({ '094': 1_000_000 });
+  });
+
+  it('computes code 072 as the excess expenses of the tax adjustment report, never negative', () => {
+    const withExcess = (businessTrips: number, salary: number) =>
+      ({
+        ...TAX,
+        taxAmounts: {
+          ...TAX.taxAmounts,
+          businessTripsExcessExpensesAmount: businessTrips,
+          salaryExcessExpensesAmount: salary,
+        },
+      }) as unknown as AnnualTaxData;
+    const code072 = (tax: AnnualTaxData) => computeMainFormAmounts(data({ tax })).amounts['072'];
+    // the sum is rounded once, as form 6111 rounds its line 110
+    expect(code072(TAX)).toBe(1501);
+    // the form requires the code and allows 0
+    expect(code072(withExcess(0, 0))).toBe(0);
+    // a net refund is not an excess expense
+    expect(code072(withExcess(100, -400))).toBe(0);
   });
 
   it('keeps a 094 of 0 (the layout allows it) and leaves out a negative revenue', () => {
     const withRevenue = (amount: number) =>
       ({ ...TAX, profitLoss: { revenue: { amount, records: [] } } }) as unknown as AnnualTaxData;
-    expect(computeMainFormAmounts(data({ tax: withRevenue(0) })).amounts).toEqual({ '094': 0 });
-    expect(computeMainFormAmounts(data({ tax: withRevenue(-5) })).amounts).toEqual({});
+    expect(computeMainFormAmounts(data({ tax: withRevenue(0) })).amounts['094']).toBe(0);
+    expect(computeMainFormAmounts(data({ tax: withRevenue(-5) })).amounts).not.toHaveProperty(
+      '094',
+    );
   });
 
-  it('leaves out 094 when the books were not loaded', () => {
+  it('leaves out 072 and 094 when the books were not loaded', () => {
     expect(computeMainFormAmounts(data({ tax: null })).amounts).toEqual({});
   });
 

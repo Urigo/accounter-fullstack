@@ -146,6 +146,12 @@ const adminBusinessFormSchema = z.object({
 });
 
 /**
+ * Values the selects do not offer: the SHAAM file specification accepts business types 1 to 4
+ * only, so "שילוב" (99) is listed only for a business that already has it.
+ */
+const SHAAM6111_UNOFFERED_VALUES: ReadonlySet<string> = new Set([BusinessType.Combination]);
+
+/**
  * The SHAAM 6111 header facts set on the business, each with the answers form 6111 offers: their
  * number in the file and the form's Hebrew text
  */
@@ -692,11 +698,17 @@ export function AdminBusinessSection({
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent dir="rtl">
-                          {options.map(option => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {choiceOptionLabel(option)}
-                            </SelectItem>
-                          ))}
+                          {options
+                            .filter(
+                              option =>
+                                !SHAAM6111_UNOFFERED_VALUES.has(option.value) ||
+                                option.value === field.value,
+                            )
+                            .map(option => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {choiceOptionLabel(option)}
+                              </SelectItem>
+                            ))}
                         </SelectContent>
                       </Select>
                       <FormMessage />

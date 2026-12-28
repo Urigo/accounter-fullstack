@@ -2,9 +2,10 @@
 
 ## What Is a Super-Admin
 
-A super-admin is an Auth0 user whose `auth0_user_id` appears in the `accounter_schema.super_admins`
-table. Super-admins are platform operators — they are not tied to any tenant business and cannot be
-created or managed through the app itself.
+A super-admin is a person whose account is listed in the `accounter_schema.super_admins` table.
+Super-admins are platform operators — they are not tied to any tenant business and cannot be created
+or managed through the app itself. They are super-admins only when they are signed in themselves:
+not through an access token, and not through an AI assistant.
 
 Super-admin status gates the `bootstrapNewClient` mutation, which provisions a fully new tenant from
 scratch, the `adminTenants` query, which lists every tenant, and the workspace requests: the
@@ -20,11 +21,18 @@ Super-admin rows must be inserted directly by a DBA (the app DB user has no INSE
 `super_admins` due to RLS). Use the provided seed script:
 
 ```bash
+SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
+```
+
+They must have signed in once with that address. For someone who has not, and who will sign in with
+Auth0, pass their Auth0 user ID instead (Auth0 dashboard → **User Management → Users**); the row
+then finds their account when they come:
+
+```bash
 AUTH0_USER_ID='auth0|<id>' yarn workspace @accounter/server seed:super-admin
 ```
 
-The script is idempotent (`ON CONFLICT DO NOTHING`). To find an Auth0 user ID, look it up in the
-Auth0 dashboard under **User Management → Users**.
+`NOTE='<why>'` is kept with the row. Running the script again changes nothing.
 
 ---
 
@@ -33,7 +41,10 @@ Auth0 dashboard under **User Management → Users**.
 Delete the row via a direct DBA connection:
 
 ```sql
-DELETE FROM accounter_schema.super_admins WHERE auth0_user_id = 'auth0|<id>';
+DELETE FROM accounter_schema.super_admins sa
+USING accounter_schema.user_accounts ua
+WHERE ua.email = 'ops@example.com'
+  AND (sa.user_id = ua.id OR sa.auth0_user_id = ua.auth0_user_id);
 ```
 
 There is currently no revocation via the app or the seed script.
@@ -61,6 +72,7 @@ mutation {
       name
     }
     invitationToken
+    invitationEmailSent
     adminContext {
       id
     }
@@ -82,13 +94,12 @@ What this creates in a single transaction:
 5. Cross-year tax categories (4): expenses/income to pay/advance
 6. The admin context wiring all of the above together, stored on the admin business's
    `businesses_admin` row
-7. A blocked Auth0 user for the new owner's email. Not when the tenant is created for a
-   [workspace request](#workspace-requests): the requester already has a login, and it is that login
-   that gets invited.
-8. An invitation row — the returned `invitationToken` is sent to the new owner out-of-band
+7. The super-admin's own membership, and an invitation for the owner
 
-The new owner accepts the invitation via the existing `acceptInvitation` mutation, which unblocks
-their Auth0 account and activates their tenant.
+Then the server emails the invitation to the owner. `invitationEmailSent` is false when no email
+provider is set up or sending failed: pass on the link yourself,
+`https://<frontend>/accept-invitation/<invitationToken>`. The owner signs in with the invited
+address and accepts.
 
 ---
 
@@ -99,13 +110,14 @@ invitation waiting, that screen has a form that asks for a workspace: the compan
 the banks and cards it uses, and optionally its accountant and a note. Submitting it calls
 `requestWorkspace`, which stores the request in `accounter_schema.workspace_requests`.
 
-- **Who asked is never typed.** The request is stored under the Auth0 login of the caller and the
-  email address Auth0 verified for it. An unverified address is refused, with a message that says to
-  verify it first.
-- **One open request per login.** Sending the form again replaces the details of the open request.
+- **Who asked is never typed.** The request is stored under the account of the caller and their
+  verified email address. An unverified address is refused, with a message that says to verify it
+  first.
+- **One open request per person.** Sending the form again replaces the details of the open request.
   The requester sees "Request received" with what they sent, and can edit it until it is answered.
-- **Nobody is emailed.** A new request shows as a count on the **Requests** tab of `/admin`; look
-  there. The requester is not notified of the answer either: they see it on `/welcome`.
+- **Nobody is emailed about a new request.** It shows as a count on the **Requests** tab of
+  `/admin`; look there. An approval emails the requester their invitation, if email is set up. A
+  decline they see on `/welcome` only.
 
 Each request in the **Requests** tab has two answers:
 
@@ -113,25 +125,24 @@ Each request in the **Requests** tab has two answers:
   number and, read-only, the requester's address as the owner. Fill in the registration date (and
   correct the rest against the registry), then create the tenant. That is the approval:
   `bootstrapNewClient` is called with `workspaceRequestId`, and in its one transaction it locks the
-  request, creates the tenant, writes the invitation for the requester's own Auth0 login (so no
-  blocked placeholder user is created) and marks the request `APPROVED`, linked to the new business.
-  If anything fails, the request stays open. The owner email must be the requester's: the server
-  refuses another address. The requester then finds the invitation under "You've been invited" on
-  `/welcome` and accepts it there; the invitation link shown after creating works too. Tell them it
-  is ready.
+  request, creates the tenant, writes the invitation for the requester's address and marks the
+  request `APPROVED`, linked to the new business. If anything fails, the request stays open. The
+  owner email must be the requester's: the server refuses another address. The requester then finds
+  the invitation in their email, and under "You've been invited" on `/welcome`. If the page says
+  that it was not emailed, tell them that it is ready.
 - **Decline** asks for an optional reason and calls `declineWorkspaceRequest`. The request becomes
   `DECLINED`, the requester reads the reason on `/welcome`, and the form is offered to them again,
   filled with what they sent. A declined request is kept, and a new one is a new row.
 
 An approved request whose invitation expired unaccepted (seven days) leaves the requester with a
 message to write to us. There is no re-send yet: switch to the tenant (whoever created it is a
-member) and invite them again from its user management, in the Invitations tab.
+member) and invite them again under **Access Management → Invitations**.
 
 What a request says is written by someone who is not a user yet. `adminWorkspaceRequests` is
 therefore closed to AI agents (`QUERIES_CLOSED_TO_AGENTS`), and neither mutation is marked `@agent`.
 The table has no tenant and no row-level security, like `invitations`: the requester side reads and
-writes only rows of the caller's own verified login, and the super-admin side starts every method
-with `requireSuperAdmin()`.
+writes only rows of the caller's own account, and the super-admin side starts every method with
+`requireSuperAdmin()`.
 
 ---
 
@@ -183,6 +194,7 @@ This prevents a compromised app process from self-promoting to super-admin statu
 | `packages/migrations/src/actions/2026-12-24T12-00-00.workspace-requests.ts`             | Migration: `workspace_requests` table              |
 | `packages/migrations/src/actions/2026-05-12T14-00-00.create-super-admins-table.ts`      | Migration: `super_admins` table                    |
 | `packages/migrations/src/actions/2026-05-12T17-30-00.rls-super-admins-read-only.ts`     | Migration: RLS on `super_admins`                   |
+| `packages/migrations/src/actions/2026-12-24T15-30-00.people-by-account.ts`              | Migration: super-admins and requests by account    |
 
 ---
 
@@ -190,4 +202,4 @@ This prevents a compromised app process from self-promoting to super-admin statu
 
 Not built yet: switching into a tenant the super-admin is not a member of, revoking or re-sending a
 tenant's invitation from the dashboard, telling a requester by email that their workspace request
-was answered (or a super-admin that one arrived), and an audit log of super-admin actions.
+was declined (or a super-admin that one arrived), and an audit log of super-admin actions.

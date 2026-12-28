@@ -1,12 +1,15 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { todayTimelessDate } from '../../../shared/helpers/tenant-timezone.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AnnualAuditProvider } from '../../annual-audit/providers/annual-audit.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { settingsAnAgentMaySave } from '../helpers/agent-settings.helper.js';
 import { differsFromFinal, finalizeConflict, statementsId } from '../helpers/final-model.helper.js';
 import { linkRowsToTemplate } from '../helpers/link-rows.helper.js';
 import {
@@ -14,7 +17,10 @@ import {
   validateStatementsSettings,
   type StatementsSettings,
 } from '../helpers/settings.helper.js';
-import { starterStatementsSettings } from '../helpers/starter-settings.helper.js';
+import {
+  STARTER_LINK_NAMES,
+  starterStatementsSettings,
+} from '../helpers/starter-settings.helper.js';
 import { buildStatements } from '../helpers/statements-builder.helper.js';
 import { loadStatementsInput } from '../helpers/statements-data.helper.js';
 import type { ModelBlock, ModelRow, StatementsModel } from '../helpers/statements-model.helper.js';
@@ -124,6 +130,8 @@ function noteBlock(block: ModelBlock) {
         __typename: 'FinancialStatementsTableBlock' as const,
         columns: block.columns,
         tableRows: block.rows,
+        totalRow: block.totalRow,
+        headerGroups: block.headerGroups,
       };
     case 'breakdown':
       return {
@@ -173,6 +181,7 @@ function statementsInfo(
     retainedEarnings: model.retainedEarnings && {
       title: model.retainedEarnings.title,
       rows: model.retainedEarnings.rows.map(statementRow),
+      dividendInBrackets: model.retainedEarnings.dividendInBrackets,
     },
     notes: model.notes.map(note => ({ ...note, blocks: note.blocks.map(noteBlock) })),
     auditorReport: model.auditorReport && {
@@ -184,6 +193,7 @@ function statementsInfo(
       signatories: model.approval.signatories,
     },
     footnotes: model.footnotes,
+    integralNotesLine: model.integralNotesLine,
     checks: model.checks,
   };
 }
@@ -235,9 +245,10 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
   Mutation: {
     saveFinancialStatementsSettings: async (
       _,
-      { year, ownerId: requestedOwnerId, settings: settingsJson },
-      { injector },
+      { year, ownerId: requestedOwnerId, settings: settingsJson, expectedUpdatedAt },
+      context,
     ) => {
+      const { injector } = context;
       try {
         const ownerId = await resolveReportOwner(
           injector,
@@ -246,10 +257,27 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           FINANCIAL_STATEMENTS_ACCESS,
         );
         assertStatementsYear(year);
-        const settings = parseSettingsArgument(settingsJson);
-        const row = await injector
-          .get(FinancialStatementsProvider)
-          .saveSettings({ ownerId, year, settings });
+        const sent = parseSettingsArgument(settingsJson);
+        // A request that carries the agent header is an AI agent's (`X-Agent-Client`).
+        const byAgent = agentClientOf((context as { request?: Request }).request) !== null;
+        const row = await injector.get(FinancialStatementsProvider).saveSettings({
+          ownerId,
+          year,
+          expectedUpdatedAt,
+          // Compared with the row as the save's own transaction holds it.
+          settings: stored => {
+            if (!byAgent) {
+              return sent;
+            }
+            const allowed = settingsAnAgentMaySave(sent, stored ? storedSettings(stored) : null);
+            if (!allowed.settings) {
+              throw new GraphQLError(allowed.errors.join('\n'), {
+                extensions: { code: 'BAD_USER_INPUT' },
+              });
+            }
+            return allowed.settings;
+          },
+        });
         return await settingsInfo(injector, ownerId, year, row);
       } catch (error) {
         throw errorSimplifier(`Failed to save the financial statements settings of ${year}`, error);
@@ -257,7 +285,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
     },
     initializeFinancialStatementsSettings: async (
       _,
-      { year, ownerId: requestedOwnerId, fromYear },
+      { year, ownerId: requestedOwnerId, fromYear, fromStandardLayout },
       { injector },
     ) => {
       try {
@@ -279,11 +307,13 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
           ownerId,
           year,
           fromYear,
+          fromStandardLayout: fromStandardLayout === true,
           prepare: source =>
             settingsOrRefusal(
               linkRowsToTemplate(
                 source ? settingsForAnotherYear(source) : starterStatementsSettings(),
                 templates,
+                STARTER_LINK_NAMES,
               ),
             ),
         });
@@ -330,6 +360,14 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
         const model = buildStatements(input);
         const failed = model.checks.filter(check => check.status === 'FAIL').map(({ key }) => key);
         const typedReason = reason?.trim() || null;
+        // A year that has not ended has books that are not whole: its statements are as of a day
+        // that has not come. The same reason that lets a failing check through lets this through.
+        if (todayTimelessDate() <= model.periodEnd && !typedReason) {
+          throw new GraphQLError(
+            `The year ${year} has not ended: its financial statements are as of ${model.periodEnd}. Finalize them after that day, or give a reason to finalize them now.`,
+            { extensions: { code: 'BAD_USER_INPUT' } },
+          );
+        }
         if (failed.length > 0 && !typedReason) {
           throw new GraphQLError(
             `The financial statements of ${year} have checks that fail (${failed.join(', ')}); fix them, or give a reason to finalize the statements as they are.`,
@@ -374,6 +412,7 @@ export const financialStatementsResolvers: FinancialStatementsModule.Resolvers =
               details: {
                 year,
                 failedChecks: failed,
+                ...(todayTimelessDate() <= model.periodEnd ? { beforePeriodEnd: true } : {}),
                 ...(typedReason ? { reason: typedReason } : {}),
                 ...(locked.finalized_at
                   ? {

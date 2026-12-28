@@ -5,6 +5,7 @@ import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layou
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { t } from '../i18n/index.js';
+import { authMode } from '../lib/auth-mode.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
@@ -15,6 +16,8 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  chartsRedirectLoader,
+  contractsLoader,
   financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
@@ -124,16 +127,6 @@ const BusinessTrips = lazyScreen(() =>
 );
 const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
-);
-
-// Charts
-const ChartPage = lazyScreen(() =>
-  import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
-);
-const MonthlyIncomeExpenseChart = lazyScreen(() =>
-  import('../components/charts/monthly-income-expense/index.js').then(m => ({
-    default: m.MonthlyIncomeExpenseChart,
-  })),
 );
 
 // Documents
@@ -338,13 +331,32 @@ const PageNotFound = lazyScreen(() =>
   import('../components/screens/page-not-found.js').then(m => ({ default: m.PageNotFound })),
 );
 
-// Auth
+// Auth: Accounter's own sign-in screens, or those around Auth0's.
 const LoginPage = lazyScreen(() =>
-  import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
+  authMode === 'sessions'
+    ? import('../components/sign-in/sign-in-page.js').then(m => ({ default: m.SignInPage }))
+    : import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
 );
-
 const AuthCallbackPage = lazyScreen(() =>
-  import('../components/screens/auth-callback.js').then(m => ({ default: m.AuthCallbackPage })),
+  authMode === 'sessions'
+    ? import('../components/sign-in/auth0-bridge-page.js').then(m => ({
+        default: m.Auth0BridgePage,
+      }))
+    : import('../components/screens/auth-callback.js').then(m => ({
+        default: m.AuthCallbackPage,
+      })),
+);
+const EmailLinkPage = lazyScreen(() =>
+  import('../components/sign-in/email-link-page.js').then(m => ({ default: m.EmailLinkPage })),
+);
+const SignedInPage = lazyScreen(() =>
+  import('../components/sign-in/signed-in-page.js').then(m => ({ default: m.SignedInPage })),
+);
+const ConnectPage = lazyScreen(() =>
+  import('../components/sign-in/connect-page.js').then(m => ({ default: m.ConnectPage })),
+);
+const AccountScreen = lazyScreen(() =>
+  import('../components/screens/account/index.js').then(m => ({ default: m.AccountScreen })),
 );
 const AcceptInvitationPage = lazyScreen(() =>
   import('../components/screens/accept-invitation.js').then(m => ({
@@ -375,6 +387,32 @@ function withSuspense(Component: ComponentType, fallback?: ReactElement) {
     </Suspense>
   );
 }
+
+/** The public pages that only Accounter's own sessions have. */
+const ownSessionRoutes: RouteObject[] = [
+  {
+    path: ROUTES.SIGN_IN_EMAIL,
+    element: withSuspense(EmailLinkPage),
+    handle: { title: t('Login') },
+  },
+  {
+    path: ROUTES.SIGNED_IN,
+    element: withSuspense(SignedInPage),
+    handle: { title: t('Login') },
+  },
+  {
+    path: ROUTES.CONNECT(),
+    element: withSuspense(ConnectPage),
+    handle: { title: t('Connect an app') },
+  },
+];
+
+/** The person's own account. With Auth0, what is on it is Auth0's to manage. */
+const accountRoute: RouteObject = {
+  path: ROUTES.ACCOUNT.slice(1),
+  element: withSuspense(AccountScreen),
+  handle: { title: t('Your account'), breadcrumb: t('Your account') },
+};
 
 /**
  * Application route configuration
@@ -428,6 +466,7 @@ export const routes: RouteObject[] = [
           title: t('Accept Invitation'),
         },
       },
+      ...(authMode === 'sessions' ? ownSessionRoutes : []),
       // Authenticated but not linked to a business: outside the dashboard shell,
       // so it must not sit under ProtectedRoute (its guard redirects here).
       {
@@ -576,6 +615,9 @@ export const routes: RouteObject[] = [
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    loader: contractsLoader,
+                    // The search string holds only filters, which the page applies itself.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     handle: {
                       title: t('Clients Contracts'),
                       breadcrumb: t('Contracts'),
@@ -605,26 +647,9 @@ export const routes: RouteObject[] = [
                 ],
               },
 
-              // Charts section
-              {
-                path: 'charts',
-                handle: { breadcrumb: t('Charts') },
-                children: [
-                  {
-                    index: true,
-                    element: withSuspense(ChartPage),
-                    handle: { title: t('Charts') },
-                  },
-                  {
-                    path: 'monthly-income-expense',
-                    element: withSuspense(MonthlyIncomeExpenseChart),
-                    handle: {
-                      title: t('Monthly Income/Expense'),
-                      breadcrumb: t('Income/Expense'),
-                    },
-                  },
-                ],
-              },
+              // The chart screens the balance report replaced: old links open it on their dates
+              { path: 'charts', loader: chartsRedirectLoader },
+              { path: 'charts/monthly-income-expense', loader: chartsRedirectLoader },
 
               // Documents section
               {
@@ -1088,6 +1113,8 @@ export const routes: RouteObject[] = [
                 path: 'admin/create-tenant',
                 element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
               },
+
+              ...(authMode === 'auth0' ? [] : [accountRoute]),
 
               // 404 catch-all
               {

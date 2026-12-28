@@ -9,8 +9,29 @@ type Variables = { contractId: string; input: UpdateContractInput };
 
 const mutation: MutationNode<WithVariables<UseUpdateContractMutation, Variables>> = graphql`
   mutation UseUpdateContractMutation($contractId: UUID!, $input: UpdateContractInput!) {
+    # Every field a list of contracts shows, so each updates by itself.
     updateContract(contractId: $contractId, input: $input) {
       id
+      isActive
+      purchaseOrders
+      startDate
+      endDate
+      amount {
+        raw
+        currency
+      }
+      annualValue {
+        raw
+        currency
+      }
+      billingCycle
+      documentType
+      product
+      plan
+      operationsLimit
+      msCloud
+      remarks
+      issueBlocker
     }
   }
 `;
@@ -25,9 +46,6 @@ type UseUpdateContract = {
 const NOTIFICATION_ID = 'updateContract';
 
 export const useUpdateContract = (): UseUpdateContract => {
-  // TODO: add authentication
-  // TODO: add local data update method after change
-
   const { fetching, execute } = useApiMutation({
     mutation,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.contractId}`,

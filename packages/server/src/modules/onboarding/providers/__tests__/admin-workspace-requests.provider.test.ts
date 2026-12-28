@@ -37,7 +37,7 @@ function setup(caller: Caller, rows: unknown[] = [ROW]) {
   const query = vi.fn(async (text: string, values?: unknown[]) => {
     if (text.includes('accounter_schema.super_admins')) {
       return caller === 'super-admin'
-        ? { rows: [{ auth0_user_id: 'auth0|super' }], rowCount: 1 }
+        ? { rows: [{ id: 'super-admin-1' }], rowCount: 1 }
         : { rows: [], rowCount: 0 };
     }
     statements.push({ text, values });
@@ -48,12 +48,7 @@ function setup(caller: Caller, rows: unknown[] = [ROW]) {
     getAuthContext: async () =>
       caller === 'nobody'
         ? null
-        : {
-            user: {
-              userId: SUPER_ADMIN_USER,
-              auth0UserId: caller === 'super-admin' ? 'auth0|super' : 'auth0|member',
-            },
-          },
+        : { authType: 'session', user: { userId: SUPER_ADMIN_USER, auth0UserId: null } },
   } as unknown as AuthContextProvider;
   const provider = new AdminWorkspaceRequestsProvider(
     db as never,
@@ -152,12 +147,11 @@ describe('AdminWorkspaceRequestsProvider.declineRequest', () => {
 describe('AdminWorkspaceRequestsProvider: approving, for bootstrapNewClient', () => {
   it('locks the open request and says who asked', async () => {
     const { provider, statements, client } = setup('super-admin', [
-      { id: REQUEST_ID, auth0_user_id: 'google-oauth2|asker', email: 'asker@example.com' },
+      { id: REQUEST_ID, email: 'asker@example.com' },
     ]);
 
     expect(await provider.lockOpenRequest(REQUEST_ID, client)).toEqual({
       id: REQUEST_ID,
-      auth0UserId: 'google-oauth2|asker',
       email: 'asker@example.com',
     });
     expect(statements[0]!.text).toContain("AND status = 'PENDING'");

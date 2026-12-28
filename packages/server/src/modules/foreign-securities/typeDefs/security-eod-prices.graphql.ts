@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type SecurityBusiness {
-    " The security's day-end price (closing price, close, NAV) on a date from an independent market-data provider (EODHD), not from the bank: the last close on or before the date (check its date for how fresh it is). Read from stored prices first; a date the security was held on that is not stored yet is fetched from the provider and saved, so the first read can be slow. Null when the provider has no listing of the security, or no close is stored by then "
+    " The security's day-end price (closing price, close, NAV) on a date from an independent market-data provider (EODHD), not from the bank: the last close on or before the date (check its date for how fresh it is). Read from stored prices first; a date the security was held on that is not stored yet is fetched from the provider and saved, so the first read can be slow. Access that only reads gets what is stored. Null when the provider has no listing of the security, or no close is stored by then "
     eodPrice(
       " The date (YYYY-MM-DD) to price the security on "
       date: TimelessDate!

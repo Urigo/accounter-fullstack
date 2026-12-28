@@ -43,12 +43,12 @@ import {
   buildAmountOverridesInput,
   newOverrideCodeError,
   overrideAmountError,
-  RD_TOTAL_CODE,
   reportAmountHints,
   type AmountReferenceSource,
   type ReportAmountHint,
 } from '../editors/amount-overrides.js';
 import { BlockField } from '../editors/block-field.js';
+import { hasDirtyField } from '../editors/form-values.js';
 import {
   addOtherDetailsIssues,
   otherDetailsBlock,
@@ -201,7 +201,7 @@ function AmountsEditor({
     blockName: t('amounts'),
     defaults,
     resolver: zodResolver(amountsFormSchema),
-    toInput: values => {
+    toInput: (values, dirty) => {
       const overrides = buildAmountOverridesInput(values.overrides);
       const blocks = {
         attachments: otherDetailsTextsToInput('attachments', values.attachments),
@@ -218,7 +218,17 @@ function AmountsEditor({
       if (!overrides.ok || Object.values(blocks).includes(undefined)) {
         return null;
       }
-      return { amountOverrides: overrides.value, ...blocks };
+      // Only the blocks that were edited: one that is sent is replaced whole
+      return {
+        ...(hasDirtyField(dirty.overrides) && { amountOverrides: overrides.value }),
+        ...(hasDirtyField(dirty.attachments) && { attachments: blocks.attachments }),
+        ...(hasDirtyField(dirty.otherTaxableIncome) && {
+          otherTaxableIncome: blocks.otherTaxableIncome,
+        }),
+        ...(hasDirtyField(dirty.capitalGainsSummary) && {
+          capitalGainsSummary: blocks.capitalGainsSummary,
+        }),
+      };
     },
   });
   const { control } = form;
@@ -230,7 +240,8 @@ function AmountsEditor({
   const hints = useMemo(() => reportAmountHints(amounts), [amounts]);
   const extraRows = fields
     .map((field, index) => ({ code: field.code, index }))
-    .filter(row => !lineCodes.includes(row.code) && row.code !== RD_TOTAL_CODE);
+    // A code with a line on the form shows there, also one the report sets by itself
+    .filter(row => !codesOnForm.has(row.code));
 
   // The pending new code is deliberately outside the form: it is not part of the block until
   // "Add" checks it and appends it, and it must not make the block dirty or be validated on Save
@@ -602,8 +613,13 @@ function LineRow({
                 amountDiffersFromHint(field.value, hint) && 'text-amber-700 dark:text-amber-400',
               )}
             >
-              {HINT_SOURCES[hint.source]}
-              {field.value !== '' && `: ${placeholder}`}
+              {field.value === ''
+                ? HINT_SOURCES[hint.source]
+                : // filled in, also with the same amount: the line no longer follows the report
+                  t('Filled in here, in place of {amount} ({source})', {
+                    amount: placeholder ?? '',
+                    source: HINT_SOURCES[hint.source],
+                  })}
             </p>
           )}
           <FormMessage className="col-span-full text-end text-xs" />

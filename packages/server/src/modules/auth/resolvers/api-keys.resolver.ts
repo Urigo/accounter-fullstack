@@ -13,9 +13,9 @@ export const apiKeysResolvers: AuthModule.Resolvers = {
     },
   },
   Mutation: {
-    generateApiKey: async (_, { name, roleId }, { injector }) => {
+    generateApiKey: async (_, { name, roleId, expiresInDays }, { injector }) => {
       try {
-        return await injector.get(ApiKeysProvider).generateApiKey(name, roleId);
+        return await injector.get(ApiKeysProvider).generateApiKey(name, roleId, expiresInDays);
       } catch (error) {
         throw toApiKeyError(error, 'generate');
       }

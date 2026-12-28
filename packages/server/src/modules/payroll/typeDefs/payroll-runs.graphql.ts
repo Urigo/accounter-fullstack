@@ -18,7 +18,7 @@ export default gql`
     payrollRunFiles(month: String!): [PayrollRunFile!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, and more "
+    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, finalized payslips whose year-to-date amounts leave out an earlier month, and more "
     payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -509,7 +509,9 @@ export default gql`
     NO_WORKERS
     " the payslips cannot be written as salary records "
     CANNOT_RECORD
-    " the payslips pay what the charge paid; generating the charge's ledger attaches them "
+    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved or a later month was finalized. The reason names the months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords). A finalized month takes no records and its payslips do not change: then the business owner finalizes this month's run by hand "
+    EARLIER_MONTH_MISSING
+    " the payslips pay what the charge paid: they are ready to be attached (see SalaryCharge.calculatedPayroll) "
     MATCHES
     " the payslips do not pay what the charge paid, so they are not attached "
     DIFFERS
@@ -536,7 +538,7 @@ export default gql`
   }
 
   extend type SalaryCharge {
-    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, generating the charge's ledger finalizes that payroll onto it "
+    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, the business owner or the accountant attaches that payroll by generating the charge's ledger in the app (regenerateLedgerRecords), which finalizes the month. The earlier months of the tax year come first, as each month's payroll is calculated from them. Reading never attaches it: until then Ledger.validate and Ledger.balance answer for the ledger that attaching it gives "
     calculatedPayroll: ChargeCalculatedPayroll!
     " the finalized payroll run written to this charge; null for salary records entered another way "
     payrollRun: PayrollRun

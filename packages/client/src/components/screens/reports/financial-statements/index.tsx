@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatLongDate } from '../../../../helpers/dates.js';
@@ -11,6 +11,7 @@ import {
 import { useInitializeFinancialStatementsSettings } from '../../../../hooks/use-initialize-financial-statements-settings.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { t } from '../../../../i18n/index.js';
+import { UserContext } from '../../../../providers/user-context.js';
 import type { FinancialStatementsQuery } from '../../../../relay/__generated__/FinancialStatementsQuery.graphql.js';
 import { RelayProvider } from '../../../../relay/relay-provider.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
@@ -20,19 +21,14 @@ import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '../../../ui/empty.js';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../../ui/empty.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { ReportControls } from '../tax-form-print-kit/index.js';
-import { statementsFileName } from './document-format.js';
+import { notEndedUntil, statementsFileName } from './document-format.js';
 import { FinalizeDialog } from './finalize-dialog.js';
 import { parseSettings } from './settings-draft.js';
 import { SettingsEditor, type SavedStatementsSettings } from './settings-editor.js';
+import { StartSettings } from './start-settings.js';
 import { StatementsChecks } from './statements-checks.js';
 import { StatementsDocument } from './statements-document.js';
 import {
@@ -119,23 +115,60 @@ function FinancialStatementsScreen(): ReactElement {
 
   // Each answer as the server gave it: the editor copies it into a draft, and a store update
   // behind it must not be taken for a newer answer.
-  const [{ data, fetching, error }] = useSectionQuery<FinancialStatementsQuery>(
+  const [{ data, fetching, error }, refetchSettings] = useSectionQuery<FinancialStatementsQuery>(
     financialStatementsQuery,
     { year },
     { keepPreviousData: true, quiet: true, asAnswered: true },
   );
-  // What the last save or start stored, which is newer than what the page read.
+  // What the last save or start stored, which is newer than what the page read. It is dropped
+  // when the year or the business changes: on coming back, the year is read again, and a copy kept
+  // from before could be older than what someone else has saved since.
   const [stored, setStored] = useState<StatementsInfo | null>(null);
+  const { userContext } = useContext(UserContext);
+  const memberships = userContext?.context.memberships;
+  const scopeKey = (userContext?.context.activeReadScope ?? []).join(',');
+  useEffect(() => setStored(null), [year, scopeKey]);
   const read = data?.financialStatementsSettings;
   // The previous result stays while another year loads: never show one year as another
   const info = stored?.year === year ? stored : read?.year === year ? read : undefined;
   const settings = useMemo(() => parseSettings(info?.settings), [info?.settings]);
+  // Which business a start or a save writes to, named when the user has more than one: the
+  // settings carry their owner in their id (`<business id>:<year>`).
+  const ownerId = info ? info.id.slice(0, info.id.lastIndexOf(':')) : undefined;
+  const businessName = useMemo(() => {
+    if (!info || !memberships || memberships.length < 2) {
+      return null;
+    }
+    const ownerId = info.id.slice(0, info.id.lastIndexOf(':')).toLowerCase();
+    const membership = memberships.find(({ businessId }) => businessId.toLowerCase() === ownerId);
+    return membership?.businessName || null;
+  }, [info, memberships]);
 
   // The document and its checks are computed from the saved settings, so a year with none has
   // neither, and each save is followed by another read.
   const noSettings = info?.settings == null;
   const computed = useStatementsDocument(year, 'DRAFT', noSettings);
   const { refetch: refetchDocument } = computed;
+  // Reading the stored settings again, asked for after a save was refused because they changed:
+  // the copy of the last save is dropped, the year is read, and once the answer is here the editor
+  // opens anew on it. A read that fails leaves the editor and its draft as they are.
+  const [readingStored, setReadingStored] = useState(false);
+  const [editorRound, setEditorRound] = useState(0);
+  const readStored = useCallback(() => {
+    setReadingStored(true);
+    void refetchSettings();
+  }, [refetchSettings]);
+  useEffect(() => {
+    if (!readingStored || fetching) {
+      return;
+    }
+    setReadingStored(false);
+    if (!error) {
+      setStored(null);
+      setEditorRound(round => round + 1);
+      void refetchDocument();
+    }
+  }, [readingStored, fetching, error, refetchDocument]);
   const draft = computed.statements;
   // A finalized year has two copies to show: the stored one, and the draft as computed now. The
   // stored one is shown first unless the draft has moved on from it; the person's choice, made
@@ -171,12 +204,19 @@ function FinancialStatementsScreen(): ReactElement {
 
   const { fetching: starting, initializeFinancialStatementsSettings } =
     useInitializeFinancialStatementsSettings();
-  const start = useCallback(async () => {
-    const started = await initializeFinancialStatementsSettings({ year });
-    if (started) {
-      setStored(started);
-    }
-  }, [initializeFinancialStatementsSettings, year]);
+  const start = useCallback(
+    async (fromYear: number | undefined) => {
+      // The year the person saw is named. With none they chose the standard layout, and the server
+      // is told so: left to itself it copies the latest earlier year that has settings.
+      const started = await initializeFinancialStatementsSettings(
+        fromYear === undefined ? { year, fromStandardLayout: true } : { year, fromYear },
+      );
+      if (started) {
+        setStored(started);
+      }
+    },
+    [initializeFinancialStatementsSettings, year],
+  );
 
   // The settings editor stays mounted behind the other tabs, so its draft outlives a look at the
   // document; its tab says when there is something unsaved in it.
@@ -223,6 +263,16 @@ function FinancialStatementsScreen(): ReactElement {
       hideHeaderInPrint
     >
       <ReportControls year={year} onYearChange={selectYear} years={years}>
+        {businessName && (
+          <div className="flex flex-col gap-0.5" data-testid="statements-business">
+            <span className="text-xs text-gray-500">
+              {t('Business whose statements these are')}
+            </span>
+            <bdi dir="auto" className="font-medium">
+              {businessName}
+            </bdi>
+          </div>
+        )}
         {info && (
           <div className="flex flex-wrap gap-6" data-testid="statement-templates">
             <TemplateLine label={t('Balance sheet template')} name={templateNames.balanceSheet} />
@@ -259,26 +309,14 @@ function FinancialStatementsScreen(): ReactElement {
       {!info && fetching && <AccounterBarSpinner />}
 
       {info && info.settings === null && (
-        <Empty className="border" data-testid="no-settings">
-          <EmptyHeader>
-            <EmptyTitle>{t('The statements of {year} have no settings yet', { year })}</EmptyTitle>
-            <EmptyDescription>
-              {info.inheritFromYear == null
-                ? t(
-                    'They will start from the standard layout of a small Israeli company. Rows are then linked to the template headings of the same name.',
-                  )
-                : t(
-                    'They will be copied from {fromYear}, with every note to be reviewed again. Rows are then linked to the template headings of the same name.',
-                    { fromYear: info.inheritFromYear },
-                  )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button type="button" disabled={starting} data-testid="start-settings" onClick={start}>
-              {t('Start the settings')}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <StartSettings
+          // A choice belongs to one year
+          key={year}
+          year={year}
+          inheritFromYear={info.inheritFromYear ?? null}
+          starting={starting}
+          onStart={start}
+        />
       )}
 
       {info && info.settings !== null && (
@@ -308,10 +346,11 @@ function FinancialStatementsScreen(): ReactElement {
           </TabsList>
           <TabsContent value={DOCUMENT_TAB}>
             <StatementsRead read={shown} year={year}>
-              {statements => (
+              {(statements, stale) => (
                 <StatementsDocument
                   data={statements}
                   fetching={shown.fetching}
+                  stale={stale}
                   toolbar={
                     <>
                       {finalizedAt && (
@@ -344,6 +383,7 @@ function FinancialStatementsScreen(): ReactElement {
                       <FinalizeDialog
                         year={year}
                         failedChecks={failedChecks}
+                        notEndedUntil={notEndedUntil(draft?.periodEnd)}
                         again={finalizedAt !== null}
                         blocked={
                           dirty
@@ -351,6 +391,8 @@ function FinancialStatementsScreen(): ReactElement {
                             : undefined
                         }
                         onFinalized={onFinalized}
+                        onRefresh={refetchDocument}
+                        refreshing={computed.fetching}
                       />
                     </>
                   }
@@ -396,13 +438,19 @@ function FinancialStatementsScreen(): ReactElement {
           >
             {settings ? (
               <SettingsEditor
-                // A draft belongs to one year
-                key={year}
+                // A draft belongs to one year, and to one read of it when it is read again
+                key={`${year}:${editorRound}`}
                 year={year}
+                ownerId={ownerId}
                 settings={settings}
+                updatedAt={info.updatedAt ?? null}
+                onReadStored={readStored}
+                readingStored={readingStored}
+                readStoredError={error}
                 templateNames={templateNames}
                 onSaved={onSaved}
                 onDirtyChange={setDirty}
+                finalizedAt={finalizedAt ?? info.finalizedAt ?? null}
               />
             ) : (
               <Alert variant="destructive" data-testid="unreadable-settings">
@@ -422,7 +470,11 @@ function FinancialStatementsScreen(): ReactElement {
 type StatementsReadProps = {
   read: StatementsDocumentRead;
   year: number;
-  children: (statements: NonNullable<StatementsDocumentRead['statements']>) => ReactElement;
+  /** `stale`: the last read failed, and these are the statements of an earlier one */
+  children: (
+    statements: NonNullable<StatementsDocumentRead['statements']>,
+    stale: boolean,
+  ) => ReactElement;
 };
 
 /**
@@ -432,7 +484,38 @@ type StatementsReadProps = {
 function StatementsRead({ read, year, children }: StatementsReadProps): ReactElement {
   const { statements, fetching, error } = read;
   if (statements) {
-    return children(statements);
+    if (!error) {
+      return children(statements, false);
+    }
+    // The last read failed. What is on screen is an earlier read: it is shown as such, and is
+    // not to be printed or taken for the statements of now.
+    return (
+      <div className="flex flex-col gap-4 print:block">
+        <Alert variant="destructive" className="print:hidden" data-testid="document-stale">
+          <AlertTitle>{t('Could not read the financial statements again')}</AlertTitle>
+          <AlertDescription>
+            <p>
+              {t(
+                'What is shown below was read earlier and may not include the latest changes, so it cannot be printed.',
+              )}
+            </p>
+            <p>{requestErrorMessage(error)}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 w-fit"
+              disabled={fetching}
+              data-testid="document-retry"
+              onClick={() => void read.refetch()}
+            >
+              {t('Try again')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+        {children(statements, true)}
+      </div>
+    );
   }
   if (error) {
     return (

@@ -21,6 +21,8 @@ export type ClaimingRow = {
   itemKey: string;
   nodeIds: readonly string[];
   splitBySignTo?: string;
+  /** how `splitBySignTo` decides: each account on its own (the default), or the row's net */
+  splitBy?: 'account' | 'net';
 };
 
 /** The items and note rows of a statement, in the order of the settings. */
@@ -29,9 +31,9 @@ export function claimingRowsOf(rows: readonly StatementRow[]): ClaimingRow[] {
     if (row.kind !== 'item') {
       return [];
     }
-    const { key, label, side, nodeIds, splitBySignTo } = row;
+    const { key, label, side, nodeIds, splitBySignTo, splitBy } = row;
     return [
-      { key, kind: 'item' as const, label, side, itemKey: key, nodeIds, splitBySignTo },
+      { key, kind: 'item' as const, label, side, itemKey: key, nodeIds, splitBySignTo, splitBy },
       ...(row.noteRows ?? []).map(noteRow => ({
         key: noteRow.key,
         kind: 'noteRow' as const,
@@ -40,6 +42,7 @@ export function claimingRowsOf(rows: readonly StatementRow[]): ClaimingRow[] {
         itemKey: key,
         nodeIds: noteRow.nodeIds,
         splitBySignTo: noteRow.splitBySignTo,
+        splitBy: noteRow.splitBy,
       })),
     ];
   });
@@ -175,4 +178,35 @@ export function claimAccounts(
     }
   }
   return { rowOf, unclaimed, missingNodes, doubleClaims };
+}
+
+/**
+ * The links that can never add anything: to a heading of the template that has no account anywhere
+ * under it, in any year. A heading that a branch's `oppositeSide` rule sends balances to, or one
+ * above such a heading, is not empty: which accounts it holds depends on the year's balances.
+ * Links to nodes the template does not have are `StatementClaims.missingNodes`, not these.
+ */
+export function emptyLinks(
+  rows: readonly ClaimingRow[],
+  nodes: readonly DynamicReportNodeType[],
+): { rowKey: string; nodeId: string }[] {
+  // Each heading a rule sends balances to counts as holding an account.
+  const receiving = nodes.flatMap(node =>
+    node.droppable && node.data.oppositeSide
+      ? [
+          {
+            ...node,
+            id: `\0received-${String(node.id)}`,
+            parent: node.data.oppositeSide.branchId,
+            droppable: false,
+          },
+        ]
+      : [],
+  );
+  const template = indexTemplate([...nodes, ...receiving]);
+  return rows.flatMap(row =>
+    [...new Set(row.nodeIds)]
+      .filter(nodeId => template.nodeIds.has(nodeId) && template.accountsUnder(nodeId).length === 0)
+      .map(nodeId => ({ rowKey: row.key, nodeId })),
+  );
 }

@@ -1,0 +1,64 @@
+import { GraphQLError } from 'graphql';
+
+/**
+ * Why a sign-in, or a change to how someone signs in, was refused. The web app shows its own
+ * wording for each code; the message is for the logs and for whoever calls the API directly.
+ */
+const SIGN_IN_ERRORS = {
+  BAD_REQUEST: { status: 400, message: 'The request is missing something or has a wrong value.' },
+  EMAIL_UNCONFIRMED: {
+    status: 403,
+    message:
+      'The email address of this login has to be confirmed first, and this server sends no email.',
+  },
+  EMAIL_UNVERIFIED: {
+    status: 403,
+    message: 'The email address of this login is not verified, so it cannot be used here.',
+  },
+  EMAIL_NOT_SENT: { status: 502, message: 'The email could not be sent. Try again in a minute.' },
+  GOOGLE_CANCELLED: { status: 400, message: 'Signing in with Google was cancelled.' },
+  GOOGLE_FAILED: { status: 502, message: 'Google did not confirm who you are. Try again.' },
+  GOOGLE_EMAIL_UNCONFIRMED: {
+    status: 403,
+    message:
+      'Google does not vouch for this email address. Sign in with a link sent to it instead.',
+  },
+  LAST_METHOD: {
+    status: 409,
+    message: 'This is the only way left to sign in to the account. Add another one first.',
+  },
+  LINK_EXPIRED: { status: 410, message: 'This link was already used or has expired.' },
+  METHOD_IN_USE: { status: 409, message: 'This already signs in to another Accounter account.' },
+  METHOD_REMOVED: {
+    status: 403,
+    message:
+      'This way to sign in was removed from the account. Sign in another way and add it back.',
+  },
+  METHOD_UNAVAILABLE: { status: 404, message: 'This way to sign in is not available here.' },
+  PASSKEY_FAILED: { status: 400, message: 'The passkey could not be verified. Try again.' },
+  PASSKEY_UNKNOWN: { status: 403, message: 'This passkey belongs to no Accounter account.' },
+  RATE_LIMITED: { status: 429, message: 'Too many attempts. Try again in a few minutes.' },
+  REAUTH_REQUIRED: {
+    status: 403,
+    message: 'Sign in again first: this needs a recent sign-in.',
+  },
+  UNAUTHENTICATED: { status: 401, message: 'You are not signed in.' },
+} as const;
+
+export type SignInErrorCode = keyof typeof SIGN_IN_ERRORS;
+
+/** A GraphQL error too, so that it reaches the caller as it is from a resolver. */
+export class SignInError extends GraphQLError {
+  readonly status: number;
+
+  constructor(
+    readonly code: SignInErrorCode,
+    options?: { cause?: unknown },
+  ) {
+    super(SIGN_IN_ERRORS[code].message, { extensions: { code } });
+    this.name = 'SignInError';
+    this.status = SIGN_IN_ERRORS[code].status;
+    // Not passed on: a GraphQL error with a cause of another kind is masked in the response.
+    this.cause = options?.cause;
+  }
+}

@@ -114,7 +114,7 @@ export const mergeChargesExecutor = async (
     // Nothing was merged: drop what this request cached about the charges while the rolled-back
     // transaction was open (`updateCharge` primes the base charge with its uncommitted row).
     for (const id of [baseChargeID, ...chargeIdsToMerge]) {
-      await chargesProvider.invalidateCharge(id);
+      chargesProvider.invalidateCharge(id);
     }
     if (e instanceof GraphQLError) {
       throw e;

@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyObject } from 'jose';
 
 /**
- * Bearer token extraction and Auth0 access-token verification.
+ * Bearer token extraction and access-token verification.
  *
  * Tokens are only ever read from the `Authorization: Bearer <token>` header —
  * never from query params (spec §6.5). Raw token values are never logged.
@@ -105,6 +105,8 @@ export function toPrincipal(payload: JWTPayload): AuthPrincipal {
 export interface VerifyOptions {
   issuer: string;
   audience: string;
+  /** The `typ` the token's header must have, for an issuer that sets one. */
+  typ?: string;
 }
 
 /**
@@ -146,7 +148,11 @@ export async function verifyAccessTokenWithKey(
   options: VerifyOptions,
 ): Promise<AuthPrincipal> {
   try {
-    const verifyOptions = { issuer: options.issuer, audience: options.audience };
+    const verifyOptions = {
+      issuer: options.issuer,
+      audience: options.audience,
+      ...(options.typ && { typ: options.typ }),
+    };
     // jose has separate overloads for a static key vs. a key-resolver function;
     // branch so the correct one is selected.
     const { payload } =

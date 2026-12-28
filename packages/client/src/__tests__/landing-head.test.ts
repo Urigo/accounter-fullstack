@@ -168,20 +168,34 @@ describe('the landing page written into the HTML', () => {
     expect(() => withLandingBody('<body></body>', '')).toThrow(/root/);
   });
 
-  function openWith(keys: string[] | null): Document {
+  function openWith(entries: Record<string, string> | null): string | undefined {
     const page = headOf(withLandingHead(PAGE, 'he', true));
     const script = [...page.querySelectorAll('script:not([type])')].at(-1)?.textContent ?? '';
-    const stored = Object.fromEntries((keys ?? []).map(key => [key, '{}']));
-    const context = keys ? { localStorage: stored } : {};
-    runInNewContext(script, { ...context, document: page });
-    return page;
+    if (entries) {
+      const stored = Object.defineProperty({ ...entries }, 'getItem', {
+        value: (key: string) => entries[key] ?? null,
+      });
+      runInNewContext(script, { localStorage: stored, document: page });
+    } else {
+      runInNewContext(script, { document: page });
+    }
+    return page.documentElement.dataset.session;
   }
 
-  it('is marked to stay hidden for someone with a session, who is sent into the app', () => {
-    expect(openWith(['@@auth0spajs@@::id::audience::scope']).documentElement.dataset.session).toBe('');
-    expect(openWith(['accounter-theme']).documentElement.dataset.session).toBeUndefined();
-    // Storage is blocked.
-    expect(openWith(null).documentElement.dataset.session).toBeUndefined();
+  it.each([
+    ["Accounter's own", { 'accounter:session': '{"email":"dana@example.com"}' }],
+    ["Auth0's", { '@@auth0spajs@@::id::audience::scope': '{}' }],
+  ])('stays hidden for someone with a session of %s, who is sent into the app', (_of, stored) => {
+    expect(openWith(stored)).toBe('');
+  });
+
+  it.each([
+    ['nothing is stored', {}],
+    ['only other things are', { 'accounter-theme': 'dark' }],
+    ['the server refused the session', { 'accounter:session': '"ended"' }],
+    ['storage is blocked', null],
+  ])('is shown when %s', (_when, stored) => {
+    expect(openWith(stored)).toBeUndefined();
   });
 });
 

@@ -86,14 +86,14 @@ against the finished types.
 
 ## Super-Admin & Client Onboarding
 
-Super-admins are platform operators identified by their Auth0 user ID in the `super_admins` DB
-table. They are the only users who can call the `bootstrapNewClient` mutation to provision a new
-tenant from scratch.
+Super-admins are platform operators whose account is listed in the `super_admins` DB table. They are
+the only users who can call the `bootstrapNewClient` mutation to provision a new tenant from
+scratch.
 
 ### Registering a Super-Admin
 
 ```bash
-AUTH0_USER_ID='auth0|<id>' yarn @accounter/server seed:super-admin
+SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
 ```
 
 The app DB user has no INSERT privilege on `super_admins` (RLS-enforced); this script uses the
@@ -103,7 +103,7 @@ DBA-level credentials from `.env`.
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
 one transaction: admin business entity, authority businesses, all required tax categories, the admin
-context (on the admin business's `businesses_admin` row), and an Auth0 invitation for the new owner.
+context (on the admin business's `businesses_admin` row), and an invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).
@@ -261,6 +261,12 @@ Enable harness diagnostics to see pool metrics and lifecycle events:
 ### Notes
 
 - Seeding in tests is done inside transactions to prevent cross-test leakage.
+- Test files run at the same time on this one database, so give your rows ids that no other file
+  uses, and delete and count only the rows your file made. Never switch a table's triggers with
+  `ALTER TABLE ... DISABLE TRIGGER`: that switches them for every file. To store raw bank rows
+  without what their insert triggers add, use `createTriggerlessPool`
+  (`src/__tests__/helpers/triggerless-pool.ts`), or `SET LOCAL session_replication_role = replica`
+  in a transaction of your own.
 - The harness exposes `LATEST_MIGRATION_NAME` so tests can assert exact schema version via
   `accounter_schema.migration`.
 - Env file writes during seeding are isolated when `TEST_ENV_FILE` is set; otherwise `.env` in repo

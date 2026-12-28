@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
 import type {
   AuditOpinionType,
@@ -31,6 +31,7 @@ import {
   AUDIT_OPINION_OPTIONS,
   choiceOptionLabel,
   IFRS_REPORTING_OPTIONS,
+  ifrsImplementationYearOf,
   type ChoiceOption,
 } from './header-labels.js';
 
@@ -102,7 +103,12 @@ function TextField({
   return (
     <div className="space-y-1">
       <Label>{label}</Label>
-      <Input type={type} value={value ?? ''} onChange={event => onChange(event.target.value)} />
+      <Input
+        type={type}
+        aria-label={label}
+        value={value ?? ''}
+        onChange={event => onChange(event.target.value)}
+      />
     </div>
   );
 }
@@ -131,7 +137,7 @@ const toNumber = (value: string) => (value.trim() === '' ? null : Number.parseIn
 export function HeaderSettingsDialog({
   businessId,
   year,
-  initialValues,
+  initialValues: reportValues,
   onSaved,
 }: {
   businessId: string;
@@ -139,6 +145,15 @@ export function HeaderSettingsDialog({
   initialValues: HeaderSettingsValues;
   onSaved?: () => void;
 }): ReactElement {
+  // the report's header carries the file's "no" year (9999) where IFRS is not applied: the form
+  // starts with an empty year instead, and an untouched empty year is not saved back as a change
+  const initialValues = useMemo(
+    () => ({
+      ...reportValues,
+      ifrsImplementationYear: ifrsImplementationYearOf(reportValues.ifrsImplementationYear),
+    }),
+    [reportValues],
+  );
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<HeaderSettingsValues>(initialValues);
   const { updateShaam6111Settings, fetching } = useUpdateShaam6111Settings();

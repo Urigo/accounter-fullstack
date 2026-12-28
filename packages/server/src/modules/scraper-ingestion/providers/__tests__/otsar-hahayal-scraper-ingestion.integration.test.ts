@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { createTriggerlessPool } from '../../../../__tests__/helpers/triggerless-pool.js';
 import type {
   OtsarHahayalCreditCardTransactionInput,
   OtsarHahayalForeignTransactionInput,
@@ -21,6 +22,8 @@ import {
 } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
+/** Stores the raw rows without what their insert triggers make of them. */
+let triggerlessPool: Pool;
 let provider: OtsarHahayalScraperIngestionProvider;
 let businessId: string;
 
@@ -28,7 +31,7 @@ const OTSAR_BANK = 14;
 const ACCOUNT = uniqueNumber(9);
 const BRANCH = 361;
 
-const TRIGGER_TABLES = [
+const RAW_TABLES = [
   'otsar_hahayal_ils_account_transactions',
   'otsar_hahayal_foreign_account_transactions',
 ] as const;
@@ -56,7 +59,8 @@ function createMockAuthContextProvider(): AuthContextProvider {
 beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
-  const dbProvider = new DBProvider(pool);
+  triggerlessPool = createTriggerlessPool();
+  const dbProvider = new DBProvider(triggerlessPool);
   const dbClient = new TenantAwareDBClient(dbProvider, createMockAuthContextProvider());
   provider = new OtsarHahayalScraperIngestionProvider(
     dbClient,
@@ -72,21 +76,13 @@ beforeAll(async () => {
     bankNumber: OTSAR_BANK,
     branchNumber: BRANCH,
   });
-
-  // Disable triggers so inserts don't cascade into charges/transactions,
-  // which require financial_accounts and owner_id to be set up.
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} DISABLE TRIGGER ALL`);
-  }
 });
 
 afterAll(async () => {
   // Each table is cleared before its tests, not after, so the last test's rows are still there.
-  for (const table of TRIGGER_TABLES) await removeRows(table);
+  for (const table of RAW_TABLES) await removeRows(table);
   if (businessId) await removeAccountsOf(pool, businessId);
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
-  }
+  await triggerlessPool.end();
   // Do NOT close db here — the shared pool is managed by vitest-global-setup teardown.
 });
 

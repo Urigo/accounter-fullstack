@@ -1,7 +1,6 @@
 import type { RouteObject } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_PATHS, isAppPath, redirectsFile } from '../../app-paths.js';
-import { routes } from '../router/config.js';
 
 /** The first segment of every address in the route table. */
 function firstSegments(table: RouteObject[], parent = ''): Set<string> {
@@ -20,9 +19,27 @@ function firstSegments(table: RouteObject[], parent = ''): Set<string> {
   return found;
 }
 
+/** The route table of a build with one way of signing in. */
+async function segmentsOfBuild(env: Record<string, string>): Promise<Set<string>> {
+  vi.resetModules();
+  for (const name of ['VITE_AUTH_SESSIONS', 'VITE_DEV_AUTH']) {
+    vi.stubEnv(name, env[name] ?? '');
+  }
+  const { routes } = await import('../router/config.js');
+  return firstSegments(routes);
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('the addresses the host serves the app at', () => {
-  it('are those of the route table, without the landing page', () => {
-    const routed = firstSegments(routes);
+  it('are those of the route table, however people sign in, without the landing page', async () => {
+    const routed = new Set([
+      ...(await segmentsOfBuild({})),
+      ...(await segmentsOfBuild({ VITE_AUTH_SESSIONS: '1' })),
+      ...(await segmentsOfBuild({ VITE_DEV_AUTH: '1' })),
+    ]);
     expect(routed.delete('en')).toBe(true);
     expect([...APP_PATHS]).toEqual([...routed].sort());
   });

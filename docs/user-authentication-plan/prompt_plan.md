@@ -1,5 +1,9 @@
 # LLM Implementation Prompts - User Authentication System (Auth0 Integration)
 
+> **History.** The plan that signing in with Auth0 was built from, kept as the record of how it came
+> to be. Parts were built differently and others have changed since: for how it works now, see
+> [Authentication Architecture](../architecture/authentication.md).
+
 This document contains step-by-step prompts for implementing the user authentication system using
 Auth0 as the external identity provider. Each prompt is designed to be self-contained, build on
 previous work, and result in fully integrated, tested code.

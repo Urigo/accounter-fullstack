@@ -9,6 +9,10 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import {
+  LedgerYearEndBalancesProvider,
+  yearEndsLockedBetween,
+} from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
@@ -18,6 +22,7 @@ import {
 } from '../helpers/securities-context.helper.js';
 import type {
   AdminContext,
+  IGetAdminContextForUpdateQuery,
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
   IGetAdminContextWithSecurityBusinessesQuery,
@@ -412,6 +417,18 @@ const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
   FOR UPDATE;
 `;
 
+/**
+ * The whole stored row, locked: what a change of the settings is checked against and logged from,
+ * so two changes of one business apply one after the other
+ */
+const getAdminContextForUpdate = sql<IGetAdminContextForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR UPDATE;
+`;
+
 const getLedgerLockForUpdate = sql<IGetLedgerLockForUpdateQuery>`
   SELECT ledger_lock
   FROM accounter_schema.businesses_admin
@@ -510,6 +527,7 @@ export class AdminContextProvider {
     private db: TenantAwareDBClient,
     private auditLogsProvider: AuditLogsProvider,
     private ledgerRecordsLockProvider: LedgerRecordsLockProvider,
+    private ledgerYearEndBalancesProvider: LedgerYearEndBalancesProvider,
   ) {}
 
   public normalizeContext(row: IGetAdminContextsResult): AdminContext {
@@ -813,7 +831,9 @@ export class AdminContextProvider {
    * transaction. The current lock is re-read with `FOR UPDATE`, so concurrent lock/unlock calls
    * are checked against the stored value rather than the request cache.
    * - `LOCK` moves the lock forward only; locking to the current date is a no-op.
-   * - `LOCK` also flags the owner's records dated on or before `date` as locked.
+   * - `LOCK` also flags the owner's records dated on or before `date` as locked, and freezes the
+   *   balances of each 31 December it moves past (`LedgerYearEndBalancesProvider`): the figures
+   *   step 3 of the next annual audit checks the opening balances against.
    * - `LOCK` with `expectedFrom` is refused when the stored date is another one: the caller checked
    *   the charges against that date before opening this transaction (`checkLedgerLockReadiness`).
    * - `UNLOCK` moves the date back to an earlier date and requires a reason. Flagged records stay
@@ -889,6 +909,13 @@ export class AdminContextProvider {
       if (action === 'LOCK') {
         // per-record lock: reported records stay locked even if the date is moved back later
         await this.ledgerRecordsLockProvider.lockRecordsUpTo({ ownerId, date }, client);
+        // the year ends the lock now covers: their balances are what next year opens with
+        for (const year of yearEndsLockedBetween(from, date)) {
+          await this.ledgerYearEndBalancesProvider.freezeYearEnd(
+            { ownerId, year, ledgerLock: date },
+            client,
+          );
+        }
       }
       await this.auditLogsProvider.log(
         {
@@ -936,6 +963,25 @@ export class AdminContextProvider {
       });
     }
     return current.ledger_lock ?? null;
+  }
+
+  /**
+   * The stored admin-context row of the request's owner, read inside the caller's transaction with
+   * the row locked until that transaction ends: the settings as they are stored, not as the
+   * request cached them. It is the row `getLedgerLockForUpdate` locks, so the same ordering rule
+   * holds: take it before any ledger write lock.
+   */
+  public async getStoredRowForUpdate(
+    client: Parameters<typeof getAdminContextForUpdate.run>[1],
+  ): Promise<IGetAdminContextsResult> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [row] = await getAdminContextForUpdate.run({ ownerId }, client);
+    if (!row) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return row;
   }
 
   /**
