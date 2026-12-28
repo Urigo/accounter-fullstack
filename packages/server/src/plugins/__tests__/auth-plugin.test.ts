@@ -267,4 +267,90 @@ describe('authPlugin', () => {
       token: 'dev-user',
     });
   });
+
+  describe('X-Dev-Auth from outside this machine', () => {
+    const devUserContext = {
+      authType: 'devBypass' as const,
+      token: 'dev-user',
+      tenant: { businessId: 'biz-1' },
+      user: {
+        userId: 'dev-user',
+        email: 'dev-user',
+        roleId: 'business_owner',
+        permissions: [],
+        emailVerified: true,
+        permissionsVersion: 0,
+      },
+    };
+
+    const send = (url: string, headers: Record<string, string> = {}) =>
+      createTestYoga({ allowDevAuth: true }).fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Dev-Auth': 'dev-user', ...headers },
+        body: JSON.stringify({ query: '{ test }' }),
+      });
+
+    beforeEach(() => {
+      vi.mocked(handleDevBypassAuth).mockResolvedValue(devUserContext);
+    });
+
+    // A page on another site: CORS lets its preflight through, so the header must be refused here.
+    it.each(['https://evil.example', 'http://192.168.1.20:3001', 'null'])(
+      'refuses a request from origin %s with 403, before looking the user up',
+      async origin => {
+        const response = await send('http://localhost:4000/graphql', { Origin: origin });
+
+        expect(response.status).toBe(403);
+        const result = await response.json();
+        expect(result.data).toBeUndefined();
+        expect(result.errors[0].extensions.code).toBe('FORBIDDEN');
+        expect(handleDevBypassAuth).not.toHaveBeenCalled();
+      },
+    );
+
+    // A DNS-rebound page reaches the server under its own host name, and a same-origin GET carries
+    // no Origin at all, so the host is checked too.
+    it('refuses a request for a host that is not loopback', async () => {
+      const response = await send('http://evil.example:4000/graphql');
+
+      expect(response.status).toBe(403);
+      expect(handleDevBypassAuth).not.toHaveBeenCalled();
+    });
+
+    it.each(['http://localhost:3001', 'http://127.0.0.1:4183', 'http://[::1]:3001'])(
+      'accepts a page on this machine (%s)',
+      async origin => {
+        const response = await send('http://localhost:4000/graphql', { Origin: origin });
+
+        expect(response.status).toBe(200);
+        const result = await response.json();
+        expect(JSON.parse(result.data.test)).toEqual({ authType: 'devBypass', token: 'dev-user' });
+      },
+    );
+
+    it('accepts a client that sends no Origin, on 127.0.0.1', async () => {
+      const response = await send('http://127.0.0.1:4000/graphql');
+
+      const result = await response.json();
+      expect(JSON.parse(result.data.test)).toEqual({ authType: 'devBypass', token: 'dev-user' });
+    });
+
+    it('leaves requests without X-Dev-Auth alone, whatever their origin', async () => {
+      const response = await createTestYoga({ allowDevAuth: true }).fetch(
+        'http://evil.example:4000/graphql',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://evil.example',
+            Authorization: 'Bearer some.jwt.token',
+          },
+          body: JSON.stringify({ query: '{ test }' }),
+        },
+      );
+
+      const result = await response.json();
+      expect(JSON.parse(result.data.test)).toEqual({ authType: 'jwt', token: 'some.jwt.token' });
+    });
+  });
 });

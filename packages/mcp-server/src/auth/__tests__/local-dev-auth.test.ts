@@ -52,6 +52,7 @@ describe('MCP_LOCAL_DEV_AUTH_USER_ID', () => {
       'http://10.0.0.5:4000/graphql',
       'http://0.0.0.0:4000/graphql',
       'http://localhost.example.com/graphql',
+      'http://app.localhost:4000/graphql',
     ]) {
       expect(refusalOf({ ...localEnv, GRAPHQL_UPSTREAM_URL: upstream }), upstream).toContain(
         'requires GRAPHQL_UPSTREAM_URL on a loopback host',
@@ -82,7 +83,7 @@ describe('isLoopbackHostname', () => {
   it.each([
     ['localhost', true],
     ['LOCALHOST', true],
-    ['app.localhost', true],
+    ['app.localhost', false],
     ['127.0.0.1', true],
     ['127.10.0.3', true],
     ['[::1]', true],

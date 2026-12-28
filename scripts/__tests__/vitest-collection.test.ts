@@ -95,6 +95,7 @@ const CHECKOUT_FILES = {
   integration: [
     'packages/server/src/__tests__/db-bootstrap.test.ts',
     'packages/server/src/modules/charges/__tests__/charges.integration.test.ts',
+    'scripts/__tests__/local-tenant.integration.test.ts',
   ],
   'demo-seed': ['packages/server/src/demo-fixtures/__tests__/seed-and-validate.test.ts'],
 } satisfies Collected;
