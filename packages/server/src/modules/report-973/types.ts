@@ -93,6 +93,12 @@ export interface Report973PartDInputsData {
    * missing key means "inherit".
    */
   knowledgeAcquisitions?: Report973KnowledgeAcquisitionData[];
+  /**
+   * The tax categories of R&D tools used in Israel: their lines are the enterprise's own R&D in
+   * Israel (row 20) whatever the vendor's country. The whole list in force from this year on: a
+   * stored `[]` means "none from this year on"; a missing key means "inherit".
+   */
+  toolsInIsraelTaxCategoryIds?: string[];
 }
 
 /** One entry of `rnd_classification_overrides`, keyed by `(chargeId, taxCategoryId)`. */
@@ -123,6 +129,8 @@ export interface Report973EffectivePartDProfile {
   unrelatedAbroadQualifyingYear: number | null;
   /** The year whose profile supplied `knowledgeAcquisitions`; `null` when none has the key. */
   knowledgeAcquisitionsYear: number | null;
+  /** The year whose profile supplied `toolsInIsraelTaxCategoryIds`; `null` when none has the key. */
+  toolsInIsraelTaxCategoryIdsYear: number | null;
   rndClassificationOverrides: Report973EffectiveRndClassificationOverride[];
 }
 

@@ -240,7 +240,9 @@ export function mergeSecuritiesContext(
   const taxCategories: SecuritiesTaxCategoryIds = { ...current.taxCategories };
   for (const { key, taxCategoryId } of patch.taxCategories ?? []) {
     if (taxCategoryId) {
-      taxCategories[key] = taxCategoryId;
+      // jsonb keeps the text as sent, and the ledger's ids are lowercase: an id stored in another
+      // case would match no record
+      taxCategories[key] = taxCategoryId.toLowerCase();
     } else {
       delete taxCategories[key];
     }
@@ -250,7 +252,7 @@ export function mergeSecuritiesContext(
     foreignSecuritiesBusinessId:
       patch.foreignSecuritiesBusinessId === undefined
         ? current.foreignSecuritiesBusinessId
-        : patch.foreignSecuritiesBusinessId,
+        : (patch.foreignSecuritiesBusinessId?.toLowerCase() ?? null),
     sortCode: patch.sortCode === undefined ? current.sortCode : patch.sortCode,
     taxCategories,
   };

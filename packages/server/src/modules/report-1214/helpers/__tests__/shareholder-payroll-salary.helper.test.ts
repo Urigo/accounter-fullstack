@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  findShareholderWorker,
+  normalizeWorkerNationalId,
   payrollSalariesByWorker,
-  shareholderPayrollSalary,
+  resolveShareholderPayrollSalaries,
   type ShareholderSalaryRecord,
 } from '../shareholder-payroll-salary.helper.js';
 
@@ -49,7 +49,20 @@ describe('payrollSalariesByWorker', () => {
       ],
       2025,
     );
-    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 12_400.55, salaryMonths10To12: 0 });
+    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 12_401, salaryMonths10To12: 0 });
+  });
+
+  it('rounds each sum once, after adding up, to whole shekels', () => {
+    const salaries = payrollSalariesByWorker(
+      [
+        record('2025-01', { base_salary: '100.4' }),
+        record('2025-02', { base_salary: '100.4' }),
+        record('2025-10', { base_salary: '-100.5' }),
+      ],
+      2025,
+    );
+    // 200.8, not 100 + 100
+    expect(salaries.get(WORKER)).toEqual({ salaryMonths1To9: 201, salaryMonths10To12: -101 });
   });
 
   it('keeps workers apart and ignores other years and unreadable months', () => {
@@ -71,49 +84,184 @@ describe('payrollSalariesByWorker', () => {
   });
 });
 
-describe('findShareholderWorker', () => {
-  const workers = [
-    { business_id: WORKER, national_id: '12345678' },
-    { business_id: OTHER_WORKER, national_id: null },
-  ];
-
-  it('matches the ID number, zero-padded', () => {
-    expect(findShareholderWorker({ idNumber: '012345678', businessId: null }, workers)).toBe(
-      workers[0],
-    );
+describe('normalizeWorkerNationalId', () => {
+  it('pads digits to 9 and ignores the dashes and spaces payroll IDs are typed with', () => {
+    expect(normalizeWorkerNationalId('12345678')).toBe('012345678');
+    expect(normalizeWorkerNationalId('01234567-8')).toBe('012345678');
+    expect(normalizeWorkerNationalId(' 0123 4567 8 ')).toBe('012345678');
   });
 
-  it('prefers the linked business over the ID number', () => {
-    expect(
-      findShareholderWorker({ idNumber: '012345678', businessId: OTHER_WORKER }, workers),
-    ).toBe(workers[1]);
-  });
-
-  it('finds nothing for a shareholder that is not a worker', () => {
-    expect(
-      findShareholderWorker({ idNumber: '999999998', businessId: 'not-a-worker' }, workers),
-    ).toBeUndefined();
+  it('gives null for a missing ID and for one that is not a number (a passport)', () => {
+    expect(normalizeWorkerNationalId(null)).toBeNull();
+    expect(normalizeWorkerNationalId('')).toBeNull();
+    expect(normalizeWorkerNationalId('AB1234567')).toBeNull();
+    expect(normalizeWorkerNationalId('1234567890')).toBeNull();
   });
 });
 
-describe('shareholderPayrollSalary', () => {
-  const payroll = {
-    workers: [
-      { business_id: WORKER, national_id: '012345678' },
-      { business_id: OTHER_WORKER, national_id: '000000018' },
-    ],
-    salariesByWorker: new Map([[WORKER, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }]]),
-  };
+describe('resolveShareholderPayrollSalaries', () => {
+  const THIRD_WORKER = '00000000-0000-0000-0000-0000000000a3';
+  const SALARY = { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 };
+  const OTHER_SALARY = { salaryMonths1To9: 45_000, salaryMonths10To12: 15_000 };
+  const NOTHING = { salary: null, paidWorkerIds: [] };
 
-  it('gives the salary of the shareholder that is a worker', () => {
-    expect(shareholderPayrollSalary({ idNumber: '012345678', businessId: null }, payroll)).toEqual({
-      salaryMonths1To9: 90_000,
-      salaryMonths10To12: 30_000,
-    });
+  const payrollOf = (
+    workers: Array<{ business_id: string; national_id: string | null }>,
+    salaries: Array<[string, { salaryMonths1To9: number; salaryMonths10To12: number }]>,
+  ) => ({ workers, salariesByWorker: new Map(salaries) });
+
+  it('matches a worker by its ID number, zero-padded and with dashes', () => {
+    const payroll = payrollOf(
+      [
+        { business_id: WORKER, national_id: '1234567-8' },
+        { business_id: OTHER_WORKER, national_id: null },
+      ],
+      [
+        [WORKER, SALARY],
+        [OTHER_WORKER, OTHER_SALARY],
+      ],
+    );
+    expect(
+      resolveShareholderPayrollSalaries(
+        [
+          { idNumber: '012345678', businessId: null },
+          { idNumber: '111111118', businessId: null },
+        ],
+        payroll,
+      ),
+    ).toEqual([{ salary: SALARY, paidWorkerIds: [WORKER] }, NOTHING]);
   });
 
-  it('gives null for a worker without salary records in the year, and for a non-worker', () => {
-    expect(shareholderPayrollSalary({ idNumber: '000000018', businessId: null }, payroll)).toBeNull();
-    expect(shareholderPayrollSalary({ idNumber: '111111118', businessId: null }, payroll)).toBeNull();
+  it('takes the linked worker, also when the ID number differs', () => {
+    const payroll = payrollOf(
+      [{ business_id: WORKER, national_id: '012345678' }],
+      [[WORKER, SALARY]],
+    );
+    expect(
+      resolveShareholderPayrollSalaries([{ idNumber: '999999964', businessId: WORKER }], payroll),
+    ).toEqual([{ salary: SALARY, paidWorkerIds: [WORKER] }]);
+  });
+
+  it('gives null for a worker without a salary record in the year, and for a non-worker', () => {
+    const payroll = payrollOf(
+      [{ business_id: WORKER, national_id: '000000018' }],
+      [[OTHER_WORKER, SALARY]],
+    );
+    expect(
+      resolveShareholderPayrollSalaries(
+        [
+          { idNumber: '000000018', businessId: null },
+          { idNumber: '111111118', businessId: 'not-a-worker' },
+        ],
+        payroll,
+      ),
+    ).toEqual([NOTHING, NOTHING]);
+  });
+
+  it('does not give the worker linked to one row to the row that carries its ID number', () => {
+    const payroll = payrollOf(
+      [{ business_id: WORKER, national_id: '012345678' }],
+      [[WORKER, SALARY]],
+    );
+    const linked = { idNumber: '999999964', businessId: WORKER };
+    const sameId = { idNumber: '012345678', businessId: null };
+    // whichever row comes first, the linked one has the salary
+    expect(resolveShareholderPayrollSalaries([linked, sameId], payroll)).toEqual([
+      { salary: SALARY, paidWorkerIds: [WORKER] },
+      { ...NOTHING, workerCountedForRow: 0 },
+    ]);
+    expect(resolveShareholderPayrollSalaries([sameId, linked], payroll)).toEqual([
+      { ...NOTHING, workerCountedForRow: 1 },
+      { salary: SALARY, paidWorkerIds: [WORKER] },
+    ]);
+  });
+
+  it('counts one worker once when two rows are linked to it', () => {
+    const payroll = payrollOf(
+      [{ business_id: WORKER, national_id: null }],
+      [[WORKER, SALARY]],
+    );
+    expect(
+      resolveShareholderPayrollSalaries(
+        [
+          { idNumber: '999999964', businessId: WORKER },
+          { idNumber: '999999964', businessId: WORKER },
+        ],
+        payroll,
+      ),
+    ).toEqual([
+      { salary: SALARY, paidWorkerIds: [WORKER] },
+      { ...NOTHING, workerCountedForRow: 0 },
+    ]);
+  });
+
+  it('adds up the workers that share the ID number of a row', () => {
+    const payroll = payrollOf(
+      [
+        { business_id: WORKER, national_id: '012345678' },
+        { business_id: OTHER_WORKER, national_id: '12345678' },
+        // no salary record in the year: not counted
+        { business_id: THIRD_WORKER, national_id: '012345678' },
+      ],
+      [
+        [WORKER, SALARY],
+        [OTHER_WORKER, OTHER_SALARY],
+      ],
+    );
+    const summed = {
+      salary: { salaryMonths1To9: 135_000, salaryMonths10To12: 45_000 },
+      paidWorkerIds: [WORKER, OTHER_WORKER],
+    };
+    expect(
+      resolveShareholderPayrollSalaries([{ idNumber: '012345678', businessId: null }], payroll),
+    ).toEqual([summed]);
+    // a link to one of them does not drop the other
+    expect(
+      resolveShareholderPayrollSalaries(
+        [{ idNumber: '012345678', businessId: OTHER_WORKER }],
+        payroll,
+      ),
+    ).toEqual([{ ...summed, paidWorkerIds: [OTHER_WORKER, WORKER] }]);
+  });
+
+  it('never matches an all-zero ID or a placeholder ID', () => {
+    const payroll = payrollOf(
+      [
+        { business_id: WORKER, national_id: '0' },
+        { business_id: OTHER_WORKER, national_id: '999999964' },
+        { business_id: THIRD_WORKER, national_id: '999999998' },
+      ],
+      [
+        [WORKER, SALARY],
+        [OTHER_WORKER, SALARY],
+        [THIRD_WORKER, SALARY],
+      ],
+    );
+    expect(
+      resolveShareholderPayrollSalaries(
+        [
+          { idNumber: '000000000', businessId: null },
+          { idNumber: '999999964', businessId: null },
+          { idNumber: '999999964', businessId: null },
+          { idNumber: '999999998', businessId: null },
+        ],
+        payroll,
+      ),
+    ).toEqual([NOTHING, NOTHING, NOTHING, NOTHING]);
+  });
+
+  it('sees only the workers it is given: the same ID at another tenant is not in the list', () => {
+    // the provider hands over the owner's own workers; a salary record of a worker that is not
+    // among them (another tenant's, with the same national ID) is never read
+    const payroll = payrollOf(
+      [{ business_id: WORKER, national_id: '012345678' }],
+      [
+        [WORKER, SALARY],
+        [OTHER_WORKER, OTHER_SALARY],
+      ],
+    );
+    expect(
+      resolveShareholderPayrollSalaries([{ idNumber: '012345678', businessId: null }], payroll),
+    ).toEqual([{ salary: SALARY, paidWorkerIds: [WORKER] }]);
   });
 });

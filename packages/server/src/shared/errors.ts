@@ -62,6 +62,22 @@ export function lockedPeriodClassificationMessage({
     : `${subject} is used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so its ${what} cannot be changed. The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again. Or keep the locked years as they were reported: make the change from the tax year ${earliestFromYear} on (classificationFromYear).`;
 }
 
+/**
+ * A change to a business setting (which tax category fills an accounting role) that the reports of
+ * a locked period are computed from. The reports read the setting as it is now, so replacing it
+ * would recompute the years that were already reported.
+ */
+export class LockedPeriodSettingError extends GraphQLError {
+  constructor(message: string, extensions: Record<string, unknown> = {}) {
+    super(message, {
+      extensions: {
+        ...extensions,
+        code: 'LEDGER_LOCK_SETTING_ERROR',
+      },
+    });
+  }
+}
+
 export function errorSimplifier(message: string, error: unknown): GraphQLError {
   console.error(`${message}:`, error);
   if (error instanceof GraphQLError) {

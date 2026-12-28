@@ -862,7 +862,66 @@ describe('buildTaxAdjustmentEntries', () => {
     const entries = buildTaxAdjustmentEntries(inputs);
     expect(amountOf(entries, 110)).toBe(11);
     expect(excessExpensesAddBack(inputs)).toBe(11);
+    // the 0.4 that rounding added to 110 is no deduction
+    expect(amountOf(entries, 190)).toBe(0);
+    expect(amountOf(entries, 200)).toBe(0);
     expect(amountOf(entries, 500)).toBe(Math.round(taxReportTaxableIncome(inputs)));
+  });
+
+  it('keeps 110 + 190 on what 190 alone was, with no deduction (200) from rounding 110', () => {
+    const inputs = {
+      ...baseInputs,
+      fines: 10.6,
+      untaxableGifts: 0,
+      businessTripsExcessExpenses: 5.3,
+      salaryExcessExpenses: 0.3,
+      nontaxableLinkage: 0,
+    };
+    // 10.6 + 5.6 = 16.2: 190 alone was 16
+    const entries = buildTaxAdjustmentEntries(inputs);
+    expect(amountOf(entries, 110)).toBe(6);
+    expect(amountOf(entries, 190)).toBe(10);
+    expect(amountOf(entries, 200)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(Math.round(taxReportTaxableIncome(inputs)));
+
+    // rounding 110 down leaves its remainder with 190: 10.6 + 5.4 = 16
+    const down = buildTaxAdjustmentEntries({ ...inputs, salaryExcessExpenses: 0.1 });
+    expect(amountOf(down, 110)).toBe(5);
+    expect(amountOf(down, 190)).toBe(11);
+    expect(amountOf(down, 200)).toBe(0);
+
+    // under half a shekel of excess expenses is no line 110: it stays an addition in 190
+    const small = buildTaxAdjustmentEntries({
+      ...inputs,
+      businessTripsExcessExpenses: 0.2,
+      salaryExcessExpenses: 0.2,
+    });
+    expect(amountOf(small, 110)).toBe(0);
+    expect(amountOf(small, 190)).toBe(11);
+    expect(amountOf(small, 200)).toBe(0);
+  });
+
+  it('keeps the totals where they were when sums land on half a shekel', () => {
+    // the adjustments sum to 51.5 less a floating-point hair, which rounds to 51: adding what
+    // rounding 110 left after the other terms, rather than in its place, gave 52
+    const entries = buildTaxAdjustmentEntries({
+      ...baseInputs,
+      profitBeforeTax: 0.12,
+      profitAndLossTotal: 0,
+      researchAndDevelopmentAddBack: 14.89,
+      researchAndDevelopmentForTax: -10.21,
+      fines: 10.68,
+      untaxableGifts: 4.32,
+      businessTripsExcessExpenses: 14.42,
+      salaryExcessExpenses: 3.17,
+      reserves: 0,
+      nontaxableLinkage: 0,
+      donations: -0.07,
+      securitiesFairValue: 14.18,
+    });
+    expect(amountOf(entries, 110)).toBe(18);
+    expect(amountOf(entries, 370)).toBe(51);
+    expect(amountOf(entries, 400)).toBe(51);
   });
 
   it('takes a manual amount for the excess expenses (110)', () => {

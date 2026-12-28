@@ -35,9 +35,16 @@ afterAll(async () => {
 
 type Stay = [arrival: string | null, departure: string | null];
 
+type TripTools = {
+  /** Books a charge of the trip with one ledger record dated `invoiceDate` */
+  addLedger: (trip: string, invoiceDate: string, owner?: 'owner' | 'other') => Promise<void>;
+  /** The names `getUndatedBusinessTripsWithLedgerByDates` gives for the year */
+  undatedTripsOfYear: (year: number) => Promise<string[]>;
+};
+
 async function withTrips(
   trips: Record<string, Stay[]>,
-  fn: (tripsOfYear: (year: number) => Promise<string[]>) => Promise<void>,
+  fn: (tripsOfYear: (year: number) => Promise<string[]>, tools: TripTools) => Promise<void>,
 ) {
   const client = await pool.connect();
   try {
@@ -76,19 +83,56 @@ async function withTrips(
     }
     // another business's trip in the middle of the year never counts
     await insertTrip(otherOwnerId, 'other business', [[`${YEAR}-06-01`, `${YEAR}-06-05`]]);
+    const otherUndatedId = await insertTrip(otherOwnerId, 'other business, undated', []);
+    const idByName = new Map([...nameById].map(([id, name]) => [name, id]));
+    const addLedger: TripTools['addLedger'] = async (trip, invoiceDate, owner = 'owner') => {
+      const tripOwner = owner === 'owner' ? ownerId : otherOwnerId;
+      const tripId = owner === 'owner' ? idByName.get(trip) : otherUndatedId;
+      const {
+        rows: [{ id: chargeId }],
+      } = await client.query<{ id: string }>(
+        `INSERT INTO accounter_schema.charges (owner_id, user_description) VALUES ($1, $2)
+         RETURNING id`,
+        [tripOwner, `${trip} ${run}`],
+      );
+      await client.query(
+        `INSERT INTO accounter_schema.business_trip_charges (charge_id, business_trip_id, owner_id)
+         VALUES ($1, $2, $3)`,
+        [chargeId, tripId, tripOwner],
+      );
+      await client.query(
+        `INSERT INTO accounter_schema.ledger_records
+           (owner_id, charge_id, debit_entity1, debit_local_amount1, credit_entity1,
+            credit_local_amount1, currency, invoice_date, value_date)
+         VALUES ($1, $2, $3, 100, $4, 100, 'ILS', $5, $5)`,
+        [tripOwner, chargeId, attendees[1], tripOwner, invoiceDate],
+      );
+    };
 
     const provider = new BusinessTripsProvider(
       asTenantClient(client),
       {} as unknown as AdminContextProvider,
     );
-    await fn(async year => {
-      const rows = await provider.getBusinessTripsByDates({
-        fromDate: `${year}-01-01` as TimelessDateString,
-        toDate: `${year}-12-31` as TimelessDateString,
-        ownerId,
-      });
-      return rows.map(row => nameById.get(row.id) ?? `unexpected ${row.id}`).sort();
+    const yearOf = (year: number) => ({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
     });
+    await fn(
+      async year => {
+        const rows = await provider.getBusinessTripsByDates(yearOf(year));
+        return rows.map(row => nameById.get(row.id) ?? `unexpected ${row.id}`).sort();
+      },
+      {
+        addLedger,
+        undatedTripsOfYear: async year => {
+          const rows = await provider.getUndatedBusinessTripsWithLedgerByDates(yearOf(year));
+          // the name as stored, less the run's suffix
+          rows.map(row => expect(row.name).toBe(`${nameById.get(row.id)} ${run}`));
+          return rows.map(row => nameById.get(row.id) ?? `unexpected ${row.id}`).sort();
+        },
+      },
+    );
   } finally {
     await client.query('ROLLBACK');
     client.release();
@@ -171,5 +215,57 @@ describe('getBusinessTripsByDates for a tax year', () => {
         expect(await tripsOfYear(YEAR)).toEqual([]);
       },
     );
+  });
+});
+
+/**
+ * The trips `getBusinessTripsByDates` leaves out for lack of dates are in no tax year, so nothing
+ * summarises them. The tax computation names the ones that have ledger in the year, which
+ * `getUndatedBusinessTripsWithLedgerByDates` finds.
+ */
+describe('getUndatedBusinessTripsWithLedgerByDates for a tax year', () => {
+  it('gives the trips without a date range that have ledger in the year', async () => {
+    await withTrips(
+      {
+        'no attendees': [],
+        'no departure': [[`${YEAR}-03-01`, null]],
+        'no arrival': [[null, `${YEAR}-03-05`]],
+        'one attendee without dates': [
+          [`${YEAR}-04-01`, `${YEAR}-04-05`],
+          [null, null],
+        ],
+        'no attendees, ledger next year': [],
+        'no attendees, no ledger': [],
+        dated: [[`${YEAR}-06-01`, `${YEAR}-06-05`]],
+      },
+      async (tripsOfYear, { addLedger, undatedTripsOfYear }) => {
+        await addLedger('no attendees', `${YEAR}-01-01`);
+        await addLedger('no departure', `${YEAR}-12-31`);
+        await addLedger('no arrival', `${YEAR}-07-15`);
+        await addLedger('one attendee without dates', `${YEAR}-04-03`);
+        await addLedger('no attendees, ledger next year', `${YEAR + 1}-01-01`);
+        await addLedger('dated', `${YEAR}-06-03`);
+        // another business's undated trip with ledger in the year is not this business's
+        await addLedger('other business, undated', `${YEAR}-06-03`, 'other');
+
+        // a trip is dated by the attendees that have dates: one of them is enough
+        expect(await tripsOfYear(YEAR)).toEqual(['dated', 'one attendee without dates']);
+        expect(await undatedTripsOfYear(YEAR)).toEqual([
+          'no arrival',
+          'no attendees',
+          'no departure',
+        ]);
+        expect(await undatedTripsOfYear(YEAR + 1)).toEqual(['no attendees, ledger next year']);
+        expect(await undatedTripsOfYear(YEAR - 1)).toEqual([]);
+      },
+    );
+  });
+
+  it('gives a trip with several charges in the year once', async () => {
+    await withTrips({ 'no attendees': [] }, async (_tripsOfYear, { addLedger, undatedTripsOfYear }) => {
+      await addLedger('no attendees', `${YEAR}-02-01`);
+      await addLedger('no attendees', `${YEAR}-09-01`);
+      expect(await undatedTripsOfYear(YEAR)).toEqual(['no attendees']);
+    });
   });
 });
