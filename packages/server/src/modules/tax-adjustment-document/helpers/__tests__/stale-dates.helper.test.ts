@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { staleDatesIn } from '../stale-dates.helper.js';
+
+describe('staleDatesIn', () => {
+  it('finds a year of the books that is not the report year', () => {
+    expect(staleDatesIn('לשנה שהסתיימה ביום 31 בדצמבר 2024', 2025)).toEqual(['2024']);
+    expect(staleDatesIn('לשנה שהסתיימה ביום 31 בדצמבר 2025', 2025)).toEqual([]);
+  });
+
+  it('finds a numeric date of another year, with two or four digits', () => {
+    expect(staleDatesIn('ליום 31.12.2024 וליום 31/12/24 וליום 31-12-2025', 2025)).toEqual([
+      '31.12.2024',
+      '31/12/24',
+    ]);
+  });
+
+  it('leaves the year of a law alone', () => {
+    expect(
+      staleDatesIn('פקודת מס הכנסה (נוסח חדש), התשכ"א-1961 ותקנות משנת 1972', 2025),
+    ).toEqual([]);
+  });
+
+  it('skips variables, amounts and longer numbers', () => {
+    expect(staleDatesIn('{{year}} {{ periodEnd }} 2,024 20245 2024.50 12024', 2025)).toEqual([]);
+  });
+
+  it('names each thing once', () => {
+    expect(staleDatesIn('2024, 2024 ושוב 2026', 2025)).toEqual(['2024', '2026']);
+  });
+
+  it('allows the years it is told to, such as the prior year of comparatives', () => {
+    expect(staleDatesIn('2025 לעומת 2024 ו-2023, 31.12.2024', 2025, [2025, 2024])).toEqual([
+      '2023',
+    ]);
+  });
+});

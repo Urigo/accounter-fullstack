@@ -42,21 +42,30 @@ function statusLook(status: CheckStatus): { label: string; badge: string; icon: 
   }
 }
 
+type Check = {
+  readonly key: string;
+  readonly status: CheckStatus;
+  readonly message: string;
+  readonly details: readonly string[];
+};
+
 /**
- * The checks of a year's statements, what failed first: each with its outcome, the server's
- * sentence and the accounts, rows or notes it names. The server writes them in English; they are
- * shown in the interface language.
+ * The checks of a document, what failed first: each with its outcome, the server's sentence and
+ * what it names. The server writes them in English; they are shown in the interface language.
+ * Shared by the documents that carry checks of this shape (the financial statements, the tax
+ * adjustment document).
  */
-export function StatementsChecks({
-  data,
+export function ChecksList({
+  checks,
+  testId = 'statements-checks',
 }: {
-  data: StatementsChecks_statements$key;
+  checks: readonly Check[];
+  testId?: string;
 }): ReactElement {
-  const { checks } = useFragment(checksFragment, data);
   const failed = countFailedChecks(checks);
 
   return (
-    <div className="flex flex-col gap-3" data-testid="statements-checks">
+    <div className="flex flex-col gap-3" data-testid={testId}>
       <p
         className={failed > 0 ? 'font-medium text-red-700' : 'font-medium text-green-800'}
         data-testid="checks-summary"
@@ -99,4 +108,14 @@ export function StatementsChecks({
       </ul>
     </div>
   );
+}
+
+/** The checks of a year's statements (see {@link ChecksList}). */
+export function StatementsChecks({
+  data,
+}: {
+  data: StatementsChecks_statements$key;
+}): ReactElement {
+  const { checks } = useFragment(checksFragment, data);
+  return <ChecksList checks={checks} />;
 }

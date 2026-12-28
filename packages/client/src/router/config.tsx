@@ -180,6 +180,11 @@ const ProfitAndLossReportYearRedirect = lazyScreen(() =>
 const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
 );
+const TaxAdjustmentDocument = lazyScreen(() =>
+  import('../components/screens/reports/tax-adjustment-document/index.js').then(m => ({
+    default: m.TaxAdjustmentDocument,
+  })),
+);
 const TaxReportYearRedirect = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({
     default: m.TaxReportYearRedirect,
@@ -772,6 +777,15 @@ export const routes: RouteObject[] = [
                               parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ??
                                 new Date().getFullYear(),
                             ),
+                        },
+                      },
+                      {
+                        // the report as the document that is signed; ranks above `:year`
+                        path: 'document',
+                        element: withSuspense(TaxAdjustmentDocument, <ReportSkeleton />),
+                        handle: {
+                          title: t('Tax Adjustment Report'),
+                          breadcrumb: t('Signed document'),
                         },
                       },
                       {
