@@ -580,5 +580,6 @@
   "The rows of the table do not add up to the tax report’s taxable income.": "שורות הטבלה אינן מסתכמות להכנסה החייבת שבדוח המס.",
   "The profit with the adjustments comes to the tax report’s taxable income.": "הרווח עם ההתאמות שווה להכנסה החייבת שבדוח המס.",
   "Some printed figures do not add up to their printed total.": "חלק מהסכומים המודפסים אינם מסתכמים לסך המודפס שלהם.",
-  "The printed figures add up to their printed totals.": "הסכומים המודפסים מסתכמים לסיכומים המודפסים."
+  "The printed figures add up to their printed totals.": "הסכומים המודפסים מסתכמים לסיכומים המודפסים.",
+  "The excess expenses of {0} leave out {1} of business trips that cross the year end: {2}. This is the trips' excess expenses for their days in {3}. The ledger of {4} is locked, so the year stays as it was reported: decide with the accountant whether to amend it": "ההוצאות העודפות של {0} אינן כוללות {1} מנסיעות לחו\"ל שחוצות את סוף השנה: {2}. זהו חלקן של הנסיעות בהוצאות העודפות עבור ימיהן בשנת {3}. הנהלת החשבונות של {4} נעולה, ולכן השנה נשארת כפי שדווחה: יש להחליט עם רואה החשבון אם לתקן אותה"
 }

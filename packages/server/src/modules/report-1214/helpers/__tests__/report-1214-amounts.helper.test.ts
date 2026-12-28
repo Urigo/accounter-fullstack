@@ -124,6 +124,25 @@ describe('excessExpensesIssues', () => {
     ]);
   });
 
+  it('warns that a locked year leaves out its part of trips that cross the year end', () => {
+    const tax = {
+      ...TAX,
+      taxAmounts: {
+        ...TAX.taxAmounts,
+        yearEndBusinessTripsLeftOut: [{ name: 'London 12/2024', amount: 400 }],
+      },
+    } as unknown as AnnualTaxData;
+    expect(excessExpensesIssues(YEAR, tax, [computed(0)])).toEqual([
+      {
+        ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesYearEndTripsLeftOut,
+        severity: 'warning',
+        path: 'amounts["072"]',
+        code: '072',
+        message: expect.stringContaining(`leave out 400 of business trips that cross the year end`),
+      },
+    ]);
+  });
+
   it('notes an override of 072 that differs from the computed amount', () => {
     // an override typed while 072 had no computed amount, such as a 0
     expect(excessExpensesIssues(YEAR, TAX, [override('072', 0, 1501)])).toEqual([

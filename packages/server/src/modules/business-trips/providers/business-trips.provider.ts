@@ -16,6 +16,8 @@ import type {
   IGetBusinessTripsByDatesParams,
   IGetBusinessTripsByDatesQuery,
   IGetBusinessTripsByIdsQuery,
+  IGetBusinessTripsCrossingDatesParams,
+  IGetBusinessTripsCrossingDatesQuery,
   IGetChargeIdsByBusinessTripIdQuery,
   IGetUndatedBusinessTripsWithLedgerByDatesParams,
   IGetUndatedBusinessTripsWithLedgerByDatesQuery,
@@ -66,6 +68,21 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
     ON business_trips_dates.id = bt.id
   WHERE business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date <= $toDate
     AND ($ownerId::UUID IS NULL OR bt.owner_id = $ownerId);`;
+
+const getBusinessTripsCrossingDates = sql<IGetBusinessTripsCrossingDatesQuery>`
+  WITH business_trips_dates AS (SELECT business_trips_attendees.business_trip_id AS id,
+      min(business_trips_attendees.arrival)     AS from_date,
+      max(business_trips_attendees.departure)   AS to_date
+    FROM accounter_schema.business_trips_attendees
+    GROUP BY business_trips_attendees.business_trip_id)
+  SELECT bt.*
+  FROM accounter_schema.business_trips bt
+  JOIN business_trips_dates
+    ON business_trips_dates.id = bt.id
+  WHERE business_trips_dates.from_date <= $toDate AND business_trips_dates.to_date >= $fromDate
+    AND NOT (business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date <= $toDate)
+    AND ($ownerId::UUID IS NULL OR bt.owner_id = $ownerId)
+  ORDER BY bt.name, bt.id;`;
 
 const getUndatedBusinessTripsWithLedgerByDates = sql<IGetUndatedBusinessTripsWithLedgerByDatesQuery>`
   WITH business_trips_dates AS (SELECT business_trips_attendees.business_trip_id AS id,
@@ -213,6 +230,16 @@ export class BusinessTripsProvider {
    */
   public getBusinessTripsByDates(params: IGetBusinessTripsByDatesParams) {
     return getBusinessTripsByDates.run(params, this.db);
+  }
+
+  /**
+   * Trips that have days within [fromDate, toDate] and days outside it: the trips of a tax year
+   * that cross its start or its end. `getBusinessTripsByDates` gives such a trip for no year, and
+   * the tax computation gives each year its part of the trip. `ownerId` as in
+   * `getBusinessTripsByDates`.
+   */
+  public getBusinessTripsCrossingDates(params: IGetBusinessTripsCrossingDatesParams) {
+    return getBusinessTripsCrossingDates.run(params, this.db);
   }
 
   /**

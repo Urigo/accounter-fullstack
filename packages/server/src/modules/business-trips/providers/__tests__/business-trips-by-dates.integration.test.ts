@@ -38,6 +38,8 @@ type Stay = [arrival: string | null, departure: string | null];
 type TripTools = {
   /** Books a charge of the trip with one ledger record dated `invoiceDate` */
   addLedger: (trip: string, invoiceDate: string, owner?: 'owner' | 'other') => Promise<void>;
+  /** The names `getBusinessTripsCrossingDates` gives for the year */
+  crossingTripsOfYear: (year: number) => Promise<string[]>;
   /** The names `getUndatedBusinessTripsWithLedgerByDates` gives for the year */
   undatedTripsOfYear: (year: number) => Promise<string[]>;
 };
@@ -125,6 +127,10 @@ async function withTrips(
       },
       {
         addLedger,
+        crossingTripsOfYear: async year => {
+          const rows = await provider.getBusinessTripsCrossingDates(yearOf(year));
+          return rows.map(row => nameById.get(row.id) ?? `unexpected ${row.id}`).sort();
+        },
         undatedTripsOfYear: async year => {
           const rows = await provider.getUndatedBusinessTripsWithLedgerByDates(yearOf(year));
           // the name as stored, less the run's suffix
@@ -189,18 +195,22 @@ describe('getBusinessTripsByDates for a tax year', () => {
     );
   });
 
-  // Not decided here: which year the excess of a trip that crosses the year end belongs to is a
-  // tax question. Until it is answered such a trip is in neither year, as before.
-  it('still leaves a trip that crosses the year end out of both years', async () => {
+  // A trip that crosses the year end belongs to both years, each for its days. It is not one of a
+  // year's whole trips: `getBusinessTripsCrossingDates` gives it, for both years.
+  it('leaves a trip that crosses the year end to the crossing query, which gives it for both years', async () => {
     await withTrips(
       {
         'crosses the year end': [[`${YEAR}-12-28`, `${YEAR + 1}-01-03`]],
         'ends 31 Dec': [[`${YEAR}-12-28`, `${YEAR}-12-31`]],
         'starts 1 Jan of the next year': [[`${YEAR + 1}-01-01`, `${YEAR + 1}-01-03`]],
       },
-      async tripsOfYear => {
+      async (tripsOfYear, { crossingTripsOfYear }) => {
         expect(await tripsOfYear(YEAR)).toEqual(['ends 31 Dec']);
         expect(await tripsOfYear(YEAR + 1)).toEqual(['starts 1 Jan of the next year']);
+        expect(await crossingTripsOfYear(YEAR)).toEqual(['crosses the year end']);
+        expect(await crossingTripsOfYear(YEAR + 1)).toEqual(['crosses the year end']);
+        expect(await crossingTripsOfYear(YEAR - 1)).toEqual([]);
+        expect(await crossingTripsOfYear(YEAR + 2)).toEqual([]);
       },
     );
   });
@@ -267,5 +277,36 @@ describe('getUndatedBusinessTripsWithLedgerByDates for a tax year', () => {
       await addLedger('no attendees', `${YEAR}-09-01`);
       expect(await undatedTripsOfYear(YEAR)).toEqual(['no attendees']);
     });
+  });
+});
+
+describe('getBusinessTripsCrossingDates for a tax year', () => {
+  it('gives the trips with days inside the year and days outside it, of this business only', async () => {
+    await withTrips(
+      {
+        'crosses the start': [[`${YEAR - 1}-12-30`, `${YEAR}-01-02`]],
+        'crosses the end': [[`${YEAR}-12-30`, `${YEAR + 1}-01-02`]],
+        'longer than the year': [[`${YEAR - 1}-12-01`, `${YEAR + 1}-01-15`]],
+        // one attendee stays within the year, the other goes on into the next
+        'second attendee crosses the end': [
+          [`${YEAR}-12-20`, `${YEAR}-12-24`],
+          [`${YEAR}-12-20`, `${YEAR + 1}-01-01`],
+        ],
+        'within the year': [[`${YEAR}-06-01`, `${YEAR}-06-05`]],
+        'whole year': [[`${YEAR}-01-01`, `${YEAR}-12-31`]],
+        'before the year': [[`${YEAR - 1}-06-01`, `${YEAR - 1}-12-31`]],
+        'after the year': [[`${YEAR + 1}-01-01`, `${YEAR + 1}-01-05`]],
+        'no departure': [[`${YEAR}-12-30`, null]],
+        'no attendees': [],
+      },
+      async (_tripsOfYear, { crossingTripsOfYear }) => {
+        expect(await crossingTripsOfYear(YEAR)).toEqual([
+          'crosses the end',
+          'crosses the start',
+          'longer than the year',
+          'second attendee crosses the end',
+        ]);
+      },
+    );
   });
 });
