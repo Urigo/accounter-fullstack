@@ -13,6 +13,7 @@ import { FinancialEntitiesProvider } from '../../../financial-entities/providers
 import { LockedPeriodUseProvider } from '../../../financial-entities/providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityBusinessesProvider } from '../security-businesses.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 let pool: Pool;
 
@@ -72,6 +73,7 @@ dbClient,
 adminContextProvider,
 new AuditLogsProvider(dbClient),
 new LockedPeriodUseProvider(adminContextProvider),
+new ClassificationHistoryProvider(dbClient),
 );
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     dbClient,
@@ -82,6 +84,7 @@ new LockedPeriodUseProvider(adminContextProvider),
     adminContextProvider,
     new AuditLogsProvider(dbClient),
     new LockedPeriodUseProvider(adminContextProvider),
+    new ClassificationHistoryProvider(dbClient),
   );
 
   return new SecurityBusinessesProvider(

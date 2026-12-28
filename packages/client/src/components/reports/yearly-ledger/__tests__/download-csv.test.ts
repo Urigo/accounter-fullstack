@@ -74,6 +74,29 @@ describe('yearly ledger CSV', () => {
   });
 });
 
+describe('yearly ledger CSV with a retained earnings account', () => {
+  // the server put the earlier years' 800 in the opening balance of the account's card
+  const onAccount = {
+    ...report,
+    retainedEarningsAccount: { id: 'retained' },
+    financialEntitiesInfo: [
+      ...report.financialEntitiesInfo,
+      card('retained', 'Retained earnings', 600, 800, []),
+    ],
+  } as unknown as DownloadCsv_report$data;
+
+  it('has no prior years line, and the openings of the cards add up to zero', () => {
+    const csv = convertToCSV(onAccount);
+    expect(csv).not.toContain('Retained earnings (prior years)');
+
+    const openings = csv
+      .split('\r\n')
+      .filter(line => line.startsWith(',Opening Balance,'))
+      .map(line => Number(line.split(',').at(-1)));
+    expect(openings).toEqual([-800, 0, 800]);
+  });
+});
+
 describe('unclassifiedAccountsWithOpening', () => {
   it('lists the accounts with no sort code that open with a balance', () => {
     const cards = [

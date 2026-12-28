@@ -1,4 +1,6 @@
+import type { OpeningBalanceDifference } from './helpers/opening-balance-check.helper.js';
 import type { SetupCheckItem } from './helpers/setup-checks.helper.js';
+import type { OpeningBalanceCheckResult } from './providers/opening-balance-check.provider.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/annual-audit.types.js';
@@ -62,3 +64,12 @@ export interface AnnualAuditSetupChecksProto {
   status: Extract<AnnualAuditStepStatus, 'COMPLETED' | 'PENDING'>;
   items: AnnualAuditSetupCheckProto[];
 }
+
+/** GraphQL `AnnualAuditOpeningBalanceCheck` parent. */
+export type AnnualAuditOpeningBalanceCheckProto = OpeningBalanceCheckResult;
+
+/** GraphQL `AnnualAuditOpeningBalanceDifference` parent: a difference with its check's keys. */
+export type AnnualAuditOpeningBalanceDifferenceProto = OpeningBalanceDifference & {
+  ownerId: string;
+  year: number;
+};

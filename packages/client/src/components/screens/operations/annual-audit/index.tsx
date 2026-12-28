@@ -395,6 +395,14 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              // Finalizing the year's statements completes the step on the server
+              defaultStatus={
+                data?.annualAuditStepStatuses.some(
+                  step => step.stepId === '12' && step.status === 'COMPLETED',
+                )
+                  ? 'completed'
+                  : 'pending'
+              }
               actions={[auditLinkAction('FINANCIAL_REPORTS', t('Generate Reports'), year)]}
             />
 

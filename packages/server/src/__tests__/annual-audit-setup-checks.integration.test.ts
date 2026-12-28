@@ -340,3 +340,46 @@ describe('annualAuditSetupChecks', () => {
     expect(json.data?.annualAuditSetupChecks ?? null).toBeNull();
   });
 });
+
+describe('the opening balance check of step 3', () => {
+  it('is not read for a caller outside the business', async () => {
+    const json = await executeRaw<{ annualAuditOpeningBalanceCheck: { id: string } | null }>(
+      /* GraphQL */ `
+        query AnnualAuditOpeningBalanceCheckOutsider($ownerId: UUID!, $year: Int!) {
+          annualAuditOpeningBalanceCheck(ownerId: $ownerId, year: $year) {
+            id
+          }
+        }
+      `,
+      { ownerId: OWNER_ID, year: YEAR },
+      outsiderYoga,
+    );
+    expect(json.errors?.length).toBeGreaterThan(0);
+    expect(json.data?.annualAuditOpeningBalanceCheck ?? null).toBeNull();
+  });
+
+  it('takes no explanation from a caller outside the business', async () => {
+    const json = await executeRaw<{ setAnnualAuditOpeningBalanceExplanation: { id: string } }>(
+      /* GraphQL */ `
+        mutation AnnualAuditOpeningBalanceExplanationOutsider(
+          $input: SetAnnualAuditOpeningBalanceExplanationInput!
+        ) {
+          setAnnualAuditOpeningBalanceExplanation(input: $input) {
+            id
+          }
+        }
+      `,
+      {
+        input: {
+          ownerId: OWNER_ID,
+          year: YEAR,
+          entityId: OWNER_ID,
+          explanation: 'Written from outside',
+        },
+      },
+      outsiderYoga,
+    );
+    expect(json.errors?.length).toBeGreaterThan(0);
+    expect(json.data?.setAnnualAuditOpeningBalanceExplanation ?? null).toBeNull();
+  });
+});

@@ -9,6 +9,8 @@ import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/t
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
  * Donations are not a deductible expense: they earn a section 46 credit instead. The credit is not
@@ -31,6 +33,8 @@ function adminContext(donationsTaxCategoryId: string | null): AdminContext {
 
 function mockInjector(sessionContext: AdminContext): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [AdminContextProvider, { getVerifiedAdminContext: async () => sessionContext }],
     [
       CorporateTaxesProvider,
@@ -38,7 +42,13 @@ function mockInjector(sessionContext: AdminContext): Injector {
         getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
     [
       SortCodesProvider,

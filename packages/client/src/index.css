@@ -199,6 +199,58 @@
   margin: 8mm;
 }
 
+/*
+ * The financial statements (`financial-statements/statements-document.tsx`): a running header with
+ * the company's name, which the document hands over in `--statements-company`, and the page's
+ * number at the bottom, and, while the statements are a draft, the draft mark in the top corner
+ * (`--statements-draft`; empty once they are final), so the pages a long section continues on
+ * carry it too. The cover, the first page, has none of them: its own mark is in the page. The
+ * margin is wider than the default so they have room.
+ */
+@page statements {
+  size: A4;
+  margin: 20mm 14mm 18mm;
+
+  @top-center {
+    content: var(--statements-company, '');
+    font-family: var(--font-serif, serif);
+    font-size: 9pt;
+    color: #374151;
+    direction: rtl;
+  }
+
+  @top-left {
+    content: var(--statements-draft, '');
+    font-family: var(--font-serif, serif);
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: #111827;
+    direction: rtl;
+  }
+
+  @bottom-center {
+    content: counter(page);
+    font-family: var(--font-serif, serif);
+    font-size: 9pt;
+    color: #374151;
+  }
+}
+
+@page statements:first {
+  @top-center {
+    content: none;
+  }
+
+  @top-left {
+    content: none;
+  }
+
+  @bottom-center {
+    content: none;
+  }
+}
+
 @media print {
   /* `!important` so no screen's own background is printed instead of white. */
   html,
@@ -217,5 +269,10 @@
    */
   body:has(.form-1342) {
     page: form1342;
+  }
+
+  /* The same for the financial statements and their page with a header and a number. */
+  body:has(.financial-statements-document) {
+    page: statements;
   }
 }

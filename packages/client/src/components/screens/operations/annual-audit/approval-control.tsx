@@ -49,6 +49,7 @@ export function ApprovalControl({
   initialStatus,
   initialNotes,
   onSaved,
+  completionBlockedReason,
 }: {
   ownerId: string;
   stepId: string;
@@ -56,6 +57,8 @@ export function ApprovalControl({
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
   onSaved: (status: StepStatus) => void;
+  /** set while the step may not be marked as done: COMPLETED cannot be chosen, and this says why */
+  completionBlockedReason?: string | null;
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AnnualAuditStepStatus>(
     initialStatus ?? AnnualAuditStepStatus.Pending,
@@ -110,12 +113,22 @@ export function ApprovalControl({
             </SelectTrigger>
             <SelectContent>
               {APPROVABLE_STATUSES.map(s => (
-                <SelectItem key={s} value={s} className="text-xs">
+                <SelectItem
+                  key={s}
+                  value={s}
+                  className="text-xs"
+                  disabled={!!completionBlockedReason && s === AnnualAuditStepStatus.Completed}
+                >
                   {STATUS_LABELS[s] ?? s.replace('_', ' ')}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {completionBlockedReason && (
+            <p className="text-xs text-red-500" data-testid="completion-blocked-reason">
+              {completionBlockedReason}
+            </p>
+          )}
         </div>
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">{t('Notes (optional)')}</Label>
@@ -127,7 +140,15 @@ export function ApprovalControl({
             placeholder={t('Add any review notes…')}
           />
         </div>
-        <Button size="sm" className="w-fit" disabled={fetching} onClick={handleSave}>
+        <Button
+          size="sm"
+          className="w-fit"
+          disabled={
+            fetching ||
+            (!!completionBlockedReason && selectedStatus === AnnualAuditStepStatus.Completed)
+          }
+          onClick={handleSave}
+        >
           {fetching ? t('Saving…') : t('Save Approval')}
         </Button>
       </CardContent>

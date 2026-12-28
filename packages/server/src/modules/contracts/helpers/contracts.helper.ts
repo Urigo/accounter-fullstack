@@ -1,5 +1,10 @@
 import { format } from 'date-fns';
-import type { BillingCycle, Product, SubscriptionPlan } from '../../../__generated__/types.js';
+import type {
+  BillingCycle,
+  ContractIssueBlocker,
+  Product,
+  SubscriptionPlan,
+} from '../../../__generated__/types.js';
 import {
   addMonthsToTimelessDate,
   getTimelessDateYear,
@@ -7,6 +12,7 @@ import {
   todayTimelessDate,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
 import type { IGetContractsByIdsResult } from '../types.js';
 
 export function normalizeSubscriptionPlan(raw?: string | null): SubscriptionPlan | null {
@@ -68,6 +74,31 @@ export function normalizeBillingCycle(raw: string): BillingCycle {
     default:
       throw new Error(`Unknown billing cycle: ${raw}`);
   }
+}
+
+/** What a year of the contract is worth, in its currency. */
+export function contractAnnualValue({
+  amount,
+  billing_cycle,
+}: Pick<IGetContractsByIdsResult, 'amount' | 'billing_cycle'>): number {
+  return normalizeBillingCycle(billing_cycle) === 'MONTHLY' ? amount * 12 : amount;
+}
+
+/**
+ * Why `convertContractToDraft` would refuse the contract, if it would. `integrations` is the
+ * client's stored column; undefined when the business is not a client.
+ */
+export function contractIssueBlocker(
+  contract: Pick<IGetContractsByIdsResult, 'product' | 'plan'>,
+  integrations: unknown,
+): ContractIssueBlocker | null {
+  if (!parseStoredClientIntegrations(integrations)?.greenInvoiceId) {
+    return 'CLIENT_NOT_IN_GREEN_INVOICE';
+  }
+  if (!contract.product) {
+    return 'MISSING_PRODUCT';
+  }
+  return contract.plan ? null : 'MISSING_PLAN';
 }
 
 /**

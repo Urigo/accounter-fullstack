@@ -283,7 +283,8 @@ function accountsSheet(ledger: YearlyLedger, currency: string): XlsxSheet {
     credit: 0,
     closingBalance: ledger.priorYearsResult.raw,
   };
-  const all = [...accounts, priorYearsResult];
+  // on the retained earnings account's card when the business has one set: no line of its own then
+  const all = ledger.retainedEarningsAccount ? accounts : [...accounts, priorYearsResult];
   const total = (key: 'openingBalance' | 'debit' | 'credit' | 'closingBalance') =>
     all.reduce((sum, row) => sum + row[key], 0);
   const totals: SummaryRow = {
