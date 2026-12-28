@@ -13,6 +13,7 @@ import {
 } from '../../../shared/helpers/index.js';
 import type { BusinessTransactionProto, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import {
@@ -25,6 +26,7 @@ import { FinancialEntitiesProvider } from '../providers/financial-entities.provi
 import type { FinancialEntitiesModule, IGetBusinessesByIdsResult } from '../types.js';
 import {
   businessTransactionsSumFromLedgerRecords,
+  retainedEarningsAccountOfLedgerFilter,
   singleOwnerOfLedgerFilter,
 } from './business-transactions-sum-from-ledger-records.resolver.js';
 
@@ -52,7 +54,14 @@ async function cardOpeningBalance(
       return null;
     }
     const [accountId] = businessIDs;
-    const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+    // The settings of the business whose records the card shows, not of the request's own.
+    const [retainedEarningsAccountId, localCurrency] = await Promise.all([
+      retainedEarningsAccountOfLedgerFilter(injector, [ownerId]),
+      injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
+    ]);
+    if (!localCurrency) {
+      return null;
+    }
     const yearStart = `${fromDate.slice(0, 4)}-01-01` as TimelessDateString;
 
     const balancesBefore = async (beforeDate: TimelessDateString) => {
@@ -82,13 +91,9 @@ async function cardOpeningBalance(
         balancesBeforePeriod,
         balancesBeforeYear,
         isProfitLossEntity: entityId => profitLossEntityIds.has(entityId),
-        // the setting belongs to the request's business: another owner's books do not use it
-        retainedEarningsAccountId:
-          ownerId === adminContext.ownerId
-            ? adminContext.general.taxCategories.retainedEarningsTaxCategoryId
-            : null,
+        retainedEarningsAccountId,
       }),
-      adminContext.defaultLocalCurrency,
+      localCurrency,
     );
   } catch (e) {
     console.error(`Error computing the opening balance of an account card: ${e}`);

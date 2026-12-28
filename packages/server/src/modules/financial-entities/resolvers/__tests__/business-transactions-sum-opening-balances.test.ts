@@ -69,9 +69,22 @@ const RECORDS: IGetLedgerRecordsByChargesIdsResult[] = [
   record('c6', '2026-01-10', 'revenue', 'bank', 999),
 ];
 
+/** The scope of a request: `owner` has settings of its own, any other business has none. */
+function scopeMock(retainedEarningsTaxCategoryId: string | null, readScope: string[]) {
+  const settings: Record<string, unknown> = {
+    defaultLocalCurrency: Currency.Ils,
+    general: { taxCategories: { retainedEarningsTaxCategoryId } },
+  };
+  return {
+    getReadScope: async () => readScope,
+    getBusinessPreference: async (businessId: string, key: string) =>
+      businessId === 'owner' ? settings[key] : null,
+  };
+}
+
 function makeContext(retainedEarningsTaxCategoryId: string | null, readScope: string[]) {
   const providers = new Map<unknown, unknown>([
-    [ScopeProvider, { getReadScope: async () => readScope }],
+    [ScopeProvider, scopeMock(retainedEarningsTaxCategoryId, readScope)],
     [
       AdminContextProvider,
       {
@@ -386,7 +399,7 @@ describe('account card opening balance', () => {
       return balancesBefore(beforeDate);
     });
     const providers = new Map<unknown, unknown>([
-      [ScopeProvider, { getReadScope: async () => options.readScope ?? ['owner'] }],
+      [ScopeProvider, scopeMock(options.retained ?? null, options.readScope ?? ['owner'])],
       [
         AdminContextProvider,
         {

@@ -50,6 +50,27 @@ export async function singleOwnerOfLedgerFilter(
   return distinct.size === 1 ? [...distinct][0] : null;
 }
 
+/**
+ * The retained earnings account of the one business whose ledger records a filter covers, from
+ * that business's own settings. Null when the filter covers several businesses, the business has
+ * none set, or its settings cannot be read.
+ */
+export async function retainedEarningsAccountOfLedgerFilter(
+  injector: Injector,
+  ownerIds: readonly string[] | null | undefined,
+): Promise<string | null> {
+  const ownerId = await singleOwnerOfLedgerFilter(injector, ownerIds);
+  if (!ownerId) {
+    return null;
+  }
+  try {
+    const general = await injector.get(ScopeProvider).getBusinessPreference(ownerId, 'general');
+    return general?.taxCategories.retainedEarningsTaxCategoryId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const businessTransactionsSumFromLedgerRecords: ResolverFn<
   ResolversTypes['BusinessTransactionsSumFromLedgerRecordsResult'],
   object,
@@ -247,8 +268,11 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
       };
     }
 
-    const configuredRetainedEarningsId =
-      adminContext.general.taxCategories.retainedEarningsTaxCategoryId;
+    // Not looked up for a report narrowed to some accounts: their result alone is not the
+    // business's, so it never goes on the retained earnings account.
+    const configuredRetainedEarningsId = isFilteredByFinancialEntities
+      ? null
+      : await retainedEarningsAccountOfLedgerFilter(injector, ownerIds);
     const entities = await injector
       .get(FinancialEntitiesProvider)
       .getFinancialEntityByIdLoader.loadMany([
@@ -272,10 +296,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     // result alone is not the business's). Otherwise the amounts are returned alone, for lines of
     // their own, and nothing fails.
     const retainedEarningsAccountId =
-      configuredRetainedEarningsId &&
-      !isProfitLossEntity(configuredRetainedEarningsId) &&
-      !isFilteredByFinancialEntities &&
-      (await singleOwnerOfLedgerFilter(injector, ownerIds)) === adminContext.ownerId
+      configuredRetainedEarningsId && !isProfitLossEntity(configuredRetainedEarningsId)
         ? configuredRetainedEarningsId
         : null;
 

@@ -7,6 +7,7 @@ import type {
   TimelessDateString,
 } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
@@ -121,15 +122,23 @@ function makeContext(
     sort_code,
     type: 'tax_category',
   }));
+  const settings: Record<string, unknown> = {
+    defaultLocalCurrency: Currency.Ils,
+    general: { taxCategories: { retainedEarningsTaxCategoryId } },
+  };
   const providers = new Map<unknown, unknown>([
+    [
+      ScopeProvider,
+      {
+        getReadScope: async () => ['owner'],
+        getBusinessPreference: async (businessId: string, key: string) =>
+          businessId === 'owner' ? settings[key] : null,
+      },
+    ],
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          ownerId: 'owner',
-          defaultLocalCurrency: Currency.Ils,
-          general: { taxCategories: { retainedEarningsTaxCategoryId } },
-        }),
+        getVerifiedAdminContext: async () => ({ ownerId: 'owner', ...settings }),
       },
     ],
     [
