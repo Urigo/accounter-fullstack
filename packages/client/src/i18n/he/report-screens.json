@@ -759,6 +759,7 @@
   "1 linked heading has no accounts under it": "לכותרת מקושרת אחת אין חשבונות תחתיה",
   "{count} linked headings have no accounts under them": "ל-{count} כותרות מקושרות אין חשבונות תחתיהן",
   "(no accounts under it)": "(אין חשבונות תחתיה)",
+  "(no accounts under it; in the dynamic report:": "(אין חשבונות תחתיה; בדוח הדינמי:",
   "In the dynamic report:": "בדוח הדינמי:",
   "No accounts under it": "אין חשבונות תחתיה",
   "Accounts by the side of their balance": "חשבונות לפי צד היתרה",

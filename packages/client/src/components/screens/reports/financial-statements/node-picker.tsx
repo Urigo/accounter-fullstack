@@ -74,10 +74,11 @@ export function NodePicker({ options, value, onChange, label, testId }: Props): 
     [options],
   );
   const selected = useMemo(() => new Set(value), [value]);
-  const ranked = useMemo(
-    () => rankOptions(options ?? [], search, option => [option.path, option.name ?? '']),
-    [options, search],
-  );
+  // Empty headings come last, so that of two headings of one name the one with accounts is first.
+  const ranked = useMemo(() => {
+    const found = rankOptions(options ?? [], search, option => [option.path, option.name ?? '']);
+    return [...found.filter(option => !option.isEmpty), ...found.filter(option => option.isEmpty)];
+  }, [options, search]);
 
   const toggle = (nodeId: string) =>
     onChange(selected.has(nodeId) ? value.filter(id => id !== nodeId) : [...value, nodeId]);
@@ -104,7 +105,18 @@ export function NodePicker({ options, value, onChange, label, testId }: Props): 
                     {option?.path ??
                       (missing ? t('Not in the template: {id}', { id: nodeId }) : nodeId)}
                   </bdi>
-                  {empty && <span>{t('(no accounts under it)')}</span>}
+                  {empty && (
+                    <span>
+                      {option.name === undefined ? (
+                        t('(no accounts under it)')
+                      ) : (
+                        <>
+                          {t('(no accounts under it; in the dynamic report:')}{' '}
+                          <bdi dir="auto">{option.name}</bdi>)
+                        </>
+                      )}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="rounded-sm opacity-70 hover:opacity-100"
