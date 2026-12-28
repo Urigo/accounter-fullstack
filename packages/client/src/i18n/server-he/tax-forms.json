@@ -577,5 +577,7 @@
   "The rows of the table do not add up to the tax report’s taxable income.": "שורות הטבלה אינן מסתכמות להכנסה החייבת שבדוח המס.",
   "The profit with the adjustments comes to the tax report’s taxable income.": "הרווח עם ההתאמות שווה להכנסה החייבת שבדוח המס.",
   "Some printed figures do not add up to their printed total.": "חלק מהסכומים המודפסים אינם מסתכמים לסך המודפס שלהם.",
-  "The printed figures add up to their printed totals.": "הסכומים המודפסים מסתכמים לסיכומים המודפסים."
+  "The printed figures add up to their printed totals.": "הסכומים המודפסים מסתכמים לסיכומים המודפסים.",
+  "No turnover threshold for form 6111 is set for {0}, so the threshold of {1} is used: {2}. Check it against the {3} form (next to 834) and set it in the 1214 profile": "לא הוגדר סף מחזור לטופס 6111 לשנת {0}, ולכן נעשה שימוש בסף של {1}: {2}. יש לבדוק אותו מול טופס {3} (ליד 834) ולהגדיר אותו בפרופיל 1214",
+  "The turnover threshold for form 6111 must be a whole amount between 1 and {0} (got {1})": "סף המחזור לטופס 6111 חייב להיות סכום שלם בין 1 ל-{0} (התקבל {1})"
 }

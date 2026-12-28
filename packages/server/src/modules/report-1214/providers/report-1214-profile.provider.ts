@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   translateReport1214ProfileWriteError,
@@ -9,6 +10,7 @@ import {
 import type {
   IGetReport1214ProfilesByOwnerAndYearsQuery,
   IGetReport1214ProfilesByOwnerAndYearsResult,
+  IGetStoredForm6111TurnoverThresholdsQuery,
   IUpsertReport1214ProfileQuery,
 } from '../types.js';
 
@@ -19,6 +21,14 @@ const getReport1214ProfilesByOwnerAndYears = sql<IGetReport1214ProfilesByOwnerAn
     SELECT k.owner_id, k.year
     FROM unnest($ownerIds::uuid[], $years::smallint[]) AS k(owner_id, year)
   );`;
+
+/** Every year's stored turnover threshold for form 6111, of the given owners. */
+const getStoredForm6111TurnoverThresholds = sql<IGetStoredForm6111TurnoverThresholdsQuery>`
+  SELECT p.owner_id, p.year, (p.declarations ->> 'form6111TurnoverThreshold')::INTEGER AS amount
+  FROM accounter_schema.report_1214_profiles p
+  WHERE p.owner_id = ANY($ownerIds::uuid[])
+    AND jsonb_typeof(p.declarations -> 'form6111TurnoverThreshold') = 'number'
+  ORDER BY p.year;`;
 
 /**
  * Creates or updates one profile row. A NULL parameter keeps the stored block (or the column
@@ -104,6 +114,24 @@ export class Report1214ProfileProvider {
   );
 
   /**
+   * The turnover thresholds for form 6111 that the owner's profiles store, by year: a year that
+   * stores none takes the latest earlier one (`form6111TurnoverThresholdFor`).
+   */
+  public getStoredForm6111TurnoverThresholdsLoader = new DataLoader(
+    async (ownerIds: readonly string[]) => {
+      const rows = await getStoredForm6111TurnoverThresholds.run(
+        { ownerIds: [...ownerIds] },
+        this.db,
+      );
+      return filterByKeys(ownerIds, rows, row => row.owner_id).map(ownerRows =>
+        ownerRows.flatMap(row =>
+          row.amount == null ? [] : [{ year: row.year, amount: row.amount }],
+        ),
+      );
+    },
+  );
+
+  /**
    * Creates or updates the owner's profile of a tax year. Each block of `patch` that is
    * `undefined` is kept as stored; any other value replaces the stored block (`{}` / `[]` clear
    * it). The patch must already be validated and normalized (`normalizeReport1214ProfileInput`).
@@ -142,5 +170,6 @@ export class Report1214ProfileProvider {
 
   public clearCache() {
     this.getProfileByOwnerAndYearLoader.clearAll();
+    this.getStoredForm6111TurnoverThresholdsLoader.clearAll();
   }
 }

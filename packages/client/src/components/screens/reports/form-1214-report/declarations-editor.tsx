@@ -99,9 +99,6 @@ const DECLARATIONS: Record<string, DeclarationText> = Object.fromEntries(
 
 const REQUIRED_KEYS: ReadonlySet<string> = new Set(REQUIRED_DECLARATIONS.map(item => item.key));
 
-/** The turnover above which form 6111 is due, as the form of each tax year prints it. */
-const FORM_6111_TURNOVER_THRESHOLD: Record<number, string> = { 2025: '256,410' };
-
 const FORM_6111_LABELS: Record<Report1214Form6111Obligation, string> = {
   [Report1214Form6111Obligation.Obliged]: 'חייב בטופס 6111',
   [Report1214Form6111Obligation.NotObliged]: 'לא חייב',
@@ -445,11 +442,17 @@ export function Form1214DeclarationsEditor({
   declarations,
   qualifyingCompany,
   regimeDefaults,
+  turnoverThreshold,
 }: {
   declarations: DeclarationsValue | null | undefined;
   qualifyingCompany?: object | null;
   /** What the tax incentive regimes say about item 9; the report uses it where no answer is saved. */
   regimeDefaults?: RegimeDeclarationDefaults | null;
+  /**
+   * The turnover threshold for form 6111 the report of the year uses: the year's own, or the
+   * latest earlier year's while the year stores none.
+   */
+  turnoverThreshold?: { amount: number; fromYear: number } | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
   const defaults = useMemo<PartAFormState>(
@@ -509,7 +512,7 @@ export function Form1214DeclarationsEditor({
     }
   };
 
-  const threshold = FORM_6111_TURNOVER_THRESHOLD[year];
+  const threshold = turnoverThreshold?.amount.toLocaleString('en-US');
   const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
     <BlockField
       control={control}
@@ -544,6 +547,24 @@ export function Form1214DeclarationsEditor({
                 }
                 options={FORM_6111_LABELS}
                 unsetLabel={FORM_6111_OBLIGATION_UNSET_LABEL}
+              />
+              <TextField
+                control={control}
+                name="form6111TurnoverThreshold"
+                label={t('Turnover threshold for form 6111 in {year} (₪, without VAT)', { year })}
+                placeholder={threshold}
+                description={
+                  turnoverThreshold && turnoverThreshold.fromYear !== year
+                    ? t(
+                        'None is set for {year}: the threshold of {fromYear} is used. Check it against the {year} form and enter it here.',
+                        { year, fromYear: turnoverThreshold.fromYear },
+                      )
+                    : t(
+                        'As printed on the form of the year, next to this item. Empty: the amount shown is used.',
+                      )
+                }
+                inputMode="numeric"
+                className="max-w-xs"
               />
             </Item>
             <Item n="1">

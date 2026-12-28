@@ -24,6 +24,7 @@ const reportFragment = graphql`
         tookReportablePosition
         reportablePositions
         form6111Obligation
+        form6111TurnoverThreshold
         financialStatementsAttached
         familyCompany {
           representativeFileNumber
@@ -54,6 +55,10 @@ const reportFragment = graphql`
         undistributedProfitsSection6Applies
         hasCapitalGainsAppendix
       }
+      form6111TurnoverThreshold {
+        amount
+        fromYear
+      }
       qualifyingCompany {
         purchased
         israeliPurchaseAmount
@@ -72,7 +77,7 @@ type Props = {
 /** Part א of the form: the declarations of record 1000 and the "qualifying company" purchase. */
 export function Form1214DeclarationsSection({ data }: Props): ReactElement {
   const report = useFragment(reportFragment, data);
-  const { declarations, qualifyingCompany } = report.profile;
+  const { declarations, qualifyingCompany, form6111TurnoverThreshold } = report.profile;
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
@@ -87,6 +92,7 @@ export function Form1214DeclarationsSection({ data }: Props): ReactElement {
         declarations={declarations}
         qualifyingCompany={qualifyingCompany}
         regimeDefaults={report.declarationDefaults}
+        turnoverThreshold={form6111TurnoverThreshold}
       />
     </Section>
   );

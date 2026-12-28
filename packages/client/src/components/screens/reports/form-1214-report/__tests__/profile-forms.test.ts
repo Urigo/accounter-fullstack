@@ -219,6 +219,7 @@ describe('declarations form', () => {
       requestsAdvancePayments: false,
       isHouseCompany: true,
       form6111Obligation: Report1214Form6111Obligation.Obliged,
+      form6111TurnoverThreshold: 256_410,
       consolidatedReport: Report1214ConsolidatedReport.NotRelevant,
       familyCompany: { representativeFileNumber: '12345' },
       beneficiaryEnterprise: { noticeDate: '2024-03-01' as const },
@@ -226,6 +227,23 @@ describe('declarations form', () => {
       reportablePositions: [3, 17],
     };
     expect(declarationsFormToInput(declarationsToForm(block))).toEqual(block);
+  });
+
+  it('reads the turnover threshold with thousands separators, and refuses what is not an amount', () => {
+    const form = declarationsToForm({});
+    expect(form.form6111TurnoverThreshold).toBe('');
+    expect(declarationsFormToInput({ ...form, form6111TurnoverThreshold: ' 270,000 ' })).toEqual({
+      form6111TurnoverThreshold: 270_000,
+    });
+    // empty: the year stores none and takes the earlier year's
+    expect(declarationsFormToInput(form)).toBeNull();
+    const check = (value: string) =>
+      declarationsFormSchema.safeParse({ ...form, form6111TurnoverThreshold: value }).success;
+    expect(check('270,000')).toBe(true);
+    expect(check('')).toBe(true);
+    expect(check('0')).toBe(false);
+    expect(check('27.5')).toBe(false);
+    expect(check('about 270')).toBe(false);
   });
 
   it('drops unmarked flags, unanswered questions and nested blocks whose toggle is off', () => {

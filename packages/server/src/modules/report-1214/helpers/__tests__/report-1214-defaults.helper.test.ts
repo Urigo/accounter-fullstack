@@ -8,6 +8,8 @@ import {
   defaultAmountIssues,
   FORM_6111_TURNOVER_THRESHOLDS,
   form6111ObligationFromTurnover,
+  form6111TurnoverThresholdFor,
+  form6111TurnoverThresholdIssues,
   REPORT_1214_DEFAULT_RULES,
 } from '../report-1214-defaults.helper.js';
 
@@ -83,21 +85,97 @@ describe('FORM_6111_TURNOVER_THRESHOLDS', () => {
   });
 });
 
-describe('form6111ObligationFromTurnover', () => {
-  it('is obliged only above the threshold', () => {
-    expect(form6111ObligationFromTurnover(256_411, YEAR)).toBe('obliged');
-    expect(form6111ObligationFromTurnover(256_410, YEAR)).toBe('notObliged');
-    expect(form6111ObligationFromTurnover(0, YEAR)).toBe('notObliged');
+describe('form6111TurnoverThresholdFor', () => {
+  it('is the one printed on the form while the business stores none', () => {
+    expect(form6111TurnoverThresholdFor(2024)).toEqual({
+      amount: 256_410,
+      fromYear: 2024,
+      source: 'form',
+    });
   });
 
-  it('has no answer without a turnover or a threshold for the year', () => {
-    expect(form6111ObligationFromTurnover(undefined, YEAR)).toBeUndefined();
-    expect(form6111ObligationFromTurnover(Number.NaN, YEAR)).toBeUndefined();
-    expect(form6111ObligationFromTurnover(1_000_000, 1999)).toBeUndefined();
+  it('is the one the profile of the year stores, over the form of that year', () => {
+    expect(form6111TurnoverThresholdFor(2025, [{ year: 2025, amount: 300_000 }])).toEqual({
+      amount: 300_000,
+      fromYear: 2025,
+      source: 'profile',
+    });
+  });
+
+  it('is the latest earlier year\'s when the year has none, stored or printed', () => {
+    // no form is known for 2027: the latest printed one is carried
+    expect(form6111TurnoverThresholdFor(2027)).toEqual({
+      amount: 256_410,
+      fromYear: 2025,
+      source: 'form',
+    });
+    const stored = [
+      { year: 2026, amount: 270_000 },
+      { year: 2029, amount: 290_000 },
+      { year: 2024, amount: 250_000 },
+    ];
+    expect(form6111TurnoverThresholdFor(2028, stored)).toEqual({
+      amount: 270_000,
+      fromYear: 2026,
+      source: 'profile',
+    });
+    // a later form wins over an earlier profile: it is the nearer year
+    expect(form6111TurnoverThresholdFor(2025, [{ year: 2024, amount: 250_000 }])).toEqual({
+      amount: 256_410,
+      fromYear: 2025,
+      source: 'form',
+    });
+  });
+
+  it('is unknown before the first year that has one', () => {
+    expect(form6111TurnoverThresholdFor(2023)).toBeUndefined();
+    expect(form6111TurnoverThresholdFor(2023, [{ year: 2024, amount: 1 }])).toBeUndefined();
+  });
+});
+
+describe('form6111TurnoverThresholdIssues', () => {
+  it('says so when the year uses an earlier year\'s threshold, and only then', () => {
+    expect(form6111TurnoverThresholdIssues(2025, form6111TurnoverThresholdFor(2025))).toEqual([]);
+    expect(form6111TurnoverThresholdIssues(2023, undefined)).toEqual([]);
+    expect(
+      form6111TurnoverThresholdIssues(
+        2027,
+        form6111TurnoverThresholdFor(2027, [{ year: 2026, amount: 270_000 }]),
+      ),
+    ).toEqual([
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.form6111TurnoverThresholdFromEarlierYear,
+        severity: 'info',
+        path: 'declarations.form6111TurnoverThreshold',
+        message:
+          'No turnover threshold for form 6111 is set for 2027, so the threshold of 2026 is used: 270000. Check it against the 2027 form (next to 834) and set it in the 1214 profile',
+      },
+    ]);
+  });
+});
+
+describe('form6111ObligationFromTurnover', () => {
+  it('is obliged only above the threshold', () => {
+    expect(form6111ObligationFromTurnover(256_411, 256_410)).toBe('obliged');
+    expect(form6111ObligationFromTurnover(256_410, 256_410)).toBe('notObliged');
+    expect(form6111ObligationFromTurnover(0, 256_410)).toBe('notObliged');
+  });
+
+  it('has no answer without a turnover or a threshold', () => {
+    expect(form6111ObligationFromTurnover(undefined, 256_410)).toBeUndefined();
+    expect(form6111ObligationFromTurnover(Number.NaN, 256_410)).toBeUndefined();
+    expect(form6111ObligationFromTurnover(1_000_000, undefined)).toBeUndefined();
   });
 });
 
 describe('applyForm6111ObligationDefault', () => {
+  it('compares with the threshold it is given, when the year has its own', () => {
+    const declarations: Parameters<typeof applyForm6111ObligationDefault>[0] = {};
+    const [issue] = applyForm6111ObligationDefault(declarations, 280_000, YEAR, 300_000);
+    expect(declarations.form6111Obligation).toBe('notObliged');
+    expect(issue.message).toContain(`is not above the ${YEAR} threshold of 300000`);
+  });
+
   it('sets an unset 834 from the turnover, with an info issue', () => {
     const declarations = {};
     const issues = applyForm6111ObligationDefault(declarations, 1_000_000, YEAR);
@@ -152,6 +230,8 @@ describe('applyForm6111ObligationDefault', () => {
   it('leaves 834 unset without a turnover', () => {
     const declarations = {};
     expect(applyForm6111ObligationDefault(declarations, undefined, YEAR)).toEqual([]);
+    // a year before any threshold
+    expect(applyForm6111ObligationDefault(declarations, 1_000_000, 2023)).toEqual([]);
     expect(declarations).toEqual({});
   });
 });

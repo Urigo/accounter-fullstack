@@ -55,8 +55,28 @@ export default gql`
     rdInvestments: [Report1214RdInvestment!]!
     " Record 1000 amounts entered by hand, by code; they win over computed amounts "
     amountOverrides: [Report1214AmountOverride!]!
+    " The turnover threshold for form 6111 that the report of this tax year uses to answer 834 (declarations.form6111Obligation) while it is unanswered: the one stored for the year (declarations.form6111TurnoverThreshold), else that of the latest earlier year that has one. Null when no year up to this one has a threshold: 834 is then not answered from the turnover "
+    form6111TurnoverThreshold: Report1214Form6111TurnoverThreshold
     " When the profile was last saved; null when nothing is stored yet "
     updatedAt: DateTime
+  }
+
+  " The turnover above which a company must attach form 6111 to its annual return, as a tax year uses it "
+  type Report1214Form6111TurnoverThreshold {
+    " In shekels, without VAT. A turnover above it makes form 6111 due "
+    amount: Int!
+    " The tax year the amount was set for: the profile's year, or an earlier one when the profile's year has none of its own "
+    fromYear: Int!
+    " Where the amount of fromYear comes from "
+    source: Report1214Form6111TurnoverThresholdSource!
+  }
+
+  " Where a form 6111 turnover threshold comes from "
+  enum Report1214Form6111TurnoverThresholdSource {
+    " Stored in the 1214 profile of that year (updateReport1214Profile, declarations.form6111TurnoverThreshold) "
+    PROFILE
+    " Printed on form 1214 of that year, next to 834 "
+    FORM
   }
 
   " A phone or fax number "
@@ -143,8 +163,10 @@ export default gql`
     tookReportablePosition: Boolean
     " 1034-1046: reportable position numbers (form 1346); the form allows 5 "
     reportablePositions: [Int!]
-    " 834. Unset: the report sets it from the turnover (code 094) against the year's threshold "
+    " 834. Unset: the report sets it from the turnover (code 094) against the year's threshold (Report1214Profile.form6111TurnoverThreshold) "
     form6111Obligation: Report1214Form6111Obligation
+    " The turnover (in shekels, without VAT) above which form 6111 is due, as stored for this tax year. Not a field of the form: the form prints it next to 834, and it can change from year to year. Null: none is stored for this year, and Report1214Profile.form6111TurnoverThreshold says which one is used "
+    form6111TurnoverThreshold: Int
     " 835 "
     financialStatementsAttached: Boolean
     " 836-837 "
@@ -357,6 +379,8 @@ export default gql`
     " Position numbers, 1-999 each. The form allows 5 (the report validation reports more); at most 50 are stored "
     reportablePositions: [Int!]
     form6111Obligation: Report1214Form6111Obligation
+    " A whole amount of shekels, 1 or more. Left out: this year stores none and uses the latest earlier year's "
+    form6111TurnoverThreshold: Int
     financialStatementsAttached: Boolean
     familyCompany: Report1214FamilyCompanyInput
     isHouseCompany: Boolean

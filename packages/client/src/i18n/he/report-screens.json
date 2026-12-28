@@ -987,5 +987,9 @@
   "Error saving the tax adjustment document settings": "שגיאה בשמירת ההגדרות של מסמך דוח ההתאמה למס",
   "Tax adjustment document settings saved": "ההגדרות של מסמך דוח ההתאמה למס נשמרו",
   "Tax Adjustment Report": "דוח התאמה למס",
-  "Signed document": "מסמך חתום"
+  "Signed document": "מסמך חתום",
+  "A whole amount in shekels, such as 256,410": "סכום שלם בשקלים, למשל 256,410",
+  "Turnover threshold for form 6111 in {year} (₪, without VAT)": "סף המחזור לחובת טופס 6111 בשנת {year} (₪, ללא מע\"מ)",
+  "None is set for {year}: the threshold of {fromYear} is used. Check it against the {year} form and enter it here.": "לא הוגדר סף לשנת {year}: נעשה שימוש בסף של {fromYear}. יש לבדוק אותו מול טופס {year} ולהזין אותו כאן.",
+  "As printed on the form of the year, next to this item. Empty: the amount shown is used.": "כפי שמודפס בטופס של השנה, ליד סעיף זה. ריק: נעשה שימוש בסכום המוצג."
 }
