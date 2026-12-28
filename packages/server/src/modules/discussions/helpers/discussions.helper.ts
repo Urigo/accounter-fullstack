@@ -285,10 +285,8 @@ export async function requestBusinesses(
 /**
  * The businesses whose discussions the header counts and the Discussions page lists (spec V4, M1,
  * M2, S2, B1): those the request reads in which the caller is a member of the discussions, an
- * owner or an accountant (spec §3). Each comes with the caller's user id in that business, which
- * is what its mentions hold: one Auth0 subject can have a different local user id in each
- * business. Null for a caller with no user behind it, such as an API key, whom no message can
- * mention.
+ * owner or an accountant (spec §3). Each comes with the caller's user id, which is what mentions
+ * hold. Null for a caller with no user behind it, such as an API key, whom no message can mention.
  */
 export function discussionCountScopes(
   authContext: AuthContext,
@@ -303,7 +301,8 @@ export function discussionCountScopes(
       roleId: authContext.tenant.roleId ?? authContext.user?.roleId ?? '',
     },
   ];
-  const asUserId = (id: string | undefined) => (id && UUID_REGEX.test(id) ? id : null);
+  const callerId = authContext.user?.userId;
+  const userId = callerId && UUID_REGEX.test(callerId) ? callerId : null;
 
   return readScope.flatMap(businessId => {
     const membership = memberships.find(
@@ -312,7 +311,7 @@ export function discussionCountScopes(
     if (!membership || !DISCUSSION_MEMBER_ROLES.includes(membership.roleId)) {
       return [];
     }
-    return [{ businessId, userId: asUserId(membership.userId ?? authContext.user?.userId) }];
+    return [{ businessId, userId }];
   });
 }
 

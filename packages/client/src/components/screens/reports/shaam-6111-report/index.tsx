@@ -1,35 +1,36 @@
-'use client';
-
+import type { ReactElement } from 'react';
 import { useCallback, useContext, useEffect } from 'react';
+import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  Shaam6111ReportScreenDocument,
-  type Shaam6111ReportScreenQuery,
-} from '../../../../gql/graphql.js';
 import { parseUuidParam } from '../../../../helpers/index.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
+import type {
+  Shaam6111ReportQuery,
+  Shaam6111ReportQuery$data,
+} from '../../../../relay/__generated__/Shaam6111ReportQuery.graphql.js';
+import { RelayProvider } from '../../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { Card, CardContent, CardHeader } from '../../../ui/card.js';
 import { Shaam6111Filters } from './shaam-6111-filters.js';
 import { Shaam6111ReportContent } from './shaam-6111-report-content.js';
 import { getShaam6111AvailableYears } from './years.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Shaam6111ReportScreen($year: Int!, $businessId: UUID) {
+const shaam6111ReportQuery = graphql`
+  query Shaam6111ReportQuery($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
       id
       year
       data {
         id
-        ...Shaam6111DataContent
+        ...Shaam6111ReportContent_data
       }
       business {
         id
-        ...Shaam6111DataContentHeaderBusiness
+        ...HeaderTab_business
       }
       validation {
-        ...Shaam6111ValidationIssues
+        ...ValidationIssues_validation
       }
       taxAdjustmentOverrides {
         code
@@ -44,7 +45,13 @@ function parseYearParam(value: string | null): string | undefined {
   return value && /^(19|20)\d{2}$/.test(value) ? value : undefined;
 }
 
-export function Shaam6111Report() {
+export const Shaam6111Report = (): ReactElement => (
+  <RelayProvider>
+    <Shaam6111ReportScreen />
+  </RelayProvider>
+);
+
+function Shaam6111ReportScreen() {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -98,24 +105,25 @@ export function Shaam6111Report() {
     [updateSearchParam],
   );
 
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: Shaam6111ReportScreenDocument,
-    variables: {
+  const [{ data, fetching, error }, refetch] = useSectionQuery<Shaam6111ReportQuery>(
+    shaam6111ReportQuery,
+    {
       year: selectedYear ? Number.parseInt(selectedYear, 10) : 0,
       businessId: selectedBusiness,
     },
-    pause: !selectedYear || !selectedBusiness,
-  });
+    { pause: !selectedYear || !selectedBusiness, keepPreviousData: true },
+  );
 
   const showReference = !!referenceYear && referenceYear !== selectedYear;
-  const [{ data: referenceData, fetching: referenceFetching, error: referenceError }] = useQuery({
-    query: Shaam6111ReportScreenDocument,
-    variables: {
-      year: showReference ? Number.parseInt(referenceYear, 10) : 0,
-      businessId: selectedBusiness,
-    },
-    pause: !showReference || !selectedBusiness,
-  });
+  const [{ data: referenceData, fetching: referenceFetching, error: referenceError }] =
+    useSectionQuery<Shaam6111ReportQuery>(
+      shaam6111ReportQuery,
+      {
+        year: showReference ? Number.parseInt(referenceYear, 10) : 0,
+        businessId: selectedBusiness,
+      },
+      { pause: !showReference || !selectedBusiness, keepPreviousData: true },
+    );
 
   // Compare only once the comparison year has loaded: while it loads, or if it fails, the tabs
   // would show the "changes vs year" badge with no change values, which reads as "no change"
@@ -150,18 +158,19 @@ export function Shaam6111Report() {
       <Card className="border-2 border-gray-300">
         <CardHeader className="bg-gray-100 border-b-2 border-gray-300 flex flex-row justify-between items-center">
           <div className="text-center w-full">
-            <h1 className="text-2xl font-bold">נספח לטופס הדו"ח השנתי ליחיד ולחבר בני אדם</h1>
+            <p className="text-sm font-semibold text-muted-foreground">טופס 6111</p>
+            <h1 className="text-2xl font-bold">נספח לטופס הדוח השנתי ליחיד ולחבר בני אדם</h1>
             <h2 className="text-xl">לשנת המס {selectedYear}</h2>
-            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודו"ח ההתאמה למס</p>
+            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודוח ההתאמה למס</p>
           </div>
         </CardHeader>
         <CardContent className="p-0">
           <Content
             fetching={fetching}
-            errorMessage={error?.message}
+            errorMessage={error && requestErrorMessage(error)}
             referenceErrorMessage={
               showReference && referenceError
-                ? `שנת ההשוואה ${referenceYear}: ${referenceError.message}`
+                ? `שנת ההשוואה ${referenceYear}: ${requestErrorMessage(referenceError)}`
                 : undefined
             }
             data={data}
@@ -169,7 +178,7 @@ export function Shaam6111Report() {
             selectedBusiness={selectedBusiness}
             selectedYear={selectedYear}
             referenceYear={loadedReference ? referenceYear : undefined}
-            onSettingsSaved={() => refetch({ requestPolicy: 'network-only' })}
+            onSettingsSaved={() => refetch()}
           />
         </CardContent>
       </Card>
@@ -191,14 +200,20 @@ function Content({
   fetching: boolean;
   errorMessage?: string;
   referenceErrorMessage?: string;
-  data?: Shaam6111ReportScreenQuery;
-  referenceData?: Shaam6111ReportScreenQuery;
+  data?: Shaam6111ReportQuery$data;
+  referenceData?: Shaam6111ReportQuery$data;
   selectedBusiness?: string;
   selectedYear?: string;
   referenceYear?: string;
   onSettingsSaved?: () => void;
 }) {
-  if (fetching) {
+  // A reload of the report on screen (after its settings or manual amounts are saved) keeps the
+  // report in place, with its open tab. Another year or business shows the loading state: the
+  // previous report's amounts are not this one's.
+  const shown = data?.shaam6111;
+  const isShown =
+    !!shown?.data && String(shown.year) === selectedYear && shown.business.id === selectedBusiness;
+  if (fetching && !isShown) {
     return (
       <div className="container mx-auto p-8 text-center" dir="rtl">
         <p className="text-lg text-gray-600">טוען נתונים...</p>

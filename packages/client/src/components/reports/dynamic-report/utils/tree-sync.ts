@@ -35,7 +35,7 @@ export function isBuiltFrom(built: TreeBuildInputs | null, current: TreeBuildInp
 
 /** The slice of a business sum the value patch reads. */
 export type LeafSum = {
-  business: { id: string; name: string; __typename?: FinancialEntityTypename };
+  business: { id: string; name: string; __typename?: string };
   total: { raw: number };
   ledgerFingerprint: string;
 };
@@ -62,7 +62,8 @@ export function patchLeafValues(
     const fingerprint = sum?.ledgerFingerprint;
     // Keep the last known name and type while hidden — there is no sum to read them from.
     const text = sum ? sum.business.name : node.text;
-    const entityTypename = sum?.business.__typename ?? node.data.entityTypename;
+    const entityTypename =
+      (sum?.business.__typename as FinancialEntityTypename | undefined) ?? node.data.entityTypename;
     if (
       node.data.value === value &&
       (node.data.isHidden ?? false) === isHidden &&

@@ -19,10 +19,10 @@ Each module in `src/modules/<name>/` contains:
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
 deel, depreciation, discussions, dividends, documents, email-ingestion, exchange-rates,
-financial-accounts, financial-entities, foreign-securities, green-invoice, ledger,
-manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials, report-1214,
-report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentives, transactions,
-vat
+financial-accounts, financial-entities, financial-statements, foreign-securities, green-invoice,
+ledger, manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials,
+report-1214, report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentives,
+transactions, vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which was removed
@@ -41,6 +41,10 @@ vat
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
+- A write forgets what the request cached (`clear`, `invalidate…`). A clean-up that has to read, to
+  know what to forget, is `async`: `await` it. One that only clears memory is a plain function.
+  Inside a `transaction()` scope, prefer clearing without a read: a DataLoader read there can join
+  one from outside the scope, which waits for the scope to end.
 - pgtyped parses the SQL inside `sql` tags, comments included. In a `--` comment, an apostrophe or a
   semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
@@ -92,7 +96,27 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 ## Auth
 
-Modules under `src/modules/auth/` handle authentication and authorization.
+The design is in `docs/architecture/authentication.md`. The sign-in endpoints and the OAuth server
+for assistants are plain HTTP handlers in `src/auth/`; who the caller is, members, invitations,
+sessions, tokens and keys are the `auth` module. What that means for server code:
+
+- **A field without a directive asks nothing of its caller.** Use `@requiresAuth` with
+  `@requiresRole` or `@requiresAnyRole` for a business's data. What a person in no business may do
+  (`viewer`, `requestWorkspace`) checks `AuthContextProvider.getCallerIdentity()` itself.
+- **Whatever changes who has access takes `@requiresSignIn`** in place of `@requiresAuth`: members,
+  invitations, API keys, access tokens. Only a person who is signed in passes it. An access token or
+  an assistant would otherwise make itself a way in that outlives it. Add the mutation to the list
+  in `src/__tests__/access-tokens.integration.test.ts`.
+- **A person is a `user_accounts` row, and `user_id` its id.** Their logins at Google and Auth0 are
+  in `user_identities`. `UserAccountsProvider` alone decides whose account a login opens.
+- **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
+- **"Not signed in" and "cannot tell" are two answers.** When the database or a key server is down,
+  throw `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
+- **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side
+  asks `isReadOnlyAccess` first and answers without storing it. Their queries run in a `READ ONLY`
+  transaction, so a write that does not ask fails, unless it runs on `DBProvider`'s own pool.
+- **Secrets come from `src/auth/secrets.ts`**: `newSecret` makes one, `hashSecret` is what is
+  stored. Give a new kind of token a prefix there.
 
 ## Agent surface
 

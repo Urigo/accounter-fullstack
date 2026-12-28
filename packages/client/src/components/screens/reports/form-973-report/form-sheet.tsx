@@ -1,8 +1,7 @@
 import { useMemo, type ReactElement, type ReactNode } from 'react';
-import { Form973SheetFragmentDoc } from '../../../../gql/graphql.js';
-import { type FragmentType } from '../../../../gql/index.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
+import type { Report973_report$key } from '../../../../relay/__generated__/Report973_report.graphql.js';
 import {
   Blank,
   CheckBox,
@@ -60,77 +59,6 @@ import {
 } from './helpers.js';
 import { EligibilityPanel, PartB, PartC, PartD } from './parts-bcd-sheet.js';
 import { BoxOption, NBSP, Value } from './sheet-cells.js';
-
-// The only place the screen reads `Report973`: the cells are read by `buildForm973View`, and this
-// fragment is all that changes with the server's schema. (It lives in a .tsx file, where the
-// codegen looks for documents.)
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form973Cell on Report973Cell {
-    id
-    cellId
-    label
-    kind
-    options
-    unit
-    numberValue
-    textValue
-    source
-    computedNumberValue
-    computedTextValue
-  }
-`;
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form973Sheet on Report973 {
-    id
-    year
-    version
-    ...Form973PartsBcd
-    applicableParts {
-      id
-      part
-      status
-    }
-    partFRows {
-      id
-      row
-      status
-      allowedColumns
-      formColumns
-    }
-    partA {
-      ...Form973Cell
-    }
-    partE {
-      id
-      effectiveBaselineSourceYear
-      rows {
-        id
-        row
-        label
-      }
-      cells {
-        ...Form973Cell
-      }
-    }
-    partF {
-      id
-      totals {
-        id
-        column
-        label
-      }
-      cells {
-        ...Form973Cell
-      }
-    }
-    declaration {
-      ...Form973Cell
-    }
-  }
-`;
 
 /** A text value filled in on its line (an empty line when the form has no value to print) */
 function ValueLine({
@@ -451,7 +379,7 @@ function Declaration({ view }: { view: Form973View }): ReactElement {
 }
 
 type Props = {
-  data: FragmentType<typeof Form973SheetFragmentDoc>;
+  data: Report973_report$key;
   /** The report's findings: those about one cell (`path` is its ID) mark it and show in its popover */
   issues?: readonly CellIssue[];
 };

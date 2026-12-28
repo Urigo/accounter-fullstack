@@ -73,11 +73,18 @@ yarn generate:watch
 Or use the VSCode Terminals extension: `fabiospampinato.vscode-terminals` to run all this for you in
 different terminals.
 
-6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in via Auth0 Universal Login.
-   Configure Auth0 before running the app: `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` and
-   `AUTH0_FRONTEND_CLIENT_ID`: the first two in the root `.env` (the server and the client share
-   them), the third in `packages/client/.env`. Then set `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and
-   `AUTH0_MANAGEMENT_AUDIENCE` in `packages/server/.env`.
+6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in with a link to your email
+   address. That needs no account anywhere: set `AUTH_SESSIONS=1` in `packages/client/.env`, and in
+   `packages/server/.env`
+
+```sh
+AUTH_PUBLIC_URL=http://localhost:4000
+FRONTEND_URL=http://localhost:3001
+EMAIL_PROVIDER=console
+```
+
+`console` sends nothing: the email, with its link, is in the server's log. To sign in with Auth0 as
+well or instead, see the [Auth0 setup guide](docs/user-authentication-plan/auth0-setup.md).
 
 7. Seed the database with your business details. Edit `scripts/seed.ts` with your info, set the
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
@@ -92,15 +99,14 @@ yarn workspace @accounter/scraper-app scraper:dev
 
 9. Generate businesses by visiting http://localhost:4000/graphql
 
-Set your headers at the bottom:
+Make an access token that may make changes on your account page, http://localhost:3001/account, and
+set it in the headers at the bottom:
 
 ```json
 {
-  "authorization": "Basic [YOUR_TOKEN]"
+  "authorization": "Bearer [YOUR_TOKEN]"
 }
 ```
-
-You can find `YOUR_TOKEN` by in the GraphQL request headers in your browser's `Network` tab.
 
 Then run this mutation:
 
@@ -118,8 +124,8 @@ mutation {
 `yarn local:tenant` creates a tenant in a local database that is ready to receive a scrape: the
 business with its admin context (the same one `yarn seed:admin-context` creates), an owner user and
 the owner's membership, a scraper-role API key, and the full countries table. It prints the ids, the
-API key (once: only its hash is stored), and the commands that start the server and the client with
-dev auth as that owner, so neither Auth0 nor a super-admin is needed.
+API key (once: only its hash is stored), and the commands that start the server and the client as
+that owner, so neither Auth0 nor a super-admin is needed.
 
 ```sh
 docker compose -f docker/docker-compose.dev.yml up -d db
@@ -133,6 +139,8 @@ yarn local:tenant --name "Acme Ltd"
   nothing overrides that.
 - Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
   again; `--rotate-api-key` revokes it and prints a new one.
+- The printed commands use dev auth, which signs nobody in. With `--owner-email you@example.com`
+  they use the real sign-in instead, and that address is the owner's.
 - The server honours the printed `X-Dev-Auth` header only when it is started with
   `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
 - It creates no bank accounts or credit cards; add those as in step 7 of
@@ -184,11 +192,15 @@ yarn stack down [<name>] --remove-worktree [--force]
 
 ## Authentication
 
-Accounter uses Auth0 for user authentication. See:
+People sign in at Accounter itself, with Google, a passkey or an emailed link, or with Auth0. Each
+is switched on by its own settings, and both can be on at once.
 
-- [Architecture Documentation](docs/architecture/authentication.md)
-- [Operations Runbook](docs/operations/auth0-runbook.md)
-- [Auth0 Setup Guide](docs/user-authentication-plan/auth0-setup.md)
+- [Architecture](docs/architecture/authentication.md): how each caller is recognized, what it may
+  do, and how to turn sign-in at Accounter on
+- [Sign-in runbook](docs/operations/sign-in-runbook.md): someone cannot sign in, ending someone's
+  access, changing secrets
+- [Auth0 runbook](docs/operations/auth0-runbook.md) and
+  [setup guide](docs/user-authentication-plan/auth0-setup.md)
 
 ## Super-Admin & Client Onboarding
 
@@ -235,7 +247,7 @@ The test suite is organized into three projects for efficiency:
 
 `yarn check:client` runs the local checks a client change needs, in order, and stops at the first
 failure (`--keep-going` runs them all): the GraphQL and Relay codegen, `tsc --noEmit` on the client,
-the Playwright suite's typecheck, the client vitest project, then ESLint and `prettier --check` on
+the Playwright suite's typecheck, the client vitest project, then Oxlint and `prettier --check` on
 the files that differ from `origin/main`. Each step prints one line (name, PASS/FAIL, duration, and
 the file and test counts for vitest). The full output goes to
 `node_modules/.cache/check/<target>/<step>.log`; a failing step prints that path and the last ~30
@@ -244,14 +256,14 @@ lines that say what went wrong, such as the failing test names and assertion dif
 ```sh
 yarn check:client                    # the whole client suite
 yarn check:client --related          # only tests related to the files changed against origin/main
-yarn check:client --changed <base>   # the same, against another base (also used for ESLint/Prettier)
+yarn check:client --changed <base>   # the same, against another base (also used for Oxlint/Prettier)
 yarn check:client --build            # also run the production build
 yarn check:client --keep-going       # do not stop at the first failure
 ```
 
 `yarn check:server` is the same for the server: codegen,
 `yarn workspace @accounter/server typecheck`, the unit tests related to the change (`--full` runs
-them all, integration tests never run here), then ESLint and Prettier. The e2e typecheck and the
+them all, integration tests never run here), then Oxlint and Prettier. The e2e typecheck and the
 server typecheck need `yarn build:tools` and the SQL types from `yarn generate`; a missing one is
 reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
 needs no database; the server's `unit` project does connect to the local `accounter_test` database
@@ -292,14 +304,15 @@ Integration and demo-seed tests require:
 1. **PostgreSQL running locally**: Start with
    `docker compose -f docker/docker-compose.dev.yml up -d db`
 2. **Demo seed only**: Set `ALLOW_DEMO_SEED=1` for the command; without it the demo-seed test is
-   skipped. The test resets the test database, so it never sets the variable itself and refuses any
-   server that is not local.
+   skipped. The test empties the database it reaches, so it never sets the variable itself and
+   refuses any server that is not local.
 
 There is nothing to create or migrate by hand. The tests have a database of their own,
 `accounter_test`, on the server that `POSTGRES_HOST` and `POSTGRES_PORT` name. The test setup
 creates it there when it is missing and brings it to the latest migration before any test runs.
-Tests never use the database `POSTGRES_DB` names: a test run does not change your dev data, and the
-demo seed test resets `accounter_test`, not your dev database.
+Tests never use the database `POSTGRES_DB` names, so a test run does not change your dev data. The
+demo seed test has another one, `accounter_demo_seed_test`, created the same way: it empties the
+domain tables and leaves a demo company behind.
 
 If the test database cannot be brought to the latest migration, the setup prints why, and the
 demo-seed test fails with that pointer instead of starting the seed.
@@ -350,7 +363,7 @@ The tooling also checks its target, as a second line of defence. The checks are 
 or blank.
 
 DB-backed tests take only the server and the credentials from `POSTGRES_*`. The database they use is
-always their own, `accounter_test` (see [Testing](#testing)), whatever `POSTGRES_DB` names.
+always their own (see [Testing](#testing)), whatever `POSTGRES_DB` names.
 
 `yarn seed:staging-demo` truncates the domain tables before it inserts, so being allowed to reach a
 host is not enough for it. It also decides by the name of the database it is about to reset

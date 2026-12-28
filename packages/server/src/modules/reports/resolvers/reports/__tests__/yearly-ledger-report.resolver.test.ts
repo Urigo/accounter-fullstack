@@ -8,6 +8,8 @@ import type { IGetAllFinancialEntitiesResult } from '../../../../financial-entit
 import { LedgerProvider } from '../../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../../ledger/types.js';
 import { yearlyLedgerReport } from '../yearly-ledger-report.resolver.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 
 /**
  * The yearly ledger report (כרטסת) with invented figures. The fake ledger provider answers as the
@@ -81,7 +83,7 @@ const LEDGER = [
   record('2024-12-31', 'accrued-income', 'revenue', 900),
 ];
 
-function fakeInjector(ledger = LEDGER) {
+function fakeInjector(ledger = LEDGER, retainedEarningsTaxCategoryId: string | null = null) {
   const getLedgerRecordsByDates = vi.fn(
     async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
       ledger.filter(r => r.invoice_date >= fromDate && r.invoice_date <= toDate),
@@ -100,12 +102,15 @@ function fakeInjector(ledger = LEDGER) {
     return Array.from(sums, ([entity_id, sum]) => ({ entity_id, sum: String(sum) }));
   });
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
           ownerId: OWNER_ID,
           defaultLocalCurrency: 'ILS',
+          general: { taxCategories: { retainedEarningsTaxCategoryId } },
         }),
       },
     ],
@@ -125,8 +130,12 @@ interface Card {
   records: { id: string; amount: { raw: number }; balance: number }[];
 }
 
-async function run(year: number, ledger?: typeof LEDGER) {
-  const fake = fakeInjector(ledger);
+async function run(
+  year: number,
+  ledger?: typeof LEDGER,
+  retainedEarningsTaxCategoryId: string | null = null,
+) {
+  const fake = fakeInjector(ledger, retainedEarningsTaxCategoryId);
   const result = await yearlyLedgerReport(
     {},
     { year },
@@ -136,10 +145,17 @@ async function run(year: number, ledger?: typeof LEDGER) {
   const report = result as unknown as {
     financialEntitiesInfo: Card[];
     priorYearsResult: { raw: number };
+    retainedEarningsAccount: { id: string } | null;
   };
   const cards = report.financialEntitiesInfo;
   const byEntity = new Map(cards.map(card => [card.entity.id, card]));
-  return { ...fake, cards, byEntity, priorYearsResult: report.priorYearsResult.raw };
+  return {
+    ...fake,
+    cards,
+    byEntity,
+    priorYearsResult: report.priorYearsResult.raw,
+    retainedEarningsAccount: report.retainedEarningsAccount,
+  };
 }
 
 describe('yearlyLedgerReport', () => {
@@ -369,6 +385,56 @@ describe('yearlyLedgerReport', () => {
  * `closeProfitLossBalances`; this runs the two resolvers over the same books and fails when an
  * opening or a closing balance differs.
  */
+describe('yearlyLedgerReport with a retained earnings account', () => {
+  it("opens the account's card with the prior years' result on top of its own balance", async () => {
+    const without = await run(2024);
+    const withAccount = await run(2024, undefined, 'equity');
+
+    expect(without.retainedEarningsAccount).toBeNull();
+    expect(withAccount.retainedEarningsAccount?.id).toBe('equity');
+    expect(withAccount.priorYearsResult).toBe(without.priorYearsResult);
+
+    const before = without.byEntity.get('equity')!;
+    const after = withAccount.byEntity.get('equity')!;
+    expect(before.openingBalance.raw).toBe(10_000);
+    expect(after.openingBalance.raw).toBe(10_000 + without.priorYearsResult);
+    expect(after.closingBalance.raw).toBe(before.closingBalance.raw + without.priorYearsResult);
+  });
+
+  it('changes no other card, and the openings of the cards alone add up to zero', async () => {
+    const without = await run(2024);
+    const withAccount = await run(2024, undefined, 'equity');
+
+    expect(withAccount.cards.map(card => card.entity.id)).toEqual(
+      without.cards.map(card => card.entity.id),
+    );
+    for (const card of without.cards.filter(card => card.entity.id !== 'equity')) {
+      const other = withAccount.byEntity.get(card.entity.id)!;
+      expect(other.openingBalance.raw).toBe(card.openingBalance.raw);
+      expect(other.closingBalance.raw).toBe(card.closingBalance.raw);
+    }
+
+    const sum = (cards: Card[]) => cards.reduce((total, c) => total + c.openingBalance.raw, 0);
+    expect(sum(without.cards) + without.priorYearsResult).toBeCloseTo(0);
+    expect(sum(withAccount.cards)).toBeCloseTo(0);
+  });
+
+  it('gives the account a card even when it has no balance or movement of its own', async () => {
+    const ledger = LEDGER.filter(r => r.credit_entity1 !== 'equity');
+    const { byEntity, priorYearsResult } = await run(2024, ledger, 'equity');
+
+    expect(byEntity.get('equity')?.openingBalance.raw).toBe(priorYearsResult);
+    expect(byEntity.get('equity')?.records).toEqual([]);
+  });
+
+  it('treats an account with a profit and loss sort code as not set', async () => {
+    const { retainedEarningsAccount, byEntity } = await run(2024, undefined, 'revenue');
+
+    expect(retainedEarningsAccount).toBeNull();
+    expect(byEntity.get('revenue')?.openingBalance.raw).toBe(0);
+  });
+});
+
 describe('yearlyLedgerReport and the year-end trial balance', () => {
   // More shapes than LEDGER: an unclassified account, a remainder under one agora, three years.
   const BOOKS = [
@@ -382,9 +448,17 @@ describe('yearlyLedgerReport and the year-end trial balance', () => {
 
   async function trialBalance(year: number) {
     const providers = new Map<unknown, unknown>([
+      // no classification was ever changed from a tax year on
+      [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
       [
         AdminContextProvider,
-        { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID, defaultLocalCurrency: 'ILS' }) },
+        {
+          getVerifiedAdminContext: async () => ({
+            ownerId: OWNER_ID,
+            defaultLocalCurrency: 'ILS',
+            general: { taxCategories: { retainedEarningsTaxCategoryId: null } },
+          }),
+        },
       ],
       [
         LedgerProvider,

@@ -1,13 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { FileCog, FileDown } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import {
-  PayrollFormKind,
-  PayrollRunFilesDocument,
-  PayrollRunStatus,
-  type PayrollRunFileKind,
-} from '../../../gql/graphql.js';
+import { PayrollFormKind, PayrollRunStatus } from '../../../gql/schema-types.js';
 import {
   describePayrollError,
   downloadEncodedFile,
@@ -17,16 +12,28 @@ import {
 } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
 import { t } from '../../../i18n/index.js';
+import type { RunFiles_run$key } from '../../../relay/__generated__/RunFiles_run.graphql.js';
+import type { RunFilesQuery } from '../../../relay/__generated__/RunFilesQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../relay/fetch-complete-answer.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
 import { GenerateFilesDialog } from './generate-files-dialog.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollRunFiles($month: String!) {
-    payrollRunFiles(month: $month) {
+const runFragment = graphql`
+  fragment RunFiles_run on PayrollRun {
+    status
+    files {
       id
       kind
+      fileName
+    }
+  }
+`;
+
+const filesQuery = graphql`
+  query RunFilesQuery($month: String!) {
+    payrollRunFiles(month: $month) {
+      id
       fileName
       mimeType
       encodedContent
@@ -36,10 +43,7 @@ import { GenerateFilesDialog } from './generate-files-dialog.js';
 
 type Props = {
   month: PayrollMonth;
-  run: {
-    status: PayrollRunStatus;
-    files: { id: string; kind: PayrollRunFileKind; fileName: string }[];
-  } | null;
+  run: RunFiles_run$key | null;
   /** the owner generates the files of a finalized run */
   isOwner: boolean;
   /** called after files were generated */
@@ -47,8 +51,8 @@ type Props = {
 };
 
 /** Files generated from the run (MASAV, pension, Bituach Leumi) and the Form 102 PDF. */
-export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement {
-  const client = useClient();
+export function RunFiles({ month, run: runKey, isOwner, onChange }: Props): ReactElement {
+  const run = useFragment(runFragment, runKey);
   const [busy, setBusy] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const finalized = run?.status === PayrollRunStatus.Finalized;
@@ -59,17 +63,15 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
     setBusy(fileId);
     try {
       // The contents come with a separate request: the run itself is read without them.
-      const result = await client
-        .query(PayrollRunFilesDocument, { month }, { requestPolicy: 'network-only' })
-        .toPromise();
-      const file = result.data?.payrollRunFiles.find(candidate => candidate.id === fileId);
+      const { payrollRunFiles } = await fetchCompleteAnswer<RunFilesQuery>(filesQuery, { month });
+      const file = payrollRunFiles.find(candidate => candidate.id === fileId);
       if (!file || !downloadEncodedFile(file)) {
-        toast.error(t('Could not download the file'), {
-          description: result.error
-            ? describePayrollError(result.error).message
-            : t('File not found'),
-        });
+        toast.error(t('Could not download the file'), { description: t('File not found') });
       }
+    } catch (error) {
+      toast.error(t('Could not download the file'), {
+        description: describePayrollError(error).message,
+      });
     } finally {
       setBusy(null);
     }
@@ -81,7 +83,7 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
         <CardTitle className="text-base">{t('Files')}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
-        {run === null ? (
+        {run == null ? (
           <p className="text-gray-500">{t('Files are generated once a run is created.')}</p>
         ) : run.files.length === 0 ? (
           <p className="text-gray-500">

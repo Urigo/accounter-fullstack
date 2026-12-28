@@ -1,6 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
-// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';

@@ -13,7 +13,16 @@ import { createPool } from 'slonik';
 import { runPGMigrations } from '../../migrations/src/run-pg-migrations.js';
 import { seedAdminCore } from '../../server/scripts/seed-admin-context.js';
 import { seedCountries } from '../../server/src/modules/countries/helpers/seed-countries.helper.js';
-import { addDays, CHARGE_GROUPS, TAGGABLE, type ChargeGroup } from './data.js';
+import {
+  addDays,
+  CHARGE_GROUPS,
+  MEMBERS,
+  STATEMENT_ACCOUNTS,
+  STATEMENTS,
+  TAGGABLE,
+  WORKER,
+  type ChargeGroup,
+} from './data.js';
 import { assertE2eDatabase, E2E_USER_ID, e2eDatabase } from './env.js';
 
 async function recreateDatabase(): Promise<void> {
@@ -235,6 +244,120 @@ async function seedGroup(
   }
 }
 
+/** A member who can sign in by a link sent to their address, as if they had done it before. */
+async function insertMember(client: pg.Client, ownerId: string, email: string): Promise<void> {
+  const {
+    rows: [account],
+  } = await client.query<{ id: string }>(
+    `INSERT INTO accounter_schema.user_accounts (email, opened_at) VALUES ($1, NOW())
+     RETURNING id`,
+    [email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.user_identities
+       (user_id, provider, subject, email, email_confirmed)
+     VALUES ($1, 'EMAIL', $2, $2, TRUE)`,
+    [account!.id, email],
+  );
+  await client.query(
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'business_owner')`,
+    [account!.id, ownerId],
+  );
+}
+
+async function seedWorker(client: pg.Client, ownerId: string): Promise<void> {
+  const { firstName, lastName, startDate } = WORKER;
+  const id = await insertBusiness(client, ownerId, `${firstName} ${lastName}`);
+  await client.query(
+    `INSERT INTO accounter_schema.employees (
+       business_id, owner_id, employer, first_name, last_name, start_work_date
+     )
+     VALUES ($1, $2, $2, $3, $4, $5)`,
+    [id, ownerId, firstName, lastName, startDate],
+  );
+}
+
+/**
+ * The invented books the financial statements are computed from: the accounts of
+ * `STATEMENT_ACCOUNTS`, each a tax category with a sort code, and the ledger records of
+ * `STATEMENTS.ledger`, all under one charge with no transaction.
+ */
+async function seedStatementBooks(client: pg.Client, ownerId: string): Promise<void> {
+  for (const { id, name, sortCode } of Object.values(STATEMENT_ACCOUNTS)) {
+    await client.query(
+      `INSERT INTO accounter_schema.sort_codes (key, name, owner_id) VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [sortCode, `E2E sort code ${sortCode}`, ownerId],
+    );
+    await client.query(
+      `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id, sort_code)
+       VALUES ($1, $2, 'tax_category', $3, $4)`,
+      [id, name, ownerId, sortCode],
+    );
+    await client.query(
+      'INSERT INTO accounter_schema.tax_categories (id, owner_id) VALUES ($1, $2)',
+      [id, ownerId],
+    );
+  }
+
+  const chargeId = randomUUID();
+  await client.query(
+    `INSERT INTO accounter_schema.charges (id, owner_id, user_description)
+     VALUES ($1, $2, $3)`,
+    [chargeId, ownerId, STATEMENTS.booksCharge],
+  );
+  for (const { date, debit, credit, amount } of STATEMENTS.ledger) {
+    await client.query(
+      `INSERT INTO accounter_schema.ledger_records (
+         owner_id, charge_id, currency, invoice_date, value_date, description,
+         debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1
+       )
+       VALUES ($1, $2, 'ILS', $3, $3, $4, $5, $7, $6, $7)`,
+      [
+        ownerId,
+        chargeId,
+        date,
+        STATEMENTS.booksCharge,
+        STATEMENT_ACCOUNTS[debit].id,
+        STATEMENT_ACCOUNTS[credit].id,
+        amount.toFixed(2),
+      ],
+    );
+  }
+}
+
+/**
+ * The two dynamic report templates the financial statements are built from, named as the working
+ * templates (annual audit step 5) of the two years the tests read.
+ */
+async function seedStatementTemplates(client: pg.Client, ownerId: string): Promise<void> {
+  const { year, documentYear, balanceSheet, profitAndLoss } = STATEMENTS;
+  for (const { name, nodes } of [balanceSheet, profitAndLoss]) {
+    await client.query(
+      `INSERT INTO accounter_schema.dynamic_report_templates (name, owner_id, template)
+       VALUES ($1, $2, $3)`,
+      [name, ownerId, JSON.stringify(nodes)],
+    );
+  }
+  for (const auditYear of [year, documentYear]) {
+    await client.query(
+      `INSERT INTO accounter_schema.annual_audit_step_status (
+         owner_id, year, step_id, status, evidence_json
+       )
+       VALUES ($1, $2, '5', 'IN_PROGRESS', $3)`,
+      [
+        ownerId,
+        auditYear,
+        JSON.stringify({
+          balanceSheetTemplateName: balanceSheet.name,
+          profitAndLossTemplateName: profitAndLoss.name,
+        }),
+      ],
+    );
+  }
+}
+
 async function seed(): Promise<void> {
   const client = new pg.Client(e2eDatabase);
   await client.connect();
@@ -252,11 +375,17 @@ async function seed(): Promise<void> {
       [ownerId],
     );
 
+    await client.query(`INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)`, [
+      E2E_USER_ID,
+    ]);
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
       [E2E_USER_ID, ownerId],
     );
+    for (const email of Object.values(MEMBERS)) {
+      await insertMember(client, ownerId, email);
+    }
 
     const accountId = randomUUID();
     await client.query(
@@ -275,6 +404,9 @@ async function seed(): Promise<void> {
       await seedGroup(client, ownerId, accountId, tagIds, group);
     }
     await seedBankBalance(client, TAGGABLE.descriptions[0], TAGGABLE.firstDate, 5000);
+    await seedWorker(client, ownerId);
+    await seedStatementBooks(client, ownerId);
+    await seedStatementTemplates(client, ownerId);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -294,14 +426,12 @@ async function main(): Promise<void> {
     (sum, group) => sum + group.descriptions.length + (group.empty?.length ?? 0),
     0,
   );
-  // oxlint-disable-next-line no-console
   console.log(
     `[e2e] Seeded ${e2eDatabase.database} with ${charges} charges in ${Date.now() - started} ms`,
   );
 }
 
 main().catch(error => {
-  // oxlint-disable-next-line no-console
   console.error('[e2e] Seeding failed:', error);
   process.exit(1);
 });

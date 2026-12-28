@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { graphql } from 'react-relay';
 import { AccounterLoader } from '../components/common/loaders/loader.js';
+import { authMode } from '../lib/auth-mode.js';
+import { confirmSession } from '../lib/cookie-session.js';
 import type {
   SignedInUserProviderQuery,
   SignedInUserProviderQuery$data,
@@ -147,6 +149,12 @@ export function SignedInUserProvider({
     {},
   );
   const session = useMemo(() => toSessionState(data, error, fetching), [data, error, fetching]);
+  const { viewer } = session;
+  useEffect(() => {
+    if (authMode === 'sessions' && viewer) {
+      confirmSession({ email: viewer.email ?? null });
+    }
+  }, [viewer]);
   const { userContext, setUserContext } = useUserContextState(user, data, fetching);
 
   useEffect(() => {

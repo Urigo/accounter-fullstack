@@ -28,7 +28,6 @@ let root: Root;
 
 const render = (data: unknown) => {
   act(() => {
-    // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
     root.render(<ReportSummary data={data as any} />);
   });
 };

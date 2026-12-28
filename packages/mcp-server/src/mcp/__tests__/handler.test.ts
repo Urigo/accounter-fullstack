@@ -5,6 +5,7 @@ import { buildAuthContext } from '../../auth/identity.js';
 import { TokenVerificationError } from '../../auth/token.js';
 import { verifyAccessToken } from '../../auth/verifier.js';
 import { getMetrics, resetMetrics } from '../../observability/metrics.js';
+import { UpstreamError } from '../../upstream/graphql-client.js';
 import {
   describeInitializeParams,
   dispatchMcpRequest,
@@ -29,8 +30,9 @@ const mockVerify = vi.mocked(verifyAccessToken);
 // Authentication now resolves memberships from the upstream server. Stub the
 // source so the authenticated path resolves to an empty scope without touching
 // the network (the source itself is covered in upstream/__tests__/memberships).
+const lookUpMemberships = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('../../upstream/memberships.js', () => ({
-  createUpstreamMembershipSource: () => () => Promise.resolve([]),
+  createUpstreamMembershipSource: () => lookUpMemberships,
 }));
 // The upstream client is built from env; stub its accessor so the authenticated
 // path doesn't force upstream env to be configured for these transport tests.
@@ -211,7 +213,7 @@ describe('mcpHttpHandler', () => {
     expect(res.writeHead).toHaveBeenCalledWith(401, { 'Content-Type': 'application/json' });
     const wwwAuth = res.setHeader.mock.calls.find(([name]) => name === 'WWW-Authenticate');
     expect(wwwAuth?.[1]).toContain(
-      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"',
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
     );
     expect(mockVerify).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
@@ -294,6 +296,36 @@ describe('mcpHttpHandler', () => {
     expect(wwwAuth?.[1]).toContain('error="invalid_token"');
     vi.unstubAllEnvs();
     resetEnvCache();
+  });
+
+  it('challenges with 401 when Accounter no longer takes the token', async () => {
+    // The token verifies, but its owner disconnected the assistant: only the server knows that.
+    // The challenge makes the client sign in again.
+    lookUpMemberships.mockRejectedValueOnce(
+      new UpstreamError('UPSTREAM_ERROR', 'Upstream responded with status 401', false, {
+        status: 401,
+      }),
+    );
+    resetMetrics();
+
+    const res = mockRes();
+    await mcpHttpHandler(mockReq(rpc('tools/list')), res);
+
+    expect(res.writeHead).toHaveBeenCalledWith(401, { 'Content-Type': 'application/json' });
+    const wwwAuth = res.setHeader.mock.calls.find(([name]) => name === 'WWW-Authenticate');
+    expect(wwwAuth?.[1]).toContain('error="invalid_token"');
+    expect(getMetrics().snapshot().authFailuresTotal).toMatchObject({ invalid_token: 1 });
+  });
+
+  it('does not ask for a new sign-in when Accounter itself fails', async () => {
+    const failure = new UpstreamError('UPSTREAM_ERROR', 'Upstream responded with status 503', true, {
+      status: 503,
+    });
+    lookUpMemberships.mockRejectedValueOnce(failure);
+
+    const res = mockRes();
+    await expect(mcpHttpHandler(mockReq(rpc('tools/list')), res)).rejects.toBe(failure);
+    expect(res.writeHead).not.toHaveBeenCalledWith(401, expect.anything());
   });
 
   it('propagates infrastructure errors instead of returning a misleading 401', async () => {

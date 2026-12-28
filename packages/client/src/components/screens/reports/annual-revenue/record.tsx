@@ -1,19 +1,18 @@
 'use client';
 
 import { type ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  AnnualRevenueReportRecordFragmentDoc,
-  Currency,
-  type AnnualRevenueReportRecordFragment,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { Currency } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
+import type {
+  Record_annualRevenueRecord$data,
+  Record_annualRevenueRecord$key,
+} from '../../../../relay/__generated__/Record_annualRevenueRecord.graphql.js';
 import { formatCurrency } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment AnnualRevenueReportRecord on AnnualRevenueReportClientRecord {
+const annualRevenueRecordFragment = graphql`
+  fragment Record_annualRevenueRecord on AnnualRevenueReportClientRecord {
     id
     revenueLocal {
       raw
@@ -48,7 +47,7 @@ type Record = {
   originalAmount: string;
 };
 
-function recordFromFragment(fragment: AnnualRevenueReportRecordFragment): Record {
+function recordFromFragment(fragment: Record_annualRevenueRecord$data): Record {
   return {
     id: fragment.id,
     chargeId: fragment.chargeId,
@@ -64,9 +63,9 @@ function recordFromFragment(fragment: AnnualRevenueReportRecordFragment): Record
 export const AnnualRevenueRecord = ({
   recordData,
 }: {
-  recordData: FragmentType<typeof AnnualRevenueReportRecordFragmentDoc>;
+  recordData: Record_annualRevenueRecord$key;
 }): ReactElement => {
-  const recordFragment = getFragmentData(AnnualRevenueReportRecordFragmentDoc, recordData);
+  const recordFragment = useFragment(annualRevenueRecordFragment, recordData);
   const record = recordFromFragment(recordFragment);
 
   return (

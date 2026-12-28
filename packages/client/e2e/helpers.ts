@@ -86,8 +86,20 @@ export function isChargesList(request: Request): boolean {
   return LIST_OPERATIONS.has(graphqlOperation(request)?.operationName ?? '');
 }
 
-/** GraphQL traffic on a page: how many requests are open, and when that last changed. */
-type GraphQLActivity = { inFlight: number; lastChange: number };
+/**
+ * Reports what the site's security headers (`security-headers.ts`) keep a page from doing. The
+ * browser says so in the console, and the page goes on without it.
+ */
+export function onBlocked(page: Page, report: (message: string) => void): void {
+  page.on('console', message => {
+    if (/Content Security Policy|Permissions[- ]Policy/i.test(message.text())) {
+      report(message.text());
+    }
+  });
+}
+
+/** GraphQL traffic on a page: the requests that are open, and when that last changed. */
+type GraphQLActivity = { open: Set<Request>; lastChange: number };
 
 const activityByPage = new WeakMap<Page, GraphQLActivity>();
 
@@ -98,12 +110,13 @@ const activityByPage = new WeakMap<Page, GraphQLActivity>();
  */
 export function trackChargesList(page: Page): ChargesListCall[] {
   const calls: ChargesListCall[] = [];
-  const activity: GraphQLActivity = { inFlight: 0, lastChange: Date.now() };
+  const activity: GraphQLActivity = { open: new Set(), lastChange: Date.now() };
   activityByPage.set(page, activity);
   const isGraphQL = (request: Request) => new URL(request.url()).pathname.endsWith('/graphql');
+  // Only what was seen to start counts: a page that already has requests open when this is called
+  // ends those too.
   const ended = (request: Request) => {
-    if (isGraphQL(request)) {
-      activity.inFlight -= 1;
+    if (activity.open.delete(request)) {
       activity.lastChange = Date.now();
     }
   };
@@ -112,7 +125,7 @@ export function trackChargesList(page: Page): ChargesListCall[] {
     if (!isGraphQL(request)) {
       return;
     }
-    activity.inFlight += 1;
+    activity.open.add(request);
     activity.lastChange = Date.now();
     const operation = graphqlOperation(request);
     if (operation && LIST_OPERATIONS.has(operation.operationName ?? '')) {
@@ -146,9 +159,16 @@ export function trackOperations(page: Page): string[] {
 }
 
 /**
+ * Whether Relay sent the request, and not urql. Only Relay's requests ask for incremental delivery
+ * in the format Relay reads (`INCREMENTAL_ACCEPT` in `src/relay/network.ts`).
+ */
+export function isRelayRequest(request: Request): boolean {
+  return !!request.headers().accept?.includes('incrementalSpec');
+}
+
+/**
  * Records the name of every GraphQL operation the page sends from now on, the header's included,
- * and apart from them those that urql sent. Only Relay's requests ask for incremental delivery in
- * the format Relay reads (`INCREMENTAL_ACCEPT` in `src/relay/network.ts`).
+ * and apart from them those that urql sent.
  */
 export function trackUrqlOperations(page: Page): { all: string[]; urql: string[] } {
   const sent = { all: [] as string[], urql: [] as string[] };
@@ -159,7 +179,7 @@ export function trackUrqlOperations(page: Page): { all: string[]; urql: string[]
     }
     const name = operation.operationName ?? 'an unnamed operation';
     sent.all.push(name);
-    if (!request.headers().accept?.includes('incrementalSpec')) {
+    if (!isRelayRequest(request)) {
       sent.urql.push(name);
     }
   });
@@ -225,7 +245,7 @@ export async function settle(page: Page): Promise<void> {
     throw new Error('settle() needs trackChargesList(page) to have been called first.');
   }
   await expect
-    .poll(() => activity.inFlight === 0 && Date.now() - activity.lastChange >= QUIET_MS, {
+    .poll(() => activity.open.size === 0 && Date.now() - activity.lastChange >= QUIET_MS, {
       intervals: [100],
       timeout: 15_000,
       message: 'GraphQL traffic did not go quiet',

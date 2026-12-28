@@ -197,14 +197,19 @@ export async function prepareClone(
       [owners],
     );
     await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-       SELECT $1::uuid, NULL, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [REPLAY_USER_ID, owners],
     );
     for (const table of (await adminContextTables(client)).withLedgerLock) {
       await client.query(`UPDATE ${table} SET ledger_lock = NULL WHERE ledger_lock IS NOT NULL`);
     }
+    // The clone is a throwaway copy, so its locked records may be opened. The trigger that refuses
+    // that is removed first: a clone migrated by an older version of the code does not have it.
+    await client.query(
+      `DROP TRIGGER IF EXISTS ledger_records_refuse_locked_write ON accounter_schema.ledger_records`,
+    );
     await client.query(
       `UPDATE accounter_schema.ledger_records SET locked = FALSE WHERE locked IS TRUE`,
     );

@@ -293,7 +293,7 @@ export class IssuedDocumentsProvider {
     return insertIssuedDocuments.run({ issuedDocuments: issuedDocumentsWithOwnerId }, this.db);
   }
 
-  public async invalidateById(id: string) {
+  public invalidateById(id: string) {
     this.getIssuedDocumentsByIdLoader.clear(id);
     this.allIssuedDocumentsCache = null;
     this.getIssuedDocumentsStatusByChargeIdLoader.clearAll();

@@ -1,282 +1,107 @@
-import { GraphQLError, GraphQLResolveInfo } from 'graphql';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   alreadyAcceptedError,
   emailMismatchError,
   emailNotVerifiedError,
   expiredTokenError,
 } from '../helpers/invitations.helper.js';
-import { invitationsResolvers } from '../resolvers/invitations.resolver.js';
 import { AcceptInvitationsProvider } from '../providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
+import { invitationsResolvers } from '../resolvers/invitations.resolver.js';
 
-const acceptInvitation = invitationsResolvers.Mutation?.acceptInvitation as (
+const CALLER = {
+  userId: null,
+  auth0UserId: 'auth0|caller',
+  email: 'invitee@example.com',
+  emailVerified: true,
+};
+const ACCEPTED = { success: true, businessId: 'business-1', roleId: 'employee' };
+
+const authContext = { getCallerIdentity: vi.fn() };
+const invitations = { acceptInvitation: vi.fn(), claimInvitation: vi.fn() };
+
+type Mutation = (
   source: unknown,
-  args: { token: string },
-  context: { injector: { get<T>(token: unknown): T } },
+  args: { token: string } | { invitationId: string },
+  context: { injector: { get(token: unknown): unknown } },
   info: GraphQLResolveInfo,
-) => Promise<{
-  success: boolean;
-  businessId: string;
-  roleId: string;
-}>;
+) => Promise<unknown>;
 
-const mockInfo = {} as GraphQLResolveInfo;
+const context = {
+  injector: {
+    get(token: unknown) {
+      if (token === AuthContextProvider) return authContext;
+      if (token === AcceptInvitationsProvider) return invitations;
+      throw new Error(`Unexpected token: ${String(token)}`);
+    },
+  },
+};
+const { acceptInvitation, claimInvitation } = invitationsResolvers.Mutation as unknown as Record<
+  'acceptInvitation' | 'claimInvitation',
+  Mutation
+>;
+const accept = (token: string) =>
+  acceptInvitation({}, { token }, context, {} as GraphQLResolveInfo);
+const claim = (invitationId: string) =>
+  claimInvitation({}, { invitationId }, context, {} as GraphQLResolveInfo);
 
-describe('acceptInvitation resolver', () => {
-  let mockAuthProvider: {
-    getAuthContext: ReturnType<typeof vi.fn>;
-    getJwtIdentity: ReturnType<typeof vi.fn>;
-  };
-  let mockAcceptInvitationsProvider: { acceptInvitation: ReturnType<typeof vi.fn> };
-
-  beforeEach(() => {
-    mockAuthProvider = {
-      getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
-        user: {
-          userId: 'caller-user-id',
-          roleId: 'employee',
-          email: 'invitee@example.com',
-          permissions: [],
-          emailVerified: true,
-          permissionsVersion: 1,
-          auth0UserId: 'auth0|caller-123',
-        },
-        tenant: {
-          businessId: 'business-123',
-          roleId: 'employee',
-        },
-      }),
-      getJwtIdentity: vi.fn().mockResolvedValue(null),
-    };
-
-    mockAcceptInvitationsProvider = {
-      acceptInvitation: vi.fn().mockResolvedValue({
-        success: true,
-        businessId: 'business-abc',
-        roleId: 'employee',
-      }),
-    };
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  function createContext() {
-    return {
-      injector: {
-        get<T>(token: unknown): T {
-          if (token === AuthContextProvider) {
-            return mockAuthProvider as T;
-          }
-          if (token === AcceptInvitationsProvider) {
-            return mockAcceptInvitationsProvider as T;
-          }
-          throw new Error(`Unexpected token requested: ${String(token)}`);
-        },
-      },
-    };
-  }
-
-  it('delegates to AcceptInvitationsProvider and returns payload', async () => {
-    const result = await acceptInvitation({}, { token: 'token-1' }, createContext(), mockInfo);
-
-    expect(result).toEqual({
-      success: true,
-      businessId: 'business-abc',
-      roleId: 'employee',
-    });
-    expect(mockAcceptInvitationsProvider.acceptInvitation).toHaveBeenCalledWith(
-      'token-1',
-      'auth0|caller-123',
-      'invitee@example.com',
-    );
-  });
-
-  it('trims token before delegation', async () => {
-    await acceptInvitation({}, { token: '  token-1  ' }, createContext(), mockInfo);
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).toHaveBeenCalledWith(
-      'token-1',
-      'auth0|caller-123',
-      'invitee@example.com',
-    );
-  });
-
-  it('empty token rejected with TOKEN_INVALID', async () => {
-    await expect(
-      acceptInvitation({}, { token: '   ' }, createContext(), mockInfo),
-    ).rejects.toSatisfy(error => {
-      return error instanceof GraphQLError && error.extensions?.code === 'TOKEN_INVALID';
-    });
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).not.toHaveBeenCalled();
-  });
-
-  it('rejects an unauthenticated caller with UNAUTHENTICATED', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
-    mockAuthProvider.getJwtIdentity.mockResolvedValueOnce(null);
-
-    await expect(
-      acceptInvitation({}, { token: 'token-3' }, createContext(), mockInfo),
-    ).rejects.toSatisfy(error => {
-      return error instanceof GraphQLError && error.extensions?.code === 'UNAUTHENTICATED';
-    });
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['apiKey', 'api-key:key-1', 'api_key_role'],
-    ['gatewayControlPlane', 'gateway-control-plane', 'gateway_control_plane'],
-  ])('rejects a %s caller with UNAUTHENTICATED', async (authType, userId, roleId) => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce({
-      authType,
-      user: {
-        userId,
-        roleId,
-        email: '',
-        permissions: [],
-        emailVerified: true,
-        permissionsVersion: 0,
-        auth0UserId: null,
-      },
-      tenant: { businessId: 'business-123' },
-    });
-
-    await expect(
-      acceptInvitation({}, { token: 'token-4' }, createContext(), mockInfo),
-    ).rejects.toSatisfy(error => {
-      return error instanceof GraphQLError && error.extensions?.code === 'UNAUTHENTICATED';
-    });
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).not.toHaveBeenCalled();
-  });
-
-  it('accepts for a signed-in user without memberships yet', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
-    mockAuthProvider.getJwtIdentity.mockResolvedValueOnce({
-      auth0UserId: 'auth0|new-invitee',
-      email: 'new.invitee@example.com',
-      emailVerified: true,
-    });
-
-    await acceptInvitation({}, { token: 'token-5' }, createContext(), mockInfo);
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).toHaveBeenCalledWith(
-      'token-5',
-      'auth0|new-invitee',
-      'new.invitee@example.com',
-    );
-  });
-
-  it('does not pass an unverified email claim to the provider', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce({
-      authType: 'jwt',
-      user: {
-        userId: 'caller-user-id',
-        roleId: 'employee',
-        email: 'invitee@example.com',
-        permissions: [],
-        emailVerified: false,
-        permissionsVersion: 1,
-        auth0UserId: 'auth0|caller-123',
-      },
-      tenant: { businessId: 'business-123', roleId: 'employee' },
-    });
-
-    await acceptInvitation({}, { token: 'token-6' }, createContext(), mockInfo);
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).toHaveBeenCalledWith(
-      'token-6',
-      'auth0|caller-123',
-      null,
-    );
-  });
-
-  it('does not pass an unverified email claim for a user without memberships yet', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
-    mockAuthProvider.getJwtIdentity.mockResolvedValueOnce({
-      auth0UserId: 'auth0|new-invitee',
-      email: 'new.invitee@example.com',
-      emailVerified: false,
-    });
-
-    await acceptInvitation({}, { token: 'token-7' }, createContext(), mockInfo);
-
-    expect(mockAcceptInvitationsProvider.acceptInvitation).toHaveBeenCalledWith(
-      'token-7',
-      'auth0|new-invitee',
-      null,
-    );
-  });
-
-  it('passes through GraphQLError from provider', async () => {
-    mockAcceptInvitationsProvider.acceptInvitation.mockRejectedValueOnce(
-      new GraphQLError('Invitation token expired', {
-        extensions: { code: 'TOKEN_EXPIRED' },
-      }),
-    );
-
-    await expect(
-      acceptInvitation({}, { token: 'expired-token' }, createContext(), mockInfo),
-    ).rejects.toSatisfy(error => {
-      return error instanceof GraphQLError && error.extensions?.code === 'TOKEN_EXPIRED';
-    });
-  });
-
-  it('wraps non-GraphQLError failures as INVITATION_ACCEPT_FAILED', async () => {
-    mockAcceptInvitationsProvider.acceptInvitation.mockRejectedValueOnce(new Error('boom'));
-
-    await expect(
-      acceptInvitation({}, { token: 'token-rollback' }, createContext(), mockInfo),
-    ).rejects.toSatisfy(error => {
-      return error instanceof GraphQLError && error.extensions?.code === 'INVITATION_ACCEPT_FAILED';
-    });
-  });
-
-  it('passes the email-mismatch error through to the signed-in caller, naming both addresses', async () => {
-    mockAcceptInvitationsProvider.acceptInvitation.mockRejectedValueOnce(
-      emailMismatchError('invitee@example.com', 'alias@example.com'),
-    );
-
-    await expect(
-      acceptInvitation({}, { token: 'token-mismatch' }, createContext(), mockInfo),
-    ).rejects.toMatchObject({
-      message: expect.stringContaining('sent to invitee@example.com'),
-      extensions: {
-        code: 'INVITATION_EMAIL_MISMATCH',
-        invitedEmail: 'invitee@example.com',
-        signedInEmail: 'alias@example.com',
-      },
-    });
-  });
-
-  it.each([
-    ['TOKEN_EXPIRED', expiredTokenError, /expired/],
-    ['TOKEN_ALREADY_USED', alreadyAcceptedError, /already been used/],
-    ['EMAIL_NOT_VERIFIED', () => emailNotVerifiedError('alias@example.com'), /not verified/],
-  ])('passes %s through with a message that says which', async (code, makeError, message) => {
-    mockAcceptInvitationsProvider.acceptInvitation.mockRejectedValueOnce(makeError());
-
-    await expect(
-      acceptInvitation({}, { token: 'token-x' }, createContext(), mockInfo),
-    ).rejects.toMatchObject({ message: expect.stringMatching(message), extensions: { code } });
-  });
-
-  it('rejects an anonymous caller before looking up the invitation, so no email is revealed', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
-    mockAuthProvider.getJwtIdentity.mockResolvedValueOnce(null);
-
-    const error = await acceptInvitation({}, { token: 'token-anon' }, createContext(), mockInfo).catch(
-      (e: unknown) => e,
-    );
-
-    expect(error).toMatchObject({ extensions: { code: 'UNAUTHENTICATED' } });
-    expect((error as GraphQLError).message).not.toContain('@');
-    expect(mockAcceptInvitationsProvider.acceptInvitation).not.toHaveBeenCalled();
-  });
+beforeEach(() => {
+  vi.resetAllMocks();
+  authContext.getCallerIdentity.mockResolvedValue(CALLER);
+  invitations.acceptInvitation.mockResolvedValue(ACCEPTED);
+  invitations.claimInvitation.mockResolvedValue(ACCEPTED);
 });
 
+describe('acceptInvitation and claimInvitation', () => {
+  it('act for whoever is signed in, member of a business or not', async () => {
+    await expect(accept('  token-1  ')).resolves.toEqual(ACCEPTED);
+    expect(invitations.acceptInvitation).toHaveBeenCalledWith('token-1', CALLER);
+    await expect(claim('invitation-1')).resolves.toEqual(ACCEPTED);
+    expect(invitations.claimInvitation).toHaveBeenCalledWith('invitation-1', CALLER);
+  });
+
+  it('refuse everyone else before looking up the invitation, so no address is revealed', async () => {
+    authContext.getCallerIdentity.mockResolvedValue(null);
+    for (const attempt of [accept('token-1'), claim('invitation-1')]) {
+      await expect(attempt).rejects.toMatchObject({
+        message: 'Authentication required',
+        extensions: { code: 'UNAUTHENTICATED' },
+      });
+    }
+    expect(invitations.acceptInvitation).not.toHaveBeenCalled();
+    expect(invitations.claimInvitation).not.toHaveBeenCalled();
+  });
+
+  it('refuse an empty token', async () => {
+    await expect(accept('   ')).rejects.toMatchObject({ extensions: { code: 'TOKEN_INVALID' } });
+    expect(invitations.acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'INVITATION_EMAIL_MISMATCH',
+      emailMismatchError('invitee@example.com', 'alias@example.com'),
+      /sent to invitee@example\.com, but you are signed in as alias@example\.com/,
+    ],
+    ['TOKEN_EXPIRED', expiredTokenError(), /expired/],
+    ['TOKEN_ALREADY_USED', alreadyAcceptedError(), /already been used/],
+    ['EMAIL_NOT_VERIFIED', emailNotVerifiedError('alias@example.com'), /not verified/],
+  ])('pass %s on with a message that says what to do', async (code, error, message) => {
+    invitations.acceptInvitation.mockRejectedValue(error);
+    await expect(accept('token-1')).rejects.toMatchObject({
+      message: expect.stringMatching(message),
+      extensions: { code },
+    });
+  });
+
+  it('keep the details of an unexpected failure to the log', async () => {
+    invitations.acceptInvitation.mockRejectedValue(new Error('column "x" does not exist'));
+    const error = await accept('token-1').catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect(error).toMatchObject({
+      message: 'Failed to accept invitation',
+      extensions: { code: 'INVITATION_ACCEPT_FAILED' },
+    });
+  });
+});

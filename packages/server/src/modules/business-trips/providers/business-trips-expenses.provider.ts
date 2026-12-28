@@ -124,7 +124,7 @@ export class BusinessTripExpensesProvider {
     params: OptionalOwnerId<IInsertBusinessTripExpenseParams>,
   ) {
     if (params.businessTripId) {
-      this.invalidateByBusinessTripId(params.businessTripId);
+      await this.invalidateByBusinessTripId(params.businessTripId);
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
@@ -256,42 +256,49 @@ export class BusinessTripExpensesProvider {
     return deleteBusinessTripExpense.run(params, this.db);
   }
 
-  private invalidateExpenseExtensionsById(expenseId: string) {
-    this.flightExpensesProvider.invalidateById(expenseId);
-    this.accommodationsExpensesProvider.invalidateById(expenseId);
-    this.travelAndSubsistenceExpensesProvider.invalidateById(expenseId);
-    this.otherExpensesProvider.invalidateById(expenseId);
-    this.carRentalExpensesProvider.invalidateById(expenseId);
+  private async invalidateExpenseExtensionsById(expenseId: string) {
+    await Promise.all([
+      this.flightExpensesProvider.invalidateById(expenseId),
+      this.accommodationsExpensesProvider.invalidateById(expenseId),
+      this.travelAndSubsistenceExpensesProvider.invalidateById(expenseId),
+      this.otherExpensesProvider.invalidateById(expenseId),
+      this.carRentalExpensesProvider.invalidateById(expenseId),
+    ]);
   }
 
-  private invalidateExpenseExtensionsByBusinessTripId(businessTripId: string) {
-    this.flightExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.accommodationsExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.travelAndSubsistenceExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.otherExpensesProvider.invalidateByBusinessTripId(businessTripId);
-    this.carRentalExpensesProvider.invalidateByBusinessTripId(businessTripId);
+  private async invalidateExpenseExtensionsByBusinessTripId(businessTripId: string) {
+    await Promise.all([
+      this.flightExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.accommodationsExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.travelAndSubsistenceExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.otherExpensesProvider.invalidateByBusinessTripId(businessTripId),
+      this.carRentalExpensesProvider.invalidateByBusinessTripId(businessTripId),
+    ]);
   }
 
   public async invalidateById(expenseId: string) {
     const expense = await this.getBusinessTripsExpensesByIdLoader.load(expenseId);
     if (expense?.business_trip_id) {
       this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(expense.business_trip_id);
-      this.invalidateExpenseExtensionsByBusinessTripId(expense.business_trip_id);
+      await this.invalidateExpenseExtensionsByBusinessTripId(expense.business_trip_id);
     }
     this.getBusinessTripsExpensesByIdLoader.clear(expenseId);
-    this.invalidateExpenseExtensionsById(expenseId);
+    await this.invalidateExpenseExtensionsById(expenseId);
   }
 
   public async invalidateByBusinessTripId(businessTripId: string) {
     const expenses = await this.getBusinessTripsExpensesByBusinessTripIdLoader.load(businessTripId);
-    for (const expense of expenses ?? []) {
-      if (expense.id) {
-        this.getBusinessTripsExpensesByIdLoader.clear(expense.id);
-        this.invalidateExpenseExtensionsById(expense.id);
-      }
-    }
+    // Together, not one by one, so that each loader reads the expenses of the trip in one query
+    await Promise.all(
+      (expenses ?? []).map(async ({ id }) => {
+        if (id) {
+          this.getBusinessTripsExpensesByIdLoader.clear(id);
+          await this.invalidateExpenseExtensionsById(id);
+        }
+      }),
+    );
     this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(businessTripId);
-    this.invalidateExpenseExtensionsByBusinessTripId(businessTripId);
+    await this.invalidateExpenseExtensionsByBusinessTripId(businessTripId);
   }
 
   public clearCache() {

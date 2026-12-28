@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
-import { useClient } from 'urql';
+import { graphql } from 'react-relay';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,15 +10,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
-import { DynamicReportThreadCountDocument } from '../../../../gql/graphql.js';
 import { useDeleteDynamicReportTemplate } from '../../../../hooks/use-delete-dynamic-report-template.js';
 import { t } from '../../../../i18n/index.js';
+import type { DeleteTemplateConfirmationQuery } from '../../../../relay/__generated__/DeleteTemplateConfirmationQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../../relay/fetch-complete-answer.js';
 import { type Template } from '../utils/types.js';
 
 // Only the ids: the count needs nothing else, so the server never resolves the messages.
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DynamicReportThreadCount($templateName: String!) {
+const deleteTemplateConfirmationQuery = graphql`
+  query DeleteTemplateConfirmationQuery($templateName: String!) {
     dynamicReportThreads(templateName: $templateName) {
       id
     }
@@ -37,7 +37,7 @@ export interface DeleteTemplateConfirmationRef {
 
 type Props = {
   setSelectedTemplateName: (name: string | null) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   currentTemplate: Template | null;
   setCurrentTemplate: (template: Template | null) => void;
 };
@@ -55,33 +55,26 @@ export const DeleteTemplateConfirmation = forwardRef<DeleteTemplateConfirmationR
     const countRequest = useRef(0);
 
     const { deleteDynamicReportTemplate } = useDeleteDynamicReportTemplate();
-    const client = useClient();
 
-    const handleDeleteTemplate = useCallback(
-      (template: Template) => {
-        setTemplateToDelete(template);
-        setThreadCount(null);
-        setDeleteTemplateDialogOpen(true);
-        // The template may not be the one on screen (the manager deletes any), so its threads are
-        // looked up here rather than taken from the comments layer.
-        const request = ++countRequest.current;
-        client
-          .query(
-            DynamicReportThreadCountDocument,
-            { templateName: template.name },
-            { requestPolicy: 'network-only' },
-          )
-          .toPromise()
-          .then(({ data, error }) => {
-            if (request !== countRequest.current || error || !data) return;
-            setThreadCount(data.dynamicReportThreads.length);
-          })
-          .catch(() => {
-            // No count is fine: the dialog reads as it did before threads existed.
-          });
-      },
-      [client],
-    );
+    const handleDeleteTemplate = useCallback((template: Template) => {
+      setTemplateToDelete(template);
+      setThreadCount(null);
+      setDeleteTemplateDialogOpen(true);
+      // The template may not be the one on screen (the manager deletes any), so its threads are
+      // looked up here rather than taken from the comments layer.
+      const request = ++countRequest.current;
+      fetchCompleteAnswer<DeleteTemplateConfirmationQuery>(deleteTemplateConfirmationQuery, {
+        templateName: template.name,
+      })
+        .then(({ dynamicReportThreads }) => {
+          if (request === countRequest.current) {
+            setThreadCount(dynamicReportThreads.length);
+          }
+        })
+        .catch(() => {
+          // No count is fine: the dialog reads as it did before threads existed.
+        });
+    }, []);
 
     useImperativeHandle(ref, () => ({
       deleteTemplate: handleDeleteTemplate,
@@ -95,7 +88,7 @@ export const DeleteTemplateConfirmation = forwardRef<DeleteTemplateConfirmationR
         setSelectedTemplateName(null);
       }
       if (result) {
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setDeleteTemplateDialogOpen(false);
       setTemplateToDelete(null);

@@ -1,11 +1,11 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
-import { useQuery, type CombinedError } from 'urql';
-import {
-  PriceIndexCalculatorLinkageDocument,
-  PriceIndexCalculatorSeriesDocument,
-} from '../../../gql/graphql.js';
+import { graphql } from 'react-relay';
+import { requestErrorMessage } from '../../../helpers/response-error.js';
 import { useUrlFilterState } from '../../../hooks/use-url-filter-state.js';
 import { t } from '../../../i18n/index.js';
+import type { PriceIndexCalculatorLinkageQuery } from '../../../relay/__generated__/PriceIndexCalculatorLinkageQuery.graphql.js';
+import type { PriceIndexCalculatorSeriesQuery } from '../../../relay/__generated__/PriceIndexCalculatorSeriesQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { normalizeFilter } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { CalculatorForm } from './calculator-form.js';
@@ -19,9 +19,8 @@ import {
 import { IndexTrendChart } from './index-trend-chart.js';
 import { LinkageResult } from './linkage-result.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PriceIndexCalculatorLinkage(
+const priceIndexCalculatorLinkageQuery = graphql`
+  query PriceIndexCalculatorLinkageQuery(
     $amount: Float!
     $from: PriceIndexPointInput!
     $to: PriceIndexPointInput!
@@ -52,9 +51,8 @@ import { LinkageResult } from './linkage-result.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PriceIndexCalculatorSeries($fromPeriod: String!, $toPeriod: String!) {
+const priceIndexCalculatorSeriesQuery = graphql`
+  query PriceIndexCalculatorSeriesQuery($fromPeriod: String!, $toPeriod: String!) {
     priceIndexValues(type: CONSUMER_PRICE_INDEX, fromPeriod: $fromPeriod, toPeriod: $toPeriod) {
       period
       valueInLatestBase
@@ -64,14 +62,6 @@ import { LinkageResult } from './linkage-result.js';
     }
   }
 `;
-
-/** The server's own message (e.g. an index not published yet), without urql's `[GraphQL]` prefix */
-function errorMessageOf(error?: CombinedError): string | undefined {
-  if (!error) {
-    return undefined;
-  }
-  return error.graphQLErrors[0]?.message ?? error.message;
-}
 
 export const PriceIndexCalculator = (): ReactElement => {
   const [filter, setFilter] = useUrlFilterState<CalculatorInput>(
@@ -84,24 +74,26 @@ export const PriceIndexCalculator = (): ReactElement => {
     [filter],
   );
 
-  const [{ data, fetching, error }] = useQuery({
-    query: PriceIndexCalculatorLinkageDocument,
-    variables: {
+  const [{ data, fetching, error }] = useSectionQuery<PriceIndexCalculatorLinkageQuery>(
+    priceIndexCalculatorLinkageQuery,
+    {
       amount: input.amount,
       from: { date: input.fromDate, mode: input.fromMode },
       to: { date: input.toDate, mode: input.toMode },
     },
-  });
+    { keepPreviousData: true },
+  );
   const linkage = error ? undefined : data?.priceIndexLinkage;
 
   const [fromPeriod, toPeriod] = linkage
     ? periodRange(linkage.fromIndex.period, linkage.toIndex.period)
     : ['', ''];
-  const [{ data: seriesData, fetching: seriesFetching }] = useQuery({
-    query: PriceIndexCalculatorSeriesDocument,
-    variables: { fromPeriod, toPeriod },
-    pause: !linkage,
-  });
+  const [{ data: seriesData, fetching: seriesFetching }] =
+    useSectionQuery<PriceIndexCalculatorSeriesQuery>(
+      priceIndexCalculatorSeriesQuery,
+      { fromPeriod, toPeriod },
+      { pause: !linkage, keepPreviousData: true },
+    );
 
   const onSubmit = useCallback(
     (values: CalculatorInput) => setFilter(normalizeFilter(values)),
@@ -125,7 +117,7 @@ export const PriceIndexCalculator = (): ReactElement => {
           linkage={linkage}
           input={input}
           fetching={fetching}
-          errorMessage={errorMessageOf(error)}
+          errorMessage={error && requestErrorMessage(error)}
         />
       </div>
       {linkage && (

@@ -1,11 +1,5 @@
 import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-
-vi.mock('react-router', () => ({
-  useNavigate: () => vi.fn(),
-  Link: ({ children }: { children: React.ReactNode }) => React.createElement('a', null, children),
-}));
-
 import {
   NotRequiredBanner,
   PrintableReportPage,
@@ -14,6 +8,11 @@ import {
   ReloadingFade,
 } from '../printable-report-page.js';
 import { byTestId, cleanup, render } from './render-helper.js';
+
+vi.mock('react-router', () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ children }: { children: React.ReactNode }) => React.createElement('a', null, children),
+}));
 
 const printButton = (el: HTMLElement) =>
   [...el.querySelectorAll('button')].find(button => button.textContent?.includes('Print'))!;
@@ -80,32 +79,30 @@ describe('PrintableReportPage', () => {
     expect(el.querySelector('svg.print\\:hidden')).not.toBeNull();
   });
 
-  it('shows the load error inline, preferring the GraphQL message, then the network one', async () => {
+  it('shows the load error inline, preferring the server’s own message', async () => {
     const graphql = await render(
       page({
         ready: false,
-        error: {
-          message: '[GraphQL] wrapped',
-          graphQLErrors: [{ message: 'Not allowed' }],
-          networkError: { message: 'offline' },
-        },
+        error: Object.assign(new Error('No data returned for operation'), {
+          source: { errors: [{ message: 'Not allowed' }] },
+        }),
       }),
     );
     expect(graphql.textContent).toContain('Could not load the report');
     expect(graphql.textContent).toContain('Not allowed');
-    expect(graphql.textContent).not.toContain('wrapped');
+    expect(graphql.textContent).not.toContain('No data returned');
     cleanup();
 
     const network = await render(
       page({
         ready: false,
-        error: { message: 'wrapped', graphQLErrors: [], networkError: { message: 'offline' } },
+        error: new Error('offline'),
       }),
     );
     expect(network.textContent).toContain('offline');
     cleanup();
 
-    const plain = await render(page({ ready: false, error: { message: 'plain failure' } }));
+    const plain = await render(page({ ready: false, error: new Error('plain failure') }));
     expect(plain.textContent).toContain('plain failure');
     expect(plain.querySelector('[role="alert"]')?.className).toContain('print:hidden');
   });

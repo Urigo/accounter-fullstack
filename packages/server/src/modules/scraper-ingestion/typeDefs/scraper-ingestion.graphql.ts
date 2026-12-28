@@ -1218,13 +1218,16 @@ export default gql`
     dismissBankValueDateRestatement(id: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Store the shekel account transactions of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimIlsTransactions(transactions: [PoalimIlsTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimForeignTransactions(
       transactions: [PoalimForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the SWIFT transfers of Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimSwiftTransactions(swifts: [PoalimSwiftTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
@@ -1238,9 +1241,11 @@ export default gql`
       beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the securities held at Bank Hapoalim. Rows already stored are skipped "
     uploadPoalimSecurities(securities: [PoalimSecurityInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the securities transactions of Bank Hapoalim. A row already stored is updated with the fields the bank restated "
     uploadPoalimSecuritiesTransactions(
       transactions: [PoalimSecurityTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
@@ -1255,38 +1260,48 @@ export default gql`
       restatements: [PoalimSecurityPriceRestatementInput!]!
     ): PoalimSecurityPricesApplyResult! @requiresRole(role: "scraper")
 
+    " Store the tax events of deposits at Bank Hapoalim. An event already stored is updated "
     uploadPoalimDepositTaxEvents(events: [PoalimDepositTaxEventInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Isracard. Rows already stored are skipped "
     uploadIsracardTransactions(transactions: [IsracardTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of American Express. Rows already stored are skipped "
     uploadAmexTransactions(transactions: [AmexTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Cal. Rows already stored are skipped "
     uploadCalTransactions(transactions: [CalTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the account transactions of Discount Bank. Rows already stored are skipped "
     uploadDiscountTransactions(transactions: [DiscountTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Max. Rows already stored are skipped "
     uploadMaxTransactions(transactions: [MaxTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store daily exchange rates. Dates already stored are skipped "
     uploadCurrencyRates(rates: [CurrencyRateInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
       @deprecated(
         reason: "The server syncs Bank of Israel exchange rates itself (syncExchangeRates and a daily job). Kept for the legacy scraper rollback path."
       )
 
+    " Store the shekel account transactions of Bank Otsar Hahayal. Rows already stored are skipped "
     uploadOtsarHahayalIlsTransactions(
       transactions: [OtsarHahayalIlsTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Otsar Hahayal. Rows already stored are skipped "
     uploadOtsarHahayalForeignTransactions(
       transactions: [OtsarHahayalForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Bank Otsar Hahayal. Rows already stored are skipped; ones the bank restated wait in pendingRestatements "
     uploadOtsarHahayalCreditCardTransactions(
       transactions: [OtsarHahayalCreditCardTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
@@ -1296,17 +1311,21 @@ export default gql`
       restatements: [OtsarHahayalCreditCardRestatementInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the shekel account transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiIlsTransactions(transactions: [LeumiIlsTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Store the foreign currency account transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiForeignTransactions(
       transactions: [LeumiForeignTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the credit card transactions of Bank Leumi. Rows already stored are skipped "
     uploadLeumiCreditCardTransactions(
       transactions: [LeumiCreditCardTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
+    " Store the account transactions of Payoneer. Rows already stored are skipped "
     uploadPayoneerTransactions(transactions: [PayoneerTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
   }

@@ -52,6 +52,13 @@ export function manualLeaveFields(input: LeaveInput) {
   };
 }
 
+/**
+ * The job percentage of a new record that does not give one: full time, like the column's own
+ * default and the employment terms. The insert names every column, so a value left out would be
+ * sent as null, which the column does not take.
+ */
+const DEFAULT_JOB_PERCENTAGE = 100;
+
 /** A salary record of `insertSalaryRecords` / `insertOrUpdateSalaryRecords`, ready to insert. */
 export function manualSalaryRecordToInsert(
   salaryRecord: SalaryRecordInput,
@@ -80,7 +87,7 @@ export function manualSalaryRecordToInsert(
     healthPaymentAmount: salaryRecord.healthPaymentAmount ?? null,
     hourlyRate: salaryRecord.hourlyRate ?? null,
     hours: salaryRecord.hours ?? null,
-    jobPercentage: salaryRecord.jobPercentage ?? null,
+    jobPercentage: salaryRecord.jobPercentage ?? DEFAULT_JOB_PERCENTAGE,
     pensionEmployeeAmount: salaryRecord.pensionEmployeeAmount ?? null,
     pensionEmployeePercentage: salaryRecord.pensionEmployeePercentage ?? null,
     pensionEmployerAmount: salaryRecord.pensionEmployerAmount ?? null,

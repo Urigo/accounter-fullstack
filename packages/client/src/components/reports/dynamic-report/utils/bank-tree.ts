@@ -1,11 +1,12 @@
-import type { DynamicReportQuery } from '../../../../gql/graphql.js';
 import type { SortCodes } from '../../../../hooks/use-get-sort-codes.js';
+import type { DynamicReportQuery$data } from '../../../../relay/__generated__/DynamicReportQuery.graphql.js';
+import type { FinancialEntityTypename } from '../../../../router/routes.js';
 import type { CustomData, FlatNode } from './types.js';
 
 export const BANK_ROOT = 'bank';
 
 type BusinessSum = Extract<
-  NonNullable<DynamicReportQuery['businessTransactionsSumFromLedgerRecords']>,
+  NonNullable<DynamicReportQuery$data['businessTransactionsSumFromLedgerRecords']>,
   { __typename?: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult' }
 >['businessTransactionsSum'][number];
 
@@ -16,7 +17,7 @@ function leafData(b: BusinessSum): CustomData {
     value: b.total.raw * -1,
     isOpen: false,
     fingerprint: b.ledgerFingerprint,
-    entityTypename: b.business.__typename,
+    entityTypename: b.business.__typename as FinancialEntityTypename,
   };
 }
 
@@ -31,7 +32,7 @@ function leafData(b: BusinessSum): CustomData {
  */
 export function buildInitialBankTree(
   sortCodes: SortCodes,
-  businessSums: BusinessSum[],
+  businessSums: readonly BusinessSum[],
   excludedIds: Set<string>,
   includeZeroed: boolean,
 ): FlatNode<CustomData>[] {

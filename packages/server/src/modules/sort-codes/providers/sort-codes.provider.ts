@@ -12,6 +12,11 @@ import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/hel
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import {
+  assertClassificationFromYear,
+  planFieldChange,
+} from '../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { standardSortCodeTaxTreatment } from '../helpers/tax-treatment.helper.js';
 import type {
   IGetAllSortCodesQuery,
@@ -79,26 +84,54 @@ const getSortCodeForUpdate = sql<IGetSortCodeForUpdateQuery>`
   WHERE sc.key = $key! AND sc.owner_id = $ownerId!
   FOR UPDATE;`;
 
-// The day before the earliest ledger record of the owner that is dated on or before the date (by
-// either of its dates, as the ledger lock counts them) and posts to a business or tax category of
-// this sort code. Null when there is no such record. It is the latest date the ledger lock can
-// be moved back to for none of these records to be locked. With onlyInheritingIrsCode, only
-// entities that have no IRS code of their own count.
+// Over the ledger records of the owner that are dated on or before the date (by either of their
+// dates, as the ledger lock counts them), have an invoice date in the tax year given or a later one
+// and post to a business or tax category in a year it was under this sort code (its current sort
+// code, from the year after its last past one, or a past one, for the years that one covers): the
+// day before the earliest of them and the year after the latest. Null when there is none. The
+// first is the latest date the ledger lock can be moved back to for none of them to be locked, the
+// second the first tax year a change can start from. With onlyInheritingIrsCode, an entity under
+// its current sort code counts only when it has no IRS code of its own now or had none in some
+// year.
 const getSortCodeUseUpToDate = sql<IGetSortCodeUseUpToDateQuery>`
-  SELECT (MIN(LEAST(lr.invoice_date, lr.value_date)) - 1)::date AS reopen_to
-  FROM accounter_schema.financial_entities fe
+  WITH members AS (
+    SELECT fe.id,
+      COALESCE((
+        SELECT MAX(h.until_year) + 1
+        FROM accounter_schema.financial_entity_classification_history h
+        WHERE h.financial_entity_id = fe.id AND h.field = 'SORT_CODE'
+      ), 0) AS first_year,
+      32767 AS last_year,
+      (fe.irs_code IS NULL OR EXISTS (
+        SELECT 1
+        FROM accounter_schema.financial_entity_classification_history h
+        WHERE h.financial_entity_id = fe.id AND h.field = 'IRS_CODE'
+      )) AS may_inherit
+    FROM accounter_schema.financial_entities fe
+    WHERE fe.owner_id = $ownerId! AND fe.sort_code = $key!
+    UNION ALL
+    SELECT h.financial_entity_id,
+      COALESCE((
+        SELECT MAX(p.until_year) + 1
+        FROM accounter_schema.financial_entity_classification_history p
+        WHERE p.financial_entity_id = h.financial_entity_id
+          AND p.field = 'SORT_CODE'
+          AND p.until_year < h.until_year
+      ), 0),
+      h.until_year,
+      TRUE
+    FROM accounter_schema.financial_entity_classification_history h
+    WHERE h.owner_id = $ownerId! AND h.field = 'SORT_CODE' AND h.int_value = $key!
+  )
+  SELECT (MIN(LEAST(lr.invoice_date, lr.value_date)) - 1)::date AS reopen_to,
+    (MAX(EXTRACT(YEAR FROM lr.invoice_date)) + 1)::integer AS earliest_from_year
+  FROM members m
   INNER JOIN accounter_schema.ledger_records lr
     ON lr.owner_id = $ownerId!
     AND (lr.invoice_date <= $date! OR lr.value_date <= $date!)
-    AND (
-      lr.debit_entity1 = fe.id
-      OR lr.debit_entity2 = fe.id
-      OR lr.credit_entity1 = fe.id
-      OR lr.credit_entity2 = fe.id
-    )
-  WHERE fe.owner_id = $ownerId!
-    AND fe.sort_code = $key!
-    AND (NOT $onlyInheritingIrsCode!::boolean OR fe.irs_code IS NULL);`;
+    AND m.id IN (lr.debit_entity1, lr.debit_entity2, lr.credit_entity1, lr.credit_entity2)
+    AND EXTRACT(YEAR FROM lr.invoice_date) BETWEEN GREATEST(m.first_year, $fromYear!::INTEGER) AND m.last_year
+  WHERE (NOT $onlyInheritingIrsCode!::boolean OR m.may_inherit);`;
 
 type TaxTreatment = IInsertSortCodeParams['taxTreatment'];
 
@@ -126,6 +159,7 @@ export class SortCodesProvider {
     private db: TenantAwareDBClient,
     private adminContextProvider: AdminContextProvider,
     private auditLogsProvider: AuditLogsProvider,
+    private classificationHistoryProvider: ClassificationHistoryProvider,
   ) {}
 
   private allSortCodesCache: Promise<IGetAllSortCodesResult[]> | null = null;
@@ -221,10 +255,11 @@ export class SortCodesProvider {
    * that holds the admin-context row lock, so the ledger lock cannot move in between.
    */
   public async updateSortCode(
-    params: IUpdateSortCodeParams,
+    { fromYear = null, ...params }: IUpdateSortCodeParams & { fromYear?: number | null },
     { userId }: { userId?: string | null } = {},
   ) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    assertClassificationFromYear(fromYear);
     const values = reassureOwnerIdExists(params, ownerId);
     try {
       return await this.db.transaction(async client => {
@@ -249,20 +284,47 @@ export class SortCodesProvider {
           : current.tax_treatment;
         // a null default IRS code keeps the stored one
         const newDefaultIrsCode = values.defaultIrsCode ?? current.default_irs_code;
-        const taxTreatmentChanges = newTaxTreatment !== current.tax_treatment;
-        const defaultIrsCodeChanges = newDefaultIrsCode !== current.default_irs_code;
+        // read under the admin-context row lock, so it is the history the write is made against
+        const timeline = asksForClassificationChange
+          ? await this.classificationHistoryProvider.getTimeline(client)
+          : null;
+        const taxTreatmentPlan = timeline
+          ? planFieldChange<string | null>(
+              timeline.pastTaxTreatments(current.owner_id, current.key),
+              current.tax_treatment,
+              newTaxTreatment,
+              fromYear,
+            )
+          : null;
+        const defaultIrsCodePlan = timeline
+          ? planFieldChange(
+              timeline.pastDefaultIrsCodes(current.owner_id, current.key),
+              current.default_irs_code,
+              newDefaultIrsCode,
+              fromYear,
+            )
+          : null;
+        const taxTreatmentChanges = taxTreatmentPlan != null;
+        const defaultIrsCodeChanges = defaultIrsCodePlan != null;
 
-        if (ledgerLock && (taxTreatmentChanges || defaultIrsCodeChanges)) {
-          const [{ reopen_to: reopenTo }] = await getSortCodeUseUpToDate.run(
-            {
-              key: current.key,
-              ownerId: current.owner_id,
-              date: ledgerLock,
-              // the default IRS code only reaches entities with no IRS code of their own
-              onlyInheritingIrsCode: !taxTreatmentChanges,
-            },
-            client,
-          );
+        if (ledgerLock && (taxTreatmentPlan || defaultIrsCodePlan)) {
+          const [{ reopen_to: reopenTo, earliest_from_year: earliestFromYear }] =
+            await getSortCodeUseUpToDate.run(
+              {
+                key: current.key,
+                ownerId: current.owner_id,
+                date: ledgerLock,
+                // only the records of the tax years the change reaches
+                fromYear: Math.min(
+                  ...[taxTreatmentPlan, defaultIrsCodePlan].flatMap(plan =>
+                    plan ? [plan.firstChangedYear ?? 0] : [],
+                  ),
+                ),
+                // the default IRS code only reaches entities with no IRS code of their own
+                onlyInheritingIrsCode: !taxTreatmentChanges,
+              },
+              client,
+            );
           if (reopenTo) {
             throw new LockedPeriodClassificationError(
               lockedPeriodClassificationMessage({
@@ -270,13 +332,30 @@ export class SortCodesProvider {
                 what: taxTreatmentChanges ? 'tax treatment' : 'default IRS code',
                 ledgerLock,
                 reopenTo,
+                earliestFromYear: earliestFromYear ?? 0,
               }),
-              { sortCode: current.key, ledgerLock, reopenTo },
+              { sortCode: current.key, ledgerLock, reopenTo, earliestFromYear },
             );
           }
         }
 
         const updated = await updateSortCode.run(values, client);
+
+        const target = { ownerId: current.owner_id, key: current.key };
+        if (taxTreatmentPlan) {
+          await this.classificationHistoryProvider.applySortCodePlan(
+            client,
+            { ...target, field: 'TAX_TREATMENT' },
+            taxTreatmentPlan,
+          );
+        }
+        if (defaultIrsCodePlan) {
+          await this.classificationHistoryProvider.applySortCodePlan(
+            client,
+            { ...target, field: 'DEFAULT_IRS_CODE' },
+            defaultIrsCodePlan,
+          );
+        }
 
         if (taxTreatmentChanges || defaultIrsCodeChanges) {
           await this.auditLogsProvider.log(
@@ -288,6 +367,7 @@ export class SortCodesProvider {
               entityId: `${current.owner_id}|${current.key}`,
               details: {
                 sortCode: current.key,
+                ...(fromYear == null ? {} : { fromYear }),
                 ...(taxTreatmentChanges
                   ? { taxTreatment: { from: current.tax_treatment, to: newTaxTreatment } }
                   : {}),

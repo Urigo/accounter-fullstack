@@ -1,5 +1,9 @@
 # User Authentication System - Implementation Blueprint (Auth0 Integration)
 
+> **History.** The plan that signing in with Auth0 was built from, kept as the record of how it came
+> to be. Parts were built differently and others have changed since: for how it works now, see
+> [Authentication Architecture](../architecture/authentication.md).
+
 ## Overview
 
 This blueprint outlines the step-by-step implementation of a user authentication and RBAC system for

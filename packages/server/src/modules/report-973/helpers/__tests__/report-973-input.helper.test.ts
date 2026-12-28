@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { profitLossByYears } from '../../../reports/helpers/profit-and-loss.helper.js';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import { mapReport973ProfileRow } from '../report-973-profile.helper.js';
 import {
   assembleReport973,
-  buildPartBInput,
   buildReport973Input,
   gaapRndByYearOf,
   mapPartDCounterparty,
@@ -1543,9 +1541,11 @@ describe('assembleReport973', () => {
               knowledgeAcquisitions: [
                 { amount: 70, year: 2023, location: 'ABROAD', qualifying: false },
               ],
+              toolsInIsraelTaxCategoryIds: ['tc-tools'],
             },
             unrelatedAbroadQualifyingYear: 2023,
             knowledgeAcquisitionsYear: 2023,
+            toolsInIsraelTaxCategoryIdsYear: 2023,
             rndClassificationOverrides: [
               { chargeId: 'charge-9', taxCategoryId: 'tc-dev', qualifying: false, year: 2023 },
             ],
@@ -1555,6 +1555,7 @@ describe('assembleReport973', () => {
       expect(input.partD).toMatchObject({
         foreignDevelopmentTaxCategoryId: 'tc-foreign',
         unrelatedAbroadQualifying: false,
+        toolsInIsraelTaxCategoryIds: ['tc-tools'],
         knowledgeAcquisitions: [{ amount: 70, year: 2023 }],
         classificationOverrides: [{ chargeId: 'charge-9', year: 2023 }],
       });

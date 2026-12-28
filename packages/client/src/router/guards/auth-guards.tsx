@@ -1,8 +1,9 @@
 import { useContext, useEffect, type ReactElement } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { useAuth0 } from '@auth0/auth0-react';
 import { PageSkeleton } from '../../components/layout/page-skeleton.js';
+import { useSession } from '../../hooks/use-session.js';
 import { useSessionViewer, useViewer } from '../../hooks/use-viewer.js';
+import { authMode } from '../../lib/auth-mode.js';
 import { hasStoredAuth0Session } from '../../lib/auth0-session.js';
 import { UserContext } from '../../providers/user-context.js';
 import { ROUTES } from '../routes.js';
@@ -11,29 +12,27 @@ type GuardProps = {
   children: ReactElement;
 };
 
-const isDevAuthEnabled = import.meta.env.VITE_DEV_AUTH === '1';
-
 export function ProtectedRoute({ children }: GuardProps): ReactElement {
-  if (isDevAuthEnabled) {
+  if (authMode === 'dev') {
     return children;
   }
 
   return (
-    <Auth0ProtectedRoute>
+    <SignedInRoute>
       <OnboardingGuard>{children}</OnboardingGuard>
-    </Auth0ProtectedRoute>
+    </SignedInRoute>
   );
 }
 
-function Auth0ProtectedRoute({ children }: GuardProps): ReactElement {
-  const { isAuthenticated, isLoading } = useAuth0();
+function SignedInRoute({ children }: GuardProps): ReactElement {
+  const { status } = useSession();
   const location = useLocation();
 
-  if (isLoading) {
+  if (status === 'loading') {
     return <PageSkeleton />;
   }
 
-  if (!isAuthenticated) {
+  if (status === 'signed-out') {
     return (
       <Navigate
         to={ROUTES.LOGIN}
@@ -49,8 +48,8 @@ function Auth0ProtectedRoute({ children }: GuardProps): ReactElement {
 /**
  * Keeps an authenticated-but-unprovisioned user off the app shell.
  *
- * Being signed in to Auth0 is not enough to use Accounter — the identity must be
- * linked to at least one business. Without this guard such a user renders the
+ * Being signed in is not enough to use Accounter — the identity must be linked to
+ * at least one business. Without this guard such a user renders the
  * dashboard over queries that all fail, with no explanation and no way forward.
  *
  * Renders children on a query error rather than trapping the user on /welcome:
@@ -98,28 +97,20 @@ export function OnboardingGuard({ children }: GuardProps): ReactElement {
  *
  * A visitor without a session gets the public landing page; anyone already
  * signed in is sent straight into the app. Unlike the other guards this one
- * does not hold the render back on `isLoading` by default — the landing page is
- * the first thing a stranger ever sees, and making them wait on an Auth0 round
- * trip to read marketing copy is the wrong trade. A cached session is the one
- * case worth waiting for: it means a redirect is coming, so painting the
+ * does not hold the render back while Auth0 is loading by default — the landing
+ * page is the first thing a stranger ever sees, and making them wait on an Auth0
+ * round trip to read marketing copy is the wrong trade. A cached session is the
+ * one case worth waiting for: it means a redirect is coming, so painting the
  * marketing page first would only be a flash.
  */
 export function LandingRoute({ children }: GuardProps): ReactElement {
-  if (isDevAuthEnabled) {
-    return <Navigate to={ROUTES.APP_HOME} replace />;
-  }
+  const { status } = useSession();
 
-  return <Auth0LandingRoute>{children}</Auth0LandingRoute>;
-}
-
-function Auth0LandingRoute({ children }: GuardProps): ReactElement {
-  const { isAuthenticated, isLoading } = useAuth0();
-
-  if (isLoading) {
+  if (status === 'loading') {
     return hasStoredAuth0Session() ? <PageSkeleton /> : children;
   }
 
-  if (isAuthenticated) {
+  if (status === 'signed-in') {
     return <Navigate to={ROUTES.APP_HOME} replace />;
   }
 
@@ -127,27 +118,27 @@ function Auth0LandingRoute({ children }: GuardProps): ReactElement {
 }
 
 export function PublicOnlyGuard({ children }: GuardProps): ReactElement {
-  if (isDevAuthEnabled) {
+  const { status } = useSession();
+  const location = useLocation();
+
+  // There is no signing in under dev auth, and the page stays open to look at.
+  if (authMode === 'dev') {
     return children;
   }
 
-  return <Auth0PublicOnlyGuard>{children}</Auth0PublicOnlyGuard>;
-}
-
-function Auth0PublicOnlyGuard({ children }: GuardProps): ReactElement {
-  const { isAuthenticated, isLoading } = useAuth0();
-  const location = useLocation();
-  const isForcedReauth = new URLSearchParams(location.search).get('reauth') === '1';
   const invitationReturnTo =
     typeof window === 'undefined' ? null : sessionStorage.getItem('auth:invitationReturnTo');
 
-  if (isLoading) {
+  if (status === 'loading') {
     return <PageSkeleton />;
   }
 
-  // Allow explicit re-authentication flow to render the login page even when
-  // Auth0 still reports an authenticated browser session.
-  if (isAuthenticated && !isForcedReauth) {
+  // Somebody signed in still has business here when they were asked to sign in again (`reauth`),
+  // and when the email address of a login they are adding must be confirmed first (`#confirm`).
+  const isAskedToStay =
+    new URLSearchParams(location.search).get('reauth') === '1' ||
+    new URLSearchParams(location.hash.slice(1)).has('confirm');
+  if (status === 'signed-in' && !isAskedToStay) {
     if (invitationReturnTo) {
       sessionStorage.removeItem('auth:invitationReturnTo');
     }

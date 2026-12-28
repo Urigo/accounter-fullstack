@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, type CombinedError } from 'urql';
-import {
-  DynamicReportNodeKind,
-  DynamicReportThreadsDocument,
-  type DynamicReportThreadsQuery,
-} from '../../../../gql/graphql.js';
+import { graphql } from 'relay-runtime';
+import { DynamicReportNodeKind } from '../../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../../helpers/dates.js';
 import { useAddDynamicReportComment } from '../../../../hooks/use-add-dynamic-report-comment.js';
 import { useDeleteDynamicReportComment } from '../../../../hooks/use-delete-dynamic-report-comment.js';
 import { useEditDynamicReportComment } from '../../../../hooks/use-edit-dynamic-report-comment.js';
 import { useSetDynamicReportThreadResolved } from '../../../../hooks/use-set-dynamic-report-thread-resolved.js';
 import { t } from '../../../../i18n/index.js';
+import type {
+  UseCommentsLayerQuery,
+  UseCommentsLayerQuery$data,
+} from '../../../../relay/__generated__/UseCommentsLayerQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import type { RowComments } from '../comment-indicator.js';
 import {
   buildCommentStats,
@@ -31,7 +32,35 @@ import {
 import type { CustomData, FlatNode, Owner } from '../utils/types.js';
 import { mergeVisibility, type RowVisibility } from '../utils/visibility.js';
 
-export type ThreadData = DynamicReportThreadsQuery['dynamicReportThreads'][number];
+// Comment threads come through their own query, never as a field of the template's: reading that one
+// again rebuilds both trees and would wipe unsaved drags and renames.
+const threadsQuery = graphql`
+  query UseCommentsLayerQuery($templateName: String!) {
+    dynamicReportThreads(templateName: $templateName) {
+      id
+      nodeId
+      nodeKind
+      nodeLabel
+      createdAt
+      resolvedAt
+      resolvedBy
+      messages {
+        id
+        content
+        createdAt
+        editedAt
+        deletedAt
+        author
+        isMine
+        fromDate
+        toDate
+        scopeOwnerId
+      }
+    }
+  }
+`;
+
+export type ThreadData = UseCommentsLayerQuery$data['dynamicReportThreads'][number];
 
 export type CommentsLayerInput = {
   /** The saved template on screen, or null when none is loaded. Threads hang off it. */
@@ -70,7 +99,7 @@ export type ActiveThreadNode = {
 export type CommentsLayer = {
   threads: readonly CommentThread[];
   threadsFetching: boolean;
-  threadsError: CombinedError | undefined;
+  threadsError: Error | undefined;
   /** Unresolved threads, attached or not. */
   openCount: number;
   /** Why comments are unavailable, or null. Only a missing saved template disables them. */
@@ -166,27 +195,15 @@ export function useCommentsLayer({
   owners,
   reviewVisibility,
 }: CommentsLayerInput): CommentsLayer {
-  const [threadsResult, refetchThreads] = useQuery({
-    query: DynamicReportThreadsDocument,
-    variables: { templateName: templateName ?? '' },
-    pause: !templateName,
-  });
+  const [{ data: threadsData, fetching: threadsFetching, error: threadsError }, refetchThreads] =
+    useSectionQuery<UseCommentsLayerQuery>(
+      threadsQuery,
+      { templateName: templateName ?? '' },
+      { pause: !templateName },
+    );
+  const threads = (templateName && threadsData?.dynamicReportThreads) || NO_THREADS;
 
-  // A result for another template (or one left over from before a pause) is not this template's.
-  const resultTemplate = threadsResult.operation?.variables.templateName;
-  const threadsData = threadsResult.data;
-  const threads = useMemo(
-    () =>
-      templateName && resultTemplate === templateName
-        ? (threadsData?.dynamicReportThreads ?? NO_THREADS)
-        : NO_THREADS,
-    [templateName, resultTemplate, threadsData],
-  );
-
-  const refresh = useCallback(
-    () => refetchThreads({ requestPolicy: 'network-only' }),
-    [refetchThreads],
-  );
+  const refresh = useCallback(() => void refetchThreads(), [refetchThreads]);
 
   const disabledReason = commentsDisabledReason({ hasTemplate: !!templateName });
 
@@ -491,8 +508,8 @@ export function useCommentsLayer({
 
   return {
     threads,
-    threadsFetching: threadsResult.fetching,
-    threadsError: threadsResult.error,
+    threadsFetching,
+    threadsError,
     openCount,
     disabledReason,
     commentStats,

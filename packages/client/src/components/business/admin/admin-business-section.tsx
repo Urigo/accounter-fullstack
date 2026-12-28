@@ -38,7 +38,7 @@ import {
   AccountingSystem,
   BusinessType,
   ReportingMethod,
-} from '@/gql/graphql.js';
+} from '@/gql/schema-types.js';
 import type { UpdateAdminBusinessInput } from '@/gql/schema-types.js';
 import {
   dirtyFieldMarker,
@@ -55,10 +55,11 @@ import type {
   AdminBusinessSection_business$key,
 } from '../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
 import {
-  getAccountingMethodText,
-  getAccountingSystemText,
-  getBusinessTypeText,
-  getReportingMethodText,
+  ACCOUNTING_METHOD_OPTIONS,
+  ACCOUNTING_SYSTEM_OPTIONS,
+  BUSINESS_TYPE_OPTIONS,
+  choiceOptionLabel,
+  REPORTING_METHOD_OPTIONS,
 } from '../../screens/reports/shaam-6111-report/header-labels.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
@@ -144,31 +145,36 @@ const adminBusinessFormSchema = z.object({
   accountingSystem: z.union([z.enum(AccountingSystem), z.literal('')]).optional(),
 });
 
-/** The SHAAM 6111 header facts set on the business, each with its options and Hebrew labels */
+/**
+ * Values the selects do not offer: the SHAAM file specification accepts business types 1 to 4
+ * only, so "שילוב" (99) is listed only for a business that already has it.
+ */
+const SHAAM6111_UNOFFERED_VALUES: ReadonlySet<string> = new Set([BusinessType.Combination]);
+
+/**
+ * The SHAAM 6111 header facts set on the business, each with the answers form 6111 offers: their
+ * number in the file and the form's Hebrew text
+ */
 const SHAAM6111_ENUM_FIELDS = [
   {
     name: 'businessType',
-    label: 'סוג העסק / Business type',
-    options: Object.values(BusinessType),
-    getText: (value: string) => getBusinessTypeText(value as BusinessType),
+    label: 'סוג העסק המדווח / Business type',
+    options: BUSINESS_TYPE_OPTIONS,
   },
   {
     name: 'reportingMethod',
     label: 'שיטת דיווח / Reporting method (accrual if not set)',
-    options: Object.values(ReportingMethod),
-    getText: (value: string) => getReportingMethodText(value as ReportingMethod),
+    options: REPORTING_METHOD_OPTIONS,
   },
   {
     name: 'accountingMethod',
     label: 'שיטת חשבונאות / Accounting method (double-entry if not set)',
-    options: Object.values(AccountingMethod),
-    getText: (value: string) => getAccountingMethodText(value as AccountingMethod),
+    options: ACCOUNTING_METHOD_OPTIONS,
   },
   {
     name: 'accountingSystem',
-    label: 'הנהלת חשבונות / Accounting system (computerized if not set)',
-    options: Object.values(AccountingSystem),
-    getText: (value: string) => getAccountingSystemText(value as AccountingSystem),
+    label: 'הנהלת חשבונות של העסק המדווח / Accounting system (computerized if not set)',
+    options: ACCOUNTING_SYSTEM_OPTIONS,
   },
 ] as const;
 
@@ -677,7 +683,7 @@ export function AdminBusinessSection({
                 )}
               />
 
-              {SHAAM6111_ENUM_FIELDS.map(({ name, label, options, getText }) => (
+              {SHAAM6111_ENUM_FIELDS.map(({ name, label, options }) => (
                 <FormField
                   key={name}
                   control={form.control}
@@ -692,11 +698,17 @@ export function AdminBusinessSection({
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent dir="rtl">
-                          {options.map(option => (
-                            <SelectItem key={option} value={option}>
-                              {getText(option)}
-                            </SelectItem>
-                          ))}
+                          {options
+                            .filter(
+                              option =>
+                                !SHAAM6111_UNOFFERED_VALUES.has(option.value) ||
+                                option.value === field.value,
+                            )
+                            .map(option => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {choiceOptionLabel(option)}
+                              </SelectItem>
+                            ))}
                         </SelectContent>
                       </Select>
                       <FormMessage />

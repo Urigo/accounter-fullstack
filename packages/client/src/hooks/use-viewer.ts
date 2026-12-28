@@ -19,6 +19,19 @@ import { UserContext, type SessionState } from '../providers/user-context.js';
         roleId
         expiresAt
       }
+      workspaceRequest {
+        id
+        email
+        companyName
+        companyNumber
+        banks
+        accountant
+        note
+        status
+        declineReason
+        createdAt
+        businessId
+      }
     }
   }
 `;

@@ -57,6 +57,13 @@ const steps = vi.hoisted(() => ({
   seedAdminCore: vi.fn(),
   seedDemoUsers: vi.fn(async () => ({ adminUserId: 'admin-user', accountantUserId: 'accountant' })),
   insertFixture: vi.fn(async () => {}),
+  seedDemoCompany: vi.fn(async () => ({
+    profile: { name: 'Demo company' },
+    charges: [],
+    transactions: [],
+    documents: [],
+    payroll: { months: [] },
+  })),
 }));
 
 vi.mock('pg', async importOriginal => {
@@ -108,6 +115,9 @@ vi.mock('../../packages/server/scripts/seed-admin-context.js', () => ({
 }));
 vi.mock('../../packages/server/src/__tests__/helpers/fixture-loader.js', () => ({
   insertFixture: steps.insertFixture,
+}));
+vi.mock('../../packages/server/src/demo-fixtures/company/index.js', () => ({
+  seedDemoCompany: steps.seedDemoCompany,
 }));
 vi.mock('../../packages/server/src/demo-fixtures/helpers/seed-demo-users.js', () => ({
   seedDemoUsers: steps.seedDemoUsers,
@@ -225,6 +235,7 @@ function expectSeeded(): void {
   expect(truncates()).toHaveLength(1);
   expect(steps.seedCountries).toHaveBeenCalledOnce();
   expect(steps.seedAdminCore).toHaveBeenCalledOnce();
+  expect(steps.seedDemoCompany).toHaveBeenCalledOnce();
   expect(client().end).toHaveBeenCalledOnce();
 }
 
@@ -299,6 +310,10 @@ describe('scripts/seed-demo-data.ts', () => {
         'SELECT current_database() AS database',
         expect.stringMatching(/^TRUNCATE TABLE accounter_schema\.ledger_records, /),
         expect.stringMatching(/^INSERT INTO accounter_schema\.businesses_admin /),
+        // the use-cases
+        'BEGIN',
+        'COMMIT',
+        // the demo company
         'BEGIN',
         'COMMIT',
       ]);

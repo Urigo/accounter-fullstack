@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { OverrideForm } from '../cell-marker.js';
 import {
   buildForm973View,
@@ -9,9 +10,13 @@ import {
   toOverrideInput,
   type CellView,
 } from '../helpers.js';
-import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { buttonByText, click, typeInto } from './dom.js';
 import { sheetData } from './fixtures.js';
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 afterEach(() => {
   cleanup();
@@ -52,13 +57,18 @@ describe('text options of a number cell (Part B rows 12 and 15)', () => {
       value: { numberValue: 8.5 },
     });
     const empty = parseOverrideDraft('PERCENT', '', { options: ['מעל 75'] });
-    expect(empty).toEqual({ ok: false, error: 'Enter a number or pick the text, or clear the override' });
+    expect(empty).toEqual({
+      ok: false,
+      error: 'Enter a number or pick the text, or clear the override',
+    });
   });
 
   it('starts the editor from the text the cell prints', () => {
     expect(overrideDraftFor(cellOf('B.r15.year'))).toBe('מעל 200');
     expect(overrideDraftFor(cellOf('B.r12.avg'))).toBe('9.5');
-    expect(overrideDraftFor(cellOf('B.r12.avg'), { cellId: 'x', textValue: 'מעל 75' })).toBe('מעל 75');
+    expect(overrideDraftFor(cellOf('B.r12.avg'), { cellId: 'x', textValue: 'מעל 75' })).toBe(
+      'מעל 75',
+    );
   });
 
   it('sends a text override as a text member and a number as a number', () => {
@@ -106,7 +116,10 @@ describe('the nexus ratio override', () => {
   it('is a percentage from 0 to 100', () => {
     const range = overrideRangeOf('D.r27.total');
     expect(range).toEqual({ min: 0, max: 100 });
-    expect(parseOverrideDraft('PERCENT', '87.5', { range })).toEqual({ ok: true, value: { numberValue: 87.5 } });
+    expect(parseOverrideDraft('PERCENT', '87.5', { range })).toEqual({
+      ok: true,
+      value: { numberValue: 87.5 },
+    });
     expect(parseOverrideDraft('PERCENT', '130', { range })).toEqual({
       ok: false,
       error: 'Enter a number from 0 to 100',

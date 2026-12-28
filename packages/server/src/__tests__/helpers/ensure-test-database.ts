@@ -1,6 +1,11 @@
 import pg from 'pg';
 import { isLocalDatabaseHost } from '../../../../migrations/src/local-db-guard.js';
-import { assertTestDatabaseIsLocal, TEST_DATABASE_NAME, testDbConfig } from './test-db-config.js';
+import {
+  assertTestDatabaseIsLocal,
+  TEST_DATABASE_NAME,
+  testDbConfig,
+  type TestDatabaseName,
+} from './test-db-config.js';
 
 /** Every Postgres server has this one. It is only used to create the test database from. */
 const MAINTENANCE_DATABASE = 'postgres';
@@ -49,7 +54,8 @@ async function withClient<T>(database: string, use: (client: pg.Client) => Promi
 }
 
 /**
- * Make sure the harness's own database exists. Resolves to true when this call created it.
+ * Make sure a database of the harness exists: the one the tests share, unless the caller names the
+ * demo seed's. Resolves to true when this call created it.
  *
  * The harness never uses the database `POSTGRES_DB` names (see `TEST_DATABASE_NAME`), so on a
  * developer machine its database is usually not there the first time. Asking everyone to
@@ -72,34 +78,36 @@ async function withClient<T>(database: string, use: (client: pg.Client) => Promi
  *
  * Migrating the database is the caller's next step (`runMigrationsIfNeeded`).
  */
-export async function ensureTestDatabase(): Promise<boolean> {
+export async function ensureTestDatabase(
+  database: TestDatabaseName = TEST_DATABASE_NAME,
+): Promise<boolean> {
   // The same check every other connection of the harness makes. It comes first here as well:
   // this function connects, and the branch below can create a database.
   assertTestDatabaseIsLocal();
 
-  if (await testDatabaseExists()) {
+  if (await testDatabaseExists(database)) {
     return false;
   }
 
   if (!isLocalDatabaseHost(testDbConfig.host)) {
     throw new Error(
       [
-        `The test database "${TEST_DATABASE_NAME}" does not exist on ${testDbConfig.host}.`,
+        `The test database "${database}" does not exist on ${testDbConfig.host}.`,
         '',
         'The test harness creates its database on a local server only. On any other server,',
-        `create "${TEST_DATABASE_NAME}" there yourself before running the tests.`,
+        `create "${database}" there yourself before running the tests.`,
       ].join('\n'),
     );
   }
 
   try {
-    // An identifier cannot be a query parameter. The name is the constant above.
+    // An identifier cannot be a query parameter. The name is one of the harness's constants.
     await withClient(MAINTENANCE_DATABASE, client =>
-      client.query(`CREATE DATABASE "${TEST_DATABASE_NAME}"`),
+      client.query(`CREATE DATABASE "${database}"`),
     );
   } catch (error) {
     for (let attempt = 1; attempt <= RECHECKS_AFTER_FAILED_CREATE; attempt++) {
-      if (await testDatabaseExists().catch(() => false)) {
+      if (await testDatabaseExists(database).catch(() => false)) {
         return false;
       }
       await new Promise(resolve => setTimeout(resolve, RECHECK_DELAY_MS));
@@ -109,10 +117,10 @@ export async function ensureTestDatabase(): Promise<boolean> {
   return true;
 }
 
-/** Whether the harness's database is there. Any failure other than "it is not" is thrown. */
-async function testDatabaseExists(): Promise<boolean> {
+/** Whether the database is there. Any failure other than "it is not" is thrown. */
+async function testDatabaseExists(database: TestDatabaseName): Promise<boolean> {
   try {
-    await withClient(TEST_DATABASE_NAME, async () => {});
+    await withClient(database, async () => {});
     return true;
   } catch (error) {
     if (errorCode(error) === DATABASE_DOES_NOT_EXIST) {
@@ -146,11 +154,12 @@ async function testDatabaseExists(): Promise<boolean> {
 export async function withTestDatabaseSetupLock<T>(
   work: () => Promise<T>,
   {
+    database = TEST_DATABASE_NAME,
     pollMs = 250,
     giveUpAfterMs = 15 * 60 * 1000,
-  }: { pollMs?: number; giveUpAfterMs?: number } = {},
+  }: { database?: TestDatabaseName; pollMs?: number; giveUpAfterMs?: number } = {},
 ): Promise<T> {
-  return withClient(TEST_DATABASE_NAME, async client => {
+  return withClient(database, async client => {
     const waitingSince = Date.now();
     for (;;) {
       const { rows } = await client.query<{ locked: boolean }>(
@@ -160,7 +169,7 @@ export async function withTestDatabaseSetupLock<T>(
       if (rows[0]?.locked === true) break;
       if (Date.now() - waitingSince >= giveUpAfterMs) {
         throw new Error(
-          `Another run has been setting up the test database "${TEST_DATABASE_NAME}" for more ` +
+          `Another run has been setting up the test database "${database}" for more ` +
             `than ${Math.round(giveUpAfterMs / 60_000)} minutes. Giving up waiting for it.`,
         );
       }

@@ -8,6 +8,7 @@ import {
 } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import {
   decorateLedgerRecords,
@@ -149,6 +150,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       .getAllFinancialEntities();
 
     const financialEntitiesDict = new Map(financialEntities.map(entity => [entity.id, entity]));
+    const classificationTimeline = await injector.get(ClassificationHistoryProvider).getTimeline();
 
     const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
     for (let ledgerYear = fromYear; ledgerYear <= year; ledgerYear++) {
@@ -157,7 +159,11 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
 
     ledgerRecords.map(record => {
       const year = getTimelessDateYear(record.invoice_date);
-      const [decoratedRecord] = decorateLedgerRecords([record], financialEntitiesDict);
+      // with the sort codes the entities had in the record's tax year
+      const [decoratedRecord] = decorateLedgerRecords(
+        [record],
+        classificationTimeline.entitiesByIdAt(financialEntitiesDict, year),
+      );
       decoratedLedgerByYear.get(year)?.push(decoratedRecord);
     });
 

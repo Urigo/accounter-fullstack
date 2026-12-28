@@ -287,6 +287,22 @@ import migration_2026_12_22T15_00_00_security_execution_event_date_overrides fro
 import migration_2026_12_22T16_00_00_year_end_financial_charges from './actions/2026-12-22T16-00-00.year-end-financial-charges.js';
 import migration_2026_12_23T10_00_00_swift_fee_per_transfer from './actions/2026-12-23T10-00-00.swift-fee-per-transfer.js';
 import migration_2026_12_24T10_00_00_saved_report_views from './actions/2026-12-24T10-00-00.saved-report-views.js';
+import migration_2026_12_24T12_00_00_workspace_requests from './actions/2026-12-24T12-00-00.workspace-requests.js';
+import migration_2026_12_24T14_00_00_user_accounts_merge_split_identities from './actions/2026-12-24T14-00-00.user-accounts-merge-split-identities.js';
+import migration_2026_12_24T15_00_00_own_sign_in from './actions/2026-12-24T15-00-00.own-sign-in.js';
+import migration_2026_12_24T15_10_00_access_tokens from './actions/2026-12-24T15-10-00.access-tokens.js';
+import migration_2026_12_24T15_20_00_oauth_server from './actions/2026-12-24T15-20-00.oauth-server.js';
+import migration_2026_12_24T15_30_00_people_by_account from './actions/2026-12-24T15-30-00.people-by-account.js';
+import migration_2026_12_26T10_00_00_classification_history from './actions/2026-12-26T10-00-00.classification-history.js';
+import migration_2026_12_27T10_00_00_ledger_records_locked_trigger from './actions/2026-12-27T10-00-00.ledger-records-locked-trigger.js';
+import migration_2026_12_27T12_00_00_retained_earnings_tax_category from './actions/2026-12-27T12-00-00.retained-earnings-tax-category.js';
+import migration_2026_12_27T14_00_00_financial_statements from './actions/2026-12-27T14-00-00.financial-statements.js';
+import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2026-12-27T16-00-00.otsar-hahayal-conversions.js';
+import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/2026-12-27T17-35-00.ledger-year-end-balances.js';
+import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
+import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
+import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
+import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from './actions/2026-12-28T14-00-00.poalim-securities-commissions-are-fees.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -578,6 +594,22 @@ export const MIGRATIONS = [
   migration_2026_12_22T16_00_00_year_end_financial_charges,
   migration_2026_12_23T10_00_00_swift_fee_per_transfer,
   migration_2026_12_24T10_00_00_saved_report_views,
+  migration_2026_12_24T12_00_00_workspace_requests,
+  migration_2026_12_26T10_00_00_classification_history,
+  migration_2026_12_27T10_00_00_ledger_records_locked_trigger,
+  migration_2026_12_27T12_00_00_retained_earnings_tax_category,
+  migration_2026_12_27T14_00_00_financial_statements,
+  migration_2026_12_27T16_00_00_otsar_hahayal_conversions,
+  migration_2026_12_27T17_35_00_ledger_year_end_balances,
+  migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
+  migration_2026_12_28T10_00_00_form_973_tools_in_israel,
+  migration_2026_12_28T12_00_00_depreciation_category_accounts,
+  migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees,
+  migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
+  migration_2026_12_24T15_00_00_own_sign_in,
+  migration_2026_12_24T15_10_00_access_tokens,
+  migration_2026_12_24T15_20_00_oauth_server,
+  migration_2026_12_24T15_30_00_people_by_account,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

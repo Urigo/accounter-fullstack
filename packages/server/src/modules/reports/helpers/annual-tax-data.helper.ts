@@ -5,6 +5,8 @@ import {
   timelessDateFromParts,
 } from '../../../shared/helpers/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
+import type { ClassificationTimeline } from '../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
@@ -33,6 +35,11 @@ export type AnnualTaxData = {
   financialEntities: IGetAllFinancialEntitiesResult[];
   financialEntitiesById: Map<string, IGetAllFinancialEntitiesResult>;
   sortCodes: IGetAllSortCodesResult[];
+  /**
+   * What the entities and sort codes were classified as in earlier tax years. The entities and
+   * sort codes above carry their current classification: read a year through this.
+   */
+  classificationTimeline: ClassificationTimeline;
   /** Decorated (sort-coded) ledger of `year` and the two years before it (R&D, section 20A). */
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>;
   /** Decorated ledger of `year` alone. */
@@ -52,7 +59,12 @@ export type AnnualTaxData = {
 /** An owner's ledger up to the end of a tax year, with the entities and sort codes it is read against. */
 export type OwnerLedger = Pick<
   AnnualTaxData,
-  'ledgerRecords' | 'ledgerByYear' | 'financialEntities' | 'financialEntitiesById' | 'sortCodes'
+  | 'ledgerRecords'
+  | 'ledgerByYear'
+  | 'financialEntities'
+  | 'financialEntitiesById'
+  | 'sortCodes'
+  | 'classificationTimeline'
 >;
 
 /**
@@ -70,11 +82,12 @@ export async function loadOwnerLedger(
 ): Promise<OwnerLedger> {
   const fromDate = timelessDateFromParts(1990, 1, 1); // TODO: maybe take company init date as from date
   const toDate = endOfTimelessYear(year);
-  const [ledgerRecords, financialEntities, sortCodes] = await Promise.all([
+  const [ledgerRecords, financialEntities, sortCodes, classificationTimeline] = await Promise.all([
     // the report is per business: read that business's books, not the session's default owner
     injector.get(LedgerProvider).getLedgerRecordsByDates({ fromDate, toDate, ownerId }),
     injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
     injector.get(SortCodesProvider).getAllSortCodes(),
+    injector.get(ClassificationHistoryProvider).getTimeline(),
   ]);
 
   const financialEntitiesById = new Map<string, IGetAllFinancialEntitiesResult>(
@@ -88,7 +101,14 @@ export async function loadOwnerLedger(
     yearRecords.push(record);
     ledgerByYear.set(recordYear, yearRecords);
   }
-  return { ledgerRecords, ledgerByYear, financialEntities, financialEntitiesById, sortCodes };
+  return {
+    ledgerRecords,
+    ledgerByYear,
+    financialEntities,
+    financialEntitiesById,
+    sortCodes,
+    classificationTimeline,
+  };
 }
 
 /**
@@ -114,18 +134,25 @@ export async function loadAnnualTaxData(
   /** The owner's admin context (tax categories), when the caller already read it */
   adminContext?: AdminContext,
 ): Promise<AnnualTaxData> {
-  const { ledgerRecords, ledgerByYear, financialEntities, financialEntitiesById, sortCodes } =
-    ledger ?? (await loadOwnerLedger(injector, ownerId, year));
+  const {
+    ledgerRecords,
+    ledgerByYear,
+    financialEntities,
+    financialEntitiesById,
+    sortCodes,
+    classificationTimeline,
+  } = ledger ?? (await loadOwnerLedger(injector, ownerId, year));
 
   // Tax adjustments use the same computation as the tax report (annual workflow step 13). R&D is
   // deducted over three years (section 20A), so it needs the two preceding years as well. All
   // three years are filled here, rather than relying on `calculateCumulativeRnDExpenses` caching
   // the years it computes into the map it is given.
-  const yearsProfitLoss = profitLossByYears(ledgerRecords, financialEntitiesById, [
-    year - 2,
-    year - 1,
-    year,
-  ]);
+  const yearsProfitLoss = profitLossByYears(
+    ledgerRecords,
+    financialEntitiesById,
+    [year - 2, year - 1, year],
+    classificationTimeline,
+  );
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
   const profitLossByYear = new Map<number, ProfitLossReportAmounts>();
   for (const [ledgerYear, { decoratedLedgerRecords, amounts }] of yearsProfitLoss) {
@@ -151,6 +178,7 @@ export async function loadAnnualTaxData(
     financialEntities,
     financialEntitiesById,
     sortCodes,
+    classificationTimeline,
     decoratedLedgerByYear,
     decoratedLedgerRecords,
     profitLoss,

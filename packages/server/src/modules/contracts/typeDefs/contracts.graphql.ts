@@ -20,7 +20,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a client contract: term, amount, billing cycle, document type, product, plan, purchase orders, remarks or active state. Omitted or null fields keep their value, so remarks, product, plan and msCloud cannot be cleared here; purchaseOrders replaces the whole list. Set isActive to false to retire a contract without deleting it. "
+    " Update a client contract: term, amount, billing cycle, document type, product, plan, purchase orders, remarks or active state. Omitted or null fields keep their value; list remarks or msCloud in clearFields to empty them. Product and plan cannot be cleared; purchaseOrders replaces the whole list. Set isActive to false to retire a contract without deleting it. "
     updateContract(contractId: UUID!, input: UpdateContractInput!): Contract!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -80,6 +80,26 @@ export default gql`
     msCloud: URL
     " number of operations per month the contract includes "
     operationsLimit: BigInt!
+    " what a year of the contract is worth, in its currency: the amount of an annual contract, twelve times that of a monthly one "
+    annualValue: FinancialAmount!
+    " why no document can be drafted from the contract; null when one can. Drafting several contracts at once fails when any of them has a blocker "
+    issueBlocker: ContractIssueBlocker
+  }
+
+  " what stops a document from being drafted from a contract "
+  enum ContractIssueBlocker {
+    " the client has no Green Invoice id "
+    CLIENT_NOT_IN_GREEN_INVOICE
+    " the contract names no product "
+    MISSING_PRODUCT
+    " the contract names no subscription plan "
+    MISSING_PLAN
+  }
+
+  " the optional fields of a contract that updateContract can empty "
+  enum ContractClearableField {
+    REMARKS
+    MS_CLOUD
   }
 
   " contract billing cycle "
@@ -162,5 +182,7 @@ export default gql`
     isActive: Boolean
     " number of operations per month the contract includes, as a full count "
     operationsLimit: BigInt
+    " fields to empty, whatever value the input gives them "
+    clearFields: [ContractClearableField!]
   }
 `;

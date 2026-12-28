@@ -56,6 +56,21 @@ vi.mock('../migrating-substep.js', () => ({
   MigratingSubsteps: () => React.createElement('div', { 'data-testid': 'migrating-substeps' }),
 }));
 
+vi.mock('../continuing-check.js', () => ({
+  ContinuingOpeningBalanceCheck: ({
+    initialStatus,
+    initialNotes,
+  }: {
+    initialStatus?: string;
+    initialNotes?: string | null;
+  }) =>
+    React.createElement('div', {
+      'data-testid': 'continuing-check',
+      'data-initial-status': initialStatus ?? '',
+      'data-initial-notes': initialNotes ?? '',
+    }),
+}));
+
 vi.mock('../../step-base.js', () => ({
   BaseStepCard: ({
     status,
@@ -176,9 +191,9 @@ describe('Step03OpeningBalance', () => {
     const card = container.querySelector('[data-testid="base-step-card"]');
     expect(card?.getAttribute('data-status')).toBe('completed');
 
-    const approval = container.querySelector('[data-testid="approval-control"]');
-    expect(approval?.getAttribute('data-initial-status')).toBe('COMPLETED');
-    expect(approval?.getAttribute('data-initial-notes')).toBe('already reviewed');
+    const check = container.querySelector('[data-testid="continuing-check"]');
+    expect(check?.getAttribute('data-initial-status')).toBe('COMPLETED');
+    expect(check?.getAttribute('data-initial-notes')).toBe('already reviewed');
 
     await cleanup();
   });
@@ -362,7 +377,7 @@ describe('Step03OpeningBalance', () => {
     await cleanup();
   });
 
-  it('renders ApprovalControl but not MigratingSubsteps for CONTINUING userType', async () => {
+  it('renders the opening balance check but not MigratingSubsteps for CONTINUING userType', async () => {
     const { container, cleanup } = await renderStep03({
       openingState: {
         fetching: false,
@@ -372,7 +387,7 @@ describe('Step03OpeningBalance', () => {
       manualData: [],
     });
 
-    expect(container.querySelector('[data-testid="approval-control"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="continuing-check"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="migrating-substeps"]')).toBeNull();
 
     await cleanup();

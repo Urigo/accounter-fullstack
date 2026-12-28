@@ -1,9 +1,10 @@
 import { useCallback, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import { DynamicReportSnapshotDocument, type AccountantStatus } from '../../../../gql/graphql.js';
+import { type AccountantStatus } from '../../../../gql/graphql.js';
 import type { DynamicReportLeafApprovalInput } from '../../../../gql/schema-types.js';
 import { t } from '../../../../i18n/index.js';
+import type { UseBaselineDiffQuery } from '../../../../relay/__generated__/UseBaselineDiffQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../../relay/fetch-complete-answer.js';
 import {
   applyBulk,
   applyOverride,
@@ -24,7 +25,7 @@ import {
 } from '../utils/approvals.js';
 import type { Baseline } from '../utils/diff.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
-import type { BaselineSnapshot } from './use-baseline-diff.js';
+import { baselineSnapshotQuery, type BaselineSnapshot } from './use-baseline-diff.js';
 
 export type ApprovalLayerInput = {
   reportTree: FlatNode<CustomData>[];
@@ -167,8 +168,6 @@ export function useApprovalLayer({
     [setApprovalOverrides, reportTree, leafStatuses],
   );
 
-  const client = useClient();
-
   // The statuses a Resave or Capture sends. The server stamps them against the newest comparable
   // snapshot, so they have to be that snapshot's statuses plus the staged ones. When it is the
   // baseline on screen (or there is none) that is exactly effectiveStatuses. While an older baseline
@@ -190,15 +189,16 @@ export function useApprovalLayer({
     if (!latestBaselineId || baselineSnapshot?.id === latestBaselineId) {
       return buildApprovalsInput(reportTree, effectiveStatuses);
     }
-    const { data, error } = await client
-      .query(
-        DynamicReportSnapshotDocument,
-        { id: latestBaselineId },
-        { requestPolicy: 'network-only' },
-      )
-      .toPromise();
-    const latest = data?.dynamicReportSnapshot;
-    if (error || !latest) {
+    let latest: BaselineSnapshot | null = null;
+    try {
+      const data = await fetchCompleteAnswer<UseBaselineDiffQuery>(baselineSnapshotQuery, {
+        id: latestBaselineId,
+      });
+      latest = data.dynamicReportSnapshot ?? null;
+    } catch (error) {
+      console.error('Failed to load the latest baseline', error);
+    }
+    if (!latest) {
       toast.error(t('Error'), {
         description: t('Could not load the latest save’s statuses, so nothing was saved'),
       });
@@ -217,7 +217,6 @@ export function useApprovalLayer({
     baselineSnapshot,
     reportTree,
     effectiveStatuses,
-    client,
     fromDate,
     toDate,
     scopeOwnerId,

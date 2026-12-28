@@ -1,7 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Form1214RelatedCompaniesSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import type { FragmentType } from '../../../../../gql/index.js';
+import type { RelatedCompaniesSection_report$key } from '../../../../../relay/__generated__/RelatedCompaniesSection_report.graphql.js';
 import { Form1214ReportProvider } from '../report-context.js';
 import { Form1214RelatedCompaniesSection } from '../sections/related-companies-section.js';
 import {
@@ -23,6 +22,11 @@ const { updateMock } = vi.hoisted(() => ({
   updateMock: vi.fn<(variables: UpdateVariables, blockName: string) => Promise<boolean>>(),
 }));
 
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../../../../../hooks/use-update-report-1214-profile.js', () => ({
   useUpdateReport1214Profile: () => ({ updateReport1214Profile: updateMock, fetching: false }),
 }));
@@ -36,13 +40,11 @@ type Company = {
   assessingOfficeCode: number | null;
 };
 
-function report(
-  companies: Company[],
-): FragmentType<typeof Form1214RelatedCompaniesSectionFragmentDoc> {
+function report(companies: Company[]): RelatedCompaniesSection_report$key {
   return {
     id: 'report',
     profile: { id: 'profile', relatedCompanies: companies },
-  } as unknown as FragmentType<typeof Form1214RelatedCompaniesSectionFragmentDoc>;
+  } as unknown as RelatedCompaniesSection_report$key;
 }
 
 const SAVED: Company[] = [

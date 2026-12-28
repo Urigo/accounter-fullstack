@@ -71,7 +71,7 @@ export default gql`
       @agent(external: true)
   }
 
-  " result type for issueGreenInvoiceDocuments" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for issueGreenInvoiceDocuments"
   type GenerateDocumentsResult {
     " always true, even when some or all of the documents failed: check errors "
     success: Boolean!

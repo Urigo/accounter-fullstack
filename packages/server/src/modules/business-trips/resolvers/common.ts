@@ -43,7 +43,7 @@ export const commonBusinessTripExpenseFields: BusinessTripsModule.BusinessTripEx
         .get(TransactionsProvider)
         .transactionByIdLoader.loadMany(DbTripExpense.transaction_ids);
 
-      const [transactions] = await Promise.all([transactionsPromise]);
+      const transactions = await transactionsPromise;
 
       const allTransactions = transactions.filter(
         transaction => transaction && !(transaction instanceof Error),

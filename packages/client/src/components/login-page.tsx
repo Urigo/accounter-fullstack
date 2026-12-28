@@ -6,8 +6,15 @@ import { t } from '../i18n/index.js';
 import { AUTH0_ERROR_MESSAGES } from '../lib/auth0-errors.js';
 import { clearStoredAuth0Session } from '../lib/auth0-session.js';
 import { ROUTES } from '../router/routes.js';
+import { NewcomerNote, SignInFrame } from './sign-in/sign-in-frame.js';
 import { Button } from './ui/button.js';
 
+/**
+ * The one screen between the app and Auth0's hosted sign-in. It is where a visitor lands who opens
+ * an app address without a session, so it says who can sign in and where everyone else should go:
+ * the name of the sign-in provider means nothing to them. (With Accounter's own sessions the screen
+ * is `SignInPage`.)
+ */
 export function LoginPage(): ReactElement {
   const { isAuthenticated, isLoading } = useAuth0();
   const login = useLogin();
@@ -46,37 +53,39 @@ export function LoginPage(): ReactElement {
   }, [isReauthFlow]);
 
   return (
-    <div className="w-full flex flex-col justify-center items-center h-screen lg:grid lg:min-h-[200px] lg:grid-cols-2 xl:min-h-screen">
-      <div className="flex items-center justify-center">
-        <div className="space-y-8 w-[320px]">
-          <div className="grid gap-2 text-center">
-            <h1 className="text-3xl font-bold">Accounter</h1>
-            <h2 className="text-3xl font-bold">{t('Sign In')}</h2>
-            <p className="text-balance text-muted-foreground">
-              {t('Use your Auth0 account to continue')}
-            </p>
-            {authError ? <p className="text-sm text-destructive">{authError}</p> : null}
-          </div>
+    <SignInFrame
+      title={t('Sign In')}
+      description={t(
+        'Sign in with the email address you use for Accounter, or the one you were invited with.',
+      )}
+      error={authError}
+    >
+      <Button
+        onClick={() => login({ returnTo, isReauth: isReauthFlow })}
+        className="w-full font-semibold"
+        disabled={isLoading}
+      >
+        {isLoading ? t('Preparing sign in...') : t('Continue to sign in')}
+      </Button>
 
+      {/* Someone whose session ran out has a workspace: nothing to tell them about getting one. */}
+      {isReauthFlow ? null : (
+        <NewcomerNote>
+          <p className="text-balance">
+            {t('New here? Create a login and request a workspace for your company.')}
+          </p>
+          {/* The hosted sign-up form. A new login has no workspace, so it lands on the screen
+              the request is sent from. */}
           <Button
-            onClick={() => login({ returnTo, isReauth: isReauthFlow })}
-            className="w-full font-semibold"
+            variant="outline"
+            onClick={() => login({ returnTo, signUp: true })}
+            className="w-full"
             disabled={isLoading}
           >
-            {isLoading ? t('Preparing sign in...') : t('Continue with Auth0')}
+            {t('Create a login')}
           </Button>
-        </div>
-      </div>
-
-      <div className="hidden bg-muted lg:block bg-black rounded-ss-3xl rounded-es-3xl">
-        <div className="flex flex-row justify-center items-center h-screen">
-          <img
-            src="../../icons/guild-logo.svg"
-            alt={t('Guild logo')}
-            className="w-[100px] h-[100px] object-cover"
-          />
-        </div>
-      </div>
-    </div>
+        </NewcomerNote>
+      )}
+    </SignInFrame>
   );
 }

@@ -8,6 +8,7 @@ import {
   type NodeChange,
 } from '../utils/diff.js';
 import { REPORT_ROOT } from '../utils/report-tree.js';
+import { splitBySign } from '../utils/sign-split.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
 
 // ── fixture helpers ───────────────────────────────────────────────────────────
@@ -405,3 +406,46 @@ describe('findNewEntityIds', () => {
     expect(findNewEntityIds([], previous).size).toBe(0);
   });
 });
+
+describe('buildReportDiff — accounts split by the side of their balance', () => {
+  const rule = { side: 'debit' as const, branchId: 'advances' };
+  const suppliers = (): FlatNode<CustomData> => ({
+    ...branch('suppliers', REPORT_ROOT, 'Suppliers'),
+    data: { nodeType: 'synthetic-branch', isOpen: true, oppositeSide: rule },
+  });
+  const baseSuppliers = (): BaselineNode => ({
+    ...baseBranch('suppliers', REPORT_ROOT, 'Suppliers'),
+    data: { nodeType: 'synthetic-branch', isOpen: true, oppositeSide: rule },
+  });
+  const baselineTree = [
+    baseBranch('advances', REPORT_ROOT, 'Advances'),
+    baseSuppliers(),
+    baseLeaf('e-1', 'suppliers'),
+  ];
+
+  it('splits the baseline by its own rule, so an unchanged split shows no change', () => {
+    // e-1 was paid ahead then and now: shown under advances on both sides
+    const current = splitBySign([
+      branch('advances', REPORT_ROOT, 'Advances'),
+      suppliers(),
+      leaf('e-1', 'suppliers', 200),
+    ]);
+    const diff = buildReportDiff(current, baseline(baselineTree, { 'e-1': 200 }));
+    expect(diff.byNodeId.get('e-1')).toBeUndefined();
+    expect(diff.subtreeDelta.get('advances')).toBeUndefined();
+  });
+
+  it('reads an account whose balance changed side as moved', () => {
+    // e-1 was owed 100 at the baseline and has since been paid ahead 50
+    const current = splitBySign([
+      branch('advances', REPORT_ROOT, 'Advances'),
+      suppliers(),
+      leaf('e-1', 'suppliers', 50),
+    ]);
+    const diff = buildReportDiff(current, baseline(baselineTree, { 'e-1': -100 }));
+    expect(kinds(diff.byNodeId.get('e-1'))).toContain('moved');
+    expect(diff.subtreeDelta.get('advances')).toBe(50);
+    expect(diff.subtreeDelta.get('suppliers')).toBe(100);
+  });
+});
+

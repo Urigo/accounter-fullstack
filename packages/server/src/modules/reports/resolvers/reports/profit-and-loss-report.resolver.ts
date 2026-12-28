@@ -16,6 +16,7 @@ import {
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
@@ -58,6 +59,7 @@ export const profitAndLossReport: ResolverFn<
     ledgerRecords,
     financialEntitiesDict,
     years,
+    await injector.get(ClassificationHistoryProvider).getTimeline(),
   )) {
     const {
       revenue,
@@ -97,7 +99,8 @@ export const profitAndLossReport: ResolverFn<
   }
 
   return {
-    id: `profit-and-loss-${reportYear}`,
+    // The reference years are part of what the report holds.
+    id: ['profit-and-loss', reportYear, ...referenceYears].join('-'),
     report: yearlyReports.find(report => report.year === reportYear)!,
     reference: yearlyReports.filter(report => report.year !== reportYear),
   };

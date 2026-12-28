@@ -27,7 +27,7 @@ export interface RenameTemplateDialogRef {
 
 type Props = {
   setSelectedTemplateName: (name: string) => void;
-  refetchAllTemplates: (opts?: { requestPolicy: 'network-only' }) => void;
+  refetchAllTemplates: () => void;
   currentTemplate: Template | null;
   setCurrentTemplate: Dispatch<SetStateAction<Template | null>>;
 };
@@ -63,7 +63,7 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
           prev ? ({ ...prev, id: result.id, name: result.name } as Template) : null,
         );
         setSelectedTemplateName(result.name);
-        refetchAllTemplates({ requestPolicy: 'network-only' });
+        refetchAllTemplates();
       }
       setTemplateRenameDialogOpen(false);
       setTemplateRenameValue('');

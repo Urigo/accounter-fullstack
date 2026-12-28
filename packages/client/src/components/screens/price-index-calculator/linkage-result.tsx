@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { ArrowRight, Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import type { PriceIndexCalculatorLinkageQuery, PriceIndexMode } from '../../../gql/graphql.js';
+import type { PriceIndexMode } from '../../../gql/schema-types.js';
 import {
   formatStringifyAmount,
   formatTimelessDate,
@@ -8,6 +8,7 @@ import {
 } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type { PriceIndexCalculatorLinkageQuery$data } from '../../../relay/__generated__/PriceIndexCalculatorLinkageQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Badge } from '../../ui/badge.js';
@@ -20,7 +21,7 @@ import {
   type CalculatorInput,
 } from './helpers.js';
 
-type Linkage = PriceIndexCalculatorLinkageQuery['priceIndexLinkage'];
+type Linkage = PriceIndexCalculatorLinkageQuery$data['priceIndexLinkage'];
 type IndexValue = Linkage['fromIndex'];
 
 function Stat({

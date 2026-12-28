@@ -30,7 +30,7 @@ export default gql`
     giveMyPayslipConsent: Worker! @requiresAuth
   }
 
-  " the caller's own payroll " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a view of Worker
+  " the caller's own payroll "
   type MyPayroll {
     worker: Worker!
     " payslips of finalized runs, newest first "

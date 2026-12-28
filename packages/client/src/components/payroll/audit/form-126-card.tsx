@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { FileDown } from 'lucide-react';
-import { PayrollFormKind } from '../../../gql/graphql.js';
+import { PayrollFormKind } from '../../../gql/schema-types.js';
 import {
   useDownloadForm126File,
   useDownloadPayrollForm,

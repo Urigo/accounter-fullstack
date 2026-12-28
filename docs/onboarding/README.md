@@ -12,41 +12,49 @@ The steps are the same; only who performs them and where the database is differ.
 
 ## The path
 
-| #   | Step                               | Who             | Where it lives                                                                        |
-| --- | ---------------------------------- | --------------- | ------------------------------------------------------------------------------------- |
-| 1   | Create the tenant                  | Super-admin     | `bootstrapNewClient` — [super-admin runbook](../super-user/super-admin-runbook.md)    |
-| 2   | Invite the owner and sign in       | Operator, owner | Invitation link, Auth0 Universal Login                                                |
-| 3   | Fill in the business details       | Owner           | Client: business settings                                                             |
-| 4   | Create the financial accounts      | Owner           | Client: financial accounts                                                            |
-| 5   | Create a scraper API key           | Owner           | `generateApiKey(name, roleId: "scraper")`                                             |
-| 6   | Connect banks and cards            | Owner           | [`@accounter/scraper-app`](../../packages/scraper-app/README.md)                      |
-| 7   | Run the scrape                     | Owner           | Scraper app, **Run** tab                                                              |
-| 8   | Set businesses, descriptions, tags | Owner or agent  | Client, or the [MCP server](../../packages/mcp-server/README.md)'s `accounter_mutate` |
+| #   | Step                               | Who             | Where it lives                                                                                  |
+| --- | ---------------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+| 1   | Create the tenant                  | Super-admin     | `/admin`, or `bootstrapNewClient` — [super-admin runbook](../super-user/super-admin-runbook.md) |
+| 2   | Invite the owner and sign in       | Operator, owner | Invitation link or `/welcome`                                                                   |
+| 3   | Fill in the business details       | Owner           | Client: business settings                                                                       |
+| 4   | Create the financial accounts      | Owner           | Client: financial accounts                                                                      |
+| 5   | Create a scraper API key           | Owner           | `generateApiKey(name, roleId: "scraper")`                                                       |
+| 6   | Connect banks and cards            | Owner           | [`@accounter/scraper-app`](../../packages/scraper-app/README.md)                                |
+| 7   | Run the scrape                     | Owner           | Scraper app, **Run** tab                                                                        |
+| 8   | Set businesses, descriptions, tags | Owner or agent  | Client, or the [MCP server](../../packages/mcp-server/README.md)'s `accounter_mutate`           |
 
 ### 1. Create the tenant
 
-There is no screen for this yet. A super-admin calls `bootstrapNewClient` (see the runbook for the
-mutation and what it creates). Things to know:
+In a deployed Accounter the owner can ask for the tenant themselves. They sign in, land on
+`/welcome` ("No workspace yet") and send the request form there: the company's name and number, its
+banks and cards, and optionally the accountant. A super-admin sees it in the **Requests** tab of
+`/admin` and approves it, which opens the create-tenant form filled from the request. See
+[Workspace Requests](../super-user/super-admin-runbook.md#workspace-requests) in the runbook.
+
+Without a request, a super-admin creates the tenant from `/admin` (**Create tenant**), or calls
+`bootstrapNewClient` (see the runbook for the mutation and what it creates). Things to know:
 
 - The business id is derived from `businessName`. Two tenants cannot share a name, and renaming
   later does not change the id.
-- The mutation creates a blocked Auth0 user for `ownerEmail` inside the same database transaction.
-  If the transaction rolls back afterwards, the Auth0 user stays.
 - The super-admin who runs it becomes an owner of the new tenant alongside the invited owner. Check
   the memberships afterwards and remove what should not stay.
 
 ### 2. Invite the owner
 
-`bootstrapNewClient` returns an `invitationToken`. Nothing sends it: build the acceptance link and
-send it yourself.
+Creating the tenant emails the owner an invitation, if the server has an email provider. If it has
+none, or sending failed, `/admin` says so and shows the link once, with a copy button: send it
+yourself.
+
+An owner whose tenant was created for their workspace request does not need the link. The invitation
+is for the address they asked with, so it also appears under "You've been invited" on `/welcome`,
+and the address pitfall below does not arise.
 
 - **Use the address the owner actually signs in with.** If they use "Sign in with Google" and their
   Gmail address is an alias of a Google Workspace account, Google reports the Workspace address. The
-  invitation is then for a different email and acceptance fails with "Invalid invitation token". Ask
-  which address their Google account shows before creating the tenant.
-- A user who signs in before opening the link lands on `/welcome`. If Auth0 reports their email as
-  verified (Google sign-in does), the screen lists the invitation and they can accept it there,
-  without the link. If it does not, the screen asks them to open the invitation link.
+  invitation is then for a different email, and accepting it says so and names both. They can sign
+  in with a link sent to the invited address, or you invite the other one.
+- Someone who signs in before opening the link lands on `/welcome`, which lists the invitation: they
+  can accept it there. Only when their address is not verified does it ask for the link.
 
 ### 3. Business details
 
@@ -63,7 +71,8 @@ skipped, depending on the source. A bank account needs both a bank number and a 
 ### 5. Scraper API key
 
 Uploads from the scraper app are authenticated with an API key that has the `scraper` role, created
-with `generateApiKey`. The key is shown once.
+under **Access Management → API Keys** (or with `generateApiKey`). The key is shown once, and it
+expires: after a year, unless you choose otherwise.
 
 ### 6. Connect banks and cards
 
@@ -137,8 +146,7 @@ These made the first onboarding slow. Each is a candidate for its own change.
 
 **For the user**
 
-- No screen to create a tenant, and the invitation is not sent.
-- Invitation errors do not say what is wrong (wrong email, not yet accepted).
+- A requester is not told that their workspace request was declined: they find out on `/welcome`.
 - The financial account form asks for fields that only make sense for one bank.
 - Nothing is categorised after the first scrape; there is no automatic first pass.
 - A card provider that locks the account gives no warning before the attempt that locks it.

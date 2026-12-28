@@ -32,6 +32,39 @@ Use-Case Registry → Seed Orchestrator → Validation Layer
   (fixtures + meta)    (DB population)      (integrity checks)
 ```
 
+### The demo company
+
+Next to the use-cases, the seed loads one invented company with a year of books:
+`packages/server/src/demo-fixtures/company/`. It is what the landing page's screenshots show, and it
+is meant to look like the books of a small Israeli software company: a bank account in three
+currencies and a credit card, customers invoiced every month (in shekels, dollars and euros),
+suppliers with tax invoices and receipts, four employees with a finalized payroll run for every
+month, the monthly VAT payments, currency conversions with exchange differences, and a few charges
+in the last month left unmatched or without a document, so the "to fix" states have something to
+show.
+
+- **Everything is invented.** The company, its customers, suppliers, employees, banks, account
+  numbers and amounts are made up for the fixture. Identity numbers use prefixes no real company or
+  person has, with a valid check digit so the forms accept them. Do not replace any of it with data
+  from real books.
+- **It is generated, not listed.** `buildDemoCompany()` (`company.ts`) builds every record from
+  fixed dates and a seeded pseudo-random source, so two runs give the same ids, dates and figures.
+  `__tests__/company.test.ts` holds it to its promises: the VAT payment of each month equals the
+  month's documents, the card settlement equals the month's purchases, the bank is never overdrawn,
+  payroll payments equal the payslips.
+- **It loads under the same admin business** as the use-cases, in a second transaction of the seed.
+- **English or Hebrew.** The names and descriptions exist in both; the figures, dates and ids are
+  the same. English is the default, and `--he` after the seed command loads the Hebrew wording.
+- **The seed writes no ledger for it.** The server writes a charge's ledger the first time the
+  charge is opened, as it does for scraped data. `generateDemoLedger()` (`generate-ledger.ts`) asks
+  a running server to do that for every charge at once and reports the ones that failed; the
+  screenshot script uses it and stops unless every charge that is meant to be complete got a
+  balanced ledger. `yarn validate:demo` counts the company's records and, where a ledger exists,
+  checks that it balances.
+- **Screenshots.** `yarn workspace @accounter/client screenshots` seeds the company into a database
+  of its own and retakes the landing page's pictures. See "Landing page screenshots" in
+  `packages/client/e2e/README.md`.
+
 ---
 
 ## Quick Start

@@ -1,18 +1,26 @@
 import pg from 'pg';
 import { expect, test, type Page } from '@playwright/test';
-import { GLOBEX, TAGGABLE } from './data.js';
+import { GLOBEX, TAGGABLE, WORKER } from './data.js';
 import { e2eDatabase } from './env.js';
-import { graphqlOperation } from './helpers.js';
+import { graphqlOperation, isRelayRequest, onBlocked } from './helpers.js';
 
 /**
  * Every screen opens: each address of the app, and every tab on it, in a production build against
- * the real server. A screen fails when it throws, shows the error page, or gets a GraphQL error.
+ * the real server. A screen fails when it throws, shows the error page, gets a GraphQL error or needs
+ * something the site's security headers block, and one that moved to Relay when it asks for something
+ * through urql.
  *
  * It says nothing about what a screen shows; it is here for a change that touches all of them, such
  * as a shared hook or a dependency upgrade. A new address belongs in `SCREENS`.
  */
 
-type Ids = { owner: string; business: string; taxCategory: string; charge: string };
+type Ids = {
+  owner: string;
+  business: string;
+  taxCategory: string;
+  charge: string;
+  worker: string;
+};
 
 const month = TAGGABLE.firstDate.slice(0, 7);
 const year = month.slice(0, 4);
@@ -60,6 +68,7 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     `/reports/1214?year=${year}`,
     `/reports/901a?year=${year}`,
     `/reports/973?year=${year}`,
+    `/reports/financial-statements?year=${year}`,
     '/reports/irs-codes',
     '/reports/yearly-ledger',
     `/reports/corporate-tax-ruling-compliance/${year}`,
@@ -67,27 +76,32 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/reports/cpi-calculator',
     '/reports/securities-semi-annual',
     '/reports/validate-reports',
-    '/workflows/annual-audit',
-    `/workflows/annual-audit/${year}`,
   ],
-  'payroll, trips, securities and the rest': () => [
+  payroll: ({ worker }) => [
     '/salaries',
     '/workers',
+    `/workers/${worker}`,
     '/payroll',
     '/payroll/audit',
     `/payroll/${month}`,
     '/pensions',
     '/me/payroll',
+  ],
+  'trips, securities and the rest': () => [
+    '/workflows/annual-audit',
+    `/workflows/annual-audit/${year}`,
     '/business-trips',
     '/bank-deposits',
     '/securities',
     '/securities/year-end-prices',
-    '/charts',
-    '/charts/monthly-income-expense',
+    '/account',
     '/admin',
     '/admin/agent-feedback',
   ],
 };
+
+/** The groups whose screens read everything through Relay (`src/relay/README.md`): none may go back. */
+const ON_RELAY: ReadonlySet<string> = new Set(['reports', 'payroll']);
 
 /** What the server answers for setup the seeded business does not have; the screens say so. */
 const NOT_SEEDED = [
@@ -111,9 +125,10 @@ test.beforeAll(async () => {
          (SELECT id FROM accounter_schema.financial_entities
           WHERE name = $2 AND type = 'business') AS business,
          (SELECT id FROM accounter_schema.financial_entities
-          WHERE owner_id = c.owner_id AND type = 'tax_category' ORDER BY name LIMIT 1) AS "taxCategory"
+          WHERE owner_id = c.owner_id AND type = 'tax_category' ORDER BY name LIMIT 1) AS "taxCategory",
+         (SELECT business_id FROM accounter_schema.employees WHERE last_name = $3) AS worker
        FROM accounter_schema.charges c WHERE c.user_description = $1 LIMIT 1`,
-      [TAGGABLE.descriptions[0], GLOBEX.counterparty],
+      [TAGGABLE.descriptions[0], GLOBEX.counterparty, WORKER.lastName],
     );
     ids = rows[0];
   } finally {
@@ -122,7 +137,7 @@ test.beforeAll(async () => {
 });
 
 /** Collects what goes wrong on the page, and tells when it stopped asking the server for things. */
-function watch(page: Page) {
+function watch(page: Page, onRelay: boolean) {
   const problems: string[] = [];
   let screen = '';
   let open = 0;
@@ -135,10 +150,15 @@ function watch(page: Page) {
     problems.push(`${screen}: ${problem}`);
   };
   page.on('pageerror', error => add(error.message));
+  onBlocked(page, add);
   page.on('request', request => {
-    if (graphqlOperation(request)) {
+    const operation = graphqlOperation(request);
+    if (operation) {
       open++;
       last = Date.now();
+      if (onRelay && !isRelayRequest(request)) {
+        add(`${operation.operationName} went out through urql`);
+      }
     }
   });
   page.on('requestfailed', request => {
@@ -179,8 +199,8 @@ function watch(page: Page) {
 }
 
 /** Opens the screens left in the queue, one after another, and clicks through the tabs of each. */
-async function visit(page: Page, queue: string[]): Promise<string[]> {
-  const app = watch(page);
+async function visit(page: Page, queue: string[], onRelay: boolean): Promise<string[]> {
+  const app = watch(page, onRelay);
   for (let url = queue.shift(); url; url = queue.shift()) {
     await app.open(url);
     const tabs = page.getByRole('main').last().getByRole('tab');
@@ -199,7 +219,9 @@ for (const [group, screens] of Object.entries(SCREENS)) {
     test.setTimeout(120_000);
     const queue = screens(ids);
     const problems = await Promise.all(
-      Array.from({ length: PAGES }, async () => visit(await context.newPage(), queue)),
+      Array.from({ length: PAGES }, async () =>
+        visit(await context.newPage(), queue, ON_RELAY.has(group)),
+      ),
     );
     expect(problems.flat()).toEqual([]);
   });

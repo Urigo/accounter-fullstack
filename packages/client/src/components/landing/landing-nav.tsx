@@ -1,18 +1,19 @@
 import type { ReactElement } from 'react';
+import { useTheme } from 'next-themes';
+import { Moon, Sun } from 'lucide-react';
+import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { useLogin } from '../../hooks/use-login.js';
-import { REQUEST_ACCESS_URL, type LandingLang } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
+import { LANDING_PATHS, type LandingLang } from './landing-seo.js';
 import { buttonClass, ButtonLink } from './landing-ui.js';
 
-const LANG_OPTIONS: { value: LandingLang; label: string }[] = [
-  { value: 'he', label: 'עברית' },
-  { value: 'en', label: 'EN' },
-];
+const OTHER_LANG: Record<LandingLang, LandingLang> = { he: 'en', en: 'he' };
 
 export function LandingNav(): ReactElement {
   const login = useLogin();
-  const { lang, setLang, content } = useLandingContent();
+  const { lang, content } = useLandingContent();
+  const otherLang = OTHER_LANG[lang];
 
   return (
     <header className="sticky top-0 z-30 border-b border-hc-line bg-hc-canvas/85 backdrop-blur-sm">
@@ -21,7 +22,7 @@ export function LandingNav(): ReactElement {
         className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
       >
         <a href="#top" className="hc-focus flex items-center gap-2 rounded-hc-sm">
-          <img src="/icons/accounter-logo.svg" alt="" className="size-6" />
+          <img src="/icons/accounter-logo.svg" alt="" className="size-6 dark:invert" />
           <span className="font-hc-serif text-xl text-hc-fg">Accounter</span>
         </a>
 
@@ -38,43 +39,60 @@ export function LandingNav(): ReactElement {
           ))}
         </ul>
 
-        <div className="flex items-center gap-1 sm:gap-2">
-          {/* Honeycomb's SegmentedControl: a track, with the chosen option raised out of it. */}
-          <div
-            role="group"
-            aria-label="Language"
-            className="flex rounded-hc-md bg-hc-neutral p-0.5"
+        <div className="flex items-center gap-1">
+          {/* A link, not a switch: each language is a page of its own, with its own address. */}
+          <Link
+            to={LANDING_PATHS[otherLang]}
+            lang={otherLang}
+            hrefLang={otherLang}
+            className={buttonClass('ghost')}
           >
-            {LANG_OPTIONS.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={lang === option.value}
-                onClick={() => setLang(option.value)}
-                className={cn(
-                  'hc-label hc-focus h-6 cursor-pointer rounded-hc-sm px-2 transition-colors',
-                  lang === option.value
-                    ? 'bg-hc-raised text-hc-fg shadow-hc-card'
-                    : 'text-hc-fg-2 hover:text-hc-fg',
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+            {content.nav.otherLanguage}
+          </Link>
+          <ThemeSwitch />
           {/*
             Straight to Auth0, not to /login. An existing user arriving on a new
             device already knows who they are; the login screen would only be a
-            page with one button on it.
+            page with one button on it. On a phone the hero's own Log in link
+            stands in for this one.
           */}
-          <button type="button" className={buttonClass('ghost')} onClick={() => void login()}>
+          <button
+            type="button"
+            className={cn(buttonClass('ghost'), 'hidden sm:inline-flex')}
+            onClick={() => void login()}
+          >
             {content.nav.login}
           </button>
-          <ButtonLink href={REQUEST_ACCESS_URL} className="hidden sm:inline-flex">
+          <ButtonLink href="#get-started" className="ms-1">
             {content.nav.requestAccess}
           </ButtonLink>
         </div>
       </nav>
     </header>
+  );
+}
+
+/**
+ * Light or dark, in one press. It is the app's own theme (`ThemeProvider`, kept in this browser),
+ * so the choice made here is the one the visitor finds after signing in. The app's header offers
+ * "system" too; a visitor who never chose gets light, as there.
+ */
+function ThemeSwitch(): ReactElement {
+  const { resolvedTheme, setTheme } = useTheme();
+  const { content } = useLandingContent();
+  const isDark = resolvedTheme === 'dark';
+  const label = isDark ? content.nav.themeToLight : content.nav.themeToDark;
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(buttonClass('ghost'), 'w-8.5 px-0')}
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+    >
+      <Sun className="dark:hidden" aria-hidden="true" />
+      <Moon className="hidden dark:block" aria-hidden="true" />
+    </button>
   );
 }

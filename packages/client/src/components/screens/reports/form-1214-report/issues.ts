@@ -7,19 +7,20 @@ export type Form1214Section =
   | 'declarations'
   | 'related-companies'
   | 'rd-investments'
-  | 'amounts'
-  | 'other-details';
+  | 'preparer'
+  | 'amounts';
 
 /** The top-level member of a report input path (`shareholders[0].fullName` -> `shareholders`). */
 const SECTION_BY_ROOT: Record<string, Form1214Section> = {
   shareholders: 'shareholders',
   company: 'company',
-  preparer: 'company',
-  attachments: 'other-details',
-  bankAccount: 'other-details',
-  otherTaxableIncome: 'other-details',
-  capitalGainsSummary: 'other-details',
-  qualifyingCompany: 'other-details',
+  preparer: 'preparer',
+  // The small blocks sit where the printed form asks for them
+  bankAccount: 'company',
+  qualifyingCompany: 'declarations',
+  attachments: 'amounts',
+  otherTaxableIncome: 'amounts',
+  capitalGainsSummary: 'amounts',
   declarations: 'declarations',
   relatedCompanies: 'related-companies',
   rdInvestments: 'rd-investments',

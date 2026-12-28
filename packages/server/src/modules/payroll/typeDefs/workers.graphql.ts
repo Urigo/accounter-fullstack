@@ -49,17 +49,20 @@ export default gql`
       " when consent was given; defaults to now "
       consentedAt: DateTime
     ): Worker! @requiresAuth @requiresRole(role: "business_owner")
-    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. Nothing is emailed: the payload holds the link to give them "
+    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. When invitation.emailSent is false, give them the link /accept-invitation/<token> yourself "
     inviteEmployee(workerId: UUID!, email: String!): InviteEmployeePayload!
-      @requiresAuth
+      @requiresSignIn
       @requiresRole(role: "business_owner")
       @deprecated(
         reason: "Use setUpWorkerSelfService, which also links a worker whose email already signs in to this business"
       )
-    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise an invitation is made; nothing is emailed, the payload holds the link to give them "
-    setUpWorkerSelfService(workerId: UUID!, email: String!): WorkerSelfServicePayload!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " Let a worker sign in and see their own payroll (role employee). When the email already signs in to this business (the owner adding themself as a worker, say), the worker is linked to that login at once: such a member could not accept an invitation. Otherwise they are invited by email "
+    setUpWorkerSelfService(
+      workerId: UUID!
+      email: String!
+      " true to invite again somebody who was removed from the business, as in createInvitation "
+      inviteRemovedMember: Boolean
+    ): WorkerSelfServicePayload! @requiresSignIn @requiresRole(role: "business_owner")
   }
 
   " kind of worker, by how they are paid "
@@ -203,14 +206,14 @@ export default gql`
     payslips(year: Int): [Payslip!]!
   }
 
-  " a worker's bank account for salary transfers " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Worker
+  " a worker's bank account for salary transfers "
   type WorkerBankAccount {
     bankNumber: Int
     branchNumber: Int
     accountNumber: Int
   }
 
-  " a recorded consent to digital payslips " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Worker
+  " a recorded consent to digital payslips "
   type PayslipConsent {
     consentedAt: DateTime!
     method: PayslipConsentMethod!
@@ -240,7 +243,7 @@ export default gql`
     createdAt: DateTime!
   }
 
-  " a paid pay component " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of terms and month inputs
+  " a paid pay component "
   type PayComponent {
     " e.g. BONUS, DIFFERENCE, GIFT, TRAVEL, PHONE, MEALS, OTHER "
     code: String!
@@ -252,7 +255,7 @@ export default gql`
     taxable: Boolean!
   }
 
-  " a benefit in kind: not paid, but its value is taxable income (Hebrew: זקיפת שווי) " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of terms and month inputs
+  " a benefit in kind: not paid, but its value is taxable income (Hebrew: זקיפת שווי) "
   type BenefitInKind {
     " e.g. CAR, PHONE, MEALS, OTHER "
     code: String!
@@ -329,7 +332,7 @@ export default gql`
     notes: String
   }
 
-  " a child on the tax profile " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a child on the tax profile "
   type TaxProfileChild {
     birthDate: TimelessDate!
     inCustody: Boolean!
@@ -337,13 +340,13 @@ export default gql`
     disabled: Boolean!
   }
 
-  " a degree on the tax profile " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a degree on the tax profile "
   type TaxProfileDegree {
     kind: AcademicDegreeKind!
     completedOn: TimelessDate!
   }
 
-  " a tax coordination certificate (Hebrew: אישור תיאום מס) " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of the tax profile
+  " a tax coordination certificate (Hebrew: אישור תיאום מס) "
   type TaxCoordinationCertificate {
     reference: String
     validFrom: TimelessDate!
@@ -357,17 +360,17 @@ export default gql`
     notes: String
   }
 
-  " result of inviteEmployee " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
+  " result of inviteEmployee "
   type InviteEmployeePayload {
     worker: Worker!
     " the invitation, with its one-time token for the link "
     invitation: InvitationPayload!
   }
 
-  " result of setUpWorkerSelfService " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
+  " result of setUpWorkerSelfService "
   type WorkerSelfServicePayload {
     worker: Worker!
-    " the invitation, with its one-time token for the link /accept-invitation/<token>. Accounter does not email it: give the link to the worker. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
+    " the invitation, with its one-time token for the link /accept-invitation/<token>. When its emailSent is false, give the link to the worker yourself. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
     invitation: InvitationPayload
   }
 
@@ -549,7 +552,7 @@ export default gql`
     totals: PensionDepositTotals!
   }
 
-  " one worker's deposits in the year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PensionOverview
+  " one worker's deposits in the year "
   type PensionOverviewWorker {
     worker: Worker!
     " the pension fund account in force at the end of the year (or today) "
@@ -568,7 +571,7 @@ export default gql`
     SALARY_RECORD
   }
 
-  " deposits of one month " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PensionOverviewWorker
+  " deposits of one month "
   type PensionMonthDeposit {
     " YYYY-MM "
     month: String!
@@ -583,7 +586,7 @@ export default gql`
     total: Float!
   }
 
-  " sums of deposits " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value
+  " sums of deposits "
   type PensionDepositTotals {
     pensionEmployee: Float!
     pensionEmployer: Float!

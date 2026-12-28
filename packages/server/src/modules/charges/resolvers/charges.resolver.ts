@@ -593,9 +593,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
 
             await mergeChargesExecutor(chargeIdsToMerge, baseChargeID, injector);
           })
-          .catch(async e => {
+          .catch(e => {
             // rolled back: the base charge is as it was, not as `updateCharge` cached it
-            await injector.get(ChargesProvider).invalidateCharge(baseChargeID);
+            injector.get(ChargesProvider).invalidateCharge(baseChargeID);
             throw e;
           });
 

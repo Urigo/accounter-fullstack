@@ -17,7 +17,7 @@ on:
       - 'package.json'
       - 'yarn.lock'
       - 'codegen.ts'
-      - 'graphql.config.js'
+      - '.graphqlrc.yml'
       - 'tsconfig.json'
       - '.node-version'
       - 'docker/pgconfig.json'

@@ -1,4 +1,8 @@
 import { getTimelessDateYear } from '../../../shared/helpers/index.js';
+import {
+  EMPTY_CLASSIFICATION_TIMELINE,
+  type ClassificationTimeline,
+} from '../../financial-entities/helpers/classification-history.helper.js';
 import type { IGetFinancialEntitiesByIdsResult } from '../../financial-entities/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
 import {
@@ -239,6 +243,8 @@ export function profitLossByYears(
   ledgerRecords: readonly IGetLedgerRecordsByDatesResult[],
   financialEntitiesById: Map<string, IGetFinancialEntitiesByIdsResult>,
   years: readonly number[],
+  /** Each year is then read with the sort codes its entities had in that year */
+  timeline: ClassificationTimeline = EMPTY_CLASSIFICATION_TIMELINE,
 ): Map<number, YearProfitLoss> {
   const recordsByYear = new Map<number, IGetLedgerRecordsByDatesResult[]>(
     years.map(year => [year, []]),
@@ -248,7 +254,10 @@ export function profitLossByYears(
   }
   const result = new Map<number, YearProfitLoss>();
   for (const [year, records] of recordsByYear) {
-    const decoratedLedgerRecords = decorateLedgerRecords(records, financialEntitiesById);
+    const decoratedLedgerRecords = decorateLedgerRecords(
+      records,
+      timeline.entitiesByIdAt(financialEntitiesById, year),
+    );
     result.set(year, {
       year,
       decoratedLedgerRecords,

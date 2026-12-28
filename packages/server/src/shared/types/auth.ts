@@ -1,4 +1,18 @@
-export type AuthType = 'jwt' | 'apiKey' | 'system' | 'devBypass' | 'gatewayControlPlane';
+export type AuthType =
+  /** Someone signed in with Auth0, by its access token. */
+  | 'jwt'
+  /** An AI assistant someone connected with Auth0, by its access token. */
+  | 'auth0App'
+  /** Someone signed in here, by the session cookie of their browser. */
+  | 'session'
+  /** A program of someone's, by an access token they made for it. */
+  | 'accessToken'
+  /** An AI assistant someone connected, through the MCP server. */
+  | 'mcp'
+  | 'apiKey'
+  | 'system'
+  | 'devBypass'
+  | 'gatewayControlPlane';
 
 export interface AuthUser {
   userId: string;
@@ -25,12 +39,6 @@ export interface BusinessMembership {
   businessId: string;
   roleId: string;
   businessName?: string;
-  /**
-   * The local `business_users.user_id` behind this membership. One Auth0 subject can be linked to
-   * a different local user id in each business, so the acting user id depends on the business the
-   * request writes to. Absent for identities with no user row (API keys).
-   */
-  userId?: string;
 }
 
 /**
@@ -71,5 +79,6 @@ export interface AuthContext {
    * migration; populated once scope plumbing lands.
    */
   activeReadScope?: AuthorizedReadScope;
-  accessTokenExpiresAt?: number;
+  /** The credentials allow only reading, so every mutation is refused. */
+  readOnly?: boolean;
 }

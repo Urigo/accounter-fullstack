@@ -1,37 +1,32 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ProviderKey } from '../../gql/graphql.js';
+import { ProviderKey } from '../../gql/schema-types.js';
 import { UserContext, type UserInfo } from '../../providers/user-context.js';
 import { usePaysThroughDeel } from '../use-pays-through-deel.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Context = { fetchOptions: { headers: Record<string, string> } };
-
 /** The providers each business has connected, by business id */
 let connected: Record<string, ProviderKey[]> = {};
 const asked: string[] = [];
 
-const { client } = vi.hoisted(() => ({
-  client: { query: vi.fn<(document: unknown, variables: unknown, context: unknown) => unknown>() },
+const { fetchMock } = vi.hoisted(() => ({
+  fetchMock:
+    vi.fn<(query: unknown, variables: unknown, businessId: string) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', async importOriginal => ({
-  ...(await importOriginal<typeof import('urql')>()),
-  useClient: () => client,
-}));
+vi.mock('../../relay/fetch-of-business.js', () => ({ fetchOfBusiness: fetchMock }));
 
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   asked.length = 0;
-  client.query.mockImplementation((_document, _variables, context) => {
-    const businessId = (context as Context).fetchOptions.headers['x-business-scope'];
+  fetchMock.mockImplementation(async (_query, _variables, businessId) => {
     asked.push(businessId);
     const providerCredentials = (connected[businessId] ?? []).map(provider => ({ provider }));
-    return { toPromise: () => Promise.resolve({ data: { providerCredentials } }) };
+    return { providerCredentials };
   });
   container = document.createElement('div');
   root = createRoot(container);
@@ -92,4 +87,12 @@ it('asks nothing until it is enabled', async () => {
   expect(await render({ a: 'business_owner' }, ['a'], false)).toBe('false');
   expect(asked).toEqual([]);
   expect(await render({ a: 'business_owner' }, ['a'])).toBe('true');
+});
+
+it('goes on to the next business when one cannot answer', async () => {
+  connected = { b: [ProviderKey.Deel] };
+  fetchMock.mockRejectedValueOnce(new Error('Not allowed'));
+  const roles = { a: 'business_owner', b: 'business_owner' };
+
+  expect(await render(roles, ['a', 'b'])).toBe('true');
 });

@@ -18,7 +18,7 @@ export default gql`
     payrollRunFiles(month: String!): [PayrollRunFile!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, and more "
+    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, finalized payslips whose year-to-date amounts leave out an earlier month, and more "
     payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -128,13 +128,13 @@ export default gql`
     accountNumber: String
   }
 
-  " result of generatePayrollRunFiles " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation result
+  " result of generatePayrollRunFiles "
   type PayrollRunFilesResult {
     files: [PayrollRunFile!]!
     skipped: [PayrollRunFileSkipped!]!
   }
 
-  " a run file that was not produced, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollRunFilesResult
+  " a run file that was not produced, and why "
   type PayrollRunFileSkipped {
     kind: PayrollRunFileKind!
     fundId: UUID
@@ -283,7 +283,7 @@ export default gql`
     ytd: PayslipYtd!
   }
 
-  " one line of a payslip " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  " one line of a payslip "
   type PayslipLine {
     code: String!
     label: String!
@@ -292,7 +292,7 @@ export default gql`
     rate: Float
   }
 
-  " year-to-date figures " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  " year-to-date figures "
   type PayslipYtd {
     taxYear: Int!
     months: Int!
@@ -306,7 +306,7 @@ export default gql`
     imputedIncome: Float!
   }
 
-  " totals of a month's payroll " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  " totals of a month's payroll "
   type PayrollTotals {
     workerCount: Int!
     gross: Float!
@@ -326,7 +326,7 @@ export default gql`
     form102: Form102Totals
   }
 
-  " the figures of the monthly Form 102 " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of PayrollTotals
+  " the figures of the monthly Form 102 "
   type Form102Totals {
     employeeCount: Int!
     controllingShareholderCount: Int!
@@ -339,7 +339,7 @@ export default gql`
     totalContributions: Float!
   }
 
-  " a worker left out of a payroll calculation, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  " a worker left out of a payroll calculation, and why "
   type PayrollSkippedWorker {
     worker: Worker!
     reason: String!
@@ -393,7 +393,7 @@ export default gql`
     createdAt: DateTime!
   }
 
-  " a worker's change against the previous month " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of a run or preview
+  " a worker's change against the previous month "
   type PayrollWorkerDiff {
     workerId: UUID!
     worker: Worker!
@@ -456,7 +456,7 @@ export default gql`
     mimeType: String!
     " the file as base64 "
     encodedContent: String!
-    " what the file leaves out or could not cover, e.g. Forms 106/126 omit months with salary records but no finalized payroll run; empty when nothing is missing "
+    " what the file leaves out or could not cover, e.g. Form 126 omits months with salary records but no finalized payroll run; empty when nothing is missing "
     warnings: [String!]!
   }
 
@@ -473,7 +473,7 @@ export default gql`
     UNEXPECTED
   }
 
-  " one counterparty of a salary charge: what the salary records say and what was paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollReconciliation
+  " one counterparty of a salary charge: what the salary records say and what was paid "
   type PayrollReconciliationLine {
     kind: PayrollReconciliationKind!
     " the employee, fund or authority; null when unknown "
@@ -488,7 +488,7 @@ export default gql`
     deferred: Boolean!
   }
 
-  " the salary records of a charge against its transactions " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  " the salary records of a charge against its transactions "
   type PayrollReconciliation {
     balanced: Boolean!
     lines: [PayrollReconciliationLine!]!
@@ -509,7 +509,9 @@ export default gql`
     NO_WORKERS
     " the payslips cannot be written as salary records "
     CANNOT_RECORD
-    " the payslips pay what the charge paid; generating the charge's ledger attaches them "
+    " the payslips' year-to-date amounts leave out an earlier month of the tax year, so they are not attached: a worker has no payslip or salary record of a month they were employed in, or that month was stored only after the run was approved or a later month was finalized. The reason names the months, and the workers when others have the month. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords). A finalized month takes no records and its payslips do not change: then the business owner finalizes this month's run by hand "
+    EARLIER_MONTH_MISSING
+    " the payslips pay what the charge paid: they are ready to be attached (see SalaryCharge.calculatedPayroll) "
     MATCHES
     " the payslips do not pay what the charge paid, so they are not attached "
     DIFFERS
@@ -523,7 +525,7 @@ export default gql`
     CALCULATED
   }
 
-  " the payroll of a salary charge's month against what the charge paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  " the payroll of a salary charge's month against what the charge paid "
   type ChargeCalculatedPayroll {
     " YYYY-MM: the month before the charge's earliest payment; null when it has none "
     month: String
@@ -536,7 +538,7 @@ export default gql`
   }
 
   extend type SalaryCharge {
-    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, generating the charge's ledger finalizes that payroll onto it "
+    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, the business owner or the accountant attaches that payroll by generating the charge's ledger in the app (regenerateLedgerRecords), which finalizes the month. The earlier months of the tax year come first, as each month's payroll is calculated from them. Reading never attaches it: until then Ledger.validate and Ledger.balance answer for the ledger that attaching it gives "
     calculatedPayroll: ChargeCalculatedPayroll!
     " the finalized payroll run written to this charge; null for salary records entered another way "
     payrollRun: PayrollRun

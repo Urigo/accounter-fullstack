@@ -86,7 +86,8 @@ export const useInsertSalaryRecord = (): UseInsertSalaryRecord => {
 
       const salaryRecord = firstSalaryRecord(variables);
       if (
-        !salaryRecord?.directPaymentAmount ||
+        // 0 is a month with no pay
+        salaryRecord?.directPaymentAmount == null ||
         !salaryRecord?.employeeId ||
         !salaryRecord?.employer ||
         !salaryRecord?.month
