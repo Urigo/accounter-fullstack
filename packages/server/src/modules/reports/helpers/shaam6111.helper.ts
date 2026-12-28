@@ -51,8 +51,8 @@ import { splitReportBySign } from './dynamic-report-sign-split.helper.js';
 import type { DynamicReportNodeType } from './dynamic-report.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
-  bookDepreciationOfYear,
   balanceSheetPlacements,
+  bookDepreciationOfYear,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
   buildTaxAdjustmentEntries,

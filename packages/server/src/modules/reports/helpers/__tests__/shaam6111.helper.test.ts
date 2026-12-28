@@ -19,11 +19,9 @@ import {
 } from '../shaam6111-computation.helper.js';
 import {
   ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
-  bookDepreciationIssues,
-  assumedPlacementIssues,
-  balanceSheetSideMismatches,
   balanceSheetSideDifferences,
   balanceSheetTemplateIssues,
+  bookDepreciationIssues,
   convertLocalReportDataToShaam6111ReportData,
   counterpartiesById,
   loadCounterparties,
@@ -592,159 +590,6 @@ describe('reportPlacementProblem', () => {
   });
 });
 
-describe('manual amounts on depreciation (120 / 130)', () => {
-  const inputs = {
-    profitBeforeTax: 1000,
-    researchAndDevelopmentAddBack: 0,
-    researchAndDevelopmentForTax: 0,
-    fines: 0,
-    untaxableGifts: 0,
-    businessTripsExcessExpenses: 0,
-    salaryExcessExpenses: 0,
-    reserves: 0,
-    nontaxableLinkage: 0,
-    taxableIncome: 1000,
-    hasPreferredTaxRate: false,
-    depreciation: 465,
-  };
-
-  it('does not block the file for a manual 120 alone: 130 follows it', () => {
-    const overrides = { '120': 420 };
-    const entries = taxAdjustmentWithOverrides(inputs, overrides);
-    const byCode = (code: number) => entries.find(entry => entry.code === code);
-
-    expect(byCode(120)).toMatchObject({ amount: 420, computedAmount: 465 });
-    expect(byCode(130)).toMatchObject({ amount: 420, computedAmount: 465 });
-    expect(byCode(400)?.computedAmount).toBeUndefined();
-    expect(byCode(500)?.computedAmount).toBeUndefined();
-    expect(
-      taxAdjustmentIssues(entries, overrides).filter(issue => issue.severity !== 'INFO'),
-    ).toEqual([]);
-  });
-
-  it('warns by how much a manual 130 moved taxable income, against the effective 120', () => {
-    const overrides = { '120': 420, '130': 400 };
-    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
-
-    const warning = issues.find(
-      issue => issue.severity === 'WARNING' && issue.path === 'taxAdjustment.130',
-    );
-    expect(warning?.message).toContain('(130) to 400');
-    expect(warning?.message).toContain('(120) is 420');
-    expect(warning?.message).toContain('moves by 20');
-    // the file is still blocked by the rule on 400 / 500
-    expect(issues.some(issue => issue.severity === 'ERROR')).toBe(true);
-  });
-
-  it('has no warning for a manual 130 equal to line 120', () => {
-    const overrides = { '130': 465 };
-    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
-    expect(issues.filter(issue => issue.severity !== 'INFO')).toEqual([]);
-  });
-});
-
-describe('bookDepreciationIssues', () => {
-  const report = (rnd: number, gnm: number, marketing: number) => ({
-    rndDepreciationYearlyAmount: rnd,
-    gnmDepreciationYearlyAmount: gnm,
-    marketingDepreciationYearlyAmount: marketing,
-    totalDepreciationYearlyAmount: rnd + gnm + marketing,
-  });
-  const ALL_SET = [
-    ['rnd-depreciation', 'rnd'],
-    ['gnm-depreciation', 'gnm'],
-    ['marketing-depreciation', 'marketing'],
-  ] as const;
-
-  it('says nothing when the books and the depreciation report agree to the shekel', () => {
-    expect(bookDepreciationIssues(420, report(300, 120, 0), ALL_SET)).toEqual([]);
-    // each side rounds its own way: 420.4 against 420.6 is no difference to report
-    expect(bookDepreciationIssues(420.4, report(300.6, 120, 0), ALL_SET)).toEqual([]);
-    expect(bookDepreciationIssues(421, report(300, 120, 0), ALL_SET)).toHaveLength(1);
-  });
-
-  it('says the line takes the manual amount, next to the ledger figure, when 120 is set by hand', () => {
-    const [mismatch, ...rest] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 420);
-    expect(rest).toEqual([]);
-    expect(mismatch.message).toContain('in the ledger for the year is 465');
-    expect(mismatch.message).toContain('(120) takes the manual amount 420');
-    expect(mismatch.message).toContain('shows 420 for the year');
-    expect(mismatch.message).not.toContain('Book depreciation (120) is');
-
-    // a manual 0, as for a year filed with the line empty
-    const [zero] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 0);
-    expect(zero.message).toContain('(120) takes the manual amount 0.');
-
-    const [negative] = bookDepreciationIssues(-50, report(100, 0, 0), ALL_SET, 300);
-    expect(negative.message).toContain('is negative (-50)');
-    expect(negative.message).toContain('(120) takes the manual amount 300');
-    expect(negative.message).not.toContain('reported as 0');
-
-    // the ledger and the report agree: a manual amount alone is nothing to warn about here
-    expect(bookDepreciationIssues(420, report(300, 120, 0), ALL_SET, 0)).toEqual([]);
-  });
-
-  it('never writes -0', () => {
-    const [issue] = bookDepreciationIssues(-0.4, report(100, 0, 0), ALL_SET);
-    expect(issue.message).toContain('for the year, 0.');
-    expect(issue.message).not.toContain('-0');
-  });
-
-  it('warns that a negative depreciation report total is reported as 0, with no category set', () => {
-    const none = [
-      [null, 'rnd'],
-      [null, 'gnm'],
-      [null, 'marketing'],
-    ] as const;
-    const [issue, ...rest] = bookDepreciationIssues(null, report(-70, 0, 0), none);
-    expect(rest).toEqual([]);
-    expect(issue.message).toContain('is negative (-70)');
-    expect(issue.message).toContain('reported as 0');
-    // a manual amount is what the line shows then
-    expect(bookDepreciationIssues(null, report(-70, 0, 0), none, 10)).toEqual([]);
-  });
-
-  it('says nothing for a business with no depreciation expense category', () => {
-    expect(
-      bookDepreciationIssues(null, report(300, 120, 0), [
-        [null, 'rnd'],
-        [null, 'gnm'],
-        [null, 'marketing'],
-      ]),
-    ).toEqual([]);
-  });
-
-  it('names both figures when they differ', () => {
-    const [issue, ...rest] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET);
-    expect(rest).toEqual([]);
-    expect(issue).toMatchObject({ severity: 'WARNING', path: 'taxAdjustment.120' });
-    expect(issue.message).toContain('for the year, 465.');
-    expect(issue.message).toContain('shows 420 for the year');
-    expect(issue.message).toContain('booked to another account');
-  });
-
-  it('names a negative ledger total, which the form reports as 0', () => {
-    const [issue, ...rest] = bookDepreciationIssues(-50, report(100, 0, 0), ALL_SET);
-    expect(rest).toEqual([]);
-    expect(issue.severity).toBe('WARNING');
-    expect(issue.message).toContain('is negative (-50)');
-    expect(issue.message).toContain('reported as 0');
-    expect(issue.message).toContain('shows 100 for the year');
-  });
-
-  it('names the unset category of a type the depreciation report has an amount for', () => {
-    const issues = bookDepreciationIssues(300, report(300, 0, 80), [
-      ['rnd-depreciation', 'rnd'],
-      [null, 'gnm'],
-      [undefined, 'marketing'],
-    ]);
-
-    expect(issues.map(issue => issue.severity)).toEqual(['WARNING', 'WARNING']);
-    expect(issues[0].message).toContain('shows 380 for the year');
-    expect(issues[1].message).toContain('has 80 for the year');
-    expect(issues[1].message).toContain('the marketing depreciation expenses tax category');
-    // general and management is unset too, but the report has nothing for it
-    expect(issues.some(issue => issue.message.includes('general and management'))).toBe(false);
 describe('counterpartiesById', () => {
   const businesses = [
     { id: 'local-supplier', country: 'ISR' },
@@ -1156,5 +1001,161 @@ describe('loadCounterparties', () => {
       supplier: { isLocal: true, isClient: false },
       'customer-of-another': { isLocal: true, isClient: false },
     });
+  });
+});
+
+describe('manual amounts on depreciation (120 / 130)', () => {
+  const inputs = {
+    profitBeforeTax: 1000,
+    researchAndDevelopmentAddBack: 0,
+    researchAndDevelopmentForTax: 0,
+    fines: 0,
+    untaxableGifts: 0,
+    businessTripsExcessExpenses: 0,
+    salaryExcessExpenses: 0,
+    reserves: 0,
+    nontaxableLinkage: 0,
+    taxableIncome: 1000,
+    hasPreferredTaxRate: false,
+    depreciation: 465,
+  };
+
+  it('does not block the file for a manual 120 alone: 130 follows it', () => {
+    const overrides = { '120': 420 };
+    const entries = taxAdjustmentWithOverrides(inputs, overrides);
+    const byCode = (code: number) => entries.find(entry => entry.code === code);
+
+    expect(byCode(120)).toMatchObject({ amount: 420, computedAmount: 465 });
+    expect(byCode(130)).toMatchObject({ amount: 420, computedAmount: 465 });
+    expect(byCode(400)?.computedAmount).toBeUndefined();
+    expect(byCode(500)?.computedAmount).toBeUndefined();
+    expect(
+      taxAdjustmentIssues(entries, overrides).filter(issue => issue.severity !== 'INFO'),
+    ).toEqual([]);
+  });
+
+  it('warns by how much a manual 130 moved taxable income, against the effective 120', () => {
+    const overrides = { '120': 420, '130': 400 };
+    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
+
+    const warning = issues.find(
+      issue => issue.severity === 'WARNING' && issue.path === 'taxAdjustment.130',
+    );
+    expect(warning?.message).toContain('(130) to 400');
+    expect(warning?.message).toContain('(120) is 420');
+    expect(warning?.message).toContain('moves by 20');
+    // the file is still blocked by the rule on 400 / 500
+    expect(issues.some(issue => issue.severity === 'ERROR')).toBe(true);
+  });
+
+  it('has no warning for a manual 130 equal to line 120', () => {
+    const overrides = { '130': 465 };
+    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
+    expect(issues.filter(issue => issue.severity !== 'INFO')).toEqual([]);
+  });
+});
+
+describe('bookDepreciationIssues', () => {
+  const report = (rnd: number, gnm: number, marketing: number) => ({
+    rndDepreciationYearlyAmount: rnd,
+    gnmDepreciationYearlyAmount: gnm,
+    marketingDepreciationYearlyAmount: marketing,
+    totalDepreciationYearlyAmount: rnd + gnm + marketing,
+  });
+  const ALL_SET = [
+    ['rnd-depreciation', 'rnd'],
+    ['gnm-depreciation', 'gnm'],
+    ['marketing-depreciation', 'marketing'],
+  ] as const;
+
+  it('says nothing when the books and the depreciation report agree to the shekel', () => {
+    expect(bookDepreciationIssues(420, report(300, 120, 0), ALL_SET)).toEqual([]);
+    // each side rounds its own way: 420.4 against 420.6 is no difference to report
+    expect(bookDepreciationIssues(420.4, report(300.6, 120, 0), ALL_SET)).toEqual([]);
+    expect(bookDepreciationIssues(421, report(300, 120, 0), ALL_SET)).toHaveLength(1);
+  });
+
+  it('says the line takes the manual amount, next to the ledger figure, when 120 is set by hand', () => {
+    const [mismatch, ...rest] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 420);
+    expect(rest).toEqual([]);
+    expect(mismatch.message).toContain('in the ledger for the year is 465');
+    expect(mismatch.message).toContain('(120) takes the manual amount 420');
+    expect(mismatch.message).toContain('shows 420 for the year');
+    expect(mismatch.message).not.toContain('Book depreciation (120) is');
+
+    // a manual 0, as for a year filed with the line empty
+    const [zero] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 0);
+    expect(zero.message).toContain('(120) takes the manual amount 0.');
+
+    const [negative] = bookDepreciationIssues(-50, report(100, 0, 0), ALL_SET, 300);
+    expect(negative.message).toContain('is negative (-50)');
+    expect(negative.message).toContain('(120) takes the manual amount 300');
+    expect(negative.message).not.toContain('reported as 0');
+
+    // the ledger and the report agree: a manual amount alone is nothing to warn about here
+    expect(bookDepreciationIssues(420, report(300, 120, 0), ALL_SET, 0)).toEqual([]);
+  });
+
+  it('never writes -0', () => {
+    const [issue] = bookDepreciationIssues(-0.4, report(100, 0, 0), ALL_SET);
+    expect(issue.message).toContain('for the year, 0.');
+    expect(issue.message).not.toContain('-0');
+  });
+
+  it('warns that a negative depreciation report total is reported as 0, with no category set', () => {
+    const none = [
+      [null, 'rnd'],
+      [null, 'gnm'],
+      [null, 'marketing'],
+    ] as const;
+    const [issue, ...rest] = bookDepreciationIssues(null, report(-70, 0, 0), none);
+    expect(rest).toEqual([]);
+    expect(issue.message).toContain('is negative (-70)');
+    expect(issue.message).toContain('reported as 0');
+    // a manual amount is what the line shows then
+    expect(bookDepreciationIssues(null, report(-70, 0, 0), none, 10)).toEqual([]);
+  });
+
+  it('says nothing for a business with no depreciation expense category', () => {
+    expect(
+      bookDepreciationIssues(null, report(300, 120, 0), [
+        [null, 'rnd'],
+        [null, 'gnm'],
+        [null, 'marketing'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('names both figures when they differ', () => {
+    const [issue, ...rest] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET);
+    expect(rest).toEqual([]);
+    expect(issue).toMatchObject({ severity: 'WARNING', path: 'taxAdjustment.120' });
+    expect(issue.message).toContain('for the year, 465.');
+    expect(issue.message).toContain('shows 420 for the year');
+    expect(issue.message).toContain('booked to another account');
+  });
+
+  it('names a negative ledger total, which the form reports as 0', () => {
+    const [issue, ...rest] = bookDepreciationIssues(-50, report(100, 0, 0), ALL_SET);
+    expect(rest).toEqual([]);
+    expect(issue.severity).toBe('WARNING');
+    expect(issue.message).toContain('is negative (-50)');
+    expect(issue.message).toContain('reported as 0');
+    expect(issue.message).toContain('shows 100 for the year');
+  });
+
+  it('names the unset category of a type the depreciation report has an amount for', () => {
+    const issues = bookDepreciationIssues(300, report(300, 0, 80), [
+      ['rnd-depreciation', 'rnd'],
+      [null, 'gnm'],
+      [undefined, 'marketing'],
+    ]);
+
+    expect(issues.map(issue => issue.severity)).toEqual(['WARNING', 'WARNING']);
+    expect(issues[0].message).toContain('shows 380 for the year');
+    expect(issues[1].message).toContain('has 80 for the year');
+    expect(issues[1].message).toContain('the marketing depreciation expenses tax category');
+    // general and management is unset too, but the report has nothing for it
+    expect(issues.some(issue => issue.message.includes('general and management'))).toBe(false);
   });
 });
