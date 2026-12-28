@@ -306,6 +306,7 @@ import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from
 import migration_2026_12_28T20_00_00_tax_adjustment_documents from './actions/2026-12-28T20-00-00.tax-adjustment-documents.js';
 import migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id from './actions/2026-12-29T10-00-00.drop-business-users-auth0-user-id.js';
 import migration_2026_12_28T12_00_00_depreciation_categories_official_rates from './actions/2026-12-28T12-00-00.depreciation-categories-official-rates.js';
+import migration_2026_12_28T14_00_00_depreciation_categories_official_rates from './actions/2026-12-28T14-00-00.depreciation-categories-official-rates.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -616,6 +617,7 @@ export const MIGRATIONS = [
   migration_2026_12_28T20_00_00_tax_adjustment_documents,
   migration_2026_12_29T10_00_00_drop_business_users_auth0_user_id,
   migration_2026_12_28T12_00_00_depreciation_categories_official_rates,
+  migration_2026_12_28T14_00_00_depreciation_categories_official_rates,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

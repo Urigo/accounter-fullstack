@@ -46,7 +46,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * ```
  */
 export default {
-  name: '2026-12-28T12-00-00.depreciation-categories-official-rates.sql',
+  name: '2026-12-28T14-00-00.depreciation-categories-official-rates.sql',
   run: async ({ connection }) => {
     await connection.query(sql.unsafe`
       DO $$

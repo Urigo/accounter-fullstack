@@ -1,7 +1,7 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import z from 'zod';
-import migration from '../actions/2026-12-28T12-00-00.depreciation-categories-official-rates.js';
+import migration from '../actions/2026-12-28T14-00-00.depreciation-categories-official-rates.js';
 import { createConnectionString } from '../connection-string.js';
 import { OFFICIAL_DEPRECIATION_CATEGORIES } from '../data/official-depreciation-rates.js';
 import { upsertOfficialDepreciationCategories } from '../data/upsert-official-depreciation-categories.js';
