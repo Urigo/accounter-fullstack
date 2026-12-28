@@ -1414,6 +1414,50 @@ describe('suppliers and customers by who they are', () => {
     expect(amountOf(keyed, 9220)).toBe(0);
   });
 
+  it('gives the same report as before in a year with no affected balance', () => {
+    // suppliers owed on the line of their country, a supplier paid ahead, customers on their own
+    // side and one who paid ahead: nothing here is placed by who the counterparty is
+    const unaffectedNet = new Map<string, number>([
+      ['bank', -1000],
+      ['share-capital', 510],
+      ['local-supplier-owed', 300],
+      ['foreign-supplier-owed', 200],
+      ['foreign-supplier-paid-ahead', -150],
+      ['local-customer', -90],
+      ['foreign-customer', -60],
+      ['customer-paid-ahead', 120],
+      ['other-suppliers', 170],
+    ]);
+    const unaffectedCodes = new Map<string, number>([
+      ['bank', 7110],
+      ['share-capital', 9910],
+      ['local-supplier-owed', 9210],
+      ['foreign-supplier-owed', 9220],
+      ['foreign-supplier-paid-ahead', 9220],
+      ['local-customer', 7310],
+      ['foreign-customer', 7320],
+      ['customer-paid-ahead', 7310],
+      ['other-suppliers', 9290],
+    ]);
+    const facts = new Map<string, Shaam6111Counterparty>([
+      ['local-supplier-owed', LOCAL_SUPPLIER],
+      ['foreign-supplier-owed', FOREIGN_SUPPLIER],
+      ['foreign-supplier-paid-ahead', FOREIGN_SUPPLIER],
+      ['local-customer', LOCAL_CUSTOMER],
+      ['foreign-customer', FOREIGN_CUSTOMER],
+      ['customer-paid-ahead', LOCAL_CUSTOMER],
+      ['other-suppliers', LOCAL_SUPPLIER],
+    ]);
+    const before = buildBalanceSheetEntries(unaffectedNet, unaffectedCodes, 0);
+    const after = buildBalanceSheetEntries(unaffectedNet, unaffectedCodes, 0, 0, key =>
+      facts.get(key),
+    );
+    expect(after).toEqual(before);
+    expect(amountOf(after, 8888)).toBe(amountOf(after, 9999));
+    expect(amountOf(after, 7410)).toBe(150);
+    expect(amountOf(after, 9370)).toBe(120);
+  });
+
   it('without counterparties reports suppliers where they are mapped, as before', () => {
     const plain = buildBalanceSheetEntries(net, codes, 0);
     expect(amountOf(plain, 9210)).toBe(0);
