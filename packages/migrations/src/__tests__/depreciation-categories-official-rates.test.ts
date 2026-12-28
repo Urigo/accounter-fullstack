@@ -7,7 +7,8 @@ import { OFFICIAL_DEPRECIATION_CATEGORIES } from '../data/official-depreciation-
 import { upsertOfficialDepreciationCategories } from '../data/upsert-official-depreciation-categories.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
-import { runPGMigrations } from '../run-pg-migrations.js';
+import { runMigrations } from '../pg-migrator.js';
+import { MIGRATIONS, runPGMigrations } from '../run-pg-migrations.js';
 
 const TEST_DB_NAME = `accounter_migration_test_depreciation_rates_${Date.now()}`;
 
@@ -15,6 +16,8 @@ const TEST_DB_NAME = `accounter_migration_test_depreciation_rates_${Date.now()}`
 const PERSONAL_COMPUTERS = '00000000-0000-4000-8000-0000000000a1';
 const EQUIPMENT = '00000000-0000-4000-8000-0000000000a2';
 const GOODWILL = '00000000-0000-4000-8000-0000000000a3';
+// goodwill by another name: not the row of the list
+const ACQUIRED_GOODWILL = '00000000-0000-4000-8000-0000000000a8';
 const OWN_SOFTWARE = '00000000-0000-4000-8000-0000000000a4';
 const CLIENT_LISTS = '00000000-0000-4000-8000-0000000000a5';
 const BRAND_NAMES = '00000000-0000-4000-8000-0000000000a6';
@@ -32,9 +35,16 @@ const rowSchema = z.object({
   is_system: z.boolean(),
 });
 
+const columnSchema = z.object({
+  column_name: z.string(),
+  numeric_precision: z.number().nullable(),
+  numeric_scale: z.number().nullable(),
+});
+
 describe('depreciation categories official rates migration', () => {
   let rootPool: DatabasePool;
   let testPool: DatabasePool;
+  let columnsBefore: z.infer<typeof columnSchema>[] = [];
 
   async function allRows() {
     const rows = await testPool.any(
@@ -66,22 +76,36 @@ describe('depreciation categories official rates migration', () => {
       statementTimeout: 60_000,
     });
 
-    await runPGMigrations({ slonik: testPool });
+    // The database as a deploy finds it: migrated up to the migration before this one, holding
+    // the rows users added, with two decimals.
+    const previous = MIGRATIONS[MIGRATIONS.findIndex(m => m.name === migration.name) - 1];
+    if (!previous) {
+      throw new Error('The migration is not in the list, or is the first one');
+    }
+    await runMigrations({ slonik: testPool, migrations: MIGRATIONS, runTo: previous.name });
 
-    // Back to the table as it was before the migration: only rows users added, with two decimals.
+    columnsBefore = [
+      ...(await testPool.any(sql.type(columnSchema)`
+        SELECT column_name, numeric_precision, numeric_scale
+        FROM information_schema.columns
+        WHERE table_schema = 'accounter_schema' AND table_name = 'depreciation_categories'`)),
+    ];
+
     await testPool.query(sql.unsafe`DELETE FROM accounter_schema.depreciation_categories`);
     await testPool.query(sql.unsafe`
       INSERT INTO accounter_schema.depreciation_categories (id, name, percentage) VALUES
         (${PERSONAL_COMPUTERS}, 'Personal Computers', 33.00),
         (${EQUIPMENT}, 'Equipment', 7.00),
-        (${GOODWILL}, 'Acquired Goodwill', 10.00),
+        (${GOODWILL}, 'Goodwill', 10.00),
+        (${ACQUIRED_GOODWILL}, 'Acquired Goodwill', 10.00),
         (${OWN_SOFTWARE}, 'In-house Software', 33.00),
         (${CLIENT_LISTS}, 'Client Lists', 12.50),
         (${BRAND_NAMES}, 'Brand Names', 0.00),
         (${FAST_EQUIPMENT}, 'Equipment', 15.00)
     `);
 
-    await runMigrationAgain();
+    // The migration itself, the way the migrator applies it.
+    await runPGMigrations({ slonik: testPool });
   }, 120_000);
 
   afterAll(async () => {
@@ -92,12 +116,25 @@ describe('depreciation categories official rates migration', () => {
     await rootPool?.end();
   });
 
+  it('starts from the table as it was: two decimals and none of the new columns', () => {
+    expect(columnsBefore.map(column => column.column_name).sort()).toEqual([
+      'id',
+      'name',
+      'percentage',
+    ]);
+    expect(columnsBefore.find(column => column.column_name === 'percentage')).toMatchObject({
+      numeric_precision: 5,
+      numeric_scale: 2,
+    });
+  });
+
   it('keeps every existing row, with its id, name and rate', async () => {
     const rows = await allRows();
     const kept = (id: string) => [rows.get(id)?.name, Number(rows.get(id)?.percentage)];
     expect(kept(PERSONAL_COMPUTERS)).toEqual(['Personal Computers', 33]);
     expect(kept(EQUIPMENT)).toEqual(['Equipment', 7]);
-    expect(kept(GOODWILL)).toEqual(['Acquired Goodwill', 10]);
+    expect(kept(GOODWILL)).toEqual(['Goodwill', 10]);
+    expect(kept(ACQUIRED_GOODWILL)).toEqual(['Acquired Goodwill', 10]);
     expect(kept(OWN_SOFTWARE)).toEqual(['In-house Software', 33]);
     expect(kept(CLIENT_LISTS)).toEqual(['Client Lists', 12.5]);
     expect(kept(BRAND_NAMES)).toEqual(['Brand Names', 0]);
@@ -135,7 +172,7 @@ describe('depreciation categories official rates migration', () => {
 
   it('leaves the other existing rows as user-added categories', async () => {
     const rows = await allRows();
-    for (const id of [OWN_SOFTWARE, CLIENT_LISTS, BRAND_NAMES, FAST_EQUIPMENT]) {
+    for (const id of [ACQUIRED_GOODWILL, OWN_SOFTWARE, CLIENT_LISTS, BRAND_NAMES, FAST_EQUIPMENT]) {
       expect(rows.get(id)).toMatchObject({
         key: null,
         is_system: false,
@@ -153,8 +190,8 @@ describe('depreciation categories official rates migration', () => {
     expect(new Set(official.map(row => row.key))).toEqual(
       new Set(OFFICIAL_DEPRECIATION_CATEGORIES.map(row => row.key)),
     );
-    // the four rows that stayed user-added
-    expect(rows).toHaveLength(OFFICIAL_DEPRECIATION_CATEGORIES.length + 4);
+    // the five rows that stayed user-added
+    expect(rows).toHaveLength(OFFICIAL_DEPRECIATION_CATEGORIES.length + 5);
     for (const row of official) {
       expect(row.legal_reference, row.key ?? '').toBeTruthy();
     }
@@ -177,14 +214,14 @@ describe('depreciation categories official rates migration', () => {
           WHERE id = ${GOODWILL}`);
         await connection.query(sql.unsafe`
           INSERT INTO accounter_schema.depreciation_categories (name, percentage)
-          VALUES ('Goodwill of a second purchase', 10)`);
+          VALUES ('GOODWILL', 10)`);
         await upsertOfficialDepreciationCategories(connection);
         goodwillRows = [
           ...(await connection.any(
             sql.type(z.object({ key: z.string().nullable(), is_system: z.boolean() }))`
               SELECT key, is_system
               FROM accounter_schema.depreciation_categories
-              WHERE lower(name) LIKE '%goodwill%'
+              WHERE lower(name) = 'goodwill' OR key = 'il-2003-goodwill'
               ORDER BY is_system, name`,
           )),
         ];
@@ -199,5 +236,82 @@ describe('depreciation categories official rates migration', () => {
       { key: null, is_system: false },
       { key: 'il-2003-goodwill', is_system: true },
     ]);
+  });
+  describe('a later correction of a rate', () => {
+    const ROLLBACK = new Error('rollback');
+    const COMPUTERS_KEY = 'il-1941-b-electronics-personal-computers';
+
+    /**
+     * Runs the upsert as a correcting migration would, on a database where the rate of personal
+     * computers differs from the list, inside a transaction that is rolled back. Returns the rate
+     * the row ended with, or the error.
+     */
+    async function correct(args: { withAsset: boolean; allow: string[] }) {
+      let outcome: { rate?: string; error?: string } = {};
+      await testPool
+        .transaction(async connection => {
+          await connection.query(sql.unsafe`
+            UPDATE accounter_schema.depreciation_categories
+            SET percentage = 30
+            WHERE id = ${PERSONAL_COMPUTERS}`);
+          if (args.withAsset) {
+            // an asset under the row; its charge and owner are made up, so no foreign keys
+            await connection.query(sql.unsafe`SET LOCAL session_replication_role = replica`);
+            await connection.query(sql.unsafe`
+              INSERT INTO accounter_schema.depreciation
+                (charge_id, activation_date, category, owner_id)
+              VALUES (
+                '00000000-0000-4000-8000-0000000000c1',
+                '2024-01-01',
+                ${PERSONAL_COMPUTERS},
+                '00000000-0000-4000-8000-0000000000b1'
+              )`);
+            await connection.query(sql.unsafe`SET LOCAL session_replication_role = origin`);
+          }
+          try {
+            await connection.query(sql.unsafe`SAVEPOINT correction`);
+            await upsertOfficialDepreciationCategories(connection, {
+              allowRateChangeOf: args.allow,
+            });
+          } catch (error) {
+            await connection.query(sql.unsafe`ROLLBACK TO SAVEPOINT correction`);
+            outcome = { error: (error as Error).message };
+          }
+          const rate = await connection.oneFirst(sql.type(z.object({ percentage: z.string() }))`
+            SELECT percentage::text AS percentage
+            FROM accounter_schema.depreciation_categories
+            WHERE id = ${PERSONAL_COMPUTERS}`);
+          const forced = await connection.oneFirst(
+            sql.type(z.object({ relforcerowsecurity: z.boolean() }))`
+              SELECT relforcerowsecurity
+              FROM pg_class
+              WHERE oid = 'accounter_schema.depreciation'::regclass`,
+          );
+          expect(forced).toBe(true);
+          outcome = { ...outcome, rate };
+          throw ROLLBACK;
+        })
+        .catch(error => {
+          if (error !== ROLLBACK) throw error;
+        });
+      return outcome;
+    }
+
+    it('changes the rate of a row no asset is recorded under', async () => {
+      expect(await correct({ withAsset: false, allow: [] })).toEqual({ rate: '33.0000' });
+    });
+
+    it('refuses to change the rate of a row assets are recorded under', async () => {
+      const outcome = await correct({ withAsset: true, allow: [] });
+      expect(outcome.rate).toBe('30.0000');
+      expect(outcome.error).toContain(COMPUTERS_KEY);
+      expect(outcome.error).toContain('allowRateChangeOf');
+    });
+
+    it('changes it when the migration names the key', async () => {
+      expect(await correct({ withAsset: true, allow: [COMPUTERS_KEY] })).toEqual({
+        rate: '33.0000',
+      });
+    });
   });
 });

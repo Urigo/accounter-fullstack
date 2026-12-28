@@ -248,6 +248,7 @@ export class DepreciationProvider {
   }
 
   public clearCache() {
+    this.usedCategoryIds = undefined;
     this.getDepreciationRecordByIdLoader.clearAll();
     this.getDepreciationRecordsByChargeIdLoader.clearAll();
   }

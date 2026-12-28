@@ -25,6 +25,8 @@ const getDepreciationCategoriesByIds = sql<IGetDepreciationCategoriesByIdsQuery>
   FROM accounter_schema.depreciation_categories
   WHERE id IN $$depreciationCategoriesIds;`;
 
+// A row of the statutory list (is_system) is read-only: it is shared by all businesses, and its
+// rate is what every one of them depreciates by, in every year.
 const updateDepreciationCategory = sql<IUpdateDepreciationCategoryQuery>`
   UPDATE accounter_schema.depreciation_categories
   SET
@@ -38,6 +40,7 @@ const updateDepreciationCategory = sql<IUpdateDepreciationCategoryQuery>`
   )
   WHERE
     id = $depreciationCategoryId
+    AND is_system = FALSE
   RETURNING *;`;
 
 const insertDepreciationCategory = sql<IInsertDepreciationCategoryQuery>`

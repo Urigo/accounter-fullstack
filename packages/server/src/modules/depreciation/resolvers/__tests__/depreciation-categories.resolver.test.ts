@@ -16,17 +16,42 @@ type UpdateResolver = (
 
 const update = depreciationResolvers.Mutation!.updateDepreciationCategory as unknown as UpdateResolver;
 
-function makeContext(rows: unknown[]) {
+const OFFICIAL_ID = 'category-official-computers';
+
+type DeleteResolver = (
+  parent: unknown,
+  args: { depreciationCategoryId: string },
+  context: { injector: { get: (token: unknown) => unknown } },
+) => Promise<unknown>;
+
+const remove = depreciationResolvers.Mutation!
+  .deleteDepreciationCategory as unknown as DeleteResolver;
+
+function makeContext(rows: unknown[], deleted: unknown[] = []) {
   const updateDepreciationCategory = vi.fn(async () => rows);
+  const deleteDepreciationCategory = vi.fn(async () => deleted);
+  const getAllDepreciationCategories = vi.fn(async () => [
+    depreciationCategoryRow({ id: CATEGORY_ID, name: 'Computers', percentage: '33.0000' }),
+    depreciationCategoryRow({
+      id: OFFICIAL_ID,
+      name: 'Electronics: personal computers',
+      percentage: '33.0000',
+      is_system: true,
+    }),
+  ]);
   const injector = {
     get: (token: unknown) => {
       if (token === DepreciationCategoriesProvider) {
-        return { updateDepreciationCategory };
+        return {
+          updateDepreciationCategory,
+          deleteDepreciationCategory,
+          getAllDepreciationCategories,
+        };
       }
       throw new Error(`Unexpected provider token: ${String(token)}`);
     },
   };
-  return { context: { injector }, updateDepreciationCategory };
+  return { context: { injector }, updateDepreciationCategory, deleteDepreciationCategory };
 }
 
 describe('updateDepreciationCategory', () => {
@@ -53,6 +78,32 @@ describe('updateDepreciationCategory', () => {
       __typename: 'CommonError',
       message: 'Error updating depreciation category',
     });
+  });
+
+  it('refuses to change a category of the statutory list, and does not try', async () => {
+    const { context, updateDepreciationCategory } = makeContext([]);
+
+    const result = await update({}, { input: { id: OFFICIAL_ID, percentage: 50 } }, context);
+
+    expect(result).toMatchObject({
+      __typename: 'CommonError',
+      message: expect.stringContaining('read-only'),
+    });
+    expect(updateDepreciationCategory).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteDepreciationCategory', () => {
+  it('returns true when the category was deleted', async () => {
+    const { context } = makeContext([], [{ id: CATEGORY_ID }]);
+
+    expect(await remove({}, { depreciationCategoryId: CATEGORY_ID }, context)).toBe(true);
+  });
+
+  it('returns false when nothing was deleted, as for a category of the statutory list', async () => {
+    const { context } = makeContext([], []);
+
+    expect(await remove({}, { depreciationCategoryId: OFFICIAL_ID }, context)).toBe(false);
   });
 });
 

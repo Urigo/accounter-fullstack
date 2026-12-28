@@ -120,7 +120,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Meant to rename a depreciation category or change its rate, but it never finds the category: it returns a CommonError and changes nothing. Categories are shared by all businesses "
+    " Renames a depreciation category that a user added, or changes its rate. Categories are shared by all businesses and depreciation is computed from the current rate, so a new rate changes the depreciation of every asset in the category, for every business and every year. A category of the statutory list (isSystem) is read-only: it returns a CommonError and changes nothing "
     updateDepreciationCategory(
       input: UpdateDepreciationCategoryInput!
     ): UpdateDepreciationCategoryResult!
@@ -132,7 +132,7 @@ export default gql`
     ): InsertDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Deletes a depreciation category that a user added, for all businesses. A category of the statutory list (isSystem) is not deleted. Returns true even when nothing was deleted "
+    " Deletes a depreciation category that a user added, for all businesses. Returns true when it was deleted, and false when nothing was: no category has that ID, or it is a category of the statutory list (isSystem), which is never deleted "
     deleteDepreciationCategory(" the category's ID " depreciationCategoryId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

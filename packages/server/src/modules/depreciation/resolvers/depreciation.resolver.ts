@@ -15,6 +15,9 @@ import { DepreciationCategoriesProvider } from '../providers/depreciation-catego
 import { DepreciationProvider } from '../providers/depreciation.provider.js';
 import type { DepreciationModule } from '../types.js';
 
+const OFFICIAL_CATEGORY_READ_ONLY =
+  'A category of the statutory depreciation list is read-only. Add a category of your own for another name or rate.';
+
 export const depreciationResolvers: DepreciationModule.Resolvers &
   Pick<
     Resolvers,
@@ -115,14 +118,20 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
         };
       }
     },
-    updateDepreciationCategory: (_, { input }, { injector }) => {
+    updateDepreciationCategory: async (_, { input }, { injector }) => {
       const percentageError = validateDepreciationPercentage(input.percentage);
       if (percentageError) {
         return { __typename: 'CommonError', message: percentageError };
       }
       try {
-        return injector
-          .get(DepreciationCategoriesProvider)
+        const categoriesProvider = injector.get(DepreciationCategoriesProvider);
+        const official = (await categoriesProvider.getAllDepreciationCategories()).some(
+          category => category.id === input.id && category.is_system,
+        );
+        if (official) {
+          return { __typename: 'CommonError', message: OFFICIAL_CATEGORY_READ_ONLY };
+        }
+        return await categoriesProvider
           .updateDepreciationCategory({
             // the query filters on depreciationCategoryId: passing the input as it is (its field
             // is `id`) matched no row
@@ -173,12 +182,13 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
         };
       }
     },
-    deleteDepreciationCategory: (_, { depreciationCategoryId }, { injector }) => {
+    deleteDepreciationCategory: async (_, { depreciationCategoryId }, { injector }) => {
       try {
-        return injector
+        const deleted = await injector
           .get(DepreciationCategoriesProvider)
-          .deleteDepreciationCategory({ depreciationCategoryId })
-          .then(() => true);
+          .deleteDepreciationCategory({ depreciationCategoryId });
+        // nothing is deleted for an unknown id or for a category of the statutory list
+        return deleted.length > 0;
       } catch (e) {
         console.error(e);
         return false;

@@ -18,9 +18,17 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * The table is shared by all businesses and has no row-level security, so the data statements need
  * no business context.
  *
- * To roll back (the official rows that no asset uses go; one in use keeps its row and loses the
- * new columns):
+ * To roll back. The official rows that no asset uses are deleted; one in use keeps its row and
+ * loses the new columns. A row that existed before this migration and was adopted (personal
+ * computers, equipment, goodwill) cannot be told from one this migration inserted, so the first
+ * statement keeps the rows of those three keys, whichever they are: where nothing was adopted,
+ * that leaves up to three rows of the list behind as ordinary categories.
  * ```sql
+ * UPDATE accounter_schema.depreciation_categories
+ *   SET is_system = FALSE
+ *   WHERE key IN (
+ *     'il-1941-b-electronics-personal-computers', 'il-1941-b-machinery-general', 'il-2003-goodwill'
+ *   );
  * DELETE FROM accounter_schema.depreciation_categories c
  *   WHERE c.is_system
  *     AND NOT EXISTS (SELECT 1 FROM accounter_schema.depreciation d WHERE d.category = c.id);

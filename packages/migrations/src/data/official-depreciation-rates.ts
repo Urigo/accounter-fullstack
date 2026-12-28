@@ -25,6 +25,14 @@
  * it is how a database row is matched to its row here. A row dropped from this file stays in the
  * databases that already have it.
  *
+ * CORRECTING A RATE CHANGES PAST REPORTS. Depreciation is computed from the category's current
+ * rate, for every year. A corrected rate therefore changes the depreciation of years that were
+ * already reported, locked ones included, for every business with an asset under that row (a row
+ * that existed before the list and was adopted into it as well). The function refuses such a
+ * change unless the migration names the key in `allowRateChangeOf`. Before naming one, find out
+ * which businesses have assets under it and whether their past reports should change; if they
+ * should not, add the corrected rate as a new row with a new key and leave the old one as it is.
+ *
  * `name` is an English rendering for display; the Hebrew wording is the one that counts.
  * `assetClass` is a suggestion for the Form 6111 line the group is reported on, not law.
  */
@@ -1277,9 +1285,10 @@ export const OFFICIAL_DEPRECIATION_CATEGORIES: readonly OfficialDepreciationCate
  */
 export const EXISTING_ROWS_TO_ADOPT: readonly {
   key: string;
-  nameMatch: { equals: string } | { contains: string };
+  /** The whole name of the existing row, in lower case */
+  name: string;
 }[] = [
-  { key: 'il-1941-b-electronics-personal-computers', nameMatch: { equals: 'personal computers' } },
-  { key: 'il-1941-b-machinery-general', nameMatch: { equals: 'equipment' } },
-  { key: 'il-2003-goodwill', nameMatch: { contains: 'goodwill' } },
+  { key: 'il-1941-b-electronics-personal-computers', name: 'personal computers' },
+  { key: 'il-1941-b-machinery-general', name: 'equipment' },
+  { key: 'il-2003-goodwill', name: 'goodwill' },
 ];
