@@ -326,12 +326,6 @@ export const ROUTES = {
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
   },
 
-  CHARTS: {
-    ROOT: '/charts',
-    MAIN: '/charts',
-    MONTHLY_INCOME_EXPENSE: '/charts/monthly-income-expense',
-  },
-
   DOCUMENTS: {
     ROOT: '/documents',
     ALL: '/documents',

@@ -302,6 +302,7 @@ import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/20
 import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
 import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
 import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
+import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from './actions/2026-12-28T14-00-00.poalim-securities-commissions-are-fees.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -603,6 +604,7 @@ export const MIGRATIONS = [
   migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
   migration_2026_12_28T10_00_00_form_973_tools_in_israel,
   migration_2026_12_28T12_00_00_depreciation_category_accounts,
+  migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees,
   migration_2026_12_24T14_00_00_user_accounts_merge_split_identities,
   migration_2026_12_24T15_00_00_own_sign_in,
   migration_2026_12_24T15_10_00_access_tokens,

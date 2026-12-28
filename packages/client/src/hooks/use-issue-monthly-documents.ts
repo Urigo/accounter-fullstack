@@ -22,9 +22,6 @@ type UseIssueMonthlyDocuments = {
 const NOTIFICATION_ID = 'issue-monthly-documents';
 
 export const useIssueMonthlyDocuments = (): UseIssueMonthlyDocuments => {
-  // TODO: add authentication
-  // TODO: add local data update method after change
-
   const { fetching, execute } = useApiMutation({
     mutation,
     notificationId: NOTIFICATION_ID,
@@ -38,9 +35,28 @@ export const useIssueMonthlyDocuments = (): UseIssueMonthlyDocuments => {
         }
         throw new Error('Documents were not issued');
       }
-      return void 0;
+      return result.errors ?? [];
     },
-    successToast: { description: t('Documents issued successfully') },
+    // The server answers `success` even when some of the documents, or all of them, failed.
+    successToast: (failures, { generateDocumentsInfo }) => {
+      const issued = generateDocumentsInfo.length - failures.length;
+      return failures.length === 0
+        ? { description: t('Documents issued successfully') }
+        : {
+            variant: issued > 0 ? 'warning' : 'error',
+            title:
+              issued > 0
+                ? t('{issued} of {count} documents issued', {
+                    issued,
+                    count: generateDocumentsInfo.length,
+                  })
+                : t('No document was issued'),
+            description: failures.join('\n'),
+            descriptionClassName: 'whitespace-pre-line',
+            duration: 100_000,
+            closeButton: true,
+          };
+    },
     // Issuing creates real documents and emails them to clients, so an accidental repeat of the
     // same batch cannot be undone.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
@@ -48,6 +64,6 @@ export const useIssueMonthlyDocuments = (): UseIssueMonthlyDocuments => {
 
   return {
     fetching,
-    issueDocuments: execute,
+    issueDocuments: async variables => void (await execute(variables)),
   };
 };

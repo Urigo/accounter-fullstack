@@ -382,6 +382,32 @@ function toEntries(map: CodeAmounts, labels: Record<number, string>): Shaam6111E
  * Ledger aggregation
  * ---------------------------------------------------------------------------------------------- */
 
+/**
+ * Book depreciation of a year (6111 line 120): what the ledger carries on the business's
+ * depreciation expense tax categories in that year, as a positive expense. The books decide, not
+ * the depreciation report: a correction of an earlier year's depreciation booked in this year is
+ * part of this year's expense, and the report does not show it.
+ *
+ * @param yearNetByEntity the year's net per entity, credit − debit (`netAmountsByFinancialEntity`)
+ * @param depreciationExpenseTaxCategoryIds the admin context's depreciation expense categories
+ *   (R&D, general and management, marketing); unset ones are skipped
+ * @returns null when no category is configured: the books then have no depreciation account to read
+ */
+export function bookDepreciationOfYear(
+  yearNetByEntity: ReadonlyMap<string, number>,
+  depreciationExpenseTaxCategoryIds: readonly (string | null | undefined)[],
+): number | null {
+  const ids = new Set(depreciationExpenseTaxCategoryIds.filter(id => id != null));
+  if (ids.size === 0) {
+    return null;
+  }
+  let expense = 0;
+  for (const id of ids) {
+    expense -= yearNetByEntity.get(id) ?? 0;
+  }
+  return expense;
+}
+
 /** Nets ledger records per financial entity, as credit − debit in local currency. */
 export function netAmountsByFinancialEntity(
   records: readonly LedgerRecordAmounts[],
@@ -705,7 +731,10 @@ export type Shaam6111TaxAdjustmentInputs = {
    * loss as a positive one. Optional: 0 when absent.
    */
   securitiesFairValue?: number;
-  /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */
+  /**
+   * Book depreciation for the year: the ledger's depreciation expense (`bookDepreciationOfYear`).
+   * Tax depreciation is taken as equal to it. A negative total is reported as 0.
+   */
   depreciation?: number;
   /** Donations booked as expenses (positive add-back). */
   donations?: number;
@@ -772,6 +801,7 @@ export function excessExpensesAddBack(amounts: {
  * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
  * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow;
  *   510 moves with 500 unless it has a manual amount of its own
+ * - 130 follows a manual 120 unless it has a manual amount of its own; neither line goes below 0
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
   // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
@@ -783,7 +813,8 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   // left (under a shekel, of either sign)
   const excessExpensesRemainder =
     inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses;
-  const depreciation = Math.round(inputs.depreciation ?? 0);
+  // SHAAM takes no negative amount on 120 / 130: a year whose reversals exceed its charge reports 0
+  const depreciation = Math.max(Math.round(inputs.depreciation ?? 0), 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
   const adjustmentsBeforeExcessExpenses = [
@@ -841,6 +872,11 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     const computedTaxableIncome = map.get(500) ?? 0;
     for (const [code, amount] of overrides) {
       map.set(code, Math.round(amount));
+    }
+    // Tax depreciation is taken as equal to book depreciation: a manual 120 alone carries 130 with
+    // it, so the two keep cancelling. A manual 130 stands on its own
+    if (overrides.has(120) && !overrides.has(130)) {
+      map.set(130, map.get(120)!);
     }
     applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
     // 510 is a part of 500: what the manual amounts add to 500 they add to 510 as well, unless

@@ -60,7 +60,6 @@ __metadata:
     "@storybook/react-vite": "npm:11.1.0"
     "@tailwindcss/vite": "npm:4.3.5"
     "@tanstack/react-table": "npm:9.3.8"
-    "@types/chart.js": "npm:4.0.1"
     "@types/react": "npm:19.3.4"
     "@types/react-dom": "npm:19.3.0"
     "@types/react-relay": "npm:18.2.1"
@@ -69,7 +68,6 @@ __metadata:
     "@urql/exchange-auth": "npm:3.0.0"
     "@urql/exchange-retry": "npm:2.0.0"
     "@vitejs/plugin-react": "npm:6.4.0"
-    chart.js: "npm:4.6.4"
     class-variance-authority: "npm:0.7.1"
     clsx: "npm:2.1.1"
     cmdk: "npm:1.1.1"
@@ -4065,13 +4063,6 @@ __metadata:
   version: 1.8.3
   resolution: "@json-schema-tools/meta-schema@npm:1.8.3"
   checksum: 10c0/ff085c7f82451bd95e90a4a8046d82e68224aca38128ece836d62129ac92ed22bff60e49c5e0e1527adeb695370fd2fec63879ce838db841be538d1c3f90fc9a
-  languageName: node
-  linkType: hard
-
-"@kurkle/color@npm:^0.6.6":
-  version: 0.6.6
-  resolution: "@kurkle/color@npm:0.6.6"
-  checksum: 10c0/ce7c1393621b5c8d51e51478ddb2390259af13e2673b5e10f145a468a5efc686e8c0072b6941fe58299817fac8f62576a7bdd4ab6ea218c9d85817e53b71bec8
   languageName: node
   linkType: hard
 
@@ -8925,15 +8916,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/chart.js@npm:4.0.1":
-  version: 4.0.1
-  resolution: "@types/chart.js@npm:4.0.1"
-  dependencies:
-    chart.js: "npm:*"
-  checksum: 10c0/bd2df86ce1eea2dfcd29123eccef3b0a257c2ab2d5e24674a859b60133453b808fe32b4c924f2de793e8975ef3525416e79ba5f9d35862e4e064678d0afd2d42
-  languageName: node
-  linkType: hard
-
 "@types/connect@npm:*, @types/connect@npm:3.4.38":
   version: 3.4.38
   resolution: "@types/connect@npm:3.4.38"
@@ -10677,15 +10659,6 @@ __metadata:
   version: 2.2.1
   resolution: "chardet@npm:2.2.1"
   checksum: 10c0/a359abc7289dc21b9a22746da976ce571046f619c75afcefdff5f70511d9febb26dea02d6787f59232333300ff431da58e3be5dd4154d197aa022628d55a8cfb
-  languageName: node
-  linkType: hard
-
-"chart.js@npm:*, chart.js@npm:4.6.4":
-  version: 4.6.4
-  resolution: "chart.js@npm:4.6.4"
-  dependencies:
-    "@kurkle/color": "npm:^0.6.6"
-  checksum: 10c0/06fce7275c0aed9181a4877b99b5beea8095b572e33ab0fcf494843924bf2f2b60b33ab217267648ff216f551de337e1b204dead9fabb0bff1d34684b8a8d83d
   languageName: node
   linkType: hard
 

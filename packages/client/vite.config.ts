@@ -53,6 +53,10 @@ export default defineConfig({
           path: '/tax-categories/:taxCategoryId',
           module: 'src/components/screens/tax-categories/tax-category.tsx',
         },
+        {
+          path: '/businesses/contracts',
+          module: 'src/components/screens/businesses/clients/contracts/contracts.tsx',
+        },
       ],
       // Every signed-in page waits for the user context, read by a chunk that brings Relay.
       {
