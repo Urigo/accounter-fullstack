@@ -307,6 +307,10 @@ export const taxAdjustmentDocumentResolvers: TaxAdjustmentDocumentModule.Resolve
           throw noSettings();
         }
 
+        // The final copy this request would replace, to see that no other request finalized the
+        // year while this one computed.
+        const finalBefore = await provider.getFinal(ownerId, year);
+
         // The document is computed as the query computes it, before the transaction opens.
         const model = buildDocument(
           await loadDocumentInput(injector, { ownerId, year, settings: storedSettings(saved) }),
@@ -342,6 +346,11 @@ export const taxAdjustmentDocumentResolvers: TaxAdjustmentDocumentModule.Resolve
             );
           }
           const replaced = await provider.getFinal(ownerId, year, client);
+          if ((replaced?.id ?? null) !== (finalBefore?.id ?? null)) {
+            throw new GraphQLError(
+              `The tax adjustment document of ${year} was finalized by another request while the year was being finalized; read it and finalize it again if needed.`,
+            );
+          }
           const stored = await provider.storeFinal(
             { ownerId, year, model, finalizedBy: userId, reason: typedReason },
             client,

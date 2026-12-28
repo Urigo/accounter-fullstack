@@ -18,6 +18,7 @@ export const NO_AMOUNTS: DocumentAmounts = {
   taxRate: 0.23,
   specialTaxableIncome: 0,
   specialTaxRate: 0.23,
+  capitalResult: 0,
 };
 
 /**

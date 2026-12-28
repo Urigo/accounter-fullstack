@@ -20,6 +20,28 @@ describe('staleDatesIn', () => {
     ).toEqual([]);
   });
 
+  it('leaves the civil year after a Hebrew law year alone, however near it is', () => {
+    expect(staleDatesIn('חוק לדוגמה, התשפ"א-2021 ותקנות לדוגמה, התשפ״ג - 2023', 2025)).toEqual(
+      [],
+    );
+    // a year that follows no Hebrew year is still found
+    expect(staleDatesIn('התשפ"א-2021, וכן בשנת 2021', 2025)).toEqual(['2021']);
+  });
+
+  it('does not read a section or a standard number as a date', () => {
+    expect(staleDatesIn('לפי סעיף 3.2.10, תקן 1.1.19 וסעיף 1.3.2.10', 2025)).toEqual([]);
+    // no day 45 and no month 13: not a date, so not flagged as one
+    expect(staleDatesIn('גרסה 45.13.24', 2025)).toEqual([]);
+  });
+
+  it('still reads short dates written as dates', () => {
+    expect(staleDatesIn('ליום 31.12.24, 1/1/24 וגם 1.1.2024', 2025)).toEqual([
+      '31.12.24',
+      '1/1/24',
+      '1.1.2024',
+    ]);
+  });
+
   it('skips variables, amounts and longer numbers', () => {
     expect(staleDatesIn('{{year}} {{ periodEnd }} 2,024 20245 2024.50 12024', 2025)).toEqual([]);
   });

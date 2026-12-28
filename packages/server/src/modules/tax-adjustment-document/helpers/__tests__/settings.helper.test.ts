@@ -70,11 +70,14 @@ describe('settingsAnAgentMaySave', () => {
     expect(result.settings?.letter.body).toBe('נוסח חדש של {{company}}');
   });
 
-  it('lets an agent change captions without touching the review', () => {
+  it('stores captions or a table title an agent changed as not reviewed', () => {
     const stored = readySettings();
-    const sent = structuredClone(stored);
-    sent.table.labels = { fines: 'קנסות ועיצומים' };
-    expect(settingsAnAgentMaySave(sent, stored).settings?.letter.reviewed).toBe(true);
+    const captions = structuredClone(stored);
+    captions.table.labels = { fines: 'קנסות ועיצומים' };
+    expect(settingsAnAgentMaySave(captions, stored).settings?.letter.reviewed).toBe(false);
+    const title = structuredClone(stored);
+    title.table.title = 'כותרת אחרת';
+    expect(settingsAnAgentMaySave(title, stored).settings?.letter.reviewed).toBe(false);
   });
 
   it('refuses an agent that marks the letter as reviewed', () => {

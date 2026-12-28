@@ -105,6 +105,11 @@ export type DocumentAmounts = {
   /** the income taxed apart, at `specialTaxRate` */
   specialTaxableIncome: number;
   specialTaxRate: number;
+  /**
+   * The realized result of securities sales, a part of `specialTaxableIncome`; negative is a
+   * capital loss, which is offset against securities income only and otherwise carried forward
+   */
+  capitalResult: number;
 };
 
 export type DocumentInput = {
@@ -145,8 +150,8 @@ const fractionOf = (amount: number): number => Math.max(0, amount - floorOf(amou
 const hasFraction = (amount: number): boolean => fractionOf(amount) > WHOLE;
 
 /**
- * Whole shekels for amounts that are not negative, adding up to `total`: each amount is rounded
- * down, and the shekels left go one each to the amounts with the largest remainder, an earlier
+ * Whole shekels for amounts, adding up to `total`: each amount is rounded down (a negative one
+ * away from zero), and the shekels left go one each to the amounts with the largest remainder, an earlier
  * row before a later one when two remainders are equal. An amount of whole shekels (zero too)
  * never takes one. Undefined when the total cannot be reached that way.
  */
@@ -180,9 +185,10 @@ export type PrintedRows = {
  * of the printed figures that make it up. This is the one place the document rounds, so a shared
  * rule for printed documents can replace it.
  *
- * - The profit and the taxable income are each rounded on their own, half away from zero
- *   (`figureOf`, as the financial statements round): they print the same whole shekels wherever
- *   the tax report's figures are shown, and never move to make the rows add up.
+ * - The profit and the taxable income are each rounded on their own with `Math.round`, as form
+ *   6111 rounds its adjustment lines (`shaam6111-computation.helper.ts`), so the two documents
+ *   show the same whole shekels side by side: a half goes up, also below zero (-100.50 is -100).
+ *   They never move to make the rows add up.
  * - The totals of the amounts added and deducted are whole shekels whose difference is exactly
  *   the printed taxable income less the printed profit. Each is its exact total rounded down or
  *   up; of the pairs that fit, the one nearest the exact totals is taken, and of two equally
@@ -225,8 +231,10 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
     }
   };
 
-  const profit = opening ? whole(amountOf(opening)) : 0;
-  const taxable = total ? whole(amountOf(total)) : 0;
+  // `|| 0`: Math.round gives -0 for -0.4, which would print as a negative
+  const asForm6111 = (amount: number): number => Math.round(amount) || 0;
+  const profit = opening ? asForm6111(amountOf(opening)) : 0;
+  const taxable = total ? asForm6111(amountOf(total)) : 0;
   if (opening) {
     shown.set(opening.key, profit);
   }
@@ -283,20 +291,13 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
     }
   }
 
-  // The split of the taxable income by tax rate
+  // The split of the taxable income by tax rate. The parts keep their signs: rounding down takes
+  // a negative part away from zero, and the shekels left go to the largest remainders as above.
   if (split.length > 0) {
-    const sign = taxable < 0 ? -1 : 1;
-    const sameSign = split.every(row => sign * amountOf(row) > -WHOLE);
     const sumsToTotal = total && isNothing((sum(split) - amountOf(total)) * 100);
-    const shares =
-      sameSign && sumsToTotal
-        ? shareOut(
-            sign * taxable,
-            split.map(row => Math.max(0, sign * amountOf(row))),
-          )
-        : undefined;
+    const shares = sumsToTotal ? shareOut(taxable, split.map(amountOf)) : undefined;
     if (shares) {
-      split.forEach((row, index) => shown.set(row.key, sign * shares[index]! || 0));
+      split.forEach((row, index) => shown.set(row.key, shares[index]! || 0));
     } else {
       onItsOwn(split);
       const printed = split.reduce((all, row) => all + (shown.get(row.key) ?? 0), 0);
@@ -451,14 +452,20 @@ export function buildDocument(input: DocumentInput): DocumentModel {
     label: label(taxableIncome < 0 ? 'taxableIncomeWhenLoss' : 'taxableIncome'),
     amount: taxableIncome,
   });
-  const split = [
-    { key: 'incomeAtTaxRate' as const, amount: amounts.taxableIncome, rate: amounts.taxRate },
-    {
-      key: 'incomeAtSpecialTaxRate' as const,
-      amount: amounts.specialTaxableIncome,
-      rate: amounts.specialTaxRate,
-    },
-  ].filter(({ amount }) => something(amount));
+  // With one rate there is one part: two rows with the same caption would say nothing.
+  const oneRate = amounts.taxRate === amounts.specialTaxRate;
+  const split = (
+    oneRate
+      ? [{ key: 'incomeAtTaxRate' as const, amount: taxableIncome, rate: amounts.taxRate }]
+      : [
+          { key: 'incomeAtTaxRate' as const, amount: amounts.taxableIncome, rate: amounts.taxRate },
+          {
+            key: 'incomeAtSpecialTaxRate' as const,
+            amount: amounts.specialTaxableIncome,
+            rate: amounts.specialTaxRate,
+          },
+        ]
+  ).filter(({ amount }) => something(amount));
   if (split.length > 0) {
     exact.push({
       key: 'splitHeading',
@@ -620,13 +627,35 @@ function checksOf(
 
   const reviewProblems: string[] = [];
   if (!letter.reviewed) {
-    reviewProblems.push(`The covering letter is not marked as reviewed for ${year}.`);
+    reviewProblems.push(
+      `The covering letter and the captions of the table are not marked as reviewed for ${year}.`,
+    );
   }
   const companyProblems: string[] = [];
   if (!model.company.name) {
     companyProblems.push('The company has no name to print.');
   }
   const reportWarnings = [...warnings];
+  // The tax is not computed on the taxable income this page prints when a loss stands beside an
+  // income it cannot be set off against: the page nets them, the tax computation does not.
+  const lossProblems: string[] = [];
+  const { amounts } = input;
+  const loss = (amount: number) => amount < 0 && !isNothing(amount * 100);
+  const income = (amount: number) => amount > 0 && !isNothing(amount * 100);
+  if (loss(amounts.capitalResult)) {
+    lossProblems.push(
+      `The year has a capital loss of ${exactText(-amounts.capitalResult * 100)}, which is set off against capital gains and securities income only.`,
+    );
+  }
+  if (
+    amounts.taxRate !== amounts.specialTaxRate &&
+    ((loss(amounts.taxableIncome) && income(amounts.specialTaxableIncome)) ||
+      (income(amounts.taxableIncome) && loss(amounts.specialTaxableIncome)))
+  ) {
+    lossProblems.push(
+      `The income at one tax rate is a loss (${exactText(Math.min(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}) while the income at the other is a profit (${exactText(Math.max(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}).`,
+    );
+  }
   const totalProblems: string[] = [];
   if (!isNothing(found.exactDifference * 100)) {
     totalProblems.push(
@@ -642,8 +671,8 @@ function checksOf(
       reviewProblems,
       said(
         reviewProblems.length > 0
-          ? 'A person has not reviewed the covering letter for this year.'
-          : 'The covering letter is marked as reviewed for this year.',
+          ? 'A person has not reviewed the texts of the document for this year.'
+          : 'The texts of the document are marked as reviewed for this year.',
       ),
     ),
     check(
@@ -689,6 +718,15 @@ function checksOf(
         reportWarnings.length > 0
           ? 'The tax report warns that the year’s figures may be wrong.'
           : 'The tax report has no warnings for the year.',
+      ),
+    ),
+    check(
+      'loss-presentation',
+      lossProblems,
+      said(
+        lossProblems.length > 0
+          ? 'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.'
+          : 'No loss stands beside income it cannot be set off against.',
       ),
     ),
     check(

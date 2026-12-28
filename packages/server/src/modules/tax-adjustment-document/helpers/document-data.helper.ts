@@ -49,6 +49,7 @@ export async function loadDocumentInput(
       taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,
       specialTaxRate: taxAmounts.specialTaxRate,
+      capitalResult: taxAmounts.securitiesCapitalResult.amount,
     },
     warnings: warning ? [warning] : [],
   };

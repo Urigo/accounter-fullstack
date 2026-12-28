@@ -15,6 +15,7 @@ import {
   TEXT_VARIABLES,
   withLabel,
   withLetterText,
+  withTableTitle,
   type DocumentSettings,
 } from './settings.js';
 
@@ -138,10 +139,12 @@ export function DocumentSettingsEditor({
             onCheckedChange={checked => setLetter({ reviewed: checked === true })}
           />
           <span className="flex flex-col gap-0.5">
-            {t('I read this text and it is right for {year}', { year })}
+            {t('I read the letter and the captions of the table, and they are right for {year}', {
+              year,
+            })}
             <span className="text-xs font-normal text-gray-500">
               {t(
-                'A text copied from another year, or changed since, is not reviewed until a person ticks this.',
+                'Texts copied from another year, or changed since, are not reviewed until a person ticks this.',
               )}
             </span>
           </span>
@@ -247,9 +250,7 @@ export function DocumentSettingsEditor({
           value={table.title}
           placeholder={defaultTableTitle}
           testId="table-title-input"
-          onChange={title =>
-            setDraft(current => ({ ...current, table: { ...current.table, title } }))
-          }
+          onChange={title => setDraft(current => withTableTitle(current, title))}
         />
         <div className="grid gap-3 md:grid-cols-2">
           {defaultLabels.map(({ key, label }) => (

@@ -102,6 +102,23 @@ describe('buildDocument: the table', () => {
     expect(model.table.subtitle).toBe('לשנה שהסתיימה ביום 31 בדצמבר 2025');
   });
 
+  it('prints one part when both incomes are taxed at the same rate', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: {
+          ...NO_AMOUNTS,
+          profitBeforeTax: 1000,
+          taxableIncome: 700,
+          specialTaxableIncome: 300,
+        },
+      }),
+    );
+    const parts = model.table.rows.filter(row => row.key.startsWith('incomeAt'));
+    expect(parts.map(row => [row.key, row.label, row.figure?.text])).toEqual([
+      ['incomeAtTaxRate', 'הכנסה חייבת בשיעור מס של 23%', '1,000'],
+    ]);
+  });
+
   it('prints rates without a trailing zero', () => {
     expect(rateText(0.23)).toBe('23');
     expect(rateText(0.075)).toBe('7.5');
@@ -137,6 +154,7 @@ describe('buildDocument: the checks', () => {
       ['signing', 'PASS'],
       ['company', 'PASS'],
       ['report-warnings', 'PASS'],
+      ['loss-presentation', 'PASS'],
       ['adds-up', 'PASS'],
       ['shown-sums', 'PASS'],
     ]);
@@ -148,7 +166,7 @@ describe('buildDocument: the checks', () => {
     const model = buildDocument(documentInput({ settings }));
     expect(failing(model)).toEqual(['letter-reviewed']);
     expect(check(model, 'letter-reviewed').details).toEqual([
-      'The covering letter is not marked as reviewed for 2025.',
+      'The covering letter and the captions of the table are not marked as reviewed for 2025.',
     ]);
   });
 
@@ -228,6 +246,70 @@ describe('buildDocument: the checks', () => {
     const warning = 'The excess expenses of 2025 may be too low.';
     const model = buildDocument(documentInput({ warnings: [warning] }));
     expect(check(model, 'report-warnings')).toMatchObject({ status: 'FAIL', details: [warning] });
+  });
+
+  describe('losses the tax is not computed together with', () => {
+    const lossCheck = (amounts: Partial<typeof NO_AMOUNTS>) =>
+      check(
+        buildDocument(documentInput({ amounts: { ...NO_AMOUNTS, ...amounts } })),
+        'loss-presentation',
+      );
+
+    it('fails on a capital loss, at one rate as well', () => {
+      expect(
+        lossCheck({
+          profitBeforeTax: 500,
+          taxableIncome: 1000,
+          specialTaxableIncome: -500,
+          capitalResult: -500,
+        }),
+      ).toMatchObject({
+        status: 'FAIL',
+        message:
+          'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.',
+        details: [
+          'The year has a capital loss of 500.00, which is set off against capital gains and securities income only.',
+        ],
+      });
+    });
+
+    it('fails on a loss at one rate beside income at the other', () => {
+      expect(
+        lossCheck({
+          profitBeforeTax: 500,
+          taxableIncome: -500,
+          taxRate: 0.075,
+          specialTaxableIncome: 1000,
+        }),
+      ).toMatchObject({
+        status: 'FAIL',
+        details: [
+          'The income at one tax rate is a loss (-500.00) while the income at the other is a profit (1,000.00).',
+        ],
+      });
+    });
+
+    it('passes a loss beside income at the same rate, a capital gain, and losses at both rates', () => {
+      expect(
+        lossCheck({ profitBeforeTax: 500, taxableIncome: -500, specialTaxableIncome: 1000 }).status,
+      ).toBe('PASS');
+      expect(
+        lossCheck({
+          profitBeforeTax: 1500,
+          taxableIncome: 1000,
+          specialTaxableIncome: 500,
+          capitalResult: 500,
+        }).status,
+      ).toBe('PASS');
+      expect(
+        lossCheck({
+          profitBeforeTax: -1500,
+          taxableIncome: -1000,
+          taxRate: 0.075,
+          specialTaxableIncome: -500,
+        }).status,
+      ).toBe('PASS');
+    });
   });
 
   it('fails when the tax report has an adjustment the table does not print', () => {
@@ -344,6 +426,7 @@ describe('buildDocument: the checks', () => {
       const model = rowsOf({
         profitBeforeTax: 1001,
         taxableIncome: 600.5,
+        taxRate: 0.075,
         specialTaxableIncome: 400.5,
       });
       // on their own the parts would print 601 + 401 = 1,002
@@ -365,6 +448,45 @@ describe('buildDocument: the checks', () => {
         taxableIncome: -2000,
         incomeAtTaxRate: -2000,
       });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('shares out a split whose parts have opposite signs', () => {
+      const model = rowsOf({
+        profitBeforeTax: 799.6,
+        taxableIncome: 1000.4,
+        taxRate: 0.075,
+        specialTaxableIncome: -200.8,
+      });
+      // on their own the parts would print 1,000 and (201), which is 799 against 800
+      expect(shownOf(model)).toMatchObject({
+        taxableIncome: 800,
+        incomeAtTaxRate: 1001,
+        incomeAtSpecialTaxRate: -201,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('rounds a half below zero up, as form 6111 does', () => {
+      const model = rowsOf({ profitBeforeTax: -100.5, taxableIncome: -100.5 });
+      expect(shownOf(model)).toMatchObject({ profit: -100, taxableIncome: -100 });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('adds up when the profit and the taxable income have opposite signs', () => {
+      const model = rowsOf({
+        profitBeforeTax: 100.5,
+        securitiesFairValue: -201,
+        taxableIncome: -100.5,
+      });
+      // 101 less 201 is -100, the way form 6111 rounds -100.50
+      expect(shownOf(model)).toMatchObject({ profit: 101, deductTotal: 201, taxableIncome: -100 });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('prints no negative zero', () => {
+      const model = rowsOf({ profitBeforeTax: -0.4, fines: 10, taxableIncome: 9.6 });
+      expect(Object.is(shownOf(model).profit, -0)).toBe(false);
       expect(check(model, 'shown-sums').status).toBe('PASS');
     });
 

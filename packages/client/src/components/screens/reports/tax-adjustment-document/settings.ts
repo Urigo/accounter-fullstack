@@ -73,7 +73,10 @@ export function withLetterText(
   return { ...settings, letter: { ...settings.letter, ...change, reviewed: false } };
 }
 
-/** The settings with a caption of the table replaced; an empty one goes back to the standard. */
+/**
+ * The settings with a caption of the table replaced; an empty one goes back to the standard. The
+ * captions print on the signed page, so a changed one is not reviewed.
+ */
 export function withLabel(
   settings: DocumentSettings,
   key: string,
@@ -85,7 +88,20 @@ export function withLabel(
   } else {
     labels[key] = label;
   }
-  return { ...settings, table: { ...settings.table, labels } };
+  return {
+    ...settings,
+    letter: { ...settings.letter, reviewed: false },
+    table: { ...settings.table, labels },
+  };
+}
+
+/** The settings with another title over the table, which is then not reviewed. */
+export function withTableTitle(settings: DocumentSettings, title: string): DocumentSettings {
+  return {
+    ...settings,
+    letter: { ...settings.letter, reviewed: false },
+    table: { ...settings.table, title },
+  };
 }
 
 /** The variables a text of the document may name, as the server fills them. */

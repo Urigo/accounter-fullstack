@@ -172,10 +172,16 @@ export function settingsForAnotherYear(source: DocumentSettings): DocumentSettin
 }
 
 /** What a review of the letter covers: what the letter says. */
-const letterText = ({ title, addressee, body: text }: DocumentSettings['letter']) => ({
-  title,
-  addressee,
-  body: text,
+/**
+ * Every text of the document a person typed: the letter, and the title and captions of the table.
+ * All of it prints on pages that are signed, so one review covers all of it.
+ */
+const typedTexts = ({ letter, table }: DocumentSettings) => ({
+  title: letter.title,
+  addressee: letter.addressee,
+  body: letter.body,
+  tableTitle: table.title,
+  labels: table.labels,
 });
 
 /** Who stands behind the document, and when. */
@@ -198,8 +204,10 @@ const NO_SIGNING = {
  * one sentence for each thing it may not change. An agent may word the letter and the captions.
  * What says that a person stands behind the document stays a person's:
  *
- * - whether the letter is reviewed (`letter.reviewed`). A letter whose text an agent changed is
- *   stored as not reviewed, whatever was sent: the review was of the text as it was;
+ * - whether the texts are reviewed (`letter.reviewed`: one mark for the letter and for the title
+ *   and captions of the table, which all print on signed pages). When an agent changed any of
+ *   them the settings are stored as not reviewed, whatever was sent: the review was of the texts
+ *   as they were;
  * - who signs the letter and when (`letter.signerName`, `letter.signerTitle`, `letter.date`);
  * - who signs under the table and when (`signature`).
  *
@@ -211,8 +219,7 @@ export function settingsAnAgentMaySave(
 ): SettingsValidation {
   const errors: string[] = [];
   let reviewed = sent.letter.reviewed;
-  const textChanged =
-    !stored || !isDeepStrictEqual(letterText(sent.letter), letterText(stored.letter));
+  const textChanged = !stored || !isDeepStrictEqual(typedTexts(sent), typedTexts(stored));
   if (textChanged) {
     if (sent.letter.reviewed && !stored?.letter.reviewed) {
       errors.push(
