@@ -83,9 +83,11 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
     () =>
       groupTrialBalance(businessTransactionsSum, {
         includeZeroedAccounts: !!filter.isShowZeroedAccounts,
-        includeZeroBalanceWithMovement: false,
+        // After the income transfer every income and expense account is at zero: keep the ones
+        // that moved, or the transfer's own debits and credits have no rows to stand on.
+        includeZeroBalanceWithMovement: !!filter.afterIncomeTransfer,
       }),
-    [businessTransactionsSum, filter.isShowZeroedAccounts],
+    [businessTransactionsSum, filter.isShowZeroedAccounts, filter.afterIncomeTransfer],
   );
   // the CSV keeps every account that had movement, whatever the screen hides
   const csvGroups = useMemo(

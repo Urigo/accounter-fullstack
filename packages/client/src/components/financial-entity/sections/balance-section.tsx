@@ -60,8 +60,8 @@ interface Props {
  * change of it is a search-only navigation (the screen's loader is not rerun), so the table
  * refetches itself through its own query variables.
  *
- * A year shows that year's movements only: the running balance starts at zero, with no opening
- * balance. The Ledger tab matches a record by its invoice date OR its value date, while the balance
+ * A year shows that year's movements after the account's opening balance: the running balance
+ * starts from it. The Ledger tab matches a record by its invoice date OR its value date, while the balance
  * uses the invoice date only, so the two can differ for records at a year boundary.
  */
 export function BalanceSection({
@@ -85,7 +85,7 @@ export function BalanceSection({
           <CardDescription>
             {year === 'all'
               ? t('Balance overview of all years')
-              : t('Movements in {year} (opening balance not included)', { year })}
+              : t('Movements in {year}, after the opening balance', { year })}
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">

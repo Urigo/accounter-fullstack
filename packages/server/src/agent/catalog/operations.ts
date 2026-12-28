@@ -636,11 +636,10 @@ query ledgerRecords(
   {
     document: `
 """
-Ledger balance of a business (a supplier, a customer, any counterparty) or tax category over a
-date range: credit, debit and total (credit minus debit) in the local currency, and per foreign
-currency (no row for the local part). Use it for what is owed to a supplier, what a customer
-owes, or a trial balance. Not paginated, one row per entity: bound it with filters.businessIDs,
-fromDate and toDate.
+Ledger balance of a business or tax category over a date range: credit, debit and total (credit
+minus debit) in local currency, and per foreign currency. Use it for what is owed to a supplier,
+what a customer owes, or a trial balance. Not paginated, one row per entity: bound it with
+filters. priorYearsResult and periodResult are extra lines unless retainedEarningsAccount is set.
 """
 query ledgerBalances($filters: BusinessTransactionsFilter) {
   businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -651,6 +650,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
         credit { raw currency }
         debit { raw currency }
         total { raw currency }
+        openingBalance { raw currency }
+        closingBalance { raw currency }
         foreignCurrenciesSum {
           currency
           credit { raw currency }
@@ -658,6 +659,9 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           total { raw currency }
         }
       }
+      priorYearsResult { raw currency }
+      periodResult { raw currency }
+      retainedEarningsAccount { id name }
     }
     ... on CommonError { message }
   }

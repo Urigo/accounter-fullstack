@@ -32,11 +32,11 @@ import { DownloadCSV } from './download-csv.js';
 import { withRunningBalances } from './running-balances.js';
 
 const businessExtendedInfoQuery = graphql`
-  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
+  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter, $withOpening: Boolean!) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
-        openingBalance {
+        openingBalance @include(if: $withOpening) {
           formatted
           raw
         }
@@ -87,15 +87,28 @@ type ExtendedInfoFilter = Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerId
 interface Props {
   businessID: string;
   filter?: ExtendedInfoFilter;
+  /**
+   * Whether the card starts from the account's opening balance. The caller decides, so the card
+   * agrees with the row or screen it belongs to: a report row without an opening balance expands to
+   * a card without one. On by default, for a card shown on its own.
+   */
+  showOpeningBalance?: boolean;
+  /** A line above the table, for what the caller has to say about the card's numbers. */
+  note?: string;
 }
 
 /** The table's query variables. Its prefetch builds the same ones. */
-function businessExtendedInfoVariables(
+export function businessExtendedInfoVariables(
   businessID: string,
   filter: ExtendedInfoFilter | undefined,
+  showOpeningBalance = true,
 ): BusinessExtendedInfoQuery['variables'] {
   const { fromDate, ownerIds, toDate } = filter ?? {};
-  return { filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] } };
+  return {
+    filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] },
+    // The server computes the opening balance only when it is selected.
+    withOpening: showOpeningBalance,
+  };
 }
 
 /** Fetches the table's ledger records before it is shown (see `prefetchSectionQuery`). */
@@ -115,7 +128,12 @@ const STORAGE_KEYS = {
   COLUMN_VISIBILITY: `${STORAGE_KEY_PREFIX}_columnVisibility`,
 } as const;
 
-export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElement {
+export function BusinessExtendedInfo({
+  businessID,
+  filter,
+  showOpeningBalance = true,
+  note,
+}: Props): ReactElement {
   // Load initial state from localStorage
   const [sorting, setSorting] = useState<SortingState>(() => {
     try {
@@ -144,7 +162,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
   // Another period keeps the table in place until its rows are in.
   const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
     businessExtendedInfoQuery,
-    businessExtendedInfoVariables(businessID, filter),
+    businessExtendedInfoVariables(businessID, filter, showOpeningBalance),
     { keepPreviousData: true },
   );
 
@@ -161,7 +179,8 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     [data],
   );
 
-  // Null when the card has none: no from date, or the server answered with an error.
+  // Null when the card has none: the caller turned it off, no from date, records of several
+  // businesses, or the server answered with an error.
   const openingBalance =
     data?.businessTransactionsFromLedgerRecords.__typename ===
     'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
@@ -331,6 +350,11 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
           toDate={filter?.toDate ?? undefined}
         />
       </div>
+      {note && (
+        <p className="text-sm text-gray-700" data-testid="account-card-note">
+          {note}
+        </p>
+      )}
       <div className="rounded-md border overflow-x-auto">
         <Table>
           <TableHeader className="sticky top-0 z-20 bg-white border-b">
@@ -345,15 +369,17 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
                 ))}
               </TableRow>
             ))}
-          </TableHeader>
-          <TableBody>
+            {/* In the header, not the body: it stays in place on every page and in every sort
+                order, as the balance the running balances start from. */}
             {openingBalance && (
               <TableRow className="bg-gray-100 font-medium" data-testid="opening-balance-row">
-                <TableCell colSpan={columns.length}>
+                <TableHead colSpan={columns.length} className="text-foreground">
                   {t('Opening balance: {amount}', { amount: openingBalance.formatted })}
-                </TableCell>
+                </TableHead>
               </TableRow>
             )}
+          </TableHeader>
+          <TableBody>
             {table.getRowModel().rows?.length ? (
               table
                 .getRowModel()

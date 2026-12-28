@@ -23,60 +23,77 @@ import {
 import { hashLedgerFingerprint } from '../helpers/ledger-fingerprint.helper.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { FinancialEntitiesModule, IGetBusinessesByIdsResult } from '../types.js';
-import { businessTransactionsSumFromLedgerRecords } from './business-transactions-sum-from-ledger-records.resolver.js';
+import {
+  businessTransactionsSumFromLedgerRecords,
+  singleOwnerOfLedgerFilter,
+} from './business-transactions-sum-from-ledger-records.resolver.js';
+
+/** The filters each account card result was asked with, for its lazy opening balance. */
+const cardFilters = new WeakMap<object, BusinessTransactionsFilter | null | undefined>();
 
 /**
- * The opening balance of an account card: the filters name one account, a from date and at most
- * one owner. See `accountOpeningBalance` for the rule.
+ * The opening balance of an account card: the filters name one account and a from date, and the
+ * movements they select belong to one business. Null otherwise, and when it cannot be computed:
+ * the card still shows its movements. See `accountOpeningBalance` for the rule.
  */
 async function cardOpeningBalance(
   injector: Injector,
   filters: BusinessTransactionsFilter | null | undefined,
 ): Promise<FinancialAmount | null> {
   const { businessIDs, fromDate, ownerIds } = filters ?? {};
-  if (businessIDs?.length !== 1 || !fromDate || (ownerIds?.length ?? 0) > 1) {
+  if (businessIDs?.length !== 1 || !fromDate) {
     return null;
   }
-  const [accountId] = businessIDs;
-  const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const ownerId = ownerIds?.[0] ?? adminContext.ownerId;
-  const yearStart = `${fromDate.slice(0, 4)}-01-01` as TimelessDateString;
-
-  const balancesBefore = async (beforeDate: TimelessDateString) => {
-    const rows = await injector
-      .get(LedgerProvider)
-      .getLedgerBalancesBeforeDate({ beforeDate, ownerId });
-    const balances = new Map<string, number>();
-    for (const { entity_id, sum } of rows) {
-      if (entity_id) {
-        balances.set(entity_id, Number(sum ?? '0'));
-      }
+  try {
+    // The movements cover every business in the owner filter, or in the read scope without one.
+    // An opening balance of one business would not be theirs.
+    const ownerId = await singleOwnerOfLedgerFilter(injector, ownerIds);
+    if (!ownerId) {
+      return null;
     }
-    return balances;
-  };
-  const balancesBeforePeriod = await balancesBefore(fromDate);
-  const balancesBeforeYear =
-    fromDate === yearStart ? balancesBeforePeriod : await balancesBefore(yearStart);
+    const [accountId] = businessIDs;
+    const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+    const yearStart = `${fromDate.slice(0, 4)}-01-01` as TimelessDateString;
 
-  const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
-  const profitLossEntityIds = new Set(
-    entities.filter(entity => isProfitLossSortCode(entity.sort_code)).map(entity => entity.id),
-  );
+    const balancesBefore = async (beforeDate: TimelessDateString) => {
+      const rows = await injector
+        .get(LedgerProvider)
+        .getLedgerBalancesBeforeDate({ beforeDate, ownerId });
+      const balances = new Map<string, number>();
+      for (const { entity_id, sum } of rows) {
+        if (entity_id) {
+          balances.set(entity_id, Number(sum ?? '0'));
+        }
+      }
+      return balances;
+    };
+    const balancesBeforePeriod = await balancesBefore(fromDate);
+    const balancesBeforeYear =
+      fromDate === yearStart ? balancesBeforePeriod : await balancesBefore(yearStart);
 
-  return formatFinancialAmount(
-    accountOpeningBalance({
-      accountId,
-      balancesBeforePeriod,
-      balancesBeforeYear,
-      isProfitLossEntity: entityId => profitLossEntityIds.has(entityId),
-      // the setting belongs to the request's business: another owner's books do not use it
-      retainedEarningsAccountId:
-        ownerId === adminContext.ownerId
-          ? adminContext.general.taxCategories.retainedEarningsTaxCategoryId
-          : null,
-    }),
-    adminContext.defaultLocalCurrency,
-  );
+    const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+    const profitLossEntityIds = new Set(
+      entities.filter(entity => isProfitLossSortCode(entity.sort_code)).map(entity => entity.id),
+    );
+
+    return formatFinancialAmount(
+      accountOpeningBalance({
+        accountId,
+        balancesBeforePeriod,
+        balancesBeforeYear,
+        isProfitLossEntity: entityId => profitLossEntityIds.has(entityId),
+        // the setting belongs to the request's business: another owner's books do not use it
+        retainedEarningsAccountId:
+          ownerId === adminContext.ownerId
+            ? adminContext.general.taxCategories.retainedEarningsTaxCategoryId
+            : null,
+      }),
+      adminContext.defaultLocalCurrency,
+    );
+  } catch (e) {
+    console.error(`Error computing the opening balance of an account card: ${e}`);
+    return null;
+  }
 }
 
 export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
@@ -196,8 +213,7 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
           }
         }
 
-        return {
-          openingBalance: await cardOpeningBalance(context.injector, filters),
+        const result = {
           businessTransactions: rawTransactions.sort((a, b) => {
             const dateA = chargeDates.get(a.chargeId);
             const dateB = chargeDates.get(b.chargeId);
@@ -215,6 +231,8 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
             return compareTimelessDates(a.date, b.date);
           }),
         };
+        cardFilters.set(result, filters);
+        return result;
       } catch (e) {
         console.error(e);
         return {
@@ -223,6 +241,11 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         };
       }
     },
+  },
+  BusinessTransactionsFromLedgerRecordsSuccessfulResult: {
+    // computed only when asked for: it reads the whole history before the period
+    openingBalance: (parent, _, { injector }) =>
+      cardFilters.has(parent) ? cardOpeningBalance(injector, cardFilters.get(parent)) : null,
   },
   BusinessTransactionsSumFromLedgerRecordsResult: {
     __resolveType: (obj, _context, _info) => {

@@ -74,7 +74,18 @@ export const TrialBalanceReportBusiness = ({
       {(isExtended || isAllOpened) && (
         <TableRow>
           <TableCell colSpan={withOpeningBalances ? 8 : 7}>
-            <BusinessExtendedInfo businessID={record.business?.id} filter={filter} />
+            {/* The card opens as the row does: with an opening balance only when the report has
+                them. The income transfer is computed for the report and is not a ledger record. */}
+            <BusinessExtendedInfo
+              businessID={record.business?.id}
+              filter={filter}
+              showOpeningBalance={withOpeningBalances}
+              note={
+                filter.afterIncomeTransfer
+                  ? t('The account card shows the ledger records, before the income transfer.')
+                  : undefined
+              }
+            />
           </TableCell>
         </TableRow>
       )}

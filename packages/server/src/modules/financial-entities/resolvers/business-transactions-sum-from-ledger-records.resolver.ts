@@ -1,3 +1,4 @@
+import type { Injector } from 'graphql-modules';
 import type {
   QueryBusinessTransactionsSumFromLedgerRecordsArgs,
   ResolverFn,
@@ -12,6 +13,7 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { RawBusinessTransactionsSum } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
 import { REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/revaluation-ledger-generation.resolver.js';
@@ -24,6 +26,29 @@ import {
 import { ledgerFingerprintTuple } from '../helpers/ledger-fingerprint.helper.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { IGetFinancialEntitiesByIdsResult } from '../types.js';
+
+/**
+ * The one business whose ledger records an owner filter covers, or null when it covers several or
+ * none. No owner filter means every business the request may read, as the ledger queries take it.
+ * Null too when the read scope cannot be told: the caller then treats the books as mixed.
+ */
+export async function singleOwnerOfLedgerFilter(
+  injector: Injector,
+  ownerIds: readonly string[] | null | undefined,
+): Promise<string | null> {
+  let owners: readonly string[];
+  if (ownerIds?.length) {
+    owners = ownerIds;
+  } else {
+    try {
+      owners = await injector.get(ScopeProvider).getReadScope();
+    } catch {
+      return null;
+    }
+  }
+  const distinct = new Set(owners);
+  return distinct.size === 1 ? [...distinct][0] : null;
+}
 
 export const businessTransactionsSumFromLedgerRecords: ResolverFn<
   ResolversTypes['BusinessTransactionsSumFromLedgerRecordsResult'],
@@ -241,16 +266,16 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     }
     const isProfitLossEntity = (entityId: string) => profitLossEntityIds.has(entityId);
 
-    // The retained earnings account carries the computed amounts on its own row when it can: it is
-    // the account of the business whose books are summed, it is a balance sheet account, and the
-    // report is not narrowed to accounts that leave it out. Otherwise they are returned alone, for
-    // lines of their own, and nothing fails.
+    // The retained earnings account carries the computed amounts on its own row when the sums are
+    // the whole books of its business and of no other: it is a balance sheet account, the records
+    // summed belong to that one business, and the report is not narrowed to some accounts (their
+    // result alone is not the business's). Otherwise the amounts are returned alone, for lines of
+    // their own, and nothing fails.
     const retainedEarningsAccountId =
       configuredRetainedEarningsId &&
       !isProfitLossEntity(configuredRetainedEarningsId) &&
-      (ownerIds ?? []).every(ownerId => ownerId === adminContext.ownerId) &&
-      (!isFilteredByFinancialEntities ||
-        financialEntitiesIDs.includes(configuredRetainedEarningsId))
+      !isFilteredByFinancialEntities &&
+      (await singleOwnerOfLedgerFilter(injector, ownerIds)) === adminContext.ownerId
         ? configuredRetainedEarningsId
         : null;
 

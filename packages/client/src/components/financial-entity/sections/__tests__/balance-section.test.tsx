@@ -146,10 +146,10 @@ describe('BalanceSection', () => {
     );
   });
 
-  it('says a year shows its movements only, without an opening balance', () => {
+  it('says a year shows its movements after the opening balance', () => {
     render('/tax-categories/entity-1?year=2025', 2026);
 
-    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(container.textContent).toContain('Movements in 2025, after the opening balance');
     expect(container.textContent).not.toContain('Balance overview');
   });
 
