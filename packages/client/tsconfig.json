@@ -46,9 +46,11 @@
     ".storybook/**/*",
     // Resolved from source through `paths` (and the matching aliases in `vite.config.ts` and the
     // root `vitest.config.ts`), so the client never needs the package's `dist`. `composite`
-    // requires every file in the program to be listed; these four import nothing else.
+    // requires every file in the program to be listed; these five import nothing else. A test reads
+    // the header enums by relative path.
     "../shaam6111-generator/src/code-names.ts",
     "../shaam6111-generator/src/types/balance-sheet.ts",
+    "../shaam6111-generator/src/types/header.ts",
     "../shaam6111-generator/src/types/profit-and-loss.ts",
     "../shaam6111-generator/src/types/tax-adjustment.ts",
     // `vite.config.ts` loads the `.env` files with the shared, dependency-free loader.
