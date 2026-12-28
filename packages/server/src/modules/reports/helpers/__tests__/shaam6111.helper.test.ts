@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateReport, parseReport } from '@accounter/shaam6111-generator';
 import type { Shaam6111Data } from '../../../../__generated__/types.js';
+import type { DynamicReportNodeType } from '../dynamic-report.helper.js';
 import { ClassificationTimeline } from '../../../financial-entities/helpers/classification-history.helper.js';
 import {
   buildBalanceSheetEntries,
@@ -13,7 +14,10 @@ import {
 import {
   ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
   bookDepreciationIssues,
+  assumedPlacementIssues,
+  balanceSheetSideMismatches,
   convertLocalReportDataToShaam6111ReportData,
+  counterpartiesById,
   cumulativeNetByYearlyClassification,
   hasReportBalance,
   headerFromSettings,
@@ -731,5 +735,124 @@ describe('bookDepreciationIssues', () => {
     expect(issues[1].message).toContain('the marketing depreciation expenses tax category');
     // general and management is unset too, but the report has nothing for it
     expect(issues.some(issue => issue.message.includes('general and management'))).toBe(false);
+describe('counterpartiesById', () => {
+  const businesses = [
+    { id: 'local-supplier', country: 'ISR' },
+    { id: 'foreign-customer', country: 'USA' },
+    { id: 'no-country', country: null },
+  ];
+
+  it('says who is local and who is a customer', () => {
+    const counterparties = counterpartiesById(businesses, ['foreign-customer'], 'ISR');
+    expect(counterparties.get('local-supplier')).toEqual({ isLocal: true, isClient: false });
+    expect(counterparties.get('foreign-customer')).toEqual({ isLocal: false, isClient: true });
+  });
+
+  it('knows nothing about a business with no country, or when the reporting business has none', () => {
+    expect(counterpartiesById(businesses, [], 'ISR').has('no-country')).toBe(false);
+    expect(counterpartiesById(businesses, [], null).size).toBe(0);
+  });
+});
+
+describe('assumedPlacementIssues', () => {
+  const placement = (entityKey: string, isAssumed: boolean) => ({
+    entityKey,
+    code: 9370,
+    line: 7310,
+    isOnOtherSide: true,
+    isAssumed,
+  });
+
+  it('warns once, naming the accounts placed without knowing the counterparty', () => {
+    const issues = assumedPlacementIssues(
+      [placement('advances:9370', true), placement('customer', false)],
+      id => `Name of ${id}`,
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe('WARNING');
+    expect(issues[0].message).toContain('or a supplier: Name of advances');
+  });
+
+  it('says nothing when every line was decided', () => {
+    expect(assumedPlacementIssues([placement('customer', false)], id => id)).toEqual([]);
+  });
+});
+
+describe('balanceSheetSideMismatches', () => {
+  type Rule = { side: 'debit' | 'credit'; branchId: string };
+  const branch = (id: string, parent: string | number, oppositeSide?: Rule) =>
+    ({
+      id,
+      parent,
+      text: id,
+      droppable: true,
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: true,
+        ...(oppositeSide ? { oppositeSide } : {}),
+      },
+    }) satisfies DynamicReportNodeType;
+  const leaf = (id: string, parent: string) =>
+    ({
+      id,
+      parent,
+      text: id,
+      droppable: false,
+      data: { nodeType: 'financial-entity', isOpen: false },
+    }) satisfies DynamicReportNodeType;
+  const placement = (entityKey: string, code: number, line: number) => ({
+    entityKey,
+    code,
+    line,
+    isOnOtherSide: line < 9000 !== code < 9000,
+    isAssumed: false,
+  });
+
+  // debit positive, as the template shows them
+  const balances: Record<string, number> = {
+    'supplier-owed': -300,
+    'supplier-paid-ahead': 150,
+    vat: 40,
+  };
+  const balanceOf = (id: string) => balances[id];
+  const placements = [
+    placement('supplier-owed', 9220, 9220),
+    placement('supplier-paid-ahead:9220', 9220, 7410),
+    placement('vat', 9350, 7440),
+    placement('not-in-template', 9220, 7410),
+  ];
+  const leaves = [
+    leaf('supplier-owed', 'suppliers'),
+    leaf('supplier-paid-ahead', 'suppliers'),
+    leaf('vat', 'suppliers'),
+  ];
+
+  it('finds none when the template moves the same accounts form 6111 moves', () => {
+    const template = [
+      branch('advances', 0),
+      branch('suppliers', 0, { side: 'debit', branchId: 'advances' }),
+      ...leaves,
+    ];
+    // the VAT account moves in both too, and is one position with the state in form 6111 anyway
+    expect(balanceSheetSideMismatches(placements, template, balanceOf)).toEqual([]);
+  });
+
+  it('names the account form 6111 moves and the template keeps', () => {
+    const template = [branch('advances', 0), branch('suppliers', 0), ...leaves];
+    expect(balanceSheetSideMismatches(placements, template, balanceOf)).toEqual([
+      'supplier-paid-ahead',
+    ]);
+  });
+
+  it('names the account the template moves and form 6111 keeps', () => {
+    const template = [
+      branch('other-side', 0),
+      branch('suppliers', 0, { side: 'credit', branchId: 'other-side' }),
+      ...leaves,
+    ];
+    expect(balanceSheetSideMismatches(placements, template, balanceOf)).toEqual([
+      'supplier-owed',
+      'supplier-paid-ahead',
+    ]);
   });
 });
