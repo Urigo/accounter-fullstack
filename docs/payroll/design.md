@@ -112,6 +112,22 @@ records and the refund links are written in one transaction.
   above, stays the owner's. For an AI agent, storing the ledger of such a charge is refused with a
   message that says who can do it: a ledger stored without the salaries would be wrong, and would
   keep the charge from getting them when one of the two opens it.
+- **The earlier months of the tax year come first.** Income tax and its credits add up over the
+  year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
+  them for good. A month is not attached while one of its workers has no payslip or salary record of
+  an earlier month of the year that they were employed in, or when such a month was stored only
+  after the run was approved or a later month was finalized. The charge's calculated payroll says
+  which month it is, and for whom when others have it (`EARLIER_MONTH_MISSING`); a charge that the
+  payroll pays exactly is refused a ledger until then, for the reason above.
+  `regenerateLedgerRecords` generates the salary charges of one call oldest month first.
+
+A business that starts using Accounter in the middle of a year enters the earlier months as salary
+records, by hand or from a file, before the first month is finalized; those count as stored. So does
+a record with no pay, for a month a worker was employed in and earned nothing. A finalized payslip
+does not change and the months after it continue from its amounts, so a month stored later stays out
+of them all; and a month that was finalized without one of its workers takes no more records. Then
+the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
+those payslips.
 
 ### Expenses refunded with the salary
 
@@ -213,6 +229,11 @@ are listed as unchecked. A month whose records repeat the previous month's field
 flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never corrected from its
 payslips. Fixed salaries can repeat for real, so the flag needs three or more employees, or a
 one-off amount (a gift, convalescence pay, days of vacation or sickness) that repeats too.
+
+A finalized payslip whose year-to-date amounts count fewer months than its worker was employed in is
+flagged (`YTD_MONTH_MISSING`): an earlier month of the year was missing when it was finalized. The
+payslips after it continue from the same amounts, so they are flagged too. Storing the missing month
+later does not change any of them.
 
 ## Law changes
 

@@ -111,6 +111,23 @@ async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): P
   }
 }
 
+/** Imports a month's salary records, with no payroll run: those of an earlier month again. */
+async function importMonthLike(
+  from: { chargeId: string; month: string },
+  to: { chargeId: string; month: string },
+) {
+  await withSuperuserClient(client =>
+    client.query(
+      `INSERT INTO ${qualifyTable('salaries')}
+       SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
+                 to_jsonb(s) || jsonb_build_object('charge_id', $3::text, 'month', $4::text))).*
+       FROM ${qualifyTable('salaries')} s
+       WHERE s.charge_id = $1 AND s.month = $2`,
+      [from.chargeId, from.month, to.chargeId, to.month],
+    ),
+  );
+}
+
 async function ensureEntity(client: PoolClient, id: string, name: string, ownerId: string) {
   await client.query(
     `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
@@ -588,17 +605,10 @@ describe('a payroll month end to end', () => {
   });
 
   it('audits a month paid outside Accounter from its salary records', async () => {
-    // February as another payroll system would have paid it: January's figures again, imported
-    // as salary records, with no payroll run
-    await withSuperuserClient(client =>
-      client.query(
-        `INSERT INTO ${qualifyTable('salaries')}
-         SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
-                   to_jsonb(s) || '{"month": "2026-02"}'::jsonb)).*
-         FROM ${qualifyTable('salaries')} s
-         WHERE s.charge_id = $1 AND s.month = $2`,
-        [CHARGE_ID, MONTH],
-      ),
+    // February as another payroll system would have paid it: January's figures again
+    await importMonthLike(
+      { chargeId: CHARGE_ID, month: MONTH },
+      { chargeId: CHARGE_ID, month: '2026-02' },
     );
     const audit = () =>
       execute<{
@@ -855,6 +865,11 @@ describe('a salary charge paid outside Accounter', () => {
   });
 
   it('counts an expense refunded with the salary as paid to the employee', async () => {
+    // April's records are entered from its payslips: May is attached only after it
+    await importMonthLike(
+      { chargeId: MARCH_CHARGE, month: '2026-03' },
+      { chargeId: APRIL_CHARGE, month: '2026-04' },
+    );
     const may = await preview('2026-05');
     // worker A is transferred 300 more than the net salary: a refund of an expense they paid
     await paidCharge(MAY_CHARGE, '2026-06-08', may, -300);
