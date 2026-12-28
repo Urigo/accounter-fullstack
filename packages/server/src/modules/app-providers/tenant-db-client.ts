@@ -68,13 +68,29 @@ function setPipelineMode(client: PoolClient, on: boolean): void {
  *
  * `siblings` orders the work issued directly in the scope: a nested scope holds it exclusively
  * for as long as its savepoint is open, and a stand-alone write holds it shared. Reads do not take
- * it. Each scope has its own, so a nested scope never waits for the scope that contains it.
+ * it, and neither does what a callback sends on the connection it is handed. Each scope has its
+ * own, so a nested scope never waits for the scope that contains it.
+ *
+ * A scope whose callback returned closes when the writes and nested scopes under way in it are
+ * done, so they are saved with it. One whose callback failed closes at once, and whatever is still
+ * under way in it goes down with it: see {@link scopeIsOver}.
  */
 interface TransactionScope {
   siblings: SessionLock;
+  /** The scope this one is nested in, or null for the outermost. */
+  parent: TransactionScope | null;
+  /** 1 for the outermost scope, 2 for one nested in it, and so on. Names a nested one's savepoint. */
+  depth: number;
+  /**
+   * Set when the callback of a nested scope has returned. What the scope starts from then on takes
+   * its turn in the scope around it: see {@link siblingsOf}.
+   */
+  returned: boolean;
+  /** Set when a nested scope is rolled back to its savepoint. */
+  undone: boolean;
   /**
    * The outermost scope this one is part of: its own for the outermost, shared by every scope
-   * nested in it. `ended` is set once that transaction has been committed or rolled back.
+   * nested in it. `ended` is set when that transaction is about to be committed or rolled back.
    *
    * Work started inside a transaction can outlive it: a call that was not awaited, or the
    * resolvers still running when a failed operation is rolled back. It still carries the scope,
@@ -82,6 +98,51 @@ interface TransactionScope {
    * outside the transaction it was written for and after that one was rolled back.
    */
   root: { ended: boolean };
+}
+
+function newScope(parent: TransactionScope | null): TransactionScope {
+  return {
+    siblings: new SessionLock(),
+    parent,
+    depth: parent ? parent.depth + 1 : 1,
+    returned: false,
+    undone: false,
+    root: parent ? parent.root : { ended: false },
+  };
+}
+
+/**
+ * What orders the work issued in `scope`: its own `siblings` or, once its callback has returned,
+ * those of the nearest scope around it whose callback has not.
+ */
+function siblingsOf(scope: TransactionScope): SessionLock {
+  let current = scope;
+  while (current.returned && current.parent) {
+    current = current.parent;
+  }
+  return current.siblings;
+}
+
+/**
+ * Whether it is too late for `scope` to change anything: its transaction has ended, or this scope
+ * or one around it was rolled back to its savepoint.
+ */
+function scopeIsOver(scope: TransactionScope): boolean {
+  if (scope.root.ended) {
+    return true;
+  }
+  for (let current: TransactionScope | null = scope; current; current = current.parent) {
+    if (current.undone) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function ensureNotOver(scope: TransactionScope): void {
+  if (scopeIsOver(scope)) {
+    throw transactionEnded();
+  }
 }
 
 /** The error for a write that belongs to a transaction which is already over. */
@@ -272,7 +333,7 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  *
  * Transaction Management:
  * - Supports nested transactions via SAVEPOINTs
- * - Automatically rolls back on error
+ * - Automatically rolls back on error, together with the scopes still open inside
  * - Automatically releases connection on dispose
  *
  * **DO NOT** access from Yoga context - use DI injection instead.
@@ -305,7 +366,8 @@ export class TenantAwareDBClient {
   private storage = new AsyncLocalStorage<TransactionScope>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
-  private transactionDepth = 0;
+  /** The latest `transaction()` that was given the session. */
+  private latestTransaction: TransactionScope['root'] | null = null;
   private isDisposed = false;
   private disposalRequested = false;
   private lateReadLogged = false;
@@ -409,14 +471,18 @@ export class TenantAwareDBClient {
   }
 
   /**
-   * The same connection, except that every `query` records activity at its
-   * start and its end, as {@link query} does.
+   * The connection as the callback of `scope` gets it. Every `query` records activity at its
+   * start and its end, as {@link query} does, and is refused once the scope is over: the connection
+   * is no longer the scope's by then.
    */
-  private withActivityTracking(client: PoolClient): PoolClient {
+  private connectionFor(scope: TransactionScope, client: PoolClient): PoolClient {
     return new Proxy(client, {
       get: (target, property) => {
         if (property === 'query') {
           return (...args: unknown[]) => {
+            if (scopeIsOver(scope)) {
+              return Promise.reject(transactionEnded());
+            }
             const [config] = args;
             const text =
               typeof config === 'string'
@@ -463,15 +529,18 @@ export class TenantAwareDBClient {
 
     // Inside an explicit transaction() scope — run on its client directly.
     const scope = this.storage.getStore();
-    if (scope?.root.ended && isDataModifyingQuery(text)) {
-      // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
+    if (scope && scopeIsOver(scope) && isDataModifyingQuery(text)) {
+      // A read is left alone: it changes nothing.
       throw transactionEnded();
     }
     if (scope && !scope.root.ended && this.transactionLost) {
       // The way below waits for the session's lock, which this very scope holds until it ends.
       throw transactionNotCommitted();
     }
-    if (scope && this.activeClient) {
+    // A read that outlived its transaction joins the one that is open by now, which may be waiting
+    // for it. With none open it is a read of the request like any other, and takes the lock: the
+    // connection must not be handed back while it is in flight.
+    if (scope && this.inTransaction && this.activeClient) {
       const client = this.activeClient;
       const run = async () => {
         this.markActivity(text);
@@ -479,9 +548,15 @@ export class TenantAwareDBClient {
         this.markActivity(text);
         return { ...result, rowCount: result.rowCount ?? 0 };
       };
+      if (!isDataModifyingQuery(text)) {
+        return run();
+      }
       // A write waits for a nested scope that is open beside it: issued in the middle of that
       // scope's savepoint, it would be undone with it if the nested scope rolled back.
-      return isDataModifyingQuery(text) ? scope.siblings.runShared(run) : run();
+      return siblingsOf(scope).runShared(() => {
+        ensureNotOver(scope);
+        return run();
+      });
     }
 
     try {
@@ -605,6 +680,11 @@ export class TenantAwareDBClient {
     return this.sessionOpening;
   }
 
+  /** Whether a `transaction()` has the session open: until just before it commits or rolls back. */
+  private get inTransaction(): boolean {
+    return this.latestTransaction?.ended === false;
+  }
+
   /**
    * Whether a read has failed on the open session, which leaves its transaction aborted: Postgres
    * refuses every further statement on it with 25P02.
@@ -622,13 +702,13 @@ export class TenantAwareDBClient {
    * then, and nothing more can join it: a statement or a nested scope that belongs to it fails.
    */
   private get transactionLost(): boolean {
-    return this.transactionDepth > 0 && !this.activeClient;
+    return this.inTransaction && !this.activeClient;
   }
 
   /**
    * Execute a function within a transaction block.
    * Handles nested transactions using SAVEPOINTs. The outermost scope is
-   * committed immediately on success.
+   * committed immediately on success. A scope that rejects has saved nothing.
    */
   public async transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     this.ensureNotDisposed();
@@ -642,41 +722,39 @@ export class TenantAwareDBClient {
     }
 
     const parent = this.storage.getStore();
-    if (parent?.root.ended) {
-      throw transactionEnded();
-    }
     if (parent) {
+      ensureNotOver(parent);
       // Nested scopes opened side by side (`Promise.all` of two transactional provider calls) run
       // one after the other. Their savepoints live on one connection and are named by depth, so
       // interleaved they would release or roll back each other's work.
-      return parent.siblings.runExclusive(() => {
+      return siblingsOf(parent).runExclusive(() => {
+        // The scope around this one can end while it waits for its turn.
+        ensureNotOver(parent);
         if (this.transactionLost) {
           // It would open a session of its own, outside the transaction it is part of.
           throw transactionNotCommitted();
         }
-        return this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
-          this.executeTransactionInternal(fn),
-        );
+        const scope = newScope(parent);
+        return this.storage.run(scope, () => this.executeTransactionInternal(scope, fn));
       });
     }
 
-    const root = { ended: false };
     return this.mutex.runExclusive(() => {
       this.ensureNotDisposed();
-      return this.storage.run({ siblings: new SessionLock(), root }, async () => {
-        try {
-          return await this.executeTransactionInternal(fn);
-        } finally {
-          root.ended = true;
-        }
-      });
+      const scope = newScope(null);
+      return this.storage.run(scope, () => this.executeTransactionInternal(scope, fn));
     });
   }
 
-  private async executeTransactionInternal<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  private async executeTransactionInternal<T>(
+    scope: TransactionScope,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const { parent } = scope;
     const client = await this.ensureSession();
+    ensureNotOver(scope);
     const generation = this.sessionGeneration;
-    this.transactionDepth++;
+    this.latestTransaction = scope.root;
 
     try {
       let result: T;
@@ -684,22 +762,37 @@ export class TenantAwareDBClient {
       // The callback queries the raw connection, bypassing query(), so its
       // statements must record activity too: otherwise a long transaction looks
       // idle to the watchdog from its first statement on.
-      const trackedClient = this.withActivityTracking(client);
+      const trackedClient = this.connectionFor(scope, client);
 
       // Use a savepoint for all nested scopes (depth > 1) to isolate failures
       // and allow partial success/failure within the shared transaction.
-      if (this.transactionDepth > 1) {
-        const savepointName = `sp_${this.transactionDepth}`;
+      if (parent) {
+        const savepointName = `sp_${scope.depth}`;
+        // Outside the `try`: only a savepoint that this scope opened is rolled back to. One that an
+        // earlier scope of the same depth opened goes by the same name.
+        await client.query(`SAVEPOINT ${savepointName}`);
+        ensureNotOver(scope);
         try {
-          await client.query(`SAVEPOINT ${savepointName}`);
           result = await fn(trackedClient);
-          await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+          scope.returned = true;
+          await scope.siblings.runExclusive(() => {
+            ensureNotOver(scope);
+            return client.query(`RELEASE SAVEPOINT ${savepointName}`);
+          });
         } catch (error) {
-          await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+          // A scope that is over by now was undone with the one around it, savepoint included.
+          if (!scopeIsOver(scope)) {
+            scope.undone = true;
+            await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+          }
           throw error;
         }
       } else {
         result = await fn(trackedClient);
+        // Once what is under way in it is done, nothing joins the transaction any more.
+        await scope.siblings.runExclusive(() => {
+          scope.root.ended = true;
+        });
         // Outermost scope: commit promptly — explicit transactions are used by
         // mutations whose success response must reflect durable state.
         await this.commitSession(client, generation);
@@ -708,18 +801,17 @@ export class TenantAwareDBClient {
       return result;
     } catch (error) {
       // Nested savepoint rollbacks are handled above; an error reaching the
-      // outermost scope rolls back the whole session.
-      if (this.transactionDepth === 1) {
+      // outermost scope rolls back the whole session, whatever is still open in it.
+      if (!parent) {
+        scope.root.ended = true;
         await this.endSession('ROLLBACK');
       }
       throw error;
     } finally {
-      this.transactionDepth--;
-
-      if (this.transactionDepth === 0 && this.autoRelease) {
-        this.releaseClient();
-      }
-      if (this.transactionDepth === 0) {
+      if (!parent) {
+        if (this.autoRelease) {
+          this.releaseClient();
+        }
         this.disposeIfRequested();
       }
     }
@@ -739,6 +831,18 @@ export class TenantAwareDBClient {
 
     if (!this.activeClient) {
       const client = await this.dbProvider.pool.connect();
+
+      // The wait for a connection can outlast the request: under a saturated
+      // pool it runs up to `connectionTimeoutMillis`, and `dispose()` with no
+      // connection yet only marks the client disposed. A connection that
+      // arrives after that has nothing left to release it, so it would sit
+      // checked out, `idle in transaction`, until the watchdog reclaimed it —
+      // and every such slot makes the next request wait longer, which makes
+      // the next leak likelier. Hand it straight back instead.
+      if (this.isDisposed) {
+        client.release();
+        throw new Error('TenantAwareDBClient is already disposed');
+      }
 
       // pg removes its own idle-client error handler while a client is checked
       // out, leaving the borrower responsible for it. Without a listener here,
@@ -931,7 +1035,7 @@ export class TenantAwareDBClient {
     }
 
     await this.mutex.runExclusive(async () => {
-      if (this.isDisposed || this.transactionDepth > 0 || !this.activeClient) {
+      if (this.isDisposed || this.inTransaction || !this.activeClient) {
         return;
       }
       await this.endSession('COMMIT');
@@ -999,11 +1103,12 @@ export class TenantAwareDBClient {
     // Use a timeout to prevent hanging indefinitely if a query is stuck
     // holding the mutex — we don't want to block the request handler.
     const TIMEOUT_MS = 5000;
+    const lock = this.mutex.acquire();
     let release: (() => void) | undefined;
 
     try {
       release = await Promise.race([
-        this.mutex.acquire(),
+        lock,
         new Promise<() => void>((_, reject) =>
           setTimeout(() => reject(new Error('Timeout acquiring mutex')), TIMEOUT_MS),
         ),
@@ -1016,12 +1121,16 @@ export class TenantAwareDBClient {
       });
       // Mark disposed to prevent further usage, and schedule cleanup for when
       // the in-flight operation finishes — otherwise the held connection would
-      // leak from the pool.
+      // leak from the pool. That is when the lock asked for above is granted.
       this.markDisposed();
-      void this.mutex
-        .runExclusive(async () => {
-          await this.endSession('ROLLBACK');
-          this.releaseClient();
+      void lock
+        .then(async releaseLock => {
+          try {
+            await this.endSession('ROLLBACK');
+            this.releaseClient();
+          } finally {
+            releaseLock();
+          }
         })
         .catch(e2 => {
           log('error', 'db-deferred-cleanup-failed', {

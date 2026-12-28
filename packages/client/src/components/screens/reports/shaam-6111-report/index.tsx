@@ -158,9 +158,10 @@ function Shaam6111ReportScreen() {
       <Card className="border-2 border-gray-300">
         <CardHeader className="bg-gray-100 border-b-2 border-gray-300 flex flex-row justify-between items-center">
           <div className="text-center w-full">
-            <h1 className="text-2xl font-bold">נספח לטופס הדו"ח השנתי ליחיד ולחבר בני אדם</h1>
+            <p className="text-sm font-semibold text-muted-foreground">טופס 6111</p>
+            <h1 className="text-2xl font-bold">נספח לטופס הדוח השנתי ליחיד ולחבר בני אדם</h1>
             <h2 className="text-xl">לשנת המס {selectedYear}</h2>
-            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודו"ח ההתאמה למס</p>
+            <p className="text-sm">נתוני הדוחות הכספיים, מאזן, רווח והפסד ודוח ההתאמה למס</p>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -206,7 +207,13 @@ function Content({
   referenceYear?: string;
   onSettingsSaved?: () => void;
 }) {
-  if (fetching) {
+  // A reload of the report on screen (after its settings or manual amounts are saved) keeps the
+  // report in place, with its open tab. Another year or business shows the loading state: the
+  // previous report's amounts are not this one's.
+  const shown = data?.shaam6111;
+  const isShown =
+    !!shown?.data && String(shown.year) === selectedYear && shown.business.id === selectedBusiness;
+  if (fetching && !isShown) {
     return (
       <div className="container mx-auto p-8 text-center" dir="rtl">
         <p className="text-lg text-gray-600">טוען נתונים...</p>

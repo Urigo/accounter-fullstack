@@ -3,6 +3,7 @@ import { XIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { cn } from '@/lib/utils.js';
 import { t } from '../../i18n/index.js';
+import { keepOpenOnToastPress } from './sonner.js';
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -40,6 +41,7 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -54,6 +56,10 @@ function DialogContent({
           className,
         )}
         {...props}
+        onPointerDownOutside={event => {
+          keepOpenOnToastPress(event);
+          onPointerDownOutside?.(event);
+        }}
       >
         {children}
         {showCloseButton && (

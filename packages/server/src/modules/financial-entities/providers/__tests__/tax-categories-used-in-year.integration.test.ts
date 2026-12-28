@@ -7,6 +7,7 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { TaxCategoriesProvider } from '../tax-categories.provider.js';
+import { ClassificationHistoryProvider } from '../classification-history.provider.js';
 
 let pool: Pool;
 
@@ -51,6 +52,7 @@ function createProvider(): TaxCategoriesProvider {
     adminContextProvider,
     {} as never,
     {} as never,
+    new ClassificationHistoryProvider(new TenantAwareDBClient(new DBProvider(pool), authContextProvider)),
   );
 }
 

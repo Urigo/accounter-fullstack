@@ -1,11 +1,18 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeclarationsValue } from '../profile-forms.js';
+import {
+  OPTIONAL_YES_NO_DECLARATIONS,
+  REQUIRED_DECLARATIONS,
+  type DeclarationsValue,
+} from '../profile-forms.js';
 
 type UpdateVariables = {
   year: number;
-  input: { declarations?: Record<string, unknown> | null };
+  input: {
+    declarations?: Record<string, unknown> | null;
+    qualifyingCompany?: Record<string, unknown> | null;
+  };
 };
 
 const { updateMock } = vi.hoisted(() => ({
@@ -29,8 +36,21 @@ import { Form1214DeclarationsEditor } from '../declarations-editor.js';
 import { Form1214ReportProvider } from '../report-context.js';
 
 const YEAR = 2025;
-const TAX_PLANNING = 'The company took a tax planning action';
-const REPORTABLE = 'The company took a reportable position';
+/** The printed form's wording of an item, which names its yes/no group. */
+function wording(key: string): string {
+  const item = [...REQUIRED_DECLARATIONS, ...OPTIONAL_YES_NO_DECLARATIONS].find(
+    candidate => candidate.key === key,
+  );
+  if (!item) {
+    throw new Error(`no "${key}" declaration`);
+  }
+  return item.labelHe;
+}
+
+const TAX_PLANNING = wording('hasTaxPlanningAction');
+const REPORTABLE = wording('tookReportablePosition');
+/** The options of a yes/no group, in order. "Yes" is worded per item ("כן, מצ"ב טופס 1213"). */
+const OPTIONS = ['Yes', 'No', 'Not answered'] as const;
 const POSITIONS_HEADING = 'Reportable positions (1034-1046)';
 
 let container: HTMLDivElement;
@@ -50,6 +70,19 @@ function render(declarations: DeclarationsValue | null): void {
   act(() => root.render(<Harness declarations={declarations} />));
 }
 
+function renderWith(declarations: DeclarationsValue | null, qualifyingCompany: object): void {
+  act(() =>
+    root.render(
+      <Form1214ReportProvider year={YEAR} refresh={refresh} setDirty={setDirty}>
+        <Form1214DeclarationsEditor
+          declarations={declarations}
+          qualifyingCompany={qualifyingCompany}
+        />
+      </Form1214ReportProvider>,
+    ),
+  );
+}
+
 function button(text: string, scope: ParentNode = container): HTMLButtonElement {
   const found = [...scope.querySelectorAll('button')].find(
     candidate => candidate.textContent?.trim() === text,
@@ -60,12 +93,22 @@ function button(text: string, scope: ParentNode = container): HTMLButtonElement 
   return found;
 }
 
-function answer(label: string, option: 'Yes' | 'No' | 'Not answered'): void {
-  const group = container.querySelector(`[role="radiogroup"][aria-label="${label}"]`);
-  if (!group) {
+function group(label: string): Element {
+  const found = [...container.querySelectorAll('[role="group"], [role="radiogroup"]')].find(
+    candidate => candidate.getAttribute('aria-label') === label,
+  );
+  if (!found) {
     throw new Error(`no "${label}" group`);
   }
-  act(() => button(option, group).click());
+  return found;
+}
+
+function option(label: string, name: (typeof OPTIONS)[number]): HTMLButtonElement {
+  return group(label).querySelectorAll('button')[OPTIONS.indexOf(name)];
+}
+
+function answer(label: string, name: (typeof OPTIONS)[number]): void {
+  act(() => option(label, name).click());
 }
 
 function input(label: string): HTMLInputElement {
@@ -157,9 +200,8 @@ describe('Form1214DeclarationsEditor', () => {
     render({ hasTaxPlanningAction: false });
     answer(TAX_PLANNING, 'Not answered');
     act(() => button('Cancel').click());
-    const group = container.querySelector(`[role="radiogroup"][aria-label="${TAX_PLANNING}"]`)!;
-    expect(button('No', group).getAttribute('data-state')).toBe('on');
-    expect(button('Not answered', group).getAttribute('data-state')).toBe('off');
+    expect(option(TAX_PLANNING, 'No').getAttribute('data-state')).toBe('on');
+    expect(option(TAX_PLANNING, 'Not answered').getAttribute('data-state')).toBe('off');
     expect(hasText('Unsaved changes')).toBe(false);
   });
 
@@ -236,6 +278,65 @@ describe('Form1214DeclarationsEditor', () => {
     render({ tookReportablePosition: false, reportablePositions: [3] });
     expect(hasText(POSITIONS_HEADING)).toBe(false);
     expect(container.querySelector('input[aria-label="Reportable position 1"]')).toBeNull();
+  });
+
+  it('words every item as the printed form does, in its order, with the form to attach', () => {
+    render(null);
+    const text = container.textContent ?? '';
+    const positions = ['hasTaxPlanningAction', 'hadRelatedPartyTransactions', 'tookReportablePosition']
+      .map(key => text.indexOf(wording(key)));
+    expect(positions.every(position => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(option(TAX_PLANNING, 'Yes').textContent).toBe('כן, מצ"ב טופס 1213');
+    expect(option(TAX_PLANNING, 'No').textContent).toBe('לא');
+  });
+
+  it('saves item 26, the purchase of a qualifying company, with the declarations', async () => {
+    render(null);
+    answer('רכישה של "חברה מזכה" בהתאם לסעיף 5 לחוק לעידוד תעשייה עתירת ידע', 'Yes');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    // the declarations were not edited, so they are not sent
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({ qualifyingCompany: { purchased: true } });
+  });
+
+  it('leaves the stored qualifying company alone when only a declaration is edited', async () => {
+    renderWith(
+      { hasTaxPlanningAction: false, isKibbutz: true },
+      { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: false },
+    );
+    answer(TAX_PLANNING, 'Yes');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      declarations: { hasTaxPlanningAction: true, isKibbutz: true },
+    });
+  });
+
+  it('leaves the stored declarations alone when only item 26 is edited', async () => {
+    renderWith(
+      { hasTaxPlanningAction: false, isKibbutz: true },
+      { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: false },
+    );
+    answer('החברה הפחיתה בגין רכישה של "חברה מזכה"', 'Yes');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      qualifyingCompany: { purchased: true, israeliPurchaseAmount: 1000, amortizationClaimed: true },
+    });
+  });
+
+  it('keeps a flag stored as an explicit false when the declarations are saved', async () => {
+    // set through the API: left out, the tax incentive regimes could turn 849 back on
+    render({ claimsCapitalInvestmentLawBenefits: false, isKibbutz: true });
+    answer(TAX_PLANNING, 'No');
+    updateMock.mockResolvedValue(true);
+    await act(async () => button('Save').click());
+    expect(updateMock.mock.calls[0]?.[0].input.declarations).toEqual({
+      hasTaxPlanningAction: false,
+      claimsCapitalInvestmentLawBenefits: false,
+      isKibbutz: true,
+    });
   });
 
   it('clears its dirty mark when it unmounts', () => {

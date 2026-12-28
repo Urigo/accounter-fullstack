@@ -19,6 +19,8 @@ import {
   generateLedgerRecordsForTaxExpenses,
   sumEntityDebitBalance,
 } from '../tax-expenses-ledger-generation.resolver.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../../../financial-entities/providers/classification-history.provider.js';
 
 vi.mock('../../../../helpers/misc-expenses-ledger.helper.js', () => ({
   generateMiscExpensesLedger: vi.fn(async () => []),
@@ -99,6 +101,8 @@ async function generate({
   } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {

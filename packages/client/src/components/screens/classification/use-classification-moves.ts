@@ -144,6 +144,8 @@ export function useClassificationMoves({
       toMove: readonly ClassificationEntity[],
       field: Field,
       code: number,
+      /** The tax year the change starts from; every year without it */
+      fromYear?: number,
     ): Promise<ClassifyResult> => {
       const token = ++tokenRef.current;
       setEntries(prev => {
@@ -170,6 +172,7 @@ export function useClassificationMoves({
         businessIds: toMove.filter(e => e.kind === 'business').map(e => e.id),
         taxCategoryIds: toMove.filter(e => e.kind === 'tax-category').map(e => e.id),
         ...(sortCodeItems.length > 0 ? { sortCodes: sortCodeItems } : {}),
+        ...(fromYear === undefined ? {} : { fromYear }),
       });
 
       const failed = new Set(result.failedIds);
@@ -215,13 +218,44 @@ export function useClassificationMoves({
         return { movedIds: [] };
       }
 
-      const { failedIds, error, lockRefused } = await write(toMove, field, targetCode);
+      const { failedIds, error, lockRefused, earliestFromYear } = await write(
+        toMove,
+        field,
+        targetCode,
+      );
       // Whatever happened, the server decides: a failed call may have written part of its chunk.
       refetchFresh();
       const failed = new Set(failedIds);
       const moved = toMove.filter(entity => !failed.has(entity.id));
 
       const itemsMoved = hasSortCodes(toMove);
+      /** Moves the refused ones from a tax year on, so the locked years keep their classification. */
+      const moveFromYear = async (year: number): Promise<void> => {
+        const refused = toMove.filter(entity => failed.has(entity.id));
+        const result = await write(refused, field, targetCode, year);
+        refetchFresh();
+        if (result.failedIds.length > 0) {
+          toast.error(
+            t('Could not move {failed} of {total} {what}', {
+              failed: result.failedIds.length,
+              total: refused.length,
+              what: nouns(itemsMoved),
+            }),
+            result.lockRefused
+              ? { description: result.error, duration: Infinity, closeButton: true }
+              : { description: result.error, duration: 10_000 },
+          );
+        }
+        const done = refused.length - result.failedIds.length;
+        if (done > 0) {
+          toast.success(
+            t('Moved {what} from {year} on; earlier years stay as they were reported', {
+              what: plural(done, itemsMoved),
+              year,
+            }),
+          );
+        }
+      };
       if (failed.size > 0) {
         toast.error(
           t('Could not move {failed} of {total} {what}', {
@@ -232,7 +266,20 @@ export function useClassificationMoves({
           // The ledger lock's refusal says what to do about it (which entities, the date to reopen
           // the ledger to): it stays until the user closes it.
           lockRefused
-            ? { description: error, duration: Infinity, closeButton: true }
+            ? {
+                description: error,
+                duration: Infinity,
+                closeButton: true,
+                // The other way forward: leave the locked years as they were reported.
+                ...(earliestFromYear
+                  ? {
+                      action: {
+                        label: t('Apply from {year} on', { year: earliestFromYear }),
+                        onClick: () => void moveFromYear(earliestFromYear),
+                      },
+                    }
+                  : {}),
+              }
             : { description: error, duration: 10_000 },
         );
       }

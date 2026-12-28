@@ -232,7 +232,6 @@
   "Cannot aggregate transactions: multiple business IDs found ({0})": "לא ניתן לסכם את התנועות: נמצאו כמה מזהי עסק ({0})",
   "Failed to fetch charges awaiting match: {0}": "טעינת החיובים הממתינים להתאמה נכשלה: {0}",
   "Failed to fetch charges awaiting match: Unknown error": "טעינת החיובים הממתינים להתאמה נכשלה: שגיאה לא ידועה",
-  "Error fetching chart info": "שגיאה בטעינת נתוני התרשים",
   "Audit action is required": "נדרשת פעולה לרישום ביומן הביקורת",
   "Value is not string: {0}": "הערך אינו מחרוזת: {0}",
   "Value is not a valid country code: {0}": "הערך אינו קוד מדינה תקין: {0}",
@@ -486,5 +485,6 @@
   "Unknown string amount: \"{0}\". Using 0 instead.": "סכום לא מוכר: \"{0}\". נעשה שימוש ב-0 במקומו.",
   "Owner ID is required but could not be determined from parameters or context": "נדרש מזהה בעלים, אך לא ניתן היה לקבוע אותו מהפרמטרים או מההקשר",
   "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so it cannot be merged into another charge. Make it the base charge and merge the other charge into it instead.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג אותו לתוך חיוב אחר. יש לבחור בו כחיוב הבסיס ולמזג לתוכו את החיוב האחר.",
-  "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג את החיובים האלה."
+  "Charge ID=\"{0}\" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.": "לחיוב מזהה \"{0}\" יש פקודות יומן נעולות, ומיזוג היה מעביר אותן לחיוב אחר, ולכן לא ניתן למזג את החיובים האלה.",
+  "The tax year must be a year from 2000 to 2100.": "שנת המס חייבת להיות בין 2000 ל-2100."
 }

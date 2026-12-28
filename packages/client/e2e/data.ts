@@ -141,6 +141,143 @@ export const DISCUSSED: ChargeGroup = {
 /** An employee of the admin business, with every tab a worker's page has. */
 export const WORKER = { firstName: 'Tuvia', lastName: 'Seeded', startDate: '2025-01-01' };
 
+/** A node of a dynamic report template, as the server stores it. */
+export type TemplateNodeSeed = {
+  id: string;
+  parent: string;
+  text: string;
+  droppable: boolean;
+  data:
+    | { nodeType: 'synthetic-branch'; isOpen: boolean; hebrewText: string }
+    | { nodeType: 'financial-entity'; isOpen: boolean };
+};
+
+const templateHeading = (id: string, parent: string, hebrewText: string): TemplateNodeSeed => ({
+  id,
+  parent,
+  text: hebrewText,
+  droppable: true,
+  data: { nodeType: 'synthetic-branch', isOpen: true, hebrewText },
+});
+
+const templateAccount = (id: string, parent: string, text: string): TemplateNodeSeed => ({
+  id,
+  parent,
+  text,
+  droppable: false,
+  data: { nodeType: 'financial-entity', isOpen: false },
+});
+
+/**
+ * The accounts of the invented books the statements are computed from: tax categories with ids of
+ * their own, so the templates can hold them. A sort code from 800 up makes a profit and loss one.
+ */
+export const STATEMENT_ACCOUNTS = {
+  bank: {
+    id: '00000000-0000-4000-8000-0000000e2ea1',
+    name: 'E2E statements bank',
+    sortCode: 110,
+  },
+  customers: {
+    id: '00000000-0000-4000-8000-0000000e2ea2',
+    name: 'E2E statements customers',
+    sortCode: 120,
+  },
+  shareCapital: {
+    id: '00000000-0000-4000-8000-0000000e2ea3',
+    name: 'E2E statements share capital',
+    sortCode: 600,
+  },
+  revenues: {
+    id: '00000000-0000-4000-8000-0000000e2ea4',
+    name: 'E2E statements revenues',
+    sortCode: 900,
+  },
+  expenses: {
+    id: '00000000-0000-4000-8000-0000000e2ea5',
+    name: 'E2E statements expenses',
+    sortCode: 950,
+  },
+} as const;
+
+type StatementAccount = keyof typeof STATEMENT_ACCOUNTS;
+
+/** One balanced ledger record: an amount debited to one account and credited to another. */
+export type LedgerRecordSeed = {
+  date: string;
+  debit: StatementAccount;
+  credit: StatementAccount;
+  amount: number;
+};
+
+/**
+ * Two years of invented, round books, all under one charge (`STATEMENTS.booksCharge`). At the end
+ * of 2024: bank 16,000, customers 15,000, share capital 1,000 and a profit of 30,000. At the end
+ * of 2025: bank 46,000, customers 25,000, and a profit of 40,000 for the year.
+ */
+const STATEMENT_LEDGER: LedgerRecordSeed[] = [
+  { date: '2024-01-15', debit: 'bank', credit: 'shareCapital', amount: 1000 },
+  { date: '2024-03-31', debit: 'customers', credit: 'revenues', amount: 40_000 },
+  { date: '2024-06-30', debit: 'bank', credit: 'customers', amount: 25_000 },
+  { date: '2024-09-30', debit: 'expenses', credit: 'bank', amount: 10_000 },
+  { date: '2025-03-31', debit: 'customers', credit: 'revenues', amount: 60_000 },
+  { date: '2025-06-30', debit: 'bank', credit: 'customers', amount: 50_000 },
+  { date: '2025-09-30', debit: 'expenses', credit: 'bank', amount: 20_000 },
+];
+
+const { bank, customers, shareCapital, revenues, expenses } = STATEMENT_ACCOUNTS;
+
+/**
+ * For the financial statements tests. Two tiny dynamic report templates, chosen as the working
+ * templates (annual audit step 5) of both years below. Some headings carry the name of a standard
+ * statement row, so starting the settings links them; "בנקים" does not, and is left for the test
+ * to link. The accounts of `ledger` sit under the headings; the profit and loss ones are also under
+ * the balance sheet's retained earnings, where their history adds up.
+ *
+ * - `year`: the settings test starts and saves this year's settings; no other test reads the year.
+ * - `documentYear`: the document test starts this year's settings and reads its statements, with
+ *   `year` as the prior year beside it. `figures` is what the ledger makes of two linked rows.
+ * - `earlierYear`: the settings test starts it after `year`, as a copy of that later year.
+ * - `printYear`: the print test starts it and prints its notes; it has no books and no templates.
+ */
+export const STATEMENTS = {
+  year: 2024,
+  documentYear: 2025,
+  earlierYear: 2023,
+  printYear: 2022,
+  booksCharge: 'Statements books',
+  ledger: STATEMENT_LEDGER,
+  figures: {
+    customers: { current: '25,000', prior: '15,000' },
+    revenues: { current: '60,000', prior: '40,000' },
+  },
+  balanceSheet: {
+    name: 'E2E balance sheet',
+    nodes: [
+      templateHeading('bs-current-assets', '0', 'נכסים שוטפים'),
+      templateHeading('bs-banks', 'bs-current-assets', 'בנקים'),
+      templateAccount(bank.id, 'bs-banks', bank.name),
+      templateHeading('bs-customers', 'bs-current-assets', 'לקוחות'),
+      templateAccount(customers.id, 'bs-customers', customers.name),
+      templateHeading('bs-equity', '0', 'הון'),
+      templateHeading('bs-share-capital', 'bs-equity', 'הון מניות'),
+      templateAccount(shareCapital.id, 'bs-share-capital', shareCapital.name),
+      templateHeading('bs-retained-earnings', 'bs-equity', 'יתרת עודפים'),
+      templateAccount(revenues.id, 'bs-retained-earnings', revenues.name),
+      templateAccount(expenses.id, 'bs-retained-earnings', expenses.name),
+    ],
+  },
+  profitAndLoss: {
+    name: 'E2E profit and loss',
+    nodes: [
+      templateHeading('pl-revenues', '0', 'הכנסות'),
+      templateAccount(revenues.id, 'pl-revenues', revenues.name),
+      templateHeading('pl-operating', '0', 'הוצאות תפעול'),
+      templateAccount(expenses.id, 'pl-operating', expenses.name),
+    ],
+  },
+} as const;
+
 export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;
 
 export function addDays(date: string, days: number): string {

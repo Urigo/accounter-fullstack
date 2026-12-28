@@ -246,6 +246,21 @@ test.describe('Balance report', () => {
     }
   });
 
+  test('links to the removed chart screens open the report on their dates', async ({ page }) => {
+    const filter = encodeURIComponent(
+      encodeURIComponent(
+        JSON.stringify({ fromDate: '2025-01-01', toDate: '2025-06-30', currency: 'USD' }),
+      ),
+    );
+    await page.goto(`/charts/monthly-income-expense?MonthlyIncomeExpenseChartFilters=${filter}`);
+    await expect(page).toHaveURL('/reports/balance?from=2025-01-01&to=2025-06-30');
+    await expect(page.getByRole('heading', { name: 'Balance Report' })).toBeVisible();
+
+    await page.goto('/charts');
+    await expect(page).toHaveURL('/reports/balance');
+    await expect(page.getByRole('heading', { name: 'Balance Report' })).toBeVisible();
+  });
+
   test('an old link opens the same report at its new address', async ({ page }) => {
     const filter = {
       ownerId,

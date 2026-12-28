@@ -13,6 +13,7 @@
 import {
   BALANCE_SHEET_CODE_NAMES,
   isValidIsraeliID,
+  NEGATIVE_ALLOWED_PROFIT_LOSS_CODES,
   PROFIT_LOSS_CODE_NAMES,
   SECTION_1_1,
   SECTION_1_4,
@@ -44,6 +45,7 @@ import {
   SECTION_1_51,
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
+import { balanceSide } from './dynamic-report-sign-split.helper.js';
 
 export type Shaam6111Entry = {
   code: number;
@@ -59,6 +61,14 @@ export type Shaam6111Issue = {
   path?: string | null;
   /** Stable rule ID, for the issues that have one (`accounter.*`). */
   ruleId?: string | null;
+};
+
+/** A P&L line whose net amount was on the other side, and the line it is reported on instead. */
+export type Shaam6111ProfitLossMove = {
+  from: number;
+  to: number;
+  /** the amount as the receiving line carries it: positive */
+  amount: number;
 };
 
 type LedgerRecordAmounts = {
@@ -102,6 +112,49 @@ export function isDebitNaturedProfitLossCode(code: number): boolean {
 }
 
 /**
+ * P&L lines that are the two outcomes of one thing, and the line a net amount moves to when it
+ * falls on the other side. The form names each pair as a gain and a loss of the same subject:
+ * - exchange rate differences: financing expenses in foreign currency (5030) and financing income
+ *   from exchange rate differences (5130)
+ * - revaluation of financial assets and liabilities: the same name under financing expenses (5050)
+ *   and financing income (5150)
+ * - capital gain (5210) and capital loss (5310) on the sale of fixed assets
+ * - other capital gain (5220) and other capital loss (5320)
+ *
+ * Lines that only share a counterparty or a catch-all name are left out on purpose: banking
+ * corporations (5010, 5110), related parties (5020, 5121; 5025, 5122), other financing (5090, 5190)
+ * and miscellaneous (5290, 5390). Interest paid and interest received are different things, so a
+ * net amount on the other side of such a line is more likely a wrong IRS code or booking than
+ * income, and validation should show it.
+ *
+ * Unlike the balance sheet, the move is decided per line, on the net of its accounts: a line whose
+ * accounts net to its own side is reported as it is, whatever side each account is on.
+ */
+const PROFIT_LOSS_GAIN_OR_LOSS_PAIRS: ReadonlyArray<readonly [expense: number, income: number]> = [
+  [5030, 5130],
+  [5050, 5150],
+  [5310, 5210],
+  [5320, 5220],
+];
+
+const PROFIT_LOSS_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map(
+  PROFIT_LOSS_GAIN_OR_LOSS_PAIRS.flatMap(([expense, income]) => [
+    [expense, income],
+    [income, expense],
+  ]),
+);
+
+/**
+ * The line the net amount of P&L line `code` moves to when it falls on the other side. A line the
+ * form accepts a negative amount on has none: its amount is reported as it is.
+ */
+export function profitLossOppositeSideCode(code: number): number | undefined {
+  return (NEGATIVE_ALLOWED_PROFIT_LOSS_CODES as readonly number[]).includes(code)
+    ? undefined
+    : PROFIT_LOSS_OPPOSITE_SIDE_CODES.get(code);
+}
+
+/**
  * Asset-side contra accounts (credit balance, subtracted in their section total): allowance for
  * doubtful accounts (7380), accumulated depreciation and impairment (8110-8160, 8180, 8190).
  */
@@ -117,8 +170,9 @@ const BALANCE_SHEET_DEBIT_CONTRA_LIABILITY_CODES: ReadonlySet<number> = new Set(
  * to when it is on the other side: an overdrawn bank account is a bank liability, a supplier the
  * company paid ahead is an advance to suppliers, a tax account the company is owed is a receivable.
  *
- * The lines an entry connects are one position (see `BALANCE_SHEET_NETTED_GROUPS`): their accounts
- * are netted together, and only the side of the net balance carries an amount.
+ * The move is decided per account: each supplier, customer, shareholder or bank account is reported
+ * on the side of its own balance, as the audited statements present them. Only the lines of one
+ * position are netted together (see `BALANCE_SHEET_NETTED_GROUPS`).
  */
 const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // cash ↔ banks and overdrafts
@@ -128,7 +182,8 @@ const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // customers → advances from customers
   [7310, 9370],
   [7320, 9370],
-  // suppliers → advances to suppliers
+  // suppliers → advances to suppliers; advances from customers (9370) go by who the
+  // counterparty is, see `balanceSheetLine`
   [9210, 7410],
   [9220, 7410],
   [9290, 7410],
@@ -160,23 +215,87 @@ export function balanceSheetOppositeSideCode(code: number): number | undefined {
 }
 
 /**
- * The groups of lines `BALANCE_SHEET_OPPOSITE_SIDE_CODES` connects, each sorted by code: cash and
- * banks (7110, 7120, 9110), suppliers and advances to them (7410, 9210, 9220, 9290), income tax
- * (7430, 9340) and so on. A group is one position, reported on one side only.
+ * What the balance sheet needs to know about a counterparty to place its balance. Only a business
+ * has these: a tax category has no country and is nobody's customer.
  */
-const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = (() => {
-  const groupByCode = new Map<number, Set<number>>();
-  for (const [code, opposite] of BALANCE_SHEET_OPPOSITE_SIDE_CODES) {
-    const group = groupByCode.get(code) ?? new Set([code]);
-    for (const member of groupByCode.get(opposite) ?? [opposite]) {
-      group.add(member);
-    }
-    for (const member of group) {
-      groupByCode.set(member, group);
-    }
+export type Shaam6111Counterparty = {
+  /** located in the country of the reporting business */
+  isLocal: boolean;
+  /** a customer of the reporting business (it has a client record) */
+  isClient: boolean;
+};
+
+/** The lines of the suppliers the company owes, by where the supplier is: local, then abroad. */
+const LOCAL_SUPPLIERS_CODE = 9210;
+const FOREIGN_SUPPLIERS_CODE = 9220;
+const ADVANCES_TO_SUPPLIERS_CODE = 7410;
+const LOCAL_CUSTOMERS_CODE = 7310;
+const FOREIGN_CUSTOMERS_CODE = 7320;
+const ADVANCES_FROM_CUSTOMERS_CODE = 9370;
+
+/**
+ * The balance sheet line an account mapped to `code` is reported on, by the side of its balance
+ * and by who the counterparty is. The account stays mapped where the user mapped it.
+ *
+ * - A supplier the company owes is a liability on the line of where it is: local suppliers (9210)
+ *   or suppliers abroad (9220), whichever of the two it is mapped to. Other suppliers (9290) keep
+ *   their line.
+ * - A supplier with a debit balance is an advance to suppliers (7410), and no part of it stays in
+ *   the liabilities. An account mapped to 7410 that the company owes goes back to 9210 or 9220.
+ * - A debit balance mapped to advances from customers (9370) is a receivable: of a customer on
+ *   local customers (7310) or customers abroad (7320), of anyone else on advances to suppliers
+ *   (7410). A business with a client record is a customer.
+ * - Any other line follows `BALANCE_SHEET_OPPOSITE_SIDE_CODES`.
+ *
+ * Without the counterparty's facts (a tax category, or a caller that has none) nothing says where
+ * it is or what it is: a supplier keeps the line it is mapped to, and a debit balance on 9370 goes
+ * to local customers (7310), the line 9370 is the other side of. `isAssumed` says the line of a
+ * balance on the other side was chosen that way.
+ *
+ * @param onOtherSide whether the balance is on the other side of line `code`
+ */
+export function balanceSheetLine(
+  code: number,
+  onOtherSide: boolean,
+  counterparty?: Shaam6111Counterparty,
+): { line: number; isAssumed: boolean } {
+  const suppliersLine = counterparty?.isLocal ? LOCAL_SUPPLIERS_CODE : FOREIGN_SUPPLIERS_CODE;
+  if (!onOtherSide) {
+    const isSuppliersLine = code === LOCAL_SUPPLIERS_CODE || code === FOREIGN_SUPPLIERS_CODE;
+    return { line: counterparty && isSuppliersLine ? suppliersLine : code, isAssumed: false };
   }
-  return [...new Set(groupByCode.values())].map(group => [...group].sort((a, b) => a - b));
-})();
+  if (code === ADVANCES_FROM_CUSTOMERS_CODE) {
+    if (!counterparty) {
+      return { line: LOCAL_CUSTOMERS_CODE, isAssumed: true };
+    }
+    if (!counterparty.isClient) {
+      return { line: ADVANCES_TO_SUPPLIERS_CODE, isAssumed: false };
+    }
+    return {
+      line: counterparty.isLocal ? LOCAL_CUSTOMERS_CODE : FOREIGN_CUSTOMERS_CODE,
+      isAssumed: false,
+    };
+  }
+  if (code === ADVANCES_TO_SUPPLIERS_CODE) {
+    return { line: counterparty ? suppliersLine : code, isAssumed: false };
+  }
+  return { line: BALANCE_SHEET_OPPOSITE_SIDE_CODES.get(code) ?? code, isAssumed: false };
+}
+
+/**
+ * The pairs of lines that are one position, so their accounts are netted together and only the
+ * side of the net balance carries an amount: income tax advances and the provision for it (7430,
+ * 9340), and the balances with other government institutions, such as input and output VAT (7440,
+ * 9350). Each is one balance with the state, however many accounts the books keep it in.
+ *
+ * Counterparties are not netted: a supplier the company paid ahead is an asset (7410) while the
+ * suppliers it owes are a liability (9210-9290), and the same goes for customers, shareholders,
+ * related parties, employees, other debtors and creditors, and bank accounts.
+ */
+const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = [
+  [7430, 9340],
+  [7440, 9350],
+];
 
 /** Whether a balance sheet code is presented on its debit side (assets) rather than credit side. */
 export function isDebitNaturedBalanceSheetCode(code: number): boolean {
@@ -332,6 +451,32 @@ function toEntries(map: CodeAmounts, labels: Record<number, string>): Shaam6111E
  * Ledger aggregation
  * ---------------------------------------------------------------------------------------------- */
 
+/**
+ * Book depreciation of a year (6111 line 120): what the ledger carries on the business's
+ * depreciation expense tax categories in that year, as a positive expense. The books decide, not
+ * the depreciation report: a correction of an earlier year's depreciation booked in this year is
+ * part of this year's expense, and the report does not show it.
+ *
+ * @param yearNetByEntity the year's net per entity, credit − debit (`netAmountsByFinancialEntity`)
+ * @param depreciationExpenseTaxCategoryIds the admin context's depreciation expense categories
+ *   (R&D, general and management, marketing); unset ones are skipped
+ * @returns null when no category is configured: the books then have no depreciation account to read
+ */
+export function bookDepreciationOfYear(
+  yearNetByEntity: ReadonlyMap<string, number>,
+  depreciationExpenseTaxCategoryIds: readonly (string | null | undefined)[],
+): number | null {
+  const ids = new Set(depreciationExpenseTaxCategoryIds.filter(id => id != null));
+  if (ids.size === 0) {
+    return null;
+  }
+  let expense = 0;
+  for (const id of ids) {
+    expense -= yearNetByEntity.get(id) ?? 0;
+  }
+  return expense;
+}
+
 /** Nets ledger records per financial entity, as credit − debit in local currency. */
 export function netAmountsByFinancialEntity(
   records: readonly LedgerRecordAmounts[],
@@ -400,12 +545,22 @@ function netGroup(
   }
 }
 
+/** Whether a balance (credit − debit) is on the other side of line `code`. */
+function isOnOtherSide(
+  code: number,
+  amount: number,
+  isDebitNatured: (code: number) => boolean,
+): boolean {
+  return (isDebitNatured(code) ? -amount : amount) < 0;
+}
+
 /**
  * Sums entity balances into the leaf codes of a section, each code oriented to its natural side.
  * Entities mapped to a summary code are left out: summary codes are always computed.
  *
- * With `oppositeSideCode`, an entity whose balance falls on the other side of its line moves to
- * the line it names (see `BALANCE_SHEET_OPPOSITE_SIDE_CODES`).
+ * With `lineOf`, an entity is reported on the line it names, by the side of its balance and by who
+ * the counterparty is (see `balanceSheetLine`). `oppositeSideCode` names the line a netted group
+ * takes its smaller side off first.
  *
  * With `nettedGroups`, the lines of each group are netted before rounding, so only the side of
  * the group's net balance carries an amount (see `BALANCE_SHEET_NETTED_GROUPS`).
@@ -416,6 +571,7 @@ function leafAmounts(
   sectionCodes: ReadonlySet<number>,
   summaryCodes: ReadonlySet<number>,
   isDebitNatured: (code: number) => boolean,
+  lineOf?: (entityId: string, code: number, onOtherSide: boolean) => number,
   oppositeSideCode?: (code: number) => number | undefined,
   nettedGroups: ReadonlyArray<readonly number[]> = [],
 ): CodeAmounts {
@@ -425,9 +581,7 @@ function leafAmounts(
     if (code == null || !sectionCodes.has(code) || summaryCodes.has(code)) {
       continue;
     }
-    if ((isDebitNatured(code) ? -amount : amount) < 0) {
-      code = oppositeSideCode?.(code) ?? code;
-    }
+    code = lineOf?.(entityId, code, isOnOtherSide(code, amount, isDebitNatured)) ?? code;
     raw.set(code, (raw.get(code) ?? 0) + (isDebitNatured(code) ? -amount : amount));
   }
   for (const group of nettedGroups) {
@@ -439,6 +593,36 @@ function leafAmounts(
     rounded.set(code, Math.round(amount) + 0);
   }
   return rounded;
+}
+
+/**
+ * Moves, in place, the amount of every P&L line that came out on the other side of the line to the
+ * line `profitLossOppositeSideCode` names, where it is positive. The amounts are the rounded ones,
+ * each oriented to its line's natural side, so a move only changes which line carries an amount:
+ * expenses less income is the same before and after, to the shekel. An amount that rounds to zero
+ * has no side and stays.
+ *
+ * Every move is read from the amounts as they were, so two lines of a pair that are both on the
+ * other side swap, and no amount moves twice.
+ */
+function moveProfitLossLinesToTheirSide(map: CodeAmounts): Shaam6111ProfitLossMove[] {
+  const moves: Shaam6111ProfitLossMove[] = [];
+  for (const [code, amount] of map) {
+    const to = profitLossOppositeSideCode(code);
+    if (to == null) {
+      continue;
+    }
+    const isDebitNatured = isDebitNaturedProfitLossCode(code);
+    const side = balanceSide(isDebitNatured ? amount : -amount);
+    if (side && side !== (isDebitNatured ? 'debit' : 'credit')) {
+      moves.push({ from: code, to, amount: -amount });
+    }
+  }
+  for (const { from, to, amount } of moves) {
+    map.set(from, (map.get(from) ?? 0) + amount);
+    map.set(to, (map.get(to) ?? 0) + amount);
+  }
+  return moves.sort((a, b) => a.from - b.from);
 }
 
 /** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
@@ -472,12 +656,11 @@ export function countRoundedLines(
 export function profitAndLossMatchesBooks(
   profitAndLoss: readonly Shaam6111Entry[],
   booksProfitBeforeTax: number,
+  /** `roundedLineCount` of `buildProfitAndLoss`, when the entries come from it */
+  roundedLineCount = countRoundedLines(profitAndLoss, 'profitAndLoss'),
 ): boolean {
   const profitAndLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;
-  return (
-    Math.abs(profitAndLossTotal - booksProfitBeforeTax) <=
-    roundingTolerance(countRoundedLines(profitAndLoss, 'profitAndLoss'))
-  );
+  return Math.abs(profitAndLossTotal - booksProfitBeforeTax) <= roundingTolerance(roundedLineCount);
 }
 
 const PROFIT_LOSS_CODES: ReadonlySet<number> = new Set(
@@ -499,11 +682,21 @@ export function isBalanceSheetCode(code: number): boolean {
  * Report sections
  * ---------------------------------------------------------------------------------------------- */
 
-/** Profit and loss section (חלק א), from entity balances for the period. */
-export function buildProfitAndLossEntries(
+/**
+ * Profit and loss section (חלק א), from entity balances for the period. A line whose accounts net
+ * to the other side of it is reported on its opposite line (see
+ * `PROFIT_LOSS_GAIN_OR_LOSS_PAIRS`), so a year of net exchange rate gains or of net capital
+ * losses still gives the form positive amounts.
+ *
+ * `roundedLineCount` is how many lines were rounded on their own, counted before any move: a move
+ * can put two rounded amounts on one line, and the rounding tolerance of 6666 (see
+ * `profitAndLossMatchesBooks`) and of the retained earnings goes by the lines that were rounded,
+ * not by the lines that carry an amount afterwards.
+ */
+export function buildProfitAndLoss(
   netByEntity: ReadonlyMap<string, number>,
   irsCodeByEntity: ReadonlyMap<string, number>,
-): Shaam6111Entry[] {
+): { entries: Shaam6111Entry[]; roundedLineCount: number; moves: Shaam6111ProfitLossMove[] } {
   const map = leafAmounts(
     netByEntity,
     irsCodeByEntity,
@@ -511,8 +704,18 @@ export function buildProfitAndLossEntries(
     PROFIT_LOSS_SUMMARY_CODES,
     isDebitNaturedProfitLossCode,
   );
+  const roundedLineCount = [...map.values()].filter(amount => amount !== 0).length;
+  const moves = moveProfitLossLinesToTheirSide(map);
   applyRules(map, PROFIT_LOSS_SUMMARY_RULES);
-  return toEntries(map, PROFIT_LOSS_CODE_NAMES);
+  return { entries: toEntries(map, PROFIT_LOSS_CODE_NAMES), roundedLineCount, moves };
+}
+
+/** The entries of `buildProfitAndLoss`. */
+export function buildProfitAndLossEntries(
+  netByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+): Shaam6111Entry[] {
+  return buildProfitAndLoss(netByEntity, irsCodeByEntity).entries;
 }
 
 /**
@@ -546,6 +749,7 @@ export function buildBalanceSheetEntries(
   irsCodeByEntity: ReadonlyMap<string, number>,
   cumulativeRetainedProfit: number,
   retainedProfitRoundedLines = 0,
+  counterpartyOf?: (entityKey: string) => Shaam6111Counterparty | undefined,
 ): Shaam6111Entry[] {
   const map = leafAmounts(
     netByEntity,
@@ -553,6 +757,8 @@ export function buildBalanceSheetEntries(
     BALANCE_SHEET_CODES,
     BALANCE_SHEET_SUMMARY_CODES,
     isDebitNaturedBalanceSheetCode,
+    (entityKey, code, onOtherSide) =>
+      balanceSheetLine(code, onOtherSide, counterpartyOf?.(entityKey)).line,
     balanceSheetOppositeSideCode,
     BALANCE_SHEET_NETTED_GROUPS,
   );
@@ -570,6 +776,66 @@ export function buildBalanceSheetEntries(
     }
   }
   return toEntries(map, BALANCE_SHEET_CODE_NAMES);
+}
+
+/** Where the balance sheet reports one account: the line it is mapped to and the line it is on. */
+export type Shaam6111BalanceSheetPlacement = {
+  /** the key of the balance, as in the maps given: an entity, or an entity and a code */
+  entityKey: string;
+  /** the line the account is mapped to */
+  code: number;
+  /** the line its balance is reported on */
+  line: number;
+  /** whether the two lines are on different sides of the balance sheet */
+  isOnOtherSide: boolean;
+  /** whether the line was chosen without knowing who the counterparty is (see `balanceSheetLine`) */
+  isAssumed: boolean;
+  /** whether the balance is on the other side of the line it is reported on: a negative amount */
+  isNegative: boolean;
+};
+
+/**
+ * The line of every account the balance sheet reports, as `buildBalanceSheetEntries` places it.
+ * Accounts with a balance of under half a shekel are left out: the form is in whole shekels, so
+ * they are on no side. The lines of one position (`BALANCE_SHEET_NETTED_GROUPS`) are placed here
+ * account by account, before they are netted.
+ */
+export function balanceSheetPlacements(
+  netByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+  counterpartyOf?: (entityKey: string) => Shaam6111Counterparty | undefined,
+): Shaam6111BalanceSheetPlacement[] {
+  const placements: Shaam6111BalanceSheetPlacement[] = [];
+  for (const [entityKey, amount] of netByEntity) {
+    const code = irsCodeByEntity.get(entityKey);
+    if (
+      code == null ||
+      !BALANCE_SHEET_CODES.has(code) ||
+      BALANCE_SHEET_SUMMARY_CODES.has(code) ||
+      Math.abs(amount) < 0.5
+    ) {
+      continue;
+    }
+    const { line, isAssumed } = balanceSheetLine(
+      code,
+      isOnOtherSide(code, amount, isDebitNaturedBalanceSheetCode),
+      counterpartyOf?.(entityKey),
+    );
+    placements.push({
+      entityKey,
+      code,
+      line,
+      isOnOtherSide: isDebitNaturedBalanceSheetCode(line) !== isDebitNaturedBalanceSheetCode(code),
+      isAssumed,
+      isNegative: isOnOtherSide(line, amount, isDebitNaturedBalanceSheetCode),
+    });
+  }
+  return placements;
+}
+
+/** Whether the accounts of a balance sheet line are netted with those of another line. */
+export function isNettedBalanceSheetCode(code: number): boolean {
+  return BALANCE_SHEET_NETTED_GROUPS.some(group => group.includes(code));
 }
 
 export type Shaam6111TaxAdjustmentInputs = {
@@ -606,7 +872,10 @@ export type Shaam6111TaxAdjustmentInputs = {
    * loss as a positive one. Optional: 0 when absent.
    */
   securitiesFairValue?: number;
-  /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */
+  /**
+   * Book depreciation for the year: the ledger's depreciation expense (`bookDepreciationOfYear`).
+   * Tax depreciation is taken as equal to it. A negative total is reported as 0.
+   */
   depreciation?: number;
   /** Donations booked as expenses (positive add-back). */
   donations?: number;
@@ -636,9 +905,27 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
 }
 
 /**
+ * Excess expenses (הוצאות עודפות, section 181ב) of the tax adjustment report, in whole shekels: the
+ * business trips' and the salary excess expenses the tax computation adds back. Form 6111 reports
+ * them in line 110 and form 1214 in code 072. Never negative: a net refund is not an excess
+ * expense (form 6111 reports it with the deductions, in 200).
+ */
+export function excessExpensesAddBack(amounts: {
+  businessTripsExcessExpenses: number;
+  salaryExcessExpenses: number;
+}): number {
+  return Math.max(
+    Math.round(amounts.businessTripsExcessExpenses + amounts.salaryExcessExpenses),
+    0,
+  );
+}
+
+/**
  * Tax adjustment section (חלק ב), in the same amounts the tax report (annual workflow step 13)
  * uses, spread over the form's lines the way the annual tax adjustment report (דוח התאמה למס)
  * presents them, each item gross:
+ * - 110 הוצאות עודפות: the business trips' and the salary excess expenses, when they add to taxable
+ *   income (a net refund is a deduction in 200); form 1214 reports the same amount in code 072
  * - 120 / 130 פחת בספרים / פחת לצרכי מס: the year's depreciation; equal while the book rates
  *   follow the tax regulations
  * - 150 עלייה/ירידה בהפרשה לחופשה והבראה: the year's change in those provisions
@@ -646,39 +933,56 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
  *   taxable income (a net credit is a deduction in 200)
  * - 183 הוצאות בגין תרומות: donations (a net refund is a deduction in 200)
  * - 190 הוצאות אחרות לתיאום: every other addition: the R&D expenses of the books, fines,
- *   non-deductible gifts, excess travel and salary expenses, an unrealized securities loss
+ *   non-deductible gifts, an unrealized securities loss
  * - 200 הכנסות אחרות לתיאום: every deduction: the section 20A R&D deduction, non-taxable linkage
  *   income, an unrealized securities gain, a refund of excess expenses
- * - 110 הוצאות עודפות stays empty: excess expenses are part of 190, as in the tax adjustment report
  * - 100 = 6666 when that only differs from the books by rounding; the difference joins 190 / 200
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
  * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
  * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow;
  *   510 moves with 500 unless it has a manual amount of its own
+ * - 130 follows a manual 120 unless it has a manual amount of its own; neither line goes below 0
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
-  // 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
-  // rounding leaves, stay with the other adjustments
+  // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
+  // rounding leaves of 182 and 183, stay with the other adjustments
   const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
   const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
-  const depreciation = Math.round(inputs.depreciation ?? 0);
+  const excessExpenses = excessExpensesAddBack(inputs);
+  // What line 110 leaves of the excess expenses: a net refund (a deduction), or what rounding 110
+  // left (under a shekel, of either sign)
+  const excessExpensesRemainder =
+    inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses;
+  // SHAAM takes no negative amount on 120 / 130: a year whose reversals exceed its charge reports 0
+  const depreciation = Math.max(Math.round(inputs.depreciation ?? 0), 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
-  const adjustments = [
+  const adjustmentsBeforeExcessExpenses = [
     inputs.researchAndDevelopmentAddBack,
     inputs.researchAndDevelopmentForTax,
     inputs.fines,
     inputs.untaxableGifts,
-    inputs.businessTripsExcessExpenses,
-    inputs.salaryExcessExpenses,
+  ];
+  const adjustments = [
+    ...adjustmentsBeforeExcessExpenses,
+    excessExpensesRemainder,
     inputs.nontaxableLinkage - taxDebtFinancing,
     (inputs.donations ?? 0) - donations,
     inputs.securitiesFairValue ?? 0,
     // the books' profit is what the tax is computed on: carry the rounding difference along
     inputs.profitBeforeTax - accountingProfit,
   ];
-  const additions = adjustments.filter(amount => amount > 0).reduce((a, b) => a + b, 0);
+  // What rounding 110 left is no adjustment of its own: when it is negative it still joins the
+  // additions (never below 0), so that 110 + 190 is what 190 alone was and rounding 110 adds no
+  // deduction. Each term stays in its place in both sums, so the totals do not depend on it.
+  const excessExpensesIndex = adjustmentsBeforeExcessExpenses.length;
+  const joinsAdditions = (amount: number, index: number) =>
+    amount > 0 || (index === excessExpensesIndex && excessExpenses > 0);
+  const additions = Math.max(
+    adjustments.filter(joinsAdditions).reduce((a, b) => a + b, 0),
+    0,
+  );
   const net = adjustments.reduce((a, b) => a + b, 0);
   // Rounded so that 190 − 200 is the rounded net: 400 and 500 stay on the books' taxable income.
   // Rounding never decreases with its argument, so 200 can't go negative.
@@ -687,7 +991,7 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
 
   const map: CodeAmounts = new Map([
     [100, accountingProfit],
-    [110, 0],
+    [110, excessExpenses],
     [120, depreciation],
     [130, depreciation],
     [150, Math.round(inputs.reserves)],
@@ -709,6 +1013,11 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     const computedTaxableIncome = map.get(500) ?? 0;
     for (const [code, amount] of overrides) {
       map.set(code, Math.round(amount));
+    }
+    // Tax depreciation is taken as equal to book depreciation: a manual 120 alone carries 130 with
+    // it, so the two keep cancelling. A manual 130 stands on its own
+    if (overrides.has(120) && !overrides.has(130)) {
+      map.set(130, map.get(120)!);
     }
     applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
     // 510 is a part of 500: what the manual amounts add to 500 they add to 510 as well, unless

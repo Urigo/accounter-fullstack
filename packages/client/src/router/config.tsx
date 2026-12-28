@@ -15,6 +15,9 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  chartsRedirectLoader,
+  contractsLoader,
+  financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
   loadTaxCategoryScreen,
@@ -27,6 +30,7 @@ import {
   shouldRevalidateAllCharges,
   shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
+  shouldRevalidateFinancialStatements,
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
@@ -122,16 +126,6 @@ const BusinessTrips = lazyScreen(() =>
 );
 const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
-);
-
-// Charts
-const ChartPage = lazyScreen(() =>
-  import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
-);
-const MonthlyIncomeExpenseChart = lazyScreen(() =>
-  import('../components/charts/monthly-income-expense/index.js').then(m => ({
-    default: m.MonthlyIncomeExpenseChart,
-  })),
 );
 
 // Documents
@@ -233,6 +227,11 @@ const YearlyLedgerReport = lazyScreen(() =>
 const CorporateTaxRulingComplianceReport = lazyScreen(() =>
   import('../components/reports/corporate-tax-ruling-compliance-report/index.js').then(m => ({
     default: m.CorporateTaxRulingComplianceReport,
+  })),
+);
+const FinancialStatements = lazyScreen(() =>
+  import('../components/screens/reports/financial-statements/index.js').then(m => ({
+    default: m.FinancialStatements,
   })),
 );
 const BalanceReport = lazyScreen(() =>
@@ -568,6 +567,9 @@ export const routes: RouteObject[] = [
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    loader: contractsLoader,
+                    // The search string holds only filters, which the page applies itself.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     handle: {
                       title: t('Clients Contracts'),
                       breadcrumb: t('Contracts'),
@@ -597,26 +599,9 @@ export const routes: RouteObject[] = [
                 ],
               },
 
-              // Charts section
-              {
-                path: 'charts',
-                handle: { breadcrumb: t('Charts') },
-                children: [
-                  {
-                    index: true,
-                    element: withSuspense(ChartPage),
-                    handle: { title: t('Charts') },
-                  },
-                  {
-                    path: 'monthly-income-expense',
-                    element: withSuspense(MonthlyIncomeExpenseChart),
-                    handle: {
-                      title: t('Monthly Income/Expense'),
-                      breadcrumb: t('Income/Expense'),
-                    },
-                  },
-                ],
-              },
+              // The chart screens the balance report replaced: old links open it on their dates
+              { path: 'charts', loader: chartsRedirectLoader },
+              { path: 'charts/monthly-income-expense', loader: chartsRedirectLoader },
 
               // Documents section
               {
@@ -795,6 +780,17 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Form 973'),
                       breadcrumb: t('Form 973'),
+                    },
+                  },
+                  {
+                    path: 'financial-statements',
+                    // Starts the settings' query without waiting for the screen; see the loader.
+                    loader: financialStatementsLoader,
+                    shouldRevalidate: shouldRevalidateFinancialStatements,
+                    element: withSuspense(FinancialStatements, <ReportSkeleton />),
+                    handle: {
+                      title: t('Financial Statements'),
+                      breadcrumb: t('Financial Statements'),
                     },
                   },
                   {

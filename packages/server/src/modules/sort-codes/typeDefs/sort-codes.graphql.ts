@@ -45,6 +45,8 @@ export default gql`
     defaultIrsCode: Int
     " what the sort code means for the tax computation; null clears it (no special treatment). It changes the tax report, the tax-expense charge and 6111 of every year the sort code has ledger records in, so a change is refused when one of them is locked "
     taxTreatment: SortCodeTaxTreatment
+    " tax year the tax treatment or default IRS code change in this call starts from: the reports of the years before it keep the earlier value, and the ledger lock refuses the change only when a locked ledger record under this sort code has its invoice date in that year or later. Omit it for a correction that should apply to every year "
+    classificationFromYear: Int
   }
 
   " What a sort code means for the tax computation (the tax report, the tax-expense charge and SHAAM 6111). Several sort codes can share a treatment; a treatment no sort code has is not applied "

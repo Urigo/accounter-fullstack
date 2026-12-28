@@ -71,6 +71,7 @@ export const sortCodesResolvers: SortCodesModule.Resolvers = {
             // omitted keeps the stored treatment; null clears it
             setTaxTreatment: 'taxTreatment' in fields,
             taxTreatment: fields.taxTreatment ?? null,
+            fromYear: fields.classificationFromYear,
           },
           { userId },
         )

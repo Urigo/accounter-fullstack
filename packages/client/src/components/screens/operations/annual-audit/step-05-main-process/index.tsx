@@ -233,7 +233,9 @@ export function Step05MainProcess(props: Step05Props) {
         label: t('Trial Balance'),
         href: ROUTES.REPORTS.TRIAL_BALANCE({
           ownerIds: adminBusinessId ? [adminBusinessId] : undefined,
-          fromDate: '1900-01-01' as TimelessDateString,
+          // From 1 January, so that income and expense accounts show the audited year alone and
+          // the earlier years' result is in retained earnings.
+          fromDate: `${year}-01-01` as TimelessDateString,
           toDate: `${year}-12-31` as TimelessDateString,
           isShowZeroedAccounts: true,
         }),

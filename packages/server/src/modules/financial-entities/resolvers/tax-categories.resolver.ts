@@ -65,6 +65,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
                 ...fields,
                 financialEntityId: taxCategoryId,
                 ...irsCodeUpdateParams(fields),
+                fromYear: fields.classificationFromYear,
                 // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
                 isActive: fields.isActive ?? null,
               },
@@ -79,7 +80,10 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           ) {
             await injector
               .get(TaxCategoriesProvider)
-              .updateTaxCategory(adjustedFields, { userId })
+              .updateTaxCategory(
+                { ...adjustedFields, fromYear: fields.classificationFromYear },
+                { userId },
+              )
               .catch((e: Error) => {
                 if (e instanceof LockedPeriodClassificationError) {
                   throw e;
