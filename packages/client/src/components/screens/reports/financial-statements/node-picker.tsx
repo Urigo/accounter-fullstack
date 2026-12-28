@@ -31,6 +31,37 @@ type Props = {
 };
 
 /**
+ * What tells one option from another of the same path: the name the dynamic report shows it under,
+ * when that is not the label, and how many accounts a heading has under it.
+ */
+function OptionFacts({ option }: { option: NodeOption }): ReactElement | null {
+  const { name, accountCount, isEmpty } = option;
+  if (name === undefined && accountCount === null) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap gap-x-2 text-xs text-gray-500" data-option-facts>
+      {name !== undefined && (
+        <span>
+          {t('In the dynamic report:')} <bdi dir="auto">{name}</bdi>
+        </span>
+      )}
+      {accountCount !== null && (
+        <span className={cn(isEmpty && 'text-amber-700')} data-account-count={accountCount}>
+          {isEmpty
+            ? t('No accounts under it')
+            : accountCount === 0
+              ? t('Accounts by the side of their balance')
+              : accountCount === 1
+                ? t('1 account')
+                : t('{count} accounts', { count: accountCount })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * The template headings and accounts a row adds up, each shown by its path in the template. A
  * linked ID the template no longer has is shown as missing, and can only be removed.
  */
@@ -44,7 +75,7 @@ export function NodePicker({ options, value, onChange, label, testId }: Props): 
   );
   const selected = useMemo(() => new Set(value), [value]);
   const ranked = useMemo(
-    () => rankOptions(options ?? [], search, option => [option.path]),
+    () => rankOptions(options ?? [], search, option => [option.path, option.name ?? '']),
     [options, search],
   );
 
@@ -59,17 +90,21 @@ export function NodePicker({ options, value, onChange, label, testId }: Props): 
             const option = byId.get(nodeId);
             // With no template to compare with, a link cannot be called missing.
             const missing = options !== null && !option;
+            // A heading with no accounts under it adds nothing to the row.
+            const empty = option?.isEmpty === true;
             return (
               <li key={nodeId}>
                 <Badge
-                  variant={missing ? 'destructive' : 'secondary'}
-                  className="gap-1 font-normal"
+                  variant={missing ? 'destructive' : empty ? 'outline' : 'secondary'}
+                  className={cn('gap-1 font-normal', empty && 'border-amber-400 text-amber-800')}
                   data-missing={missing || undefined}
+                  data-empty={empty || undefined}
                 >
                   <bdi dir="auto">
                     {option?.path ??
                       (missing ? t('Not in the template: {id}', { id: nodeId }) : nodeId)}
                   </bdi>
+                  {empty && <span>{t('(no accounts under it)')}</span>}
                   <button
                     type="button"
                     className="rounded-sm opacity-70 hover:opacity-100"
@@ -128,9 +163,12 @@ export function NodePicker({ options, value, onChange, label, testId }: Props): 
                       )}
                       aria-hidden="true"
                     />
-                    <bdi dir="auto" className={cn(option.isHeading && 'font-medium')}>
-                      {option.path}
-                    </bdi>
+                    <span className="flex min-w-0 flex-col">
+                      <bdi dir="auto" className={cn(option.isHeading && 'font-medium')}>
+                        {option.path}
+                      </bdi>
+                      <OptionFacts option={option} />
+                    </span>
                   </CommandItem>
                 ))}
               </CommandGroup>

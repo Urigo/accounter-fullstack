@@ -151,6 +151,13 @@ export type TemplateNode = {
   parent: string;
   /** The label shown for it: its Hebrew text when it has one. */
   label: string;
+  /** Its name in the dynamic report, when that is not the label: the report shows a node's text. */
+  name?: string;
+  /**
+   * On a heading with a rule for the accounts whose balance is on one side: the heading they are
+   * shown under instead. Which accounts that heading holds depends on the year's balances.
+   */
+  sendsTo?: string;
   /** True for a heading, false for an account. */
   isHeading: boolean;
 };
