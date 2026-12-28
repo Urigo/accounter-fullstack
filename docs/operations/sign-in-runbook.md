@@ -134,6 +134,7 @@ While Auth0 is in use, block them there as well: User Management → Users → t
 | No email arrives                                                                           | It is in their spam folder, or the provider did not deliver it                                                                                                                       | Look for the message in the provider's own log. If it never got there, see [Emails are not sent](#emails-are-not-sent)                                          |
 | "This link was already used or has expired"                                                | A link works once, for 15 minutes                                                                                                                                                    | They ask for a new one                                                                                                                                          |
 | "Too many attempts"                                                                        | In 15 minutes, 20 links from one network, 5 of them to one address, or 15 links to one address from everywhere                                                                       | They wait, or use another way to sign in. See [Too many attempts](#too-many-attempts)                                                                           |
+| "Google did not confirm who you are"                                                       | Google refused, or could not be reached                                                                                                                                              | They try again. If that fails too, see [Google refuses a sign-in](#google-refuses-a-sign-in)                                                                    |
 | "This way to sign in was removed from the account"                                         | They removed it on their account page. Or the address was removed by whoever had it before them                                                                                      | They sign in another way and add it back there. For an address that is new to them, see [An address passed to someone else](#an-address-passed-to-someone-else) |
 | "This passkey belongs to no Accounter account"                                             | It was removed, or `PASSKEY_RP_ID` was changed, which makes every passkey useless                                                                                                    | They sign in another way and add a new one                                                                                                                      |
 | After Google, or the login they had before, a page asks them to open a link in their email | The address was not proven yet: Google does not run its mailbox, or it was Auth0 that vouched for it                                                                                 | They open the link once, in the same browser. After that, Google alone will do                                                                                  |
@@ -233,6 +234,22 @@ this, they were in the earlier account: also end its sessions, tokens and connec
 SQL in [Someone else is in their account](#someone-else-is-in-their-account). If the address was the
 earlier owner's only way in, and they still need theirs, see
 [Someone lost every way in](#someone-lost-every-way-in).
+
+## Google refuses a sign-in
+
+The server's log says why: `sign-in-refused` with the code `GOOGLE_FAILED` and
+[Google's own reason](https://developers.google.com/identity/protocols/oauth2/web-server#exchange-errors).
+
+- `invalid_client`: `GOOGLE_SIGN_IN_CLIENT_SECRET` is wrong, or was deleted at Google. Nobody can
+  sign in with Google until the right one is set and the server restarted.
+- `invalid_grant`: the code this person brought back from Google is wrong or has run out. They start
+  again.
+
+When Google shows an error page of its own, such as `redirect_uri_mismatch`, nobody comes back from
+it and the log says nothing. Then the client is set up wrong
+[at Google](../architecture/authentication.md#turning-it-on).
+
+People who are signed in notice nothing, and the other ways to sign in still work.
 
 ## Emails are not sent
 
