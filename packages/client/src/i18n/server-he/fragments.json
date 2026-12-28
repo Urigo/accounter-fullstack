@@ -68,5 +68,15 @@
   "Foreign bond interest income": "הכנסות ריבית מאגרות חוב זרות",
   "Local bond interest income": "הכנסות ריבית מאגרות חוב מקומיות",
   "Foreign dividend withholding tax": "ניכוי מס במקור על דיבידנד מחו\"ל",
-  "Foreign bond withholding tax": "ניכוי מס במקור על אגרות חוב זרות"
+  "Foreign bond withholding tax": "ניכוי מס במקור על אגרות חוב זרות",
+  "salary expenses": "הוצאות שכר",
+  "imputed salary benefits expenses": "הוצאות זקיפות שכר",
+  "social security expenses": "הוצאות ביטוח לאומי",
+  "training fund expenses": "הוצאות קרן השתלמות",
+  "pension fund expenses": "הוצאות קרן פנסיה",
+  "compensation fund expenses": "הוצאות קרן פיצויים",
+  "recovery reserve expenses": "הוצאות הפרשה להבראה",
+  "Local dividend income": "הכנסות מדיבידנד מקומי",
+  "Local dividend withholding tax": "ניכוי מס במקור על דיבידנד מקומי",
+  "Local bond withholding tax": "ניכוי מס במקור על אגרות חוב מקומיות"
 }

@@ -53,7 +53,7 @@ const NAMES: Record<string, string> = {
 };
 
 /** The providers of one request, as the resolvers reach them */
-function createContext(): { injector: Injector } {
+function createContext(options: { failingAudit?: boolean } = {}): { injector: Injector } {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
@@ -84,7 +84,16 @@ function createContext(): { injector: Injector } {
   const providers = new Map<unknown, unknown>([
     [TenantAwareDBClient, db],
     [AuthContextProvider, authContextProvider],
-    [AuditLogsProvider, auditLogsProvider],
+    [
+      AuditLogsProvider,
+      options.failingAudit
+        ? {
+            log: async () => {
+              throw new Error('audit log unavailable');
+            },
+          }
+        : auditLogsProvider,
+    ],
     [AdminContextProvider, adminContextProvider],
     [LockedPeriodUseProvider, new LockedPeriodUseProvider(adminContextProvider)],
     [FinancialEntitiesProvider, { getFinancialEntityByIdLoader: owned }],
@@ -97,12 +106,15 @@ function createContext(): { injector: Injector } {
 
 type Resolver<Args> = (parent: unknown, args: Args, context: { injector: Injector }) => unknown;
 
-const updateAdminContext = (context: Record<string, unknown>) =>
+const updateAdminContext = (
+  context: Record<string, unknown>,
+  options?: { failingAudit?: boolean },
+) =>
   (
     adminContextResolvers.Mutation!.updateAdminContext as unknown as Resolver<{
       context: Record<string, unknown>;
     }>
-  )({}, { context: { ownerId: OWNER, ...context } }, createContext());
+  )({}, { context: { ownerId: OWNER, ...context } }, createContext(options));
 
 const setSaleGain = (taxCategoryId: string | null) =>
   (
@@ -261,7 +273,7 @@ afterAll(async () => {
 describe('a settings change against the locked years', () => {
   it('refuses to point the fines setting away from a category the locked year booked on', async () => {
     await expect(updateAdminContext({ fineTaxCategoryId: FINES_AND_PENALTIES })).rejects.toThrow(
-      `The fines tax category setting cannot be changed: tax category "Parking fines" has ledger records in the locked period (the ledger is locked until ${LEDGER_LOCK})`,
+      `The fines tax category setting cannot be changed: tax category "Parking fines" has ledger records in the locked period (the ledger is locked until ${LEDGER_LOCK}).`,
     );
     expect((await stored()).fine_tax_category_id).toBe(PARKING_FINES);
     expect(await auditEntries()).toEqual([]);
@@ -271,6 +283,36 @@ describe('a settings change against the locked years', () => {
     await expect(updateAdminContext({ donationsTaxCategoryId: PARKING_FINES })).rejects.toThrow(
       /^The donations tax category setting cannot be changed: tax category "Parking fines"/,
     );
+    expect((await stored()).donations_tax_category_id).toBeNull();
+  });
+
+  it('refuses a locked-year category sent in uppercase', async () => {
+    await expect(
+      updateAdminContext({ donationsTaxCategoryId: PARKING_FINES.toUpperCase() }),
+    ).rejects.toThrow(/^The donations tax category setting cannot be changed/);
+    expect((await stored()).donations_tax_category_id).toBeNull();
+  });
+
+  it('takes the stored category sent in uppercase for no change', async () => {
+    await updateAdminContext({ fineTaxCategoryId: PARKING_FINES.toUpperCase() });
+    expect((await stored()).fine_tax_category_id).toBe(PARKING_FINES);
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('stores a securities category in lowercase, as the ledger records name it', async () => {
+    await setSaleGain(SECURITIES_GAINS.toUpperCase());
+    expect((await stored()).securities_context).toEqual({
+      taxCategories: { foreignSecuritiesSaleGain: SECURITIES_GAINS },
+    });
+    await expect(setSaleGain(NEW_SECURITIES_GAINS.toUpperCase())).rejects.toThrow(
+      /cannot be changed/,
+    );
+  });
+
+  it('keeps the settings as they were when the audit entry cannot be written', async () => {
+    await expect(
+      updateAdminContext({ donationsTaxCategoryId: LATE_FEES }, { failingAudit: true }),
+    ).rejects.toThrow();
     expect((await stored()).donations_tax_category_id).toBeNull();
   });
 

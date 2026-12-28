@@ -26,16 +26,20 @@ import {
  * one recomputes every year, the locked ones too. A change of one of them is refused when the
  * tax category it names, or the one it would name, has ledger records in the locked period.
  *
- * Every other setting is read when a ledger is generated, and a locked record is not generated
- * again, so those change freely. The categories the year-end charges are recognised by (tax
- * expenses, depreciation, the reserves, the revaluations) are not in this list either: a change of
- * one is logged, not refused.
+ * Most other settings are read when a ledger is generated, and a locked record is not generated
+ * again, so those change freely. Some settings a report reads are logged and not refused: the
+ * categories the year-end charges are recognised by (tax expenses, depreciation, the reserves, the
+ * revaluations), the exchange rate and fee categories form 973 part B reads, and the bank and
+ * card businesses the balance report reads.
  */
 
 type Column = keyof IGetAdminContextsResult;
 
-/** Read by the tax computation (tax report, tax expenses charge, forms 6111, 1214 and 973) */
+/** Postgres returns a uuid in lowercase; a request may send one in any case */
+const idOf = (id: string | null | undefined): string | null => id?.toLowerCase() ?? null;
+
 const REPORT_READ_SETTINGS = [
+  // the tax computation: tax report, tax expenses charge, forms 6111, 1214 and 973
   { column: 'fine_tax_category_id', input: 'fineTaxCategoryId', label: 'fines' },
   {
     column: 'untaxable_gifts_tax_category_id',
@@ -61,9 +65,50 @@ const REPORT_READ_SETTINGS = [
     input: 'developmentLocalTaxCategoryId',
     label: 'local development',
   },
+  // form 973 part B: how the gross salary of the year is booked (`salaryBookingOf`). It also
+  // reads the exchange rate and the two fee categories, which nearly every charge posts to, so
+  // guarding those would refuse most changes under a lock: they are logged only
+  {
+    column: 'salary_expenses_tax_category_id',
+    input: 'salaryExpensesTaxCategoryId',
+    label: 'salary expenses',
+  },
+  {
+    column: 'zkufot_expenses_tax_category_id',
+    input: 'zkufotExpensesTaxCategoryId',
+    label: 'imputed salary benefits expenses',
+  },
+  {
+    column: 'social_security_expenses_tax_category_id',
+    input: 'socialSecurityExpensesTaxCategoryId',
+    label: 'social security expenses',
+  },
+  {
+    column: 'training_fund_expenses_tax_category_id',
+    input: 'trainingFundExpensesTaxCategoryId',
+    label: 'training fund expenses',
+  },
+  {
+    column: 'pension_fund_expenses_tax_category_id',
+    input: 'pensionFundExpensesTaxCategoryId',
+    label: 'pension fund expenses',
+  },
+  {
+    column: 'compensation_fund_expenses_tax_category_id',
+    input: 'compensationFundExpensesTaxCategoryId',
+    label: 'compensation fund expenses',
+  },
+  {
+    column: 'recovery_reserve_expenses_tax_category_id',
+    input: 'recoveryReserveExpensesTaxCategoryId',
+    label: 'recovery reserve expenses',
+  },
 ] as const satisfies readonly { column: Column; input: keyof AdminContextInput; label: string }[];
 
-/** The securities keys the tax computation reads (`calculateTaxAmounts`) */
+/**
+ * The securities keys the tax computation reads (`calculateTaxAmounts`), and the local dividend
+ * and withholding ones the semi-annual securities report reads with them
+ */
 const REPORT_READ_SECURITIES_KEYS: readonly SecuritiesTaxCategoryKey[] = [
   'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
   'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
@@ -79,6 +124,9 @@ const REPORT_READ_SECURITIES_KEYS: readonly SecuritiesTaxCategoryKey[] = [
   'LOCAL_BOND_INTEREST_INCOME',
   'FOREIGN_DIVIDEND_WITHHOLDING_TAX',
   'FOREIGN_BOND_WITHHOLDING_TAX',
+  'LOCAL_DIVIDEND_INCOME',
+  'LOCAL_DIVIDEND_WITHHOLDING_TAX',
+  'LOCAL_BOND_WITHHOLDING_TAX',
 ];
 
 /** What a request asks to change: the input of `updateAdminContext`, or a securities patch */
@@ -104,9 +152,9 @@ export function guardedSettingChanges(
 ): GuardedChange[] {
   const changes: GuardedChange[] = [];
   for (const { column, input, label } of REPORT_READ_SETTINGS) {
-    const from = row[column] ?? null;
+    const from = idOf(row[column]);
     // an omitted or null field keeps the stored value
-    const to = change.context?.[input] ?? from;
+    const to = idOf(change.context?.[input]) ?? from;
     if (to !== from) {
       changes.push({ label, setting: input, from, to });
     }
@@ -115,8 +163,8 @@ export function guardedSettingChanges(
     const current = parseStoredSecuritiesContext(row.securities_context);
     const next = mergeSecuritiesContext(current, change.securities);
     for (const key of REPORT_READ_SECURITIES_KEYS) {
-      const from = current.taxCategories[key] ?? null;
-      const to = next.taxCategories[key] ?? null;
+      const from = idOf(current.taxCategories[key]);
+      const to = idOf(next.taxCategories[key]);
       if (to !== from) {
         changes.push({ label: securitiesTaxCategoryLabel(key), setting: key, from, to });
       }
@@ -171,6 +219,14 @@ export function storedSettingChanges(
   return changes;
 }
 
+/** The refusal of one setting: which, the tax category in the way, and the lock date */
+function lockedSettingMessage(label: string, name: string, ledgerLock: string): string {
+  return `The ${label} tax category setting cannot be changed: tax category "${name}" has ledger records in the locked period (the ledger is locked until ${ledgerLock}).`;
+}
+
+const lockedSettingsAdviceMessage =
+  'The reports of the locked years are computed from this setting as it is now, so changing it would change years that were already reported. To keep them as they were reported, leave the setting as it is and change the classification of the tax category itself from a tax year on (classificationFromYear), or choose a tax category that has no ledger records in the locked years.';
+
 /**
  * Runs a change of the business's settings (`write`) in one transaction with its check and its
  * audit entry.
@@ -204,8 +260,8 @@ export async function changeAdminContextSettings<T>(
   return injector.get(TenantAwareDBClient).transaction(async client => {
     const before = await adminContextProvider.getStoredRowForUpdate(client);
 
-    const retainedEarnings = before.retained_earnings_tax_category_id;
-    const nextRetainedEarnings = change.context?.retainedEarningsTaxCategoryId;
+    const retainedEarnings = idOf(before.retained_earnings_tax_category_id);
+    const nextRetainedEarnings = idOf(change.context?.retainedEarningsTaxCategoryId);
     // Reports of every year open the earlier years' result on this account, so replacing it
     // would rewrite the reports of the locked years too. Setting it for the first time does not.
     if (
@@ -226,19 +282,35 @@ export async function changeAdminContextSettings<T>(
         .getLockedPeriodUse(client, [
           ...new Set(guarded.flatMap(({ from, to }) => [from, to]).filter(id => id != null)),
         ]);
-      for (const { label, setting, from, to } of guarded) {
-        const usedId = [from, to].find(id => id && lockedUse?.reopenToByEntity.has(id));
-        if (!lockedUse || !usedId) {
-          continue;
-        }
-        const name = await injector
-          .get(FinancialEntitiesProvider)
-          .getFinancialEntityByIdLoader.load(usedId)
-          .then(entity => entity?.name ?? usedId)
-          .catch(() => usedId);
+      const refused = guarded.flatMap(change => {
+        const usedId = [change.from, change.to].find(
+          id => id && lockedUse?.reopenToByEntity.has(id),
+        );
+        return usedId ? [{ ...change, usedId }] : [];
+      });
+      if (lockedUse && refused.length > 0) {
+        const names = await Promise.all(
+          refused.map(({ usedId }) =>
+            injector
+              .get(FinancialEntitiesProvider)
+              .getFinancialEntityByIdLoader.load(usedId)
+              .then(entity => entity?.name ?? usedId)
+              .catch(() => usedId),
+          ),
+        );
+        // one line per setting, then what to do instead: the client translates each line
         throw new LockedPeriodSettingError(
-          `The ${label} tax category setting cannot be changed: tax category "${name}" has ledger records in the locked period (the ledger is locked until ${lockedUse.ledgerLock}), and the reports of the locked years are computed from this setting. To keep the locked years as they were reported, leave the setting as it is and change the classification of the tax category itself from a tax year on (classificationFromYear), or choose a tax category that has no ledger records in the locked years.`,
-          { setting, financialEntityIds: [usedId], ledgerLock: lockedUse.ledgerLock },
+          [
+            ...refused.map(({ label }, index) =>
+              lockedSettingMessage(label, names[index]!, lockedUse.ledgerLock),
+            ),
+            lockedSettingsAdviceMessage,
+          ].join('\n'),
+          {
+            settings: refused.map(({ setting }) => setting),
+            financialEntityIds: [...new Set(refused.map(({ usedId }) => usedId))],
+            ledgerLock: lockedUse.ledgerLock,
+          },
         );
       }
     }

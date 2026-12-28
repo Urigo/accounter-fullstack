@@ -9,6 +9,12 @@ import { LockedPeriodUseProvider } from '../../../financial-entities/providers/l
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import { adminContextRow } from '../../__tests__/admin-context-row.js';
+import {
+  mergeSecuritiesContext,
+  parseStoredSecuritiesContext,
+  serializeSecuritiesContext,
+  type SecuritiesContextPatch,
+} from '../../helpers/securities-context.helper.js';
 import { AdminContextProvider } from '../../providers/admin-context.provider.js';
 import { adminContextResolvers } from '../admin-context.resolvers.js';
 
@@ -37,6 +43,9 @@ const NEW_FEES_ID = '0190a1b2-0000-7000-8000-000000000025';
 const SALE_GAIN_ID = '0190a1b2-0000-7000-8000-000000000026';
 const NEW_SALE_GAIN_ID = '0190a1b2-0000-7000-8000-000000000027';
 const DEPRECIATION_ID = '0190a1b2-0000-7000-8000-000000000028';
+const PENSION_ID = '0190a1b2-0000-7000-8000-0000000000aa';
+const NEW_PENSION_ID = '0190a1b2-0000-7000-8000-0000000000ab';
+const LOCAL_DIVIDEND_ID = '0190a1b2-0000-7000-8000-0000000000ac';
 
 const SORT_CODES: Record<string, number> = {
   [EQUITY_ID]: 760,
@@ -48,6 +57,8 @@ const NAMES: Record<string, string> = {
   [NEW_FINES_ID]: 'Fines and penalties',
   [DONATIONS_ID]: 'Donations',
   [SALE_GAIN_ID]: 'Securities gains',
+  [PENSION_ID]: 'Pension contributions',
+  [LOCAL_DIVIDEND_ID]: 'Local dividends',
 };
 
 type Row = Record<string, unknown>;
@@ -65,6 +76,7 @@ function makeInjector(options: {
     fine_tax_category_id: FINES_ID,
     fee_tax_category_id: FEES_ID,
     donations_tax_category_id: null,
+    pension_fund_expenses_tax_category_id: PENSION_ID,
     retained_earnings_tax_category_id: null,
     accumulated_depreciation_tax_category_id: null,
     securities_context: { taxCategories: { foreignSecuritiesSaleGain: SALE_GAIN_ID } },
@@ -84,23 +96,18 @@ function makeInjector(options: {
       row = next;
       return { ownerId: OWNER_ID };
     }),
-    updateSecuritiesContext: vi.fn(
-      async (patch: { taxCategories?: { taxCategoryId: string | null }[] }) => {
-        const [assignment] = patch.taxCategories ?? [];
-        row = {
-          ...row,
-          securities_context: {
-            taxCategories: assignment?.taxCategoryId
-              ? { foreignSecuritiesSaleGain: assignment.taxCategoryId }
-              : {},
-          },
-        };
-        return {
-          ownerId: OWNER_ID,
-          foreignSecurities: { foreignSecuritiesBusinessId: null, sortCode: null, taxCategories: {} },
-        };
-      },
-    ),
+    updateSecuritiesContext: vi.fn(async (patch: SecuritiesContextPatch) => {
+      row = {
+        ...row,
+        securities_context: serializeSecuritiesContext(
+          mergeSecuritiesContext(parseStoredSecuritiesContext(row.securities_context), patch),
+        ),
+      };
+      return {
+        ownerId: OWNER_ID,
+        foreignSecurities: { foreignSecuritiesBusinessId: null, sortCode: null, taxCategories: {} },
+      };
+    }),
   };
   const getLockedPeriodUse = vi.fn(async (_client: unknown, ids: readonly string[]) =>
     options.ledgerLock
@@ -168,7 +175,11 @@ const updateAdminContext = (context: TestContext, input: Record<string, unknown>
     ) => Promise<unknown>
   )({}, { context: { ownerId: OWNER_ID, ...input } }, context);
 
-const updateSecuritiesContext = (context: TestContext, taxCategoryId: string | null) =>
+const updateSecuritiesContext = (
+  context: TestContext,
+  taxCategoryId: string | null,
+  key = 'FOREIGN_SECURITIES_SALE_GAIN',
+) =>
   (
     adminContextResolvers.Mutation!.updateSecuritiesContext as unknown as (
       parent: unknown,
@@ -177,7 +188,7 @@ const updateSecuritiesContext = (context: TestContext, taxCategoryId: string | n
     ) => Promise<unknown>
   )(
     {},
-    { input: { taxCategories: [{ key: 'FOREIGN_SECURITIES_SALE_GAIN', taxCategoryId }] } },
+    { input: { taxCategories: [{ key, taxCategoryId }] } },
     context,
   );
 
@@ -198,13 +209,70 @@ describe('updateAdminContext: a setting the reports of the locked years read', (
       ),
       extensions: {
         code: 'LEDGER_LOCK_SETTING_ERROR',
-        setting: 'fineTaxCategoryId',
+        settings: ['fineTaxCategoryId'],
         financialEntityIds: [FINES_ID],
         ledgerLock: '2024-12-31',
       },
     });
     expect(adminContextProvider.updateAdminContext).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('refuses a locked-period category sent in uppercase', async () => {
+    const { context, adminContextProvider } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [DONATIONS_ID],
+    });
+    await expect(
+      updateAdminContext(context, { donationsTaxCategoryId: DONATIONS_ID.toUpperCase() }),
+    ).rejects.toThrow(/^The donations tax category setting cannot be changed/);
+    expect(adminContextProvider.updateAdminContext).not.toHaveBeenCalled();
+  });
+
+  it('takes the stored category sent in uppercase for no change', async () => {
+    const { context, adminContextProvider, getLockedPeriodUse } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [FINES_ID],
+    });
+    await updateAdminContext(context, { fineTaxCategoryId: FINES_ID.toUpperCase() });
+    expect(getLockedPeriodUse).not.toHaveBeenCalled();
+    expect(adminContextProvider.updateAdminContext).toHaveBeenCalled();
+  });
+
+  it('refuses a salary category form 973 reads', async () => {
+    const { context, adminContextProvider } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [PENSION_ID],
+    });
+    await expect(
+      updateAdminContext(context, { pensionFundExpensesTaxCategoryId: NEW_PENSION_ID }),
+    ).rejects.toThrow(
+      /^The pension fund expenses tax category setting cannot be changed: tax category "Pension contributions"/,
+    );
+    expect(adminContextProvider.updateAdminContext).not.toHaveBeenCalled();
+  });
+
+  it('names every setting of the request that is in the way', async () => {
+    const { context } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [FINES_ID, PENSION_ID],
+    });
+    await expect(
+      updateAdminContext(context, {
+        fineTaxCategoryId: NEW_FINES_ID,
+        pensionFundExpensesTaxCategoryId: NEW_PENSION_ID,
+      }),
+    ).rejects.toMatchObject({
+      message: [
+        'The fines tax category setting cannot be changed: tax category "Parking fines" has ledger records in the locked period (the ledger is locked until 2024-12-31).',
+        'The pension fund expenses tax category setting cannot be changed: tax category "Pension contributions" has ledger records in the locked period (the ledger is locked until 2024-12-31).',
+        'The reports of the locked years are computed from this setting as it is now, so changing it would change years that were already reported. To keep them as they were reported, leave the setting as it is and change the classification of the tax category itself from a tax year on (classificationFromYear), or choose a tax category that has no ledger records in the locked years.',
+      ].join('\n'),
+      extensions: {
+        settings: ['fineTaxCategoryId', 'pensionFundExpensesTaxCategoryId'],
+        financialEntityIds: [FINES_ID, PENSION_ID],
+      },
+    });
   });
 
   it('says what to do instead', async () => {
@@ -297,7 +365,10 @@ describe('updateSecuritiesContext: a securities tax category the tax computation
       message: expect.stringMatching(
         /^The Gain from sale of foreign securities tax category setting cannot be changed: tax category "Securities gains"/,
       ),
-      extensions: { code: 'LEDGER_LOCK_SETTING_ERROR', setting: 'FOREIGN_SECURITIES_SALE_GAIN' },
+      extensions: {
+        code: 'LEDGER_LOCK_SETTING_ERROR',
+        settings: ['FOREIGN_SECURITIES_SALE_GAIN'],
+      },
     });
     expect(adminContextProvider.updateSecuritiesContext).not.toHaveBeenCalled();
   });
@@ -308,6 +379,28 @@ describe('updateSecuritiesContext: a securities tax category the tax computation
       lockedCategories: [SALE_GAIN_ID],
     });
     await expect(updateSecuritiesContext(context, null)).rejects.toThrow(/cannot be changed/);
+    expect(adminContextProvider.updateSecuritiesContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses a local dividend category the semi-annual securities report reads', async () => {
+    const { context, adminContextProvider } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [LOCAL_DIVIDEND_ID],
+    });
+    await expect(
+      updateSecuritiesContext(context, LOCAL_DIVIDEND_ID, 'LOCAL_DIVIDEND_INCOME'),
+    ).rejects.toThrow(/^The Local dividend income tax category setting cannot be changed/);
+    expect(adminContextProvider.updateSecuritiesContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses a locked-period category sent in uppercase', async () => {
+    const { context, adminContextProvider } = makeInjector({
+      ledgerLock: '2024-12-31',
+      lockedCategories: [LOCAL_DIVIDEND_ID],
+    });
+    await expect(
+      updateSecuritiesContext(context, LOCAL_DIVIDEND_ID.toUpperCase(), 'LOCAL_DIVIDEND_INCOME'),
+    ).rejects.toThrow(/cannot be changed/);
     expect(adminContextProvider.updateSecuritiesContext).not.toHaveBeenCalled();
   });
 
