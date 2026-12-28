@@ -238,6 +238,12 @@ const replaceTaxCategories = sql<IReplaceTaxCategoriesQuery>`
       SET tax_category_id = $targetTaxCategoryId
       WHERE tax_category_id = $taxCategoryIdToReplace
       RETURNING business_id
+    ),
+    depreciation_category_accounts AS (
+      UPDATE accounter_schema.depreciation_category_accounts
+      SET accumulated_depreciation_tax_category_id = $targetTaxCategoryId
+      WHERE accumulated_depreciation_tax_category_id = $taxCategoryIdToReplace
+      RETURNING category_id
     )
     UPDATE accounter_schema.charges
       SET tax_category_id = $targetTaxCategoryId

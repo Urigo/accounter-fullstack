@@ -1095,7 +1095,9 @@ describe('assembleReport1214Input', () => {
           expect.objectContaining({
             ruleId: REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
             path: 'shareholders[0]',
-            message: expect.stringContaining('already counted for shareholder row 2'),
+            message: expect.stringContaining(
+              "a worker with this row's ID number is linked to shareholder row 2 and counted there",
+            ),
           }),
         ],
       });
@@ -1114,6 +1116,76 @@ describe('assembleReport1214Input', () => {
         payroll,
       });
       expect(shareholderIssues(typed)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('says so when the link and the ID number of a row name different workers', () => {
+      const build = assemble({
+        shareholders: [shareholder({ businessId: workerId })],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '000000018' },
+            { business_id: otherWorkerId, national_id: '123456782' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 60_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollLinkAndIdNumberDiffer,
+            path: 'shareholders[0]',
+            message: expect.stringContaining(
+              "the row is linked to a worker whose ID number is 000000018, and another worker has the row's ID number 123456782",
+            ),
+          }),
+        ],
+      });
+    });
+
+    it('names the linked worker as the one left out when another row has it', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ idNumber: '999999964', businessId: workerId, dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '000000018',
+            businessId: workerId,
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: null },
+            { business_id: otherWorkerId, national_id: '000000018' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      // the second row still has the salary of the worker with its ID number
+      expect(build.input!.shareholders[1]).toMatchObject({
+        salaryMonths1To9: 10_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build).warnings).toEqual([
+        expect.objectContaining({
+          ruleId: REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
+          path: 'shareholders[1]',
+          message: expect.stringContaining(
+            "the worker this row is linked to is already counted for shareholder row 1, so that worker's payroll salary is not part of this row's salary",
+          ),
+        }),
+      ]);
     });
 
     it('gives no payroll salary to placeholder and all-zero IDs', () => {

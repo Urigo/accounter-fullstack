@@ -11,6 +11,7 @@ import { ChargesAuthorizationProvider } from '../modules/charges/providers/charg
 import { ChargesProvider } from '../modules/charges/providers/charges.provider.js';
 import { AuditLogsProvider } from '../modules/common/providers/audit-logs.provider.js';
 import { DepreciationCategoriesProvider } from '../modules/depreciation/providers/depreciation-categories.provider.js';
+import { DepreciationCategoryAccountsProvider } from '../modules/depreciation/providers/depreciation-category-accounts.provider.js';
 import { DepreciationDisposalsProvider } from '../modules/depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../modules/depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../modules/documents/providers/documents.provider.js';
@@ -158,6 +159,21 @@ export function createLedgerTestContext(options: {
         return new DepreciationProvider(tenantAwareDB, adminContextProvider);
       case DepreciationCategoriesProvider:
         return new DepreciationCategoriesProvider(dbProvider);
+      case DepreciationCategoryAccountsProvider:
+        return new DepreciationCategoryAccountsProvider(
+          tenantAwareDB,
+          adminContextProvider,
+          new DepreciationCategoriesProvider(dbProvider),
+          new TaxCategoriesProvider(
+            tenantAwareDB,
+            adminContextProvider,
+            new AuditLogsProvider(tenantAwareDB),
+            new LockedPeriodUseProvider(adminContextProvider),
+            new ClassificationHistoryProvider(tenantAwareDB),
+          ),
+          authContextProvider,
+          new AuditLogsProvider(tenantAwareDB),
+        );
       case DocumentsProvider:
         return new DocumentsProvider(tenantAwareDB, adminContextProvider);
       case TransactionsProvider:
