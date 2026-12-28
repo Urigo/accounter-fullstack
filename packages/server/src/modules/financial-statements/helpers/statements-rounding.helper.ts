@@ -1,7 +1,7 @@
 import { STATEMENT_KEYS, type StatementsSettings } from './settings.helper.js';
 import type { YearColumn } from './statements-computation.helper.js';
 import { RETAINED_EARNINGS_ROW_KEYS } from './statements-model.helper.js';
-import { isNothing, sameAmount, wholeShekels } from './statements-text.helper.js';
+import { isNothing, sameAmount, wholeAgorot, wholeShekels } from './statements-text.helper.js';
 
 /**
  * How the figures of one column are rounded to whole shekels so that every printed total is the
@@ -54,7 +54,12 @@ type Term = { id: string; factor: number };
  *   that, so a figure that is fixed further down (the opening balance of the retained earnings, a
  *   prior-year override) is met where the amounts allow it.
  * - A sum whose exact amount is not what its terms add up to is left alone: no rounding makes it
- *   add up. So is a sum that fixed figures leave no way to meet. The checks name both.
+ *   add up. So is a sum that fixed figures leave no way to meet: its rows print their own
+ *   rounding. The checks name both.
+ * - A row may be counted in sums that are not one inside the other. Going down one sum at a time
+ *   can then miss figures that meet them all, so they are searched for, starting from the figures
+ *   of the pass. Such sums can also have no whole figures that meet them all (three rows of 0.50
+ *   that add up to 1 two by two); the checks name those.
  */
 export function roundTogether(
   amounts: readonly RoundedAmount[],
@@ -98,6 +103,10 @@ export function roundTogether(
     }
     if (isNothing(amount)) {
       return [0, 0];
+    }
+    // An amount that is whole shekels to the agora prints as it is: 100.004 is 100.00.
+    if (wholeAgorot(amount) % 100 === 0) {
+      return [wholeShekels(amount), wholeShekels(amount)];
     }
     const shekels = amount / 100;
     return [Math.floor(shekels + WHOLE), Math.ceil(shekels - WHOLE)];
@@ -148,11 +157,14 @@ export function roundTogether(
     return within(fixed ?? wholeShekels(amount), allowed);
   };
 
+  /** the figures in the order they were decided */
+  const decidedOrder: string[] = [];
   const decide = (id: string, value: number): void => {
     if (shown.has(id)) {
       return;
     }
     shown.set(id, value);
+    decidedOrder.push(id);
     ranges = new Map();
     for (const terms of relations.get(id) ?? []) {
       distribute(terms, value);
@@ -162,13 +174,13 @@ export function roundTogether(
   /** Rounds the terms of a sum so that they add up to the figure the sum prints. */
   const distribute = (terms: readonly Term[], figure: number): void => {
     let left = figure;
-    const undecided: (Term & { allowed: [number, number]; value: number })[] = [];
+    const undecided: (Term & { allowed: [number, number]; value: number; own: number })[] = [];
     for (const term of terms) {
       const decided = shown.get(term.id);
       if (decided === undefined) {
         const allowed = range(term.id);
         const value = preferred(term.id, allowed);
-        undecided.push({ ...term, allowed, value });
+        undecided.push({ ...term, allowed, value, own: value });
         left -= term.factor * value;
       } else {
         left -= term.factor * decided;
@@ -202,6 +214,13 @@ export function roundTogether(
       }
       left -= best.term.factor * (best.next - best.term.value);
       best.term.value = best.next;
+    }
+    // A sum that cannot be reached is left alone: each of its rows prints its own rounding, and
+    // is not moved a shekel towards a figure the rows cannot add up to anyway.
+    if (left !== 0) {
+      for (const term of undecided) {
+        term.value = term.own;
+      }
     }
     for (const term of undecided) {
       decide(term.id, term.value);
@@ -240,7 +259,110 @@ export function roundTogether(
       decide(id, preferred(id, range(id)));
     }
   }
-  return shown;
+
+  // Going down one sum at a time settles every layout where a row is counted in one chain of
+  // totals. Where a row is counted in sums that are not one inside the other (a subtotal beside
+  // the totals that shares rows with them), a sum met first can leave a later one no way to add
+  // up although figures that meet both exist. Then they are searched for.
+  const isMet = (figures: ReadonlyMap<string, number>): boolean =>
+    [...relations].every(([id, sumsOfId]) =>
+      sumsOfId.every(
+        terms =>
+          terms.reduce((total, term) => total + term.factor * figures.get(term.id)!, 0) ===
+          figures.get(id),
+      ),
+    );
+  if (isMet(shown)) {
+    return shown;
+  }
+  return searchFigures() ?? shown;
+
+  /**
+   * Figures that meet every sum, each one of the two whole numbers its amount lies between, or
+   * null when there are none (or too many ways to look through). The figures of the pass above
+   * are tried first, in the order they were decided, so the result stays as near to it as the
+   * sums allow.
+   */
+  function searchFigures(): Map<string, number> | null {
+    type Bounds = Map<string, [number, number]>;
+    const constraints = [...relations].flatMap(([id, sumsOfId]) =>
+      sumsOfId.map(terms => [{ id, factor: -1 }, ...terms]),
+    );
+    /** Narrows every figure to what the sums still allow; false when a sum cannot be met. */
+    const narrow = (bounds: Bounds): boolean => {
+      for (let changed = true; changed;) {
+        changed = false;
+        for (const terms of constraints) {
+          let least = 0;
+          let most = 0;
+          for (const { id, factor } of terms) {
+            const [low, high] = bounds.get(id)!;
+            least += factor * (factor > 0 ? low : high);
+            most += factor * (factor > 0 ? high : low);
+          }
+          if (least > 0 || most < 0) {
+            return false;
+          }
+          for (const { id, factor } of terms) {
+            const [low, high] = bounds.get(id)!;
+            // what the other terms leave for this one, so that all of them add up to zero
+            const othersLeast = least - factor * (factor > 0 ? low : high);
+            const othersMost = most - factor * (factor > 0 ? high : low);
+            const from = factor > 0 ? -othersMost / factor : -othersLeast / factor;
+            const to = factor > 0 ? -othersLeast / factor : -othersMost / factor;
+            const nextLow = Math.max(low, Math.ceil(from - WHOLE));
+            const nextHigh = Math.min(high, Math.floor(to + WHOLE));
+            if (nextLow > nextHigh) {
+              return false;
+            }
+            if (nextLow !== low || nextHigh !== high) {
+              bounds.set(id, [nextLow, nextHigh]);
+              least += factor * (factor > 0 ? nextLow - low : nextHigh - high);
+              most += factor * (factor > 0 ? nextHigh - high : nextLow - low);
+              changed = true;
+            }
+          }
+        }
+      }
+      return true;
+    };
+
+    const start: Bounds = new Map(amounts.map(({ id }) => [id, own(id)]));
+    if (!narrow(start)) {
+      return null;
+    }
+    let tries = 20_000;
+    const settle = (bounds: Bounds, from: number): Bounds | null => {
+      let index = from;
+      while (index < decidedOrder.length) {
+        const [low, high] = bounds.get(decidedOrder[index]!)!;
+        if (low !== high) {
+          break;
+        }
+        index++;
+      }
+      if (index === decidedOrder.length) {
+        return bounds;
+      }
+      const id = decidedOrder[index]!;
+      const [low, high] = bounds.get(id)!;
+      const first = within(shown.get(id)!, [low, high]);
+      for (const value of [first, first === low ? high : low]) {
+        if (tries-- <= 0) {
+          return null;
+        }
+        const next: Bounds = new Map(bounds);
+        next.set(id, [value, value]);
+        const settled = narrow(next) ? settle(next, index + 1) : null;
+        if (settled) {
+          return settled;
+        }
+      }
+      return null;
+    };
+    const settled = settle(start, 0);
+    return settled && new Map([...settled].map(([id, [low]]) => [id, low]));
+  }
 }
 
 /**

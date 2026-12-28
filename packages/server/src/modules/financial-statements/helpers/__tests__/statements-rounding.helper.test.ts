@@ -241,6 +241,134 @@ describe('roundTogether', () => {
     });
   });
 
+  it('leaves the rows of a sum that cannot be reached at their own rounding', () => {
+    // the middle row is fixed at 5,000: no rounding of the others adds up to 303, so neither is
+    // moved a shekel towards it
+    expect(
+      rounded(
+        { total: 302.97, a: 100.99, b: 100.99, c: 100.99 },
+        { total: ['a', 'b', 'c'] },
+        { b: 5000 },
+      ),
+    ).toEqual({ total: 303, a: 101, b: 5000, c: 101 });
+  });
+
+  it('prints an amount that is whole shekels to the agora as it is', () => {
+    // 100.004 is 100.00: it does not take the shekel, 100.40 does
+    expect(rounded({ total: 301.004, a: 100.004, b: 200.6, c: 0.4 }, { total: ['a', 'b', 'c'] }))
+      .toEqual({ total: 301, a: 100, b: 201, c: 0 });
+    expect(rounded({ total: 200.804, a: 100.004, b: 100.4, c: 0.4 }, { total: ['a', 'b', 'c'] }))
+      .toEqual({ total: 201, a: 100, b: 101, c: 0 });
+  });
+
+  describe('rows that are counted in sums that cross', () => {
+    const holds = (
+      figures: Record<string, number>,
+      sums: Record<string, (string | [string, -1])[]>,
+    ): boolean =>
+      Object.entries(sums).every(
+        ([id, terms]) =>
+          terms.reduce(
+            (total, term) =>
+              total + (typeof term === 'string' ? figures[term] : -figures[term[0]]),
+            0,
+          ) === figures[id],
+      );
+
+    it('finds the figures that meet every sum, where going down one sum at a time does not', () => {
+      const amounts = {
+        r0: -264.26,
+        r1: 386.18,
+        r2: 368.73,
+        r3: 517.4,
+        r4: 158.78,
+        s0: 25.74,
+        s1: -36.86,
+        s2: -412.93,
+      };
+      const sums: Record<string, (string | [string, -1])[]> = {
+        s0: ['r0', ['r1', -1], 'r3', 'r4'],
+        s1: ['r0', 'r1', ['r4', -1]],
+        s2: ['r0', 'r2', ['r3', -1]],
+      };
+      const figures = rounded(amounts, sums);
+      expect(holds(figures, sums)).toBe(true);
+      for (const [id, amount] of Object.entries(amounts)) {
+        expect(Math.abs(figures[id] - amount), id).toBeLessThan(1);
+      }
+    });
+
+    it('meets every sum whenever some whole figures do, on invented rows of every kind', () => {
+      let seed = 7;
+      const next = (): number => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return seed / 2_147_483_648;
+      };
+      const SIDES: [number, number] = [0, 1];
+      let crossing = 0;
+      for (let run = 0; run < 400; run++) {
+        const rows = Array.from({ length: 3 + Math.floor(next() * 4) }, (_, index) => {
+          const cents = Math.round((next() - 0.3) * 100_000);
+          return [`r${index}`, (next() < 0.2 ? Math.round(cents / 50) * 50 : cents) / 100] as const;
+        });
+        const amounts: Record<string, number> = Object.fromEntries(rows);
+        const sums: Record<string, (string | [string, -1])[]> = {};
+        for (let sum = 0; sum < 3; sum++) {
+          const terms = rows
+            .filter(() => next() < 0.55)
+            .map(([id]): string | [string, -1] => (next() < 0.15 ? [id, -1] : id));
+          if (terms.length === 0) {
+            continue;
+          }
+          amounts[`s${sum}`] =
+            Math.round(
+              terms.reduce(
+                (total, term) =>
+                  total + (typeof term === 'string' ? amounts[term] : -amounts[term[0]]) * 100,
+                0,
+              ),
+            ) / 100;
+          sums[`s${sum}`] = terms;
+        }
+        // every way to print each row as one of the two whole numbers around its amount
+        const ways = rows.reduce<Record<string, number>[]>(
+          (soFar, [id, amount]) =>
+            soFar.flatMap(way =>
+              (Number.isInteger(amount) ? [amount] : SIDES.map(up => Math.floor(amount) + up)).map(
+                figure => ({ ...way, [id]: figure }),
+              ),
+            ),
+          [{}],
+        );
+        const possible = ways.some(way =>
+          Object.entries(sums).every(([id, terms]) => {
+            const total = terms.reduce(
+              (acc, term) => acc + (typeof term === 'string' ? way[term] : -way[term[0]]),
+              0,
+            );
+            return Number.isInteger(amounts[id])
+              ? total === amounts[id]
+              : Math.abs(total - amounts[id]) < 1;
+          }),
+        );
+        if (possible) {
+          crossing++;
+          expect(holds(rounded(amounts, sums), sums), `run ${run}`).toBe(true);
+        }
+      }
+      expect(crossing).toBeGreaterThan(300);
+    });
+
+    it('leaves sums that no whole figures meet, each figure within a shekel of its amount', () => {
+      // three rows of 0.50 that add up to 1 two by two: no three whole numbers do that
+      const amounts = { a: 0.5, b: 0.5, c: 0.5, ab: 1, bc: 1, ac: 1 };
+      const figures = rounded(amounts, { ab: ['a', 'b'], bc: ['b', 'c'], ac: ['a', 'c'] });
+      for (const [id, amount] of Object.entries(amounts)) {
+        expect(Math.abs(figures[id] - amount), id).toBeLessThan(1);
+      }
+    });
+  });
+
   it('leaves alone a sum whose exact amounts do not add up', () => {
     expect(rounded({ total: 500.4, a: 100.4, b: 200.4 }, { total: ['a', 'b'] })).toEqual({
       total: 500,
@@ -494,6 +622,86 @@ describe('the printed document adds up', () => {
       expect(farFigures(model), `run ${run}`).toEqual([]);
       expect(checkOf(model, 'shown-sums').status, `run ${run}`).toBe('PASS');
       expect(checkOf(model, 'balance-sheet-equal').status, `run ${run}`).toBe('PASS');
+    }
+  });
+});
+
+describe('a chain of years', () => {
+  // invented: a result of 200.50 in 2024, 1,000.99 in 2025 and 300.30 in 2026, no dividend
+  const entries = [
+    extra(2024, 'bank', 'revenue', 200.5),
+    extra(2025, 'bank', 'revenue', 1000.99),
+    extra(2026, 'bank', 'revenue', 300.3),
+  ];
+  const statementsOf = (year: number, priorFinal?: StatementsModel): StatementsModel =>
+    buildStatements(input({ year, sums: sumsOf(entries, year), priorFinal }));
+
+  it('opens every year at the figure the year before closed with, and adds up in each', () => {
+    const first = statementsOf(2024);
+    const second = statementsOf(2025, first);
+    const third = statementsOf(2026, second);
+    for (const model of [first, second, third]) {
+      expect(mismatches(model, settings()), `${model.year}`).toEqual([]);
+      expect(farFigures(model), `${model.year}`).toEqual([]);
+      expect(checkOf(model, 'shown-sums').status, `${model.year}`).toBe('PASS');
+    }
+    expect(texts(first, 'retained')).toEqual(['201', null]);
+    expect(texts(second, 'retainedEarningsMovement.opening')[0]).toBe('201');
+    expect(texts(second, 'retained')).toEqual(['1,201', '201']);
+    expect(texts(third, 'retainedEarningsMovement.opening')).toEqual(['1,201', '201']);
+    // 1,501.79
+    expect(texts(third, 'retained')).toEqual(['1,502', '1,201']);
+    expect(texts(third, 'netProfit')).toEqual(['301', '1,000']);
+  });
+
+  it('prints the result that leads from the opening balance to the closing one', () => {
+    // 200.50 opens as 201 and 1,201.49 closes as 1,201, so the result of 1,000.99 prints 1,000:
+    // the furthest a result prints from its amount, and still under a shekel
+    const model = statementsOf(2025, statementsOf(2024));
+    expect(rowOf(model, 'netProfit').current).toEqual({ exact: 1000.99, shown: 1000, text: '1,000' });
+    expect(texts(model, 'retainedEarningsMovement.profit')[0]).toBe('1,000');
+  });
+});
+
+describe('amounts with fractions of an agora', () => {
+  it('add up as whole agorot do', () => {
+    let seed = 99;
+    const next = (): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed / 2_147_483_648;
+    };
+    for (let run = 0; run < 60; run++) {
+      const amount = (): number => Math.round(next() * 500_000) / 100;
+      const entries: Entry[] = [];
+      for (const year of [YEAR - 1, YEAR]) {
+        entries.push(
+          extra(year, 'bank', 'capital', amount()),
+          extra(year, 'customer', 'revenue', amount()),
+          extra(year, 'expense', 'supplierA', amount()),
+          extra(year, 'expense', 'payroll', amount()),
+          extra(year, 'tax', 'vat', amount()),
+        );
+      }
+      const whole = sumsOf(entries);
+      // a currency conversion leaves thousandths of a shekel: moved between two accounts, so that
+      // the books still balance
+      const withFractions = (period: Readonly<Record<string, number>>) => {
+        const part = Math.round(next() * 9) / 1000;
+        return {
+          ...period,
+          bank: (period.bank ?? 0) - part,
+          revenue: (period.revenue ?? 0) + part,
+        };
+      };
+      const sums = {
+        ...whole,
+        priorYear: withFractions(whole.priorYear),
+        year: withFractions(whole.year),
+      };
+      const model = buildStatements(input({ sums }));
+      expect(mismatches(model, settings()), `run ${run}`).toEqual([]);
+      expect(farFigures(model), `run ${run}`).toEqual([]);
+      expect(checkOf(model, 'shown-sums').status, `run ${run}`).toBe('PASS');
     }
   });
 });

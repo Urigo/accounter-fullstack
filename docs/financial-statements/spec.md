@@ -395,7 +395,8 @@ What follows from it:
   whole shekel or more away from its amount. Most print as they would on their own; a row that takes
   a difference can print the other one, so 1,350.40 can print 1,351.
 - An amount of nothing (under half an agora) prints zero and an amount of whole shekels prints as it
-  is. Neither is ever given a shekel of another row.
+  is. Neither is ever given a shekel of another row. Whole shekels are judged to the agora, as the
+  exact amount prints: 100.004 is 100.00 and prints 100.
 - A section with one row prints that row and its total as one figure.
 
 **One figure in every place.** A figure is decided once, and prints the same wherever it appears.
@@ -435,13 +436,33 @@ one whole number it can print, the equity and the totals above it are chosen wit
   when the column is turned off. It is taken when it is one of the two whole numbers the opening
   balance of the books lies between. A figure further away is not taken (the opening balance is then
   rounded as any row) and the checks name the difference.
+- A prior column computed from the books is not tied to an opening balance of its own: the document
+  holds no figure for the year before it. So while year N-1 is not finalized, the comparatives of
+  year N can print its result a shekel away from what the draft of N-1 itself prints, where N-1
+  opens at a figure its own prior year printed. Finalizing N-1 ends that: its figures are then
+  printed as they are.
 
 **When two demands conflict.** A figure that is fixed wins over a sum: a figure of the finalized
 prior year, an override, and the opening balance are never changed to make a sum add up. A sum is
 also left alone when its exact amount is not what its rows add up to, since no rounding makes it add
-up. Each figure then prints its own rounding, and `shown-sums` names the place: as a failure in a
-column this document rounds, and for information in a prior column that prints finalized figures or
-overrides.
+up. The rows of a sum that cannot be met print their own rounding: none of them is moved a shekel
+towards a figure they cannot add up to. `shown-sums` names the place: as a failure in a column this
+document rounds, and for information in a prior column that prints finalized figures or overrides.
+
+**Rows counted in sums that cross.** The settings may count a row in sums that are not one inside
+the other, such as a subtotal that no total counts and that shares rows with one. Going down one sum
+at a time can then leave a later sum no way to add up although figures that meet all of them exist.
+When that happens the figures are searched for: every figure stays one of the two whole numbers
+around its amount, and the search starts from the figures the rule gave, so it changes as few as it
+has to. Only sums that no whole figures can meet are left (three rows of 0.50 that add up to 1 two
+by two), and `shown-sums` fails for those; the remedy is to change one of the sums in the settings
+so that they no longer cross.
+
+**A year that was finalized before this rule.** Its final copy prints each figure rounded on its
+own, and the draft of the same books now prints some figures the other whole shekel. That is not a
+change of the books or the settings: `differsFromFinal` does not count a figure whose exact amount
+is the same and whose two printed figures are both roundings of it. The final copy keeps printing as
+it was finalized; finalizing the year again prints it by this rule.
 
 ## Prior year
 
@@ -525,9 +546,10 @@ reads.
 computation; it also carries `finalizedAt` and `finalizeReason` of the final copy, and
 `differsFromFinal`: whether the draft prints differently from it (rows, labels, the text of the
 figures, notes, contents, auditor's report, approval, footnotes, the line under the statements; the
-checks, the exact amounts and `priorSource` do not count). It is null when the year is not
-finalized. `FINAL` returns the stored copy as it was stored, with its checks as they stood, or null
-when the year is not finalized.
+checks and `priorSource` do not count, and neither does a figure that only prints the other whole
+shekel beside the same exact amount, see "Rounding"). It is null when the year is not finalized.
+`FINAL` returns the stored copy as it was stored, with its checks as they stood, or null when the
+year is not finalized.
 
 The stored copy is read through a schema of the document (`final-model.helper.ts`), so it stays
 readable when the document grows: a field added later gets a default there, unknown properties are
@@ -547,18 +569,18 @@ sentence that says what was found, and details that name each account, row or no
 amount. The sentences are English, as every message of the server is, and the web app shows them in
 Hebrew.
 
-| Key                         | Check                                                                             |
-| --------------------------- | --------------------------------------------------------------------------------- |
-| `links`                     | Every linked node exists in its template; no account is claimed twice             |
-| `all-placed`                | Every account with a balance or a movement sits under some row of its statement   |
-| `balance-sheet-equal`       | The two sides are equal, and the two totals are their sides and print one figure  |
-| `retained-earnings`         | Opening plus profit less dividend equals the balance sheet's retained earnings    |
-| `opening-retained-earnings` | The retained earnings open the year at the balance the prior year closed with     |
-| `profit-equals-ledger`      | The year's result equals the year's sum of all profit and loss accounts           |
-| `note-totals`               | Each breakdown's rows add up to their item                                        |
-| `prior-year`                | The prior year comes from finalized statements, whole, and agrees with itself     |
-| `notes-reviewed`            | No note is left unreviewed; every variable resolves                               |
-| `shown-sums`                | Every printed total is the sum of the printed figures it adds up                  |
+| Key                         | Check                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| `links`                     | Every linked node exists in its template; no account is claimed twice            |
+| `all-placed`                | Every account with a balance or a movement sits under some row of its statement  |
+| `balance-sheet-equal`       | The two sides are equal, and the two totals are their sides and print one figure |
+| `retained-earnings`         | Opening plus profit less dividend equals the balance sheet's retained earnings   |
+| `opening-retained-earnings` | The retained earnings open the year at the balance the prior year closed with    |
+| `profit-equals-ledger`      | The year's result equals the year's sum of all profit and loss accounts          |
+| `note-totals`               | Each breakdown's rows add up to their item                                       |
+| `prior-year`                | The prior year comes from finalized statements, whole, and agrees with itself    |
+| `notes-reviewed`            | No note is left unreviewed; every variable resolves                              |
+| `shown-sums`                | Every printed total is the sum of the printed figures it adds up                 |
 
 What each one looks at:
 

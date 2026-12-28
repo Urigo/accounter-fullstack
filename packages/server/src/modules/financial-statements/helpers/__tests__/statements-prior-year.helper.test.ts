@@ -492,6 +492,51 @@ describe('differsFromFinal', () => {
     expect(differsFromFinal(live, final)).toBe(false);
   });
 
+  it('is false for a copy that was finalized when each figure was rounded on its own', () => {
+    // 100.40 and 200.40 under 300.80: the copy printed 100 and 200 under 301, and the same books
+    // now print 100 and 201
+    const sums = sumsOf([
+      { year: 2025, debit: 'bank', credit: 'supplierA', amount: 100.4 },
+      { year: 2025, debit: 'bank', credit: 'capital', amount: 200.4 },
+    ]);
+    const live = buildStatements(input({ sums }));
+    const old = clone(live);
+    let reprinted = 0;
+    const eachOnItsOwn = (figure: Figure | null): void => {
+      const shown = Math.sign(figure?.exact ?? 0) * Math.round(Math.abs(figure?.exact ?? 0));
+      if (figure && figure.shown !== shown) {
+        figure.shown = shown;
+        figure.text = shown.toLocaleString('en-US');
+        reprinted++;
+      }
+    };
+    for (const row of [
+      ...old.balanceSheet.rows,
+      ...old.profitAndLoss.rows,
+      ...(old.retainedEarnings?.rows ?? []),
+      ...old.notes.flatMap(note =>
+        note.blocks.flatMap(noteBlock =>
+          noteBlock.type === 'breakdown' ? [...noteBlock.rows, noteBlock.total] : [],
+        ),
+      ),
+    ]) {
+      eachOnItsOwn(row.current);
+      eachOnItsOwn(row.prior);
+    }
+    expect(reprinted).toBeGreaterThan(0);
+    expect(differsFromFinal(live, old)).toBe(false);
+    // a real change of the same size is still one: the books moved by 0.20
+    const moved = buildStatements(
+      input({
+        sums: sumsOf([
+          { year: 2025, debit: 'bank', credit: 'supplierA', amount: 100.4 },
+          { year: 2025, debit: 'bank', credit: 'capital', amount: 200.6 },
+        ]),
+      }),
+    );
+    expect(differsFromFinal(moved, old)).toBe(true);
+  });
+
   it('is true when a figure prints differently', () => {
     const live = buildStatements(
       input({ sums: sumsOf([...ENTRIES, extra(2025, 'bank', 'customer', 1)]) }),

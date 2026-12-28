@@ -154,7 +154,7 @@ export default gql`
     finalizedAt: DateTime
     " why the year was finalized although a check failed, as typed by whoever finalized it; null when no reason was given or the year is not finalized "
     finalizeReason: String
-    " on a draft of a finalized year: whether the document as computed now prints differently from the final copy (a line, a caption, a printed figure, a note, the contents, the auditor's report, the approval or a footnote; the checks do not count), so the year would need finalizing again to match. Null when the year is not finalized, and on the final copy itself "
+    " on a draft of a finalized year: whether the document as computed now prints differently from the final copy (a line, a caption, a printed figure, a note, the contents, the auditor's report, the approval or a footnote; the checks do not count, and neither does a figure whose amount is the same and that only rounds to the other whole shekel, as a copy finalized by an earlier rounding method can), so the year would need finalizing again to match. Null when the year is not finalized, and on the final copy itself "
     differsFromFinal: Boolean
     " the balance sheet date and the end of the profit and loss year: 31 December of the year "
     periodEnd: TimelessDate!
