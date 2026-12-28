@@ -34,6 +34,9 @@ const reportFragment = graphql`
       droppable
       data {
         hebrewText
+        oppositeSide {
+          branchId
+        }
       }
     }
   }
@@ -41,12 +44,19 @@ const reportFragment = graphql`
 
 /** The nodes of a dynamic report template, each with the label the statements match and show. */
 export function templateNodesOf(report: StatementTemplates_report$key): TemplateNode[] {
-  return readInlineData(reportFragment, report).template.map(node => ({
-    id: node.id,
-    parent: node.parent,
-    label: node.data.hebrewText?.trim() || node.text,
-    isHeading: node.droppable,
-  }));
+  return readInlineData(reportFragment, report).template.map(node => {
+    const label = node.data.hebrewText?.trim() || node.text;
+    return {
+      id: node.id,
+      parent: node.parent,
+      label,
+      ...(node.text === label ? {} : { name: node.text }),
+      isHeading: node.droppable,
+      ...(node.droppable && node.data.oppositeSide
+        ? { sendsTo: node.data.oppositeSide.branchId }
+        : {}),
+    };
+  });
 }
 
 type StatementTemplates = {

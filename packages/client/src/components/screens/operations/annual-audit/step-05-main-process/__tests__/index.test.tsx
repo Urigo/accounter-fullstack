@@ -171,6 +171,21 @@ describe('Step05MainProcess', () => {
     vi.clearAllMocks();
   });
 
+  it('opens the trial balance from 1 January of the audited year', async () => {
+    const { container, cleanup } = await render({});
+
+    const href =
+      container.querySelector('[data-testid="action-Trial Balance"]')?.getAttribute('href') ?? '';
+    const encoded = new URL(href, 'http://localhost').searchParams.get('trialBalanceReportFilters');
+    // not from 1900: income and expense accounts show the audited year alone
+    expect(JSON.parse(decodeURIComponent(encoded ?? ''))).toMatchObject({
+      fromDate: '2025-01-01',
+      toDate: '2025-12-31',
+    });
+
+    await cleanup();
+  });
+
   it('opens each report with its working template', async () => {
     const { container, cleanup } = await render({
       baseline: { balanceSheetTemplateName: 'bs-2024', profitAndLossTemplateName: 'pnl-2024' },

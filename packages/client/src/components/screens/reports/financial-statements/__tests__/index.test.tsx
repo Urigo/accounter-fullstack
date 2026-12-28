@@ -546,6 +546,13 @@ describe('FinancialStatements', () => {
     const counts = byTestId(el, 'flag-counts').textContent;
     expect(counts).toContain('2 rows are not linked');
     expect(counts).toContain('1 row links to something the template no longer has');
+
+    // the open list says how many accounts each heading has under it; an account says nothing
+    await click(byTestId(el, 'links-customers').querySelector('button[aria-haspopup="dialog"]'));
+    const factsOf = (nodeId: string) =>
+      document.body.querySelector(`[data-node-id="${nodeId}"] [data-option-facts]`);
+    expect(factsOf('bs-customers')?.textContent).toBe('1 account');
+    expect(factsOf('acc-globex')).toBeNull();
   });
 
   it('shows the terms of a subtotal read-only, and lets its caption be emptied', async () => {

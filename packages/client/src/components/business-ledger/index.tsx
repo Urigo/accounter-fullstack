@@ -223,7 +223,12 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
                 columns={columns}
                 item={item}
                 moreInfo={() => (
-                  <BusinessExtendedInfo businessID={item.business.id} filter={filter} />
+                  // the row is the period's movements, so its card has no opening balance
+                  <BusinessExtendedInfo
+                    businessID={item.business.id}
+                    filter={filter}
+                    showOpeningBalance={false}
+                  />
                 )}
                 isShowAll={isAllOpened}
               />
