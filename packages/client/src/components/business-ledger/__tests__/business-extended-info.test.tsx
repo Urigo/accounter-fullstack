@@ -91,6 +91,18 @@ describe('BusinessExtendedInfo', () => {
     expect(useSectionQueryMock.mock.calls.at(-1)![1]).toMatchObject({ withOpening: false });
     expect(container.querySelector('[data-testid="opening-balance-row"]')).toBeNull();
     expect(container.querySelector('[data-testid="account-card-note"]')).toBeNull();
+    expect(container.querySelector('[data-testid="no-opening-balance-note"]')).toBeNull();
+  });
+
+  it('says so when an opening balance was asked for and the server has none', () => {
+    // as for records of several businesses
+    useSectionQueryMock.mockReturnValue(answer(null));
+    render({});
+
+    expect(container.querySelector('[data-testid="opening-balance-row"]')).toBeNull();
+    expect(container.querySelector('[data-testid="no-opening-balance-note"]')?.textContent).toBe(
+      'No opening balance is shown for this card, so its running balance starts at zero.',
+    );
   });
 
   it("shows the caller's note above the table", () => {

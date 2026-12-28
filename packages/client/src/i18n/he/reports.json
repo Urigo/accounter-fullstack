@@ -205,6 +205,7 @@
   "Retained earnings (prior years)": "עודפים (שנים קודמות)",
   "Retained earnings (income transfer)": "עודפים (העברת הכנסות)",
   "after income transfer": "אחרי העברת הכנסות",
+  "No opening balance is shown for this card, so its running balance starts at zero.": "לכרטיס זה לא מוצגת יתרת פתיחה, ולכן היתרה המצטברת מתחילה מאפס.",
   "The account card shows the ledger records, before the income transfer.": "כרטיס החשבון מציג את רשומות הכרטסת, לפני העברת ההכנסות.",
   "Opening balance: {amount}": "יתרת פתיחה: {amount}",
   "{count} accounts with an opening balance have no sort code": "{count} חשבונות עם יתרת פתיחה ללא קוד מיון",

@@ -670,16 +670,17 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
   {
     document: `
 """
-Account card of a business or tax category: its statement from the ledger, one line per ledger
-record side with date, amount, counter account, reference and charge. Use it to reconcile
-against a supplier's (vendor's) or customer's own statement. amount is in local currency: credit
-positive, debit negative. Lines are grouped by charge, not by date. Not paginated: pass
-filters.businessIDs and dates.
+Account card of a business or tax category: one line per record side with date, amount, counter
+account, reference and charge. Use it to reconcile against a supplier's (vendor's) or customer's
+own statement. amount: local currency, credit positive, debit negative. Lines are grouped by
+charge, not by date. Not paginated: pass filters.businessIDs and dates. openingBalance: before
+fromDate.
 """
 query ledgerStatement($filters: BusinessTransactionsFilter!) {
   businessTransactionsFromLedgerRecords(filters: $filters) {
     __typename
     ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
+      openingBalance { raw currency }
       businessTransactions {
         invoiceDate
         reference

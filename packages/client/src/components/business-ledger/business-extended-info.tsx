@@ -115,10 +115,11 @@ export function businessExtendedInfoVariables(
 export function prefetchBusinessExtendedInfo(
   businessID: string,
   filter: ExtendedInfoFilter | undefined,
+  showOpeningBalance = true,
 ): Promise<void> | null {
   return prefetchSectionQuery<BusinessExtendedInfoQuery>(
     businessExtendedInfoQuery,
-    businessExtendedInfoVariables(businessID, filter),
+    businessExtendedInfoVariables(businessID, filter, showOpeningBalance),
   );
 }
 
@@ -350,6 +351,11 @@ export function BusinessExtendedInfo({
           toDate={filter?.toDate ?? undefined}
         />
       </div>
+      {showOpeningBalance && filter?.fromDate && data && !openingBalance && (
+        <p className="text-sm text-gray-700" data-testid="no-opening-balance-note">
+          {t('No opening balance is shown for this card, so its running balance starts at zero.')}
+        </p>
+      )}
       {note && (
         <p className="text-sm text-gray-700" data-testid="account-card-note">
           {note}
