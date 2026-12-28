@@ -931,13 +931,66 @@ export type NodeOption = {
   /** The node's place in the template: its headings from the top, then itself. */
   path: string;
   isHeading: boolean;
+  /** Its name in the dynamic report, when the path does not end with it. */
+  name?: string;
+  /**
+   * How many accounts the template places under a heading, at any depth: what a row linked to it
+   * adds up. Null for an account.
+   */
+  accountCount: number | null;
+  /**
+   * True for a heading the template places no accounts under and sends none to: a link to it adds
+   * nothing in any year.
+   */
+  isEmpty: boolean;
 };
 
 export const PATH_SEPARATOR = ' > ';
 
+/**
+ * How many accounts each heading of a template has under it, at any depth, by its id. An account
+ * placed twice under a heading is counted once, as the statements count it.
+ */
+export function accountCounts(nodes: readonly TemplateNode[]): Map<string, number> {
+  const headings = new Map(nodes.filter(node => node.isHeading).map(node => [node.id, node]));
+  const accountsOf = new Map<string, Set<string>>(
+    [...headings.keys()].map(id => [id, new Set<string>()]),
+  );
+  for (const node of nodes) {
+    if (node.isHeading) {
+      continue;
+    }
+    const seen = new Set<string>();
+    let parent = headings.get(node.parent);
+    while (parent && !seen.has(parent.id)) {
+      accountsOf.get(parent.id)!.add(node.id);
+      seen.add(parent.id);
+      parent = headings.get(parent.parent);
+    }
+  }
+  return new Map([...accountsOf].map(([id, accounts]) => [id, accounts.size]));
+}
+
+/**
+ * The headings a link to which adds nothing in any year: the template places no accounts under
+ * them, and no heading's rule sends accounts to them or to a heading under them.
+ */
+export function emptyHeadings(nodes: readonly TemplateNode[]): Set<string> {
+  // Each heading a rule sends accounts to counts as holding one.
+  const received = nodes.flatMap(node =>
+    node.isHeading && node.sendsTo !== undefined
+      ? [{ id: `\0received-${node.id}`, parent: node.sendsTo, label: '', isHeading: false }]
+      : [],
+  );
+  const counts = accountCounts([...nodes, ...received]);
+  return new Set([...counts].filter(([, count]) => count === 0).map(([id]) => id));
+}
+
 /** Every node of a template with its path, in the template's order. */
 export function nodeOptions(nodes: readonly TemplateNode[]): NodeOption[] {
   const byId = new Map(nodes.map(node => [node.id, node]));
+  const counts = accountCounts(nodes);
+  const empty = emptyHeadings(nodes);
   const pathOf = (node: TemplateNode): string => {
     const labels = [node.label];
     const seen = new Set([node.id]);
@@ -949,7 +1002,14 @@ export function nodeOptions(nodes: readonly TemplateNode[]): NodeOption[] {
     }
     return labels.join(PATH_SEPARATOR);
   };
-  return nodes.map(node => ({ id: node.id, path: pathOf(node), isHeading: node.isHeading }));
+  return nodes.map(node => ({
+    id: node.id,
+    path: pathOf(node),
+    isHeading: node.isHeading,
+    ...(node.name === undefined ? {} : { name: node.name }),
+    accountCount: node.isHeading ? (counts.get(node.id) ?? 0) : null,
+    isEmpty: node.isHeading && empty.has(node.id),
+  }));
 }
 
 // ── Flags ─────────────────────────────────────────────────────────────────────────────────────
@@ -962,6 +1022,11 @@ export type SettingsFlags = {
   unlinked: Set<string>;
   /** By row key, the linked node IDs the statement's template no longer has. */
   missing: Map<string, string[]>;
+  /**
+   * By row key, the linked headings that have no accounts under them in the template and are sent
+   * none (`emptyHeadings`): such a link adds nothing, and a row with no other link prints nothing.
+   */
+  empty: Map<string, string[]>;
   /** The dividend nodes the balance sheet template no longer has. */
   missingDividendNodes: string[];
 };
@@ -978,11 +1043,13 @@ export function findFlags(
   const flags: SettingsFlags = {
     unlinked: new Set(),
     missing: new Map(),
+    empty: new Map(),
     missingDividendNodes: [],
   };
   for (const statement of STATEMENT_KEYS) {
     const nodes = templates[statement];
     const known = nodes ? new Set(nodes.map(node => node.id)) : null;
+    const emptyNodes = nodes ? emptyHeadings(nodes) : null;
     const check = (row: StatementItemRow | StatementNoteRow, countsAsUnlinked: boolean) => {
       if (row.nodeIds.length === 0 && countsAsUnlinked) {
         flags.unlinked.add(row.key);
@@ -990,6 +1057,10 @@ export function findFlags(
       const gone = known ? row.nodeIds.filter(nodeId => !known.has(nodeId)) : [];
       if (gone.length > 0) {
         flags.missing.set(row.key, gone);
+      }
+      const empty = emptyNodes ? row.nodeIds.filter(nodeId => emptyNodes.has(nodeId)) : [];
+      if (empty.length > 0) {
+        flags.empty.set(row.key, empty);
       }
     };
     for (const item of itemsOf(settings, statement)) {

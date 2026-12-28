@@ -180,7 +180,11 @@ test('financial statements settings: started from annual audit step 12, linked, 
   // Link the cash row to the banks heading, found by searching the template.
   await cash.getByRole('button', { name: /^Link template rows to/ }).click();
   await page.getByPlaceholder('Search headings and accounts').fill('בנקים');
-  await page.getByRole('option', { name: 'נכסים שוטפים > בנקים', exact: true }).click();
+  // The option says what a link to it would add up: the one account under the heading.
+  const banks = page.locator('[data-node-id="bs-banks"]');
+  await expect(banks).toContainText('נכסים שוטפים > בנקים');
+  await expect(banks.locator('[data-account-count]')).toHaveText('1 account');
+  await banks.click();
   await page.keyboard.press('Escape');
   await expect(cash.getByTestId('links-cash')).toContainText('נכסים שוטפים > בנקים');
   await expect(cash.locator('[data-flag]')).toHaveCount(0);

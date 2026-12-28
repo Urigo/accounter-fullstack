@@ -488,7 +488,12 @@ Hebrew.
 What each one looks at:
 
 - `links` also fails for a statement with no template, and for a dividend node that is not in the
-  balance sheet template.
+  balance sheet template. A row linked to a heading that has no accounts anywhere under it in the
+  template is listed as information (`INFO` when nothing else is wrong): the link exists and adds
+  nothing, which is what a link to an empty heading named like a full one looks like. The detail
+  names the heading as the dynamic report shows it, with its Hebrew text when that differs. A
+  heading that a branch's `oppositeSide` rule sends balances to, or one above it, is not empty: what
+  it holds depends on the year.
 - `all-placed` covers the balance sheet accounts at the end of each printed year and the profit and
   loss accounts of each printed year. An account is listed once for each year in which it has a
   figure, with that year, ordered by its name and then the current year first; an account with less
