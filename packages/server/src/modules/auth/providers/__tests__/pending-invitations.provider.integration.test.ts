@@ -73,14 +73,16 @@ async function cleanup() {
 
 /** The provider, with every query it makes running as the RLS-bound role. */
 function createProvider() {
+  const connection = {
+    query: roleClient.query.bind(roleClient),
+    on: () => undefined,
+    off: () => undefined,
+    release: () => undefined,
+  };
   const asRole = {
     query: roleClient.query.bind(roleClient),
-    connect: async () => ({
-      query: roleClient.query.bind(roleClient),
-      on: () => undefined,
-      off: () => undefined,
-      release: () => undefined,
-    }),
+    connect: (done: (error: undefined, client: typeof connection) => void) =>
+      done(undefined, connection),
   };
   return new PendingInvitationsProvider(new DBProvider(asRole as unknown as Pool));
 }

@@ -2,6 +2,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { Pool, type PoolClient, type QueryResultBase, type QueryResultRow } from 'pg';
 import 'reflect-metadata';
+import { holdConnection } from './hold-connection.js';
 
 type TypedQueryResult<Entity> = QueryResultBase & { rows: Entity[]; rowCount: number }; // NOTE: rowCount added to workaround pgTyped issue
 
@@ -86,14 +87,8 @@ export class DBProvider {
     run: (client: PoolClient) => Promise<T>,
     options: { readOnly?: boolean } = {},
   ): Promise<T> {
-    const client = await this.pool.connect();
+    const { client, release } = await holdConnection(this.pool);
     let broken: Error | undefined;
-    const onError = (error: Error) => {
-      broken = error;
-    };
-    // The pool listens only to the connections it holds. A lost one that nobody listens to would
-    // stop the whole process.
-    client.on('error', onError);
     try {
       await client.query(options.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
       const result = await run(client);
@@ -101,13 +96,12 @@ export class DBProvider {
       return result;
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: Error) => {
-        broken ??= rollbackError;
+        broken = rollbackError;
       });
       throw error;
     } finally {
       // The pool closes a broken connection instead of handing it to the next request.
-      client.release(broken);
-      client.off('error', onError);
+      release(broken);
     }
   }
 
