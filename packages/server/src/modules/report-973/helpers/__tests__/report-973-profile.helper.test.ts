@@ -424,6 +424,26 @@ describe('Part D profile blocks', () => {
     expect(normalizePartDInputs({ unrelatedAbroadQualifying: null, knowledgeAcquisitions: null })).toEqual({});
   });
 
+  it('normalizePartDInputs keeps the R&D tools tax categories once each, and refuses a bad id or too many', () => {
+    expect(
+      normalizePartDInputs({
+        toolsInIsraelTaxCategoryIds: [CATEGORY, ` ${CATEGORY.toUpperCase()} `, CHARGE],
+      }),
+    ).toEqual({ toolsInIsraelTaxCategoryIds: [CATEGORY, CHARGE] });
+    expect(normalizePartDInputs({ toolsInIsraelTaxCategoryIds: [] })).toEqual({
+      toolsInIsraelTaxCategoryIds: [],
+    });
+    expect(normalizePartDInputs({ toolsInIsraelTaxCategoryIds: null })).toEqual({});
+    expect(() => normalizePartDInputs({ toolsInIsraelTaxCategoryIds: ['not-an-id'] })).toThrow(
+      /must be a UUID/,
+    );
+    expect(() =>
+      normalizePartDInputs({
+        toolsInIsraelTaxCategoryIds: Array.from({ length: 51 }, () => CATEGORY),
+      }),
+    ).toThrow(/size limit of 50/);
+  });
+
   describe('mergePartDProfiles', () => {
     const acquisition = (amount: number, year = 2022) => ({
       amount,
@@ -462,8 +482,23 @@ describe('Part D profile blocks', () => {
         partDInputs: {},
         unrelatedAbroadQualifyingYear: null,
         knowledgeAcquisitionsYear: null,
+        toolsInIsraelTaxCategoryIdsYear: null,
         rndClassificationOverrides: [],
       });
+    });
+
+    it('inherits the R&D tools tax categories as a whole list, and an empty list stops it', () => {
+      const toolRows = [
+        { year: 2021, partDInputs: { toolsInIsraelTaxCategoryIds: [CATEGORY] }, rndClassificationOverrides: [] },
+        { year: 2022, partDInputs: { unrelatedAbroadQualifying: true }, rndClassificationOverrides: [] },
+        { year: 2024, partDInputs: { toolsInIsraelTaxCategoryIds: [] }, rndClassificationOverrides: [] },
+      ];
+      const inherited = mergePartDProfiles(toolRows, 2023);
+      expect(inherited.partDInputs.toolsInIsraelTaxCategoryIds).toEqual([CATEGORY]);
+      expect(inherited.toolsInIsraelTaxCategoryIdsYear).toBe(2021);
+      const stopped = mergePartDProfiles(toolRows, 2025);
+      expect(stopped.partDInputs.toolsInIsraelTaxCategoryIds).toEqual([]);
+      expect(stopped.toolsInIsraelTaxCategoryIdsYear).toBe(2024);
     });
 
     it('keeps the earlier acquisitions when a later year saves only the setting', () => {
@@ -596,10 +631,17 @@ describe('Part D profile blocks', () => {
     expect(partDInputsToGql({ unrelatedAbroadQualifying: false })).toEqual({
       unrelatedAbroadQualifying: false,
       knowledgeAcquisitions: null,
+      toolsInIsraelTaxCategoryIds: null,
     });
     expect(partDInputsToGql({ knowledgeAcquisitions: [] })).toEqual({
       unrelatedAbroadQualifying: null,
       knowledgeAcquisitions: [],
+      toolsInIsraelTaxCategoryIds: null,
+    });
+    expect(partDInputsToGql({ toolsInIsraelTaxCategoryIds: [] })).toEqual({
+      unrelatedAbroadQualifying: null,
+      knowledgeAcquisitions: null,
+      toolsInIsraelTaxCategoryIds: [],
     });
     expect(
       rndClassificationOverridesToGql([{ chargeId: CHARGE, taxCategoryId: CATEGORY, row: 23 }]),
@@ -618,7 +660,11 @@ describe('Part D profile blocks', () => {
         mergePartDProfiles(
           [
             { year: 2022, partDInputs: { knowledgeAcquisitions: [acquisition] }, rndClassificationOverrides: [] },
-            { year: 2023, partDInputs: { unrelatedAbroadQualifying: false }, rndClassificationOverrides: [] },
+            {
+              year: 2023,
+              partDInputs: { unrelatedAbroadQualifying: false, toolsInIsraelTaxCategoryIds: [CATEGORY] },
+              rndClassificationOverrides: [],
+            },
           ],
           2024,
         ),
@@ -628,12 +674,16 @@ describe('Part D profile blocks', () => {
       unrelatedAbroadQualifyingYear: 2023,
       knowledgeAcquisitions: [{ ...acquisition, description: null }],
       knowledgeAcquisitionsYear: 2022,
+      toolsInIsraelTaxCategoryIds: [CATEGORY],
+      toolsInIsraelTaxCategoryIdsYear: 2023,
     });
     expect(effectivePartDInputsToGql(mergePartDProfiles([], 2024))).toEqual({
       unrelatedAbroadQualifying: null,
       unrelatedAbroadQualifyingYear: null,
       knowledgeAcquisitions: [],
       knowledgeAcquisitionsYear: null,
+      toolsInIsraelTaxCategoryIds: [],
+      toolsInIsraelTaxCategoryIdsYear: null,
     });
   });
 
