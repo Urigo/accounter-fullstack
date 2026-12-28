@@ -17,7 +17,7 @@ export default gql`
     bkmvdata: FileScalar!
     " content of the INI.TXT file that describes the export "
     ini: FileScalar!
-    " what to know about files that were produced, in English, up to 20 sentences and then how many more: the charges whose ledger is partly dated outside the period (a transfer that left one account before the period's end and reached the other after it), so that their journal lines in the period, and with them the period's, do not balance. Empty when there is nothing to say "
+    " what to know about files that were produced, in English: how many charges are concerned and then every one of them, the charges whose ledger is partly dated outside the period (a transfer that left one account before the period's end and reached the other after it), so that their journal lines in the period, and with them the period's, do not balance. Empty when there is nothing to say "
     warnings: [String!]!
   }
 `;

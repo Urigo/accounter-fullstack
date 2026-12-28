@@ -9,7 +9,6 @@ import {
   accountsForUniformFormat,
   businessForUniformFormat,
   journalEntriesForUniformFormat,
-  listForMessage,
   reconcileUniformFormat,
   uniformFormatNotBalancedError,
 } from '../helpers/uniform-format.helper.js';
@@ -65,7 +64,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
         console.error(`${message}: ${err}`);
         throw new Error(message);
       });
-      const [ledgerAccounts, business, journalEntries] = await Promise.all([
+      const [ledgerAccounts, business, journal] = await Promise.all([
         accountsPromise,
         businessPromise,
         journalEntriesPromise,
@@ -74,7 +73,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
       // a file whose journal lines and accounts disagree is not handed out
       const { accounts, problems, warnings } = await reconcileUniformFormat(
         injector,
-        journalEntries,
+        journal,
         ledgerAccounts,
       );
       if (problems.length > 0) {
@@ -84,7 +83,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
       // generate files
       const report = generateUniformFormatReport(
         {
-          journalEntries,
+          journalEntries: journal.journalEntries,
           accounts,
           business,
           documents: [],
@@ -105,7 +104,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
       return {
         ini: report.iniText,
         bkmvdata: report.dataText,
-        warnings: listForMessage(warnings),
+        warnings,
       };
     },
   },

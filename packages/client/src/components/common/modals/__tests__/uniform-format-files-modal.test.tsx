@@ -89,6 +89,13 @@ describe('UniformFormatFilesDownloadModal', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it('asks for no global error toast, since it shows the failure itself', async () => {
+    answersWith({ data: undefined });
+    await generate();
+
+    expect(useQueryMock.mock.calls[0][0].context).toEqual({ suppressErrorToast: true });
+  });
+
   it('falls back to its own sentence when the failure carries no server message', async () => {
     answersWith({ error: new CombinedError({ networkError: new Error('offline') }) });
 

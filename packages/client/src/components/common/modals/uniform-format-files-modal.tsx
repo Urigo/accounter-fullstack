@@ -10,6 +10,7 @@ import { downloadFile, type TimelessDateString } from '../../../helpers/index.js
 import { encodeIso88598 } from '../../../helpers/iso-8859-8.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
+import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../providers/urql-error-handler.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -53,6 +54,8 @@ export function UniformFormatFilesDownloadModal({
   const [uniformFormatResult, refetchUniformFormat] = useQuery({
     pause: true,
     query: UniformFormatDocument,
+    // a failure is shown in the dialog, so it does not also raise the global toast
+    context: SUPPRESS_ERROR_TOAST_CONTEXT,
     variables: {
       fromDate,
       toDate,

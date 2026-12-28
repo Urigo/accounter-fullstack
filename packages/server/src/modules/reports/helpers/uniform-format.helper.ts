@@ -59,6 +59,15 @@ export async function businessForUniformFormat(
 /** A journal line of the export, with the charge its ledger record belongs to */
 export type UniformFormatJournalEntry = JournalEntry & { chargeId: string };
 
+/**
+ * The journal of an export: its lines, and what the ledger records they were made from add up to
+ * for each account and side, fractions of an agora and amounts too small for a line included.
+ */
+export type UniformFormatJournal = {
+  journalEntries: UniformFormatJournalEntry[];
+  ledgerTotals: Map<string, { debit: number; credit: number }>;
+};
+
 type LedgerRecord = Awaited<ReturnType<LedgerProvider['getLedgerRecordsByEntities']>>[number];
 
 /** The code of the error that refuses an export; its `problems` extension lists every problem. */
@@ -132,13 +141,15 @@ function ledgerSides(records: readonly LedgerRecord[]): Sides {
  * - The amount is in whole agorot, as the file writes it, while the ledger keeps fractions of an
  *   agora. A slot that rounds to nothing is not a line. Where the lines of a charge balance in the
  *   ledger and their rounded amounts differ, the difference (an agora or a few) goes on the
- *   largest line of the charge, so the lines balance as written.
+ *   largest line of the charge (the first of them, when several are as large), so the lines
+ *   balance as written. A line that this leaves at zero is not written.
  * - The counter account is the first account of the other side.
  */
-export function journalEntriesFromLedgerRecords(
+export function journalFromLedgerRecords(
   ledgerRecords: readonly LedgerRecord[],
-): UniformFormatJournalEntry[] {
+): UniformFormatJournal {
   const entries: UniformFormatJournalEntry[] = [];
+  const ledgerTotals: UniformFormatJournal['ledgerTotals'] = new Map();
   const charges = new Map<string, { ledger: Sides; lines: UniformFormatJournalEntry[] }>();
 
   for (const record of ledgerRecords) {
@@ -150,7 +161,11 @@ export function journalEntriesFromLedgerRecords(
 
     let lineNumber = 1;
     for (const slot of slotsOf(record)) {
-      charge.ledger[slot.isCredit ? 'credit' : 'debit'] += slot.amount;
+      const side = slot.isCredit ? 'credit' : 'debit';
+      charge.ledger[side] += slot.amount;
+      const accountTotals = ledgerTotals.get(slot.accountId) ?? { debit: 0, credit: 0 };
+      accountTotals[side] += slot.amount;
+      ledgerTotals.set(slot.accountId, accountTotals);
       const agorot = toAgorot(slot.amount);
       if (agorot === 0) {
         continue;
@@ -185,6 +200,7 @@ export function journalEntriesFromLedgerRecords(
   }
 
   // rounding each line on its own can leave a charge that balances an agora or a few apart
+  const dropped = new Set<UniformFormatJournalEntry>();
   for (const { ledger, lines } of charges.values()) {
     if (lines.length === 0 || Math.abs(ledger.debit - ledger.credit) >= BALANCE_TOLERANCE) {
       continue;
@@ -198,9 +214,24 @@ export function journalEntriesFromLedgerRecords(
     const corrected =
       toAgorot(largest.amount) + (sideOf(largest) === 'debit' ? -surplusDebit : surplusDebit);
     largest.amount = corrected / 100;
+    if (corrected === 0) {
+      dropped.add(largest);
+    }
+  }
+  if (dropped.size === 0) {
+    return { journalEntries: entries, ledgerTotals };
   }
 
-  return entries;
+  // the lines of a record stay numbered 1, 2, 3 without the one that is not written
+  const lineNumbers = new Map<string, number>();
+  const journalEntries = entries.filter(entry => !dropped.has(entry));
+  for (const entry of journalEntries) {
+    const recordId = entry.id.slice(entry.id.indexOf('-') + 1);
+    const lineNumber = (lineNumbers.get(recordId) ?? 0) + 1;
+    lineNumbers.set(recordId, lineNumber);
+    entry.transactionLineNumber = lineNumber;
+  }
+  return { journalEntries, ledgerTotals };
 }
 
 /** What journal lines add up to on each side, in agorot */
@@ -216,7 +247,7 @@ export async function journalEntriesForUniformFormat(
   injector: Injector,
   fromDate: TimelessDateString,
   toDate: TimelessDateString,
-): Promise<UniformFormatJournalEntry[]> {
+): Promise<UniformFormatJournal> {
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   // The cut is by invoice date (field 1362), the date the books are kept by. This is the read the
@@ -228,7 +259,7 @@ export async function journalEntriesForUniformFormat(
     .get(LedgerProvider)
     .getLedgerRecordsByEntities({ ownerIds: [ownerId], fromDate, toDate });
 
-  return journalEntriesFromLedgerRecords(ledgerRecords);
+  return journalFromLedgerRecords(ledgerRecords);
 }
 
 /**
@@ -237,9 +268,11 @@ export async function journalEntriesForUniformFormat(
  *
  * - The totals of an account for the period (fields 1415 and 1416) are its journal lines added
  *   up, in whole agorot, so the file ties as written. They can differ from the trial balance,
- *   which adds up the ledger's fractions of an agora, by the rounding of the account's lines. A
- *   larger difference is a problem: the lines and the account were not read from the same ledger
- *   records. So is an account that has lines and no account record.
+ *   which adds up the ledger's fractions of an agora, by the rounding of the lines.
+ * - That the lines and the account were read from the same ledger records is checked before any
+ *   rounding: what the records behind the lines add up to for the account has to be what the
+ *   account record has for the period. A difference is a problem. So is an account that has lines
+ *   and no account record.
  * - A charge whose lines in the period do not balance is looked up whole. When its ledger
  *   balances, part of it is dated outside the period (a transfer that left one account before the
  *   year end and reached the other after it): the export goes through with a warning that names
@@ -247,7 +280,7 @@ export async function journalEntriesForUniformFormat(
  */
 export async function reconcileUniformFormat(
   injector: Injector,
-  journalEntries: readonly UniformFormatJournalEntry[],
+  { journalEntries, ledgerTotals }: UniformFormatJournal,
   ledgerAccounts: readonly Account[],
 ): Promise<{ accounts: Account[]; problems: string[]; warnings: string[] }> {
   const problems: string[] = [];
@@ -280,7 +313,10 @@ export async function reconcileUniformFormat(
   }
   if (warnings.length > 0) {
     const period = agorotSides(journalEntries);
-    const periodMessage = `The journal lines of the period add up to debit ${money(period.debit)} and credit ${money(period.credit)}, because ${warnings.length} of its charges have ledger records dated outside it`;
+    const periodMessage =
+      warnings.length === 1
+        ? `The journal lines of the period add up to debit ${money(period.debit)} and credit ${money(period.credit)}, because one of its charges has ledger records dated outside it`
+        : `The journal lines of the period add up to debit ${money(period.debit)} and credit ${money(period.credit)}, because ${warnings.length} of its charges have ledger records dated outside it`;
     warnings.unshift(periodMessage);
   }
 
@@ -299,14 +335,14 @@ export async function reconcileUniformFormat(
     const written = agorotSides(lines);
     const ledgerDebit = account.totalDebits ?? 0;
     const ledgerCredit = account.totalCredits ?? 0;
-    // each line is within half an agora of its slot, and a charge's correction adds a few more
-    const rounding = lines.length * 0.01 + BALANCE_TOLERANCE;
+    // like with like: both are sums of the ledger's own amounts, so rounding takes no part
+    const behindLines = ledgerTotals.get(account.id) ?? { debit: 0, credit: 0 };
     if (
-      Math.abs(written.debit / 100 - ledgerDebit) > rounding ||
-      Math.abs(written.credit / 100 - ledgerCredit) > rounding
+      Math.abs(behindLines.debit - ledgerDebit) >= BALANCE_TOLERANCE ||
+      Math.abs(behindLines.credit - ledgerCredit) >= BALANCE_TOLERANCE
     ) {
       problems.push(
-        `Account "${account.name || account.id}" (${account.id}): its journal lines add up to debit ${money(written.debit)}, credit ${money(written.credit)}, and the ledger has debit ${money(toAgorot(ledgerDebit))}, credit ${money(toAgorot(ledgerCredit))} for it in the period`,
+        `Account "${account.name || account.id}" (${account.id}): the ledger records of its journal lines add up to debit ${money(toAgorot(behindLines.debit))}, credit ${money(toAgorot(behindLines.credit))}, and the ledger has debit ${money(toAgorot(ledgerDebit))}, credit ${money(toAgorot(ledgerCredit))} for it in the period`,
       );
     }
     return {
