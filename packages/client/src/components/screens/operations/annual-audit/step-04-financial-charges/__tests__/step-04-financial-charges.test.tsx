@@ -108,6 +108,7 @@ const FINAL_STATUS: FairValueStatus = {
 type SlotCheck = {
   status: YearEndFinancialChargeStatus;
   locked?: boolean;
+  differsByRoundingOnly?: boolean;
   failureReasons?: string[];
 };
 type SlotChecks = Partial<Record<YearEndFinancialChargeKind, SlotCheck>> & {
@@ -158,6 +159,7 @@ function render(
                         ? YearEndFinancialChargeStatus.Done
                         : YearEndFinancialChargeStatus.Missing),
                     locked: check?.locked ?? false,
+                    differsByRoundingOnly: check?.differsByRoundingOnly ?? false,
                     failureReasons: check?.failureReasons ?? [],
                   };
                 }),
@@ -842,6 +844,37 @@ describe('Step04FinancialCharges, a charge is done by its ledger', () => {
     expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBe(
       'The locked ledger differs from a fresh generation of: Depreciation Charge.',
     );
+  });
+
+  it('takes a locked ledger that differs by rounding only as done, and says so', () => {
+    const { lastStatus } = render(
+      {
+        ...EXISTING_REQUIRED,
+        depreciationCharge: { id: 'depreciation' },
+        securitiesFairValueChargeRequired: false,
+      },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.Depreciation]: {
+          status: YearEndFinancialChargeStatus.Done,
+          locked: true,
+          differsByRoundingOnly: true,
+        },
+      },
+    );
+
+    expect(lastStatus()).toBe('completed');
+    expand();
+    const row = rowOf('Depreciation Charge');
+    expect(row.textContent).toContain('Up to date');
+    expect(row.textContent).toContain('The locked ledger differs by rounding only.');
+    expect(row.textContent).not.toContain('Differs from the locked ledger');
+    expect(buttonsOf('Depreciation Charge')).not.toContain('Regenerate');
+    // nothing to approve, so nothing for an approval to record
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBeNull();
+    // the other done rows carry no such note
+    expect(rowOf('Tax Expenses Charge').textContent).not.toContain('rounding');
   });
 
   it('gives the approval no note when no locked ledger differs', () => {

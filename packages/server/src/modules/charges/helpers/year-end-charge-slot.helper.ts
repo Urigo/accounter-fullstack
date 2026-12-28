@@ -6,6 +6,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import type { AdminContext } from '../../admin-context/types.js';
 import { isLedgerDateLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
+import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
 import {
@@ -47,7 +48,48 @@ export type YearEndFinancialChargeSlotAssessment = {
   surplusRecordsCount: number;
   /** Records a fresh generation produces that are not stored, that a regeneration would add (STALE) */
   missingRecordsCount: number;
+  /**
+   * DONE although the stored ledger differs: the slot is locked, and no account would move by as
+   * much as `LOCKED_ROUNDING_TOLERANCE` (see `differsByRoundingOnly`)
+   */
+  roundingOnly: boolean;
 };
+
+/**
+ * The most an account may differ, in the local currency, for a locked ledger to count as differing
+ * by rounding only: less than one whole unit. Ledgers stored before a calculation moved to whole
+ * shekels differ from a fresh generation by agorot, which is no correction to post in an open year.
+ */
+export const LOCKED_ROUNDING_TOLERANCE = 1;
+
+/**
+ * Whether a regeneration would move every account by less than `LOCKED_ROUNDING_TOLERANCE`: the
+ * net (debit less credit, local currency) of the records it would add, less that of the stored
+ * records it would remove, per account. The dates of the records are not compared.
+ */
+export function differsByRoundingOnly(
+  differences: NonNullable<ChargeLedgerValidation['differences']>,
+): boolean {
+  const netByAccount = new Map<string, number>();
+  const add = (account: string | null, amount: string | number | null, sign: number) => {
+    if (account && amount != null) {
+      netByAccount.set(account, (netByAccount.get(account) ?? 0) + sign * Number(amount));
+    }
+  };
+  const addRecord = (record: IGetLedgerRecordsByChargesIdsResult, sign: number) => {
+    add(record.debit_entity1, record.debit_local_amount1, sign);
+    add(record.debit_entity2, record.debit_local_amount2, sign);
+    add(record.credit_entity1, record.credit_local_amount1, -sign);
+    add(record.credit_entity2, record.credit_local_amount2, -sign);
+  };
+  for (const record of differences.unmatchedGeneratedRecords) {
+    addRecord(record, 1);
+  }
+  for (const record of differences.unmatchedStoredRecords) {
+    addRecord(record, -1);
+  }
+  return [...netByAccount.values()].every(net => Math.abs(net) < LOCKED_ROUNDING_TOLERANCE);
+}
 
 /**
  * Whether the annual audit of a period needs a kind's charge: the exchange revaluation and the tax
@@ -173,7 +215,7 @@ export function ledgerFailureReasons(
  *
  * - MISSING: no charge is registered for the slot.
  * - DONE: the stored ledger is what a generation produces now (an empty one included, when the
- *   charge has nothing to book).
+ *   charge has nothing to book). Also a locked slot whose ledger differs by rounding only.
  * - STALE: the generation succeeds and differs. For a charge the ledger lock froze, the difference
  *   is what `regenerateLedgerRecords` would post after the lock date.
  * - FAILED: the generation fails, reports errors or does not balance.
@@ -191,6 +233,7 @@ export async function assessYearEndFinancialChargeSlot(
     failureReasons: [],
     surplusRecordsCount: 0,
     missingRecordsCount: 0,
+    roundingOnly: false,
   };
   if (!slot.charge) {
     return assessment;
@@ -200,6 +243,14 @@ export async function assessYearEndFinancialChargeSlot(
     case 'VALID':
       return { ...assessment, status: 'DONE' };
     case 'DIFF':
+      // only under the lock: an open charge that differs by rounding is simply regenerated
+      if (
+        validation.differences &&
+        differsByRoundingOnly(validation.differences) &&
+        (await isYearEndFinancialChargeSlotLocked(slot, context.injector))
+      ) {
+        return { ...assessment, status: 'DONE', roundingOnly: true };
+      }
       return {
         ...assessment,
         status: 'STALE',

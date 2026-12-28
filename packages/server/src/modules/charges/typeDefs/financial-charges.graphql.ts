@@ -189,6 +189,8 @@ export default gql`
     locked: Boolean!
     " why generating the ledger failed, one sentence each; empty unless status is FAILED "
     failureReasons: [String!]!
+    " true for a locked slot that is DONE although its stored ledger differs from a fresh generation: no account would move by a whole unit of the local currency, as with a ledger stored before a calculation moved to whole shekels. Nothing needs to be done about it. Never true for a slot the lock does not cover: there a rounding difference is STALE and is fixed by regenerateLedgerRecords "
+    differsByRoundingOnly: Boolean!
     " STALE only: how many stored records a fresh generation no longer produces, which regenerateLedgerRecords would delete (or, when frozen by the lock, reverse) "
     surplusRecordsCount: Int!
     " STALE only: how many records a fresh generation produces that are not stored, which regenerateLedgerRecords would add. For a locked slot they include the reversals of frozen records "
@@ -199,7 +201,7 @@ export default gql`
   enum YearEndFinancialChargeStatus {
     " no charge is registered for the slot: create it with the matching generate...Charge mutation, or assign an existing one (assignYearEndFinancialCharge) "
     MISSING
-    " the stored ledger is what generating the charge now produces. Also when the charge has nothing to book and its ledger is empty "
+    " the stored ledger is what generating the charge now produces. Also when the charge has nothing to book and its ledger is empty, and for a locked slot whose ledger differs by rounding only (see differsByRoundingOnly) "
     DONE
     " the generation succeeds but differs from the stored ledger: the data the charge is computed from changed after its ledger was stored, or the ledger was never stored. Run regenerateLedgerRecords for the charge, unless the slot is locked (see locked) "
     STALE

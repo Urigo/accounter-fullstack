@@ -128,6 +128,7 @@ const slotResolvers = financialChargesResolvers.YearEndFinancialChargeSlot as un
   status: SlotField<string>;
   locked: SlotField<boolean>;
   failureReasons: SlotField<string[]>;
+  differsByRoundingOnly: SlotField<boolean>;
   surplusRecordsCount: SlotField<number>;
   missingRecordsCount: SlotField<number>;
 };
@@ -229,6 +230,16 @@ describe('year-end financial charge slots', () => {
       surplusRecordsCount: 1,
       missingRecordsCount: 1,
     });
+  });
+
+  it('is STALE for an open charge that differs by rounding only: it is simply regenerated', async () => {
+    stored = [record(1200.49)];
+    generates([record(1200)]);
+
+    const parent = slot();
+    const ctx = context();
+    expect(await slotResolvers.status(parent, {}, ctx, info)).toBe('STALE');
+    expect(await slotResolvers.differsByRoundingOnly(parent, {}, ctx, info)).toBe(false);
   });
 
   it('is STALE when the charge exists but its ledger was never stored', async () => {
@@ -334,6 +345,58 @@ describe('year-end financial charge slots', () => {
         surplusRecordsCount: 0,
         missingRecordsCount: 2,
       });
+    });
+
+    const roundingOnly = async () => {
+      const parent = slot();
+      const ctx = context();
+      return {
+        status: await slotResolvers.status(parent, {}, ctx, info),
+        differsByRoundingOnly: await slotResolvers.differsByRoundingOnly(parent, {}, ctx, info),
+      };
+    };
+
+    it('is DONE, with a note, when the frozen ledger differs by less than one shekel an account', async () => {
+      // stored with agorot, before the calculation moved to whole shekels
+      stored = [record(1200.49, { locked: true })];
+      generates([record(1200)]);
+
+      expect(await roundingOnly()).toEqual({ status: 'DONE', differsByRoundingOnly: true });
+      expect(await read()).toMatchObject({ surplusRecordsCount: 0, missingRecordsCount: 0 });
+    });
+
+    it('is DONE by rounding when several records each move their account by agorot', async () => {
+      stored = [
+        record(400.33, { locked: true, id: 'stored-1' }),
+        record(800.33, { locked: true, id: 'stored-2' }),
+      ];
+      generates([record(400), record(800)]);
+
+      expect(await roundingOnly()).toEqual({ status: 'DONE', differsByRoundingOnly: true });
+    });
+
+    it('is STALE when an account differs by a whole shekel', async () => {
+      stored = [record(1201, { locked: true })];
+      generates([record(1200)]);
+
+      expect(await roundingOnly()).toEqual({ status: 'STALE', differsByRoundingOnly: false });
+    });
+
+    it('is STALE when agorot add up to a shekel on one account', async () => {
+      stored = [
+        record(400.5, { locked: true, id: 'stored-1' }),
+        record(800.5, { locked: true, id: 'stored-2' }),
+      ];
+      generates([record(400), record(800)]);
+
+      expect((await roundingOnly()).status).toBe('STALE');
+    });
+
+    it('is STALE when the same amount moved to another account', async () => {
+      stored = [record(1200, { locked: true })];
+      generates([record(1200, { debit_entity1: FAIR_VALUE_CATEGORY })]);
+
+      expect((await roundingOnly()).status).toBe('STALE');
     });
 
     it('is MISSING and locked for an empty slot of a locked year', async () => {

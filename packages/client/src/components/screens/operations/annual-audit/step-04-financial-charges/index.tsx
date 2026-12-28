@@ -123,6 +123,7 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         }
         status
         locked
+        differsByRoundingOnly
         failureReasons
       }
     }
@@ -410,6 +411,8 @@ export function Step04FinancialCharges(props: Step04Props) {
         ledger,
         locked: !!slotRead && !!slot?.locked,
         failureReasons: slotRead ? (slot?.failureReasons ?? []) : [],
+        // a locked ledger a fresh generation differs from by rounding alone: done, and said
+        roundingOnly: ledger === 'done' && !!slot?.differsByRoundingOnly,
         outOfDate: checked && !!fairValueStatus && !fairValueStatus.upToDate,
         notFinal: checked && !fairValueStatus?.final,
         checking: checked && fairValueChecking,
@@ -722,6 +725,14 @@ export function Step04FinancialCharges(props: Step04Props) {
                         </div>
                       )}
 
+                      {item.roundingOnly && (
+                        <p
+                          className="pt-2 ps-6 text-xs text-muted-foreground"
+                          data-testid={`rounding-only-${item.key}`}
+                        >
+                          {t('The locked ledger differs by rounding only.')}
+                        </p>
+                      )}
                       {item.ledger === 'stale' && (
                         <p className="pt-2 ps-6 text-xs text-orange-700">
                           {t(

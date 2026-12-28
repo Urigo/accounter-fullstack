@@ -15,5 +15,8 @@ existing.
 - A locked year whose stored ledger differs is shown as "Differs from the locked ledger", with no
   regeneration offered: a regeneration there would post corrections after the lock date. Approving
   the step records the difference in the approval note.
+- A locked ledger that differs by rounding only (every account's net difference below 1 in local
+  currency) counts as done, with `differsByRoundingOnly` set and a note in the step. An open charge
+  that differs by as little is still out of date.
 - Generating a charge whose ledger fails no longer reports success: the result's
   `yearEndSlot.status` is `FAILED`, and the app warns with the reason.

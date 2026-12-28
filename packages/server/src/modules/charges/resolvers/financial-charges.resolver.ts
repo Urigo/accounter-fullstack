@@ -329,6 +329,8 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       (await yearEndFinancialChargeSlotAssessment(slot, context, info)).status,
     failureReasons: async (slot, _, context, info) =>
       (await yearEndFinancialChargeSlotAssessment(slot, context, info)).failureReasons,
+    differsByRoundingOnly: async (slot, _, context, info) =>
+      (await yearEndFinancialChargeSlotAssessment(slot, context, info)).roundingOnly,
     surplusRecordsCount: async (slot, _, context, info) =>
       (await yearEndFinancialChargeSlotAssessment(slot, context, info)).surplusRecordsCount,
     missingRecordsCount: async (slot, _, context, info) =>
