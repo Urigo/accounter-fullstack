@@ -256,7 +256,7 @@ export default gql`
   type FinancialStatementsFigure {
     " the exact amount with agorot, positive on the line's own side (an asset as a debit, a liability, equity or income as a credit) and negative on the other "
     exact: Float!
-    " the amount as it prints, in whole units, half away from zero: rounded from the sum itself, not from exact, so a sum of 100.495 has exact 100.50 and shown 100 "
+    " the amount as it prints, in whole units: rounded from the sum itself, not from exact, and together with the other figures of its column so that every printed total is the sum of the printed figures it adds up; it is always less than one unit away from the sum "
     shown: Float!
     " the printed text: 1,234 for a positive amount, (1,234) in brackets for a negative one, and for zero a dash (-) or, when the settings say so, 0 "
     text: String!
@@ -366,7 +366,7 @@ export default gql`
 
   " A check of the financial statements: one thing that must hold for the document to be right "
   type FinancialStatementsCheck {
-    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (the debit side items equal the credit side items, total assets and total liabilities and equity each come to the items of their side and print the same figure, and the ledger itself balances to under one shekel), retained-earnings (the movement ends at the balance sheet's retained earnings), opening-retained-earnings (the retained earnings open the year at the balance the prior year closed with, in the finalized statements of that year or else in the books), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), prior-year (the prior year was finalized, and its figures are the ones printed here and add up), notes-reviewed (the notes are reviewed, the texts complete and no typed table is left without rows) or shown-sums (where rounded figures do not add up to their rounded total) "
+    " links (every linked template node exists, no account is claimed twice), all-placed (every account with a balance sits under a line), balance-sheet-equal (the debit side items equal the credit side items, total assets and total liabilities and equity each come to the items of their side and print the same figure, and the ledger itself balances to under one shekel), retained-earnings (the movement ends at the balance sheet's retained earnings), opening-retained-earnings (the retained earnings open the year at the balance the prior year closed with, in the finalized statements of that year or else in the books), profit-equals-ledger (the year's result equals the ledger's profit and loss accounts), note-totals (each note breakdown adds up to its item), prior-year (the prior year was finalized, and its figures are the ones printed here and add up), notes-reviewed (the notes are reviewed, the texts complete and no typed table is left without rows) or shown-sums (every printed total is the sum of the printed figures it adds up; it fails where a column still does not add up) "
     key: String!
     " PASS, FAIL or INFO "
     status: FinancialStatementsCheckStatus!

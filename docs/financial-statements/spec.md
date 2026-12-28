@@ -321,12 +321,11 @@ the template is missing.
 
 ## Presentation
 
-- **Rounding.** Rounding happens once per printed figure, on its own, half away from zero: the sum
-  is rounded to whole agorot for `exact`, and the same sum, not `exact`, to whole shekels for
-  `shown`. A sum of 100.495 is 100.50 to the agora and prints 100: rounding the 100.50 again would
-  print 101, a shekel the sum does not have. Subtotals are rounded from their own sum, not summed
-  from rounded rows, so a column can differ from its printed total by a shekel; the checks list
-  every such place. (Forcing columns to add up is a later option.)
+- **Rounding.** A figure is rounded once, from the sum as it was added up: to whole agorot for
+  `exact`, and the same sum, not `exact`, to whole shekels for `shown`. A sum of 100.495 is 100.50
+  to the agora and prints 100: rounding the 100.50 again would print 101, a shekel the sum does not
+  have. The whole shekels of a column are decided together, so that every printed total is the sum
+  of the printed figures it adds up: see [Rounding](#rounding).
 - **Brackets.** A figure on the other side of its row prints in brackets, with no minus sign, and
   the row takes `labelWhenNegative` when it has one ("רווח לתקופה" / "הפסד לתקופה").
 - **Zero.** Zero is a figure that rounds to zero. Zero beside a figure in the other year prints "-",
@@ -371,6 +370,79 @@ the template is missing.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
 
+## Rounding
+
+In the printed document a total always equals the sum of the printed figures that make it up.
+Rounding each figure on its own does not give that: 100.40 and 200.40 print 100 and 200 under a
+total of 300.80 that prints 301. So the figures of a column are rounded together
+(`statements-rounding.helper.ts`). Only the whole shekels a figure prints (`shown`) are decided
+here; the exact amounts are not touched, and the checks that compare amounts compare the exact ones.
+
+**The rule.** From the top down:
+
+1. A figure that nothing adds up, such as the total of the balance sheet, is rounded on its own,
+   half away from zero.
+2. The rows a sum adds up start from their own rounding. When they add up to more or less than the
+   figure the sum prints, the difference goes, one shekel a row, to the rows whose exact amount is
+   nearest to the next whole shekel in that direction, which are the rows that were nearest to
+   rounding the other way. Between rows at the same distance the larger amount takes it, and between
+   equal amounts the row that comes first.
+3. The same is then done for the rows of each of those rows, down to the last one.
+
+What follows from it:
+
+- Every figure prints one of the two whole numbers its exact amount lies between, so no figure is a
+  whole shekel or more away from its amount. Most print as they would on their own; a row that takes
+  a difference can print the other one, so 1,350.40 can print 1,351.
+- An amount of nothing (under half an agora) prints zero and an amount of whole shekels prints as it
+  is. Neither is ever given a shekel of another row.
+- A section with one row prints that row and its total as one figure.
+
+**One figure in every place.** A figure is decided once, and prints the same wherever it appears.
+The sums of a column are one chain, met in this order:
+
+1. The two totals of the balance sheet print one figure when their exact amounts are equal: total
+   assets is rounded, and total liabilities and equity takes its figure.
+2. Each total is spread over its subtotals, and each subtotal over its items.
+3. An item is spread over its note rows, so a breakdown adds up to the item, and the total of the
+   note is the item's own figure. (A table block with typed numbers is the user's text and prints as
+   typed.)
+4. The retained earnings item of the balance sheet is the closing balance of the movement. The
+   opening balance is the figure the prior year closed with in print (below), and the dividend is
+   rounded as any row. What is left is the year's result.
+5. The result of the movement is the result row of the profit and loss, which is spread over the
+   rows above it in the same way.
+
+So the balance sheet is rounded first and the profit and loss last, and the year's result is what
+ties them: it is the figure that makes the retained earnings movement end at the retained earnings
+of the balance sheet.
+
+Before a figure is chosen, what the rows under it can add up to is worked out all the way down, with
+the figures that are already fixed as they are. The figure is chosen within that. So the chain is
+met as a whole and not one sum at a time: where the opening balance leaves the closing balance only
+one whole number it can print, the equity and the totals above it are chosen with that in view.
+
+**The prior year column.**
+
+- When the prior year is computed from the books, its column is rounded by the same rule, on its own
+  amounts. A prior-year override is a fixed figure there: it prints as typed and the rows around it
+  are rounded to it where the amounts allow.
+- When the prior year is finalized, every figure prints exactly as the finalized statements printed
+  it. Nothing is rounded again, also where those statements were printed by a version that rounded
+  each figure on its own and a total there is a shekel off its rows.
+- The retained earnings open the year at the figure the prior year closed with in print: the figure
+  the prior column shows for the retained earnings item, or the one the finalized statements printed
+  when the column is turned off. It is taken when it is one of the two whole numbers the opening
+  balance of the books lies between. A figure further away is not taken (the opening balance is then
+  rounded as any row) and the checks name the difference.
+
+**When two demands conflict.** A figure that is fixed wins over a sum: a figure of the finalized
+prior year, an override, and the opening balance are never changed to make a sum add up. A sum is
+also left alone when its exact amount is not what its rows add up to, since no rounding makes it add
+up. Each figure then prints its own rounding, and `shown-sums` names the place: as a failure in a
+column this document rounds, and for information in a prior column that prints finalized figures or
+overrides.
+
 ## Prior year
 
 The prior-year figure of a row is, in this order:
@@ -402,7 +474,9 @@ has a finalized copy, else `books`, else `none`. It is `none`, and no row has a 
 the settings say `comparatives: 'none'`, or when the prior year is not finalized and no account has
 a balance at its end or a movement during it, as in the first year of the books. With a finalized
 prior year the column prints even if that year's books are empty. Overrides alone do not turn the
-column on. The retained earnings movement of the current year always opens from the books.
+column on. The exact opening balance of the current year's retained earnings movement always comes
+from the books; the whole shekels it prints are those the prior year closed with
+([Rounding](#rounding)).
 
 Everything that depends on the prior column uses the figures that print in it, wherever they came
 from: a row is left out when it is zero in both printed columns, zero beside a figure prints "-",
@@ -484,7 +558,7 @@ Hebrew.
 | `note-totals`               | Each breakdown's rows add up to their item                                        |
 | `prior-year`                | The prior year comes from finalized statements, whole, and agrees with itself     |
 | `notes-reviewed`            | No note is left unreviewed; every variable resolves                               |
-| `shown-sums`                | Information: where the printed figures do not add up to the printed total, and by |
+| `shown-sums`                | Every printed total is the sum of the printed figures it adds up                  |
 
 What each one looks at:
 
@@ -549,10 +623,16 @@ What each one looks at:
   difference when those accounts hold less than half an agora each.
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the
   signatories. It fails for a note whose typed table has no rows, naming the note.
-- `shown-sums` never fails: it is `PASS` when every printed total equals its printed rows, and
-  `INFO` with the places and the differences otherwise. It lists only a difference that rounding can
-  explain: at most 1 shekel for each row that is added up. A larger one is not rounding, and
-  `prior-year` fails for it.
+- `shown-sums` adds up the figures as they print, in whole shekels, in every column: each total and
+  subtotal against its terms, each breakdown against its item, the retained earnings movement from
+  its opening to its closing balance, and the two places the retained earnings and the year's result
+  print in. The rounding makes all of these add up ([Rounding](#rounding)), so it normally has
+  nothing to report. It is `FAIL`, naming each row with the two figures, where a column this
+  document rounds still does not add up: the exact amounts themselves do not (which another check
+  fails for as well), or a fixed figure stands in the way. It is `INFO` when the only places are in
+  a prior column that prints the figures of the finalized statements or overrides, which are not
+  rounded again; there it lists a difference rounding can explain (at most 1 shekel for each row
+  that is added up), and `prior-year` fails for a larger one.
 - `prior-year`, without finalized statements of the prior year: `FAIL` when the prior year has a
   balance or a movement in the books, whatever `comparatives` says (finalize that year first, or
   finalize this one with a reason and accept figures computed from the books); `PASS` when there is
@@ -702,6 +782,6 @@ screen says so beside the print button.
 - The depreciation rates table and the intangible assets table from the depreciation data
 - Reading the replaced final copies of a year in the app, reopening rules, a waiver per check
 - A PDF rendered on the server and stored with the finalized copy; a Word export
-- Starter templates and note texts for a new business; rounding that forces columns to add up
+- Starter templates and note texts for a new business
 - Restated comparatives with a generated footnote
 - A cash flow statement and a statement of changes in equity

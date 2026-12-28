@@ -285,7 +285,7 @@ describe('the prior year from the finalized statements', () => {
     loss.profitAndLoss.rows.find(row => row.key === 'netProfit')!.current = figure(-5, -5, '(5)');
     const shown = buildStatements(input({ priorFinal: loss }));
     const row = rowOf(shown, 'netProfit');
-    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,350', '(5)']);
+    expect([row.label, row.current?.text, row.prior?.text]).toEqual(['רווח לתקופה', '1,351', '(5)']);
   });
 
   it('is not used when the settings turn the comparatives off, and the opening is still checked', () => {
@@ -418,9 +418,9 @@ describe('prior-year overrides', () => {
   it('does not put down to rounding a gap that rounding cannot explain', () => {
     const details = checkOf(model, 'shown-sums').details.filter(detail => detail.includes('2024'));
     expect(details).toEqual([]);
-    // the books of 2025 still round as they did
-    expect(checkOf(model, 'shown-sums').details).toContain(
-      '"רווח לפני מיסים" in 2025: the printed rows add up to 1,601 and the printed figure is 1,600, a difference of 1.',
+    // and the year itself adds up
+    expect(checkOf(model, 'shown-sums').details.filter(detail => detail.includes('2025'))).toEqual(
+      [],
     );
   });
 
