@@ -261,6 +261,11 @@ Enable harness diagnostics to see pool metrics and lifecycle events:
 ### Notes
 
 - Seeding in tests is done inside transactions to prevent cross-test leakage.
+- Test files run at the same time on this one database, so delete and count only the rows your file
+  made. Never switch a table's triggers with `ALTER TABLE ... DISABLE TRIGGER`: that switches them
+  for every file. To store raw bank rows without what their insert triggers add, use
+  `createTriggerlessPool` (`src/__tests__/helpers/triggerless-pool.ts`), or
+  `SET LOCAL session_replication_role = replica` in a transaction of your own.
 - The harness exposes `LATEST_MIGRATION_NAME` so tests can assert exact schema version via
   `accounter_schema.migration`.
 - Env file writes during seeding are isolated when `TEST_ENV_FILE` is set; otherwise `.env` in repo
