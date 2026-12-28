@@ -31,9 +31,10 @@ Configure:
 - `Allowed Callback URLs`:
   - `http://localhost:3001/auth/callback`
   - `https://<your-frontend-domain>/auth/callback`
-- `Allowed Logout URLs`:
-  - `http://localhost:3001`
-  - `https://<your-frontend-domain>`
+- `Allowed Logout URLs`, with `/login`: the web app returns there after signing out, and Auth0 shows
+  an error page for an address that is not on the list:
+  - `http://localhost:3001/login`
+  - `https://<your-frontend-domain>/login`
 - `Allowed Web Origins`:
   - `http://localhost:3001`
   - `https://<your-frontend-domain>`
