@@ -84,6 +84,7 @@ describe('BalanceSection', () => {
     expect(lastProps()).toEqual({
       businessID: 'entity-1',
       filter: { ownerIds: ['admin-business'], fromDate: '2026-01-01', toDate: '2026-12-31' },
+      showOpeningBalance: true,
     });
   });
 
@@ -96,7 +97,11 @@ describe('BalanceSection', () => {
   it('hands over no dates for all years', () => {
     render('/businesses/entity-1', 'all', null);
 
-    expect(lastProps()).toEqual({ businessID: 'entity-1', filter: {} });
+    expect(lastProps()).toEqual({
+      businessID: 'entity-1',
+      filter: {},
+      showOpeningBalance: false,
+    });
   });
 
   it('hands over no dates for ?year=all, over a default year', () => {
@@ -146,11 +151,19 @@ describe('BalanceSection', () => {
     );
   });
 
-  it('says a year shows its movements only, without an opening balance', () => {
+  it('says a year shows its movements after the opening balance', () => {
     render('/tax-categories/entity-1?year=2025', 2026);
 
-    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(container.textContent).toContain('Movements in 2025, after the opening balance');
+    expect(lastProps()).toMatchObject({ showOpeningBalance: true });
     expect(container.textContent).not.toContain('Balance overview');
+  });
+
+  it('says there is no opening balance, and asks for none, with several businesses in scope', () => {
+    render('/tax-categories/entity-1?year=2025', 2026, userWithScope(['business-a', 'business-b']));
+
+    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(lastProps()).toMatchObject({ showOpeningBalance: false });
   });
 
   it('keeps the balance overview wording for all years', () => {
