@@ -973,7 +973,7 @@ async function* fillBusinessDetailsFromTransferOrders(
           country: fill.country ?? null,
         });
         if (updated) {
-          await businessesProvider.invalidateBusinessById(candidate.business_id);
+          businessesProvider.invalidateBusinessById(candidate.business_id);
           filledCount++;
           yield {
             __typename: 'BusinessDetailsFilledFromTransferOrder',

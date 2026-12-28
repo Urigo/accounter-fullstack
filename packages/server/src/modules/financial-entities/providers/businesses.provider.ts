@@ -436,20 +436,16 @@ export class BusinessesProvider {
   public async updateBusiness(
     params: Omit<IUpdateBusinessParams, 'businessId'> & { businessId: string },
   ) {
-    if (params.businessId) await this.invalidateBusinessById(params.businessId);
+    if (params.businessId) this.invalidateBusinessById(params.businessId);
     return updateBusiness.run(params, this.db);
   }
 
   private async batchInsertBusinesses(
     newBusinesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[],
   ) {
-    await Promise.all(
-      newBusinesses.map(async nb => {
-        if (nb.id) {
-          await this.invalidateBusinessById(nb.id);
-        }
-      }),
-    );
+    for (const { id } of newBusinesses) {
+      if (id) this.invalidateBusinessById(id);
+    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const businessesWithOwnerId = newBusinesses.map(business =>
       reassureOwnerIdExists(business, ownerId),
@@ -476,7 +472,7 @@ export class BusinessesProvider {
     client?: PoolClient,
   ) {
     if (newBusiness.id) {
-      await this.invalidateBusinessById(newBusiness.id);
+      this.invalidateBusinessById(newBusiness.id);
     }
     const ownerId =
       newBusiness.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
@@ -518,7 +514,7 @@ export class BusinessesProvider {
     // TODO: should convert business tax category matches?
   }
 
-  public async invalidateBusinessById(businessId: string) {
+  public invalidateBusinessById(businessId: string) {
     this.getBusinessByIdLoader.clear(businessId);
     this.allBusinessesCache = null;
     this.suggestionDataCache = null;
