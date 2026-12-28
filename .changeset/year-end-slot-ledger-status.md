@@ -20,3 +20,11 @@ existing.
   that differs by as little is still out of date.
 - Generating a charge whose ledger fails no longer reports success: the result's
   `yearEndSlot.status` is `FAILED`, and the app warns with the reason.
+- A slot that is `FAILED` says whether a ledger was generated with errors (`generatedWithErrors`,
+  stored but incomplete) or not generated at all; the step and the generate warning word the two
+  apart.
+- The recovery reserve charge books no record when there is no reserve to book, instead of a record
+  of zero that could not be stored. The exchange revaluation charge of a business with nothing to
+  revalue has an empty ledger instead of an error, so its year can be completed.
+- An error caught while revaluing a bank deposit is shown only when it was written for the user; a
+  missing exchange rate is shown as a failure reason.

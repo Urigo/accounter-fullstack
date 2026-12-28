@@ -4,6 +4,7 @@ import { getLogger } from '../../../observability/log.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
+import { USER_ERROR_NAMES } from '../../ledger/helpers/ledger-error-text.helper.js';
 import { isLedgerDateLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../ledger/types.js';
@@ -44,6 +45,11 @@ export type YearEndFinancialChargeSlotAssessment = {
   status: YearEndFinancialChargeSlotStatus;
   /** Why the generation failed, each a sentence for the user (FAILED) */
   failureReasons: string[];
+  /**
+   * FAILED with a ledger: the generation produced records and reported errors. The generators
+   * store such a ledger, so the charge is not without one; it is incomplete.
+   */
+  generatedWithErrors: boolean;
   /** Stored records a fresh generation does not produce, that a regeneration would remove (STALE) */
   surplusRecordsCount: number;
   /** Records a fresh generation produces that are not stored, that a regeneration would add (STALE) */
@@ -135,9 +141,9 @@ export async function yearEndFinancialChargeSlotOfCharge(
   injector: Injector,
   charge: IGetChargesByIdsResult,
 ): Promise<YearEndFinancialChargeSlotProto | null> {
-  const [row] = await injector
+  const row = await injector
     .get(ChargesProvider)
-    .getYearEndFinancialChargesByChargeIds([charge.id]);
+    .yearEndFinancialChargeByChargeIdLoader.load(charge.id);
   const kind = row && financialChargeKindOfValue(row.kind);
   if (!row || !kind) {
     return null;
@@ -175,6 +181,8 @@ const WRAPPED_FAILURE = /^Failed to generate ledger records for charge ID="[^"]*
  * is how the server words an error for the user, prints its message alone.
  */
 const INTERNAL_ERROR = /^[A-Za-z]*[Ee]rror\b/;
+/** The errors that lead with their name and are written for the user all the same */
+const USER_ERROR = new RegExp(`^(?:${USER_ERROR_NAMES.join('|')}): ([\\s\\S]+)$`);
 
 /**
  * Why a ledger generation failed, as sentences a user may read.
@@ -198,6 +206,10 @@ export function ledgerFailureReasons(
       if (caught === undefined) {
         return [failure.message];
       }
+      const userError = caught.match(USER_ERROR)?.[1];
+      if (userError) {
+        return [userError];
+      }
       if (caught && !INTERNAL_ERROR.test(caught)) {
         return [caught];
       }
@@ -218,7 +230,8 @@ export function ledgerFailureReasons(
  *   charge has nothing to book). Also a locked slot whose ledger differs by rounding only.
  * - STALE: the generation succeeds and differs. For a charge the ledger lock froze, the difference
  *   is what `regenerateLedgerRecords` would post after the lock date.
- * - FAILED: the generation fails, reports errors or does not balance.
+ * - FAILED: the generation fails or does not balance, or it produces a ledger and reports errors
+ *   (`generatedWithErrors`).
  * - NOT_CHECKED: the charge is of another business than the one the request works in.
  *
  * Costly for a slot with a charge: it generates the charge's ledger. It writes nothing.
@@ -234,6 +247,7 @@ export async function assessYearEndFinancialChargeSlot(
     surplusRecordsCount: 0,
     missingRecordsCount: 0,
     roundingOnly: false,
+    generatedWithErrors: false,
   };
   if (!slot.charge) {
     return assessment;
@@ -262,6 +276,7 @@ export async function assessYearEndFinancialChargeSlot(
         ...assessment,
         status: 'FAILED',
         failureReasons: ledgerFailureReasons(validation.failure, slot.charge.id),
+        generatedWithErrors: validation.failure?.kind === 'errors',
       };
     default:
       return { ...assessment, status: 'NOT_CHECKED' };

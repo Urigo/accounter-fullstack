@@ -14,7 +14,9 @@ import { Step04FinancialCharges } from '../index.js';
 
 const { useQueryMock, generateFinancialChargeMock, assignMock, regenerateMock, approvalMock } =
   vi.hoisted(() => ({
-    approvalMock: vi.fn((_props: { completionNote?: string | null }) => null),
+    approvalMock: vi.fn(
+      (_props: { completionNote?: string | null; completionBlockedReason?: string | null }) => null,
+    ),
     useQueryMock: vi.fn(),
     generateFinancialChargeMock: vi.fn<(variables: unknown) => Promise<boolean>>(),
     assignMock: vi.fn<(variables: unknown) => Promise<{ id: string } | void>>(),
@@ -109,6 +111,7 @@ type SlotCheck = {
   status: YearEndFinancialChargeStatus;
   locked?: boolean;
   differsByRoundingOnly?: boolean;
+  generatedWithErrors?: boolean;
   failureReasons?: string[];
 };
 type SlotChecks = Partial<Record<YearEndFinancialChargeKind, SlotCheck>> & {
@@ -160,6 +163,7 @@ function render(
                         : YearEndFinancialChargeStatus.Missing),
                     locked: check?.locked ?? false,
                     differsByRoundingOnly: check?.differsByRoundingOnly ?? false,
+                    generatedWithErrors: check?.generatedWithErrors ?? false,
                     failureReasons: check?.failureReasons ?? [],
                   };
                 }),
@@ -714,6 +718,11 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     const row = rowOf('Securities Fair Value Charge');
     expect(row.textContent).toContain('The year is locked');
     expect(row.textContent).not.toContain('Regenerate the charge');
+    // as the other charges of a locked year that differ: said on the row and in the approval note
+    expect(row.textContent).toContain('Differs from the locked ledger');
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBe(
+      'The locked ledger differs from a fresh generation of: Securities Fair Value Charge.',
+    );
   });
 
   it('keeps the other charges when the check fails, and offers to check again', () => {
@@ -897,7 +906,7 @@ describe('Step04FinancialCharges, a charge is done by its ledger', () => {
       {
         [YearEndFinancialChargeKind.Revaluation]: {
           status: YearEndFinancialChargeStatus.Failed,
-          failureReasons: ['No foreign accounts or tax categories to revalue found'],
+          failureReasons: ['Failed to get accounts transaction-based balance'],
         },
       },
     );
@@ -906,7 +915,7 @@ describe('Step04FinancialCharges, a charge is done by its ledger', () => {
     expand();
     const row = rowOf('Revaluation Charge');
     expect(row.textContent).toContain('Failed');
-    expect(row.textContent).toContain('No foreign accounts or tax categories to revalue found');
+    expect(row.textContent).toContain('Failed to get accounts transaction-based balance');
     expect(buttonsOf('Revaluation Charge')).toContain('Regenerate');
   });
 
@@ -919,13 +928,66 @@ describe('Step04FinancialCharges, a charge is done by its ledger', () => {
         [YearEndFinancialChargeKind.Revaluation]: {
           status: YearEndFinancialChargeStatus.Failed,
           locked: true,
-          failureReasons: ['No foreign accounts or tax categories to revalue found'],
+          failureReasons: ['Failed to get accounts transaction-based balance'],
         },
       },
     );
     expand();
 
     expect(buttonsOf('Revaluation Charge')).not.toContain('Regenerate');
+    // why not, and what an approval of the year as reported will record
+    expect(rowOf('Revaluation Charge').textContent).toContain(
+      'The year is locked, so the ledger of this charge is not regenerated from here.',
+    );
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionNote).toBe(
+      'A fresh generation of the locked ledger fails or reports errors for: Revaluation Charge.',
+    );
+  });
+
+  it('tells a ledger that was generated with errors from one that was not generated', () => {
+    const { lastStatus } = render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      {
+        [YearEndFinancialChargeKind.TaxExpenses]: {
+          status: YearEndFinancialChargeStatus.Failed,
+          generatedWithErrors: true,
+          failureReasons: ['Deposit "Harbor Savings": an unexpected error'],
+        },
+      },
+    );
+
+    // incomplete, so not done
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Generated with errors');
+    expect(row.textContent).toContain('is generated with errors, so it is incomplete:');
+    expect(row.textContent).not.toContain('could not be generated');
+    expect(row.textContent).toContain('Deposit "Harbor Savings": an unexpected error');
+    expect(buttonsOf('Tax Expenses Charge')).toContain('Regenerate');
+  });
+
+  it('does not let the step be approved as done while the charges are being checked', () => {
+    render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      undefined,
+      {},
+      { fetching: true },
+    );
+    expand();
+
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionBlockedReason).toContain(
+      'The charges are still being checked',
+    );
+  });
+
+  it('lets the step be approved once the charges are checked', () => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    expect(approvalMock.mock.calls.at(-1)?.[0].completionBlockedReason).toBeNull();
   });
 
   it('keeps the step open for an optional charge that exists and is out of date', () => {

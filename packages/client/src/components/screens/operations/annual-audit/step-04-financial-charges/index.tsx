@@ -97,6 +97,7 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         id
         upToDate
         final
+        locked
         ...SecuritiesFairValueChargeStatusFields
       }
     }
@@ -124,6 +125,7 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         status
         locked
         differsByRoundingOnly
+        generatedWithErrors
         failureReasons
       }
     }
@@ -168,6 +170,10 @@ type ChargeState = {
   ledger: LedgerState | null;
   /** The booked charge no longer matches the current data (securities fair value only) */
   outOfDate: boolean;
+  /** Out of date in a locked year, where it cannot be regenerated (securities fair value only) */
+  lockedOutOfDate: boolean;
+  /** Its ledger failed with records: generated and stored, but with errors */
+  generatedWithErrors: boolean;
   /** The booked charge is not known to be final: out of date, incomplete or not checked yet */
   notFinal: boolean;
   /** Its check against the current data is running */
@@ -411,6 +417,11 @@ export function Step04FinancialCharges(props: Step04Props) {
         ledger,
         locked: !!slotRead && !!slot?.locked,
         failureReasons: slotRead ? (slot?.failureReasons ?? []) : [],
+        // failed with a ledger: generated and stored, but with errors, so incomplete
+        generatedWithErrors: ledger === 'failed' && !!slot?.generatedWithErrors,
+        // the securities fair value charge of a locked year no longer matches the current data
+        lockedOutOfDate:
+          checked && !!fairValueStatus && !fairValueStatus.upToDate && fairValueStatus.locked,
         // a locked ledger a fresh generation differs from by rounding alone: done, and said
         roundingOnly: ledger === 'done' && !!slot?.differsByRoundingOnly,
         outOfDate: checked && !!fairValueStatus && !fairValueStatus.upToDate,
@@ -423,20 +434,48 @@ export function Step04FinancialCharges(props: Step04Props) {
   const ledgersChecking = chargeRows.some(item => item.ledger === 'checking');
   // the charges of a locked year whose ledger differs: the approval that accepts them says so
   const lockedDiffering = useMemo(
-    () => chargeRows.filter(item => item.ledger === 'locked-differs').map(item => item.label),
+    () =>
+      chargeRows
+        .filter(item => item.ledger === 'locked-differs' || item.lockedOutOfDate)
+        .map(item => item.label),
+    [chargeRows],
+  );
+  // the charges of a locked year whose ledger cannot be generated at all, or only with errors
+  const lockedFailing = useMemo(
+    () =>
+      chargeRows.filter(item => item.ledger === 'failed' && item.locked).map(item => item.label),
     [chargeRows],
   );
   // another charge whose ledger is not settled: the tax expenses are computed from them all
   const othersUnfinished = chargeRows.some(
     item =>
       item.key !== 'taxExpensesCharge' &&
-      (item.ledger === 'stale' || item.ledger === 'failed' || item.ledger === 'locked-differs'),
+      (item.ledger === 'stale' ||
+        item.ledger === 'failed' ||
+        item.ledger === 'locked-differs' ||
+        item.outOfDate),
   );
   const lockedDifferenceNote =
-    lockedDiffering.length > 0
-      ? t('The locked ledger differs from a fresh generation of: {charges}.', {
-          charges: lockedDiffering.join(', '),
-        })
+    [
+      lockedDiffering.length > 0
+        ? t('The locked ledger differs from a fresh generation of: {charges}.', {
+            charges: lockedDiffering.join(', '),
+          })
+        : null,
+      lockedFailing.length > 0
+        ? t('A fresh generation of the locked ledger fails or reports errors for: {charges}.', {
+            charges: lockedFailing.join(', '),
+          })
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' ') || null;
+  // an approval given before the charges were checked would record none of the above
+  const approvalBlockedReason =
+    ledgersChecking || fairValueChecking
+      ? t(
+          'The charges are still being checked: wait for the check before marking the step as done.',
+        )
       : null;
 
   useEffect(() => {
@@ -566,6 +605,9 @@ export function Step04FinancialCharges(props: Step04Props) {
     if (item.unassigned.length > 0) {
       return <Badge variant="outline">{item.exists ? 'Duplicates' : 'Not assigned'}</Badge>;
     }
+    if (item.exists && item.lockedOutOfDate) {
+      return <Badge variant="destructive">{t('Differs from the locked ledger')}</Badge>;
+    }
     if (item.exists && item.outOfDate) {
       return <Badge variant="destructive">{t('Out of date')}</Badge>;
     }
@@ -580,7 +622,11 @@ export function Step04FinancialCharges(props: Step04Props) {
       case 'locked-differs':
         return <Badge variant="destructive">{t('Differs from the locked ledger')}</Badge>;
       case 'failed':
-        return <Badge variant="destructive">{t('Failed')}</Badge>;
+        return (
+          <Badge variant="destructive">
+            {item.generatedWithErrors ? t('Generated with errors') : t('Failed')}
+          </Badge>
+        );
       case 'unchecked':
         return <Badge variant="outline">{t('Not checked')}</Badge>;
       case 'done':
@@ -749,12 +795,25 @@ export function Step04FinancialCharges(props: Step04Props) {
                       )}
                       {item.ledger === 'failed' && (
                         <div className="pt-2 ps-6 text-xs text-orange-700">
-                          <p>{t('The ledger of this charge could not be generated:')}</p>
+                          <p>
+                            {item.generatedWithErrors
+                              ? t(
+                                  'The ledger of this charge is generated with errors, so it is incomplete:',
+                                )
+                              : t('The ledger of this charge could not be generated:')}
+                          </p>
                           <ul className="list-disc ps-4">
                             {item.failureReasons.map(reason => (
                               <li key={reason}>{serverText(reason)}</li>
                             ))}
                           </ul>
+                          {item.locked && (
+                            <p className="pt-1">
+                              {t(
+                                'The year is locked, so the ledger of this charge is not regenerated from here. To accept the year as it was reported, approve the step below; the approval note will record this.',
+                              )}
+                            </p>
+                          )}
                         </div>
                       )}
                       {item.ledger === 'unchecked' && (
@@ -831,6 +890,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                   }
                   initialNotes={persistedManualNotes}
                   completionNote={lockedDifferenceNote}
+                  completionBlockedReason={approvalBlockedReason}
                   onSaved={status => setOverriddenStatus(status)}
                 />
               </div>

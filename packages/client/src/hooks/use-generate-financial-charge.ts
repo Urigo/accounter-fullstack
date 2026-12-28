@@ -31,6 +31,7 @@ const generateRevaluationChargeMutation: MutationNode<UseGenerateFinancialCharge
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -47,6 +48,7 @@ const generateBankDepositsRevaluationChargeMutation: MutationNode<UseGenerateFin
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -63,6 +65,7 @@ const generateTaxExpensesChargeMutation: MutationNode<UseGenerateFinancialCharge
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -79,6 +82,7 @@ const generateDepreciationChargeMutation: MutationNode<UseGenerateFinancialCharg
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -95,6 +99,7 @@ const generateRecoveryReserveChargeMutation: MutationNode<UseGenerateFinancialCh
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -111,6 +116,7 @@ const generateVacationReserveChargeMutation: MutationNode<UseGenerateFinancialCh
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -127,6 +133,7 @@ const generateSecuritiesFairValueChargeMutation: MutationNode<UseGenerateFinanci
       yearEndSlot {
         id
         status
+        generatedWithErrors
         failureReasons
       }
     }
@@ -164,7 +171,11 @@ type Variables<T extends FinancialChargeEnum> = {
 /** The new charge, with where its year-end slot stands: FAILED when its ledger was not generated */
 type GeneratedCharge = {
   id: string;
-  yearEndSlot?: { status: string; failureReasons: readonly string[] } | null;
+  yearEndSlot?: {
+    status: string;
+    generatedWithErrors: boolean;
+    failureReasons: readonly string[];
+  } | null;
 };
 
 type UseGenerateFinancialCharge = {
@@ -415,14 +426,32 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
             throw new Error(`Unknown financial charge type: ${type}`);
         }
         if (charge?.id && charge.yearEndSlot?.status === 'FAILED') {
-          // the charge was created, but nothing was booked: say so, and why
-          toast.warning(t('Charge created, but its ledger was not generated'), {
+          // the charge was created, but its ledger is missing or incomplete: say which, and why
+          toast.warning(
+            charge.yearEndSlot.generatedWithErrors
+              ? t('Charge created, but its ledger was generated with errors')
+              : t('Charge created, but its ledger was not generated'),
+            {
+              id: notificationId,
+              description: ChargeLink({
+                chargeId: charge.id,
+                label:
+                  charge.yearEndSlot.failureReasons.map(reason => serverText(reason)).join(' ') ||
+                  t('Open the charge to see why'),
+              }),
+              duration: 100_000,
+              closeButton: true,
+            },
+          );
+          return true;
+        }
+        if (charge?.id && charge.yearEndSlot?.status === 'STALE') {
+          // generated, but what is stored is not what was generated: the store did not go through
+          toast.warning(t('Charge created, but its ledger was not stored'), {
             id: notificationId,
             description: ChargeLink({
               chargeId: charge.id,
-              label:
-                charge.yearEndSlot.failureReasons.map(reason => serverText(reason)).join(' ') ||
-                t('Open the charge to see why'),
+              label: t('Open the charge and regenerate its ledger'),
             }),
             duration: 100_000,
             closeButton: true,

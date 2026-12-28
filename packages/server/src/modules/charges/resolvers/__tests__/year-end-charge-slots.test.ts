@@ -4,6 +4,10 @@ import { setLogWriter } from '../../../../observability/log.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../../admin-context/types.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import {
+  ExchangeRateNotAvailableError,
+  UnsupportedCurrencyError,
+} from '../../../exchange-rates/helpers/exchange.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../../ledger/types.js';
@@ -91,8 +95,9 @@ function context(): GraphQLModules.Context {
     [
       ChargesProvider,
       {
-        getYearEndFinancialChargesByChargeIds: async (ids: string[]) =>
-          registry.filter(row => ids.includes(row.charge_id)),
+        yearEndFinancialChargeByChargeIdLoader: {
+          load: async (id: string) => registry.find(row => row.charge_id === id),
+        },
       },
     ],
   ]);
@@ -128,6 +133,7 @@ const slotResolvers = financialChargesResolvers.YearEndFinancialChargeSlot as un
   status: SlotField<string>;
   locked: SlotField<boolean>;
   failureReasons: SlotField<string[]>;
+  generatedWithErrors: SlotField<boolean>;
   differsByRoundingOnly: SlotField<boolean>;
   surplusRecordsCount: SlotField<number>;
   missingRecordsCount: SlotField<number>;
@@ -153,6 +159,7 @@ async function read(overrides: Partial<YearEndFinancialChargeSlotProto> = {}) {
     status: await slotResolvers.status(parent, {}, ctx, info),
     locked: await slotResolvers.locked(parent, {}, ctx, info),
     failureReasons: await slotResolvers.failureReasons(parent, {}, ctx, info),
+    generatedWithErrors: await slotResolvers.generatedWithErrors(parent, {}, ctx, info),
     surplusRecordsCount: await slotResolvers.surplusRecordsCount(parent, {}, ctx, info),
     missingRecordsCount: await slotResolvers.missingRecordsCount(parent, {}, ctx, info),
   };
@@ -188,6 +195,7 @@ describe('year-end financial charge slots', () => {
       status: 'MISSING',
       locked: false,
       failureReasons: [],
+      generatedWithErrors: false,
       surplusRecordsCount: 0,
       missingRecordsCount: 0,
     });
@@ -227,6 +235,7 @@ describe('year-end financial charge slots', () => {
       status: 'STALE',
       locked: false,
       failureReasons: [],
+      generatedWithErrors: false,
       surplusRecordsCount: 1,
       missingRecordsCount: 1,
     });
@@ -270,13 +279,36 @@ describe('year-end financial charge slots', () => {
     expect((await read()).failureReasons).toEqual(['No recovery day value for year 2024']);
   });
 
-  it('is FAILED with the errors a generation reports', async () => {
+  it('is FAILED, as generated with errors, when a generation produces a ledger and reports errors', async () => {
     generates([record(1200)], ['Business "Orchard Supplies" is missing a tax category']);
 
     expect(await read()).toMatchObject({
       status: 'FAILED',
+      generatedWithErrors: true,
       failureReasons: ['Business "Orchard Supplies" is missing a tax category'],
     });
+  });
+
+  it('stays FAILED, as generated with errors, once that ledger is stored: it is incomplete', async () => {
+    stored = [record(1200)];
+    generates([record(1200)], ['Business "Orchard Supplies" is missing a tax category']);
+
+    expect(await read()).toMatchObject({ status: 'FAILED', generatedWithErrors: true });
+  });
+
+  it('is not generated with errors when nothing was generated', async () => {
+    generationFails('Vacation reserves expenses tax category is not set');
+
+    expect((await read()).generatedWithErrors).toBe(false);
+  });
+
+  it.each([
+    new ExchangeRateNotAvailableError('No exchange rates are stored on or before 2024-12-31'),
+    new UnsupportedCurrencyError('New account currency XAU'),
+  ])('passes on a missing exchange rate, which the user can act on: %s', async error => {
+    generationFails(`Failed to generate ledger records for charge ID="${CHARGE_ID}"\n${error}`);
+
+    expect((await read()).failureReasons).toEqual([error.message]);
   });
 
   it('is FAILED when the generated ledger does not balance', async () => {
@@ -341,6 +373,7 @@ describe('year-end financial charge slots', () => {
         status: 'STALE',
         locked: true,
         failureReasons: [],
+        generatedWithErrors: false,
         // the frozen record stays; the reversal and the new record would be added after the lock
         surplusRecordsCount: 0,
         missingRecordsCount: 2,

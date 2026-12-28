@@ -13,7 +13,7 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
   extend type Mutation {
-    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date, or has charges that look like one waiting to be assigned (extensions.unassigned, their ids in extensions.chargeIds; see assignYearEndFinancialCharge); nothing is created then. The new charge is registered for its slot, as annualFinancialCharges reads it. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. When generating the ledger fails, the charge is still created and returned: select yearEndSlot { status failureReasons } on the result, which then reads FAILED with the reason. "
+    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date, or has charges that look like one waiting to be assigned (extensions.unassigned, their ids in extensions.chargeIds; see assignYearEndFinancialCharge); nothing is created then. The new charge is registered for its slot, as annualFinancialCharges reads it. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. When generating the ledger fails, the charge is still created and returned: select yearEndSlot { status generatedWithErrors failureReasons } on the result, which then reads FAILED with the reasons; generatedWithErrors tells a ledger that was stored but is incomplete from one that was not generated at all. "
     generateRevaluationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -23,7 +23,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the bank deposits revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency bank deposits to the December 31 exchange rate of the date's year. Its ledger records are generated and stored. Needs the bank deposit interest income tax category in the admin context. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the bank deposits revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency bank deposits to the December 31 exchange rate of the date's year. Its ledger records are generated and stored. Needs the bank deposit interest income tax category in the admin context. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateBankDepositsRevaluationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -33,7 +33,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year's tax expenses charge: a FINANCIAL charge, tagged financial, on the tax expenses tax category, with its ledger records generated and stored. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the year's tax expenses charge: a FINANCIAL charge, tagged financial, on the tax expenses tax category, with its ledger records generated and stored. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateTaxExpensesCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -43,7 +43,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year's depreciation charge: a FINANCIAL charge, tagged financial, whose ledger books the year's depreciation expenses, dated December 31. Its ledger records are generated and stored. Needs the accumulated depreciation tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the year's depreciation charge: a FINANCIAL charge, tagged financial, whose ledger books the year's depreciation expenses, dated December 31. Its ledger records are generated and stored. Needs the accumulated depreciation tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateDepreciationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -53,7 +53,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year's recovery reserve charge (employees' recovery pay provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the recovery reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the year's recovery reserve charge (employees' recovery pay provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the recovery reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateRecoveryReserveCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -63,7 +63,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year's vacation reserve charge (employees' unused vacation provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the vacation reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the year's vacation reserve charge (employees' unused vacation provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the vacation reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateVacationReserveCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -73,7 +73,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year's securities fair value charge: a FINANCIAL charge, tagged financial, on the fair value adjustment securities tax category. Its ledger measures each Marketable (tradable) security the business holds on December 31 at its year-end price against its FIFO cost, booking the unrealized gain or loss, and reverses every entry on January 1 of the next year, so the revaluation shows in the year's annual reports without changing later calculations. The year-end price is the one set on the year-end prices screen (setSecuritiesYearEndPrices), else the bank's market price on or before December 31, else the market-data provider's (EODHD's) close of the last trading day on or before December 31. Long-term investments are not revalued. Refused unless the fair value adjustment, gain and loss securities tax categories are set in the admin context, and when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails the charge is still created, with yearEndSlot.status FAILED. "
+    " Creates the year's securities fair value charge: a FINANCIAL charge, tagged financial, on the fair value adjustment securities tax category. Its ledger measures each Marketable (tradable) security the business holds on December 31 at its year-end price against its FIFO cost, booking the unrealized gain or loss, and reverses every entry on January 1 of the next year, so the revaluation shows in the year's annual reports without changing later calculations. The year-end price is the one set on the year-end prices screen (setSecuritiesYearEndPrices), else the bank's market price on or before December 31, else the market-data provider's (EODHD's) close of the last trading day on or before December 31. Long-term investments are not revalued. Refused unless the fair value adjustment, gain and loss securities tax categories are set in the admin context, and when the given date is before the ledger lock date. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS when the business already has this charge for the year. Same caveats as generateRevaluationCharge: the year is read from the generated description, and when generating the ledger fails or reports errors the charge is still created, with yearEndSlot.status FAILED. "
     generateSecuritiesFairValueCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -136,7 +136,7 @@ export default gql`
     yearsOfRelevance: [YearOfRelevance!]
     optionalVAT: Boolean
     optionalDocuments: Boolean
-    " The year-end slot this charge fills (exchange revaluation, tax expenses, depreciation and so on, see annualFinancialCharges), with the status of its ledger; null for a FINANCIAL charge that fills none, such as a manual balance charge. After a generate...Charge mutation, select yearEndSlot { status failureReasons } to learn whether the new charge's ledger was generated. The slot's status is costly: it generates the charge's ledger "
+    " The year-end slot this charge fills (exchange revaluation, tax expenses, depreciation and so on, see annualFinancialCharges), with the status of its ledger; null for a FINANCIAL charge that fills none, such as a manual balance charge. After a generate...Charge mutation, select yearEndSlot { status generatedWithErrors failureReasons } to learn whether the new charge's ledger was generated, and whether in full. The slot's status is costly: it generates the charge's ledger "
     yearEndSlot: YearEndFinancialChargeSlot
   }
 
@@ -187,8 +187,10 @@ export default gql`
     status: YearEndFinancialChargeStatus!
     " whether the ledger lock covers the slot: its period is on or before the lock date, or its charge reaches into the locked period. A missing charge of a locked slot cannot be generated. A STALE locked slot differs from the locked ledger: its frozen records never change, and regenerateLedgerRecords would post the difference as reversals and new records dated the day after the lock date, in the open year. Do not regenerate it as a routine fix: tell the user, who decides between leaving the closed year as reported, reopening it (unlockLedger) or posting the correction "
     locked: Boolean!
-    " why generating the ledger failed, one sentence each; empty unless status is FAILED "
+    " FAILED only, one sentence each: why generating the ledger failed, or, when generatedWithErrors is true, what the generated ledger leaves out. Empty for every other status "
     failureReasons: [String!]!
+    " FAILED only: true when the generation produced a ledger and also reported errors (failureReasons), as when a tax category is not set or one deposit or security cannot be computed. A generate...Charge mutation and regenerateLedgerRecords do store that ledger, so the charge has records, but it is incomplete: fix what the reasons name and regenerate. False when nothing was generated at all "
+    generatedWithErrors: Boolean!
     " true for a locked slot that is DONE although its stored ledger differs from a fresh generation: no account would move by a whole unit of the local currency, as with a ledger stored before a calculation moved to whole shekels. Nothing needs to be done about it. Never true for a slot the lock does not cover: there a rounding difference is STALE and is fixed by regenerateLedgerRecords "
     differsByRoundingOnly: Boolean!
     " STALE only: how many stored records a fresh generation no longer produces, which regenerateLedgerRecords would delete (or, when frozen by the lock, reverse) "
@@ -205,7 +207,7 @@ export default gql`
     DONE
     " the generation succeeds but differs from the stored ledger: the data the charge is computed from changed after its ledger was stored, or the ledger was never stored. Run regenerateLedgerRecords for the charge, unless the slot is locked (see locked) "
     STALE
-    " generating the ledger fails, reports errors or does not balance: see failureReasons, fix the cause, then run regenerateLedgerRecords "
+    " generating the ledger fails or does not balance, so nothing is stored by a generation, or it produces a ledger and reports errors, which is stored but incomplete (generatedWithErrors): see failureReasons, fix the cause, then run regenerateLedgerRecords "
     FAILED
     " not compared, so it says nothing about the ledger: the charge belongs to another business than the one the request works in, whose settings a generation needs. Read it again with only the charge's own business in scope "
     NOT_CHECKED

@@ -281,6 +281,7 @@ describe('useGenerateFinancialCharge charge whose ledger was not generated', () 
           yearEndSlot: {
             id: 'slot',
             status: 'FAILED',
+            generatedWithErrors: false,
             failureReasons: ['Vacation reserves expenses tax category is not set'],
           },
         },
@@ -308,6 +309,37 @@ describe('useGenerateFinancialCharge charge whose ledger was not generated', () 
     expect(JSON.stringify(description.props)).toContain(
       'Vacation reserves expenses tax category is not set',
     );
+  });
+
+  it.each([
+    [
+      'was generated with errors',
+      { status: 'FAILED', generatedWithErrors: true, failureReasons: ['Deposit "Harbor Savings": an unexpected error'] },
+      'Charge created, but its ledger was generated with errors',
+    ],
+    [
+      'was not stored',
+      { status: 'STALE', generatedWithErrors: false, failureReasons: [] },
+      'Charge created, but its ledger was not stored',
+    ],
+  ])('warns, without calling it a success, when the ledger %s', async (_, slot, title) => {
+    const mutate = vi.fn().mockResolvedValue({
+      data: { generateVacationReserveCharge: { id: 'charge-partial', yearEndSlot: { id: 'slot', ...slot } } },
+    });
+    const hook = await renderHook(mutate);
+
+    let exists: boolean | undefined;
+    await act(async () => {
+      exists = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.VacationReserve,
+        ownerId: `owner-${slot.status}`,
+        date: '2026-12-31',
+      });
+    });
+
+    expect(exists).toBe(true);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(toastMock.warning).toHaveBeenCalledWith(title, expect.anything());
   });
 
   it('reports success when the ledger was generated', async () => {
