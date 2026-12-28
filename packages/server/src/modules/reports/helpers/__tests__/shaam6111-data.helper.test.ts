@@ -196,7 +196,7 @@ describe('getShaam6111Data', () => {
         500: 4765,
       });
       expect(rndDepreciationLine).toBe(345);
-      expect(note).toMatchObject({ severity: 'INFO' });
+      expect(note).toMatchObject({ severity: 'WARNING' });
       expect(note?.message).toContain('465');
       expect(note?.message).toContain('420');
     });

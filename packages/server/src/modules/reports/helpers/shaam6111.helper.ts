@@ -708,7 +708,7 @@ export async function getShaam6111Data(
     Math.round(bookDepreciation) !== Math.round(depreciation.totalDepreciationYearlyAmount)
   ) {
     issues.push({
-      severity: 'INFO',
+      severity: 'WARNING',
       path: 'taxAdjustment.120',
       message: `Book depreciation (120) is the depreciation expense in the ledger for the year, ${formatAmount(Math.round(bookDepreciation))}. The depreciation report shows ${formatAmount(Math.round(depreciation.totalDepreciationYearlyAmount))} for the year: the two differ when depreciation of another year was booked in this one, or when the year's depreciation is not booked in full.`,
     });
