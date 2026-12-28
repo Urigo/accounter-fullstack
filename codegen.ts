@@ -221,7 +221,6 @@ const config: CodegenConfig = {
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',
-          IncomeExpenseChartMonthData: '../modules/charts/types.js#MonthDataProto',
           InternalTransferCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           InviteEmployeePayload: '../modules/payroll/types.js#InviteEmployeePayloadProto',
           WorkerSelfServicePayload: '../modules/payroll/types.js#WorkerSelfServicePayloadProto',

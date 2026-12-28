@@ -76,10 +76,10 @@ const updateContract = sql<IUpdateContractQuery>`
         $endDate,
         end_date
       ),
-      remarks = COALESCE(
-        $remarks,
-        remarks
-      ),
+      remarks = CASE
+        WHEN $clearRemarks::BOOLEAN THEN NULL
+        ELSE COALESCE($remarks, remarks)
+      END,
       document_type = COALESCE(
         $documentType,
         document_type
@@ -108,10 +108,10 @@ const updateContract = sql<IUpdateContractQuery>`
         $isActive,
         is_active
       ),
-      ms_cloud = COALESCE(
-        $msCloud,
-        ms_cloud
-      ),
+      ms_cloud = CASE
+        WHEN $clearMsCloud::BOOLEAN THEN NULL
+        ELSE COALESCE($msCloud, ms_cloud)
+      END,
       operations_count = COALESCE(
         $operationsLimit,
         operations_count
