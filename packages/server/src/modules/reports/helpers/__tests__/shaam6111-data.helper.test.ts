@@ -14,9 +14,7 @@ import { getShaam6111Data } from '../shaam6111.helper.js';
 
 vi.mock('../annual-tax-data.helper.js', () => ({ loadAnnualTaxData: vi.fn() }));
 vi.mock('../company-identity.helper.js', () => ({ loadCompanyIdentity: vi.fn() }));
-vi.mock('../depreciation-report.helper.js', () => ({
-  calculateDepreciationAmount: vi.fn().mockResolvedValue({ totalDepreciationYearlyAmount: 0 }),
-}));
+vi.mock('../depreciation-report.helper.js', () => ({ calculateDepreciationAmount: vi.fn() }));
 vi.mock('../shaam6111-tax-rate.helper.js', () => ({
   taxRateConsistencyIssues: vi.fn().mockResolvedValue([]),
 }));
@@ -137,6 +135,9 @@ describe('getShaam6111Data', () => {
       vi.mocked(loadCompanyIdentity).mockResolvedValue({} as never);
       // the depreciation report knows the year's own depreciation only
       vi.mocked(calculateDepreciationAmount).mockResolvedValue({
+        rndDepreciationYearlyAmount: 300,
+        gnmDepreciationYearlyAmount: 120,
+        marketingDepreciationYearlyAmount: 0,
         totalDepreciationYearlyAmount: 420,
       } as never);
 
@@ -207,6 +208,21 @@ describe('getShaam6111Data', () => {
       const depreciationReport = await report(records, NO_DEPRECIATION_CATEGORIES);
 
       expect(depreciationReport.lines).toEqual({ ...books.lines, 120: 420, 130: 420 });
+    });
+
+    it('reports 0 on both lines when the reversals of the year exceed its charge', async () => {
+      const { lines, note } = await report(
+        [
+          record('gnm-depreciation', 'accumulated-depreciation', 100),
+          record('accumulated-depreciation', 'gnm-depreciation', 150),
+        ],
+        DEPRECIATION_CATEGORIES,
+      );
+
+      expect(lines[120]).toBe(0);
+      expect(lines[130]).toBe(0);
+      expect(note).toMatchObject({ severity: 'WARNING' });
+      expect(note?.message).toContain('is negative (-50)');
     });
 
     it('keeps the depreciation report figure for a business with no depreciation expense category', async () => {

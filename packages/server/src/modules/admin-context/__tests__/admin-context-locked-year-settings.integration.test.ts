@@ -39,6 +39,9 @@ const LATE_FEES = randomUUID();
 const SECURITIES_GAINS = randomUUID();
 const NEW_SECURITIES_GAINS = randomUUID();
 const DEPRECIATION = randomUUID();
+const RND_DEPRECIATION = randomUUID();
+const NEW_RND_DEPRECIATION = randomUUID();
+const OFFICE_DEPRECIATION = randomUUID();
 const LEDGER_LOCK = '2024-12-31';
 
 const NAMES: Record<string, string> = {
@@ -50,6 +53,9 @@ const NAMES: Record<string, string> = {
   [SECURITIES_GAINS]: 'Securities gains',
   [NEW_SECURITIES_GAINS]: 'Realized securities gains',
   [DEPRECIATION]: 'Accumulated depreciation',
+  [RND_DEPRECIATION]: 'Lab equipment depreciation',
+  [NEW_RND_DEPRECIATION]: 'Development depreciation',
+  [OFFICE_DEPRECIATION]: 'Office depreciation',
 };
 
 /** The providers of one request, as the resolvers reach them */
@@ -166,6 +172,9 @@ async function resetSettings() {
      SET fine_tax_category_id = $2,
        donations_tax_category_id = NULL,
        accumulated_depreciation_tax_category_id = NULL,
+       rnd_depreciation_expenses_tax_category_id = $5,
+       gnm_depreciation_expenses_tax_category_id = NULL,
+       marketing_depreciation_expenses_tax_category_id = NULL,
        ledger_lock = $3,
        securities_context = $4
      WHERE id = $1`,
@@ -174,6 +183,7 @@ async function resetSettings() {
       PARKING_FINES,
       LEDGER_LOCK,
       JSON.stringify({ taxCategories: { foreignSecuritiesSaleGain: SECURITIES_GAINS } }),
+      RND_DEPRECIATION,
     ],
   );
   await pool.query('DELETE FROM accounter_schema.audit_logs WHERE business_id = $1', [OWNER]);
@@ -259,6 +269,7 @@ beforeAll(async () => {
   // the locked year
   await seedRecord('2024-03-10', PARKING_FINES, BANK, 250);
   await seedRecord('2024-09-02', BANK, SECURITIES_GAINS, 1800);
+  await seedRecord('2024-12-31', RND_DEPRECIATION, DEPRECIATION, 600);
   // the open year
   await seedRecord('2025-02-14', LATE_FEES, BANK, 90);
 });
@@ -360,6 +371,32 @@ describe('a settings change against the locked years', () => {
     await updateAdminContext({ accumulatedDepreciationTaxCategoryId: DEPRECIATION });
     expect((await auditEntries()).map(entry => entry.details.changes)).toEqual([
       { accumulated_depreciation_tax_category_id: { from: null, to: DEPRECIATION } },
+    ]);
+  });
+
+  it('refuses to replace a depreciation expense category the locked year booked on', async () => {
+    // form 6111 reads book depreciation (lines 120 / 130) from the records of the category named now
+    await expect(
+      updateAdminContext({ rndDepreciationExpensesTaxCategoryId: NEW_RND_DEPRECIATION }),
+    ).rejects.toThrow(
+      `The R&D depreciation expenses tax category setting cannot be changed: tax category "Lab equipment depreciation" has ledger records in the locked period (the ledger is locked until ${LEDGER_LOCK}).`,
+    );
+    // nor may another of the three be pointed at it: its records would be counted for that type
+    await expect(
+      updateAdminContext({ marketingDepreciationExpensesTaxCategoryId: RND_DEPRECIATION }),
+    ).rejects.toThrow(/^The marketing depreciation expenses tax category setting cannot be changed/);
+    expect(await stored()).toMatchObject({
+      rnd_depreciation_expenses_tax_category_id: RND_DEPRECIATION,
+      marketing_depreciation_expenses_tax_category_id: null,
+    });
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('sets a depreciation expense category the locked year has no records on, and logs it', async () => {
+    await updateAdminContext({ gnmDepreciationExpensesTaxCategoryId: OFFICE_DEPRECIATION });
+    expect((await stored()).gnm_depreciation_expenses_tax_category_id).toBe(OFFICE_DEPRECIATION);
+    expect((await auditEntries()).map(entry => entry.details.changes)).toEqual([
+      { gnm_depreciation_expenses_tax_category_id: { from: null, to: OFFICE_DEPRECIATION } },
     ]);
   });
 

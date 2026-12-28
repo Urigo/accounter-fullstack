@@ -484,13 +484,84 @@ export function taxAdjustmentWithOverrides(
   });
 }
 
+type DepreciationType = 'rnd' | 'gnm' | 'marketing';
+
+/** The depreciation expense settings, as the locked-year settings guard names them */
+const DEPRECIATION_EXPENSES_LABELS: Record<DepreciationType, string> = {
+  rnd: 'R&D depreciation expenses',
+  gnm: 'general and management depreciation expenses',
+  marketing: 'marketing depreciation expenses',
+};
+
+/**
+ * Warnings on book depreciation (line 120), which follows the ledger and not the depreciation
+ * report:
+ * - the two totals differ by a shekel or more: a catch-up of another year, a charge not booked in
+ *   full, or depreciation booked elsewhere. Both figures are named
+ * - the ledger total is negative: the line is reported as 0, and the warning names the figure
+ * - the depreciation report has an amount for a type of asset whose expense category is not set,
+ *   so the ledger total leaves that type out
+ *
+ * Nothing for a business with no depreciation expense category (`bookDepreciation` null): its
+ * line 120 is the depreciation report's total.
+ */
+export function bookDepreciationIssues(
+  bookDepreciation: number | null,
+  depreciationReport: {
+    totalDepreciationYearlyAmount: number;
+    rndDepreciationYearlyAmount: number;
+    gnmDepreciationYearlyAmount: number;
+    marketingDepreciationYearlyAmount: number;
+  },
+  categories: readonly (readonly [
+    taxCategoryId: string | null | undefined,
+    type: DepreciationType,
+  ])[],
+): Shaam6111Issue[] {
+  if (bookDepreciation == null) {
+    return [];
+  }
+  const issues: Shaam6111Issue[] = [];
+  const path = 'taxAdjustment.120';
+  const reportTotal = depreciationReport.totalDepreciationYearlyAmount;
+  if (Math.round(bookDepreciation) < 0) {
+    issues.push({
+      severity: 'WARNING',
+      path,
+      message: `The depreciation expense in the ledger for the year is negative (${formatAmount(Math.round(bookDepreciation))}), so book depreciation (120) and tax depreciation (130) are reported as 0. The depreciation report shows ${formatAmount(Math.round(reportTotal))} for the year. Check the records booked to the depreciation expense tax categories.`,
+    });
+  } else if (Math.abs(bookDepreciation - reportTotal) >= 1) {
+    issues.push({
+      severity: 'WARNING',
+      path,
+      message: `Book depreciation (120) is the depreciation expense in the ledger for the year, ${formatAmount(Math.round(bookDepreciation))}. The depreciation report shows ${formatAmount(Math.round(reportTotal))} for the year: the two differ when depreciation of another year was booked in this one, when the year's depreciation is not booked in full, or when it was booked to another account.`,
+    });
+  }
+  const reportByType: Record<DepreciationType, number> = {
+    rnd: depreciationReport.rndDepreciationYearlyAmount,
+    gnm: depreciationReport.gnmDepreciationYearlyAmount,
+    marketing: depreciationReport.marketingDepreciationYearlyAmount,
+  };
+  for (const [taxCategoryId, type] of categories) {
+    if (taxCategoryId == null && Math.abs(reportByType[type]) >= 1) {
+      issues.push({
+        severity: 'WARNING',
+        path,
+        message: `The depreciation report has ${formatAmount(Math.round(reportByType[type]))} for the year on assets whose depreciation is booked to the ${DEPRECIATION_EXPENSES_LABELS[type]} tax category, which is not set in the admin settings (Depreciation), so book depreciation (120) leaves it out.`,
+      });
+    }
+  }
+  return issues;
+}
+
 /**
  * Notes on the tax adjustment section that follow from how it is computed:
  * - manual amounts that move taxable income (400, 500) away from the computed amount: the tax
  *   computation (tax report, tax expense charge) keeps the computed one, so the file would state
  *   a taxable income the booked tax was not computed on. An error, which blocks the file
- * - tax depreciation (130) is taken as equal to book depreciation (120) unless a manual amount says
- *   otherwise, so the two always cancel
+ * - tax depreciation (130) is taken as equal to book depreciation (120), a manual 120 included,
+ *   unless 130 has a manual amount of its own: then the two no longer cancel, and a warning says by
+ *   how much taxable income moved
  */
 export function taxAdjustmentIssues(
   taxAdjustment: ReadonlyArray<Shaam6111Entry & { computedAmount?: number }>,
@@ -521,6 +592,14 @@ export function taxAdjustmentIssues(
     });
   }
   const bookDepreciation = taxAdjustment.find(line => line.code === 120)?.amount ?? 0;
+  const taxDepreciation = taxAdjustment.find(line => line.code === 130)?.amount ?? 0;
+  if ('130' in overrides && taxDepreciation !== bookDepreciation) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'taxAdjustment.130',
+      message: `A manual amount sets tax depreciation (130) to ${formatAmount(taxDepreciation)}, while book depreciation (120) is ${formatAmount(bookDepreciation)}: taxable income moves by ${formatAmount(bookDepreciation - taxDepreciation)} against the tax computation.`,
+    });
+  }
   if (bookDepreciation !== 0 && !('130' in overrides)) {
     issues.push({
       severity: 'INFO',
@@ -703,16 +782,13 @@ export async function getShaam6111Data(
   if (unsummarisedTrips) {
     issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
   }
-  if (
-    bookDepreciation != null &&
-    Math.round(bookDepreciation) !== Math.round(depreciation.totalDepreciationYearlyAmount)
-  ) {
-    issues.push({
-      severity: 'WARNING',
-      path: 'taxAdjustment.120',
-      message: `Book depreciation (120) is the depreciation expense in the ledger for the year, ${formatAmount(Math.round(bookDepreciation))}. The depreciation report shows ${formatAmount(Math.round(depreciation.totalDepreciationYearlyAmount))} for the year: the two differ when depreciation of another year was booked in this one, or when the year's depreciation is not booked in full.`,
-    });
-  }
+  issues.push(
+    ...bookDepreciationIssues(bookDepreciation, depreciation, [
+      [depreciationCategories?.rndDepreciationExpensesTaxCategoryId, 'rnd'],
+      [depreciationCategories?.gnmDepreciationExpensesTaxCategoryId, 'gnm'],
+      [depreciationCategories?.marketingDepreciationExpensesTaxCategoryId, 'marketing'],
+    ]),
+  );
   if (!dividendTaxCategoryId) {
     issues.push({
       severity: 'INFO',

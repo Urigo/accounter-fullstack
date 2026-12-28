@@ -732,8 +732,8 @@ export type Shaam6111TaxAdjustmentInputs = {
    */
   securitiesFairValue?: number;
   /**
-   * Book depreciation for the year (positive): the ledger's depreciation expense
-   * (`bookDepreciationOfYear`). Tax depreciation is taken as equal to it.
+   * Book depreciation for the year: the ledger's depreciation expense (`bookDepreciationOfYear`).
+   * Tax depreciation is taken as equal to it. A negative total is reported as 0.
    */
   depreciation?: number;
   /** Donations booked as expenses (positive add-back). */
@@ -801,6 +801,7 @@ export function excessExpensesAddBack(amounts: {
  * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
  * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow;
  *   510 moves with 500 unless it has a manual amount of its own
+ * - 130 follows a manual 120 unless it has a manual amount of its own; neither line goes below 0
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
   // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
@@ -812,7 +813,8 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   // left (under a shekel, of either sign)
   const excessExpensesRemainder =
     inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses;
-  const depreciation = Math.round(inputs.depreciation ?? 0);
+  // SHAAM takes no negative amount on 120 / 130: a year whose reversals exceed its charge reports 0
+  const depreciation = Math.max(Math.round(inputs.depreciation ?? 0), 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
   const adjustmentsBeforeExcessExpenses = [
@@ -870,6 +872,11 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     const computedTaxableIncome = map.get(500) ?? 0;
     for (const [code, amount] of overrides) {
       map.set(code, Math.round(amount));
+    }
+    // Tax depreciation is taken as equal to book depreciation: a manual 120 alone carries 130 with
+    // it, so the two keep cancelling. A manual 130 stands on its own
+    if (overrides.has(120) && !overrides.has(130)) {
+      map.set(130, map.get(120)!);
     }
     applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
     // 510 is a part of 500: what the manual amounts add to 500 they add to 510 as well, unless

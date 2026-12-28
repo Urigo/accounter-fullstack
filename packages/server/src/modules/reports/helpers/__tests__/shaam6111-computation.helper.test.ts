@@ -967,6 +967,46 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs) + 30);
   });
 
+  it('reports a negative depreciation total as 0 on both lines', () => {
+    const entries = buildTaxAdjustmentEntries({ ...baseInputs, depreciation: -50 });
+    expect(amountOf(entries, 120)).toBe(0);
+    expect(amountOf(entries, 130)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs));
+  });
+
+  it('carries 130 with a manual 120, so a manual amount on 120 alone moves no total', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+    const manual = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[120, 420]]) });
+
+    expect(amountOf(manual, 120)).toBe(420);
+    expect(amountOf(manual, 130)).toBe(420);
+    for (const code of [370, 400, 500]) {
+      expect(amountOf(manual, code)).toBe(amountOf(computed, code));
+    }
+  });
+
+  it('lets a manual 130 stand on its own, with or without a manual 120', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+
+    const only130 = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[130, 400]]) });
+    expect(amountOf(only130, 120)).toBe(465);
+    expect(amountOf(only130, 130)).toBe(400);
+    expect(amountOf(only130, 400)).toBe(amountOf(computed, 400)! + 65);
+
+    const both = buildTaxAdjustmentEntries({
+      ...inputs,
+      overrides: new Map([
+        [120, 420],
+        [130, 400],
+      ]),
+    });
+    expect(amountOf(both, 120)).toBe(420);
+    expect(amountOf(both, 130)).toBe(400);
+    expect(amountOf(both, 400)).toBe(amountOf(computed, 400)! + 20);
+  });
+
   it('reports book and tax depreciation (120 / 130) as equal, leaving 370 unchanged', () => {
     const entries = buildTaxAdjustmentEntries({ ...baseInputs, depreciation: 1234.4 });
     expect(amountOf(entries, 120)).toBe(1234);
