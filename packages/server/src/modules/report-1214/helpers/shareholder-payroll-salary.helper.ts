@@ -105,20 +105,28 @@ export interface ShareholderPayrollMatch {
   /** The row's workers that have a salary record in the year. More than one: they were added up. */
   paidWorkerIds: string[];
   /**
-   * The index of the other row that a paid worker of this row is counted for instead, when there
-   * is one: the row linked to the worker, else the first row with it. That worker's salary is not
-   * in `salary`.
+   * The paid worker the row is linked to, when it is one of `paidWorkerIds`, with its national ID
+   * as shareholders store ID numbers (`null` when it has none that can be compared).
    */
-  workerCountedForRow?: number;
+  linkedWorker?: { workerId: string; nationalId: string | null };
+  /**
+   * A paid worker of this row that is counted for another row instead (the row linked to it, else
+   * the first row with it), and what made it this row's: the row's business link or its ID number.
+   * That worker's salary is not in `salary`.
+   */
+  countedElsewhere?: { row: number; by: 'link' | 'idNumber' };
 }
 
 /**
- * A worker's national ID as shareholders store ID numbers: digits, zero-padded to 9. Dashes and
- * spaces, which payroll IDs are often typed with, are ignored. `null` for anything else (a
- * passport number with letters, say), which no shareholder ID can equal.
+ * A worker's national ID as shareholders store ID numbers: digits, zero-padded to 9. What payroll
+ * IDs are typed or pasted with is ignored: spaces, dashes of any kind, and invisible format
+ * characters such as the right-to-left mark of Hebrew text. `null` for anything else (a passport
+ * number with letters, say), which no shareholder ID can equal.
  */
 export function normalizeWorkerNationalId(nationalId: string | null): string | null {
-  return nationalId == null ? null : normalizeIdNumber(nationalId.replace(/[\s-]/g, ''));
+  return nationalId == null
+    ? null
+    : normalizeIdNumber(nationalId.replace(/[\s\p{Pd}\p{Cf}]/gu, ''));
 }
 
 /**
@@ -137,39 +145,41 @@ function isMatchableIdNumber(idNumber: string): boolean {
  * - A row takes the worker whose business it is linked to, and every worker with its ID number
  *   (compared zero-padded to 9 digits; all-zero and placeholder IDs are never compared).
  * - A worker linked to a row is not matched by another row's ID number, and a worker already
- *   counted for a row is not counted again: the other row gets `workerCountedForRow`.
+ *   counted for a row is not counted again: the other row gets `countedElsewhere`.
  * - Several workers of one row (two worker records of one person, say) are added up.
  */
 export function resolveShareholderPayrollSalaries(
   shareholders: ReadonlyArray<ShareholderWorkerKey>,
   payroll: ShareholderPayrollData,
 ): ShareholderPayrollMatch[] {
-  const workerIds = new Set(payroll.workers.map(worker => worker.business_id));
+  const nationalIdOfWorker = new Map<string, string | null>();
   const workerIdsByNationalId = new Map<string, string[]>();
   for (const worker of payroll.workers) {
+    if (nationalIdOfWorker.has(worker.business_id)) {
+      continue;
+    }
     const nationalId = normalizeWorkerNationalId(worker.national_id);
+    nationalIdOfWorker.set(worker.business_id, nationalId);
     if (nationalId && isMatchableIdNumber(nationalId)) {
       const sameId = workerIdsByNationalId.get(nationalId) ?? [];
-      if (!sameId.includes(worker.business_id)) {
-        sameId.push(worker.business_id);
-      }
+      sameId.push(worker.business_id);
       workerIdsByNationalId.set(nationalId, sameId);
     }
   }
+  const isWorker = (businessId: string | null): businessId is string =>
+    businessId != null && nationalIdOfWorker.has(businessId);
 
   // links first: the worker a row is linked to is that row's, whatever its ID number says
   const rowOfWorker = new Map<string, number>();
   for (const [index, { businessId }] of shareholders.entries()) {
-    if (businessId && workerIds.has(businessId) && !rowOfWorker.has(businessId)) {
+    if (isWorker(businessId) && !rowOfWorker.has(businessId)) {
       rowOfWorker.set(businessId, index);
     }
   }
 
   return shareholders.map((shareholder, index) => {
-    const candidates = new Set<string>();
-    if (shareholder.businessId && workerIds.has(shareholder.businessId)) {
-      candidates.add(shareholder.businessId);
-    }
+    const linkedWorkerId = isWorker(shareholder.businessId) ? shareholder.businessId : undefined;
+    const candidates = new Set<string>(linkedWorkerId ? [linkedWorkerId] : []);
     for (const workerId of workerIdsByNationalId.get(shareholder.idNumber) ?? []) {
       candidates.add(workerId);
     }
@@ -183,8 +193,11 @@ export function resolveShareholderPayrollSalaries(
       const row = rowOfWorker.get(workerId) ?? index;
       rowOfWorker.set(workerId, row);
       if (row !== index) {
-        match.workerCountedForRow ??= row;
+        match.countedElsewhere ??= { row, by: workerId === linkedWorkerId ? 'link' : 'idNumber' };
         continue;
+      }
+      if (workerId === linkedWorkerId) {
+        match.linkedWorker = { workerId, nationalId: nationalIdOfWorker.get(workerId) ?? null };
       }
       match.paidWorkerIds.push(workerId);
       match.salary = {
