@@ -1,20 +1,116 @@
 # MCP Server — Connecting Clients
 
-How MCP hosts connect to the production Accounter MCP server, `https://mcp.accounter.tax/mcp`, and
-how the Auth0 tenant is configured for each one.
-
-Two clients are supported and verified: **Claude** (claude.ai / Claude Desktop) and **Cursor**.
-Others are not configured yet — see
-[Adding another static-client MCP host](#adding-another-static-client-mcp-host).
+How MCP hosts connect to an Accounter MCP server, and how the server is set up for them.
 
 This guide is for operators. The steps a user follows, for every assistant, are in
 [Connect Accounter to your AI assistant](../../../docs/agent-api/connect-your-ai-assistant.md). Keep
-the two in step: a client that gets an Auth0 app here gets its client ID and its status there.
+the two in step.
+
+People sign in to the connector in one of two ways:
+
+- [At Accounter](#signing-in-at-accounter): the GraphQL server is the authorization server. Any
+  assistant can connect, with nothing to set up for each one.
+- [With Auth0](#with-auth0): each assistant needs an Auth0 application that an operator creates.
+  `https://mcp.accounter.tax/mcp` works this way until it is [moved over](#moving-over-from-auth0).
 
 For running the server locally see [`local-development.md`](./local-development.md); for incidents
 see [`operations-runbook.md`](./operations-runbook.md).
 
-## How it works
+## Signing in at Accounter
+
+What the authorization server does, and why it is safe to let any client register, is in
+[`docs/architecture/authentication.md`](../../../docs/architecture/authentication.md#ai-assistants-and-programs).
+
+### How a client connects
+
+1. The client calls the connector's address without a token. The `401` leads it to the metadata,
+   which names the GraphQL server as the authorization server.
+2. It registers there by itself (`POST /oauth/register`,
+   [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)). It chooses its name and where it is sent
+   back to: an `https` address, `http` on localhost with any port, or an app's scheme. That is a
+   domain name in reverse (`com.example.app:`), or one of the short ones that assistants use, such
+   as `cursor:`. It gets no client secret; PKCE takes its place.
+3. It opens Accounter in the browser. The person signs in, unless they did in the last 15 minutes,
+   and sees which app asks and where their answer goes. They allow it to read, or to read and change
+   data, or refuse. They are asked every time an app connects.
+4. The client gets an access token for one hour, and a refresh token for 30 days that is replaced
+   whenever it is used.
+
+A connection ends 180 days after the person allowed it, after 30 days without use, or as soon as
+they disconnect the app on their account page.
+
+Clients that prefer Client ID Metadata Documents (CIMD), as the MCP specification now does, fall
+back to registering: the authorization server does not advertise CIMD, which the library it is built
+on has only as an experiment.
+
+### Settings
+
+| Where                                       | Variables                                                                                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GraphQL server (`packages/server`)          | `AUTH_PUBLIC_URL` and `FRONTEND_URL` (sign-in at Accounter), `MCP_RESOURCE_URL` (the connector's address, with `/mcp`), `MCP_SERVER_SECRET`          |
+| MCP server (this package)                   | `MCP_PUBLIC_BASE_URL` (the same address without `/mcp`), and `AUTH_PUBLIC_URL` and `MCP_SERVER_SECRET` with the same values as on the GraphQL server |
+| Web app (`packages/client`), when it builds | `AUTH_SESSIONS=1`. The page that asks the person is part of the web app, and exists only when people sign in to the web app at Accounter too         |
+
+Check from the outside:
+
+```bash
+# authorization_servers must be the GraphQL server
+curl -s https://mcp.example.com/.well-known/oauth-protected-resource/mcp
+# issuer and registration_endpoint must be on the same address
+curl -s https://api.example.com/.well-known/oauth-authorization-server
+```
+
+### Clients that do not register themselves
+
+- **One that takes a header:** the user makes an access token on their account page in Accounter,
+  and sends it as `Authorization: Bearer acct_pat_…`. It has an expiry date, only reads unless they
+  choose otherwise, and can be limited to some of their businesses.
+- **One that wants a client ID:** register it once by hand, with the redirect URI its documentation
+  names, and give out the `client_id` from the answer. A registration that nobody connects with is
+  deleted after 30 days.
+
+  ```bash
+  curl -s https://api.example.com/oauth/register -H 'Content-Type: application/json' \
+    -d '{"client_name":"Example assistant","redirect_uris":["https://assistant.example/callback"]}'
+  ```
+
+- **One that insists on a client secret** cannot sign in here. If it takes a header, use an access
+  token.
+
+### Moving over from Auth0
+
+1. First let people sign in to the web app at Accounter
+   ([`docs/architecture/authentication.md`](../../../docs/architecture/authentication.md#turning-it-on)).
+2. Set the variables above. Keep `AUTH0_ISSUER_URL` and `AUTH0_AUDIENCE` on the MCP server, so that
+   assistants which are connected now go on working with the tokens they have.
+3. Connect Claude and Cursor again, as a test.
+4. Tell the people who use the connector. An assistant that looks up where to sign in finds
+   Accounter from now on and asks for a new sign-in. **A connector that was added with a client ID
+   from this guide has to be removed and added again without one**: Accounter does not know the IDs
+   of Auth0.
+5. Watch the `tool_call` lines in the log ([runbook](./operations-runbook.md#3-logs)). A `userId`
+   with a `|` in it came with a token of Auth0. When there has been none for 30 days, remove the two
+   Auth0 variables, and then the Auth0 applications.
+
+Going back is removing `AUTH_PUBLIC_URL` and `MCP_SERVER_SECRET` from the MCP server. Assistants
+that signed in at Accounter then have to connect again.
+
+### When a client cannot connect
+
+| Symptom                                                                                  | Cause                                                                                                                                              | Fix                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accounter shows a page that the app is not known                                         | The client sent a client ID of Auth0, or one that was deleted because nobody connected with it for 30 days.                                        | Remove the connector and add it again without a client ID.                                                                                                                                                  |
+| `invalid_redirect_uri` when registering                                                  | The redirect URI is plain `http` on another host, has a fragment, or uses a short scheme that is not on our list.                                  | The client has to use `https`, localhost, or a scheme that is a domain name in reverse. For an app that people do use, add its scheme to `APP_SCHEMES` in `packages/server/src/auth/oauth/registration.ts`. |
+| `429` when registering, or "Too many attempts" when connecting                           | More than 200 registrations, or 100 connections started, in an hour from one network, which many people may share when a service does it for them. | Wait. If it is not abuse, raise the limit in `packages/server/src/auth/oauth/server.ts`.                                                                                                                    |
+| The client reports `invalid_target`, or sign-in succeeds and every call fails with `401` | `MCP_RESOURCE_URL` on the GraphQL server is not the connector's address.                                                                           | Set it to `<MCP_PUBLIC_BASE_URL>/mcp`.                                                                                                                                                                      |
+| Sign-in succeeds, then every call fails with `500`                                       | `MCP_SERVER_SECRET` differs between the two servers.                                                                                               | Set the same value on both.                                                                                                                                                                                 |
+| Signed in, but "cannot read the books of any business"                                   | The person is in no business, or their role does not read books (an employee, for example).                                                        | Invite them, or change their role, under Access Management.                                                                                                                                                 |
+| "This access is only for reading"                                                        | They allowed the app only to read.                                                                                                                 | Connect the app again and allow changes.                                                                                                                                                                    |
+| Accounter asks to sign in again before it shows the app's question                       | Connecting an app needs a sign-in in the last 15 minutes.                                                                                          | Sign in. The question comes next.                                                                                                                                                                           |
+
+## With Auth0
+
+### How it works
 
 The MCP server is only an OAuth protected resource. Auth0 is the authorization server, and the
 server checks a token's issuer, audience and signature, not which client requested it. So connecting
@@ -34,7 +130,7 @@ ignores the RFC 8707 `resource` parameter MCP clients send and uses the tenant D
 which is that same API (gap 3 in
 [`connector-gaps-and-decisions.md`](./connector-gaps-and-decisions.md)).
 
-## Claude (claude.ai / Claude Desktop)
+### Claude (claude.ai / Claude Desktop)
 
 **Customize → Connectors → Add → Add custom connector**
 
@@ -60,7 +156,7 @@ documentation as of 2026-12-08; the client ID and the callback are unchanged.
 A connector added in Claude is also available in Claude Code when the user signs in there with the
 same Claude account, with no Auth0 app of its own.
 
-## Cursor
+### Cursor
 
 Cursor's documentation now calls the product Grok Build (cursor.com/docs redirects to
 docs.grok.com). The configuration file, its keys and the desktop callback are the same. Its web and
@@ -91,14 +187,14 @@ in the app's Allowed Callback URLs: only the desktop app is supported.
 4. Cursor should list `accounter_search`, `accounter_query` and `accounter_feedback`, and
    `accounter_mutate` where the server enables writes (`MCP_ENABLE_WRITE_TOOLS`).
 
-## Checking a connection
+### Checking a connection
 
 - **Auth0 Logs** (Dashboard → Monitoring → Logs), filtered by the app's client ID: a sign-in shows
   `s` then `seacft` (code exchanged for a token); later refreshes show `sertft`.
 - **`GET /metrics`** on the MCP server: entries under `requestsTotal`, and nothing new under
   `authFailuresTotal`.
 
-## Troubleshooting
+### Troubleshooting
 
 | Symptom                                                    | Cause                                                                                                                                       | Fix                                                                                                                       |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -108,9 +204,9 @@ in the app's Allowed Callback URLs: only the desktop app is supported.
 | `feacft` in Auth0 Logs                                     | The code exchange failed, usually because the client sent a secret (or the app expects one). These apps take none.                          | Remove the client secret from the client; check the app's authentication method is None.                                  |
 | Works, then asks to reconnect                              | Refresh tokens expire after 30 days, or 15 days without use.                                                                                | Expected — reconnect. Anything sooner: see playbook E in [`operations-runbook.md`](./operations-runbook.md).              |
 | Connection or tool calls fail with `401`                   | Token rejected by the MCP server.                                                                                                           | Playbook A in [`operations-runbook.md`](./operations-runbook.md).                                                         |
-| Signed in, but no businesses                               | The user's Auth0 `sub` is not mapped in `business_users.auth0_user_id`.                                                                     | See the identity model in [`docs/operations/auth0-runbook.md`](../../../docs/operations/auth0-runbook.md#identity-model). |
+| Signed in, but no businesses                               | The Auth0 login they used is not one that their account has.                                                                                | See the identity model in [`docs/operations/auth0-runbook.md`](../../../docs/operations/auth0-runbook.md#identity-model). |
 
-### Dynamic Client Registration (current behaviour)
+#### Dynamic Client Registration (current behaviour)
 
 Dynamic Client Registration (DCR) is enabled on the tenant. A client that connects without a client
 ID can register itself, but the result is a **third-party** client, and the Accounter API only
@@ -118,7 +214,7 @@ accepts apps authorized one by one. Such a client signs in successfully and then
 authorized". That is expected under the current tenant settings. Whether to keep DCR, and whether
 self-registered clients should get API access, is open in #4616.
 
-## Tenant configuration record
+### Tenant configuration record
 
 There is no Auth0 config-as-code, so this is the record. Production tenant, as of 2026-10-18.
 
@@ -141,7 +237,7 @@ access policy is per-app authorization; DCR is on (see above). The API's auto-cr
 application (`jTQFYG0Jgzoj5HlQzB2YNiRbfiB8dYJh`), which earlier docs named as the Claude connector,
 no longer exists.
 
-## Adding another static-client MCP host
+### Adding another static-client MCP host
 
 For operators. It is the production tenant: record each value before you change it, and update the
 record above afterwards.
@@ -167,7 +263,7 @@ record above afterwards.
 Leave the existing apps alone: don't add another client's callbacks to them, and don't change
 tenant-wide settings (Default Audience, DCR, default client grants).
 
-### Not yet configured
+#### Not yet configured
 
 These clients have no Auth0 app yet. What follows is from each client's own documentation, read on
 2026-12-08, and is **unverified against our tenant**: confirm the exact `redirect_uri` from the
@@ -187,20 +283,3 @@ Auth0 `f` log on the first attempt.
 | Copilot Studio, Microsoft 365 Copilot | Manual OAuth: client ID, client secret, endpoints                                                | Shown after the tool is created; declarative agents use `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect`          | They ask for a client secret, which the policy above rules out. Needs a decision before an app is created.                                 |
 | Gemini Enterprise                     | Client ID and client secret, both listed as required                                             | `https://vertexaisearch.cloud.google.com/oauth-redirect`                                                                       | The same decision about a secret.                                                                                                          |
 | Mistral Vibe (formerly Le Chat)       | None: only automatic registration is documented                                                  | Not documented                                                                                                                 | Cannot connect under the policy above.                                                                                                     |
-
-### An alternative to one app per client
-
-The MCP authorization specification now asks a client to try, in this order: credentials registered
-in advance, a Client ID Metadata Document (CIMD), Dynamic Client Registration, and it marks Dynamic
-Client Registration as deprecated
-([client registration](https://modelcontextprotocol.io/specification/latest/basic/authorization/client-registration)).
-Claude, ChatGPT, VS Code and Antigravity document CIMD support, and Auth0 documents it as well
-([CIMD overview](https://auth0.com/docs/get-started/auth0-overview/create-applications/cimd-overview)),
-with the dynamic form in Early Access.
-
-With CIMD a client identifies itself by a URL it publishes, so a host would not need an app created
-here by hand. It does not remove the decision #4616 is about: Auth0 registers a CIMD client as a
-third-party application, and the Accounter API accepts only applications authorized one by one. It
-would also change which client the hosts that prefer CIMD use, Claude among them, once the tenant
-advertises it. Nothing on the tenant has been changed for this; it is recorded here as an option to
-weigh with #4616.

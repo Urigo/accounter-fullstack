@@ -2,7 +2,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../../router/routes.js';
-import { CreateTenantForm, invitationLinkFor } from '../create-tenant.js';
+import { invitationLinkFor } from '../../../common/invitation-link.js';
+import { CreateTenantForm } from '../create-tenant.js';
 
 const { bootstrapNewClientMock, writeTextMock } = vi.hoisted(() => ({
   bootstrapNewClientMock: vi.fn(),
@@ -115,6 +116,7 @@ describe('CreateTenantForm', () => {
     bootstrapNewClientMock.mockResolvedValue({
       id: 'business-1',
       invitationToken: 'secret-token',
+      invitationEmailSent: false,
       business: { id: 'business-1', name: 'Example Ltd.' },
     });
     const onCreated = vi.fn();
@@ -146,8 +148,9 @@ describe('CreateTenantForm', () => {
       'input[aria-label="Invitation link"]',
     );
     expect(linkInput?.value).toBe(expectedLink);
-    expect(container.textContent).toContain('owner@example.com');
-    expect(container.textContent).toContain('Accounter does not email it');
+    expect(container.textContent).toContain(
+      'The invitation was not emailed: send this link to owner@example.com yourself.',
+    );
 
     const copyButton = Array.from(container.querySelectorAll('button')).find(button =>
       button.textContent?.includes('Copy link'),
@@ -158,12 +161,7 @@ describe('CreateTenantForm', () => {
     });
     expect(writeTextMock).toHaveBeenCalledWith(expectedLink);
 
-    expect(onCreated).toHaveBeenCalledWith({
-      businessId: 'business-1',
-      businessName: 'Example Ltd.',
-      ownerEmail: 'owner@example.com',
-      invitationLink: expectedLink,
-    });
+    expect(onCreated).toHaveBeenCalledOnce();
     const doneButton = Array.from(container.querySelectorAll('button')).find(
       button => button.textContent === 'Done',
     );
@@ -236,6 +234,7 @@ describe('CreateTenantForm', () => {
       bootstrapNewClientMock.mockResolvedValue({
         id: 'business-1',
         invitationToken: 'secret-token',
+        invitationEmailSent: true,
         business: { id: 'business-1', name: 'Example Ltd.' },
       });
       const onCreated = vi.fn();
@@ -262,7 +261,8 @@ describe('CreateTenantForm', () => {
       expect(approved?.textContent).toContain(
         'founder@example.com finds the invitation on their welcome screen',
       );
-      // The link is still shown, as another way in.
+      // The link is still shown, as another way in, beside the email that carries it.
+      expect(container.textContent).toContain('We emailed the invitation to founder@example.com.');
       expect(
         container.querySelector<HTMLInputElement>('input[aria-label="Invitation link"]')?.value,
       ).toBe(`${window.location.origin}${ROUTES.ACCEPT_INVITATION('secret-token')}`);

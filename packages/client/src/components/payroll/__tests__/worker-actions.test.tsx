@@ -1,0 +1,102 @@
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkerEmploymentType } from '../../../gql/schema-types.js';
+import { resetMutationDedupe } from '../../../helpers/mutation-dedupe.js';
+import type { WorkerActions_worker$data } from '../../../relay/__generated__/WorkerActions_worker.graphql.js';
+import { createTestEnvironment, type TestPayload } from '../../../relay/testing-environment.js';
+import { fragmentKey } from '../../../relay/testing.js';
+import { clickOn, fillIn } from '../../../test-utils/forms.js';
+import { renderWithRouter } from '../../../test-utils/render-with-router.js';
+import { WorkerActions } from '../worker/worker-actions.js';
+
+const { current, toast } = vi.hoisted(() => ({
+  current: { environment: null as unknown },
+  toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+vi.mock('../../../relay/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
+vi.mock('sonner', () => ({ toast }));
+
+const WORKER: Omit<WorkerActions_worker$data, ' $fragmentType'> = {
+  id: 'worker-1',
+  name: 'Noa Example',
+  employmentType: WorkerEmploymentType.IsraeliEmployee,
+  email: null,
+  hasLogin: false,
+  invitationPending: false,
+  payslipConsent: null,
+};
+
+const REFUSED: TestPayload = {
+  data: null,
+  errors: [{ message: 'Removed before', extensions: { code: 'REMOVED_MEMBER' } }],
+};
+const INVITED: TestPayload = {
+  data: {
+    setUpWorkerSelfService: {
+      worker: { ...WORKER, invitationPending: true },
+      invitation: {
+        id: 'invitation-1',
+        email: 'noa@example.com',
+        token: 'invitation-token',
+        emailSent: true,
+      },
+    },
+  },
+};
+
+const onChange = vi.fn();
+let asked: object[];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetMutationDedupe();
+  asked = [];
+});
+
+const settle = (): Promise<void> =>
+  act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  });
+
+const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"]')!;
+
+describe('inviting a worker to self-service', () => {
+  it('asks whose address it is, when somebody who was removed signs in with it', async () => {
+    const answers = [REFUSED, INVITED];
+    current.environment = createTestEnvironment((_operation, variables) => {
+      asked.push(variables);
+      return answers.shift()!;
+    });
+    const { container } = renderWithRouter(
+      <WorkerActions worker={fragmentKey(WORKER)} isOwner onChange={onChange} />,
+    );
+
+    await clickOn(container, 'Invite to self-service');
+    await fillIn(dialog(), 'input[type="email"]', 'noa@example.com');
+    await settle();
+    expect(dialog().textContent).toContain('Is noa@example.com still the same person?');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await clickOn(dialog(), 'Yes, invite them');
+    await settle();
+    expect(asked).toEqual(
+      [false, true].map(inviteRemovedMember => ({
+        workerId: 'worker-1',
+        email: 'noa@example.com',
+        inviteRemovedMember,
+      })),
+    );
+    expect(dialog().textContent).toContain('We emailed the invitation to noa@example.com.');
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+});

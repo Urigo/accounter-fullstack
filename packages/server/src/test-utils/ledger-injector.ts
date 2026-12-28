@@ -124,12 +124,14 @@ export function createLedgerTestContext(options: {
           tenantAwareDB,
           adminContextProvider,
           new CoinMarketCapProvider(),
+          authContextProvider,
         );
       case ExchangeProvider: {
         const crypto = new CryptoExchangeProvider(
           tenantAwareDB,
           adminContextProvider,
           new CoinMarketCapProvider(),
+          authContextProvider,
         );
         const fiat = new FiatExchangeProvider(dbProvider);
         const exchangeProvider = new ExchangeProvider(crypto, fiat, adminContextProvider);

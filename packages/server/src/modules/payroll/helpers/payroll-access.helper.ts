@@ -21,6 +21,8 @@ export interface PayrollCaller {
   businessId: string;
   /** an AI agent sent the request on the user's behalf (it carries `X-Agent-Client`) */
   isAgent?: boolean;
+  /** the caller's credentials allow only reading: what a read would store on the way is left out */
+  readOnly?: boolean;
 }
 
 export type PayrollFormKind = 'FORM_101' | 'FORM_106' | 'FORM_102' | 'FORM_126' | 'PAYSLIP';
@@ -50,11 +52,11 @@ export function canReviewPayroll(caller: PayrollCaller): boolean {
 /**
  * Whether the caller may attach a month's payroll to the salary charge that paid it, by generating
  * the ledger of that charge (`attachPayrollToCharge`): the business owner or its accountant, in
- * person. It finalizes the month, so an agent may not. `finalizePayrollRun`, which finalizes a run
- * onto a charge that someone chooses, stays the owner's.
+ * person. It finalizes the month, so an agent may not, and neither may credentials that only read.
+ * `finalizePayrollRun`, which finalizes a run onto a charge that someone chooses, stays the owner's.
  */
 export function canAttachPayroll(caller: PayrollCaller): boolean {
-  return canReviewPayroll(caller) && !caller.isAgent;
+  return canReviewPayroll(caller) && !caller.isAgent && !caller.readOnly;
 }
 
 export function assertCanManagePayroll(caller: PayrollCaller): void {

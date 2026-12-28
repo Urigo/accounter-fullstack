@@ -7,8 +7,8 @@ export default gql`
   }
 
   extend type Mutation {
-    " Create a new tenant: its business, its settings and an invitation for its owner. Super-admin only "
-    bootstrapNewClient(input: BootstrapClientInput!): BootstrapClientResult!
+    " Create a tenant with its reference data and invite its owner. Super-admin only "
+    bootstrapNewClient(input: BootstrapClientInput!): BootstrapClientResult! @requiresSignIn
     " Import the accounts of a uniform-format export (BKMVDATA, and optionally its INI file) into a business: each account becomes a business, and missing sort codes are added. Nothing is imported when the file is invalid "
     importShaamFile(ownerId: ID!, bkmvdata: FileScalar!, ini: FileScalar): ImportShaamFileResult!
       @requiresAuth
@@ -38,7 +38,10 @@ export default gql`
   type BootstrapClientResult {
     id: ID!
     business: Business!
+    " the secret part of the owner's invitation link, /accept-invitation/<token> "
     invitationToken: String!
+    " whether the owner was emailed the invitation; when not, its link has to be passed on by hand "
+    invitationEmailSent: Boolean!
     adminContext: AdminContextInfo!
   }
 

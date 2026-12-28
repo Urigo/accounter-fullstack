@@ -100,6 +100,26 @@ describe('TenantAwareDBClient', () => {
       expect(mockPoolClient.release).toHaveBeenCalled();
     });
 
+    it.each([
+      ['query', 'BEGIN READ ONLY'],
+      [null, 'BEGIN READ ONLY'],
+      ['mutation', 'BEGIN'],
+    ] as const)('opens the session of a caller who may only read, in a %s, with %s', async (operationType, begin) => {
+      vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [] } as any);
+      mockAuthContext.readOnly = true;
+      mockContext.dbRequest!.operationType = operationType;
+
+      await tenantDBClient.query('SELECT 1');
+      await tenantDBClient.transaction(async client => client.query('SELECT 2'));
+      await tenantDBClient.query('SELECT 3');
+
+      const begins = vi
+        .mocked(mockPoolClient.query)
+        .mock.calls.map(([text]) => String(text))
+        .filter(text => text.startsWith('BEGIN'));
+      expect(new Set(begins)).toEqual(new Set([begin]));
+    });
+
     it('should reuse the open session across sequential read queries', async () => {
       vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [] } as any);
 

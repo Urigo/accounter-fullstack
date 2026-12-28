@@ -135,13 +135,13 @@ describe('API key management', () => {
 
     expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
     const auditEvent = mockAuditProvider.log.mock.calls[0][0];
-    expect(JSON.stringify(auditEvent)).not.toContain({
-        action: 'API_KEY_REVOKED',
-        entity: 'ApiKey',
-        entityId: 'key-1',
-        ownerId: 'business-123',
-        userId: 'owner-user-id',
-      });
+    expect(auditEvent).toMatchObject({
+      action: 'API_KEY_REVOKED',
+      entity: 'ApiKey',
+      entityId: 'key-1',
+      ownerId: 'business-123',
+      userId: 'owner-user-id',
+    });
   });
 
   it('revokeApiKey returns false when key does not exist or already revoked', async () => {
@@ -169,9 +169,9 @@ describe('API key management', () => {
     setLogWriter(line => lines.push(line));
     const fkError = Object.assign(
       new Error(
-        'insert or update on table "audit_logs" violates foreign key constraint "audit_logs_user_business_fkey"',
+        'insert or update on table "api_keys" violates foreign key constraint "api_keys_business_id_fkey"',
       ),
-      { code: '23503', constraint: 'audit_logs_user_business_fkey' },
+      { code: '23503', constraint: 'api_keys_business_id_fkey' },
     );
     mockDb.query.mockRejectedValueOnce(fkError);
 
@@ -183,13 +183,13 @@ describe('API key management', () => {
           error instanceof GraphQLError &&
           error.extensions?.code === 'API_KEY_REVOCATION_FAILED' &&
           error.message ===
-            'Failed to revoke API key: your user is not a member of the selected business',
+            'Failed to revoke API key: the selected business was not found',
       );
       const record = JSON.parse(lines.at(-1) ?? '{}');
       expect(record).toMatchObject({
         level: 'error',
         msg: 'api-key-revoke-failed',
-        constraint: 'audit_logs_user_business_fkey',
+        constraint: 'api_keys_business_id_fkey',
         error: { code: '23503' },
       });
     } finally {

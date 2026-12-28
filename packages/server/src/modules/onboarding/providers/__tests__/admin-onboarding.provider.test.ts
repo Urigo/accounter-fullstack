@@ -6,7 +6,7 @@ import { AdminOnboardingProvider, type BootstrapClientInput } from '../admin-onb
 /**
  * `AdminBusiness.governmentId` and `registrationDate` are non-null, so a tenant is never created
  * without them. These tests stop the bootstrap right after the admin business is written: what
- * follows (authorities, tax categories, Auth0, the invitation) is not about these two values.
+ * follows (authorities, tax categories, the invitation) is not about these two values.
  */
 
 const STOP = new Error('stop after the admin business');
@@ -128,19 +128,17 @@ describe('AdminOnboardingProvider.bootstrapNewClient', () => {
 });
 
 /**
- * A tenant created for a workspace request (`workspaceRequestId`). These run the bootstrap to its
- * end, with every write mocked: what matters is who is invited, that no Auth0 user is created for
- * someone who already signed in, and that the request is approved with the tenant or not at all.
+ * The bootstrap to its end, with every write mocked: who is invited, that they are told only once
+ * everything is saved, and that a workspace request is approved with its tenant or not at all.
  */
 
 const REQUEST_ID = '00000000-0000-0000-0000-00000000aa01';
-const REQUESTER = {
-  id: REQUEST_ID,
-  auth0UserId: 'google-oauth2|asker',
-  email: 'asker@example.com',
-};
+const REQUESTER = { id: REQUEST_ID, email: 'asker@example.com' };
+const INVITATION = { id: 'invitation-1', token: 'token' };
 
 function setupThrough({ request = REQUESTER as typeof REQUESTER | Error } = {}) {
+  /** What happened, in order. */
+  const events: string[] = [];
   const client = {
     query: vi.fn(async (text: unknown) => {
       const sql = String(text);
@@ -153,7 +151,13 @@ function setupThrough({ request = REQUESTER as typeof REQUESTER | Error } = {}) 
       return { rows: [], rowCount: 0 };
     }),
   };
-  const db = { transaction: vi.fn(async (run: (c: typeof client) => unknown) => run(client)) };
+  const db = {
+    transaction: vi.fn(async (run: (c: typeof client) => unknown) => {
+      const result = await run(client);
+      events.push('committed');
+      return result;
+    }),
+  };
   const entityEnsure = {
     ensureCountry: vi.fn(async () => undefined),
     ensureFinancialEntity: vi.fn(async (entity: { name: string }) => ({ id: `id-${entity.name}` })),
@@ -166,13 +170,19 @@ function setupThrough({ request = REQUESTER as typeof REQUESTER | Error } = {}) 
     insertAdminBusiness: vi.fn(async () => undefined),
     updateAdminBusiness: vi.fn(async () => ({})),
   };
-  const auth0 = {
-    createBlockedUser: vi.fn(async () => ({ userId: 'auth0|placeholder', created: true })),
+  const invitations = {
+    insertInvitation: vi.fn(async (_invitation: object) => {
+      events.push('invited');
+      return INVITATION;
+    }),
   };
-  const invitations = { insertInvitation: vi.fn(async (_invitation: object) => ({ token: 'token' })) };
-  const superAdmin = {
-    requireSuperAdmin: vi.fn(async () => ({ userId: 'super-admin', auth0UserId: 'auth0|super' })),
+  const delivery = {
+    deliver: vi.fn(async (_invitation: object) => {
+      events.push('emailed');
+      return true;
+    }),
   };
+  const superAdmin = { requireSuperAdmin: vi.fn(async () => ({ userId: 'super-admin' })) };
   const workspaceRequests = {
     lockOpenRequest: vi.fn(async (_id: string, _client: unknown) => {
       if (request instanceof Error) {
@@ -180,7 +190,9 @@ function setupThrough({ request = REQUESTER as typeof REQUESTER | Error } = {}) 
       }
       return request;
     }),
-    markApproved: vi.fn(async (_id: string, _businessId: string, _client: unknown) => undefined),
+    markApproved: vi.fn(async (_id: string, _businessId: string, _client: unknown) => {
+      events.push('approved');
+    }),
   };
 
   const provider = new AdminOnboardingProvider(
@@ -189,17 +201,47 @@ function setupThrough({ request = REQUESTER as typeof REQUESTER | Error } = {}) 
     adminContext as never,
     businessUsers as never,
     adminBusinesses as never,
-    auth0 as never,
     invitations as never,
+    delivery as never,
     superAdmin as never,
     workspaceRequests as never,
   );
-  return { provider, client, entityEnsure, auth0, invitations, workspaceRequests };
+  return { provider, client, events, entityEnsure, delivery, invitations, workspaceRequests };
 }
 
+describe('AdminOnboardingProvider.bootstrapNewClient: the owner', () => {
+  it('is invited by email once the tenant is saved', async () => {
+    const { provider, events, delivery, invitations, workspaceRequests } = setupThrough();
+
+    const result = await provider.bootstrapNewClient({ ...INPUT, ownerEmail: ' Owner@Example.com ' });
+
+    expect(result).toMatchObject({ invitationToken: 'token', invitationEmailSent: true });
+    expect(invitations.insertInvitation).toHaveBeenCalledExactlyOnceWith({
+      email: 'owner@example.com',
+      roleId: 'business_owner',
+      invitedByUserId: 'super-admin',
+      ownerId: result.adminEntityId,
+    });
+    expect(delivery.deliver).toHaveBeenCalledExactlyOnceWith(INVITATION);
+    expect(events).toEqual(['invited', 'committed', 'emailed']);
+    expect(workspaceRequests.lockOpenRequest).not.toHaveBeenCalled();
+    expect(workspaceRequests.markApproved).not.toHaveBeenCalled();
+  });
+
+  it('can be sent the link by hand when the email did not go out', async () => {
+    const { provider, delivery } = setupThrough();
+    delivery.deliver.mockResolvedValue(false);
+
+    await expect(provider.bootstrapNewClient(INPUT)).resolves.toMatchObject({
+      invitationToken: 'token',
+      invitationEmailSent: false,
+    });
+  });
+});
+
 describe('AdminOnboardingProvider.bootstrapNewClient for a workspace request', () => {
-  it('invites the login that asked, creates no Auth0 user, and approves the request with the tenant', async () => {
-    const { provider, client, auth0, invitations, workspaceRequests } = setupThrough();
+  it('invites whoever asked, and approves the request with the tenant', async () => {
+    const { provider, client, events, invitations, workspaceRequests } = setupThrough();
 
     const result = await provider.bootstrapNewClient({
       ...INPUT,
@@ -209,31 +251,20 @@ describe('AdminOnboardingProvider.bootstrapNewClient for a workspace request', (
     });
 
     expect(workspaceRequests.lockOpenRequest).toHaveBeenCalledWith(REQUEST_ID, client);
-    // The requester signed in to ask, so their login exists: no lookup by email in Auth0, and no
-    // blocked placeholder user beside the login they use.
-    expect(auth0.createBlockedUser).not.toHaveBeenCalled();
     expect(invitations.insertInvitation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: 'asker@example.com',
-        auth0UserId: 'google-oauth2|asker',
-        auth0UserCreated: false,
-        roleId: 'business_owner',
-        ownerId: result.adminEntityId,
-      }),
+      expect.objectContaining({ email: 'asker@example.com', ownerId: result.adminEntityId }),
     );
     expect(workspaceRequests.markApproved).toHaveBeenCalledWith(
       REQUEST_ID,
       result.adminEntityId,
       client,
     );
-    // Approved only once the invitation exists.
-    expect(workspaceRequests.markApproved.mock.invocationCallOrder[0]).toBeGreaterThan(
-      invitations.insertInvitation.mock.invocationCallOrder[0]!,
-    );
+    // Approved only once the invitation exists, and in the same transaction.
+    expect(events).toEqual(['invited', 'approved', 'committed', 'emailed']);
   });
 
   it('refuses an owner who is not the requester, before writing anything', async () => {
-    const { provider, entityEnsure, invitations, workspaceRequests } = setupThrough();
+    const { provider, events, entityEnsure } = setupThrough();
 
     const error = await provider
       .bootstrapNewClient({
@@ -247,15 +278,14 @@ describe('AdminOnboardingProvider.bootstrapNewClient for a workspace request', (
     expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
     expect((error as GraphQLError).message).toContain('asker@example.com');
     expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
-    expect(invitations.insertInvitation).not.toHaveBeenCalled();
-    expect(workspaceRequests.markApproved).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
   });
 
   it('refuses a request that is not open any more, before writing anything', async () => {
     const notOpen = new GraphQLError('This workspace request is not open', {
       extensions: { code: 'BAD_USER_INPUT' },
     });
-    const { provider, entityEnsure, workspaceRequests } = setupThrough({ request: notOpen });
+    const { provider, events, entityEnsure } = setupThrough({ request: notOpen });
 
     await expect(
       provider.bootstrapNewClient({
@@ -266,23 +296,6 @@ describe('AdminOnboardingProvider.bootstrapNewClient for a workspace request', (
     ).rejects.toBe(notOpen);
 
     expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
-    expect(workspaceRequests.markApproved).not.toHaveBeenCalled();
-  });
-
-  it('without a request, finds or creates the owner in Auth0 as before and touches no request', async () => {
-    const { provider, auth0, invitations, workspaceRequests } = setupThrough();
-
-    await provider.bootstrapNewClient(INPUT);
-
-    expect(auth0.createBlockedUser).toHaveBeenCalledWith('owner@example.com');
-    expect(invitations.insertInvitation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: 'owner@example.com',
-        auth0UserId: 'auth0|placeholder',
-        auth0UserCreated: true,
-      }),
-    );
-    expect(workspaceRequests.lockOpenRequest).not.toHaveBeenCalled();
-    expect(workspaceRequests.markApproved).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
   });
 });

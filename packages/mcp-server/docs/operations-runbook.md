@@ -14,10 +14,11 @@ the mutation fields of every operation.
 - **Endpoints**:
   - `GET /health` — liveness/readiness (no auth).
   - `GET /metrics` — in-process telemetry snapshot (JSON, no auth).
-  - `GET /.well-known/oauth-protected-resource` — RFC 9728 discovery (no auth).
+  - `GET /.well-known/oauth-protected-resource/mcp` — RFC 9728 discovery (no auth); the root
+    `/.well-known/oauth-protected-resource` serves the same document as an alias.
   - `GET|POST /mcp` — MCP transport (JSON-RPC 2.0), bearer-authenticated.
 - **Kill-switch**: `MCP_ENABLED=0` disables only the MCP transport (`/mcp`) and its OAuth metadata
-  route (both return `404`); `/health` and `/metrics` stay available.
+  routes (all return `404`); `/health` and `/metrics` stay available.
 - **Shutdown**: `SIGINT`/`SIGTERM` drains connections, then exits (forced after a grace period).
 
 ## 2. Key metrics (`GET /metrics`)
@@ -207,7 +208,7 @@ Common fields:
 | `tool`              | Registered tool name.                                                                                                                                                                                                    |
 | `outcome`           | Same label set as the `requestsTotal` metric (`success`, `validation_error`, …).                                                                                                                                         |
 | `latencyMs`         | End-to-end time inside the executor.                                                                                                                                                                                     |
-| `userId`            | Auth0 subject of the caller.                                                                                                                                                                                             |
+| `userId`            | Who called: their account id when they signed in at Accounter, their Auth0 subject (it has a `\|` in it) when they signed in there, or `access-token:…` for an access token, whose owner only the GraphQL server knows.  |
 | `correlationId`     | Ties the call to its request and to the upstream GraphQL hop.                                                                                                                                                            |
 | `businessScopeSize` | Businesses in the resolved read scope. Present once the policy resolved a scope, **including a rate-limited call** (scope is resolved before the limiter runs); absent only for a validation or authorization rejection. |
 
@@ -277,14 +278,23 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
 ### A. Elevated `401`s / all calls failing auth
 
 1. Check `authFailuresTotal` split: `missing_token` vs `expired_token` vs `invalid_token`.
-2. `invalid_token` spike → verify `AUTH0_ISSUER_URL` and `AUTH0_AUDIENCE` match the tokens clients
-   present, and the tenant JWKS is reachable. A JWKS outage surfaces as a `5xx` (not `401`).
+2. `invalid_token` spike → read the `reason` in the log lines:
+   - A wrong `iss` or `aud`: compare the settings with the
+     [table of where they go](./connecting-clients.md#settings), or `AUTH0_ISSUER_URL` and
+     `AUTH0_AUDIENCE` for tokens of Auth0.
+   - `Upstream responded with status 401`: the token is genuine, and the GraphQL server no longer
+     takes it. Someone disconnected the assistant or revoked their access token. That is not an
+     incident unless it hits everyone.
+   - An outage of the JWKS endpoint surfaces as a `5xx`, not as a `401`.
 3. `expired_token` spike → tokens are aging out faster than clients refresh; the transport still
-   answers `401 invalid_token` (RFC 6750), but the metric is bucketed as `expired_token`. Check the
-   Auth0 access-token lifetime and that clients hold a working refresh token.
-4. A `missing_token` spike with prompt recovery (a `401` immediately followed by a
-   `/.well-known/oauth-protected-resource` fetch and a `200`) is the normal reconnect handshake, not
-   an incident.
+   answers `401 invalid_token` (RFC 6750), but the metric is bucketed as `expired_token`. Tokens of
+   Accounter last an hour. Check that clients refresh them: `POST /oauth/token` in the log of the
+   GraphQL server, and `oauth-request-refused` lines when it refuses.
+4. Every call fails with `500` right after a deploy, and the log says `Authentication required` →
+   `MCP_SERVER_SECRET` is not the same on this server and on the GraphQL server.
+5. A `missing_token` spike with prompt recovery (a `401` immediately followed by a
+   `/.well-known/oauth-protected-resource/mcp` fetch and a `200`) is the normal reconnect handshake,
+   not an incident.
 
 ### B. Elevated `UPSTREAM_ERROR` / `TIMEOUT_ERROR`
 
@@ -308,7 +318,13 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
 
 1. Treat as high severity. **Flip the kill-switch**: set `MCP_ENABLED=0` and restart — `/mcp` and
    its metadata route return `404` (`/health` and `/metrics` stay up).
-2. Memberships are resolved server-side from `business_users` via `myMemberships`; a call that names
+2. To end access without stopping everyone:
+   - **One person's assistant or token:** they disconnect it, or revoke it, on their account page.
+     It works at once. For someone who cannot, see "Ending someone's access" in the
+     [sign-in runbook](../../../docs/operations/sign-in-runbook.md).
+   - **Every assistant that signed in at Accounter:** change `MCP_SERVER_SECRET` on the GraphQL
+     server. It then refuses all of them until this server has the new value as well.
+3. Memberships are resolved server-side from `business_users` via `myMemberships`; a call that names
    a business outside them is refused before anything is sent. Verify the server-side rows and the
    caller's token.
 
@@ -337,11 +353,11 @@ Diagnosis checklist:
    or `499`/timeouts on `POST /mcp` when the user returned, confirm requests failing at the edge
    while the instance was unavailable. The app cannot log a request it never received.
 3. **Auth is a red herring here unless** `authFailuresTotal.expired_token` / `invalid_token` is
-   actually rising, or Auth0 logs show failed refresh (`type: fer`/`fert`). A lone `missing_token`
-   401 that immediately recovers via `/.well-known/oauth-protected-resource` → `200` is the _normal_
-   reconnect handshake, not a failure. Since 2026-10-18, connector refresh tokens also expire after
-   30 days, or 15 days unused, so a reconnect after that long is expected (see
-   [`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record)).
+   actually rising, or refreshing fails (`oauth-request-refused` in the GraphQL server's log; in
+   Auth0 logs, `type: fer`/`fert`). A lone `missing_token` 401 that immediately recovers via
+   `/.well-known/oauth-protected-resource/mcp` → `200` is the _normal_ reconnect handshake, not a
+   failure. A reconnect after 30 days without use is expected (with Auth0, after 15 days, and after
+   30 days in any case).
 
 **Fix: keep the instance always-on.** Run the connector on a hosting tier that does not spin down on
 idle (preferred), or keep it warm with an external pinger hitting `GET /health` more often than the
@@ -365,5 +381,6 @@ functioning; the hosting tier is the lever.
 ## 6. Configuration reference
 
 See [`packages/mcp-server/README.md`](../README.md#configuration) for the full env-var table.
-Required: `MCP_PUBLIC_BASE_URL`, `AUTH0_ISSUER_URL`, `AUTH0_AUDIENCE`, `GRAPHQL_UPSTREAM_URL`. The
-process fails fast at startup on any missing/malformed value.
+Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, and at least one of the pairs
+`AUTH_PUBLIC_URL` + `MCP_SERVER_SECRET` and `AUTH0_ISSUER_URL` + `AUTH0_AUDIENCE`. The process fails
+fast at startup on any missing/malformed value.

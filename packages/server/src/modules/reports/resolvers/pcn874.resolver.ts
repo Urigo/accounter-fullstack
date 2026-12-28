@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import { Repeater } from 'graphql-yoga';
 import { validatePcn874 } from '@accounter/pcn874-generator';
 import type { ResolversTypes } from '../../../__generated__/types.js';
@@ -9,9 +10,31 @@ import {
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { isReadOnlyAccess } from '../../auth/helpers/read-only-access.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { getPcn874String, isSamePcn874Content } from '../helpers/pcn.helper.js';
 import { VatReportProvider } from '../providers/vat-report.provider.js';
 import type { ReportsModule } from '../types.js';
+
+/**
+ * Keeps the first report of a month, which later ones are compared with. A report with no records
+ * is not kept, and nothing is for a caller who may only read.
+ */
+async function storeFirstReport(
+  injector: Injector,
+  report: { businessId: string; monthDate: TimelessDateString; content: string },
+): Promise<void> {
+  if (report.content.split('\n').length <= 2) {
+    return;
+  }
+  if (!validatePcn874(report.content)) {
+    throw new GraphQLError('Invalid PCN874 content');
+  }
+  if (await isReadOnlyAccess(injector.get(AuthContextProvider))) {
+    return;
+  }
+  await injector.get(VatReportProvider).insertReport(report);
+}
 
 export const pcn874Resolvers: ReportsModule.Resolvers = {
   Query: {
@@ -27,12 +50,8 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
         const existingContent = await injector
           .get(VatReportProvider)
           .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate]);
-        if (!existingContent && reportContent.split('\n').length > 2) {
-          if (!validatePcn874(reportContent)) {
-            throw new GraphQLError('Invalid PCN874 content');
-          }
-          // insert the report
-          await injector.get(VatReportProvider).insertReport({
+        if (!existingContent) {
+          await storeFirstReport(injector, {
             businessId: financialEntityId,
             monthDate,
             content: reportContent,
@@ -83,17 +102,11 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
                     : savedReport,
                 });
               } else {
-                if (generatedReport.split('\n').length > 2) {
-                  if (!validatePcn874(generatedReport)) {
-                    throw new GraphQLError('Invalid PCN874 content');
-                  }
-                  // insert the report
-                  await injector.get(VatReportProvider).insertReport({
-                    businessId: financialEntityId,
-                    monthDate,
-                    content: generatedReport,
-                  });
-                }
+                await storeFirstReport(injector, {
+                  businessId: financialEntityId,
+                  monthDate,
+                  content: generatedReport,
+                });
                 push({
                   id: `${monthDate}-${financialEntityId}`,
                   date: monthDate,

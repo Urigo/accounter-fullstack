@@ -4,8 +4,8 @@ import type { OnboardingModule } from '../types.js';
 
 /**
  * Who may do what is decided by the providers, not here: `WorkspaceRequestsProvider` reaches only
- * the rows of the request's own verified sign-in, and every method of
- * `AdminWorkspaceRequestsProvider` refuses anyone who is not a super-admin.
+ * the rows of whoever is signed in, and every method of `AdminWorkspaceRequestsProvider` refuses
+ * anyone who is not a super-admin.
  *
  * `requestWorkspace` and `Viewer.workspaceRequest` carry no `@requiresAuth`: that directive needs a
  * business membership, which is exactly what the people these exist for do not have.
