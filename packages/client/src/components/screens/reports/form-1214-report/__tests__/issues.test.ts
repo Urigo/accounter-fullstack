@@ -5,17 +5,17 @@ describe('form1214SectionOfPath', () => {
   it('maps a report input path to the page section that edits it', () => {
     expect(form1214SectionOfPath('shareholders[0].fullName')).toBe('shareholders');
     expect(form1214SectionOfPath('company.phone')).toBe('company');
-    expect(form1214SectionOfPath('preparer.name')).toBe('company');
+    expect(form1214SectionOfPath('preparer.name')).toBe('preparer');
     expect(form1214SectionOfPath('declarations.hasTaxPlanningAction')).toBe('declarations');
     expect(form1214SectionOfPath('relatedCompanies')).toBe('related-companies');
     expect(form1214SectionOfPath('rdInvestments[5]')).toBe('rd-investments');
     expect(form1214SectionOfPath('amounts["165"]')).toBe('amounts');
     expect(form1214SectionOfPath('amounts.165')).toBe('amounts');
-    expect(form1214SectionOfPath('attachments.donationReceiptsCount')).toBe('other-details');
-    expect(form1214SectionOfPath('bankAccount.branch')).toBe('other-details');
-    expect(form1214SectionOfPath('otherTaxableIncome.amount')).toBe('other-details');
-    expect(form1214SectionOfPath('capitalGainsSummary.reasons.otherText')).toBe('other-details');
-    expect(form1214SectionOfPath('qualifyingCompany.amortizationAmount')).toBe('other-details');
+    expect(form1214SectionOfPath('attachments.donationReceiptsCount')).toBe('amounts');
+    expect(form1214SectionOfPath('bankAccount.branch')).toBe('company');
+    expect(form1214SectionOfPath('otherTaxableIncome.amount')).toBe('amounts');
+    expect(form1214SectionOfPath('capitalGainsSummary.reasons.otherText')).toBe('amounts');
+    expect(form1214SectionOfPath('qualifyingCompany.amortizationAmount')).toBe('declarations');
   });
 
   it('has no section for unknown or missing paths', () => {

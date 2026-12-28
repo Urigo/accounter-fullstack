@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
@@ -17,7 +18,10 @@ import {
   computeCurrentTax,
   computeDeferredTax,
   researchAndDevelopmentForTax,
+  unsummarisedBusinessTripsWarning,
 } from '../tax.helper.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 const YEAR = 2025;
 const BANK_SORT_CODE = 100;
@@ -75,8 +79,12 @@ const adminContext = (ownerId: string) => ({
 function fakeInjector(
   taxExcludedCategoryIds: string[] = [],
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
+  businessTrips: Array<{ id: string; name: string }> = [],
+  undatedBusinessTrips: Array<{ id: string; name: string }> = [],
 ) {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       SortCodesProvider,
       { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } },
@@ -94,7 +102,19 @@ function fakeInjector(
         getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => businessTrips,
+        getUndatedBusinessTripsWithLedgerByDates: async () => undatedBusinessTrips,
+      },
+    ],
+    // the summary of every trip the fake gives fails, for lack of attendees. The real query gives
+    // no such trip (an integration test covers which trips it gives): any summary error will do
+    [
+      BusinessTripAttendeesProvider,
+      { getBusinessTripsAttendeesByBusinessTripIdLoader: { load: async () => [] } },
+    ],
     [
       TaxCategoriesProvider,
       {
@@ -220,6 +240,38 @@ describe('reserves (sort code 931 in the standard chart) in the tax computation'
     expect(reserves.amount).toBe(900);
     // 100 profit + 900 reserves − 300 (a third of the 2023 and 2024 reserves)
     expect(taxableIncomeAmount).toBe(700);
+  });
+});
+
+describe('business trips that could not be summarised', () => {
+  it('names them, as their excess expenses are missing from the amount', async () => {
+    const trips = [
+      { id: 'trip-1', name: 'Berlin 05/2025' },
+      { id: 'trip-2', name: 'New York 09/2025' },
+    ];
+    // a trip with no attendee dates is in no year: the tax computation only learns its name
+    const undated = [{ id: 'trip-3', name: 'Undated trip' }];
+    const result = await calculateYearTax(
+      fakeInjector([], STANDARD_SORT_CODES, trips, undated),
+      YEAR,
+      new Map([[YEAR, [revenue(1000)]]]),
+    );
+    expect(result.businessTripsExcessExpensesAmount).toBe(0);
+    expect(result.unsummarisedBusinessTrips).toEqual([
+      'Undated trip',
+      'Berlin 05/2025',
+      'New York 09/2025',
+    ]);
+    expect(unsummarisedBusinessTripsWarning(YEAR, result.unsummarisedBusinessTrips)).toBe(
+      `The excess expenses of ${YEAR} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: Undated trip, Berlin 05/2025, New York 09/2025. Complete the trips' attendees, dates and expenses`,
+    );
+  });
+
+  it('says nothing when every trip was summarised', async () => {
+    const result = await taxableIncome(new Map([[YEAR, [revenue(1000)]]]));
+    expect(result.unsummarisedBusinessTrips).toEqual([]);
+    expect(unsummarisedBusinessTripsWarning(YEAR, result.unsummarisedBusinessTrips)).toBeNull();
+    expect(unsummarisedBusinessTripsWarning(YEAR, undefined)).toBeNull();
   });
 });
 

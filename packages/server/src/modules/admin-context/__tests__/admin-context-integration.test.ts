@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import { LedgerYearEndBalancesProvider } from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
@@ -56,7 +57,8 @@ function createProvider(options: {
   } as unknown as AuthContextProvider;
 
   return {
-    provider: new AdminContextProvider(auth, db, new AuditLogsProvider(db), new LedgerRecordsLockProvider(db)),
+    provider: new AdminContextProvider(auth, db, new AuditLogsProvider(db), new LedgerRecordsLockProvider(db),
+    new LedgerYearEndBalancesProvider(db)),
     query,
     auth,
   };

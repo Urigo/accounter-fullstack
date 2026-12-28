@@ -30,6 +30,7 @@ const PAGES: readonly [name: string, url: (ids: PageIds) => string][] = [
   ['The business page', ids => `/businesses/${ids.businessId}`],
   ['The tax category page', ids => `/tax-categories/${ids.taxCategoryId}`],
   ['The VAT report', ids => `/reports/vat-monthly/${month}?business=${ids.ownerId}`],
+  ['The contracts page', () => '/businesses/contracts'],
   ['The balance report', ids => `/reports/balance?business=${ids.ownerId}&from=${month}-01`],
 ];
 

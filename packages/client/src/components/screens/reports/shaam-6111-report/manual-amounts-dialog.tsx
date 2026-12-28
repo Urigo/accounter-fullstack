@@ -84,6 +84,7 @@ export function ManualAmountsDialog({
               </span>
               <Input
                 type="number"
+                aria-label={`${line.label} (${line.code})`}
                 value={values[line.code] ?? ''}
                 onChange={event =>
                   setValues(previous => ({ ...previous, [line.code]: event.target.value }))

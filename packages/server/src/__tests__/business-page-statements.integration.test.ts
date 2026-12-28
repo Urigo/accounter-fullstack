@@ -251,7 +251,11 @@ const PAGE_QUERIES: PageQuery[] = [
   },
   {
     name: 'BusinessExtendedInfoQuery',
-    variables: s => ({ filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] } }),
+    // as the page asks: all years (no from date, so no opening balance to compute)
+    variables: s => ({
+      filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] },
+      withOpening: true,
+    }),
     budget: 11,
   },
   // The balance report, narrowed to the supplier: its figures, what is behind them, and the same

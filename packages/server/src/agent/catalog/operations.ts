@@ -33,6 +33,15 @@ const TRANSACTION_FIELDS = `
       counterparty { id name }
       account { id name }`;
 
+/** One row of the annual financial statements, with the year's figure and the prior year's. */
+const STATEMENT_ROW_FIELDS = `
+        key
+        kind
+        label
+        noteNumber
+        current { exact text }
+        prior { exact text }`;
+
 /** The money and parties of a document; they sit on two types that share no interface for them. */
 const DOCUMENT_FIELDS = `
       id
@@ -627,11 +636,10 @@ query ledgerRecords(
   {
     document: `
 """
-Ledger balance of a business (a supplier, a customer, any counterparty) or tax category over a
-date range: credit, debit and total (credit minus debit) in the local currency, and per foreign
-currency (no row for the local part). Use it for what is owed to a supplier, what a customer
-owes, or a trial balance. Not paginated, one row per entity: bound it with filters.businessIDs,
-fromDate and toDate.
+Ledger balance of a business or tax category over a date range: credit, debit and total (credit
+minus debit) in local currency, and per foreign currency. Use it for what is owed to a supplier,
+what a customer owes, or a trial balance. Not paginated, one row per entity: bound it with
+filters. priorYearsResult and periodResult are extra lines unless retainedEarningsAccount is set.
 """
 query ledgerBalances($filters: BusinessTransactionsFilter) {
   businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -642,6 +650,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
         credit { raw currency }
         debit { raw currency }
         total { raw currency }
+        openingBalance { raw currency }
+        closingBalance { raw currency }
         foreignCurrenciesSum {
           currency
           credit { raw currency }
@@ -649,6 +659,9 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           total { raw currency }
         }
       }
+      priorYearsResult { raw currency }
+      periodResult { raw currency }
+      retainedEarningsAccount { id name }
     }
     ... on CommonError { message }
   }
@@ -657,16 +670,17 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
   {
     document: `
 """
-Account card of a business or tax category: its statement from the ledger, one line per ledger
-record side with date, amount, counter account, reference and charge. Use it to reconcile
-against a supplier's (vendor's) or customer's own statement. amount is in local currency: credit
-positive, debit negative. Lines are grouped by charge, not by date. Not paginated: pass
-filters.businessIDs and dates.
+Account card of a business or tax category: one line per record side with date, amount, counter
+account, reference and charge. Use it to reconcile against a supplier's (vendor's) or customer's
+own statement. amount: local currency, credit positive, debit negative. Lines are grouped by
+charge, not by date. Not paginated: pass filters.businessIDs and dates. openingBalance: before
+fromDate.
 """
 query ledgerStatement($filters: BusinessTransactionsFilter!) {
   businessTransactionsFromLedgerRecords(filters: $filters) {
     __typename
     ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
+      openingBalance { raw currency }
       businessTransactions {
         invoiceDate
         reference
@@ -1213,6 +1227,78 @@ query balanceReportTransactions($filters: BalanceReportFilters!) {
         account { id name }
       }
     }
+  }
+}`,
+  },
+
+  {
+    document: `
+"""
+The annual financial statements (דוחות כספיים) of a year as they print: balance sheet (מאזן),
+profit and loss, retained earnings movement and notes, each figure beside the prior year's, and
+checks that name what is wrong. Null until the year has settings. In a figure, exact is the
+books' amount and text the printed one. $version FINAL reads the finalized copy.
+"""
+query annualFinancialStatements($year: Int!, $version: FinancialStatementsVersion = DRAFT) {
+  financialStatements(year: $year, version: $version) {
+    year
+    status
+    finalizedAt
+    finalizeReason
+    differsFromFinal
+    periodEnd
+    hasComparatives
+    priorSource
+    company { name registrationNumber }
+    balanceSheet {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    profitAndLoss {
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    retainedEarnings {
+      title
+      rows {${STATEMENT_ROW_FIELDS}
+      }
+    }
+    notes {
+      number
+      title
+      blocks {
+        __typename
+        ... on FinancialStatementsTextBlock { paragraphs }
+        ... on FinancialStatementsTableBlock { columns tableRows totalRow }
+        ... on FinancialStatementsBreakdownBlock {
+          rows {${STATEMENT_ROW_FIELDS}
+          }
+          total {${STATEMENT_ROW_FIELDS}
+          }
+        }
+      }
+    }
+    footnotes { marker text }
+    checks { key status message details }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Finalize a year's annual financial statements (דוחות כספיים): store the document as computed now
+as the final copy, which next year prints as its prior-year figures. A check with status FAIL,
+or a year that has not ended yet, refuses it unless $reason says why. Finalizing again replaces
+the copy. Destructive: the first call returns a preview and a confirmation token.
+"""
+mutation finalizeAnnualFinancialStatements($year: Int!, $reason: String) {
+  finalizeFinancialStatements(year: $year, reason: $reason) {
+    year
+    status
+    finalizedAt
+    finalizeReason
+    priorSource
+    checks { key status message }
   }
 }`,
   },

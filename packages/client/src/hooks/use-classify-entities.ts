@@ -28,6 +28,11 @@ export type ClassifyArgs = {
    * sort code has no sort code. `id` is what `failedIds` reports; `key` is the sort code's key.
    */
   sortCodes?: Array<{ id: string; key: number }>;
+  /**
+   * The tax year the change starts from: the earlier years keep the classification they were
+   * reported with. Without it the change covers every year.
+   */
+  fromYear?: number;
 };
 
 export type ClassifyResult = {
@@ -43,6 +48,12 @@ export type ClassifyResult = {
    * is then instructions the user has to read and act on, not a passing failure.
    */
   lockRefused?: boolean;
+  /**
+   * The first tax year the refused ones could be changed from without reopening the ledger: the
+   * year after the last one that has a locked record of any of them. Set only when every refusal
+   * names one.
+   */
+  earliestFromYear?: number;
 };
 
 type UseClassifyEntities = {
@@ -62,6 +73,8 @@ type LockRefusal = {
   entityIds: string[];
   /** The lock date to reopen the ledger to (`yyyy-MM-dd`), when the server names one. */
   reopenTo?: string;
+  /** The first tax year the change could start from instead, when the server names one. */
+  earliestFromYear?: number;
 };
 
 /** The ledger lock's refusal in a response, or nothing when it failed for another reason. */
@@ -71,13 +84,14 @@ function lockRefusalOf(error: ResponseError | undefined): LockRefusal | undefine
   if (!graphqlError || extensions?.code !== LEDGER_LOCK_CLASSIFICATION_ERROR) {
     return undefined;
   }
-  const { financialEntityIds, reopenTo } = extensions;
+  const { financialEntityIds, reopenTo, earliestFromYear } = extensions;
   return {
     message: graphqlError.message,
     entityIds: Array.isArray(financialEntityIds)
       ? financialEntityIds.filter((id): id is string => typeof id === 'string')
       : [],
     ...(typeof reopenTo === 'string' ? { reopenTo } : {}),
+    ...(typeof earliestFromYear === 'number' ? { earliestFromYear } : {}),
   };
 }
 
@@ -107,6 +121,7 @@ export function useClassifyEntities(): UseClassifyEntities {
       businessIds,
       taxCategoryIds,
       sortCodes = [],
+      fromYear,
     }: ClassifyArgs): Promise<ClassifyResult> => {
       const failedIds: string[] = [];
       let error: string | undefined;
@@ -115,16 +130,26 @@ export function useClassifyEntities(): UseClassifyEntities {
         error ??= message;
       };
       /** The ledger lock's refusals: how many entities each refused, and the date each names. */
-      const lockRefusals: Array<{ count: number; reopenTo?: string; message: string }> = [];
+      const lockRefusals: Array<{
+        count: number;
+        reopenTo?: string;
+        earliestFromYear?: number;
+        message: string;
+      }> = [];
       const failLocked = (ids: string[], refusal: LockRefusal): void => {
         fail(ids, refusal.message);
         lockRefusals.push({
           count: ids.length,
           message: refusal.message,
           ...(refusal.reopenTo ? { reopenTo: refusal.reopenTo } : {}),
+          ...(refusal.earliestFromYear ? { earliestFromYear: refusal.earliestFromYear } : {}),
         });
       };
-      const fields = field === 'irsCode' ? { irsCode: code } : { sortCode: code };
+      const dated = fromYear === undefined ? {} : { classificationFromYear: fromYear };
+      const fields = {
+        ...(field === 'irsCode' ? { irsCode: code } : { sortCode: code }),
+        ...dated,
+      };
 
       const businesses = async (): Promise<void> => {
         // The mutation is sequential and not atomic on the server, so a failure is contained to
@@ -196,7 +221,7 @@ export function useClassifyEntities(): UseClassifyEntities {
             try {
               const res = await updateSortCode({
                 key: item.key,
-                fields: { defaultIrsCode: code },
+                fields: { defaultIrsCode: code, ...dated },
               });
               const refusal = lockRefusalOf(res.error);
               if (refusal) {
@@ -234,7 +259,14 @@ export function useClassifyEntities(): UseClassifyEntities {
           { message: first.message, more, date: earliest },
         );
       }
-      return { failedIds, error, lockRefused: true };
+      // One year lets them all through: the latest of the years the refusals name.
+      const years = lockRefusals.flatMap(refusal => refusal.earliestFromYear ?? []);
+      return {
+        failedIds,
+        error,
+        lockRefused: true,
+        ...(years.length === lockRefusals.length ? { earliestFromYear: Math.max(...years) } : {}),
+      };
     },
     [batchUpdateBusinesses, updateTaxCategory, updateSortCode],
   );

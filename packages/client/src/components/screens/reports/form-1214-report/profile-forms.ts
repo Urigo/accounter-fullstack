@@ -476,26 +476,11 @@ const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
   ...FlagDeclarationKey[],
 ];
 
-export const FORM_6111_OBLIGATION_OPTIONS = [
-  {
-    value: Report1214Form6111Obligation.Obliged,
-    label: t('Turnover above the threshold: must file form 6111'),
-  },
-  { value: Report1214Form6111Obligation.NotObliged, label: t('Not obliged to file form 6111') },
-  { value: Report1214Form6111Obligation.NotRelevant, label: t('Not relevant') },
-] as const;
-
-export const CONSOLIDATED_REPORT_OPTIONS = [
-  {
-    value: Report1214ConsolidatedReport.ConsolidatedUnderSection_23,
-    label: t('This report is consolidated under section 23'),
-  },
-  {
-    value: Report1214ConsolidatedReport.ConsolidatesWithParent,
-    label: t('The company consolidates with its parent'),
-  },
-  { value: Report1214ConsolidatedReport.NotRelevant, label: t('Not relevant') },
-] as const;
+/**
+ * The unanswered 834: the report sets it from the turnover (code 094) against the year's
+ * threshold, and an answer here overrides that.
+ */
+export const FORM_6111_OBLIGATION_UNSET_LABEL = t('Not answered: follow the turnover (094)');
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
 export const FORM_1214_MAX_REPORTABLE_POSITIONS = 5;
@@ -614,6 +599,11 @@ export function reportablePositionsFromForm(
  */
 export function declarationsFormToInput(
   form: DeclarationsFormState,
+  /**
+   * The stored block. A flag stored as an explicit `false` (set through the API) that is still not
+   * marked stays `false`: left out, the report could fill it in again from a default.
+   */
+  stored?: DeclarationsValue | null,
 ): Report1214DeclarationsInput | null {
   const input: Report1214DeclarationsInput = {};
   for (const key of TRI_STATE_KEYS) {
@@ -625,6 +615,8 @@ export function declarationsFormToInput(
   for (const key of FLAG_KEYS) {
     if (form.flags[key]) {
       input[key] = true;
+    } else if (stored?.[key] === false) {
+      input[key] = false;
     }
   }
   if (form.form6111Obligation) {

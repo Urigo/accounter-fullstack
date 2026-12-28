@@ -14,6 +14,7 @@ import {
   storeInitialGeneratedRecords,
 } from '../helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
+import { queryPastLedgerLockTrigger } from '../../../__tests__/helpers/locked-ledger-records.js';
 
 /*
  * The first ledger of a charge is stored by whichever read gets there first: two fields of one
@@ -121,9 +122,11 @@ describe('Storing a charge’s first ledger', () => {
 
   afterEach(async () => {
     await asOwner(async client => {
-      await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
-        chargeId,
-      ]);
+      await queryPastLedgerLockTrigger(
+        client,
+        `DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`,
+        [chargeId],
+      );
       await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [chargeId]);
     });
   });

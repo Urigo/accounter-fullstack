@@ -5,6 +5,7 @@ import type { TenantAwareDBClient } from '../../app-providers/tenant-db-client.j
 import type { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import type { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import type { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import type { LedgerYearEndBalancesProvider } from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
 
 const OWNER_ID = '00000000-0000-0000-0000-000000000001';
@@ -17,6 +18,7 @@ describe('AdminContextProvider.moveLedgerLock', () => {
   let transaction: ReturnType<typeof vi.fn>;
   let auditLog: ReturnType<typeof vi.fn>;
   let lockRecordsUpTo: ReturnType<typeof vi.fn>;
+  let freezeYearEnd: ReturnType<typeof vi.fn>;
   let provider: AdminContextProvider;
 
   beforeEach(() => {
@@ -35,6 +37,7 @@ describe('AdminContextProvider.moveLedgerLock', () => {
     transaction = vi.fn(async (fn: (c: typeof client) => Promise<unknown>) => fn(client));
     auditLog = vi.fn().mockResolvedValue(undefined);
     lockRecordsUpTo = vi.fn().mockResolvedValue(undefined);
+    freezeYearEnd = vi.fn().mockResolvedValue(undefined);
 
     const authContextProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
@@ -48,6 +51,7 @@ describe('AdminContextProvider.moveLedgerLock', () => {
       { query: vi.fn(), transaction } as unknown as TenantAwareDBClient,
       { log: auditLog } as unknown as AuditLogsProvider,
       { lockRecordsUpTo } as unknown as LedgerRecordsLockProvider,
+      { freezeYearEnd } as unknown as LedgerYearEndBalancesProvider,
     );
   });
 
@@ -84,6 +88,27 @@ describe('AdminContextProvider.moveLedgerLock', () => {
   it('does not touch the record flags when reopening', async () => {
     await provider.moveLedgerLock({ action: 'UNLOCK', date: d('2025-11-30'), reason: 'x' });
     expect(lockRecordsUpTo).not.toHaveBeenCalled();
+    expect(freezeYearEnd).not.toHaveBeenCalled();
+  });
+
+  it('freezes the balances of each year end the lock moves past, on the transaction client', async () => {
+    storedLock = '2024-06-30';
+    await provider.moveLedgerLock({ action: 'LOCK', date: d('2026-03-31') });
+    expect(freezeYearEnd.mock.calls).toEqual([
+      [
+        { ownerId: OWNER_ID, year: 2024, ledgerLock: '2026-03-31' },
+        expect.objectContaining({ query: clientQuery }),
+      ],
+      [
+        { ownerId: OWNER_ID, year: 2025, ledgerLock: '2026-03-31' },
+        expect.objectContaining({ query: clientQuery }),
+      ],
+    ]);
+  });
+
+  it('freezes nothing when the lock does not reach a new year end', async () => {
+    await provider.moveLedgerLock({ action: 'LOCK', date: d('2026-11-30') });
+    expect(freezeYearEnd).not.toHaveBeenCalled();
   });
 
   it('locks a never-locked ledger', async () => {

@@ -61,6 +61,9 @@ const COLUMN_VALUES: Record<string, string> = {
   'discussions.kind': `'issue'`,
   'employee_leave_balances.as_of_month': `'2026-01'`,
   'saved_report_views.report': `'BALANCE'`,
+  // Its CHECK asks for a lock date on or after 31 December of the year.
+  'ledger_year_end_balances.year': '2024',
+  'ledger_year_end_balances.ledger_lock': `'2024-12-31'`,
 };
 
 /**

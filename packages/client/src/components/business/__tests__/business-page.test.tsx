@@ -50,8 +50,14 @@ vi.mock('../../financial-entity/sections/balance-section.js', () => ({
 vi.mock('../security-section.js', () => ({ SecuritySection: stub('security') }));
 vi.mock('../client/contracts-section.js', () => ({ ContractsSection: stub('contracts') }));
 vi.mock('../client/charts-section.js', () => ({ ChartsSection: stub('charts') }));
+vi.mock('../admin/depreciation-category-accounts-section.js', () => ({
+  DepreciationCategoryAccountsSection: stub('depreciation-category-accounts'),
+}));
 vi.mock('../admin/depreciation-settings-section.js', () => ({
   DepreciationSettingsSection: stub('depreciation'),
+}));
+vi.mock('../admin/equity-settings-section.js', () => ({
+  EquitySettingsSection: stub('equity-settings'),
 }));
 vi.mock('../admin/financial-account-section.js', () => ({
   FinancialAccountsSection: stub('accounts'),
@@ -112,7 +118,7 @@ const ALL_TABS = [
   { tab: 'integrations', sections: ['integrations'] },
   { tab: 'charts', sections: ['charts'] },
   { tab: 'accounts', sections: ['accounts'] },
-  { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation'] },
+  { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation', 'depreciation-category-accounts', 'equity-settings'] },
   { tab: 'admin-config', sections: ['provider-integrations', 'sender-tag-rules', 'email-log'] },
 ];
 

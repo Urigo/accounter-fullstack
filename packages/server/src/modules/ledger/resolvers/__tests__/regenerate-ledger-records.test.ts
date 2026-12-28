@@ -66,7 +66,11 @@ function contextWith(ledgerProvider: Partial<LedgerProvider>, ledgerLock: string
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ ownerId, ledgerLock }) },
+      {
+        getVerifiedAdminContext: async () => ({ ownerId, ledgerLock }),
+        // the lock date the write's transaction reads
+        getLedgerLockForWrite: async () => ledgerLock,
+      },
     ],
     [ChargesProvider, { getChargeByIdLoader: { load: async () => ({ id: chargeId }) } }],
     [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],

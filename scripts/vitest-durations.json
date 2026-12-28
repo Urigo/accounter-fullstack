@@ -71,7 +71,6 @@
     "client:packages/client/src/components/charges/extended-info/__tests__/conversion-rate-gap.test.ts": 5,
     "client:packages/client/src/components/charges/extended-info/__tests__/foreign-securities-info.test.tsx": 98,
     "client:packages/client/src/components/charges/extended-info/__tests__/year-end-charge-info.test.tsx": 111,
-    "client:packages/client/src/components/charts/monthly-income-expense/__tests__/chart.test.ts": 7,
     "client:packages/client/src/components/common/__tests__/document-image-drawer.test.tsx": 581,
     "client:packages/client/src/components/common/__tests__/financial-entity-link.test.tsx": 73,
     "client:packages/client/src/components/common/__tests__/irs-code-with-source.test.tsx": 47,

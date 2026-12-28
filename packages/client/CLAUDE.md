@@ -1,8 +1,8 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page, every report, the payroll screens, the app's header and the picker
-lists read through Relay instead of urql, and the rest is moving there: see
+page, the tax category page, the contracts page, every report, the payroll screens, the app's header
+and the picker lists read through Relay instead of urql, and the rest is moving there: see
 [Relay](#relay-all-charges-business-tax-category-report-and-payroll-pages) below.
 
 ## Directory Structure

@@ -101,6 +101,7 @@ describe('taxReportSheets', () => {
     profitBeforeTax: line(800, { sales: 1000 }),
     researchAndDevelopmentExpensesByRecords: line(),
     researchAndDevelopmentExpensesForTax: -50,
+    warnings: [],
     fines: line(),
     untaxableGifts: line(),
     businessTripsExcessExpensesAmount: 0,
@@ -128,6 +129,18 @@ describe('taxReportSheets', () => {
     expect(amountsOf(Report, 'Tax Rate')).toEqual({ '2024': 0.23 });
     expect(amountsOf(Report, 'Special Tax Rate')).toEqual({ '2024': 0.075 });
     expect(amountsOf(Report, 'Annual Tax Expense')).toEqual({ '2024': 187.5 });
+  });
+
+  it('lists the years\' warnings on a sheet of their own, only when there are any', async () => {
+    expect(Object.keys(await writeAndRead(taxReportSheets([year], CONTEXT)))).toEqual([
+      'Report',
+      'Accounts',
+    ]);
+    const warning = 'The excess expenses of 2024 may be too low';
+    const { Warnings } = await writeAndRead(
+      taxReportSheets([{ ...year, warnings: [warning] }, { ...year, year: 2023 }], CONTEXT),
+    );
+    expect(Warnings).toEqual([{ Year: 2024, Warning: warning }]);
   });
 
   it('names a sort code it does not know by its number only', async () => {

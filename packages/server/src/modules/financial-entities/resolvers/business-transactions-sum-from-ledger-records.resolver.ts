@@ -1,3 +1,4 @@
+import type { Injector } from 'graphql-modules';
 import type {
   QueryBusinessTransactionsSumFromLedgerRecordsArgs,
   ResolverFn,
@@ -12,6 +13,7 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { RawBusinessTransactionsSum } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
 import { REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/revaluation-ledger-generation.resolver.js';
@@ -19,10 +21,55 @@ import {
   applyOpeningBalances,
   handleBusinessLedgerRecord,
   isProfitLossSortCode,
+  transferIncomeToRetainedEarnings,
 } from '../helpers/business-transactions.helper.js';
 import { ledgerFingerprintTuple } from '../helpers/ledger-fingerprint.helper.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { IGetFinancialEntitiesByIdsResult } from '../types.js';
+
+/**
+ * The one business whose ledger records an owner filter covers, or null when it covers several or
+ * none. No owner filter means every business the request may read, as the ledger queries take it.
+ * Null too when the read scope cannot be told: the caller then treats the books as mixed.
+ */
+export async function singleOwnerOfLedgerFilter(
+  injector: Injector,
+  ownerIds: readonly string[] | null | undefined,
+): Promise<string | null> {
+  let owners: readonly string[];
+  if (ownerIds?.length) {
+    owners = ownerIds;
+  } else {
+    try {
+      owners = await injector.get(ScopeProvider).getReadScope();
+    } catch {
+      return null;
+    }
+  }
+  const distinct = new Set(owners);
+  return distinct.size === 1 ? [...distinct][0] : null;
+}
+
+/**
+ * The retained earnings account of the one business whose ledger records a filter covers, from
+ * that business's own settings. Null when the filter covers several businesses, the business has
+ * none set, or its settings cannot be read.
+ */
+export async function retainedEarningsAccountOfLedgerFilter(
+  injector: Injector,
+  ownerIds: readonly string[] | null | undefined,
+): Promise<string | null> {
+  const ownerId = await singleOwnerOfLedgerFilter(injector, ownerIds);
+  if (!ownerId) {
+    return null;
+  }
+  try {
+    const general = await injector.get(ScopeProvider).getBusinessPreference(ownerId, 'general');
+    return general?.taxCategories.retainedEarningsTaxCategoryId ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export const businessTransactionsSumFromLedgerRecords: ResolverFn<
   ResolversTypes['BusinessTransactionsSumFromLedgerRecordsResult'],
@@ -38,6 +85,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     type,
     includeRevaluation = true,
     includeOpeningBalances = false,
+    afterIncomeTransfer = false,
   } = filters || {};
   const isFilteredByFinancialEntities = !!businessIDs?.length || type;
 
@@ -97,13 +145,14 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     const openingDate =
       includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
 
-    const [{ defaultLocalCurrency }, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
+    const [adminContext, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
       await Promise.all([
         injector.get(AdminContextProvider).getVerifiedAdminContext(),
         financialEntitiesIDsPromise(),
         ledgerRecordsPromise(),
         openingDate ? ledgerRecordsPromise({ toDate: openingDate }) : Promise.resolve(null),
       ]);
+    const { defaultLocalCurrency } = adminContext;
 
     const sumLedgerRecords = (
       records: typeof ledgerRecords,
@@ -203,38 +252,89 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
       date: toDate || todayTimelessDate(),
     });
 
-    if (!priorLedgerRecords || !openingDate) {
+    // the revaluation at the end of the previous period is part of its closing balances
+    const priorSums =
+      priorLedgerRecords && openingDate
+        ? sumLedgerRecords(priorLedgerRecords, { include: true, date: openingDate })
+        : null;
+
+    if (!priorSums && !afterIncomeTransfer) {
       return {
         __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
         businessTransactionsSum: Object.values(periodSums),
         priorYearsResult: null,
+        periodResult: null,
+        retainedEarningsAccount: null,
       };
     }
 
-    // the revaluation at the end of the previous period is part of its closing balances
-    const priorSums = sumLedgerRecords(priorLedgerRecords, { include: true, date: openingDate });
-
-    const priorEntities = await injector
+    // Not looked up for a report narrowed to some accounts: their result alone is not the
+    // business's, so it never goes on the retained earnings account.
+    const configuredRetainedEarningsId = isFilteredByFinancialEntities
+      ? null
+      : await retainedEarningsAccountOfLedgerFilter(injector, ownerIds);
+    const entities = await injector
       .get(FinancialEntitiesProvider)
-      .getFinancialEntityByIdLoader.loadMany(Object.keys(priorSums));
+      .getFinancialEntityByIdLoader.loadMany([
+        ...new Set([
+          ...Object.keys(periodSums),
+          ...Object.keys(priorSums ?? {}),
+          ...(configuredRetainedEarningsId ? [configuredRetainedEarningsId] : []),
+        ]),
+      ]);
     const profitLossEntityIds = new Set<string>();
-    for (const entity of priorEntities) {
+    for (const entity of entities) {
       if (entity && !(entity instanceof Error) && isProfitLossSortCode(entity.sort_code)) {
         profitLossEntityIds.add(entity.id);
       }
     }
+    const isProfitLossEntity = (entityId: string) => profitLossEntityIds.has(entityId);
 
-    const { sums, priorYearsResult } = applyOpeningBalances(
-      periodSums,
-      priorSums,
-      entityId => profitLossEntityIds.has(entityId),
-      defaultLocalCurrency,
-    );
+    // The retained earnings account carries the computed amounts on its own row when the sums are
+    // the whole books of its business and of no other: it is a balance sheet account, the records
+    // summed belong to that one business, and the report is not narrowed to some accounts (their
+    // result alone is not the business's). Otherwise the amounts are returned alone, for lines of
+    // their own, and nothing fails.
+    const retainedEarningsAccountId =
+      configuredRetainedEarningsId && !isProfitLossEntity(configuredRetainedEarningsId)
+        ? configuredRetainedEarningsId
+        : null;
+
+    let sums = periodSums;
+    let priorYearsResult: number | null = null;
+    if (priorSums) {
+      ({ sums, priorYearsResult } = applyOpeningBalances(
+        sums,
+        priorSums,
+        isProfitLossEntity,
+        defaultLocalCurrency,
+        retainedEarningsAccountId,
+      ));
+    }
+    let periodResult: number | null = null;
+    if (afterIncomeTransfer) {
+      ({ sums, periodResult } = transferIncomeToRetainedEarnings(
+        sums,
+        isProfitLossEntity,
+        defaultLocalCurrency,
+        retainedEarningsAccountId,
+      ));
+    }
 
     return {
       __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
       businessTransactionsSum: Object.values(sums),
-      priorYearsResult: formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
+      priorYearsResult:
+        priorYearsResult === null
+          ? null
+          : formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
+      periodResult:
+        periodResult === null ? null : formatFinancialAmount(periodResult, defaultLocalCurrency),
+      retainedEarningsAccount:
+        entities.find(
+          (entity): entity is IGetFinancialEntitiesByIdsResult =>
+            !!entity && !(entity instanceof Error) && entity.id === retainedEarningsAccountId,
+        ) ?? null,
     };
   } catch (e) {
     console.error(e);
