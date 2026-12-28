@@ -1,4 +1,5 @@
 {
+  "0 for a worker paid by the hour": "0 לעובד בשכר שעתי",
   "A missing VAT amount is not reported as missing info.": "סכום מע\"מ חסר לא ידווח כמידע חסר.",
   "Add document": "הוספת מסמך",
   "Add salary record": "הוספת רשומת משכורת",
@@ -207,7 +208,9 @@
   "Government ID is required for Israeli businesses": "מספר זיהוי ממשלתי הוא שדה חובה לעסקים ישראליים",
   "Health Insurance": "ביטוח בריאות",
   "Hebrew": "עברית",
+  "Hourly Rate": "תעריף שעתי",
   "Hours": "שעות",
+  "Hours Worked": "שעות עבודה",
   "ID:": "מזהה:",
   "IRS Code": "קוד 6111",
   "Image URL": "כתובת התמונה",
