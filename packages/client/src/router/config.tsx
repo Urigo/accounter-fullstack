@@ -15,6 +15,7 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  contractsLoader,
   financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
@@ -575,6 +576,9 @@ export const routes: RouteObject[] = [
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    loader: contractsLoader,
+                    // The search string holds only filters, which the page applies itself.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     handle: {
                       title: t('Clients Contracts'),
                       breadcrumb: t('Contracts'),
