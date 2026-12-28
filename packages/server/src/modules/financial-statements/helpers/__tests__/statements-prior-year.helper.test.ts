@@ -88,7 +88,7 @@ describe('the prior year from the finalized statements', () => {
       key: 'prior-year',
       status: 'PASS',
       message:
-        'The prior-year figures are those the finalized statements of 2024 printed, and the year opens at their closing retained earnings.',
+        'The prior-year figures are those the finalized statements of 2024 printed.',
       details: [],
     });
   });
@@ -118,22 +118,21 @@ describe('the prior year from the finalized statements', () => {
     });
   });
 
-  it('fails when the year does not open at the closing retained earnings that were printed', () => {
+  it('leaves a year that does not open at the printed closing retained earnings to its own check', () => {
     const changed = buildStatements(
       input({
         priorFinal: final,
         sums: sumsOf([...ENTRIES, extra(2024, 'customer', 'revenue', 100)]),
       }),
     );
+    expect(checkOf(changed, 'opening-retained-earnings')).toMatchObject({
+      status: 'FAIL',
+      message:
+        'The retained earnings open 2025 at 1,200.10 and closed 2024 at 1,100.10, a difference of 100.00; the closing balance is the one the finalized statements of 2024 printed.',
+    });
+    // here the rows whose books moved are listed, as information
     const check = checkOf(changed, 'prior-year');
-    expect(check.status).toBe('FAIL');
-    expect(check.message).toBe(
-      'The prior-year figures do not agree with the finalized statements of 2024, or with each other.',
-    );
-    expect(check.details[0]).toBe(
-      'The retained earnings of 2025 open at 1,200.10 in the books, and the finalized statements of 2024 closed at 1,100.10, a difference of 100.00.',
-    );
-    // the rows whose books moved follow, as information
+    expect(check.status).toBe('INFO');
     expect(check.details).toContain(
       '"הכנסות": the finalized statements of 2024 printed 2,000.40, and the books of 2024 now give 2,100.40.',
     );
@@ -305,11 +304,10 @@ describe('the prior year from the finalized statements', () => {
         sums: sumsOf([...ENTRIES, extra(2024, 'customer', 'revenue', 100)]),
       }),
     );
-    expect(checkOf(moved, 'prior-year')).toMatchObject({
+    expect(checkOf(moved, 'opening-retained-earnings')).toMatchObject({
       status: 'FAIL',
-      details: [
-        'The retained earnings of 2025 open at 1,200.10 in the books, and the finalized statements of 2024 closed at 1,100.10, a difference of 100.00.',
-      ],
+      message:
+        'The retained earnings open 2025 at 1,200.10 and closed 2024 at 1,100.10, a difference of 100.00; the closing balance is the one the finalized statements of 2024 printed.',
     });
   });
 

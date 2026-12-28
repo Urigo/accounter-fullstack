@@ -1135,6 +1135,7 @@ function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
     'all-placed': 'PASS',
     'balance-sheet-equal': 'PASS',
     'retained-earnings': 'PASS',
+    'opening-retained-earnings': 'PASS',
     'profit-equals-ledger': 'PASS',
     'note-totals': 'PASS',
     'prior-year': priorYear,
@@ -1406,6 +1407,7 @@ describe('financial statements', () => {
       'all-placed',
       'balance-sheet-equal',
       'retained-earnings',
+      'opening-retained-earnings',
       'profit-equals-ledger',
       'note-totals',
       'prior-year',
@@ -2198,7 +2200,10 @@ describe('finalizing the financial statements', () => {
     expect(statements).toMatchObject({ hasComparatives: true, priorSource: 'FINALIZED' });
     expectChecksPass(statements, 'PASS');
     expect(checkOf(statements, 'prior-year').message).toBe(
-      'The prior-year figures are those the finalized statements of 2024 printed, and the year opens at their closing retained earnings.',
+      'The prior-year figures are those the finalized statements of 2024 printed.',
+    );
+    expect(checkOf(statements, 'opening-retained-earnings').message).toMatch(
+      /^The retained earnings open 2025 at .*, the closing balance the finalized statements of 2024 printed\.$/,
     );
 
     const printedThen = new Map<string, Figure>();
