@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../../../shared/types/auth.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
@@ -7,6 +8,14 @@ import { ScopeProvider } from '../scope.provider.js';
 function buildProvider(authContext: AuthContext | null, adminByOwnerId: Record<string, unknown> = {}) {
   const authContextProvider = {
     getAuthContext: vi.fn().mockResolvedValue(authContext),
+    requireAuthContext: vi.fn(async () => {
+      if (!authContext) {
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      return authContext;
+    }),
   } as unknown as AuthContextProvider;
   const loadFn = vi.fn((ownerId: string) => Promise.resolve(adminByOwnerId[ownerId] ?? null));
   const adminContextProvider = {
@@ -66,6 +75,64 @@ describe('ScopeProvider.resolveWriteTarget', () => {
 
   it('throws when the target is not a membership', async () => {
     await expect(provider.resolveWriteTarget('b-9')).rejects.toThrow(/Not authorized to write/);
+  });
+
+  it('matches the membership case-insensitively and returns the canonical lowercase id', async () => {
+    await expect(provider.resolveWriteTarget('B-2')).resolves.toBe('b-2');
+  });
+});
+
+describe('ScopeProvider active-business and role primitives', () => {
+  it('derives the active business from the tenant when there is no scope', async () => {
+    const { provider } = buildProvider({
+      ...authContext,
+      activeReadScope: null,
+    });
+    await expect(provider.getActiveBusinessId()).resolves.toBe('b-1');
+  });
+
+  it('derives the active business from a single-business read scope', async () => {
+    const { provider } = buildProvider({
+      ...authContext,
+      activeReadScope: { businessIds: ['b-2'] },
+    });
+    await expect(provider.getActiveBusinessId()).resolves.toBe('b-2');
+  });
+
+  it('throws FORBIDDEN when there is no active business', async () => {
+    const { provider } = buildProvider({
+      ...authContext,
+      tenant: { businessId: null as unknown as string },
+      activeReadScope: null,
+    });
+    await expect(provider.getActiveBusinessId()).rejects.toThrow(/No active business/);
+  });
+
+  it('throws UNAUTHENTICATED for active-business queries without auth', async () => {
+    const { provider } = buildProvider(null);
+    await expect(provider.getActiveBusinessId()).rejects.toThrow(/Authentication required/);
+  });
+
+  it('matches the active business case-insensitively', async () => {
+    const { provider } = buildProvider(authContext);
+    await expect(provider.isActiveBusiness('B-1')).resolves.toBe(true);
+    await expect(provider.isActiveBusiness('b-9')).resolves.toBe(false);
+  });
+
+  it('asserts an allowed role in the specified business regardless of case', async () => {
+    const { provider } = buildProvider(authContext);
+    await expect(provider.assertRoleInBusiness('B-2', ['accountant'])).resolves.toBeUndefined();
+    await expect(provider.assertRoleInBusiness('b-1', ['owner'])).resolves.toBeUndefined();
+  });
+
+  it('rejects a disallowed role or a business without membership', async () => {
+    const { provider } = buildProvider(authContext);
+    await expect(provider.assertRoleInBusiness('b-1', ['accountant'], 'test data')).rejects.toThrow(
+      /does not allow access to its test data/,
+    );
+    await expect(provider.assertRoleInBusiness('b-9', ['owner'])).rejects.toThrow(
+      /does not allow this action/,
+    );
   });
 });
 

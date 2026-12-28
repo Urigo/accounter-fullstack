@@ -184,4 +184,18 @@ describe('resolveWriteTargetBusinessId', () => {
   it('returns null when there is neither a primary nor a scope', () => {
     expect(resolveWriteTargetBusinessId(null, undefined)).toBeNull();
   });
+
+  it('compares the primary and scoped ids case-insensitively', () => {
+    expect(resolveWriteTargetBusinessId('B-2', { businessIds: ['b-1', 'b-2'] })).toBe('B-2');
+  });
+});
+
+describe('case-insensitive scope checks', () => {
+  it('isBusinessInScope and narrowReadScope compare ids case-insensitively', () => {
+    const scope = { businessIds: ['b-1'] };
+    expect(isBusinessInScope(scope, 'B-1')).toBe(true);
+    expect(
+      narrowReadScope([{ businessId: 'b-1', roleId: 'owner' }], ['B-1']),
+    ).toEqual({ businessIds: ['B-1'] });
+  });
 });

@@ -29,7 +29,9 @@ export function resolveWriteTargetBusinessId(
   if (scopedIds.length === 1) {
     return scopedIds[0];
   }
-  return primary && scopedIds.includes(primary) ? primary : scopedIds[0];
+  return primary && scopedIds.some(id => id.toLowerCase() === primary.toLowerCase())
+    ? primary
+    : scopedIds[0];
 }
 
 /**
@@ -73,7 +75,8 @@ export function isBusinessInScope(
   scope: AuthorizedReadScope | undefined | null,
   businessId: string,
 ): boolean {
-  return scope?.businessIds.includes(businessId) ?? false;
+  const normalized = businessId.toLowerCase();
+  return scope?.businessIds.some(id => id.toLowerCase() === normalized) ?? false;
 }
 
 /**
@@ -134,15 +137,16 @@ export function narrowReadScope(
   memberships: BusinessMembership[],
   requestedBusinessIds: string[],
 ): AuthorizedReadScope | null {
-  const allowed = new Set(memberships.map(membership => membership.businessId));
+  const allowed = new Set(memberships.map(membership => membership.businessId.toLowerCase()));
   const seen = new Set<string>();
   const businessIds: string[] = [];
   for (const businessId of requestedBusinessIds) {
-    if (!allowed.has(businessId)) {
+    const normalized = businessId.toLowerCase();
+    if (!allowed.has(normalized)) {
       return null;
     }
-    if (!seen.has(businessId)) {
-      seen.add(businessId);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
       businessIds.push(businessId);
     }
   }

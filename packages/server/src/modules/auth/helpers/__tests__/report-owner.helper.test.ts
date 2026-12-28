@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
+import { resolveWriteTargetBusinessId } from '../../../../shared/helpers/auth-scope.js';
 import { AuthContextProvider } from '../../providers/auth-context.provider.js';
 import { ScopeProvider } from '../../providers/scope.provider.js';
 import {
@@ -31,15 +32,71 @@ const authContext = (
 });
 
 function makeInjector(context: unknown) {
+  const ctx = context as {
+    tenant: { businessId: string | null };
+    activeReadScope: { businessIds: string[] } | null;
+    memberships?: Membership[];
+  } | null;
   const getReadScope = vi.fn(async (ids?: string[]) => ids ?? []);
-  const resolveWriteTarget = vi.fn(async (id: string) => id);
+  const resolveWriteTarget = vi.fn(async (id: string) => id.toLowerCase());
+  const scopeProvider = {
+    getReadScope,
+    resolveWriteTarget,
+    getActiveBusinessId: vi.fn(async () => {
+      if (!ctx) {
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      const active = resolveWriteTargetBusinessId(ctx.tenant.businessId, ctx.activeReadScope);
+      if (!active) {
+        throw new GraphQLError('No active business for the authenticated user', {
+          extensions: { code: 'FORBIDDEN' },
+        });
+      }
+      return active.toLowerCase();
+    }),
+    isActiveBusiness: vi.fn(async (id: string) => {
+      if (!ctx) {
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      const active = resolveWriteTargetBusinessId(ctx.tenant.businessId, ctx.activeReadScope);
+      if (!active) {
+        throw new GraphQLError('No active business for the authenticated user', {
+          extensions: { code: 'FORBIDDEN' },
+        });
+      }
+      return active.toLowerCase() === id.toLowerCase();
+    }),
+    assertRoleInBusiness: vi.fn(async (id: string, roles: string[], subject?: string) => {
+      if (!ctx) {
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      const hasRole = (ctx.memberships ?? []).some(
+        member =>
+          member.businessId.toLowerCase() === id.toLowerCase() && roles.includes(member.roleId),
+      );
+      if (!hasRole) {
+        throw new GraphQLError(
+          subject
+            ? `Your role in business ${id.toLowerCase()} does not allow access to its ${subject}`
+            : `Your role in business ${id.toLowerCase()} does not allow this action`,
+          { extensions: { code: 'FORBIDDEN' } },
+        );
+      }
+    }),
+  };
   const injector = {
     get: (token: unknown) => {
       if (token === AuthContextProvider) {
         return { getAuthContext: async () => context };
       }
       if (token === ScopeProvider) {
-        return { getReadScope, resolveWriteTarget };
+        return scopeProvider;
       }
       throw new Error('unexpected provider');
     },
