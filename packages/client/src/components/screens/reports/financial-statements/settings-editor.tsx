@@ -34,6 +34,7 @@ import { SigningSection } from './signing-section.js';
 import { useStatementTemplates } from './statement-templates.js';
 import { StatementsSection } from './statements-section.js';
 import { StructureDialog } from './structure-dialog.js';
+import { TemplateReportLink } from './template-report-link.js';
 import { WordingSection } from './wording-section.js';
 
 /** What a save hands back: the year's settings as the server now holds them. */
@@ -43,6 +44,8 @@ export type SavedStatementsSettings = NonNullable<
 
 type Props = {
   year: number;
+  /** The business whose statements these are, for the links to its dynamic report */
+  ownerId?: string;
   /** The settings as last read or saved: what the draft starts from */
   settings: StatementsSettings;
   /** The dynamic report templates the year's statements are built from */
@@ -74,6 +77,7 @@ type Props = {
  */
 export function SettingsEditor({
   year,
+  ownerId,
   settings,
   templateNames,
   onSaved,
@@ -297,6 +301,12 @@ export function SettingsEditor({
             <TabsTrigger value="signing">{t('Signing')}</TabsTrigger>
           </TabsList>
           <TabsContent value="balanceSheet">
+            <TemplateReportLink
+              statement="balanceSheet"
+              ownerId={ownerId}
+              year={year}
+              templateName={templateNames.balanceSheet}
+            />
             <StatementsSection
               statement="balanceSheet"
               settings={draft}
@@ -306,6 +316,12 @@ export function SettingsEditor({
             />
           </TabsContent>
           <TabsContent value="profitAndLoss">
+            <TemplateReportLink
+              statement="profitAndLoss"
+              ownerId={ownerId}
+              year={year}
+              templateName={templateNames.profitAndLoss}
+            />
             <StatementsSection
               statement="profitAndLoss"
               settings={draft}

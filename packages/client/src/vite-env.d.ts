@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_AUTH_SESSIONS?: string;
   readonly VITE_AUTH0_DOMAIN: string;
   readonly VITE_AUTH0_FRONTEND_CLIENT_ID: string;
   readonly VITE_AUTH0_AUDIENCE: string;

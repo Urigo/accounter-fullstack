@@ -182,7 +182,8 @@ const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // customers → advances from customers
   [7310, 9370],
   [7320, 9370],
-  // suppliers → advances to suppliers
+  // suppliers → advances to suppliers; advances from customers (9370) go by who the
+  // counterparty is, see `balanceSheetLine`
   [9210, 7410],
   [9220, 7410],
   [9290, 7410],
@@ -211,6 +212,74 @@ const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
 /** The line an account on balance sheet line `code` moves to when its balance is on the other side. */
 export function balanceSheetOppositeSideCode(code: number): number | undefined {
   return BALANCE_SHEET_OPPOSITE_SIDE_CODES.get(code);
+}
+
+/**
+ * What the balance sheet needs to know about a counterparty to place its balance. Only a business
+ * has these: a tax category has no country and is nobody's customer.
+ */
+export type Shaam6111Counterparty = {
+  /** located in the country of the reporting business */
+  isLocal: boolean;
+  /** a customer of the reporting business (it has a client record) */
+  isClient: boolean;
+};
+
+/** The lines of the suppliers the company owes, by where the supplier is: local, then abroad. */
+const LOCAL_SUPPLIERS_CODE = 9210;
+const FOREIGN_SUPPLIERS_CODE = 9220;
+const ADVANCES_TO_SUPPLIERS_CODE = 7410;
+const LOCAL_CUSTOMERS_CODE = 7310;
+const FOREIGN_CUSTOMERS_CODE = 7320;
+const ADVANCES_FROM_CUSTOMERS_CODE = 9370;
+
+/**
+ * The balance sheet line an account mapped to `code` is reported on, by the side of its balance
+ * and by who the counterparty is. The account stays mapped where the user mapped it.
+ *
+ * - A supplier the company owes is a liability on the line of where it is: local suppliers (9210)
+ *   or suppliers abroad (9220), whichever of the two it is mapped to. Other suppliers (9290) keep
+ *   their line.
+ * - A supplier with a debit balance is an advance to suppliers (7410), and no part of it stays in
+ *   the liabilities. An account mapped to 7410 that the company owes goes back to 9210 or 9220.
+ * - A debit balance mapped to advances from customers (9370) is a receivable: of a customer on
+ *   local customers (7310) or customers abroad (7320), of anyone else on advances to suppliers
+ *   (7410). A business with a client record is a customer.
+ * - Any other line follows `BALANCE_SHEET_OPPOSITE_SIDE_CODES`.
+ *
+ * Without the counterparty's facts (a tax category, or a caller that has none) nothing says where
+ * it is or what it is: a supplier keeps the line it is mapped to, and a debit balance on 9370 goes
+ * to local customers (7310), the line 9370 is the other side of. `isAssumed` says the line of a
+ * balance on the other side was chosen that way.
+ *
+ * @param onOtherSide whether the balance is on the other side of line `code`
+ */
+export function balanceSheetLine(
+  code: number,
+  onOtherSide: boolean,
+  counterparty?: Shaam6111Counterparty,
+): { line: number; isAssumed: boolean } {
+  const suppliersLine = counterparty?.isLocal ? LOCAL_SUPPLIERS_CODE : FOREIGN_SUPPLIERS_CODE;
+  if (!onOtherSide) {
+    const isSuppliersLine = code === LOCAL_SUPPLIERS_CODE || code === FOREIGN_SUPPLIERS_CODE;
+    return { line: counterparty && isSuppliersLine ? suppliersLine : code, isAssumed: false };
+  }
+  if (code === ADVANCES_FROM_CUSTOMERS_CODE) {
+    if (!counterparty) {
+      return { line: LOCAL_CUSTOMERS_CODE, isAssumed: true };
+    }
+    if (!counterparty.isClient) {
+      return { line: ADVANCES_TO_SUPPLIERS_CODE, isAssumed: false };
+    }
+    return {
+      line: counterparty.isLocal ? LOCAL_CUSTOMERS_CODE : FOREIGN_CUSTOMERS_CODE,
+      isAssumed: false,
+    };
+  }
+  if (code === ADVANCES_TO_SUPPLIERS_CODE) {
+    return { line: counterparty ? suppliersLine : code, isAssumed: false };
+  }
+  return { line: BALANCE_SHEET_OPPOSITE_SIDE_CODES.get(code) ?? code, isAssumed: false };
 }
 
 /**
@@ -476,12 +545,22 @@ function netGroup(
   }
 }
 
+/** Whether a balance (credit − debit) is on the other side of line `code`. */
+function isOnOtherSide(
+  code: number,
+  amount: number,
+  isDebitNatured: (code: number) => boolean,
+): boolean {
+  return (isDebitNatured(code) ? -amount : amount) < 0;
+}
+
 /**
  * Sums entity balances into the leaf codes of a section, each code oriented to its natural side.
  * Entities mapped to a summary code are left out: summary codes are always computed.
  *
- * With `oppositeSideCode`, an entity whose balance falls on the other side of its line moves to
- * the line it names (see `BALANCE_SHEET_OPPOSITE_SIDE_CODES`).
+ * With `lineOf`, an entity is reported on the line it names, by the side of its balance and by who
+ * the counterparty is (see `balanceSheetLine`). `oppositeSideCode` names the line a netted group
+ * takes its smaller side off first.
  *
  * With `nettedGroups`, the lines of each group are netted before rounding, so only the side of
  * the group's net balance carries an amount (see `BALANCE_SHEET_NETTED_GROUPS`).
@@ -492,6 +571,7 @@ function leafAmounts(
   sectionCodes: ReadonlySet<number>,
   summaryCodes: ReadonlySet<number>,
   isDebitNatured: (code: number) => boolean,
+  lineOf?: (entityId: string, code: number, onOtherSide: boolean) => number,
   oppositeSideCode?: (code: number) => number | undefined,
   nettedGroups: ReadonlyArray<readonly number[]> = [],
 ): CodeAmounts {
@@ -501,9 +581,7 @@ function leafAmounts(
     if (code == null || !sectionCodes.has(code) || summaryCodes.has(code)) {
       continue;
     }
-    if ((isDebitNatured(code) ? -amount : amount) < 0) {
-      code = oppositeSideCode?.(code) ?? code;
-    }
+    code = lineOf?.(entityId, code, isOnOtherSide(code, amount, isDebitNatured)) ?? code;
     raw.set(code, (raw.get(code) ?? 0) + (isDebitNatured(code) ? -amount : amount));
   }
   for (const group of nettedGroups) {
@@ -671,6 +749,7 @@ export function buildBalanceSheetEntries(
   irsCodeByEntity: ReadonlyMap<string, number>,
   cumulativeRetainedProfit: number,
   retainedProfitRoundedLines = 0,
+  counterpartyOf?: (entityKey: string) => Shaam6111Counterparty | undefined,
 ): Shaam6111Entry[] {
   const map = leafAmounts(
     netByEntity,
@@ -678,6 +757,8 @@ export function buildBalanceSheetEntries(
     BALANCE_SHEET_CODES,
     BALANCE_SHEET_SUMMARY_CODES,
     isDebitNaturedBalanceSheetCode,
+    (entityKey, code, onOtherSide) =>
+      balanceSheetLine(code, onOtherSide, counterpartyOf?.(entityKey)).line,
     balanceSheetOppositeSideCode,
     BALANCE_SHEET_NETTED_GROUPS,
   );
@@ -695,6 +776,66 @@ export function buildBalanceSheetEntries(
     }
   }
   return toEntries(map, BALANCE_SHEET_CODE_NAMES);
+}
+
+/** Where the balance sheet reports one account: the line it is mapped to and the line it is on. */
+export type Shaam6111BalanceSheetPlacement = {
+  /** the key of the balance, as in the maps given: an entity, or an entity and a code */
+  entityKey: string;
+  /** the line the account is mapped to */
+  code: number;
+  /** the line its balance is reported on */
+  line: number;
+  /** whether the two lines are on different sides of the balance sheet */
+  isOnOtherSide: boolean;
+  /** whether the line was chosen without knowing who the counterparty is (see `balanceSheetLine`) */
+  isAssumed: boolean;
+  /** whether the balance is on the other side of the line it is reported on: a negative amount */
+  isNegative: boolean;
+};
+
+/**
+ * The line of every account the balance sheet reports, as `buildBalanceSheetEntries` places it.
+ * Accounts with a balance of under half a shekel are left out: the form is in whole shekels, so
+ * they are on no side. The lines of one position (`BALANCE_SHEET_NETTED_GROUPS`) are placed here
+ * account by account, before they are netted.
+ */
+export function balanceSheetPlacements(
+  netByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+  counterpartyOf?: (entityKey: string) => Shaam6111Counterparty | undefined,
+): Shaam6111BalanceSheetPlacement[] {
+  const placements: Shaam6111BalanceSheetPlacement[] = [];
+  for (const [entityKey, amount] of netByEntity) {
+    const code = irsCodeByEntity.get(entityKey);
+    if (
+      code == null ||
+      !BALANCE_SHEET_CODES.has(code) ||
+      BALANCE_SHEET_SUMMARY_CODES.has(code) ||
+      Math.abs(amount) < 0.5
+    ) {
+      continue;
+    }
+    const { line, isAssumed } = balanceSheetLine(
+      code,
+      isOnOtherSide(code, amount, isDebitNaturedBalanceSheetCode),
+      counterpartyOf?.(entityKey),
+    );
+    placements.push({
+      entityKey,
+      code,
+      line,
+      isOnOtherSide: isDebitNaturedBalanceSheetCode(line) !== isDebitNaturedBalanceSheetCode(code),
+      isAssumed,
+      isNegative: isOnOtherSide(line, amount, isDebitNaturedBalanceSheetCode),
+    });
+  }
+  return placements;
+}
+
+/** Whether the accounts of a balance sheet line are netted with those of another line. */
+export function isNettedBalanceSheetCode(code: number): boolean {
+  return BALANCE_SHEET_NETTED_GROUPS.some(group => group.includes(code));
 }
 
 export type Shaam6111TaxAdjustmentInputs = {

@@ -1,8 +1,7 @@
-import { useCallback, useState, type ReactElement } from 'react';
-import { Copy, KeyRound, Loader2, ShieldAlert, Trash2 } from 'lucide-react';
+import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import { KeyRound, Loader2, ShieldAlert, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
@@ -40,21 +39,23 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { ListApiKeysDocument, type ListApiKeysQuery } from '@/gql/graphql.js';
-import { writeToClipboard } from '@/helpers/clipboard.js';
 import { useGenerateApiKey } from '@/hooks/use-generate-api-key.js';
 import { useRevokeApiKey } from '@/hooks/use-revoke-api-key.js';
 import { numericDateLocale, t, tc } from '../../../i18n/index.js';
+import type { ApiKeysTabQuery } from '../../../relay/__generated__/ApiKeysTabQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { CopyField } from '../../common/copy-field.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ListApiKeys {
+const apiKeysQuery = graphql`
+  query ApiKeysTabQuery {
     listApiKeys {
       id
       name
       roleId
+      hint
+      expiresAt
       lastUsedAt
       createdAt
     }
@@ -67,23 +68,36 @@ const API_KEY_ROLES = [
   { value: 'gmail_listener', label: t('Gmail Listener') },
 ] as const;
 
+const EXPIRY_CHOICES = [
+  { days: '90', label: t('90 days') },
+  { days: '365', label: t('A year') },
+  { days: '730', label: t('2 years') },
+] as const;
+
 const formSchema = z.object({
   name: z.string().trim().min(1, t('Name is required')),
   roleId: z.enum(['scraper', 'gmail_listener']),
+  expiresInDays: z.enum(['90', '365', '730']),
 });
 
 type FormValues = z.infer<typeof formSchema>;
 
-type ApiKeyRow = ListApiKeysQuery['listApiKeys'][number];
+/** When a key stops working. Those from before keys had to expire do not. */
+function showExpiry(expiresAt: string | null | undefined): ReactNode {
+  if (!expiresAt) {
+    return t('Never');
+  }
+  const day = new Date(expiresAt).toLocaleDateString(numericDateLocale);
+  return new Date(expiresAt) < new Date() ? (
+    <span className="text-destructive">{t('Expired {date}', { date: day })}</span>
+  ) : (
+    day
+  );
+}
 
 export function ApiKeysTab(): ReactElement {
-  const [{ data, fetching, error }, reexecuteQuery] = useQuery({ query: ListApiKeysDocument });
+  const [{ data, error }, refetch] = useSectionQuery<ApiKeysTabQuery>(apiKeysQuery, {});
   const { revokeApiKey, fetching: revoking } = useRevokeApiKey();
-
-  const refetch = useCallback(
-    () => reexecuteQuery({ requestPolicy: 'network-only' }),
-    [reexecuteQuery],
-  );
 
   const handleRevoke = useCallback(
     async (id: string) => {
@@ -93,12 +107,13 @@ export function ApiKeysTab(): ReactElement {
       // stale row should be dropped. `undefined` is a thrown error, where we
       // leave the list untouched.
       if (result !== undefined) {
-        refetch();
+        void refetch();
       }
     },
     [revokeApiKey, refetch],
   );
 
+  const isLoading = !data;
   const apiKeys = data?.listApiKeys ?? [];
 
   return (
@@ -118,7 +133,7 @@ export function ApiKeysTab(): ReactElement {
           <AlertTitle>{t('Failed to load API keys')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
-      ) : fetching ? (
+      ) : isLoading ? (
         <div className="flex justify-center p-8">
           <AccounterBarSpinner />
         </div>
@@ -132,13 +147,21 @@ export function ApiKeysTab(): ReactElement {
               <TableHead>{t('Role')}</TableHead>
               <TableHead>{t('Last Used')}</TableHead>
               <TableHead>{t('Created')}</TableHead>
+              <TableHead>{t('Expires')}</TableHead>
               <TableHead className="text-end">{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {apiKeys.map((key: ApiKeyRow) => (
+            {apiKeys.map(key => (
               <TableRow key={key.id}>
-                <TableCell className="font-medium">{key.name}</TableCell>
+                <TableCell className="font-medium">
+                  {key.name}
+                  {key.hint ? (
+                    <code dir="ltr" className="mx-2 text-xs font-normal text-muted-foreground">
+                      …{key.hint}
+                    </code>
+                  ) : null}
+                </TableCell>
                 <TableCell>
                   {API_KEY_ROLES.find(role => role.value === key.roleId)?.label ?? key.roleId}
                 </TableCell>
@@ -150,6 +173,7 @@ export function ApiKeysTab(): ReactElement {
                 <TableCell>
                   {new Date(key.createdAt).toLocaleDateString(numericDateLocale)}
                 </TableCell>
+                <TableCell>{showExpiry(key.expiresAt)}</TableCell>
                 <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(key.id)}
@@ -173,22 +197,25 @@ export function ApiKeysTab(): ReactElement {
   );
 }
 
-function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactElement {
+function GenerateApiKeyDialog({ onCreated }: { onCreated: () => Promise<void> }): ReactElement {
   const [open, setOpen] = useState(false);
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
   const { generateApiKey, fetching } = useGenerateApiKey();
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { name: '', roleId: 'scraper' },
+    defaultValues: { name: '', roleId: 'scraper', expiresInDays: '365' },
   });
 
   const onSubmit = useCallback(
     async (values: FormValues) => {
-      const result = await generateApiKey(values);
+      const result = await generateApiKey({
+        ...values,
+        expiresInDays: Number(values.expiresInDays),
+      });
       if (result?.apiKey) {
         setGeneratedKey(result.apiKey);
-        onCreated();
+        void onCreated();
       }
     },
     [generateApiKey, onCreated],
@@ -205,13 +232,6 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
     },
     [form],
   );
-
-  const handleCopy = useCallback(() => {
-    if (generatedKey) {
-      writeToClipboard(generatedKey);
-      toast.success(t('Copied'), { description: t('API key copied to clipboard') });
-    }
-  }, [generatedKey]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -252,13 +272,7 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
                 )}
               </AlertDescription>
             </Alert>
-            <div className="flex items-center gap-2">
-              <Input readOnly value={generatedKey} className="font-mono text-xs" />
-              <Button type="button" variant="outline" size="icon" onClick={handleCopy}>
-                <Copy className="size-4" />
-                <span className="sr-only">{t('Copy API key')}</span>
-              </Button>
-            </div>
+            <CopyField value={generatedKey} label={t('API key')} />
             <DialogFooter>
               <Button type="button" onClick={() => handleOpenChange(false)}>
                 {tc('button', 'Done')}
@@ -309,6 +323,29 @@ function GenerateApiKeyDialog({ onCreated }: { onCreated: () => void }): ReactEl
                         </SelectContent>
                       </Select>
                       <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="expiresInDays"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Works for')}</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {EXPIRY_CHOICES.map(({ days, label }) => (
+                            <SelectItem key={days} value={days}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </FormItem>
                   )}
                 />

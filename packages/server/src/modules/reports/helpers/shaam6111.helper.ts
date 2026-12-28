@@ -15,11 +15,28 @@ import {
   YesNo,
 } from '@accounter/shaam6111-generator';
 import type * as SchemaTypes from '../../../__generated__/types.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { ClassificationTimeline } from '../../financial-entities/helpers/classification-history.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
+import type { StatementRow } from '../../financial-statements/helpers/settings.helper.js';
+import { computeStatementAmounts } from '../../financial-statements/helpers/statements-amounts.helper.js';
+import {
+  claimAccounts,
+  claimingRowsOf,
+  indexTemplate,
+} from '../../financial-statements/helpers/statements-claims.helper.js';
+import {
+  loadStatementTemplateNames,
+  loadStatementTemplates,
+} from '../../financial-statements/helpers/templates.helper.js';
+import {
+  FinancialStatementsProvider,
+  storedSettings,
+} from '../../financial-statements/providers/financial-statements.provider.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import type { IGetAllSortCodesResult } from '../../sort-codes/types.js';
@@ -30,8 +47,11 @@ import {
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
 import { loadCompanyIdentity } from './company-identity.helper.js';
 import { calculateDepreciationAmount } from './depreciation-report.helper.js';
+import { splitReportBySign } from './dynamic-report-sign-split.helper.js';
+import type { DynamicReportNodeType } from './dynamic-report.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
+  balanceSheetPlacements,
   bookDepreciationOfYear,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
@@ -39,6 +59,7 @@ import {
   fileEntries,
   isBalanceSheetCode,
   isCorporateRegistrationNumber,
+  isNettedBalanceSheetCode,
   isProfitLossCode,
   netAmountsByFinancialEntity,
   PROFIT_LOSS_SUMMARY_CODES,
@@ -47,6 +68,8 @@ import {
   selectWithholdingTaxFileNumber,
   SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE,
   SHAAM6111_MISSING_VAT_NUMBER_MESSAGE,
+  type Shaam6111BalanceSheetPlacement,
+  type Shaam6111Counterparty,
   type Shaam6111Entry,
   type Shaam6111Issue,
   type Shaam6111TaxAdjustmentInputs,
@@ -223,6 +246,292 @@ export function cumulativeNetByYearlyClassification(
     }
   }
   return { net, irsCodes };
+}
+
+const { log } = getLogger(import.meta.url);
+
+/** The entity of a balance's key: the keys of a yearly classification are an entity and a code. */
+const entityIdOfKey = (entityKey: string): string => entityKey.split(':')[0];
+
+/**
+ * What the balance sheet knows about each business: whether it is in the reporting business's
+ * country, and whether it is one of its customers. Tax categories have no entry.
+ */
+export function counterpartiesById(
+  businesses: ReadonlyArray<{ id: string; country: string | null }>,
+  clientBusinessIds: Iterable<string>,
+  locality: string | null | undefined,
+): Map<string, Shaam6111Counterparty> {
+  const clients = new Set(clientBusinessIds);
+  const counterparties = new Map<string, Shaam6111Counterparty>();
+  if (!locality) {
+    // without the reporting business's own country nothing is local or abroad
+    return counterparties;
+  }
+  for (const { id, country } of businesses) {
+    if (country) {
+      counterparties.set(id, { isLocal: country === locality, isClient: clients.has(id) });
+    }
+  }
+  return counterparties;
+}
+
+/**
+ * What the user should know about where the balance sheet placed suppliers and customers:
+ * - a warning for the debit balances mapped to advances from customers (9370) that were reported as
+ *   local customers (7310) because nothing says who the counterparty is
+ * - a warning for those reported as advances to suppliers (7410) only because the business has no
+ *   client record, which does not prove it is a supplier
+ * - a warning for the accounts mapped to advances to suppliers (7410) that the company owes and
+ *   that stay there as a negative amount, since nothing says where the supplier is
+ * - a note of the suppliers reported on the suppliers line of their country (9210, 9220) and not
+ *   on the one they are mapped to: a business's country has a default, so a wrong one moves a line
+ */
+export function placementIssues(
+  placements: readonly Shaam6111BalanceSheetPlacement[],
+  nameOf: (entityId: string) => string,
+): Shaam6111Issue[] {
+  const namesOf = (list: readonly Shaam6111BalanceSheetPlacement[]) =>
+    list.map(placement => nameOf(entityIdOfKey(placement.entityKey)));
+  const issues: Shaam6111Issue[] = [];
+
+  const assumed = namesOf(placements.filter(placement => placement.isAssumed));
+  if (assumed.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Accounts mapped to advances from customers (9370) that have a debit balance are reported as local customers (7310), because nothing says whether each is a customer or a supplier: the account is not a business, or the admin settings name no country. Map each to the line it belongs to: ${assumed.slice(0, 10).join(', ')}${assumed.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const withoutClientRecord = namesOf(
+    placements.filter(placement => placement.code === 9370 && placement.line === 7410),
+  );
+  if (withoutClientRecord.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Businesses mapped to advances from customers (9370) that have a debit balance and no client record are reported as advances to suppliers (7410). If one of them is a customer, add its client record, or map it to another line: ${withoutClientRecord.slice(0, 10).join(', ')}${withoutClientRecord.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const owedOnAdvances = namesOf(
+    placements.filter(
+      placement => placement.code === 7410 && placement.line === 7410 && placement.isNegative,
+    ),
+  );
+  if (owedOnAdvances.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Accounts mapped to advances to suppliers (7410) that the company owes stay on 7410 as a negative amount, because nothing says whether each supplier is local or abroad. Map each to a suppliers line: ${owedOnAdvances.slice(0, 10).join(', ')}${owedOnAdvances.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const byCountry = placements
+    .filter(
+      placement =>
+        placement.code !== placement.line &&
+        [9210, 9220].includes(placement.code) &&
+        [9210, 9220].includes(placement.line),
+    )
+    .map(
+      placement =>
+        `${nameOf(entityIdOfKey(placement.entityKey))} (mapped to ${placement.code}, reported on ${placement.line})`,
+    );
+  if (byCountry.length > 0) {
+    issues.push({
+      severity: 'INFO',
+      path: 'mapping',
+      message: `Suppliers are reported by their country, on local suppliers (9210) or suppliers abroad (9220), and these are reported on the other line than the one they are mapped to. If a country is wrong, correct it on the business: ${byCountry.slice(0, 10).join(', ')}${byCountry.length > 10 ? ', …' : ''}`,
+    });
+  }
+  return issues;
+}
+
+/** An account that form 6111 and another report show on different sides. */
+export type BalanceSheetSideDifference = {
+  entityId: string;
+  /** the line the account is mapped to */
+  code: number;
+  /** the line form 6111 reports it on */
+  line: number;
+};
+
+/**
+ * The accounts that form 6111 and the financial statements show on different sides of the balance
+ * sheet, or, without statement rows to read a side from, the accounts form 6111 and the template
+ * treat differently.
+ *
+ * - `bySide`, for an account a statement row counts: the rows say its side. It is counted in a row
+ *   once the template's own rule (`oppositeSide`) and the row's (`splitBySignTo`) have moved it,
+ *   and a row is on the debit side (assets) or the credit side (liabilities and equity). That side
+ *   is compared with the side of the form's line.
+ * - `byMove`, for an account no row counts (no rows, rows not linked yet, or linked to the nodes of
+ *   another template): a template says where an account is placed and not which side that is. So
+ *   only this is compared: form 6111 reports the account on the other side of the line it is
+ *   mapped to and the template shows it where it is placed, or the other way round. Such an
+ *   account can still be on the same side in both, when it is placed on the side the form moves
+ *   it to.
+ *
+ * Only accounts the template has are compared. The accounts of the positions with the state are
+ * left out: form 6111 nets them (income tax, other government institutions), so one account's side
+ * says nothing.
+ *
+ * @param debitPositiveBalance the balance of an account at the year's end, as the template shows it
+ * @param statementRows the balance sheet rows of the year's financial statements settings
+ */
+export function balanceSheetSideDifferences(
+  placements: readonly Shaam6111BalanceSheetPlacement[],
+  template: readonly DynamicReportNodeType[],
+  debitPositiveBalance: (entityId: string) => number | undefined,
+  statementRows: readonly StatementRow[] = [],
+): { bySide: BalanceSheetSideDifference[]; byMove: BalanceSheetSideDifference[] } {
+  const split = splitReportBySign(template, debitPositiveBalance);
+  const movedByTemplate = new Set(
+    split.flatMap(node => ('shownFrom' in node && node.shownFrom ? [String(node.id)] : [])),
+  );
+  const leaves = new Set(template.filter(node => !node.droppable).map(node => String(node.id)));
+
+  // The side the statements show each account on
+  const claimingRows = claimingRowsOf(statementRows);
+  const sideOf = new Map<string, 'debit' | 'credit'>();
+  if (claimingRows.length > 0) {
+    const { accounts } = computeStatementAmounts(
+      statementRows,
+      claimingRows,
+      claimAccounts(claimingRows, indexTemplate(split)),
+      // agorot, credit less debit
+      accountId => -(debitPositiveBalance(accountId) ?? 0) * 100,
+      new Map([...movedByTemplate].map(accountId => [accountId, ''])),
+    );
+    const rowSide = new Map(claimingRows.map(row => [row.key, row.side]));
+    for (const [rowKey, counted] of accounts) {
+      for (const { accountId } of counted) {
+        sideOf.set(accountId, rowSide.get(rowKey)!);
+      }
+    }
+  }
+  // Each account is compared once: by its side when a row counts it, else by whether it moved
+  const seen = new Set<string>();
+  const bySide: BalanceSheetSideDifference[] = [];
+  const byMove: BalanceSheetSideDifference[] = [];
+  for (const { entityKey, code, line, isOnOtherSide } of placements) {
+    const entityId = entityIdOfKey(entityKey);
+    if (!leaves.has(entityId) || isNettedBalanceSheetCode(code) || seen.has(entityId)) {
+      continue;
+    }
+    seen.add(entityId);
+    const side = sideOf.get(entityId);
+    if (side !== undefined) {
+      if (side !== (line >= 9000 ? 'credit' : 'debit')) {
+        bySide.push({ entityId, code, line });
+      }
+    } else if (isOnOtherSide !== movedByTemplate.has(entityId)) {
+      byMove.push({ entityId, code, line });
+    }
+  }
+  return { bySide, byMove };
+}
+
+/**
+ * A warning when form 6111 and the year's balance sheet template put accounts on different sides.
+ * The template is the one the financial statements are built from: the one their settings name,
+ * else the annual audit's final one, else its working one. No template for the year: nothing to
+ * compare, and no issue. A template or settings that cannot be read give a warning of their own:
+ * this check never stops the report.
+ */
+export async function balanceSheetTemplateIssues(
+  injector: Injector,
+  ownerId: string,
+  year: number,
+  placements: readonly Shaam6111BalanceSheetPlacement[],
+  cumulativeNetByEntity: ReadonlyMap<string, number>,
+  nameOf: (entityId: string) => string,
+): Promise<Shaam6111Issue[]> {
+  let templateName: string | null = null;
+  let result: ReturnType<typeof balanceSheetSideDifferences>;
+  try {
+    const row = await injector.get(FinancialStatementsProvider).getByYear(ownerId, year);
+    const settings = row ? storedSettings(row) : null;
+    const names = await loadStatementTemplateNames(injector, ownerId, year, settings?.templates);
+    templateName = names.balanceSheet;
+    if (!templateName) {
+      return [];
+    }
+    const { balanceSheet: template } = await loadStatementTemplates(injector, ownerId, {
+      balanceSheet: templateName,
+      profitAndLoss: null,
+    });
+    if (!template) {
+      return [];
+    }
+    result = balanceSheetSideDifferences(
+      placements,
+      template,
+      entityId => {
+        const net = cumulativeNetByEntity.get(entityId);
+        // the ledger nets credit less debit; the template shows a debit as positive
+        return net === undefined || net === 0 ? net : -net;
+      },
+      settings?.statements?.balanceSheet ?? [],
+    );
+  } catch (error) {
+    log('warn', 'shaam6111-template-comparison-failed', {
+      detail: 'the balance sheet template or the statements settings could not be read',
+      error: serializeError(error),
+      ownerId,
+      year,
+    });
+    return [
+      {
+        severity: 'WARNING',
+        path: 'balanceSheet',
+        message:
+          'The balance sheet of form 6111 was not compared with the dynamic report template of the year, because the template or the financial statements settings could not be read. Open the template in the dynamic report and save it again.',
+      },
+    ];
+  }
+  const describe = ({ entityId, code, line }: BalanceSheetSideDifference) =>
+    `${nameOf(entityId)} (mapped to ${code}, reported on ${line})`;
+  const bySide = result.bySide.map(describe);
+  const byMove = result.byMove.map(describe);
+  const issues: Shaam6111Issue[] = [];
+  if (bySide.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'balanceSheet',
+      message: `Form 6111 and the financial statements, built from the dynamic report template "${templateName}", show these accounts on different sides of the balance sheet. Check where the template places each and the statement row it is linked to, or its IRS code: ${bySide.slice(0, 10).join(', ')}${bySide.length > 10 ? ', …' : ''}`,
+    });
+  }
+  if (byMove.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'balanceSheet',
+      message: `Form 6111 reports these accounts on the other side of the line they are mapped to and the dynamic report template "${templateName}" shows them where it places them, or the other way round. Check that the template places each on the side form 6111 reports it on: ${byMove.slice(0, 10).join(', ')}${byMove.length > 10 ? ', …' : ''}`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * Who each business is to the reporting business (see `counterpartiesById`): every business, and
+ * the client records of the reporting business only.
+ */
+export async function loadCounterparties(
+  injector: Injector,
+  ownerId: string,
+  locality: string | null | undefined,
+): Promise<Map<string, Shaam6111Counterparty>> {
+  const [businesses, clients] = await Promise.all([
+    injector.get(BusinessesProvider).getAllBusinesses(),
+    injector.get(ClientsProvider).getAllClients(),
+  ]);
+  return counterpartiesById(
+    businesses,
+    clients.filter(client => client.owner_id === ownerId).map(client => client.business_id),
+    locality,
+  );
 }
 
 const formatAmount = (amount: number) =>
@@ -733,12 +1042,22 @@ export async function getShaam6111Data(
       ? cumulativeNetByYearlyClassification(ledgerByYear, irsCodeByEntity, irsCodesAt)
       : { net: cumulativeNetByEntity, irsCodes: irsCodeByEntity };
   const cumulativeProfitAndLoss = buildProfitAndLoss(cumulative.net, cumulative.irsCodes);
+  // Who each counterparty is decides the line of a supplier's and a customer's balance
+  const counterparties = await loadCounterparties(
+    injector,
+    financialEntityId,
+    ownerAdminContext.locality,
+  );
+  const counterpartyOf = (entityKey: string) => counterparties.get(entityIdOfKey(entityKey));
   const balanceSheet = buildBalanceSheetEntries(
     cumulative.net,
     cumulative.irsCodes,
     retainedProfitFromProfitAndLoss(cumulativeProfitAndLoss.entries),
     cumulativeProfitAndLoss.roundedLineCount,
+    counterpartyOf,
   );
+  const placements = balanceSheetPlacements(cumulative.net, cumulative.irsCodes, counterpartyOf);
+  const entityName = (entityId: string) => financialEntitiesById.get(entityId)?.name ?? entityId;
 
   // Lines 120 / 130 follow the books: the year's ledger total of the depreciation expense
   // categories, which includes a correction of an earlier year booked in this one. The depreciation
@@ -787,6 +1106,17 @@ export async function getShaam6111Data(
 
   issues.push(
     ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
+  );
+  issues.push(
+    ...placementIssues(placements, entityName),
+    ...(await balanceSheetTemplateIssues(
+      injector,
+      financialEntityId,
+      year,
+      placements,
+      cumulativeNetByEntity,
+      entityName,
+    )),
   );
   for (const move of profitAndLossMoves) {
     issues.push({

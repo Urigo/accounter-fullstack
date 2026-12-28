@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import * as jose from 'jose';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import type { Environment } from '../../../../shared/types/index.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -23,11 +24,7 @@ let pool: Pool;
 const BUSINESS_A = '00000000-0000-0000-0000-0000000a9c10';
 const BUSINESS_B = '00000000-0000-0000-0000-0000000a9c11';
 const OWNER_USER_ID = '00000000-0000-4000-8000-0000000a9c20';
-// One person, linked to the same Auth0 subject, with a different local user id per business.
-const SPLIT_USER_ID_IN_A = '00000000-0000-4000-8000-0000000a9c21';
-const SPLIT_USER_ID_IN_B = '00000000-0000-4000-8000-0000000a9c22';
 const OWNER_AUTH0_ID = 'auth0|api-keys-integration-owner';
-const SPLIT_AUTH0_ID = 'auth0|api-keys-integration-split';
 
 const env = { auth0: { domain: 'test.auth0.com', audience: 'aud' } } as unknown as Environment;
 
@@ -80,11 +77,12 @@ async function seedMembership(
   businessId: string,
   updatedAt: string,
 ) {
+  await ensureUserAccount(pool, userId, auth0UserId);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id, updated_at)
-     VALUES ($1, $2, $3, 'business_owner', $4)
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id, updated_at)
+     VALUES ($1, $2, 'business_owner', $3)
      ON CONFLICT DO NOTHING`,
-    [userId, auth0UserId, businessId, updatedAt],
+    [userId, businessId, updatedAt],
   );
 }
 
@@ -102,11 +100,9 @@ beforeAll(async () => {
   await runMigrationsIfNeeded(pool);
   await seedBusiness(BUSINESS_A, 'api-keys-integration-a');
   await seedBusiness(BUSINESS_B, 'api-keys-integration-b');
+  // Business A is the most recently updated row, so it is the owner's primary membership.
   await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
   await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
-  // Business A is the most recently updated row, so it is the split user's primary membership.
-  await seedMembership(SPLIT_USER_ID_IN_A, SPLIT_AUTH0_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
-  await seedMembership(SPLIT_USER_ID_IN_B, SPLIT_AUTH0_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
 });
 
 beforeEach(cleanup);
@@ -134,21 +130,35 @@ async function auditActions(businessId: string) {
   return rows;
 }
 
+/** The business a request with this key acts in. */
+async function businessOf(apiKey: string) {
+  const context = await new AuthContextProvider(
+    env,
+    { authType: 'apiKey', token: apiKey },
+    new DBProvider(pool),
+  ).getAuthContext();
+  return context?.tenant.businessId ?? null;
+}
+
 describe('ApiKeysProvider (real database)', () => {
   it('stores the hashed key and audits its creation', async () => {
     const { apiKey, record } = await createProvider(OWNER_AUTH0_ID).generateApiKey(
       'nightly scraper',
       'scraper',
+      30,
     );
 
-    const { rows } = await pool.query<{ key_hash: string; business_id: string }>(
-      'SELECT key_hash, business_id FROM accounter_schema.api_keys WHERE id = $1',
+    const { rows } = await pool.query(
+      `SELECT key_hash, key_hint, business_id, expires_at - created_at = INTERVAL '30 days' AS in_time
+       FROM accounter_schema.api_keys WHERE id = $1`,
       [record.id],
     );
     expect(rows).toEqual([
       {
         key_hash: createHash('sha256').update(apiKey).digest('hex'),
+        key_hint: apiKey.slice(-4),
         business_id: BUSINESS_A,
+        in_time: true,
       },
     ]);
     await expect(auditActions(BUSINESS_A)).resolves.toEqual([
@@ -157,7 +167,11 @@ describe('ApiKeysProvider (real database)', () => {
   });
 
   it('lists and revokes a key, auditing the revocation', async () => {
-    const { record } = await createProvider(OWNER_AUTH0_ID).generateApiKey('to revoke', 'scraper');
+    const { record } = await createProvider(OWNER_AUTH0_ID).generateApiKey(
+      'to revoke',
+      'scraper',
+      null,
+    );
 
     await expect(createProvider(OWNER_AUTH0_ID).listApiKeys()).resolves.toEqual([
       expect.objectContaining({ id: record.id, name: 'to revoke' }),
@@ -170,10 +184,34 @@ describe('ApiKeysProvider (real database)', () => {
     ]);
   });
 
-  it('generates a key for a scoped business when the user has a different local id there', async () => {
-    const { record } = await createProvider(SPLIT_AUTH0_ID, [BUSINESS_B]).generateApiKey(
+  it('gives keys that work until they expire or are revoked', async () => {
+    const provider = createProvider(OWNER_AUTH0_ID);
+    const [expiring, revoked, old] = await Promise.all(
+      ['expiring', 'revoked', 'old'].map(name => provider.generateApiKey(name, 'scraper', 30)),
+    );
+    expect(await businessOf(expiring.apiKey)).toBe(BUSINESS_A);
+    expect(await businessOf(revoked.apiKey)).toBe(BUSINESS_A);
+
+    await provider.revokeApiKey(revoked.record.id);
+    await pool.query(
+      `UPDATE accounter_schema.api_keys SET expires_at = NOW() - INTERVAL '1 second' WHERE id = $1`,
+      [expiring.record.id],
+    );
+    // A key from before keys had to expire.
+    await pool.query('UPDATE accounter_schema.api_keys SET expires_at = NULL WHERE id = $1', [
+      old.record.id,
+    ]);
+
+    expect(await businessOf(expiring.apiKey)).toBeNull();
+    expect(await businessOf(revoked.apiKey)).toBeNull();
+    expect(await businessOf(old.apiKey)).toBe(BUSINESS_A);
+  });
+
+  it('generates a key for a scoped business other than the primary one', async () => {
+    const { record } = await createProvider(OWNER_AUTH0_ID, [BUSINESS_B]).generateApiKey(
       'scoped key',
       'scraper',
+      null,
     );
 
     const { rows } = await pool.query<{ business_id: string }>(
@@ -183,7 +221,7 @@ describe('ApiKeysProvider (real database)', () => {
     expect(rows).toEqual([{ business_id: BUSINESS_B }]);
     // Audited as the user's membership in the business the key was created for.
     await expect(auditActions(BUSINESS_B)).resolves.toEqual([
-      { action: 'API_KEY_CREATED', user_id: SPLIT_USER_ID_IN_B },
+      { action: 'API_KEY_CREATED', user_id: OWNER_USER_ID },
     ]);
   });
 });

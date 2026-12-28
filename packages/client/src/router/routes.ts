@@ -267,6 +267,14 @@ export const ROUTES = {
   APP_HOME: '/charges',
   LOGIN: '/login',
   AUTH_CALLBACK: '/auth/callback',
+  /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
+  SIGN_IN_EMAIL: '/sign-in/email',
+  /** The end of a sign-in made in a tab of its own, for a page that waits in another. */
+  SIGNED_IN: '/signed-in',
+  /** How the signed-in person signs in, where they are signed in, and what acts for them. */
+  ACCOUNT: '/account',
+  /** Where an assistant sends the person to let it into their books. */
+  CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',

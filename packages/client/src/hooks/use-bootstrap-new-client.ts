@@ -12,6 +12,7 @@ const mutation: MutationNode<UseBootstrapNewClientMutation> = graphql`
     bootstrapNewClient(input: $input) {
       id
       invitationToken
+      invitationEmailSent
       business {
         id
         name
@@ -36,7 +37,7 @@ const MESSAGE = t('Error creating tenant');
 export const useBootstrapNewClient = (): UseBootstrapNewClient => {
   const { fetching, error, execute } = useApiMutation({
     mutation,
-    // Creates a tenant and an Auth0 user: an accidental double submit must not run it twice.
+    // Creates a tenant and invites its owner: an accidental double submit must not run it twice.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
     loadingMessage: t('Creating tenant'),

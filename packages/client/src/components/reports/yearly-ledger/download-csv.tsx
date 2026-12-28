@@ -13,6 +13,9 @@ const reportFragment = graphql`
     priorYearsResult {
       raw
     }
+    retainedEarningsAccount {
+      id
+    }
     financialEntitiesInfo {
       entity {
         id
@@ -146,8 +149,13 @@ export const convertToCSV = (ledgerRecords: DownloadCsv_report$data): string => 
       closingRow3,
     );
   });
-  // The profit and loss cards open at zero: their result from the earlier years is this one line,
-  // named and placed after the accounts as on the trial balance. It opens and closes the same.
+  // The profit and loss cards open at zero. Their result from the earlier years opens the card of
+  // the retained earnings account when the business has one set.
+  if (ledgerRecords.retainedEarningsAccount) {
+    return rows.join('\r\n');
+  }
+  // Otherwise it is this one line, named and placed after the accounts as on the trial balance. It
+  // opens and closes the same.
   const priorYearsResult = ledgerRecords.priorYearsResult.raw.toFixed(2);
   rows.push(
     'Retained earnings (prior years),',

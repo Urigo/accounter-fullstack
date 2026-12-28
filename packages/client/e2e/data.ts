@@ -52,6 +52,18 @@ export type SeededDiscussion = {
 const numbered = (prefix: string, count: number, width: number): string[] =>
   Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(width, '0')}`);
 
+/**
+ * People of the seeded business who sign in by email, for `sign-in.e2e.ts`. Each test has its own:
+ * the server limits how many links it sends to one address.
+ */
+export const MEMBERS = {
+  link: 'link@e2e.example',
+  passkey: 'passkey@e2e.example',
+  tabs: 'tabs@e2e.example',
+  expiry: 'expiry@e2e.example',
+  assistant: 'assistant@e2e.example',
+} as const;
+
 /** Five windows of the list: 150 charges. */
 export const ACME: ChargeGroup = {
   search: 'acme',

@@ -7,14 +7,24 @@ Each run:
 
 1. drops and recreates the e2e database (`accounter_e2e` by default), migrates it to the latest
    migration and seeds it (`seed-database.ts`, data in `data.ts`);
-2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`);
-3. builds the client into `dist-e2e` (`dist-e2e-<port>` for a non-default `E2E_SERVER_PORT`) with
-   `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
+2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`) and
+   Accounter's own sign-in both on;
+3. builds the client twice and serves both with `vite preview`: into `dist-e2e` (`dist-e2e-<port>`
+   for a non-default `E2E_SERVER_PORT`) under dev auth, as the seeded user, and into the same name
+   with `-sessions` as a build that signs people in (`AUTH_SESSIONS=1`);
 4. runs `*.e2e.ts` in Chromium.
 
 Two of the files are there for changes that touch every screen, such as a shared hook or a
 dependency upgrade: `screens.e2e.ts` opens each address of the app and each tab on it, and
 `saves.e2e.ts` saves through the app's own forms. Add a new address to `SCREENS` in the first.
+
+`sign-in.e2e.ts` is the one file that uses the second build. It signs in as people do: by a link
+from an email, which the server prints instead of sending (`EMAIL_PROVIDER=console`, into
+`test-results/e2e-server.log`), and with a passkey held by a device that Chrome plays. All other
+tests run under dev auth.
+
+`vite preview` sends the security headers of the deployed site (`security-headers.ts`).
+`screens.e2e.ts` and `sign-in.e2e.ts` fail when those block something a page needs.
 
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
 variables or local defaults, it must be local (`assertLocalDatabaseOnly`: `ALLOW_REMOTE_DB` does not
@@ -42,8 +52,8 @@ Then run the suite:
 yarn test:e2e
 ```
 
-Ports 4000 (server) and 4183 (client) must be free: neither server is reused, so a dev server
-pointed at another database can't be picked up by mistake.
+Ports 4000 (server), 4183 and 4184 (the two clients) must be free: nothing that already runs is
+reused, so a dev server pointed at another database can't be picked up by mistake.
 
 ### Beside a dev server
 
@@ -53,19 +63,20 @@ When something already holds 4000 (your own `yarn server:dev`, say), move the su
 E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e
 ```
 
-`E2E_SERVER_PORT` is passed to the server as `SERVER_PORT` and into the client build as its GraphQL
-URL. The client is built into `dist-e2e-<port>` for any port but 4000 (`dist-e2e` keeps the
-default), because the API URL is inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never
-serves a build aimed at another server. Pick ports outside the ones `yarn stack` hands out (servers
-on 4010–4090, clients on 3011–3091), the benchmark previews (4191, 4192) and the default pair; 4100
-and 4283 are clear of all of them. The suite does not take its ports from `yarn stack`: a stack's
-ports belong to its running server and client, and the suite always starts its own on a database of
-its own.
+`E2E_SERVER_PORT` is passed to the server as `SERVER_PORT` and into both client builds as their
+GraphQL URL. The client that signs people in is served one port above `E2E_CLIENT_PORT`. The clients
+are built into `dist-e2e-<port>` and `dist-e2e-<port>-sessions` for any port but 4000, because the
+API URL is inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never serves a build aimed
+at another server. Pick ports outside the ones `yarn stack` hands out (servers on 4010–4090, clients
+on 3011–3091), the benchmark previews (4191, 4192) and the default ones; 4100 and 4283 (with 4284)
+are clear of all of them. The suite does not take its ports from `yarn stack`: a stack's ports
+belong to its running server and client, and the suite always starts its own on a database of its
+own.
 
 Useful while iterating:
 
-- `E2E_SKIP_CLIENT_BUILD=1` serves the last build for the same server port (`dist-e2e`, or
-  `dist-e2e-<port>`) instead of building again (rebuild after changing the client).
+- `E2E_SKIP_CLIENT_BUILD=1` serves the last builds for the same server port instead of building
+  again (rebuild after changing the client).
 - `yarn test:e2e -g "back and forward"` runs matching tests; `--headed` or `--ui` shows the browser.
 - `E2E_POSTGRES_HOST`, `E2E_POSTGRES_PORT`, `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`,
   `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
@@ -110,6 +121,8 @@ a file the page asks for is missing or heavier than its budget.
 - Count the operations an edit sends with `trackOperations` (every GraphQL operation, by name).
 - A charge can be deleted only while nothing is linked to it. List the ones a test deletes under the
   group's `empty`: they are seeded without a transaction, so a date filter leaves them out.
+- Each test that signs in by email has an address of its own (`MEMBERS` in `data.ts`): the server
+  sends one address only a few links in a quarter of an hour.
 - `startHoldingProxy` holds a deferred (`@defer`) response after its first part, for tests that
   depend on what the user does while it streams.
 

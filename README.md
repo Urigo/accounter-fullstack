@@ -73,11 +73,18 @@ yarn generate:watch
 Or use the VSCode Terminals extension: `fabiospampinato.vscode-terminals` to run all this for you in
 different terminals.
 
-6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in via Auth0 Universal Login.
-   Configure Auth0 before running the app: `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` and
-   `AUTH0_FRONTEND_CLIENT_ID`: the first two in the root `.env` (the server and the client share
-   them), the third in `packages/client/.env`. Then set `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and
-   `AUTH0_MANAGEMENT_AUDIENCE` in `packages/server/.env`.
+6. Visit [http://localhost:3001/](http://localhost:3001/) and sign in with a link to your email
+   address. That needs no account anywhere: set `AUTH_SESSIONS=1` in `packages/client/.env`, and in
+   `packages/server/.env`
+
+```sh
+AUTH_PUBLIC_URL=http://localhost:4000
+FRONTEND_URL=http://localhost:3001
+EMAIL_PROVIDER=console
+```
+
+`console` sends nothing: the email, with its link, is in the server's log. To sign in with Auth0 as
+well or instead, see the [Auth0 setup guide](docs/user-authentication-plan/auth0-setup.md).
 
 7. Seed the database with your business details. Edit `scripts/seed.ts` with your info, set the
    `SEED_*` variables (bank accounts, cards, currencies; see `.env.template`) in the root `.env`,
@@ -92,15 +99,14 @@ yarn workspace @accounter/scraper-app scraper:dev
 
 9. Generate businesses by visiting http://localhost:4000/graphql
 
-Set your headers at the bottom:
+Make an access token that may make changes on your account page, http://localhost:3001/account, and
+set it in the headers at the bottom:
 
 ```json
 {
-  "authorization": "Basic [YOUR_TOKEN]"
+  "authorization": "Bearer [YOUR_TOKEN]"
 }
 ```
-
-You can find `YOUR_TOKEN` by in the GraphQL request headers in your browser's `Network` tab.
 
 Then run this mutation:
 
@@ -118,8 +124,8 @@ mutation {
 `yarn local:tenant` creates a tenant in a local database that is ready to receive a scrape: the
 business with its admin context (the same one `yarn seed:admin-context` creates), an owner user and
 the owner's membership, a scraper-role API key, and the full countries table. It prints the ids, the
-API key (once: only its hash is stored), and the commands that start the server and the client with
-dev auth as that owner, so neither Auth0 nor a super-admin is needed.
+API key (once: only its hash is stored), and the commands that start the server and the client as
+that owner, so neither Auth0 nor a super-admin is needed.
 
 ```sh
 docker compose -f docker/docker-compose.dev.yml up -d db
@@ -133,6 +139,8 @@ yarn local:tenant --name "Acme Ltd"
   nothing overrides that.
 - Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
   again; `--rotate-api-key` revokes it and prints a new one.
+- The printed commands use dev auth, which signs nobody in. With `--owner-email you@example.com`
+  they use the real sign-in instead, and that address is the owner's.
 - The server honours the printed `X-Dev-Auth` header only when it is started with
   `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
 - It creates no bank accounts or credit cards; add those as in step 7 of
@@ -184,11 +192,15 @@ yarn stack down [<name>] --remove-worktree [--force]
 
 ## Authentication
 
-Accounter uses Auth0 for user authentication. See:
+People sign in at Accounter itself, with Google, a passkey or an emailed link, or with Auth0. Each
+is switched on by its own settings, and both can be on at once.
 
-- [Architecture Documentation](docs/architecture/authentication.md)
-- [Operations Runbook](docs/operations/auth0-runbook.md)
-- [Auth0 Setup Guide](docs/user-authentication-plan/auth0-setup.md)
+- [Architecture](docs/architecture/authentication.md): how each caller is recognized, what it may
+  do, and how to turn sign-in at Accounter on
+- [Sign-in runbook](docs/operations/sign-in-runbook.md): someone cannot sign in, ending someone's
+  access, changing secrets
+- [Auth0 runbook](docs/operations/auth0-runbook.md) and
+  [setup guide](docs/user-authentication-plan/auth0-setup.md)
 
 ## Super-Admin & Client Onboarding
 

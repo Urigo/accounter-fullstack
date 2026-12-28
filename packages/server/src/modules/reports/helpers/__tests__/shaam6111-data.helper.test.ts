@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { ClientsProvider } from '../../../financial-entities/providers/clients.provider.js';
 import { Report1214ProfileProvider } from '../../../report-1214/providers/report-1214-profile.provider.js';
 import { Shaam6111SettingsProvider } from '../../providers/shaam6111-settings.provider.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
@@ -36,8 +37,12 @@ function injectorWith(
     ],
     [
       BusinessesProvider,
-      { getBusinessByIdLoader: { load: async () => ({ id: REPORTED_BUSINESS, vat_number: '1' }) } },
+      {
+        getBusinessByIdLoader: { load: async () => ({ id: REPORTED_BUSINESS, vat_number: '1' }) },
+        getAllBusinesses: async () => [],
+      },
     ],
+    [ClientsProvider, { getAllClients: async () => [] }],
     [AdminBusinessesProvider, { getAdminBusinessByIdLoader: { load: async () => null } }],
     [Report1214ProfileProvider, { getProfileByOwnerAndYearLoader: { load: async () => null } }],
     [

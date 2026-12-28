@@ -1,7 +1,6 @@
 /**
  * `yarn local:tenant`: create a tenant in a LOCAL database, ready to receive a scrape, and print
- * how to run the server and the client as its owner with dev auth. See `USAGE` in
- * `./local-tenant-options.ts`.
+ * how to run the server and the client as its owner. See `USAGE` in `./local-tenant-options.ts`.
  *
  * Safety: the connection is resolved from this command's environment (defaulting to the docker
  * compose database) and refused unless its host is local, with no override, BEFORE any module
@@ -24,17 +23,24 @@
  * active API key is reported, not replaced (its value cannot be shown again), unless
  * `--rotate-api-key` is passed.
  */
-import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
+import {
+  API_KEY_PREFIX,
+  hashSecret,
+  hintOf,
+  newSecret,
+} from '../packages/server/src/auth/secrets.js';
 import { makeUUID } from '../packages/server/src/shared/helpers/deterministic-uuid.js';
 import {
   API_KEY_NAME,
   LOCAL_TENANT_COMMAND,
   parseLocalTenantArgs,
   resolveLocalConnection,
+  signInCommands,
   startCommands,
   USAGE,
   type LocalConnection,
+  type LocalTenantArgs,
 } from './local-tenant-options.js';
 
 type TenantResult = {
@@ -42,6 +48,7 @@ type TenantResult = {
   businessId: string;
   businessName: string;
   ownerUserId: string;
+  ownerEmail: string | null;
   apiKey: { id: string; plaintext: string | null; createdAt: Date };
   revokedKeys: number;
 };
@@ -59,14 +66,45 @@ async function assertMigrated(client: pg.Client): Promise<void> {
   }
 }
 
+/**
+ * The account of the owner. With an address, whoever signs in with it has the account; one that is
+ * there already is taken. Without one, only dev auth acts as the owner.
+ */
+async function ownerAccount(
+  client: pg.Client,
+  businessId: string,
+  email: string | null,
+): Promise<string> {
+  if (email) {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id FROM accounter_schema.user_accounts WHERE email = $1 ORDER BY created_at LIMIT 1`,
+      [email],
+    );
+    if (rows[0]) {
+      return rows[0].id;
+    }
+  }
+  const id = makeUUID('user', `local-tenant-owner:${businessId}`);
+  await client.query(
+    `INSERT INTO accounter_schema.user_accounts AS ua (id, email) VALUES ($1, $2)
+     ON CONFLICT (id) DO UPDATE SET email = COALESCE(EXCLUDED.email, ua.email)`,
+    [id, email],
+  );
+  return id;
+}
+
 async function createTenant(
   client: pg.Client,
   {
     name,
+    ownerEmail,
     governmentId,
     registrationDate,
     rotateApiKey,
-  }: { name: string; governmentId: string; registrationDate: string; rotateApiKey: boolean },
+  }: Pick<
+    LocalTenantArgs,
+    'name' | 'ownerEmail' | 'governmentId' | 'registrationDate' | 'rotateApiKey'
+  >,
 ): Promise<TenantResult> {
   // Imported here, after the target was checked: these modules load .env when imported.
   const [{ seedAdminCore }, { seedCountries }] = await Promise.all([
@@ -75,7 +113,6 @@ async function createTenant(
   ]);
 
   const businessId = makeUUID('business', name);
-  const ownerUserId = makeUUID('user', `local-tenant-owner:${businessId}`);
 
   await client.query('BEGIN');
   try {
@@ -107,10 +144,10 @@ async function createTenant(
       [businessId, governmentId],
     );
 
-    // The owner. No Auth0 user: dev auth resolves the membership by user_id alone.
+    const ownerUserId = await ownerAccount(client, businessId, ownerEmail);
     await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-       VALUES ($1, NULL, $2, 'business_owner')
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       VALUES ($1, $2, 'business_owner')
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [ownerUserId, businessId],
     );
@@ -128,6 +165,7 @@ async function createTenant(
     const active = await client.query<{ id: string; created_at: Date }>(
       `SELECT id, created_at FROM accounter_schema.api_keys
        WHERE business_id = $1 AND name = $2 AND role_id = 'scraper' AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > NOW())
        ORDER BY created_at DESC LIMIT 1`,
       [businessId, API_KEY_NAME],
     );
@@ -136,14 +174,13 @@ async function createTenant(
     if (active.rows[0]) {
       apiKey = { id: active.rows[0].id, plaintext: null, createdAt: active.rows[0].created_at };
     } else {
-      // ApiKeysProvider.generateApiKey: 64 random bytes as hex, stored as its SHA-256.
-      const plaintext = randomBytes(64).toString('hex');
-      const keyHash = createHash('sha256').update(plaintext).digest('hex');
+      const plaintext = `${API_KEY_PREFIX}${newSecret()}`;
       const inserted = await client.query<{ id: string; created_at: Date }>(
-        `INSERT INTO accounter_schema.api_keys (business_id, role_id, key_hash, name)
-         VALUES ($1, 'scraper', $2, $3)
+        `INSERT INTO accounter_schema.api_keys
+           (business_id, role_id, key_hash, key_hint, name, expires_at)
+         VALUES ($1, 'scraper', $2, $3, $4, NOW() + INTERVAL '365 days')
          RETURNING id, created_at`,
-        [businessId, keyHash, API_KEY_NAME],
+        [businessId, hashSecret(plaintext), hintOf(plaintext), API_KEY_NAME],
       );
       const row = inserted.rows[0];
       await client.query(
@@ -161,7 +198,15 @@ async function createTenant(
     }
 
     await client.query('COMMIT');
-    return { created, businessId, businessName: name, ownerUserId, apiKey, revokedKeys };
+    return {
+      created,
+      businessId,
+      businessName: name,
+      ownerUserId,
+      ownerEmail,
+      apiKey,
+      revokedKeys,
+    };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -177,7 +222,7 @@ function report(result: TenantResult, connection: LocalConnection): void {
       : `ℹ️  Local tenant "${result.businessName}" already exists; nothing was duplicated`,
     `   Database:       ${connection.user}@${connection.host}:${connection.port}/${connection.db}`,
     `   Business id:    ${result.businessId}`,
-    `   Owner user id:  ${result.ownerUserId}  (role business_owner, no Auth0 user)`,
+    `   Owner user id:  ${result.ownerUserId}  (role business_owner${result.ownerEmail ? `, ${result.ownerEmail}` : ''})`,
     `   API key id:     ${result.apiKey.id}  (role scraper, "${API_KEY_NAME}")`,
   ];
   if (result.revokedKeys > 0) {
@@ -200,13 +245,30 @@ function report(result: TenantResult, connection: LocalConnection): void {
       `   To get a new one: ${LOCAL_TENANT_COMMAND} --name "${result.businessName}" --rotate-api-key`,
     );
   }
+  if (result.ownerEmail) {
+    const signIn = signInCommands(connection);
+    lines.push(
+      '',
+      'Run the server and the client:',
+      '',
+      `  ${commands.build}`,
+      `  ${signIn.server}`,
+      `  ${signIn.client}`,
+      '',
+      `Then open http://localhost:3001 and ask for a link to ${result.ownerEmail}. It is not sent:`,
+      "the email is in the server's log.",
+    );
+  } else {
+    lines.push(
+      '',
+      'Run the server and the client as this owner, with dev auth:',
+      '',
+      `  ${commands.build}`,
+      `  ${commands.server}`,
+      `  ${commands.client}`,
+    );
+  }
   lines.push(
-    '',
-    'Run the server and the client as this owner, with dev auth:',
-    '',
-    `  ${commands.build}`,
-    `  ${commands.server}`,
-    `  ${commands.client}`,
     '',
     'The prefix pins the server to this database; its other settings (CREDENTIALS_ENCRYPTION_KEY',
     'among them) still come from the repo .env, as listed in packages/server/.env.template.',

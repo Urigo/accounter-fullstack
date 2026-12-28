@@ -546,6 +546,49 @@ describe('FinancialStatements', () => {
     const counts = byTestId(el, 'flag-counts').textContent;
     expect(counts).toContain('2 rows are not linked');
     expect(counts).toContain('1 row links to something the template no longer has');
+
+    // the open list says how many accounts each heading has under it; an account says nothing
+    await click(byTestId(el, 'links-customers').querySelector('button[aria-haspopup="dialog"]'));
+    const factsOf = (nodeId: string) =>
+      document.body.querySelector(`[data-node-id="${nodeId}"] [data-option-facts]`);
+    expect(factsOf('bs-customers')?.textContent).toBe('1 account');
+    expect(factsOf('acc-globex')).toBeNull();
+  });
+
+  it('links each statement tab to the dynamic report on its own template and period', async () => {
+    answer(info());
+    const el = await render(<FinancialStatements />);
+    const linkOf = (statement: string) => {
+      const link = byTestId(el, `template-report-${statement}`).querySelector('a')!;
+      return {
+        name: link.textContent,
+        ...Object.fromEntries(new URL(link.href, 'https://example.test').searchParams),
+      };
+    };
+    expect(linkOf('balanceSheet')).toEqual({
+      name: 'Balance sheet 2025',
+      template: 'Balance sheet 2025',
+      from: '1900-01-01',
+      to: '2025-12-31',
+      owner: 'owner',
+    });
+    await openTab(el, 'Profit and loss');
+    expect(linkOf('profitAndLoss')).toEqual({
+      name: 'Profit and loss 2025',
+      template: 'Profit and loss 2025',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      owner: 'owner',
+    });
+  });
+
+  it('says a statement has no template instead of linking to a report', async () => {
+    answer(info({ profitAndLossTemplateName: null }));
+    const el = await render(<FinancialStatements />);
+    await openTab(el, 'Profit and loss');
+    const line = byTestId(el, 'template-report-profitAndLoss');
+    expect(line.querySelector('a')).toBeNull();
+    expect(line.textContent).toContain('No dynamic report template is chosen');
   });
 
   it('shows the terms of a subtotal read-only, and lets its caption be emptied', async () => {

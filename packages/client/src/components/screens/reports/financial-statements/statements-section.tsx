@@ -70,11 +70,15 @@ function sideLabel(side: StatementItemRow['side']): string {
 
 type RowFlagsProps = { rowKey: string; flags: SettingsFlags };
 
-/** What a person should look at on a row: no links, or links the template no longer has. */
+/**
+ * What a person should look at on a row: no links, links the template no longer has, or links to
+ * headings that have no accounts under them.
+ */
 function RowFlags({ rowKey, flags }: RowFlagsProps): ReactElement | null {
   const unlinked = flags.unlinked.has(rowKey);
   const missing = flags.missing.get(rowKey)?.length ?? 0;
-  if (!unlinked && missing === 0) {
+  const empty = flags.empty.get(rowKey)?.length ?? 0;
+  if (!unlinked && missing === 0 && empty === 0) {
     return null;
   }
   return (
@@ -95,6 +99,18 @@ function RowFlags({ rowKey, flags }: RowFlagsProps): ReactElement | null {
           {missing === 1
             ? t('1 link is not in the template')
             : t('{count} links are not in the template', { count: missing })}
+        </Badge>
+      )}
+      {empty > 0 && (
+        <Badge
+          variant="outline"
+          className="gap-1 border-amber-400 text-amber-800"
+          data-flag="empty"
+        >
+          <AlertTriangle className="size-3" aria-hidden="true" />
+          {empty === 1
+            ? t('1 linked heading has no accounts under it')
+            : t('{count} linked headings have no accounts under them', { count: empty })}
         </Badge>
       )}
     </span>

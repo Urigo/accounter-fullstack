@@ -7,6 +7,7 @@ import type {
   TimelessDateString,
 } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
@@ -121,15 +122,23 @@ function makeContext(
     sort_code,
     type: 'tax_category',
   }));
+  const settings: Record<string, unknown> = {
+    defaultLocalCurrency: Currency.Ils,
+    general: { taxCategories: { retainedEarningsTaxCategoryId } },
+  };
   const providers = new Map<unknown, unknown>([
+    [
+      ScopeProvider,
+      {
+        getReadScope: async () => ['owner'],
+        getBusinessPreference: async (businessId: string, key: string) =>
+          businessId === 'owner' ? settings[key] : null,
+      },
+    ],
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          ownerId: 'owner',
-          defaultLocalCurrency: Currency.Ils,
-          general: { taxCategories: { retainedEarningsTaxCategoryId } },
-        }),
+        getVerifiedAdminContext: async () => ({ ownerId: 'owner', ...settings }),
       },
     ],
     [
@@ -308,14 +317,13 @@ describe('accountsForUniformFormat: a year, from 1 January', () => {
 
     expect(Object.keys(accounts).sort()).toEqual(Object.keys(SORT_CODES).sort());
     for (const account of Object.values(accounts)) {
-      // on the trial balance the earlier years' result is a line of its own
-      const carried = account.id === 'retained' ? expected.priorYearsResult : 0;
+      // on the trial balance too the earlier years' result is on the retained earnings account
       const row = expected.accounts[account.id];
-      expect(account.accountOpeningBalance, account.id).toBeCloseTo(row.opening + carried);
+      expect(account.accountOpeningBalance, account.id).toBeCloseTo(row.opening);
       expect(
         account.accountOpeningBalance + (account.totalDebits ?? 0) - (account.totalCredits ?? 0),
         account.id,
-      ).toBeCloseTo(row.closing + carried);
+      ).toBeCloseTo(row.closing);
     }
   });
 

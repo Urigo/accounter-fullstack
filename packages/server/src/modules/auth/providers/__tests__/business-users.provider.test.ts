@@ -1,43 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessUsersProvider } from '../business-users.provider.js';
 
-function buildProvider(loadedRows: Array<{ business_id: string; role_id: string }>) {
-  const provider = new BusinessUsersProvider(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-  );
-  (provider as unknown as { getBusinessUsersByAuth0IdsLoader: { load: ReturnType<typeof vi.fn> } }).getBusinessUsersByAuth0IdsLoader =
-    { load: vi.fn().mockResolvedValue(loadedRows) };
-  return provider;
-}
-
-describe('BusinessUsersProvider.getMembershipsByAuth0UserId', () => {
-  it('returns an empty array for a user with no memberships', async () => {
-    const provider = buildProvider([]);
-    await expect(provider.getMembershipsByAuth0UserId('auth0|none')).resolves.toEqual([]);
-  });
-
-  it('returns a single membership', async () => {
-    const provider = buildProvider([{ business_id: 'b-1', role_id: 'business_owner' }]);
-    await expect(provider.getMembershipsByAuth0UserId('auth0|one')).resolves.toEqual([
-      { businessId: 'b-1', roleId: 'business_owner' },
-    ]);
-  });
-
-  it('returns all memberships for a multi-business user', async () => {
-    const provider = buildProvider([
-      { business_id: 'b-1', role_id: 'business_owner' },
-      { business_id: 'b-2', role_id: 'accountant' },
-    ]);
-    await expect(provider.getMembershipsByAuth0UserId('auth0|many')).resolves.toEqual([
-      { businessId: 'b-1', roleId: 'business_owner' },
-      { businessId: 'b-2', roleId: 'accountant' },
-    ]);
-  });
-});
-
 const OWNER_BUSINESS_ID = 'business-123';
 
 function ownerAuthContext() {
@@ -61,6 +24,15 @@ function ownerAuthContext() {
 }
 
 describe('BusinessUsersProvider.listBusinessUsers', () => {
+  const row = {
+    user_id: 'user-1',
+    auth0_user_id: 'auth0|user-1',
+    email: null,
+    display_name: null,
+    role_id: 'accountant',
+    created_at: new Date('2030-02-01T00:00:00.000Z'),
+    fallback_email: 'invited-1@example.com',
+  };
   let mockDb: { query: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn> };
   let mockAuthProvider: { getAuthContext: ReturnType<typeof vi.fn> };
   let mockAuth0Provider: { getUserProfileById: ReturnType<typeof vi.fn> };
@@ -96,18 +68,7 @@ describe('BusinessUsersProvider.listBusinessUsers', () => {
   });
 
   it('enriches users with Auth0 identity and scopes the query to the caller tenant', async () => {
-    mockDb.query.mockResolvedValueOnce({
-      rows: [
-        {
-          user_id: 'user-1',
-          auth0_user_id: 'auth0|user-1',
-          role_id: 'accountant',
-          created_at: new Date('2030-02-01T00:00:00.000Z'),
-          fallback_email: 'invited-1@example.com',
-        },
-      ],
-      rowCount: 1,
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [row], rowCount: 1 });
     mockAuth0Provider.getUserProfileById.mockResolvedValueOnce({
       email: 'auth0-1@example.com',
       name: 'Ada Lovelace',
@@ -132,33 +93,24 @@ describe('BusinessUsersProvider.listBusinessUsers', () => {
     expect(params).toContain(OWNER_BUSINESS_ID);
   });
 
-  it('falls back to the invitation email when no Auth0 identity is available', async () => {
+  it('names people as their account does, without asking Auth0', async () => {
     mockDb.query.mockResolvedValueOnce({
-      rows: [
-        {
-          user_id: 'user-2',
-          auth0_user_id: null,
-          role_id: 'employee',
-          created_at: new Date('2030-01-01T00:00:00.000Z'),
-          fallback_email: 'invited-2@example.com',
-        },
-      ],
+      rows: [{ ...row, email: 'ada@example.com', display_name: 'Ada Lovelace' }],
       rowCount: 1,
     });
 
-    const provider = buildManagementProvider();
-    const result = await provider.listBusinessUsers();
-
-    expect(result).toEqual([
-      {
-        id: 'user-2',
-        email: 'invited-2@example.com',
-        name: null,
-        roleId: 'employee',
-        createdAt: new Date('2030-01-01T00:00:00.000Z'),
-      },
+    await expect(buildManagementProvider().listBusinessUsers()).resolves.toMatchObject([
+      { email: 'ada@example.com', name: 'Ada Lovelace' },
     ]);
-    // No Auth0 lookup when the membership has no auth0_user_id.
+    expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the invitation email for someone who never signed in', async () => {
+    mockDb.query.mockResolvedValueOnce({ rows: [{ ...row, auth0_user_id: null }], rowCount: 1 });
+
+    await expect(buildManagementProvider().listBusinessUsers()).resolves.toMatchObject([
+      { email: 'invited-1@example.com', name: null },
+    ]);
     expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
   });
 
@@ -187,56 +139,92 @@ describe('BusinessUsersProvider.listBusinessUsers', () => {
   });
 });
 
-describe('BusinessUsersProvider.removeBusinessUser', () => {
-  let mockDb: { query: ReturnType<typeof vi.fn>; transaction: ReturnType<typeof vi.fn> };
-  let mockAuthProvider: { getAuthContext: ReturnType<typeof vi.fn> };
-  let mockAuth0Provider: { getUserProfileById: ReturnType<typeof vi.fn> };
-  let mockAuditProvider: { log: ReturnType<typeof vi.fn> };
+/** `removeBusinessUser` and `changeBusinessUserRole`, over a business with these members. */
+describe('BusinessUsersProvider: changing who belongs to the business', () => {
+  const MEMBERS = [
+    { user_id: 'owner-user-id', role_id: 'business_owner' },
+    { user_id: 'user-1', role_id: 'employee' },
+  ];
 
-  function buildManagementProvider() {
-    return new BusinessUsersProvider(
-      mockDb as never,
-      mockAuthProvider as never,
-      mockAuth0Provider as never,
-      mockAuditProvider as never,
+  function setup({ members = MEMBERS, roleId = 'business_owner' } = {}) {
+    /** Every statement that changes something, with its parameters. */
+    const writes: [string, unknown[]][] = [];
+    const db = {
+      query: vi.fn(async (text: string, values: unknown[]) => {
+        if (text.includes('FOR UPDATE')) {
+          return { rows: members };
+        }
+        if (/^\s*(UPDATE|DELETE)/.test(text)) {
+          writes.push([text, values]);
+          return { rows: members.filter(({ user_id }) => values.includes(user_id)) };
+        }
+        return { rows: members.map(member => ({ ...member, auth0_user_id: null })) };
+      }),
+      transaction: vi.fn(async (run: (client: unknown) => unknown) => run(db)),
+    };
+    const audit = { log: vi.fn() };
+    const context = ownerAuthContext();
+    const provider = new BusinessUsersProvider(
+      db as never,
+      {
+        getAuthContext: async () => ({
+          ...context,
+          user: { ...context.user, roleId },
+          tenant: { ...context.tenant, roleId },
+        }),
+      } as never,
+      { getUserProfileById: vi.fn() } as never,
+      audit as never,
     );
+    return { provider, db, writes, audit };
   }
 
-  beforeEach(() => {
-    mockDb = {
-      query: vi.fn(),
-      transaction: vi.fn().mockImplementation(async callback => callback(mockDb)),
-    };
-    mockAuthProvider = {
-      getAuthContext: vi.fn().mockResolvedValue(ownerAuthContext()),
-    };
-    mockAuth0Provider = {
-      getUserProfileById: vi.fn().mockResolvedValue(null),
-    };
-    mockAuditProvider = {
-      log: vi.fn().mockResolvedValue(undefined),
-    };
+  const changes: [string, (provider: BusinessUsersProvider, userId: string) => Promise<unknown>][] =
+    [
+      ['removeBusinessUser', (provider, userId) => provider.removeBusinessUser(userId)],
+      [
+        'changeBusinessUserRole',
+        (provider, userId) => provider.changeBusinessUserRole(userId, 'accountant'),
+      ],
+    ];
+
+  it.each(changes)('%s is for owners', async (_, change) => {
+    const { provider, db } = setup({ roleId: 'accountant' });
+    await expect(change(provider, 'user-1')).rejects.toMatchObject({
+      extensions: { code: 'FORBIDDEN' },
+    });
+    expect(db.query).not.toHaveBeenCalled();
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
+  it.each(changes)('%s refuses an owner who stopped being one meanwhile', async (_, change) => {
+    const { provider, writes, audit } = setup({
+      members: [{ user_id: 'owner-user-id', role_id: 'employee' }, MEMBERS[1]],
+    });
+    await expect(change(provider, 'user-1')).rejects.toMatchObject({
+      extensions: { code: 'FORBIDDEN' },
+    });
+    expect(writes).toEqual([]);
+    expect(audit.log).not.toHaveBeenCalled();
   });
 
-  it('removes a membership scoped to the caller tenant and writes an audit log', async () => {
-    mockDb.query.mockResolvedValueOnce({ rows: [{ user_id: 'user-1' }], rowCount: 1 });
+  it('nobody does either to themself, so a business always keeps an owner', async () => {
+    const { provider, db } = setup();
+    await expect(provider.removeBusinessUser('owner-user-id')).rejects.toMatchObject({
+      extensions: { code: 'CANNOT_REMOVE_SELF' },
+    });
+    await expect(
+      provider.changeBusinessUserRole('owner-user-id', 'employee'),
+    ).rejects.toMatchObject({ extensions: { code: 'CANNOT_CHANGE_OWN_ROLE' } });
+    expect(db.query).not.toHaveBeenCalled();
+  });
 
-    const provider = buildManagementProvider();
-    const removed = await provider.removeBusinessUser('user-1');
-
-    expect(removed).toBe(true);
-
-    // The delete must be scoped: both the target user id and the owner's business id.
-    const [, params] = mockDb.query.mock.calls[0];
-    expect(params).toContain('user-1');
-    expect(params).toContain(OWNER_BUSINESS_ID);
-
-    expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
-    expect(mockAuditProvider.log.mock.calls[0][0]).toEqual(
+  it('removes a member of this business, and records who did', async () => {
+    const { provider, writes, audit } = setup();
+    await expect(provider.removeBusinessUser('user-1')).resolves.toBe(true);
+    expect(writes).toEqual([
+      [expect.stringContaining('DELETE FROM'), ['user-1', OWNER_BUSINESS_ID]],
+    ]);
+    expect(audit.log).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         action: 'BUSINESS_USER_REMOVED',
         entity: 'BusinessUser',
@@ -244,46 +232,56 @@ describe('BusinessUsersProvider.removeBusinessUser', () => {
         ownerId: OWNER_BUSINESS_ID,
         userId: 'owner-user-id',
       }),
+      expect.anything(),
     );
   });
 
-  it('returns false (and writes no audit log) for a user outside the tenant scope', async () => {
-    // A user id belonging to another business: the business_id guard matches no rows.
-    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
-
-    const provider = buildManagementProvider();
-    const removed = await provider.removeBusinessUser('user-in-other-business');
-
-    expect(removed).toBe(false);
-    expect(mockAuditProvider.log).not.toHaveBeenCalled();
-
-    // Confirm the query was still constrained to the caller's own business id.
-    const [, params] = mockDb.query.mock.calls[0];
-    expect(params).toContain(OWNER_BUSINESS_ID);
-  });
-
-  it('rejects non-owners with FORBIDDEN and never deletes', async () => {
-    mockAuthProvider.getAuthContext.mockResolvedValueOnce({
-      ...ownerAuthContext(),
-      user: { ...ownerAuthContext().user, roleId: 'employee' },
-      tenant: { businessId: OWNER_BUSINESS_ID, roleId: 'employee' },
+  it('changes a role, also the one an open invitation gives, and records both', async () => {
+    const { provider, writes, audit } = setup();
+    await expect(provider.changeBusinessUserRole('user-1', 'accountant')).resolves.toMatchObject({
+      id: 'user-1',
     });
-
-    const provider = buildManagementProvider();
-    await expect(provider.removeBusinessUser('user-1')).rejects.toSatisfy(
-      error => error instanceof Error && (error as any).extensions?.code === 'FORBIDDEN',
+    expect(writes).toEqual([
+      [
+        expect.stringContaining('UPDATE accounter_schema.business_users'),
+        ['accountant', 'user-1', OWNER_BUSINESS_ID],
+      ],
+      [
+        expect.stringContaining('UPDATE accounter_schema.invitations'),
+        ['accountant', 'user-1', OWNER_BUSINESS_ID],
+      ],
+    ]);
+    expect(audit.log).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: 'USER_ROLE_CHANGED',
+        entityId: 'user-1',
+        ownerId: OWNER_BUSINESS_ID,
+        userId: 'owner-user-id',
+        details: { from: 'employee', to: 'accountant' },
+      }),
+      expect.anything(),
     );
-    expect(mockDb.query).not.toHaveBeenCalled();
-    expect(mockAuditProvider.log).not.toHaveBeenCalled();
   });
 
-  it('rejects self-removal and never deletes (prevents owner self-lockout)', async () => {
-    const provider = buildManagementProvider();
-    await expect(provider.removeBusinessUser('owner-user-id')).rejects.toSatisfy(
-      error => error instanceof Error && (error as any).extensions?.code === 'CANNOT_REMOVE_SELF',
-    );
-    expect(mockDb.query).not.toHaveBeenCalled();
-    expect(mockAuditProvider.log).not.toHaveBeenCalled();
+  it('changes nothing for a role someone already has, or a user of another business', async () => {
+    const { provider, writes, audit } = setup();
+    await expect(provider.changeBusinessUserRole('user-1', 'employee')).resolves.toMatchObject({
+      id: 'user-1',
+    });
+    await expect(provider.changeBusinessUserRole('stranger', 'employee')).resolves.toBeNull();
+    expect(writes).toEqual([]);
+    await expect(provider.removeBusinessUser('stranger')).resolves.toBe(false);
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('gives only roles that people can have', async () => {
+    const { provider, db } = setup();
+    for (const role of ['king', 'scraper', 'gateway_control_plane']) {
+      await expect(provider.changeBusinessUserRole('user-1', role)).rejects.toMatchObject({
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    expect(db.query).not.toHaveBeenCalled();
   });
 });
 
@@ -316,6 +314,8 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
       user_id: userId,
       business_id: businessId,
       auth0_user_id: auth0UserId,
+      email: null,
+      display_name: null,
       fallback_email: fallbackEmail,
     };
   }

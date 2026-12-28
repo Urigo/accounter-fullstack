@@ -47,17 +47,21 @@ export function Header(): JSX.Element {
         <div className={cn('block lg:hidden!')}>
           <MobileSidebar />
         </div>
-        <div className="flex items-center gap-2 whitespace-nowrap">
-          <EnvironmentBadge />
-          <CommandPalette />
-          <NextDeadline />
-          <SyncStatus />
-          <AttentionBadge />
-          <OpenIssuesBadge />
-          <ReceiptsToIssueBadge />
-          <FollowUpsInbox />
-          <LanguageToggle />
-          <ThemeToggle />
+        <div className="flex items-center gap-2 whitespace-nowrap max-lg:min-w-0">
+          {/* Too wide for a phone, where they scroll: the user's menu must stay in sight, since
+              signing out is in it. */}
+          <div className="flex items-center gap-2 max-lg:min-w-0 max-lg:overflow-x-auto max-lg:py-1 max-lg:[scrollbar-width:none]">
+            <EnvironmentBadge />
+            <CommandPalette />
+            <NextDeadline />
+            <SyncStatus />
+            <AttentionBadge />
+            <OpenIssuesBadge />
+            <ReceiptsToIssueBadge />
+            <FollowUpsInbox />
+            <LanguageToggle />
+            <ThemeToggle />
+          </div>
           <UserNav />
         </div>
       </nav>
