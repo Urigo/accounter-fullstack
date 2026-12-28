@@ -23,6 +23,7 @@ import {
   isCancelledExecution,
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { SPLIT_EFFECTIVE_WINDOW_DAYS } from '../../foreign-securities/helpers/security-splits.helper.js';
+import { stripStornoMark } from './storno-description.helper.js';
 
 export const SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION = 'Fair value of marketable security';
 export const SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION =
@@ -747,7 +748,9 @@ const REVERSAL_DESCRIPTION_PATTERN = new RegExp(
 );
 
 /** The security a fair value ledger record books, from its description; null for any other record */
-export function fairValueSecurityOfDescription(description: string | null): string | null {
+export function fairValueSecurityOfDescription(stored: string | null): string | null {
+  // a correction posted for a closed period names its security after the storno mark
+  const description = stripStornoMark(stored);
   if (!description) {
     return null;
   }
