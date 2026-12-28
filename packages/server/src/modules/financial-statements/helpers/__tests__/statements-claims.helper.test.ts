@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   claimAccounts,
   claimingRowsOf,
+  emptyLinks,
   indexTemplate,
   type ClaimingRow,
 } from '../statements-claims.helper.js';
@@ -140,5 +141,28 @@ describe('claimingRowsOf', () => {
       kind: 'item',
       splitBySignTo: 'debtors.advances',
     });
+  });
+});
+
+describe('emptyLinks', () => {
+  const rows = [row('outer', ['top', 'empty']), row('inner', ['hollow', 'a-bottom', 'gone'])];
+
+  it('lists the links to a heading that has no accounts anywhere under it', () => {
+    const nodes = [...NODES, heading('empty', 'top'), heading('hollow', 'empty')];
+    expect(emptyLinks(rows, nodes)).toEqual([
+      { rowKey: 'outer', nodeId: 'empty' },
+      { rowKey: 'inner', nodeId: 'hollow' },
+    ]);
+  });
+
+  it('does not list a heading that a rule sends balances of one side to, or one above it', () => {
+    const sending = heading('sending', 'other');
+    const nodes = [
+      ...NODES,
+      heading('empty', 'top'),
+      heading('hollow', 'empty'),
+      { ...sending, data: { ...sending.data, oppositeSide: { side: 'debit', branchId: 'hollow' } } },
+    ] satisfies Parameters<typeof emptyLinks>[1];
+    expect(emptyLinks(rows, nodes)).toEqual([]);
   });
 });

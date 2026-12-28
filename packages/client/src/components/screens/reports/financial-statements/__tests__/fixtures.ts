@@ -133,15 +133,20 @@ export const BALANCE_SHEET_NODES: TemplateNode[] = [
   heading('bs-customers', 'bs-current', 'לקוחות'),
   account('acc-globex', 'bs-customers', 'גלובקס מדיה'),
   heading('bs-government', 'bs-current', 'מוסדות ממשלתיים'),
+  account('acc-vat', 'bs-government', 'מע"מ'),
   heading('bs-advances', 'bs-current', 'מקדמות לספקים'),
+  account('acc-initech', 'bs-advances', 'איניטק ציוד'),
   heading('bs-equity', '0', 'הון'),
   heading('bs-retained', 'bs-equity', 'יתרת עודפים'),
+  account('acc-retained', 'bs-retained', 'עודפים'),
 ];
 
 /** An invented profit and loss template. */
 export const PROFIT_AND_LOSS_NODES: TemplateNode[] = [
   heading('pl-revenues', '0', 'הכנסות'),
+  account('acc-sales', 'pl-revenues', 'מכירות'),
   heading('pl-expenses', '0', 'הוצאות תפעול'),
+  account('acc-rent', 'pl-expenses', 'שכירות'),
 ];
 
 /** A template as the query returns it, for a test that mocks `readInlineData` away. */

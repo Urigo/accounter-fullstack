@@ -7,6 +7,7 @@ import {
   type StatementRow,
   type StatementSumRow,
 } from './settings.helper.js';
+import { emptyLinks } from './statements-claims.helper.js';
 import {
   asCredit,
   type StatementsComputation,
@@ -67,8 +68,25 @@ function labelOf(computation: StatementsComputation, statement: StatementKey, ke
   );
 }
 
+/**
+ * A template node as a person finds it: the name the dynamic report shows, with its Hebrew text,
+ * which the statements show, when that is another.
+ */
+function nodeName(computation: StatementsComputation, statement: StatementKey, id: string): string {
+  const node = computation.input.templates[statement]?.nodes.find(
+    candidate => String(candidate.id) === id,
+  );
+  if (!node) {
+    return id;
+  }
+  const hebrew = node.data.hebrewText?.trim();
+  return hebrew && hebrew !== node.text ? `${node.text} (${hebrew})` : node.text;
+}
+
 function checkLinks({ computation }: Context): ModelCheck {
   const problems: string[] = [];
+  // A link that adds nothing is not broken, but the row it was meant to fill prints nothing.
+  const emptyLinkWarnings: string[] = [];
   for (const statement of STATEMENT_KEYS) {
     const template = computation.templates[statement];
     const claims = computation.claims[statement];
@@ -83,6 +101,12 @@ function checkLinks({ computation }: Context): ModelCheck {
     for (const { rowKey, nodeId } of claims.missingNodes) {
       problems.push(
         `The row "${labelOf(computation, statement, rowKey)}" is linked to the node "${nodeId}", which is not in the template "${template.name}".`,
+      );
+    }
+    const nodes = computation.input.templates[statement]?.nodes ?? [];
+    for (const { rowKey, nodeId } of emptyLinks(computation.claimingRows[statement], nodes)) {
+      emptyLinkWarnings.push(
+        `The row "${labelOf(computation, statement, rowKey)}" is linked to the heading "${nodeName(computation, statement, nodeId)}", which has no accounts under it in the template "${template.name}", so the link adds nothing to the row.`,
       );
     }
     for (const { accountId, rowKeys } of claims.doubleClaims) {
@@ -100,14 +124,23 @@ function checkLinks({ computation }: Context): ModelCheck {
       );
     }
   }
+  if (problems.length > 0) {
+    return {
+      key: 'links',
+      status: 'FAIL',
+      message:
+        "Some links between the statements' rows and the dynamic report templates are broken.",
+      details: [...problems, ...emptyLinkWarnings],
+    };
+  }
   return {
     key: 'links',
-    status: problems.length > 0 ? 'FAIL' : 'PASS',
+    status: emptyLinkWarnings.length > 0 ? 'INFO' : 'PASS',
     message:
-      problems.length > 0
-        ? "Some links between the statements' rows and the dynamic report templates are broken."
+      emptyLinkWarnings.length > 0
+        ? 'Every linked node exists in its template and no account is claimed by two rows, but some rows are linked to a heading that has no accounts under it.'
         : 'Every linked node exists in its template, and no account is claimed by two rows.',
-    details: problems,
+    details: emptyLinkWarnings,
   };
 }
 

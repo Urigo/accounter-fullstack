@@ -177,10 +177,25 @@ test('financial statements settings: started from annual audit step 12, linked, 
   const cash = page.locator('[data-row-key="cash"]');
   await expect(cash.locator('[data-flag="unlinked"]')).toBeVisible();
 
+  // The tab names the template its amounts come from, and its link alone opens the dynamic
+  // report on that template: nothing is remembered from an earlier visit in this new page.
+  const templateLink = page.getByTestId('template-report-balanceSheet').getByRole('link');
+  await expect(templateLink).toHaveText(balanceSheet.name);
+  const report = await context.newPage();
+  await report.goto((await templateLink.getAttribute('href'))!);
+  await expect(report).toHaveURL(/template=E2E\+balance\+sheet/);
+  await expect(report.getByText(balanceSheet.name).first()).toBeVisible();
+  await expect(report.getByText('בנקים', { exact: true })).toBeVisible();
+  await report.close();
+
   // Link the cash row to the banks heading, found by searching the template.
   await cash.getByRole('button', { name: /^Link template rows to/ }).click();
   await page.getByPlaceholder('Search headings and accounts').fill('בנקים');
-  await page.getByRole('option', { name: 'נכסים שוטפים > בנקים', exact: true }).click();
+  // The option says what a link to it would add up: the one account under the heading.
+  const banks = page.locator('[data-node-id="bs-banks"]');
+  await expect(banks).toContainText('נכסים שוטפים > בנקים');
+  await expect(banks.locator('[data-account-count]')).toHaveText('1 account');
+  await banks.click();
   await page.keyboard.press('Escape');
   await expect(cash.getByTestId('links-cash')).toContainText('נכסים שוטפים > בנקים');
   await expect(cash.locator('[data-flag]')).toHaveCount(0);

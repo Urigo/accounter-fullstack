@@ -29,6 +29,9 @@ const yearlyLedgerQuery = graphql`
     yearlyLedgerReport(year: $year) {
       id
       year
+      retainedEarningsAccount {
+        id
+      }
       priorYearsResult {
         raw
       }
@@ -171,7 +174,12 @@ export const YearlyLedgerReport = (): ReactElement => {
   );
 
   const reportData = data?.yearlyLedgerReport;
-  const { financialEntitiesInfo, year: reportYear, priorYearsResult } = reportData ?? {};
+  const {
+    financialEntitiesInfo,
+    year: reportYear,
+    priorYearsResult,
+    retainedEarningsAccount,
+  } = reportData ?? {};
 
   const unclassified = useMemo(
     () => unclassifiedAccountsWithOpening(financialEntitiesInfo ?? []),
@@ -333,7 +341,8 @@ export const YearlyLedgerReport = (): ReactElement => {
                 );
               })}
               {/* After the last card, as on the trial balance: on the last page only. */}
-              {priorYearsResult && !table.getCanNextPage() && (
+              {/* on the retained earnings account's card when the business has one set */}
+              {priorYearsResult && !retainedEarningsAccount && !table.getCanNextPage() && (
                 <PriorYearsResultRows amount={priorYearsResult.raw} />
               )}
             </TableBody>
