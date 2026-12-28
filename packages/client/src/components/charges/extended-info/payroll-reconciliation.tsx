@@ -284,11 +284,11 @@ function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactEle
         <p className="text-sm">
           {approved
             ? t(
-                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.',
+                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records and finalizes the month.',
                 { month: month ?? '' },
               )
             : t(
-                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.',
+                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records and finalizes the month.',
                 { month: month ?? '' },
               )}
         </p>

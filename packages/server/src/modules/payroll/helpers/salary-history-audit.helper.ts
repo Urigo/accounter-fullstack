@@ -1,4 +1,5 @@
-import type { RecordedPayslip } from '@accounter/israeli-payroll';
+import { monthsCountedInTaxYear, type RecordedPayslip } from '@accounter/israeli-payroll';
+import type { YearMonth } from './month.helper.js';
 import type { AuditFinding, EngineWorkerMonth, PayComponent } from './payroll-engine.js';
 import type { SalaryHistoryRow } from './ytd-state.helper.js';
 
@@ -190,4 +191,36 @@ export function copiedSalaryMonthFindings(
     }
   }
   return findings;
+}
+
+/** A payslip of a finalized run, with how many months its year-to-date amounts count. */
+export interface FinalizedPayslip {
+  workerId: string;
+  month: YearMonth;
+  /** the payslip's own month included */
+  monthsCounted: number;
+  startDate: string;
+}
+
+/**
+ * Finalized payslips whose year-to-date amounts leave out an earlier month of the tax year, because
+ * nothing was stored of it when they were calculated. Storing it later does not change them, and
+ * the payslips after them continue from their amounts, so those are found too.
+ */
+export function incompleteYtdFindings(payslips: readonly FinalizedPayslip[]): AuditFinding[] {
+  return payslips.flatMap(({ workerId, month, monthsCounted, startDate }) => {
+    const monthsEmployed = monthsCountedInTaxYear(month, startDate);
+    if (monthsCounted >= monthsEmployed) {
+      return [];
+    }
+    return [
+      {
+        workerId,
+        month,
+        code: 'YTD_MONTH_MISSING',
+        severity: 'WARNING' as const,
+        message: `The year-to-date amounts of the finalized payslip of ${month} count ${monthsCounted} of the ${monthsEmployed} months of employment in the tax year until then. An earlier month was missing when it was finalized, and later payslips continue from these amounts.`,
+      },
+    ];
+  });
 }

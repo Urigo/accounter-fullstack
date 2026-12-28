@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
-import { Injectable, Scope } from 'graphql-modules';
+import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
   assertCanReadWorker,
@@ -21,6 +22,8 @@ export class PayrollAccessProvider {
   constructor(
     private authContextProvider: AuthContextProvider,
     private workersProvider: PayrollWorkersProvider,
+    // Optional: absent when the provider is built directly (tests, scripts).
+    @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
   ) {}
 
   private callerPromise: Promise<PayrollCaller> | null = null;
@@ -44,6 +47,7 @@ export class PayrollAccessProvider {
       userId: user.userId && UUID_REGEX.test(user.userId) ? user.userId : null,
       roleId: user.roleId,
       businessId,
+      isAgent: agentClientOfContext(this.requestContext) !== null,
     };
   }
 
