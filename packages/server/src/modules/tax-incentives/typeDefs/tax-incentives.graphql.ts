@@ -198,7 +198,7 @@ export default gql`
     approval: TaxIncentiveApproval
     " Default of form 1214 field 849: any regime is active "
     claimsCapitalInvestmentLawBenefits: Boolean!
-    " Default of form 1214 field 850: a preferred or special preferred regime is active "
+    " Default of form 1214 field 850 (item 9א, preferred or technological enterprise): a preferred, special preferred, preferred technology or special preferred technology regime is active "
     preferredEnterprise: Boolean!
     " Default of form 1214 field 852: the notice date of the active benefited enterprise, when it is not before the start of the year "
     beneficiaryEnterpriseNoticeDate: TimelessDate

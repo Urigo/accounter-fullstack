@@ -131,6 +131,7 @@
   "Failed to get the form 1214 report of {0}": "טעינת דו\"ח טופס 1214 לשנת {0} נכשלה",
   "Report business not found (ID: {0})": "העסק של הדו\"ח לא נמצא (מזהה: {0})",
   "Failed to load the form 1214 company details of {0}": "טעינת פרטי החברה בטופס 1214 לשנת {0} נכשלה",
+  "Failed to load the form 1214 declaration defaults of {0}": "טעינת ברירות המחדל של ההצהרות בטופס 1214 לשנת {0} נכשלה",
   "Shareholder row {0}: business {1} was not found among the owner's businesses": "בעל מניות בשורה {0}: העסק {1} לא נמצא בין העסקים של הבעלים",
   "Failed to get the shareholders of {0}": "טעינת בעלי המניות של שנת {0} נכשלה",
   "Failed to set the shareholders of {0}": "עדכון בעלי המניות של שנת {0} נכשל",

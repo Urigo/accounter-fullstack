@@ -534,6 +534,7 @@
   "{title}: {label}: {error}": "{title}: {label}: {error}",
   "Reportable positions (1034-1046)": "עמדות חייבות בדיווח (1034-1046)",
   "Position numbers from form 1346, 1 to 999 each.": "מספרי עמדה מטופס 1346, 1 עד 999 כל אחד.",
+  "Marked from the business's tax incentive regimes for the year, as no answer is saved. Unmark it and save to answer no.": "סומן לפי משטרי ההטבות במס של העסק לשנה זו, כי לא נשמרה תשובה. כדי לענות \"לא\", הסירו את הסימון ושמרו.",
   "Reportable position {n}": "עמדה חייבת בדיווח {n}",
   "Remove reportable position {n}": "הסרת עמדה חייבת בדיווח {n}",
   "The form has room for {limit} positions; the report validation will flag the extra ones.": "בטופס יש מקום ל-{limit} עמדות; אימות הדו\"ח יסמן את העודפות.",
