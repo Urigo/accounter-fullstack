@@ -93,8 +93,6 @@ const SCREENS: Record<string, (ids: Ids) => string[]> = {
     '/bank-deposits',
     '/securities',
     '/securities/year-end-prices',
-    '/charts',
-    '/charts/monthly-income-expense',
     '/admin',
     '/admin/agent-feedback',
   ],
