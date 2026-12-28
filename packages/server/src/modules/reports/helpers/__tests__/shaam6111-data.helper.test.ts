@@ -22,7 +22,10 @@ vi.mock('../shaam6111-tax-rate.helper.js', () => ({
 const SESSION_OWNER = 'session-owner';
 const REPORTED_BUSINESS = 'reported-business';
 
-function injectorWith(reportedAdminContext: unknown): Injector {
+function injectorWith(
+  reportedAdminContext: unknown,
+  taxAdjustmentOverrides: Record<string, number> = {},
+): Injector {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -39,7 +42,7 @@ function injectorWith(reportedAdminContext: unknown): Injector {
     [Report1214ProfileProvider, { getProfileByOwnerAndYearLoader: { load: async () => null } }],
     [
       Shaam6111SettingsProvider,
-      { getSettings: async () => ({ header: {}, taxAdjustmentOverrides: {} }) },
+      { getSettings: async () => ({ header: {}, taxAdjustmentOverrides }) },
     ],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -95,7 +98,11 @@ describe('getShaam6111Data', () => {
     /** Depreciation of the year before that was missed then, booked in this year */
     const PRIOR_YEAR_CATCH_UP = record('rnd-depreciation', 'accumulated-depreciation', 45);
 
-    async function report(yearRecords: ReturnType<typeof record>[], depreciationCategories: unknown) {
+    async function report(
+      yearRecords: ReturnType<typeof record>[],
+      depreciationCategories: unknown,
+      manualAmounts: Record<string, number> = {},
+    ) {
       const ledger = [record('bank', 'revenue', 5000), ...yearRecords];
       const expenses = yearRecords.reduce((sum, r) => sum + Number(r.debit_local_amount1), 0);
       const rndBooked = yearRecords
@@ -147,7 +154,7 @@ describe('getShaam6111Data', () => {
           defaultLocalCurrency: 'ILS',
           dividends: { dividendTaxCategoryId: null },
           depreciation: depreciationCategories,
-        }),
+        }, manualAmounts),
         REPORTED_BUSINESS,
         YEAR,
       );
@@ -159,6 +166,7 @@ describe('getShaam6111Data', () => {
         ),
         rndDepreciationLine: reportData.profitAndLoss.find(entry => entry.code === 2550)?.amount,
         note: issues.find(issue => issue.path === 'taxAdjustment.120'),
+        errors: issues.filter(issue => issue.severity === 'ERROR').map(issue => issue.path),
       };
     }
 
@@ -208,6 +216,17 @@ describe('getShaam6111Data', () => {
       const depreciationReport = await report(records, NO_DEPRECIATION_CATEGORIES);
 
       expect(depreciationReport.lines).toEqual({ ...books.lines, 120: 420, 130: 420 });
+    });
+
+    it('shows a manual 0 on line 120 on both lines, without blocking the file, and says so', async () => {
+      const records = [...YEAR_DEPRECIATION, PRIOR_YEAR_CATCH_UP];
+      const computed = await report(records, DEPRECIATION_CATEGORIES);
+      const manual = await report(records, DEPRECIATION_CATEGORIES, { '120': 0 });
+
+      expect(manual.lines).toEqual({ ...computed.lines, 120: 0, 130: 0 });
+      expect(manual.errors).toEqual(computed.errors);
+      expect(manual.note?.message).toContain('in the ledger for the year is 465');
+      expect(manual.note?.message).toContain('(120) takes the manual amount 0.');
     });
 
     it('reports 0 on both lines when the reversals of the year exceed its charge', async () => {

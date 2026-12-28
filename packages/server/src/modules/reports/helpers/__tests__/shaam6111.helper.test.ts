@@ -649,6 +649,47 @@ describe('bookDepreciationIssues', () => {
     expect(bookDepreciationIssues(421, report(300, 120, 0), ALL_SET)).toHaveLength(1);
   });
 
+  it('says the line takes the manual amount, next to the ledger figure, when 120 is set by hand', () => {
+    const [mismatch, ...rest] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 420);
+    expect(rest).toEqual([]);
+    expect(mismatch.message).toContain('in the ledger for the year is 465');
+    expect(mismatch.message).toContain('(120) takes the manual amount 420');
+    expect(mismatch.message).toContain('shows 420 for the year');
+    expect(mismatch.message).not.toContain('Book depreciation (120) is');
+
+    // a manual 0, as for a year filed with the line empty
+    const [zero] = bookDepreciationIssues(465, report(300, 120, 0), ALL_SET, 0);
+    expect(zero.message).toContain('(120) takes the manual amount 0.');
+
+    const [negative] = bookDepreciationIssues(-50, report(100, 0, 0), ALL_SET, 300);
+    expect(negative.message).toContain('is negative (-50)');
+    expect(negative.message).toContain('(120) takes the manual amount 300');
+    expect(negative.message).not.toContain('reported as 0');
+
+    // the ledger and the report agree: a manual amount alone is nothing to warn about here
+    expect(bookDepreciationIssues(420, report(300, 120, 0), ALL_SET, 0)).toEqual([]);
+  });
+
+  it('never writes -0', () => {
+    const [issue] = bookDepreciationIssues(-0.4, report(100, 0, 0), ALL_SET);
+    expect(issue.message).toContain('for the year, 0.');
+    expect(issue.message).not.toContain('-0');
+  });
+
+  it('warns that a negative depreciation report total is reported as 0, with no category set', () => {
+    const none = [
+      [null, 'rnd'],
+      [null, 'gnm'],
+      [null, 'marketing'],
+    ] as const;
+    const [issue, ...rest] = bookDepreciationIssues(null, report(-70, 0, 0), none);
+    expect(rest).toEqual([]);
+    expect(issue.message).toContain('is negative (-70)');
+    expect(issue.message).toContain('reported as 0');
+    // a manual amount is what the line shows then
+    expect(bookDepreciationIssues(null, report(-70, 0, 0), none, 10)).toEqual([]);
+  });
+
   it('says nothing for a business with no depreciation expense category', () => {
     expect(
       bookDepreciationIssues(null, report(300, 120, 0), [

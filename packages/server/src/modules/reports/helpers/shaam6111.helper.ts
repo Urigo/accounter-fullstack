@@ -499,11 +499,13 @@ const DEPRECIATION_EXPENSES_LABELS: Record<DepreciationType, string> = {
  * - the two totals differ by a shekel or more: a catch-up of another year, a charge not booked in
  *   full, or depreciation booked elsewhere. Both figures are named
  * - the ledger total is negative: the line is reported as 0, and the warning names the figure
+ * With a manual amount on line 120 the line shows that amount: the two warnings above then say so,
+ * next to the ledger figure, and do not claim the line is the ledger total or 0
  * - the depreciation report has an amount for a type of asset whose expense category is not set,
  *   so the ledger total leaves that type out
  *
- * Nothing for a business with no depreciation expense category (`bookDepreciation` null): its
- * line 120 is the depreciation report's total.
+ * A business with no depreciation expense category (`bookDepreciation` null) has the depreciation
+ * report's total on line 120: the only warning is for a negative total, which is reported as 0.
  */
 export function bookDepreciationIssues(
   bookDepreciation: number | null,
@@ -517,24 +519,43 @@ export function bookDepreciationIssues(
     taxCategoryId: string | null | undefined,
     type: DepreciationType,
   ])[],
+  /** The manual amount on line 120, when the year has one: the line shows it, not the ledger total */
+  manualBookDepreciation: number | null = null,
 ): Shaam6111Issue[] {
-  if (bookDepreciation == null) {
-    return [];
-  }
   const issues: Shaam6111Issue[] = [];
   const path = 'taxAdjustment.120';
+  /** Whole shekels, and never the -0 that rounding a small negative amount gives */
+  const whole = (amount: number) => formatAmount(Math.round(amount) + 0);
   const reportTotal = depreciationReport.totalDepreciationYearlyAmount;
+  if (bookDepreciation == null) {
+    // no depreciation expense category: the line is the depreciation report's total, never below 0
+    if (Math.round(reportTotal) < 0 && manualBookDepreciation == null) {
+      issues.push({
+        severity: 'WARNING',
+        path,
+        message: `The depreciation report's total for the year is negative (${whole(reportTotal)}), so book depreciation (120) and tax depreciation (130) are reported as 0.`,
+      });
+    }
+    return issues;
+  }
+  const manual = manualBookDepreciation == null ? null : whole(manualBookDepreciation);
   if (Math.round(bookDepreciation) < 0) {
     issues.push({
       severity: 'WARNING',
       path,
-      message: `The depreciation expense in the ledger for the year is negative (${formatAmount(Math.round(bookDepreciation))}), so book depreciation (120) and tax depreciation (130) are reported as 0. The depreciation report shows ${formatAmount(Math.round(reportTotal))} for the year. Check the records booked to the depreciation expense tax categories.`,
+      message:
+        manual == null
+          ? `The depreciation expense in the ledger for the year is negative (${whole(bookDepreciation)}), so book depreciation (120) and tax depreciation (130) are reported as 0. The depreciation report shows ${whole(reportTotal)} for the year. Check the records booked to the depreciation expense tax categories.`
+          : `The depreciation expense in the ledger for the year is negative (${whole(bookDepreciation)}), and book depreciation (120) takes the manual amount ${manual}. The depreciation report shows ${whole(reportTotal)} for the year. Check the records booked to the depreciation expense tax categories.`,
     });
   } else if (Math.abs(bookDepreciation - reportTotal) >= 1) {
     issues.push({
       severity: 'WARNING',
       path,
-      message: `Book depreciation (120) is the depreciation expense in the ledger for the year, ${formatAmount(Math.round(bookDepreciation))}. The depreciation report shows ${formatAmount(Math.round(reportTotal))} for the year: the two differ when depreciation of another year was booked in this one, when the year's depreciation is not booked in full, or when it was booked to another account.`,
+      message:
+        manual == null
+          ? `Book depreciation (120) is the depreciation expense in the ledger for the year, ${whole(bookDepreciation)}. The depreciation report shows ${whole(reportTotal)} for the year: the two differ when depreciation of another year was booked in this one, when the year's depreciation is not booked in full, or when it was booked to another account.`
+          : `The depreciation expense in the ledger for the year is ${whole(bookDepreciation)}, and book depreciation (120) takes the manual amount ${manual}. The depreciation report shows ${whole(reportTotal)} for the year: the ledger and the report differ when depreciation of another year was booked in this one, when the year's depreciation is not booked in full, or when it was booked to another account.`,
     });
   }
   const reportByType: Record<DepreciationType, number> = {
@@ -547,7 +568,7 @@ export function bookDepreciationIssues(
       issues.push({
         severity: 'WARNING',
         path,
-        message: `The depreciation report has ${formatAmount(Math.round(reportByType[type]))} for the year on assets whose depreciation is booked to the ${DEPRECIATION_EXPENSES_LABELS[type]} tax category, which is not set in the admin settings (Depreciation), so book depreciation (120) leaves it out.`,
+        message: `The depreciation report has ${whole(reportByType[type])} for the year on assets whose depreciation is booked to the ${DEPRECIATION_EXPENSES_LABELS[type]} tax category, which is not set in the admin settings (Depreciation), so the ledger total that book depreciation (120) is read from leaves it out.`,
       });
     }
   }
@@ -597,7 +618,7 @@ export function taxAdjustmentIssues(
     issues.push({
       severity: 'WARNING',
       path: 'taxAdjustment.130',
-      message: `A manual amount sets tax depreciation (130) to ${formatAmount(taxDepreciation)}, while book depreciation (120) is ${formatAmount(bookDepreciation)}: taxable income moves by ${formatAmount(bookDepreciation - taxDepreciation)} against the tax computation.`,
+      message: `A manual amount sets tax depreciation (130) to ${formatAmount(taxDepreciation)}, while book depreciation (120) is ${formatAmount(bookDepreciation)}: taxable income moves by ${formatAmount(bookDepreciation - taxDepreciation + 0)} against the tax computation.`,
     });
   }
   if (bookDepreciation !== 0 && !('130' in overrides)) {
@@ -783,11 +804,16 @@ export async function getShaam6111Data(
     issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
   }
   issues.push(
-    ...bookDepreciationIssues(bookDepreciation, depreciation, [
-      [depreciationCategories?.rndDepreciationExpensesTaxCategoryId, 'rnd'],
-      [depreciationCategories?.gnmDepreciationExpensesTaxCategoryId, 'gnm'],
-      [depreciationCategories?.marketingDepreciationExpensesTaxCategoryId, 'marketing'],
-    ]),
+    ...bookDepreciationIssues(
+      bookDepreciation,
+      depreciation,
+      [
+        [depreciationCategories?.rndDepreciationExpensesTaxCategoryId, 'rnd'],
+        [depreciationCategories?.gnmDepreciationExpensesTaxCategoryId, 'gnm'],
+        [depreciationCategories?.marketingDepreciationExpensesTaxCategoryId, 'marketing'],
+      ],
+      settings.taxAdjustmentOverrides['120'] ?? null,
+    ),
   );
   if (!dividendTaxCategoryId) {
     issues.push({
