@@ -82,42 +82,92 @@ export type SemiAnnualIncomeFigures = {
  * income on which foreign tax was withheld uses up income that would carry a foreign tax credit, so
  * the accountant chooses. A rule picks the income by what it is; `SELECTED_ITEMS` names it.
  *
- * - `ALL_TAXABLE_INCOME`, the default: every taxable dividend and interest, the buckets with the
- *   least foreign tax per shekel first.
- * - `NO_FOREIGN_TAX_WITHHELD`: only the records with no foreign tax withheld.
+ * - `NOT_COVERED_BY_FOREIGN_TAX_CREDIT`, the default, as in the annual computation
+ *   (`computeCurrentTax`): the taxable dividends and interest less the income whose tax the foreign
+ *   tax credit covers (the creditable foreign tax ÷ the rate), bucket by bucket. The offset would save
+ *   no tax there, and would use up loss that can be carried forward. With no tax rate nothing is
+ *   covered.
+ * - `ALL_TAXABLE_INCOME`: every taxable dividend and interest, credit or not.
  * - `SELECTED_ITEMS`: only the records named, by the ledger record's id, its charge's or its
- *   execution's.
+ *   execution's, whatever foreign tax they carry.
+ *
+ * Whatever the rule, the offset goes first to the income with the least foreign tax per shekel.
  *
  * The selection is the year's: in the second half it also decides what the first half's loss
  * offset there, and so what it carries.
  */
 export type CapitalLossOffsetSelection =
+  | { rule: 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT' }
   | { rule: 'ALL_TAXABLE_INCOME' }
-  | { rule: 'NO_FOREIGN_TAX_WITHHELD' }
   | { rule: 'SELECTED_ITEMS'; itemIds: readonly string[] };
 
 export type CapitalLossOffsetRule = CapitalLossOffsetSelection['rule'];
 
-const ALL_TAXABLE_INCOME: CapitalLossOffsetSelection = { rule: 'ALL_TAXABLE_INCOME' };
+const NOT_COVERED_BY_FOREIGN_TAX_CREDIT: CapitalLossOffsetSelection = {
+  rule: 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT',
+};
 
-/** Whether the selection lets the year's capital loss offset a record; exempt income never */
+/**
+ * The income whose tax the foreign tax withheld on it covers: the creditable foreign tax (no more
+ * than the tax on the income) ÷ the rate, as in the annual computation. None without a rate.
+ */
+export function incomeCoveredByForeignTax(
+  gross: number,
+  foreignTaxWithheld: number,
+  taxRate: number | null,
+): number {
+  if (taxRate == null || taxRate <= 0 || gross <= 0) {
+    return 0;
+  }
+  return Math.min(Math.max(0, foreignTaxWithheld), gross * taxRate) / taxRate;
+}
+
+/**
+ * How much of a record the selection lets the year's capital loss offset: none of exempt income or
+ * of a record the selection leaves out, and under the default rule not the part the foreign tax
+ * credit covers. A reversal comes out negative, so it nets out of its bucket.
+ */
+function offsettableIncome(
+  record: SemiAnnualIncomeFigures,
+  selection: CapitalLossOffsetSelection,
+  taxRate: number | null,
+): number {
+  if (!isTaxableIncome(record.kind, record.locality)) {
+    return 0;
+  }
+  switch (selection.rule) {
+    case 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT':
+      return (
+        record.gross - incomeCoveredByForeignTax(record.gross, record.foreignTaxWithheld, taxRate)
+      );
+    case 'ALL_TAXABLE_INCOME':
+      return record.gross;
+    case 'SELECTED_ITEMS':
+      return [record.id, record.chargeId, record.executionId].some(
+        id => id != null && selection.itemIds.includes(id),
+      )
+        ? record.gross
+        : 0;
+  }
+}
+
+/**
+ * Whether the selection lets the year's capital loss offset any of a record: never exempt income,
+ * and under the default rule not a record whose foreign tax credit covers all of it
+ */
 export function isCapitalLossOffsetEligible(
   record: SemiAnnualIncomeFigures,
-  selection: CapitalLossOffsetSelection = ALL_TAXABLE_INCOME,
+  selection: CapitalLossOffsetSelection = NOT_COVERED_BY_FOREIGN_TAX_CREDIT,
+  taxRate: number | null = null,
 ): boolean {
   if (!isTaxableIncome(record.kind, record.locality)) {
     return false;
   }
-  switch (selection.rule) {
-    case 'ALL_TAXABLE_INCOME':
-      return true;
-    case 'NO_FOREIGN_TAX_WITHHELD':
-      return record.foreignTaxWithheld <= 0;
-    case 'SELECTED_ITEMS':
-      return [record.id, record.chargeId, record.executionId].some(
-        id => id != null && selection.itemIds.includes(id),
-      );
+  if (selection.rule === 'SELECTED_ITEMS') {
+    return offsettableIncome(record, selection, taxRate) !== 0;
   }
+  // a reversal nets out of its bucket whatever it carried
+  return record.gross <= 0 || offsettableIncome(record, selection, taxRate) > 0;
 }
 
 /** A half's sales, totalled in whole shekels */
@@ -262,23 +312,29 @@ export type SemiAnnualDeclaration = SemiAnnualSalesSummary & {
 function summarizeIncome(
   income: readonly SemiAnnualIncomeFigures[],
   selection: CapitalLossOffsetSelection,
+  taxRate: number | null,
 ) {
   return SEMI_ANNUAL_INCOME_BUCKETS.map(({ kind, locality }) => {
     const records = income.filter(record => record.kind === kind && record.locality === locality);
     const gross = shekels(sum(records.map(record => record.gross)));
-    const eligible = records.filter(record => isCapitalLossOffsetEligible(record, selection));
+    const foreignTaxWithheld = shekels(sum(records.map(record => record.foreignTaxWithheld)));
+    // the covered income is worked out on the bucket's totals, as the credit is: one record's
+    // foreign tax also credits the tax on the bucket's other records
+    const selected =
+      selection.rule === 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT'
+        ? gross - incomeCoveredByForeignTax(gross, foreignTaxWithheld, taxRate)
+        : sum(records.map(record => offsettableIncome(record, selection, taxRate)));
     return {
       kind,
       locality,
       gross,
-      foreignTaxWithheld: shekels(sum(records.map(record => record.foreignTaxWithheld))),
+      foreignTaxWithheld,
       israeliTaxWithheld: shekels(sum(records.map(record => record.israeliTaxWithheld))),
       taxable: isTaxableIncome(kind, locality),
-      /** The part of the bucket the year's capital loss may offset: its selected records */
-      offsettable: Math.min(
-        Math.max(0, gross),
-        Math.max(0, shekels(sum(eligible.map(record => record.gross)))),
-      ),
+      /** The part of the bucket the year's capital loss may offset */
+      offsettable: isTaxableIncome(kind, locality)
+        ? Math.min(Math.max(0, gross), Math.max(0, shekels(selected)))
+        : 0,
     };
   });
 }
@@ -286,15 +342,16 @@ function summarizeIncome(
 /**
  * The capital loss offset against each bucket, spread over the bucket's eligible records so the
  * report can say which records it offset: the records with the least foreign tax per shekel first,
- * then in the order given, each up to its gross.
+ * then in the order given, each up to the part of it the selection lets the loss offset.
  */
 function spreadOffsetOverRecords(
   income: readonly SemiAnnualIncomeFigures[],
   selection: CapitalLossOffsetSelection,
+  taxRate: number | null,
   offsetByBucket: readonly number[],
 ) {
   const offsets = income.map(record => ({
-    eligible: isCapitalLossOffsetEligible(record, selection),
+    eligible: isCapitalLossOffsetEligible(record, selection, taxRate),
     capitalLossOffset: 0,
   }));
   SEMI_ANNUAL_INCOME_BUCKETS.forEach(({ kind, locality }, bucketIndex) => {
@@ -314,7 +371,7 @@ function spreadOffsetOverRecords(
             Math.max(0, b.record.foreignTaxWithheld) / b.record.gross || a.index - b.index,
       );
     for (const { record, index } of order) {
-      const take = Math.min(left, record.gross);
+      const take = Math.min(left, Math.max(0, offsettableIncome(record, selection, taxRate)));
       offsets[index]!.capitalLossOffset = take;
       left -= take;
     }
@@ -358,12 +415,11 @@ function spreadOverIncome(
  *    which can offset capital gains only.
  * 2. What is left of the year's capital loss offsets the securities dividends and interest
  *    (s.92(a)(4)) — the first half's loss before the half's own, so each note can say whose loss
- *    offset what. It offsets only the income the accountant's selection lets it
- *    (`CapitalLossOffsetSelection`, each bucket's `offsettable`). With no selection it offsets all
- *    the taxable income, as it always has: the default keeps the reports already filed
- *    reproducible, and the automatic spread already starts with the buckets with the least foreign
- *    tax. What it cannot offset carries forward. The foreign tax credit then applies to what is left
- *    of each bucket.
+ *    offset what. It offsets only the income the selection lets it (`CapitalLossOffsetSelection`,
+ *    each bucket's `offsettable`). With no selection that is the annual computation's rule: the
+ *    taxable income less the part the foreign tax credit covers, where the offset would save no tax
+ *    and only use up loss. What it cannot offset carries forward. The foreign tax credit then
+ *    applies to what is left of each bucket.
  * 3. The securities expenses come off the capital gain left, then off the income left. What they
  *    exceed is left for the annual return.
  */
@@ -420,7 +476,7 @@ export type SemiAnnualDeclarationParams = {
   income: readonly SemiAnnualIncomeFigures[];
   /** The half's securities expenses, in ILS */
   expenses: number;
-  /** The income the year's capital loss may offset; all taxable income when omitted */
+  /** The income the year's capital loss may offset; what the foreign tax credit does not cover, when omitted */
   capitalLossOffset?: CapitalLossOffsetSelection;
 } & (
   | { half: 'H1' }
@@ -441,7 +497,8 @@ export type SemiAnnualDeclarationParams = {
  *   (s.92(b)). In the second half, those are the prior years' losses still unused after the first
  *   half, plus what the first half's own net loss did not offset there.
  * - A net capital loss of the year offsets the securities dividends and interest (s.92(a)(4)): those
- *   the selection lets it (`CapitalLossOffsetSelection`), all the taxable ones by default.
+ *   the selection lets it (`CapitalLossOffsetSelection`); by default, as in the annual computation,
+ *   those the foreign tax credit does not cover.
  * - The securities expenses are deducted from the capital gain, then from the income (see
  *   `settleHalf`).
  * - Dividends and interest are taxed by bucket (kind × locality) at the same rate, local dividends
@@ -456,7 +513,7 @@ export function computeSemiAnnualDeclaration(
   params: SemiAnnualDeclarationParams,
 ): SemiAnnualDeclaration {
   const { taxRate } = params;
-  const selection = params.capitalLossOffset ?? ALL_TAXABLE_INCOME;
+  const selection = params.capitalLossOffset ?? NOT_COVERED_BY_FOREIGN_TAX_CREDIT;
   const salesSummary = summarizeSemiAnnualSales(params.sales);
   const priorYearsLosses = shekels(Math.max(0, params.priorYearsLosses));
   const securitiesExpenses = shekels(params.expenses);
@@ -472,7 +529,7 @@ export function computeSemiAnnualDeclaration(
     // the first half's expenses take nothing from the losses, so they are not needed here
     const firstHalf = settleHalf({
       netRealCapitalGain: firstHalfNetRealCapitalGain,
-      buckets: summarizeIncome(params.firstHalf.income, selection),
+      buckets: summarizeIncome(params.firstHalf.income, selection, taxRate),
       expenses: 0,
       priorYearsLosses,
       yearLoss: 0,
@@ -484,13 +541,14 @@ export function computeSemiAnnualDeclaration(
     firstHalfIncomeItemOffsets = spreadOffsetOverRecords(
       params.firstHalf.income,
       selection,
+      taxRate,
       firstHalf.lossOffset,
     );
   }
   const lossesCarriedForward = carried.priorYearsLosses + carried.yearLoss;
   const netRealCapitalGainAfterLosses = salesSummary.netRealCapitalGain - lossesCarriedForward;
 
-  const buckets = summarizeIncome(params.income, selection);
+  const buckets = summarizeIncome(params.income, selection, taxRate);
   const settled = settleHalf({
     netRealCapitalGain: salesSummary.netRealCapitalGain,
     buckets,
@@ -545,7 +603,12 @@ export function computeSemiAnnualDeclaration(
     incomeSummary,
     capitalLossOffsetAgainstIncome,
     capitalLossOffsetRule: selection.rule,
-    incomeItemOffsets: spreadOffsetOverRecords(params.income, selection, settled.lossOffset),
+    incomeItemOffsets: spreadOffsetOverRecords(
+      params.income,
+      selection,
+      taxRate,
+      settled.lossOffset,
+    ),
     firstHalfCapitalLossOffsetAgainstIncome,
     securitiesExpenses,
     expensesDeductedFromGains: settled.expensesOnGains,

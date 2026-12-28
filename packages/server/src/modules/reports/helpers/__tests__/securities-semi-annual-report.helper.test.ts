@@ -384,50 +384,99 @@ describe('computeSemiAnnualDeclaration', () => {
       }
     });
 
-    it('keeps the foreign tax credit on an item the selection leaves out', () => {
-      // the accountant's rule: offset only income with no foreign tax withheld
-      const declaration = declare({
-        sales: [sale(-10_000)],
-        income: [taxedDividend],
-        capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD' },
-      });
+    it('by default keeps the loss off income the foreign tax credit covers, as the annual computation does', () => {
+      // 2500 of foreign tax covers the tax on all 10,000 at 23%: offsetting it would save no tax
+      const declaration = declare({ sales: [sale(-10_000)], income: [taxedDividend] });
 
+      expect(declaration.capitalLossOffsetRule).toBe('NOT_COVERED_BY_FOREIGN_TAX_CREDIT');
       expect(declaration.capitalLossOffsetAgainstIncome).toBe(0);
       expect(declaration.dividendsTax).toBe(2300);
       expect(declaration.foreignTaxCredit).toBe(2300);
+      expect(declaration.incomeItemOffsets).toEqual([{ eligible: false, capitalLossOffset: 0 }]);
 
-      // by default the loss offsets the dividend, and its credit is lost
-      const byDefault = declare({ sales: [sale(-10_000)], income: [taxedDividend] });
-      expect(byDefault.capitalLossOffsetAgainstIncome).toBe(10_000);
-      expect(byDefault.foreignTaxCredit).toBe(0);
+      // the loss is carried into the second half whole
+      const secondHalf = declare({
+        half: 'H2',
+        firstHalfSales: [sale(-10_000)],
+        firstHalfIncome: [taxedDividend],
+        sales: [sale(10_000)],
+      });
+      expect(secondHalf.lossesCarriedForward).toBe(10_000);
+      expect(secondHalf.taxableCapitalGain).toBe(0);
+
+      // offsetting all taxable income spends the loss and loses the credit
+      const all = declare({
+        sales: [sale(-10_000)],
+        income: [taxedDividend],
+        capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME' },
+      });
+      expect(all.capitalLossOffsetAgainstIncome).toBe(10_000);
+      expect(all.foreignTaxCredit).toBe(0);
     });
 
-    it('offsets only the income with no foreign tax withheld under that rule', () => {
+    it('by default offsets the part of an item the foreign tax credit does not cover', () => {
+      // 500 of foreign tax covers the tax on 500 / 23% = 2174 of the dividend; 7826 is left
+      const partlyTaxed = income('DIVIDEND', 'FOREIGN', 10_000, {
+        id: 'record-p',
+        foreignTaxWithheld: 500,
+      });
       const declaration = declare({
-        sales: [sale(-15_000)],
-        income: [taxedDividend, untaxedInterest],
-        capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD' },
+        sales: [sale(-20_000)],
+        income: [partlyTaxed, untaxedInterest],
+      });
+
+      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').capitalLossOffset).toBe(7826);
+      expect(bucket(declaration, 'INTEREST', 'FOREIGN').capitalLossOffset).toBe(10_000);
+      expect(declaration.capitalLossOffsetAgainstIncome).toBe(17_826);
+      // the dividend left is taxed at 500, all of it credited
+      expect(declaration.dividendsTax).toBe(500);
+      expect(declaration.foreignTaxCredit).toBe(500);
+      expect(declaration.incomeItemOffsets).toEqual([
+        { eligible: true, capitalLossOffset: 7826 },
+        { eligible: true, capitalLossOffset: 10_000 },
+      ]);
+    });
+
+    it('offsets the income first when there is no tax rate to work out the credit', () => {
+      const declaration = declare({
+        sales: [sale(-10_000)],
+        income: [taxedDividend],
+        taxRate: null,
       });
 
       expect(declaration.capitalLossOffsetAgainstIncome).toBe(10_000);
-      expect(bucket(declaration, 'DIVIDEND', 'FOREIGN').capitalLossOffset).toBe(0);
-      expect(declaration.foreignTaxCredit).toBe(2300);
-      expect(declaration.taxLiability).toBe(0);
     });
 
-    it('offsets all taxable income when nothing is selected, as before', () => {
+    it('uses the default rule when nothing is selected', () => {
       const params = {
         sales: [sale(-15_000)],
         income: [taxedDividend, untaxedInterest, income('DIVIDEND', 'LOCAL', 1000)],
       };
       const byDefault = declare(params);
-      const explicit = declare({ ...params, capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME' } });
+      const explicit = declare({
+        ...params,
+        capitalLossOffset: { rule: 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT' },
+      });
 
       expect(byDefault).toEqual(explicit);
-      expect(byDefault.capitalLossOffsetRule).toBe('ALL_TAXABLE_INCOME');
-      expect(byDefault.capitalLossOffsetAgainstIncome).toBe(15_000);
-      // the untaxed interest first, then the dividend; exempt local dividends never
+      // the untaxed interest only: the dividend is covered, exempt local dividends never offset
+      expect(byDefault.capitalLossOffsetAgainstIncome).toBe(10_000);
       expect(byDefault.incomeItemOffsets).toEqual([
+        { eligible: false, capitalLossOffset: 0 },
+        { eligible: true, capitalLossOffset: 10_000 },
+        { eligible: false, capitalLossOffset: 0 },
+      ]);
+    });
+
+    it('offsets all taxable income under that rule, the least foreign tax first', () => {
+      const declaration = declare({
+        sales: [sale(-15_000)],
+        income: [taxedDividend, untaxedInterest, income('DIVIDEND', 'LOCAL', 1000)],
+        capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME' },
+      });
+
+      expect(declaration.capitalLossOffsetAgainstIncome).toBe(15_000);
+      expect(declaration.incomeItemOffsets).toEqual([
         { eligible: true, capitalLossOffset: 5000 },
         { eligible: true, capitalLossOffset: 10_000 },
         { eligible: false, capitalLossOffset: 0 },

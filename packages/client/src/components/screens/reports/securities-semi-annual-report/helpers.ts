@@ -46,7 +46,7 @@ export function capitalLossOffsetInput(
 ): { rule: SecuritiesCapitalLossOffsetRule; itemIds?: string[] } | null {
   switch (filter.lossOffsetRule) {
     case undefined:
-    case SecuritiesCapitalLossOffsetRule.AllTaxableIncome:
+    case SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit:
       return null;
     case SecuritiesCapitalLossOffsetRule.SelectedItems:
       return { rule: filter.lossOffsetRule, itemIds: filter.lossOffsetItemIds ?? [] };

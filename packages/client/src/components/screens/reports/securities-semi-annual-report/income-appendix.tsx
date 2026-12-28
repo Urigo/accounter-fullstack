@@ -91,10 +91,10 @@ const COLUMNS: { he: string; en: string; numeric?: boolean }[] = [
 ];
 
 const RULE_NOTES: Record<SecuritiesCapitalLossOffsetRule, string> = {
+  [SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit]:
+    'כמו בחישוב השנתי, הפסד ההון של השנה לא קוזז מהכנסה שהמס עליה מכוסה בזיכוי ממס זר (המס הזר שניתן לזכות ÷ שיעור המס), ומה שלא קוזז מועבר הלאה.',
   [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]:
     'הפסד ההון של השנה קוזז מכל ההכנסות החייבות, תחילה מאלה שנוכה מהן הכי מעט מס זר.',
-  [SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld]:
-    'הפסד ההון של השנה קוזז רק מהכנסות שלא נוכה מהן מס זר.',
   [SecuritiesCapitalLossOffsetRule.SelectedItems]: 'הפסד ההון של השנה קוזז רק מההכנסות שנבחרו.',
 };
 

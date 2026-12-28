@@ -29,7 +29,7 @@ function toCapitalLossOffsetSelection(
   input: ReportsModule.SecuritiesCapitalLossOffsetInput | null | undefined,
 ): CapitalLossOffsetSelection {
   if (!input) {
-    return { rule: 'ALL_TAXABLE_INCOME' };
+    return { rule: 'NOT_COVERED_BY_FOREIGN_TAX_CREDIT' };
   }
   if (input.rule === 'SELECTED_ITEMS') {
     return { rule: 'SELECTED_ITEMS', itemIds: input.itemIds ?? [] };

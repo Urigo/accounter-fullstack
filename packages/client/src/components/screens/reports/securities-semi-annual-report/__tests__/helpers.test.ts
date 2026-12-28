@@ -184,17 +184,19 @@ describe('capitalLossOffsetInput', () => {
   it('sends nothing for the default rule', () => {
     expect(capitalLossOffsetInput({})).toBeNull();
     expect(
-      capitalLossOffsetInput({ lossOffsetRule: SecuritiesCapitalLossOffsetRule.AllTaxableIncome }),
+      capitalLossOffsetInput({
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit,
+      }),
     ).toBeNull();
   });
 
   it('sends a rule without item ids', () => {
     expect(
       capitalLossOffsetInput({
-        lossOffsetRule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld,
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.AllTaxableIncome,
         lossOffsetItemIds: ['stale'],
       }),
-    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld });
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.AllTaxableIncome });
   });
 
   it('sends the selected items, none when nothing is selected yet', () => {

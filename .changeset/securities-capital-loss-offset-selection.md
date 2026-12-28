@@ -6,8 +6,13 @@
 The semi-annual securities report lets the accountant choose which dividends and interest the
 year's capital loss offsets (s.92(a)(4)), so foreign tax credit is not lost on income that had
 foreign tax withheld. `securitiesSemiAnnualReport` takes a `capitalLossOffset` argument with a rule
-(`ALL_TAXABLE_INCOME`, the default and the earlier behaviour; `NO_FOREIGN_TAX_WITHHELD`; or
-`SELECTED_ITEMS` with ledger record, charge or execution ids). The selection applies to the whole
+(`NOT_COVERED_BY_FOREIGN_TAX_CREDIT`, the default; `ALL_TAXABLE_INCOME`, the earlier behaviour;
+or `SELECTED_ITEMS` with ledger record, charge or execution ids). The default now follows the annual
+tax computation: the loss does not offset the income whose tax the foreign tax credit covers (the
+creditable foreign tax divided by the rate, per kind and locality), and carries forward instead.
+Reports with foreign tax withheld on their dividends or interest can show a smaller offset and a
+larger loss carried than before; choose "All taxable income" to reproduce a report filed under the
+earlier rule. The selection applies to the whole
 year, so in the second half it also decides what the first half's loss offset and carried. The
 report gives the rule it used and, for each income record, whether the loss could offset it and how
 much it did. An income record's `id` is now unique to the report, since its offset depends on the

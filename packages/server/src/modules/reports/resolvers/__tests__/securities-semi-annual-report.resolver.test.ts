@@ -166,18 +166,32 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
   });
 
   it('applies a rule', async () => {
-    const result = await report({ capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD' } });
-
-    expect(result.capitalLossOffsetRule).toBe('NO_FOREIGN_TAX_WITHHELD');
-    expect(result.incomeItems.map(item => item.capitalLossOffset.raw)).toEqual([0, 10_000]);
-  });
-
-  it('offsets all taxable income when no selection is given', async () => {
-    const result = await report();
+    const result = await report({ capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME' } });
 
     expect(result.capitalLossOffsetRule).toBe('ALL_TAXABLE_INCOME');
-    expect(result.incomeItems.every(item => item.capitalLossOffsetEligible)).toBe(true);
-    expect(result.capitalLossOffsetAgainstIncome.raw).toBe(10_000);
+    expect(result.incomeItems.map(item => item.capitalLossOffset.raw)).toEqual([0, 10_000]);
+    // the dividends left carry 2,500 of foreign tax, of which the tax on 10,000 credits 2,300
+    expect(result.foreignTaxCredit?.raw).toBe(2300);
+  });
+
+  it('by default offsets only the income the foreign tax credit does not cover', async () => {
+    const result = await report();
+
+    // 2,500 of foreign tax covers the tax on 2,500 / 23% = 10,870 of the 20,000 of dividends
+    expect(result.capitalLossOffsetRule).toBe('NOT_COVERED_BY_FOREIGN_TAX_CREDIT');
+    expect(result.capitalLossOffsetAgainstIncome.raw).toBe(9130);
+    expect(
+      result.incomeItems.map(item => ({
+        id: item.ledgerRecordId,
+        eligible: item.capitalLossOffsetEligible,
+        offset: item.capitalLossOffset.raw,
+      })),
+    ).toEqual([
+      { id: 'a', eligible: false, offset: 0 },
+      { id: 'b', eligible: true, offset: 9130 },
+    ]);
+    // all the foreign tax is credited
+    expect(result.foreignTaxCredit?.raw).toBe(2500);
   });
 
   it('gives each selection a report id of its own, whatever the order of the ids', async () => {
@@ -207,7 +221,7 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
 
   it('refuses item ids with a rule that does not take them', async () => {
     await expect(
-      report({ capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD', itemIds: ['a'] } }),
+      report({ capitalLossOffset: { rule: 'ALL_TAXABLE_INCOME', itemIds: ['a'] } }),
     ).rejects.toThrow('itemIds can only be given with the SELECTED_ITEMS rule');
   });
 

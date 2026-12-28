@@ -45,10 +45,10 @@ export default gql`
 
   " Which dividends and interest a year's capital loss may offset (s.92(a)(4)). Offsetting income on which foreign tax was withheld loses its foreign tax credit, so the accountant chooses "
   enum SecuritiesCapitalLossOffsetRule {
-    " Every taxable dividend and interest, the kinds with the least foreign tax per shekel first: the default "
+    " The default, as in the annual tax computation: the taxable dividends and interest less the part whose tax the foreign tax credit covers (the creditable foreign tax divided by the tax rate) "
+    NOT_COVERED_BY_FOREIGN_TAX_CREDIT
+    " Every taxable dividend and interest, including what the foreign tax credit covers "
     ALL_TAXABLE_INCOME
-    " Only the dividends and interest with no foreign tax withheld "
-    NO_FOREIGN_TAX_WITHHELD
     " Only the dividends and interest named in itemIds "
     SELECTED_ITEMS
   }

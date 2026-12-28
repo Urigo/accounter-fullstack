@@ -18,10 +18,10 @@ import { selectableYears, type SemiAnnualFilter } from './helpers.js';
 const HALVES = [YearHalf.H1, YearHalf.H2];
 
 const LOSS_OFFSET_RULE_LABELS: Record<SecuritiesCapitalLossOffsetRule, string> = {
-  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: t('All taxable income'),
-  [SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld]: t(
-    'Only income with no foreign tax withheld',
+  [SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit]: t(
+    'Income the foreign tax credit does not cover',
   ),
+  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: t('All taxable income'),
   [SecuritiesCapitalLossOffsetRule.SelectedItems]: t('Only the items selected in Appendix B'),
 };
 
@@ -194,12 +194,14 @@ export function ReportControls({
       <div className="space-y-1.5">
         <Label>{t('Capital loss offsets')}</Label>
         <Select
-          value={filter.lossOffsetRule ?? SecuritiesCapitalLossOffsetRule.AllTaxableIncome}
+          value={
+            filter.lossOffsetRule ?? SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit
+          }
           onValueChange={rule =>
             onChange({
               ...filter,
               lossOffsetRule:
-                rule === SecuritiesCapitalLossOffsetRule.AllTaxableIncome
+                rule === SecuritiesCapitalLossOffsetRule.NotCoveredByForeignTaxCredit
                   ? undefined
                   : (rule as SecuritiesCapitalLossOffsetRule),
               lossOffsetItemIds:
