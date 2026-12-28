@@ -1,11 +1,19 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { TableSalariesFieldsFragmentDoc } from '../../../gql/graphql.js';
+import {
+  TableSalariesFieldsFragmentDoc,
+  type TableSalariesFieldsFragment,
+} from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { ChargePayrollStatus } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
+import type { SalariesInfoQuery } from '../../../relay/__generated__/SalariesInfoQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
-import { SalaryChargePayroll } from './payroll-reconciliation.js';
+import { SalaryChargePayroll, useSalaryChargePayroll } from './payroll-reconciliation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -64,8 +72,26 @@ import { SalaryChargePayroll } from './payroll-reconciliation.js';
   }
 `;
 
+/** The whole section in one request: the table's records, the payroll and the refunds. */
+const sectionQuery = graphql`
+  query SalariesInfoQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      ...sharedFragments_TableSalariesFields @relay(mask: false)
+      ...PayrollReconciliation_charge @relay(mask: false)
+      ...SalaryReimbursements_charge @relay(mask: false)
+    }
+  }
+`;
+
+type SalaryRecords = Extract<
+  TableSalariesFieldsFragment,
+  { __typename: 'SalaryCharge' }
+>['salaryRecords'];
+
 type Props = {
   salaryRecordsProps: FragmentType<typeof TableSalariesFieldsFragmentDoc>;
+  /** Whether the charge had no ledger, and reading its details generated one. */
+  ledgerGenerated: boolean;
 };
 
 type Amount = { formatted: string } | null | undefined;
@@ -85,16 +111,60 @@ function Amounts({ rows }: { rows: [string, Amount][] }): ReactElement {
   );
 }
 
-export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | null => {
-  const charge = getFragmentData(TableSalariesFieldsFragmentDoc, salaryRecordsProps);
-  if (charge.__typename !== 'SalaryCharge') {
-    return null;
+/**
+ * The payroll of a salary charge, above its salary records. The records come with the charge's
+ * details, and the payroll by a request of its own. Attaching a payroll to the charge changes both,
+ * and can happen while they are being read or after it. When the two do not fit together, the whole
+ * section is read again, in one request.
+ */
+function SalariesSection({
+  chargeId,
+  chargeRecords,
+  ledgerGenerated,
+}: {
+  chargeId: string;
+  /** The salary records in the charge's details; undefined until that part of them is in. */
+  chargeRecords: SalaryRecords | undefined;
+  ledgerGenerated: boolean;
+}): ReactElement {
+  const payroll = useSalaryChargePayroll(chargeId);
+  const [readAgain, setReadAgain] = useState(false);
+  const [{ data: section }] = useSectionQuery<SalariesInfoQuery>(
+    sectionQuery,
+    { chargeId },
+    { pause: !readAgain },
+  );
+
+  const [{ data, fetching }] = payroll;
+  const status =
+    data?.charge.__typename === 'SalaryCharge' ? data.charge.calculatedPayroll.status : undefined;
+  const hasRecords = status === ChargePayrollStatus.HasRecords;
+  // What is read again goes to Relay's store, which the panel follows, and so do the details on All
+  // Charges. The charge page has its details from urql: there the records are taken from here.
+  const records =
+    hasRecords && chargeRecords?.length === 0
+      ? asUrqlFragment<SalaryRecords>(section?.charge.salaryRecords ?? [])
+      : chargeRecords;
+  const bothAreIn = !!status && !fetching && !!records;
+
+  // Generating a missing ledger attaches the payroll that matches. An answer from before that still
+  // says that it matches. A payroll that matches only later (a refund was linked) is not attached.
+  const [matchedBefore, setMatchedBefore] = useState<boolean>();
+  if (bothAreIn && ledgerGenerated && matchedBefore === undefined) {
+    setMatchedBefore(status === ChargePayrollStatus.Matches);
   }
 
-  const { salaryRecords } = charge;
+  const outdated =
+    bothAreIn && (hasRecords !== records.length > 0 || (!!matchedBefore && !section));
+  // The section is read once each time this turns true, and not again while it stays true: the
+  // records may be impossible to read.
+  if (outdated !== readAgain) {
+    setReadAgain(outdated);
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <SalaryChargePayroll chargeId={charge.id} />
+      <SalaryChargePayroll chargeId={chargeId} payroll={payroll} />
       <div className="rounded-md border">
         <Table>
           <TableHeader>
@@ -109,14 +179,14 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(salaryRecords ?? []).length === 0 ? (
+            {(records ?? []).length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center text-gray-500">
                   {t('No salary records on this charge')}
                 </TableCell>
               </TableRow>
             ) : (
-              salaryRecords?.map((record, index) => (
+              records?.map((record, index) => (
                 <TableRow key={record.employee?.id ?? index}>
                   <TableCell className="align-top">
                     {record.employee ? (
@@ -174,5 +244,23 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
         </Table>
       </div>
     </div>
+  );
+}
+
+export const SalariesTable = ({
+  salaryRecordsProps,
+  ledgerGenerated,
+}: Props): ReactElement | null => {
+  const charge = getFragmentData(TableSalariesFieldsFragmentDoc, salaryRecordsProps);
+  if (charge.__typename !== 'SalaryCharge') {
+    return null;
+  }
+  return (
+    <SalariesSection
+      key={charge.id}
+      chargeId={charge.id}
+      chargeRecords={charge.salaryRecords}
+      ledgerGenerated={ledgerGenerated}
+    />
   );
 };

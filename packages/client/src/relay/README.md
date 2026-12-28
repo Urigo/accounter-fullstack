@@ -235,9 +235,10 @@ hook.
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
 transactions, documents and ledger tables, the security tables, the document drafts and a
-discussion. A Relay query reads their fields through a copy of the urql fragment, spread with
-`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
-the copies, written by a command:
+discussion. So is the table of a charge's salary records, which a Relay query reads again after a
+payroll was attached to the charge (`salaries-info.tsx`). A Relay query reads their fields through a
+copy of the urql fragment, spread with `@relay(mask: false)`, and hands the data over with
+`asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments
