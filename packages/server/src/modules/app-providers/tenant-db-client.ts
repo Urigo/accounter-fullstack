@@ -847,9 +847,11 @@ export class TenantAwareDBClient {
       // pool it runs up to `connectionTimeoutMillis`, and `dispose()` with no
       // connection yet only marks the client disposed. A connection that
       // arrives after that has nothing left to release it, so it would sit
-      // checked out, `idle in transaction`, until the watchdog reclaimed it —
+      // checked out, `idle in transaction`, until Postgres ended the session —
       // and every such slot makes the next request wait longer, which makes
-      // the next leak likelier. Hand it straight back instead.
+      // the next leak likelier. The watchdog would not help: it calls
+      // `dispose()`, which returns at once for a disposed client. Hand the
+      // connection straight back instead.
       if (this.isDisposed) {
         client.release();
         throw new Error('TenantAwareDBClient is already disposed');

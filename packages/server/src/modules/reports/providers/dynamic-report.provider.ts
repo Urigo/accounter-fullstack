@@ -348,7 +348,7 @@ export class DynamicReportProvider {
     }
   }
 
-  public async invalidateByOwnerId(ownerId: string) {
+  public invalidateByOwnerId(ownerId: string) {
     this.getTemplatesByOwnerIdLoader.clear(ownerId);
     this.getSnapshotsMetaByOwnerIdLoader.clear(ownerId);
   }
