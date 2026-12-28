@@ -58,10 +58,10 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
     const attachment = await attachPayrollToCharge(injector, charge);
     if (attachment.outcome === 'NOT_ALLOWED') {
       // Without the salaries the stored ledger would be wrong, and it would keep the charge from
-      // getting them when the business owner opens it.
+      // getting them when the business owner or the accountant opens it.
       return {
         __typename: 'CommonError',
-        message: `The payroll of ${attachment.month} pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
+        message: `The payroll of ${attachment.month} pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner or its accountant can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
       };
     }
   }

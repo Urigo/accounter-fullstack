@@ -870,23 +870,25 @@ describe('reading the ledger of a salary charge whose payroll is ready to be att
 });
 
 describe('storing the ledger of a salary charge whose payroll is ready to be attached', () => {
-  it('attaches the payroll when the business owner regenerates the ledger', async () => {
-    expect(await regenerateLedger(OWNER)).toMatchObject({
-      __typename: 'Ledger',
-      balance: { isBalanced: true },
+  describe.each([OWNER, ACCOUNTANT])('attaches the payroll when $name', person => {
+    it('regenerates the ledger', async () => {
+      expect(await regenerateLedger(person)).toMatchObject({
+        __typename: 'Ledger',
+        balance: { isBalanced: true },
+      });
+      const stored = await storedPayroll();
+      expect(stored).toMatchObject(ATTACHED);
+      expect(stored.ledgerRecords).toBeGreaterThan(0);
     });
-    const stored = await storedPayroll();
-    expect(stored).toMatchObject(ATTACHED);
-    expect(stored.ledgerRecords).toBeGreaterThan(0);
-  });
 
-  it('attaches the payroll when the business owner opens the charge, which stores its first ledger', async () => {
-    const { records, validate } = await readLedger(OWNER, { generateIfMissing: true });
-    expect(validate).toEqual(VALID);
-    const stored = await storedPayroll();
-    expect(stored).toMatchObject(ATTACHED);
-    expect(stored.ledgerRecords).toBe(records.length);
-    expect(records.length).toBeGreaterThan(0);
+    it('opens the charge, which stores its first ledger', async () => {
+      const { records, validate } = await readLedger(person, { generateIfMissing: true });
+      expect(validate).toEqual(VALID);
+      const stored = await storedPayroll();
+      expect(stored).toMatchObject(ATTACHED);
+      expect(stored.ledgerRecords).toBe(records.length);
+      expect(records.length).toBeGreaterThan(0);
+    });
   });
 
   it('finalizes an approved run onto the charge', async () => {
@@ -915,25 +917,22 @@ describe('storing the ledger of a salary charge whose payroll is ready to be att
     expect(await storedPayroll()).toMatchObject(ATTACHED);
   });
 
-  it.each([ACCOUNTANT, ASSISTANT])(
-    'leaves it to the business owner, and stores nothing, when $name regenerates the ledger',
-    async reader => {
-      expect(await regenerateLedger(reader)).toEqual({
+  it.each([ASSISTANT, { ...ASSISTANT, name: "the accountant's AI assistant", userId: ACCOUNTANT.userId }])(
+    'leaves it to a person, and stores nothing, when $name regenerates the ledger',
+    async assistant => {
+      expect(await regenerateLedger(assistant)).toEqual({
         __typename: 'CommonError',
-        message: `Failed to generate ledger records for charge ID="${SALARY_CHARGE}"\nError: The payroll of 2026-06 pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
+        message: `Failed to generate ledger records for charge ID="${SALARY_CHARGE}"\nError: The payroll of 2026-06 pays exactly what this charge paid and is ready to be attached to it. Attaching it finalizes the month, so only the business owner or its accountant can do it, by generating the ledger of this charge in the app. Nothing was stored.`,
       });
       expect(await storedPayroll()).toEqual(NOTHING_STORED);
     },
   );
 
-  it('leaves it to the business owner when the accountant opens the charge first', async () => {
-    const opened = await readLedger(ACCOUNTANT, { generateIfMissing: true });
-    expect(opened.records).toEqual([]);
-    expect(opened.validate).toMatchObject({ isValid: false, errors: [] });
-    expect(opened.validate.proposedRecords.length).toBeGreaterThan(0);
+  it('stores nothing when a member who may not read payroll opens the charge first', async () => {
+    expect((await readLedger(EMPLOYEE, { generateIfMissing: true })).records).toEqual([]);
     expect(await storedPayroll()).toEqual(NOTHING_STORED);
 
-    await readLedger(OWNER, { generateIfMissing: true });
+    await readLedger(ACCOUNTANT, { generateIfMissing: true });
     expect(await storedPayroll()).toMatchObject(ATTACHED);
   });
 });

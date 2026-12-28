@@ -536,7 +536,7 @@ export default gql`
   }
 
   extend type SalaryCharge {
-    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, the business owner attaches that payroll by generating the charge's ledger in the app (regenerateLedgerRecords), which finalizes the month. Reading never does: until then Ledger.validate and Ledger.balance answer for the ledger that attaching it gives "
+    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, the business owner or the accountant attaches that payroll by generating the charge's ledger in the app (regenerateLedgerRecords), which finalizes the month. Reading never does: until then Ledger.validate and Ledger.balance answer for the ledger that attaching it gives "
     calculatedPayroll: ChargeCalculatedPayroll!
     " the finalized payroll run written to this charge; null for salary records entered another way "
     payrollRun: PayrollRun
