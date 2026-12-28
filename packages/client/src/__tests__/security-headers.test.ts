@@ -137,7 +137,7 @@ describe('contentSecurityPolicy', () => {
   it("takes the API's address for the build's mode when none is given", () => {
     expect(sourcesOf(contentSecurityPolicy({}, 'staging', []), 'connect-src')).toEqual([
       "'self'",
-      'https://accounter-staging.onrender.com',
+      'https://api-staging.accounter.tax',
     ]);
   });
 });
