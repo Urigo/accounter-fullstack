@@ -7,6 +7,7 @@ import {
   isDividendTotalComplete,
   moveShareholderRow,
   parseNumericText,
+  payrollSalariesOfRows,
   rowToShareholderInput,
   sameShareholderRows,
   shareholderToRow,
@@ -226,5 +227,80 @@ describe('findDuplicateIdNumbers / validateShareholderRows', () => {
     const rows = [row({ idNumber: 'abc' }), row({ idNumber: 'abc' })];
     expect(findDuplicateIdNumbers(rows).size).toBe(0);
     expect(validateShareholderRows(rows)[1].idNumber).toBe('ID number must be 1-9 digits');
+  });
+});
+
+describe('payrollSalariesOfRows', () => {
+  const BUSINESS = '00000000-0000-0000-0000-0000000000b1';
+  const withPayroll: ShareholderData = {
+    ...saved,
+    payrollSalaryMonths1To9: 90_000,
+    payrollSalaryMonths10To12: 30_000,
+  };
+  const PAYROLL = { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 };
+
+  it('gives a row the payroll salaries of the saved shareholder with its ID number and link', () => {
+    const other: ShareholderData = { ...saved, id: 'sh-2', idNumber: '000000018' };
+    expect(
+      payrollSalariesOfRows([other, withPayroll].map(shareholderToRow), [withPayroll, other]),
+    ).toEqual([undefined, PAYROLL]);
+    // the ID number is compared as stored, whatever padding the cell has
+    expect(
+      payrollSalariesOfRows(
+        [{ idNumber: ' 12345678 ', businessId: withPayroll.businessId ?? null }],
+        [withPayroll],
+      ),
+    ).toEqual([PAYROLL]);
+  });
+
+  it('keeps one bucket when payroll has only that one', () => {
+    expect(
+      payrollSalariesOfRows(
+        [shareholderToRow(saved)],
+        [{ ...saved, payrollSalaryMonths10To12: 0, payrollSalaryMonths1To9: null }],
+      ),
+    ).toEqual([{ salaryMonths10To12: 0 }]);
+  });
+
+  it('shows the salary on the linked row only when two rows share a placeholder ID', () => {
+    const linked: ShareholderData = {
+      ...withPayroll,
+      idNumber: '999999964',
+      businessId: BUSINESS,
+    };
+    const unlinked: ShareholderData = {
+      ...saved,
+      id: 'sh-2',
+      idNumber: '999999964',
+      businessId: null,
+    };
+    for (const shareholders of [
+      [linked, unlinked],
+      [unlinked, linked],
+    ]) {
+      expect(
+        payrollSalariesOfRows(shareholders.map(shareholderToRow), shareholders),
+      ).toEqual(shareholders.map(shareholder => (shareholder === linked ? PAYROLL : undefined)));
+    }
+  });
+
+  it('hands out the salaries of rows with the same ID number and link in order, one each', () => {
+    const first: ShareholderData = { ...withPayroll, idNumber: '999999964', businessId: BUSINESS };
+    // the server counts a worker once: the second row linked to it has nothing
+    const second: ShareholderData = { ...saved, id: 'sh-2', idNumber: '999999964', businessId: BUSINESS };
+    expect(
+      payrollSalariesOfRows([first, second].map(shareholderToRow), [first, second]),
+    ).toEqual([PAYROLL, undefined]);
+  });
+
+  it('shows nothing for a row whose business link or ID number changed since the save', () => {
+    const row = shareholderToRow(withPayroll);
+    expect(payrollSalariesOfRows([{ ...row, businessId: BUSINESS }], [withPayroll])).toEqual([
+      undefined,
+    ]);
+    expect(payrollSalariesOfRows([{ ...row, idNumber: '18' }], [withPayroll])).toEqual([undefined]);
+    expect(payrollSalariesOfRows([emptyShareholderRow('new-1')], [withPayroll])).toEqual([
+      undefined,
+    ]);
   });
 });

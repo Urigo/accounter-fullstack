@@ -67,7 +67,7 @@ import {
   regimeAmountDefaults,
 } from './report-1214-regime-defaults.helper.js';
 import {
-  shareholderPayrollSalary,
+  resolveShareholderPayrollSalaries,
   type ShareholderPayrollData,
   type ShareholderPayrollSalary,
 } from './shareholder-payroll-salary.helper.js';
@@ -97,6 +97,12 @@ export const REPORT_1214_MAPPING_RULES = {
   ...REPORT_1214_AMOUNT_RULES,
   /** warning: the stored bank account lacks a member, so no bank account is reported. */
   bankAccountIncomplete: 'accounter.bankAccount.incomplete',
+  /** error: payroll gives a shareholder a negative salary for a blank salary cell; left out. */
+  payrollSalaryNegative: 'accounter.shareholders.payrollSalary.negative',
+  /** warning: a blank salary is the sum of several workers that share the shareholder's ID. */
+  payrollWorkersSummed: 'accounter.shareholders.payrollSalary.workersSummed',
+  /** warning: the shareholder's worker is counted for another row, so its salary stays blank. */
+  payrollWorkerCountedElsewhere: 'accounter.shareholders.payrollSalary.workerCountedElsewhere',
 } as const;
 
 /**
@@ -199,7 +205,7 @@ function mappingIssue(
  */
 export function shareholderToInput(
   shareholder: ShareholderProto,
-  payrollSalary?: ShareholderPayrollSalary | null,
+  payrollSalary?: Partial<ShareholderPayrollSalary> | null,
 ): Shareholder {
   return compact({
     idNumber: shareholder.idNumber,
@@ -213,6 +219,81 @@ export function shareholderToInput(
     salaryMonths10To12: shareholder.salaryMonths10To12 ?? payrollSalary?.salaryMonths10To12,
     otherPayments: shareholder.otherPayments ?? undefined,
   });
+}
+
+/** The two salary members of a shareholder, with the salary months each covers as the UI names them. */
+const SALARY_BUCKETS = [
+  ['salaryMonths1To9', '1-9'],
+  ['salaryMonths10To12', '10-12'],
+] as const satisfies ReadonlyArray<readonly [keyof ShareholderPayrollSalary, string]>;
+
+/**
+ * The payroll salaries the report fills the blank salary cells of each shareholder with, by the
+ * row's position, and what the user has to know about them. Only rows with a blank salary cell
+ * are looked at, as a stored salary replaces payroll.
+ *
+ * - A negative payroll figure (a correction month can make one) is not filed: the form takes no
+ *   negative salary. It is left out and reported as an error that names the row and the months, so
+ *   the file is blocked for that reason until the amount is typed.
+ * - Salaries added up over several workers, and a worker whose salary went to another row, are
+ *   warnings: the figure may be right, but the user should look.
+ */
+export function shareholderPayrollSalariesForReport(
+  shareholders: ReadonlyArray<ShareholderProto>,
+  payroll: ShareholderPayrollData,
+): { salaries: Array<Partial<ShareholderPayrollSalary> | null>; issues: Report1214IssueProto[] } {
+  const issues: Report1214IssueProto[] = [];
+  const matches = resolveShareholderPayrollSalaries(shareholders, payroll);
+  const salaries = shareholders.map((shareholder, index) => {
+    const blankBuckets = SALARY_BUCKETS.filter(([member]) => shareholder[member] == null);
+    if (blankBuckets.length === 0) {
+      return null;
+    }
+    const match = matches[index];
+    const row = index + 1;
+    const name = shareholder.fullName;
+    if (match.workerCountedForRow !== undefined) {
+      issues.push(
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
+          'warning',
+          `shareholders[${index}]`,
+          `Shareholder row ${row} (${name}): a worker with this ID number or linked business is already counted for shareholder row ${match.workerCountedForRow + 1}, so that worker's payroll salary is not reported here. If this shareholder was paid a salary, type it in the row's salary cells`,
+        ),
+      );
+    }
+    if (match.paidWorkerIds.length > 1) {
+      issues.push(
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
+          'warning',
+          `shareholders[${index}]`,
+          `Shareholder row ${row} (${name}): ${match.paidWorkerIds.length} workers with a salary in ${shareholder.year} have this ID number or linked business, and their payroll salaries were added up. Check that they are the same person, or type the salary in the row's salary cells`,
+        ),
+      );
+    }
+    if (!match.salary) {
+      return null;
+    }
+    const salary: Partial<ShareholderPayrollSalary> = {};
+    for (const [member, months] of blankBuckets) {
+      const amount = match.salary[member];
+      if (amount < 0) {
+        issues.push(
+          mappingIssue(
+            REPORT_1214_MAPPING_RULES.payrollSalaryNegative,
+            'error',
+            `shareholders[${index}].${member}`,
+            `Shareholder row ${row} (${name}): the payroll salary of months ${months} is negative (${amount}), and form 1214 takes no negative salary, so it was left out. Type the salary of months ${months} in this row by hand (0 when none was paid)`,
+          ),
+        );
+      } else {
+        salary[member] = amount;
+      }
+    }
+    return salary;
+  });
+  return { salaries, issues };
 }
 
 /** The business columns the report takes the company identity from. */
@@ -672,6 +753,10 @@ export function assembleReport1214Input({
       ),
     );
   }
+  const payrollSalaries = payroll
+    ? shareholderPayrollSalariesForReport(shareholders, payroll)
+    : undefined;
+  mappingIssues.push(...(payrollSalaries?.issues ?? []));
   const input: Report1214Input = compact({
     taxYear: year as SupportedTaxYear,
     company,
@@ -684,11 +769,8 @@ export function assembleReport1214Input({
     bankAccount,
     amounts,
     relatedCompanies: nonEmptyList(profile.relatedCompanies),
-    shareholders: shareholders.map(shareholder =>
-      shareholderToInput(
-        shareholder,
-        payroll ? shareholderPayrollSalary(shareholder, payroll) : null,
-      ),
+    shareholders: shareholders.map((shareholder, index) =>
+      shareholderToInput(shareholder, payrollSalaries?.salaries[index]),
     ),
     rdInvestments: nonEmptyList(profile.rdInvestments),
   });

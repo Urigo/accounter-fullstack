@@ -3,7 +3,7 @@ import {
   salaryMonthYear,
   type EmployerCostRecord,
 } from '../../salaries/helpers/employer-cost.helper.js';
-import { normalizeIdNumber } from './shareholders.helper.js';
+import { normalizeIdNumber, SHARED_PLACEHOLDER_ID_NUMBERS } from './shareholders.helper.js';
 
 /**
  * The salary a shareholder was paid as a worker of the company, as form 1214 record 1020 splits
@@ -27,12 +27,6 @@ export interface ShareholderWorker {
   /** The worker's business id, the `employee_id` of its salary records. */
   business_id: string;
   national_id: string | null;
-}
-
-/** The parts of a shareholder that pick its worker. */
-export interface ShareholderWorkerKey {
-  idNumber: string;
-  businessId: string | null;
 }
 
 /**
@@ -87,26 +81,10 @@ export function payrollSalariesByWorker(
   return salaries;
 }
 
-/**
- * The worker a shareholder is: the worker whose business is the shareholder's linked business, or
- * else the worker with the shareholder's ID number (both compared zero-padded to 9 digits).
- * `undefined` when the shareholder is not a worker of the company.
- */
-export function findShareholderWorker<T extends ShareholderWorker>(
-  shareholder: ShareholderWorkerKey,
-  workers: ReadonlyArray<T>,
-): T | undefined {
-  const linked = shareholder.businessId
-    ? workers.find(worker => worker.business_id === shareholder.businessId)
-    : undefined;
-  return (
-    linked ??
-    workers.find(
-      worker =>
-        worker.national_id != null &&
-        normalizeIdNumber(worker.national_id) === shareholder.idNumber,
-    )
-  );
+/** The parts of a shareholder row that pick its workers. */
+export interface ShareholderWorkerKey {
+  idNumber: string;
+  businessId: string | null;
 }
 
 /** The payroll data of an owner and tax year the shareholder salaries are read from. */
@@ -116,14 +94,105 @@ export interface ShareholderPayrollData {
   salariesByWorker: ReadonlyMap<string, ShareholderPayrollSalary>;
 }
 
+/** What payroll says about one shareholder row, once the whole list is resolved. */
+export interface ShareholderPayrollMatch {
+  /**
+   * The gross salary payroll paid the shareholder in the year: the sum over `paidWorkerIds`.
+   * `null` when the shareholder is not a worker of the company, has no salary record in the year,
+   * or its worker is counted for another row.
+   */
+  salary: ShareholderPayrollSalary | null;
+  /** The row's workers that have a salary record in the year. More than one: they were added up. */
+  paidWorkerIds: string[];
+  /**
+   * The index of the other row that a paid worker of this row is counted for instead, when there
+   * is one: the row linked to the worker, else the first row with it. That worker's salary is not
+   * in `salary`.
+   */
+  workerCountedForRow?: number;
+}
+
 /**
- * The gross salary payroll paid a shareholder in the year, or `null` when the shareholder is not a
- * worker of the company or has no salary record in the year.
+ * A worker's national ID as shareholders store ID numbers: digits, zero-padded to 9. Dashes and
+ * spaces, which payroll IDs are often typed with, are ignored. `null` for anything else (a
+ * passport number with letters, say), which no shareholder ID can equal.
  */
-export function shareholderPayrollSalary(
-  shareholder: ShareholderWorkerKey,
+export function normalizeWorkerNationalId(nationalId: string | null): string | null {
+  return nationalId == null ? null : normalizeIdNumber(nationalId.replace(/[\s-]/g, ''));
+}
+
+/**
+ * Whether an ID number names one person, so a worker can be matched by it. All zeros (a blank or
+ * 0 typed as an ID) and the form's shared placeholders (not registered in Israel, public holding)
+ * name nobody.
+ */
+function isMatchableIdNumber(idNumber: string): boolean {
+  return !/^0*$/.test(idNumber) && !SHARED_PLACEHOLDER_ID_NUMBERS.has(idNumber);
+}
+
+/**
+ * The payroll salary of every shareholder of an owner and year, by the row's position. The whole
+ * list is resolved together, so no worker's salary is reported on two rows:
+ *
+ * - A row takes the worker whose business it is linked to, and every worker with its ID number
+ *   (compared zero-padded to 9 digits; all-zero and placeholder IDs are never compared).
+ * - A worker linked to a row is not matched by another row's ID number, and a worker already
+ *   counted for a row is not counted again: the other row gets `workerCountedForRow`.
+ * - Several workers of one row (two worker records of one person, say) are added up.
+ */
+export function resolveShareholderPayrollSalaries(
+  shareholders: ReadonlyArray<ShareholderWorkerKey>,
   payroll: ShareholderPayrollData,
-): ShareholderPayrollSalary | null {
-  const worker = findShareholderWorker(shareholder, payroll.workers);
-  return (worker && payroll.salariesByWorker.get(worker.business_id)) ?? null;
+): ShareholderPayrollMatch[] {
+  const workerIds = new Set(payroll.workers.map(worker => worker.business_id));
+  const workerIdsByNationalId = new Map<string, string[]>();
+  for (const worker of payroll.workers) {
+    const nationalId = normalizeWorkerNationalId(worker.national_id);
+    if (nationalId && isMatchableIdNumber(nationalId)) {
+      const sameId = workerIdsByNationalId.get(nationalId) ?? [];
+      if (!sameId.includes(worker.business_id)) {
+        sameId.push(worker.business_id);
+      }
+      workerIdsByNationalId.set(nationalId, sameId);
+    }
+  }
+
+  // links first: the worker a row is linked to is that row's, whatever its ID number says
+  const rowOfWorker = new Map<string, number>();
+  for (const [index, { businessId }] of shareholders.entries()) {
+    if (businessId && workerIds.has(businessId) && !rowOfWorker.has(businessId)) {
+      rowOfWorker.set(businessId, index);
+    }
+  }
+
+  return shareholders.map((shareholder, index) => {
+    const candidates = new Set<string>();
+    if (shareholder.businessId && workerIds.has(shareholder.businessId)) {
+      candidates.add(shareholder.businessId);
+    }
+    for (const workerId of workerIdsByNationalId.get(shareholder.idNumber) ?? []) {
+      candidates.add(workerId);
+    }
+
+    const match: ShareholderPayrollMatch = { salary: null, paidWorkerIds: [] };
+    for (const workerId of candidates) {
+      const workerSalary = payroll.salariesByWorker.get(workerId);
+      if (!workerSalary) {
+        continue;
+      }
+      const row = rowOfWorker.get(workerId) ?? index;
+      rowOfWorker.set(workerId, row);
+      if (row !== index) {
+        match.workerCountedForRow ??= row;
+        continue;
+      }
+      match.paidWorkerIds.push(workerId);
+      match.salary = {
+        salaryMonths1To9: (match.salary?.salaryMonths1To9 ?? 0) + workerSalary.salaryMonths1To9,
+        salaryMonths10To12:
+          (match.salary?.salaryMonths10To12 ?? 0) + workerSalary.salaryMonths10To12,
+      };
+    }
+    return match;
+  });
 }

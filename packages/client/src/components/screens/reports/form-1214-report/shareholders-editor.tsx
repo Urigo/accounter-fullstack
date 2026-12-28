@@ -26,8 +26,7 @@ import {
   isDividendTotalComplete,
   MAX_SHAREHOLDERS,
   moveShareholderRow,
-  payrollSalariesByIdNumber,
-  payrollSalariesOfRow,
+  payrollSalariesOfRows,
   rowToShareholderInput,
   sameShareholderRows,
   shareholderToRow,
@@ -95,7 +94,8 @@ const NUMERIC_COLUMNS: Array<{
  * The shareholders of the year (form 1214 records 1020), edited locally and saved as a whole list:
  * the list order is the report order. A salary left blank is filled by the report from the
  * shareholder's payroll (the gross salary of its salary records), shown in the blank cell; a typed
- * salary replaces it. Format typos, repeated IDs and more than 99 rows are caught
+ * salary replaces it. The payroll figure belongs to the saved ID number and business link: a row
+ * that changes either shows none until it is saved. Format typos, repeated IDs and more than 99 rows are caught
  * here, before the round trip: Save then shows every error and focuses the first instead of
  * sending. The generator reports the rest (the 100% dividend total among them) in the validation
  * panel.
@@ -115,7 +115,6 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
   );
 
   const propRows = useMemo(() => shareholders.map(shareholderToRow), [shareholders]);
-  const payrollSalaries = useMemo(() => payrollSalariesByIdNumber(shareholders), [shareholders]);
   // What the last save or copy stored, shown until the refreshed report catches up with it
   const [stored, setStored] = useState<ShareholderRow[] | null>(null);
   // Local edits; `null` while showing what is saved. Collapses back to `null` once equal to it
@@ -142,6 +141,10 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
   }, [dirty, setDirty]);
   useEffect(() => () => setDirty(SECTION, false), [setDirty]);
 
+  const payrollSalaries = useMemo(
+    () => payrollSalariesOfRows(rows, shareholders),
+    [rows, shareholders],
+  );
   const rowErrors = useMemo(() => validateShareholderRows(rows), [rows]);
   const hasErrors = hasShareholderRowErrors(rowErrors);
   const visibleErrors = rows.map((row, index) =>
@@ -323,7 +326,7 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
                   index={index}
                   rowCount={rows.length}
                   errors={visibleErrors[index]}
-                  payrollSalaries={payrollSalariesOfRow(row, payrollSalaries)}
+                  payrollSalaries={payrollSalaries[index]}
                   disabled={busy}
                   businesses={ownBusinesses}
                   fetchingBusinesses={fetchingBusinesses}
@@ -357,6 +360,13 @@ export function ShareholdersEditor({ ownerId, shareholders }: Props): ReactEleme
           {t(
             'The dividend rights add up to {total}%, not 100%. You can still save; the validation panel reports it.',
             { total: numberFormat.format(dividendTotal) },
+          )}
+        </p>
+      )}
+      {payrollSalaries.some(salaries => salaries !== undefined) && (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'A salary from payroll is the gross salary, without imputed benefits (זקיפות שווי). The form reports those under Other payments, which payroll does not fill: type it.',
           )}
         </p>
       )}
@@ -453,10 +463,16 @@ function ShareholderEditorRow({
           onChange={value => onChange({ [field]: value })}
           onBlur={() => onBlur(field)}
         />
-        {payroll !== undefined && text === '' && (
+        {payroll !== undefined && payroll >= 0 && text === '' && (
           <p className="mt-1 text-end text-xs text-muted-foreground">{t('From payroll')}</p>
         )}
-        {payroll !== undefined && text !== '' && Number(text) !== payroll && (
+        {payroll !== undefined && payroll < 0 && text === '' && (
+          // the form takes no negative salary: the report files nothing and blocks the file
+          <p className="mt-1 text-end text-xs text-red-600">
+            {t('Negative in payroll: type the salary')}
+          </p>
+        )}
+        {payroll !== undefined && payroll >= 0 && text !== '' && Number(text) !== payroll && (
           <Button
             type="button"
             variant="link"
