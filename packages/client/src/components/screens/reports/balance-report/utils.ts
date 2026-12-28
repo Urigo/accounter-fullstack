@@ -208,6 +208,26 @@ export function legacyBalanceReportHref(
 }
 
 /**
+ * Where a link to one of the two removed chart screens now points: this report, on the same dates.
+ * The first screen kept the dates chosen in its dialog under `fromAnyDate` and `toAnyDate`, next to
+ * the ones it opened with. The currency the second one offered is dropped: this report is in USD.
+ */
+export function legacyChartsHref(searchParams: URLSearchParams): string {
+  const filter = defaultBalanceReportFilter();
+  const param =
+    searchParams.get('ChargeMonthlyChartsFilters') ??
+    searchParams.get('MonthlyIncomeExpenseChartFilters');
+  const old = param === null ? null : readLegacyReportFilter(param);
+  const from = old?.['fromAnyDate'] ?? old?.['fromDate'];
+  const to = old?.['toAnyDate'] ?? old?.['toDate'];
+  if (isDate(from) && isDate(to) && from <= to) {
+    filter.fromDate = from;
+    filter.toDate = to;
+  }
+  return balanceReportHref(filter);
+}
+
+/**
  * The report query's variables for a filter. One function for the route loader and the screen, so
  * the screen joins the loader's request instead of sending its own.
  */
