@@ -119,7 +119,7 @@ export class ChargeTagsProvider {
     return updateChargeTagPart.run(params, this.db);
   }
 
-  public async invalidateTagsByChargeID(chargeId: string) {
+  public invalidateTagsByChargeID(chargeId: string) {
     this.getTagsByChargeIDLoader.clear(chargeId);
   }
 

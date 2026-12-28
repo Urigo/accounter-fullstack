@@ -1051,6 +1051,110 @@ describe('the salary records of a finalized month', () => {
   });
 });
 
+describe('salary records typed by hand', () => {
+  type SalaryRecord = {
+    month: string;
+    directAmount: { raw: number };
+    jobPercentage: number;
+    hours: number | null;
+    hourlyRate: { raw: number } | null;
+  };
+  type Outcome = {
+    __typename: string;
+    message?: string;
+    salaryRecords?: SalaryRecord[];
+    salaryRecord?: SalaryRecord;
+  };
+
+  const FULL_TIME_MONTH = '2024-05';
+  const HOURLY_MONTH = '2024-06';
+  const FIELDS = `
+    __typename
+    ... on CommonError { message }
+    ... on InsertSalaryRecordsSuccessfulResult { salaryRecords { ...Typed } }
+    ... on UpdateSalaryRecordSuccessfulResult { salaryRecord { ...Typed } }
+  `;
+
+  async function salaryMutation(field: string, argument: string): Promise<Outcome> {
+    const onOutcome =
+      field === 'updateSalaryRecord'
+        ? FIELDS.replace(/.*InsertSalaryRecordsSuccessfulResult.*\n/, '')
+        : FIELDS.replace(/.*UpdateSalaryRecordSuccessfulResult.*\n/, '');
+    const data = await execute<Record<string, Outcome>>(
+      OWNER_USER,
+      `mutation { ${field}(${argument}) { ${onOutcome} } }
+       fragment Typed on Salary { month directAmount { raw } jobPercentage hours hourlyRate { raw } }`,
+    );
+    return data[field];
+  }
+
+  afterAll(async () => {
+    await withSuperuserClient(client =>
+      client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE month = ANY($1) AND employee_id = $2`, [
+        [FULL_TIME_MONTH, HOURLY_MONTH],
+        WORKER_B,
+      ]),
+    );
+  });
+
+  it('adds a month with no pay from the required fields alone, as a full-time job', async () => {
+    expect(
+      await salaryMutation(
+        'insertSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${FULL_TIME_MONTH}-01", directPaymentAmount: 0 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [
+        {
+          month: FULL_TIME_MONTH,
+          directAmount: { raw: 0 },
+          jobPercentage: 100,
+          hours: null,
+          hourlyRate: null,
+        },
+      ],
+    });
+  });
+
+  it('adds the month of a worker paid by the hour, and corrects its job percentage', async () => {
+    const hourly = {
+      month: HOURLY_MONTH,
+      directAmount: { raw: 4000 },
+      jobPercentage: 0,
+      hours: 80,
+      hourlyRate: { raw: 55.5 },
+    };
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4000, jobPercentage: 0, hours: 80, hourlyRate: 55.5 }]`,
+      ),
+    ).toEqual({ __typename: 'InsertSalaryRecordsSuccessfulResult', salaryRecords: [hourly] });
+
+    expect(
+      await salaryMutation(
+        'updateSalaryRecord',
+        `salaryRecord: { employeeId: "${WORKER_B}", month: "${HOURLY_MONTH}", jobPercentage: 45 }`,
+      ),
+    ).toEqual({
+      __typename: 'UpdateSalaryRecordSuccessfulResult',
+      salaryRecord: { ...hourly, jobPercentage: 45 },
+    });
+
+    // left out of an update it keeps its value, the default is for a new record
+    expect(
+      await salaryMutation(
+        'insertOrUpdateSalaryRecords',
+        `salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${HOURLY_MONTH}", directPaymentAmount: 4100 }]`,
+      ),
+    ).toEqual({
+      __typename: 'InsertSalaryRecordsSuccessfulResult',
+      salaryRecords: [{ ...hourly, directAmount: { raw: 4100 }, jobPercentage: 45 }],
+    });
+  });
+});
+
 describe('leave fields and opening balances', () => {
   type Outcome = { __typename: string; message?: string };
 

@@ -36,7 +36,8 @@ const unbuiltPackageStub = vi.hoisted(
 vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
 vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
-const id = (kind: string, name = kind) => makeUUID(kind, `agent-feedback-${name}`);
+// Not `agent-feedback-…`: the test of that module runs at the same time, and has a user of that name.
+const id = (kind: string, name = kind) => makeUUID(kind, `agent-reported-${name}`);
 
 const OWNER_ID = makeUUID('business', 'Admin Business');
 const USER = id('user');

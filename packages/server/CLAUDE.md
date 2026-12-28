@@ -41,6 +41,10 @@ transactions, vat
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
+- A write forgets what the request cached (`clear`, `invalidate…`). A clean-up that has to read, to
+  know what to forget, is `async`: `await` it. One that only clears memory is a plain function.
+  Inside a `transaction()` scope, prefer clearing without a read: a DataLoader read there can join
+  one from outside the scope, which waits for the scope to end.
 - pgtyped parses the SQL inside `sql` tags, comments included. In a `--` comment, an apostrophe or a
   semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL

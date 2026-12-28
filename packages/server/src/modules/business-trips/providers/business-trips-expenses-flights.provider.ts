@@ -107,7 +107,7 @@ export class BusinessTripFlightsExpensesProvider {
 
   public async updateBusinessTripFlightsExpense(params: IUpdateBusinessTripFlightsExpenseParams) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return updateBusinessTripFlightsExpense.run(params, this.db);
   }
