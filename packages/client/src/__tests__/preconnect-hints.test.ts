@@ -30,7 +30,7 @@ describe('preconnectOrigins', () => {
   it("leaves Auth0 out with Accounter's own sessions, where few still need it", () => {
     expect(
       preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example', AUTH_SESSIONS: '1' }, 'production'),
-    ).toEqual(['https://accounter.onrender.com']);
+    ).toEqual(['https://api.accounter.tax']);
   });
 
   it('skips a relative API URL, which needs no connection of its own', () => {
@@ -66,7 +66,7 @@ describe('preconnectHints', () => {
         tag: 'link',
         attrs: {
           rel: 'preconnect',
-          href: 'https://accounter.onrender.com',
+          href: 'https://api.accounter.tax',
           crossorigin: 'use-credentials',
         },
         injectTo: 'head-prepend',
