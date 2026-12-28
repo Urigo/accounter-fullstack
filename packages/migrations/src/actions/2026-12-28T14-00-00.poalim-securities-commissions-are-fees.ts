@@ -11,6 +11,9 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *
  * Rows already imported are not changed.
  */
+// Both functions are the latest versions (2026-07-06T17-00-00 and 2026-07-08T17-00-00) plus the above.
+// migration-conflict-allow: accounter_schema.insert_poalim_foreign_transaction_handler because it extends the latest version
+// migration-conflict-allow: accounter_schema.insert_poalim_ils_transaction_handler because it extends the latest version
 export default {
   name: '2026-12-28T14-00-00.poalim-securities-commissions-are-fees.sql',
   run: ({ sql }) => sql`
