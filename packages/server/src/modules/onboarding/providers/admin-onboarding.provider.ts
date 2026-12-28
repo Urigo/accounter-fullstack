@@ -223,7 +223,8 @@ export class AdminOnboardingProvider {
         client,
       );
 
-      // Update owner_id to self (allow_bootstrap_owner_update RLS policy permits this)
+      // Update owner_id to self. The restrictive tenant_isolation_update policy on
+      // financial_entities admits the request's own root entity while it has no owner.
       await setSelfOwner.run({ id: adminEntityId }, client);
 
       // Register as an admin-managed business (required for business_users FK)

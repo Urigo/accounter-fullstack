@@ -164,6 +164,142 @@ describe('RLS All Tables Migration', () => {
     expect(unpolicied).toEqual([]);
   }, 30_000);
 
+  /**
+   * `owner_id = <the write target>`, as `pg_get_expr` prints it. A policy pins a command to the
+   * write-target business when this is its whole expression.
+   */
+  const WRITE_TARGET = '(owner_id = accounter_schema.get_current_business_id())';
+
+  /**
+   * Tables whose policies pin a command in a way of their own. Each entry is a table the invariant
+   * below cannot vouch for by the general rule, so each says why and, where there is something to
+   * hold on to, which exact expression stands in for the rule.
+   */
+  const WRITE_PIN_EXCEPTIONS: Record<
+    string,
+    Partial<Record<'insert' | 'update' | 'delete', { why: string; using?: string; check?: string }>>
+  > = {
+    financial_entities: {
+      insert: {
+        why: 'A new tenant inserts its root entity before `businesses` has the row `owner_id` references, so `allow_bootstrap_root` admits a row whose id is the current business with no owner yet.',
+      },
+      update: {
+        why: 'That root entity then takes itself as owner, so USING also admits the request’s own ownerless root; WITH CHECK keeps every updated row in the write target.',
+        using:
+          '((owner_id = accounter_schema.get_current_business_id()) OR ((owner_id IS NULL) AND (id = accounter_schema.get_current_business_id())))',
+        check: WRITE_TARGET,
+      },
+    },
+    businesses: {
+      insert: {
+        why: '`allow_bootstrap_root` admits the business row whose id is the current business. Its primary key makes that a one-time insert: once the tenant exists, the id is taken.',
+      },
+    },
+  };
+
+  /**
+   * Enabled, forced and policied is not the whole of it: the permissive `tenant_isolation` policy
+   * reads by the request's scope, which can span several businesses, and Postgres takes the rows a
+   * DELETE or an UPDATE may touch from that same USING. Unless a restrictive policy narrows them to
+   * the write target, a request that reads businesses A and B and writes to A can delete B's rows,
+   * or move them into A with `SET owner_id = A` (issue #4379). So for every table carrying an
+   * `owner_id`, each of INSERT, UPDATE and DELETE has to be pinned to the write target:
+   *
+   * - by a RESTRICTIVE policy for that command whose expression is exactly the write target, or
+   * - by every PERMISSIVE policy for that command being exactly the write target already (the
+   *   single-business tables, which have no read scope).
+   *
+   * INSERT has no existing row, so its expression is WITH CHECK (USING when there is none);
+   * UPDATE and DELETE are judged by USING.
+   */
+  it('pins INSERT, UPDATE and DELETE to the write target on every table carrying an owner_id', async () => {
+    const policies = await testPool.any(
+      sql.type(
+        z.object({
+          relname: z.string(),
+          polname: z.string().nullable(),
+          cmd: z.string().nullable(),
+          permissive: z.boolean().nullable(),
+          using: z.string().nullable(),
+          check: z.string().nullable(),
+        }),
+      )`
+        SELECT
+          c.relname,
+          p.polname,
+          p.polcmd::text AS cmd,
+          p.polpermissive AS permissive,
+          pg_catalog.pg_get_expr(p.polqual, p.polrelid) AS "using",
+          pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid) AS "check"
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_attribute a
+          ON a.attrelid = c.oid
+         AND a.attname = 'owner_id'
+         AND NOT a.attisdropped
+        LEFT JOIN pg_catalog.pg_policy p ON p.polrelid = c.oid
+        WHERE n.nspname = 'accounter_schema'
+          AND c.relkind = 'r'
+        ORDER BY c.relname, p.polname
+      `,
+    );
+
+    const byTable = new Map<string, typeof policies>();
+    for (const policy of policies) {
+      byTable.set(policy.relname, [...(byTable.get(policy.relname) ?? []), policy]);
+    }
+    // The same guards as above against a query that matches nothing.
+    expect(byTable.size).toBeGreaterThan(0);
+    expect([...byTable.keys()]).toContain('salaries');
+
+    // pg_policy.polcmd: r = SELECT, a = INSERT, w = UPDATE, d = DELETE, * = ALL.
+    const COMMANDS = { insert: 'a', update: 'w', delete: 'd' } as const;
+
+    const unpinned: string[] = [];
+    for (const [table, tablePolicies] of byTable) {
+      if (RLS_EXEMPT_OWNER_ID_TABLES.has(table)) continue;
+
+      for (const [command, code] of Object.entries(COMMANDS) as [keyof typeof COMMANDS, string][]) {
+        const applicable = tablePolicies.filter(p => p.cmd === code || p.cmd === '*');
+        const restrictive = applicable.filter(p => p.permissive === false);
+        const permissive = applicable.filter(p => p.permissive === true);
+        // What the policy holds the row to: the new row for INSERT, the existing one otherwise.
+        const expression = (p: (typeof policies)[number]) =>
+          command === 'insert' ? (p.check ?? p.using) : p.using;
+
+        const exception = WRITE_PIN_EXCEPTIONS[table]?.[command];
+        if (exception) {
+          // An exception with an expression must still be that restrictive policy, to the letter.
+          if (exception.using || exception.check) {
+            const held = restrictive.some(
+              p =>
+                p.using === (exception.using ?? null) && p.check === (exception.check ?? null),
+            );
+            if (!held) {
+              unpinned.push(`${table}: ${command} (the documented exception no longer holds)`);
+            }
+          }
+          continue;
+        }
+
+        const pinned =
+          restrictive.some(p => expression(p) === WRITE_TARGET) ||
+          (permissive.length > 0 && permissive.every(p => expression(p) === WRITE_TARGET));
+        if (!pinned) {
+          unpinned.push(`${table}: ${command}`);
+        }
+      }
+    }
+
+    expect(unpinned).toEqual([]);
+
+    // An exception for a table that is gone, or that the general rule now covers, is a stale
+    // entry: remove it rather than let it excuse a future regression.
+    for (const table of Object.keys(WRITE_PIN_EXCEPTIONS)) {
+      expect([...byTable.keys()]).toContain(table);
+    }
+  }, 30_000);
+
   it('should enforce RLS on key tables (isolation test)', async () => {
     // Test logic:
     // 1. Insert 2 businesses (as superuser/owner, bypassing RLS via NO context? No, forceful RLS blocks that too unless User is superuser).
