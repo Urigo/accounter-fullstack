@@ -21,7 +21,14 @@ import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-context.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { FormPanelForm, FormSection, FULL_ROW } from '../form-panel/index.js';
 import { CurrencyInput } from '../index.js';
@@ -63,6 +70,7 @@ export const ModifySalaryRecord = ({
   const defaultMonth = defaultValues?.month ?? month;
   const formManager = useForm<SalaryRecordInput>({
     defaultValues: {
+      ...(isNewInsert ? { jobPercentage: 100 } : {}),
       ...defaultValues,
       month: defaultMonth,
     },
@@ -85,15 +93,6 @@ export const ModifySalaryRecord = ({
     const dataToUpdate = isNewInsert
       ? data
       : relevantDataPicker(data, dirtySalaryRecordFields as MakeBoolean<typeof data>);
-    if (
-      isNewInsert &&
-      (!dataToUpdate?.directPaymentAmount ||
-        !dataToUpdate?.employeeId ||
-        !dataToUpdate?.employer ||
-        !dataToUpdate?.month)
-    ) {
-      return;
-    }
 
     if (dataToUpdate && Object.keys(dataToUpdate).length > 0) {
       if (!isNewInsert) {
@@ -312,7 +311,16 @@ export const ModifySalaryRecord = ({
       </FormSection>
 
       <FormSection title={t('Work, vacation and sick days')}>
-        <SalaryNumberField control={control} name="workDays" label={t('Work Days')} fullRow />
+        <SalaryNumberField
+          control={control}
+          name="jobPercentage"
+          label={t('Job %')}
+          description={t('0 for a worker paid by the hour')}
+          suffix="%"
+        />
+        <SalaryNumberField control={control} name="workDays" label={t('Work Days')} />
+        <SalaryNumberField control={control} name="hours" label={t('Hours Worked')} />
+        <SalaryAmountField control={control} name="hourlyRate" label={t('Hourly Rate')} />
         <SalaryNumberField
           control={control}
           name="vacationDaysAccrued"
@@ -357,6 +365,8 @@ type SalaryFieldProps = {
   control: Control<SalaryRecordInput>;
   name: Exclude<Path<SalaryRecordInput>, 'month'>;
   label: string;
+  /** what to know when filling it in, under the control */
+  description?: string;
   required?: boolean;
   fullRow?: boolean;
 };
@@ -366,6 +376,7 @@ function SalaryField({
   control,
   name,
   label,
+  description,
   required,
   fullRow,
   children,
@@ -381,6 +392,7 @@ function SalaryField({
         <FormItem className={fullRow ? FULL_ROW : undefined}>
           <FormLabel>{label}</FormLabel>
           {children(field as ControllerRenderProps<SalaryRecordInput>)}
+          {description && <FormDescription>{description}</FormDescription>}
           <FormMessage />
         </FormItem>
       )}

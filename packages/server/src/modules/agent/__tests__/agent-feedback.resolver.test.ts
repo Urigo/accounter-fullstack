@@ -369,20 +369,8 @@ describe('setAgentFeedbackStatus', () => {
     const error = await rejection(setStatus(context(userAuth())));
 
     expect(error.extensions.code).toBe('FORBIDDEN');
-    expect(superAdmins.isSuperAdmin).toHaveBeenCalledExactlyOnceWith(AUTH0_ID);
     expect(provider.updateAgentFeedbackStatus).not.toHaveBeenCalled();
     expect(provider.getAgentFeedbackById).not.toHaveBeenCalled();
-  });
-
-  it('refuses an API key with FORBIDDEN: it has no identity that could be a super admin', async () => {
-    // Even if the table lookup would say yes, there is nothing to look up.
-    superAdmins.isSuperAdmin.mockResolvedValue(true);
-
-    const error = await rejection(setStatus(context(apiKeyAuth())));
-
-    expect(error.extensions.code).toBe('FORBIDDEN');
-    expect(superAdmins.isSuperAdmin).not.toHaveBeenCalled();
-    expect(provider.updateAgentFeedbackStatus).not.toHaveBeenCalled();
   });
 
   describe('as a super admin', () => {

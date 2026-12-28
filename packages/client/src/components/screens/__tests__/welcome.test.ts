@@ -167,8 +167,9 @@ describe('WelcomePage', () => {
       },
     });
 
-    // Both people who land here are told what to do: the invited one and the one who wants in.
+    // Everyone who lands here is told what to do.
     expect(container.textContent).toContain('Someone invited you');
+    expect(container.textContent).toContain('You used Accounter before');
     expect(container.textContent).toContain('You want Accounter for your company');
     // The request is sent from here, not by email, and never asks for an address.
     expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
@@ -365,6 +366,19 @@ describe('WelcomePage', () => {
     expect(html).toContain('Verify your email');
     // The server refuses a request from an unverified address, so the form is not offered.
     expect(html).not.toContain('You want Accounter for your company');
+    await cleanup();
+  });
+
+  it('sends no one after a verification link that has no address to go to', async () => {
+    const { html, cleanup } = await renderWelcome({
+      fetching: false,
+      error: undefined,
+      viewer: { email: null, emailVerified: false, status: 'EMAIL_UNVERIFIED' },
+    });
+
+    expect(html).toContain('This login has no email address');
+    expect(html).toContain('sign in with your email address');
+    expect(html).not.toContain('We sent a verification link');
     await cleanup();
   });
 

@@ -244,7 +244,7 @@ export async function deleteChargesIfEmpty(
     emptyChargeIds.map(async chargeId => {
       try {
         await deleteCharges([chargeId], injector);
-        await chargesProvider.invalidateCharge(chargeId);
+        chargesProvider.invalidateCharge(chargeId);
         deletedChargeIds.push(chargeId);
       } catch (e) {
         console.error(`Failed to delete empty charge ID="${chargeId}":`, e);

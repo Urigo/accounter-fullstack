@@ -16,7 +16,8 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     setThreadResolvedRun: vi.fn(),
   };
 
-  // Every statement the provider module defines, recorded at import time (before any mock reset).
+  // Every statement the provider module and the modules it imports define, recorded at import time
+  // (before any mock reset).
   const statements: string[] = [];
 
   const sql = vi.fn((strings: TemplateStringsArray) => {
@@ -225,7 +226,9 @@ describe('DynamicReportCommentsProvider', () => {
   it('writes no snapshot and never touches the template', () => {
     // Every statement the provider defines is on the two comment tables: posting a message must
     // never write a snapshot (that would rebase every other leaf's diff) or the template row.
-    const { statements } = pgTypedRuntimeMock;
+    const statements = pgTypedRuntimeMock.statements.filter(statement =>
+      statement.includes('accounter_schema.dynamic_report_'),
+    );
     expect(statements).toHaveLength(7);
     for (const statement of statements) {
       expect(statement).not.toMatch(/dynamic_report_template_snapshots|dynamic_report_templates/);

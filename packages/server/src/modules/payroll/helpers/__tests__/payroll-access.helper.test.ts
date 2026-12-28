@@ -6,6 +6,7 @@ import {
   assertCanReviewPayroll,
   assertCanSubmitOwnInputs,
   assertRunTransition,
+  canAttachPayroll,
   type PayrollCaller,
 } from '../payroll-access.helper.js';
 
@@ -57,6 +58,15 @@ describe('payroll roles', () => {
     expect(code(() => assertCanReviewPayroll(owner))).toBeNull();
     expect(code(() => assertCanReviewPayroll(accountant))).toBeNull();
     expect(code(() => assertCanReviewPayroll(employee))).toBe('FORBIDDEN');
+  });
+
+  it('lets the owner and the accountant, in person, attach a payroll to its salary charge', () => {
+    for (const person of [owner, accountant]) {
+      expect(canAttachPayroll(person)).toBe(true);
+      expect(canAttachPayroll({ ...person, isAgent: true })).toBe(false);
+      expect(canAttachPayroll({ ...person, readOnly: true })).toBe(false);
+    }
+    expect(canAttachPayroll(employee)).toBe(false);
   });
 });
 

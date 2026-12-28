@@ -15,7 +15,11 @@ import { generateLedgerRecordsForForeignSecurities } from '../resolvers/ledger-g
 import { generateLedgerRecordsForInternalTransfer } from '../resolvers/ledger-generation/internal-transfer-ledger-generation.resolver.js';
 import { generateLedgerRecordsForMonthlyVat } from '../resolvers/ledger-generation/monthly-vat-ledger-generation.resolver.js';
 import { generateLedgerRecordsForSalary } from '../resolvers/ledger-generation/salary-ledger-generation.resolver.js';
-import type { IGetLedgerRecordsByChargesIdsResult, LedgerGenerator } from '../types.js';
+import type {
+  IGetLedgerRecordsByChargesIdsResult,
+  LedgerGenerationParams,
+  LedgerGenerator,
+} from '../types.js';
 import { getChargeLedgerContext } from './charge-business.helper.js';
 import { isLedgerRecordFrozen, reconcileLedgerWithLock } from './ledger-lock-reconcile.helper.js';
 import { isChargeLocked } from './ledger-lock.js';
@@ -27,9 +31,7 @@ import { isChargeLocked } from './ledger-lock.js';
  */
 export async function generateChargeLedger(
   charge: IGetChargesByIdsResult,
-  params: {
-    insertLedgerRecordsIfNotExists: boolean;
-  },
+  params: LedgerGenerationParams,
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
 ): Promise<Maybe<ResolverTypeWrapper<CommonError | LedgerRecordsProto>>> {
@@ -72,9 +74,7 @@ export async function generateChargeLedger(
  */
 export async function ledgerGenerationByCharge(
   charge: IGetChargesByIdsResult,
-  params: {
-    insertLedgerRecordsIfNotExists: boolean;
-  },
+  params: LedgerGenerationParams,
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
 ): Promise<Maybe<ResolverTypeWrapper<CommonError | LedgerRecordsProto>>> {

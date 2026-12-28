@@ -236,9 +236,10 @@ hook.
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
 transactions, documents and ledger tables, the security tables, the document drafts and a
-discussion. A Relay query reads their fields through a copy of the urql fragment, spread with
-`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
-the copies, written by a command:
+discussion. So is the table of a charge's salary records, which a Relay query reads again after a
+payroll was attached to the charge (`salaries-info.tsx`). A Relay query reads their fields through a
+copy of the urql fragment, spread with `@relay(mask: false)`, and hands the data over with
+`asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments
@@ -355,9 +356,10 @@ its screen.
 
 ## The network layer
 
-`network.ts` sends what urql sends: the same URL, the same `Authorization` or dev-auth header, the
-same `x-business-scope`. A refused token is refreshed once through the same code path as urql's
-(`refreshAuth`), and a query that got no answer is sent again twice; a mutation never is.
+`network.ts` sends what urql sends: the same URL, the same session cookie, `Authorization` or
+dev-auth header, the same `x-business-scope`. A request refused because nobody is signed in any more
+goes through the same code path as urql's (`refreshAuth`) and is sent once more after it. A query
+that got no answer is sent again twice; a mutation never is.
 
 The server answers an operation with deferred parts as `multipart/mixed`. Relay takes each deferred
 fragment as a response of its own, with a `path` and a `label`, which is how it knows which fragment

@@ -44,13 +44,6 @@ describe('Poalim insert triggers on securities commissions', () => {
            VALUES ($1, $1, 'BANK_ACCOUNT', $2, $2)`,
           [String(ACCOUNT_NUMBER), OWNER_ID],
         );
-        // the ingestion tests, which may run at the same time, disable these triggers for everyone
-        for (const table of [
-          'poalim_ils_account_transactions',
-          'poalim_foreign_account_transactions',
-        ]) {
-          await client.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER USER`);
-        }
         await test();
       }),
     );

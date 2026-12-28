@@ -1527,7 +1527,7 @@ export class ChargesProvider {
     return this.deleteChargesByIds({ chargeIds: [chargeId] });
   }
 
-  public async invalidateCharge(chargeId: string) {
+  public invalidateCharge(chargeId: string) {
     this.getChargeByIdLoader.clear(chargeId);
     this.getMissingInfoByChargeIdLoader.clear(chargeId);
   }

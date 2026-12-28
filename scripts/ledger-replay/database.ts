@@ -197,8 +197,8 @@ export async function prepareClone(
       [owners],
     );
     await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-       SELECT $1::uuid, NULL, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [REPLAY_USER_ID, owners],
     );

@@ -1,7 +1,12 @@
-import type { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Pool, PoolClient } from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import {
+  createDroppablePool,
+  dropConnection,
+  uncaughtExceptionsDuring,
+} from '../../../../__tests__/helpers/lost-connection.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from '../../../../__tests__/helpers/rls-role.js';
 import {
   addDaysToTimelessDate,
@@ -462,5 +467,86 @@ describe('SecurityEodPricesSyncProvider.ensurePrices', () => {
       isConfigured: false,
     } as unknown as EodhdClient);
     expect(await sync.sync({ maxRequests: 10 })).toMatchObject({ skipped: true, priceRequests: 0 });
+  });
+});
+
+describe('SecurityEodPricesSyncProvider when Postgres drops its connection', () => {
+  const target = {
+    isin: ISIN,
+    currency: 'USD',
+    bankSymbol: 'ZZEOD',
+    held: [{ from: '2026-01-05' as TimelessDateString, to: '2026-02-10' as TimelessDateString }],
+  };
+  let droppable: Pool;
+
+  afterEach(async () => {
+    await droppable.end();
+  });
+
+  it('finishes a run that lost the connection of its lock, and leaves no lock behind', async () => {
+    droppable = createDroppablePool();
+    // The lock is the first thing a run takes a connection for
+    let lockConnection: PoolClient | undefined;
+    droppable.once('connect', client => {
+      lockConnection = client;
+    });
+    const { client, calls } = fakeEodhd();
+    const searchByIsin = client.searchByIsin.bind(client);
+    client.searchByIsin = async isin => {
+      await dropConnection(lockConnection!);
+      return searchByIsin(isin);
+    };
+    const sync = new SecurityEodPricesSyncProvider(new DBProvider(droppable), client);
+    // The database is shared with other suites, so not every tenant's holdings
+    vi.spyOn(sync, 'getHeldTargets').mockResolvedValue([target]);
+    const now = new Date(`${TODAY}T10:00:00Z`);
+
+    const uncaught = await uncaughtExceptionsDuring(async () => {
+      expect(await sync.sync({ now, maxRequests: 10 })).toMatchObject({
+        priceRequests: 1,
+        failures: [],
+        skipped: false,
+      });
+    });
+    expect(uncaught).toEqual([]);
+    expect(calls.eod).toHaveLength(1);
+
+    expect(await sync.sync({ now, maxRequests: 10 })).toMatchObject({
+      priceRequests: 0,
+      skipped: false,
+    });
+  });
+
+  it('fails the reading of the holdings, not the process', async () => {
+    droppable = createDroppablePool({ before: 'COMMIT' });
+    const sync = new SecurityEodPricesSyncProvider(new DBProvider(droppable), fakeEodhd().client);
+
+    const uncaught = await uncaughtExceptionsDuring(() =>
+      expect(sync.getHeldTargets('2026-12-13')).rejects.toThrow(/connection/),
+    );
+    expect(uncaught).toEqual([]);
+
+    // The next one gets a connection that works
+    const targets = await sync.getHeldTargets('2026-12-13');
+    expect(targets.map(({ isin }) => isin)).toContain(ISIN);
+  });
+
+  it('fails the storing of one range of closes, not the process', async () => {
+    droppable = createDroppablePool({ before: 'COMMIT' });
+    const sync = new SecurityEodPricesSyncProvider(new DBProvider(droppable), fakeEodhd().client);
+
+    const uncaught = await uncaughtExceptionsDuring(async () => {
+      expect(await sync.ensurePrices([target], { today: TODAY, maxRequests: 10 })).toMatchObject({
+        pricesStored: 0,
+        failures: [{ symbol: SYMBOL, message: expect.stringMatching(/connection/) }],
+      });
+    });
+    expect(uncaught).toEqual([]);
+
+    // Nothing of it was recorded as fetched, so the next run asks for it again
+    expect(await sync.ensurePrices([target], { today: TODAY, maxRequests: 10 })).toMatchObject({
+      priceRequests: 1,
+      failures: [],
+    });
   });
 });

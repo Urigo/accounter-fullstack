@@ -34,6 +34,7 @@ export const SHARED_FRAGMENTS = [
   'IssueDocumentClientFields',
   'NewDocumentDraft',
   'DiscussionViewFields',
+  'TableSalariesFields',
 ] as const;
 
 export const SHARED_FRAGMENTS_FILE = path.join(

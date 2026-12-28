@@ -134,6 +134,7 @@ function FinancialStatementsScreen(): ReactElement {
   const settings = useMemo(() => parseSettings(info?.settings), [info?.settings]);
   // Which business a start or a save writes to, named when the user has more than one: the
   // settings carry their owner in their id (`<business id>:<year>`).
+  const ownerId = info ? info.id.slice(0, info.id.lastIndexOf(':')) : undefined;
   const businessName = useMemo(() => {
     if (!info || !memberships || memberships.length < 2) {
       return null;
@@ -440,6 +441,7 @@ function FinancialStatementsScreen(): ReactElement {
                 // A draft belongs to one year, and to one read of it when it is read again
                 key={`${year}:${editorRound}`}
                 year={year}
+                ownerId={ownerId}
                 settings={settings}
                 updatedAt={info.updatedAt ?? null}
                 onReadStored={readStored}

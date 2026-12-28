@@ -1,7 +1,7 @@
-import { withDevAuthHeader } from '../auth/local-dev-auth.js';
 import { env, type AppConfig } from '../config/env.js';
 import { withSpan } from '../observability/tracing.js';
 import type { BlobPart, FetchBody } from '../upstream/fetch-types.js';
+import { upstreamFetch } from '../upstream/fetch.js';
 import {
   AGENT_CLIENT_HEADER,
   AGENT_CONFIRM_HEADER,
@@ -354,7 +354,7 @@ async function readGraphQLResponse(response: Response): Promise<GraphQLResponse>
 let cached: NativeUpstream | undefined;
 
 export function createNativeUpstream(
-  config: Pick<AppConfig, 'upstream' | 'localDevAuth'>,
+  config: Pick<AppConfig, 'upstream' | 'accounterAuth' | 'localDevAuth'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): NativeUpstream {
   return new NativeUpstream({
@@ -362,9 +362,7 @@ export function createNativeUpstream(
     timeoutMs: config.upstream.timeoutMs,
     longRunningTimeoutMs: config.upstream.longTimeoutMs,
     agentClient: `accounter-mcp/${getServiceVersion()}`,
-    fetchImpl: config.localDevAuth
-      ? withDevAuthHeader(config.localDevAuth.userId, fetchImpl)
-      : fetchImpl,
+    fetchImpl: upstreamFetch(config, fetchImpl),
   });
 }
 
