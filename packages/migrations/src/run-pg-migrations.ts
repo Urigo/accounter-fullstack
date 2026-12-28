@@ -296,6 +296,7 @@ import migration_2026_12_27T16_00_00_otsar_hahayal_conversions from './actions/2
 import migration_2026_12_27T17_35_00_ledger_year_end_balances from './actions/2026-12-27T17-35-00.ledger-year-end-balances.js';
 import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from './actions/2026-12-27T18-00-00.financial-statements-replaced-finals.js';
 import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
+import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -596,6 +597,7 @@ export const MIGRATIONS = [
   migration_2026_12_27T17_35_00_ledger_year_end_balances,
   migration_2026_12_27T18_00_00_financial_statements_replaced_finals,
   migration_2026_12_28T10_00_00_form_973_tools_in_israel,
+  migration_2026_12_28T12_00_00_depreciation_category_accounts,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
