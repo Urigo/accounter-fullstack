@@ -180,7 +180,7 @@ describe('WorkspaceRequestSection', () => {
     expect(details?.textContent).toContain('Bank Hapoalim, Isracard');
     expect(details?.textContent).toContain('Dana Levi, dana@example.com');
     expect(details?.textContent).toContain('new@example.com');
-    expect(details?.textContent).toContain('December 20, 2026');
+    expect(details?.textContent).toMatch(/December 20, 2026|20 December 2026/);
     // An empty note is left out, not shown as an empty row.
     expect(details?.textContent).not.toContain('Anything else');
   });

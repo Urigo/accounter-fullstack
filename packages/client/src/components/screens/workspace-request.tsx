@@ -125,11 +125,15 @@ function WorkspaceRequestForm({
           name="companyName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Company name')}</FormLabel>
+              <FormLabel className="text-[var(--pub-fg-2)]">{t('Company name')}</FormLabel>
               <FormControl>
-                <Input placeholder={t('Example Ltd.')} {...field} />
+                <Input
+                  className="h-11 rounded-[10px] border-[var(--pub-line-strong)] bg-[var(--pub-bg-2)] px-3.5 text-[var(--pub-fg)] placeholder:text-[var(--pub-fg-3)] "
+                  placeholder={t('Example Ltd.')}
+                  {...field}
+                />
               </FormControl>
-              <FormMessage />
+              <FormMessage className="text-[var(--pub-danger)]" />
             </FormItem>
           )}
         />
@@ -138,11 +142,17 @@ function WorkspaceRequestForm({
           name="companyNumber"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Company number')}</FormLabel>
+              <FormLabel className="text-[var(--pub-fg-2)]">{t('Company number')}</FormLabel>
               <FormControl>
-                <Input inputMode="numeric" dir="ltr" placeholder="515555555" {...field} />
+                <Input
+                  className="h-11 rounded-[10px] border-[var(--pub-line-strong)] bg-[var(--pub-bg-2)] px-3.5 text-[var(--pub-fg)] placeholder:text-[var(--pub-fg-3)] "
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="515555555"
+                  {...field}
+                />
               </FormControl>
-              <FormMessage />
+              <FormMessage className="text-[var(--pub-danger)]" />
             </FormItem>
           )}
         />
@@ -151,14 +161,17 @@ function WorkspaceRequestForm({
           name="banks"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Banks and cards the company uses')}</FormLabel>
+              <FormLabel className="text-[var(--pub-fg-2)]">
+                {t('Banks and cards the company uses')}
+              </FormLabel>
               <FormControl>
                 <Textarea
+                  className="min-h-24 rounded-[10px] border-[var(--pub-line-strong)] bg-[var(--pub-bg-2)] px-3.5 py-3 text-[var(--pub-fg)] placeholder:text-[var(--pub-fg-3)] "
                   placeholder={t('For example: Bank Hapoalim, Isracard, American Express')}
                   {...field}
                 />
               </FormControl>
-              <FormMessage />
+              <FormMessage className="text-[var(--pub-danger)]" />
             </FormItem>
           )}
         />
@@ -167,11 +180,16 @@ function WorkspaceRequestForm({
           name="accountant"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Your accountant (optional)')}</FormLabel>
+              <FormLabel className="text-[var(--pub-fg-2)]">
+                {t('Your accountant (optional)')}
+              </FormLabel>
               <FormControl>
-                <Input {...field} />
+                <Input
+                  className="h-11 rounded-[10px] border-[var(--pub-line-strong)] bg-[var(--pub-bg-2)] px-3.5 text-[var(--pub-fg)] placeholder:text-[var(--pub-fg-3)] "
+                  {...field}
+                />
               </FormControl>
-              <FormMessage />
+              <FormMessage className="text-[var(--pub-danger)]" />
             </FormItem>
           )}
         />
@@ -180,11 +198,16 @@ function WorkspaceRequestForm({
           name="note"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('Anything else (optional)')}</FormLabel>
+              <FormLabel className="text-[var(--pub-fg-2)]">
+                {t('Anything else (optional)')}
+              </FormLabel>
               <FormControl>
-                <Textarea {...field} />
+                <Textarea
+                  className="min-h-24 rounded-[10px] border-[var(--pub-line-strong)] bg-[var(--pub-bg-2)] px-3.5 py-3 text-[var(--pub-fg)] placeholder:text-[var(--pub-fg-3)] "
+                  {...field}
+                />
               </FormControl>
-              <FormMessage />
+              <FormMessage className="text-[var(--pub-danger)]" />
             </FormItem>
           )}
         />
@@ -194,11 +217,17 @@ function WorkspaceRequestForm({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button type="submit" disabled={fetching}>
+          <Button className="h-11 rounded-[10px] px-5" type="submit" disabled={fetching}>
             {fetching ? t('Sending…') : submitLabel}
           </Button>
           {onCancel ? (
-            <Button type="button" variant="outline" onClick={onCancel} disabled={fetching}>
+            <Button
+              className="h-11 rounded-[10px] border-[var(--pub-line-strong)] bg-transparent px-5 text-[var(--pub-fg)] shadow-xs hover:bg-[var(--pub-bg-2)] hover:text-[var(--pub-fg)]"
+              type="button"
+              variant="outline"
+              onClick={onCancel}
+              disabled={fetching}
+            >
               {t('Cancel')}
             </Button>
           ) : null}
@@ -280,7 +309,7 @@ export function WorkspaceRequestSection({
   if (request?.status === 'PENDING' && !editing) {
     return (
       <div className="space-y-3" data-testid="workspace-request-received">
-        <Alert>
+        <Alert className="rounded-[12px] border-[var(--pub-line)] bg-[var(--pub-bg-2)] text-[var(--pub-fg)]">
           <AlertTitle>{t('Request received')}</AlertTitle>
           <AlertDescription>
             {t(
@@ -289,7 +318,12 @@ export function WorkspaceRequestSection({
           </AlertDescription>
         </Alert>
         <RequestDetails request={request} />
-        <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+        <Button
+          className="h-11 rounded-[10px] border-[var(--pub-line-strong)] bg-transparent px-5 text-[var(--pub-fg)] shadow-xs hover:bg-[var(--pub-bg-2)] hover:text-[var(--pub-fg)]"
+          type="button"
+          variant="outline"
+          onClick={() => setEditing(true)}
+        >
           {t('Edit request')}
         </Button>
       </div>
@@ -315,8 +349,12 @@ export function WorkspaceRequestSection({
   return (
     <div className="space-y-3">
       {declined ? (
-        <Alert variant="destructive" data-testid="workspace-request-declined">
-          <AlertTitle>
+        <Alert
+          variant="destructive"
+          className="rounded-[12px] border-[var(--pub-danger)] bg-[var(--pub-card-2)] text-[var(--pub-danger)]"
+          data-testid="workspace-request-declined"
+        >
+          <AlertTitle className="text-[var(--pub-danger)]">
             {t('Your request for {company} was declined', { company: declined.companyName })}
           </AlertTitle>
           <AlertDescription>

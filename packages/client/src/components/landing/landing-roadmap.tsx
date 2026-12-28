@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { ROADMAP_URL, type RoadmapStatus } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
-import { Ltr, RuleLabel, Section, SectionHeading } from './landing-ui.js';
+import { LandingIntro, LandingSection } from './landing-ui.js';
 
 const STATUSES: RoadmapStatus[] = ['building', 'planned'];
 
@@ -12,32 +12,34 @@ export function LandingRoadmap(): ReactElement {
   const { roadmap } = content;
 
   return (
-    <Section id="roadmap">
-      <SectionHeading {...roadmap.heading} />
+    <LandingSection id="roadmap" tone="paper">
+      <LandingIntro heading={roadmap.heading} />
 
-      <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-2">
+      <div className="mt-10 grid gap-x-12 gap-y-10 lg:mt-14 lg:grid-cols-2">
         {STATUSES.map(status => {
           const items = roadmap.items.filter(item => item.status === status);
           return (
             <div key={status}>
-              <RuleLabel meta={<Ltr>{items.length}</Ltr>}>
-                <span className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={
-                      status === 'building'
-                        ? 'size-2 rounded-full bg-hc-accent-line'
-                        : 'size-2 rounded-full inset-ring inset-ring-hc-line-emphasis'
-                    }
-                  />
+              <div className="flex items-center gap-2.5 border-b border-[var(--pub-line)] pb-3">
+                <span
+                  aria-hidden="true"
+                  className={
+                    status === 'building'
+                      ? 'size-2 rounded-full bg-[var(--pub-accent)]'
+                      : 'size-2 rounded-full border border-[var(--pub-line-strong)]'
+                  }
+                />
+                <h3 className="text-base font-semibold text-[var(--pub-fg)]">
                   {roadmap.statusLabels[status]}
-                </span>
-              </RuleLabel>
-              <ul className="mt-2">
+                </h3>
+              </div>
+              <ul>
                 {items.map(item => (
-                  <li key={item.title} className="border-b border-hc-line-subtle py-4">
-                    <h3 className="hc-heading text-hc-fg">{item.title}</h3>
-                    <p className="hc-voice-body mt-1 text-hc-fg-2">{item.description}</p>
+                  <li key={item.title} className="border-b border-[var(--pub-line)] py-4">
+                    <h4 className="text-base font-semibold text-[var(--pub-fg)]">{item.title}</h4>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--pub-fg-2)]">
+                      {item.description}
+                    </p>
                   </li>
                 ))}
               </ul>
@@ -50,11 +52,11 @@ export function LandingRoadmap(): ReactElement {
         href={ROADMAP_URL}
         target="_blank"
         rel="noreferrer"
-        className="hc-control hc-focus mt-8 inline-flex items-center gap-1 rounded-hc-sm text-hc-fg underline decoration-hc-accent-edge decoration-2 underline-offset-4"
+        className="pub-link mt-10 inline-flex items-center gap-1.5 text-sm font-medium"
       >
         {roadmap.follow}
-        <ArrowUpRight className="size-4 rtl:-scale-x-100" aria-hidden="true" />
+        <ArrowUpRight className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
       </a>
-    </Section>
+    </LandingSection>
   );
 }

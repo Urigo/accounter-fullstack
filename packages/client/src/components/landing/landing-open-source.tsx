@@ -11,50 +11,70 @@ import {
 } from './landing-brand-icons.js';
 import { GITHUB_URL, NPM_PACKAGES } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
-import { Ltr, SplitSection } from './landing-ui.js';
+import { LandingIntro, LandingSection, Ltr } from './landing-ui.js';
 
 const ROW_MARKS: Record<'api' | 'agents', BrandMark[]> = {
   api: [GRAPHQL_MARK, OPENAPI_MARK],
   agents: [MCP_MARK, CLAUDE_MARK, OPENAI_MARK],
 };
 
+/** The one dark band on the page: the code and the licence are the product's provenance. */
 export function LandingOpenSource(): ReactElement {
   const { content } = useLandingContent();
   const { openSource } = content;
 
   return (
-    <SplitSection id="open-source" heading={openSource.heading}>
-      <ul className="border-b border-hc-line">
+    <LandingSection id="open-source" tone="ink">
+      <LandingIntro heading={openSource.heading} />
+
+      <ul className="mt-10 grid gap-x-10 gap-y-10 md:grid-cols-2 lg:mt-14 lg:grid-cols-4">
         {openSource.items.map(item => (
-          <li key={item.id} className="border-t border-hc-line py-5">
-            <h3 className="font-hc-serif text-xl text-hc-fg">{item.title}</h3>
-            <p className="hc-voice-body mt-1 text-hc-fg-2">{item.description}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-hc-fg-3">
+          <li key={item.id} className="flex flex-col border-t border-[var(--pub-line)] pt-5">
+            <h3 className="text-lg font-semibold tracking-[-0.02em] text-[var(--pub-fg)]">
+              {item.title}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--pub-fg-2)]">
+              {item.description}
+            </p>
+
+            <div className="mt-5">
               {item.id === 'repo' ? (
                 <a
                   href={GITHUB_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="hc-focus hc-code flex items-center gap-2 rounded-hc-sm transition-colors hover:text-hc-fg"
+                  className="pub-link pub-mono inline-flex items-center gap-2 text-xs"
                 >
-                  <BrandIcon mark={GITHUB_MARK} className="size-5 fill-current" />
+                  <BrandIcon mark={GITHUB_MARK} className="size-4 fill-current" />
                   <Ltr>Urigo/accounter-fullstack</Ltr>
                 </a>
               ) : item.id === 'packages' ? (
-                NPM_PACKAGES.map(name => (
-                  <Ltr key={name} className="hc-code-small">
-                    {name.replace('@accounter/', '')}
-                  </Ltr>
-                ))
+                <ul className="flex flex-col gap-1">
+                  {NPM_PACKAGES.map(name => (
+                    <li key={name}>
+                      <Ltr className="pub-mono text-xs text-[var(--pub-fg-2)]">
+                        {name.replace('@accounter/', '')}
+                      </Ltr>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                ROW_MARKS[item.id].map(mark => (
-                  <BrandIcon key={mark.title} mark={mark} className="size-5 fill-current" />
-                ))
+                <ul className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {ROW_MARKS[item.id].map(mark => (
+                    <li
+                      key={mark.title}
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--pub-fg-2)]"
+                    >
+                      <BrandIcon mark={mark} className="size-3.5 fill-current" />
+                      {mark.title}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           </li>
         ))}
       </ul>
-    </SplitSection>
+    </LandingSection>
   );
 }

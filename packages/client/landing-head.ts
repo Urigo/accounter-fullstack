@@ -1,4 +1,5 @@
 import type { Plugin } from 'vite';
+import { CONTENT } from './src/components/landing/landing-content.js';
 import {
   LANDING_PATHS,
   LANDING_SEO,
@@ -55,44 +56,81 @@ function attribute(value: string): string {
 export function landingStructuredData(lang: LandingLang): Record<string, unknown> {
   const seo = LANDING_SEO[lang];
   const url = pageUrl(lang);
+  const imageUrl = SITE_URL + seo.image;
   const publisher = { '@type': 'Organization', name: 'The Guild', url: 'https://the-guild.dev' };
+  const organization = {
+    '@type': 'Organization',
+    '@id': `${SITE_URL}/#organization`,
+    name: 'Accounter',
+    url: SITE_URL,
+    logo: {
+      '@type': 'ImageObject',
+      url: `${SITE_URL}/icons/accounter-icon-512.png`,
+      width: 512,
+      height: 512,
+    },
+    sameAs: [REPOSITORY_URL],
+    maintainer: publisher,
+  };
+  const website = {
+    '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
+    url: `${SITE_URL}/`,
+    name: 'Accounter',
+    description: seo.description,
+    inLanguage: LANGS,
+    publisher: { '@id': `${SITE_URL}/#organization` },
+  };
+  const webPage = {
+    '@type': 'WebPage',
+    '@id': `${url}#webpage`,
+    url,
+    name: seo.title,
+    description: seo.description,
+    inLanguage: lang,
+    isPartOf: { '@id': `${SITE_URL}/#website` },
+    about: { '@id': `${SITE_URL}/#software` },
+    publisher: { '@id': `${SITE_URL}/#organization` },
+    primaryImageOfPage: {
+      '@type': 'ImageObject',
+      url: imageUrl,
+      width: 1200,
+      height: 630,
+      caption: seo.imageAlt,
+    },
+  };
+  const software = {
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE_URL}/#software`,
+    name: 'Accounter',
+    url,
+    description: seo.description,
+    inLanguage: lang,
+    applicationCategory: 'BusinessApplication',
+    applicationSubCategory: 'Accounting software',
+    operatingSystem: 'Web',
+    image: imageUrl,
+    license: 'https://opensource.org/license/mit',
+    sameAs: [REPOSITORY_URL],
+    featureList: CONTENT[lang].features.items.map(item => item.title),
+    author: publisher,
+    maintainer: publisher,
+    publisher: { '@id': `${SITE_URL}/#organization` },
+  };
+  const faq = {
+    '@type': 'FAQPage',
+    '@id': `${url}#faq`,
+    url: `${url}#faq`,
+    inLanguage: lang,
+    mainEntity: seo.faq.map(entry => ({
+      '@type': 'Question',
+      name: entry.question,
+      acceptedAnswer: { '@type': 'Answer', text: entry.answer },
+    })),
+  };
   return {
     '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebSite',
-        '@id': `${SITE_URL}/#website`,
-        url: `${SITE_URL}/`,
-        name: 'Accounter',
-        inLanguage: LANGS,
-        publisher,
-      },
-      {
-        '@type': 'SoftwareApplication',
-        '@id': `${SITE_URL}/#software`,
-        name: 'Accounter',
-        url,
-        description: seo.description,
-        inLanguage: lang,
-        applicationCategory: 'BusinessApplication',
-        applicationSubCategory: 'Accounting software',
-        operatingSystem: 'Web',
-        image: SITE_URL + seo.image,
-        license: 'https://opensource.org/license/mit',
-        sameAs: [REPOSITORY_URL],
-        publisher,
-      },
-      {
-        '@type': 'FAQPage',
-        '@id': `${url}#faq`,
-        inLanguage: lang,
-        mainEntity: seo.faq.map(entry => ({
-          '@type': 'Question',
-          name: entry.question,
-          acceptedAnswer: { '@type': 'Answer', text: entry.answer },
-        })),
-      },
-    ],
+    '@graph': [organization, website, webPage, software, faq],
   };
 }
 
@@ -134,7 +172,14 @@ export function landingHead(lang: LandingLang, indexable: boolean): string {
   const tags = [
     `<title>${attribute(seo.title)}</title>`,
     `<meta name="description" content="${attribute(seo.description)}" />`,
-    ...(indexable ? [] : ['<meta name="robots" content="noindex, nofollow" />']),
+    ...(indexable
+      ? [
+          '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" data-landing />',
+        ]
+      : ['<meta name="robots" content="noindex, nofollow" />']),
+    '<meta name="color-scheme" content="light dark" />',
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7fc" />',
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e13" />',
     `<link rel="canonical" href="${url}" data-landing />`,
     ...LANGS.map(
       other => `<link rel="alternate" hreflang="${other}" href="${pageUrl(other)}" data-landing />`,
@@ -148,10 +193,15 @@ export function landingHead(lang: LandingLang, indexable: boolean): string {
     `<meta property="og:locale" content="${seo.locale}" />`,
     ...otherLocales,
     `<meta property="og:image" content="${SITE_URL}${seo.image}" />`,
+    '<meta property="og:image:type" content="image/png" />',
     '<meta property="og:image:width" content="1200" />',
     '<meta property="og:image:height" content="630" />',
     `<meta property="og:image:alt" content="${attribute(seo.imageAlt)}" />`,
     '<meta name="twitter:card" content="summary_large_image" />',
+    `<meta name="twitter:title" content="${attribute(seo.title)}" />`,
+    `<meta name="twitter:description" content="${attribute(seo.description)}" />`,
+    `<meta name="twitter:image" content="${SITE_URL}${seo.image}" />`,
+    `<meta name="twitter:image:alt" content="${attribute(seo.imageAlt)}" />`,
     `<script type="application/ld+json" data-landing>${structuredData}</script>`,
     `<script>${APP_PATH_SCRIPT}</script>`,
   ];

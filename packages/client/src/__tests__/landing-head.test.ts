@@ -45,6 +45,16 @@ describe('the real index.html', () => {
   });
 });
 
+
+describe('search result limits', () => {
+  it.each(['he', 'en'] as const)('keeps the %s title and description within what search shows', lang => {
+    const seo = LANDING_SEO[lang];
+    expect(seo.title.length).toBeLessThanOrEqual(60);
+    expect(seo.description.length).toBeLessThanOrEqual(160);
+    expect(seo.description.length).toBeGreaterThanOrEqual(110);
+  });
+});
+
 describe('withLandingHead', () => {
   it('writes the Hebrew page for the root address', () => {
     const page = headOf(withLandingHead(PAGE, 'he', true));
@@ -70,7 +80,16 @@ describe('withLandingHead', () => {
     expect(page.querySelector('meta[name="twitter:card"]')?.getAttribute('content')).toBe(
       'summary_large_image',
     );
-    expect(page.querySelector('meta[name="robots"]')).toBeNull();
+    expect(page.querySelector('meta[name="twitter:image"]')?.getAttribute('content')).toBe(
+      'https://www.accounter.tax/og-he.png',
+    );
+    expect(page.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#f4f7fc');
+    expect(page.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
+      'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    );
+    expect(page.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(
+      LANDING_SEO.he.description,
+    );
   });
 
   it('asks not to be indexed anywhere but production', () => {
@@ -121,6 +140,19 @@ describe('structured data', () => {
     const data = JSON.parse(script?.textContent ?? '') as { '@graph': Record<string, unknown>[] };
 
     expect(data).toEqual(landingStructuredData('en'));
+    expect(data['@graph'].map(node => node['@type'])).toEqual([
+      'Organization',
+      'WebSite',
+      'WebPage',
+      'SoftwareApplication',
+      'FAQPage',
+    ]);
+    const software = data['@graph'].find(node => node['@type'] === 'SoftwareApplication') as {
+      featureList: string[];
+      inLanguage: string;
+    };
+    expect(software.inLanguage).toBe('en');
+    expect(software.featureList.length).toBeGreaterThanOrEqual(10);
     const faq = data['@graph'].find(node => node['@type'] === 'FAQPage') as {
       mainEntity: { name: string; acceptedAnswer: { text: string } }[];
     };
@@ -146,7 +178,9 @@ describe("the script for the app's own addresses", () => {
     const page = open(pathname);
     expect(page.title).toBe(LANDING_SEO.he.title);
     expect(page.querySelector('link[rel="canonical"]')).not.toBeNull();
-    expect(page.querySelector('meta[name="robots"]')).toBeNull();
+    expect(page.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain(
+      'index, follow',
+    );
   });
 
   it.each(['/charges', '/login', '/english'])(
@@ -217,7 +251,9 @@ describe('landingHeadPlugin', () => {
     expect(emitted.map(file => file.fileName)).toEqual(['en.html', 'robots.txt', 'sitemap.xml']);
     const english = headOf(emitted[0].source);
     expect(english.documentElement.lang).toBe('en');
-    expect(english.querySelector('meta[name="robots"]')).toBeNull();
+    expect(english.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain(
+      'index, follow',
+    );
     expect(emitted[1].source).toContain('Allow: /');
   });
 

@@ -35,6 +35,14 @@ describe('screenChunks', () => {
   it('finds nothing for a module no chunk starts from', () => {
     expect(screenChunks(bundle, '/app/missing.tsx')).toEqual([]);
   });
+
+  it('matches a module path resolved with Windows backslashes to the forward-slash chunk id', () => {
+    expect(screenChunks(bundle, '\\app\\screen.tsx').sort()).toEqual([
+      'icons.js',
+      'screen.js',
+      'table.js',
+    ]);
+  });
 });
 
 describe('preloadScript', () => {

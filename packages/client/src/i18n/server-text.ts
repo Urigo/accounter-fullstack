@@ -28,8 +28,9 @@ const SEPARATORS = ['\n', '; ', ': '];
 /** A value can be a message, with a value that is a message: "Failed to …: Deposit "…": …". */
 const MAX_DEPTH = 4;
 /**
- * `Business {0}` names something inside a message. As a whole message it would fit any unknown one
- * that starts with the word, and leave it half translated.
+ * A one-value template with shorter fixed text (`Business {0}`) names something inside a message.
+ * As a whole message it would fit any unknown one that starts with the word, and leave it half
+ * translated. Sentences with two or more values (`{0} failed: {1}`) are always safe to match.
  */
 const MIN_SENTENCE_LENGTH = 10;
 
@@ -60,8 +61,8 @@ export function createServerTranslator(dictionary: ServerDictionary): (message: 
       return null;
     }
     for (const { pieces, length, hebrew } of templates) {
-      if (depth === 0 && length < MIN_SENTENCE_LENGTH) {
-        break;
+      if (depth === 0 && pieces.length === 2 && length < MIN_SENTENCE_LENGTH) {
+        continue;
       }
       const values = valuesIn(text, pieces);
       if (values) {
