@@ -21,11 +21,24 @@ const ALICE = 'auth0|alice';
 const BOB = 'auth0|bob';
 /** Alice's first id: her earliest membership, so the one the others merge into. */
 const A1 = id(11);
-/** Alice's second id, minted by an invitation accepted without a session. */
+/** Alice's second and third ids, each minted by an invitation accepted without a session. */
 const A2 = id(12);
+const A3 = id(13);
 const BOB_ID = id(21);
 /** A pending invitation's placeholder: no Auth0 identity yet. */
 const PLACEHOLDER = id(31);
+
+/** What a request with an API key is logged as acting for. */
+const API_KEY = `api-key:${id(91)}`;
+
+/** The details of an `ADMIN_CONTEXT_UPDATED` audit entry. */
+const settingsChangedBy = (actor: string | null) =>
+  JSON.stringify({
+    actor,
+    authType: 'jwt',
+    mutation: 'updateAdminContext',
+    changes: { fine_tax_category_id: { from: id(92), to: id(93) } },
+  });
 
 async function createTestDatabase(rootPool: DatabasePool, name: string) {
   await rootPool.query(sql.unsafe`CREATE DATABASE ${sql.identifier([name])}`);
@@ -85,6 +98,7 @@ describe('user accounts: merge split identities migration', () => {
           (${A1}, ${ALICE}, ${B1}, 'employee', '2026-01-01', '2026-01-05'),
           (${A2}, ${ALICE}, ${B1}, 'business_owner', '2026-02-01', '2026-02-05'),
           (${A2}, ${ALICE}, ${B2}, 'accountant', '2026-02-01', '2026-06-01'),
+          (${A3}, ${ALICE}, ${B2}, 'employee', '2026-03-10', '2026-03-11'),
           (${BOB_ID}, ${BOB}, ${B1}, 'business_owner', '2026-01-10', '2026-01-11'),
           (${BOB_ID}, ${BOB}, ${B2}, 'business_owner', '2026-01-12', '2026-01-13'),
           (${PLACEHOLDER}, NULL, ${B1}, 'employee', '2026-03-01', '2026-03-01')
@@ -114,6 +128,16 @@ describe('user accounts: merge split identities migration', () => {
           jsonb_build_object('year', year, 'replaced',
             jsonb_build_object('finalizedBy', finalized_by, 'reason', 'A late invoice'))
         FROM (VALUES (2023, NULL), (2024, ${BOB_ID}), (2025, ${A2})) AS before (year, finalized_by)
+      `);
+      await connection.query(sql.unsafe`
+        INSERT INTO accounter_schema.audit_logs (business_id, action, entity, entity_id, details)
+        VALUES
+          (${B1}, 'ADMIN_CONTEXT_UPDATED', 'AdminContext', '1', ${settingsChangedBy(A2)}::JSONB),
+          (${B1}, 'ADMIN_CONTEXT_UPDATED', 'AdminContext', '2', ${settingsChangedBy(BOB_ID)}::JSONB),
+          (${B1}, 'ADMIN_CONTEXT_UPDATED', 'AdminContext', '3', ${settingsChangedBy(API_KEY)}::JSONB),
+          (${B1}, 'ADMIN_CONTEXT_UPDATED', 'AdminContext', '4', ${settingsChangedBy(null)}::JSONB),
+          (${B1}, 'SEVERAL_PEOPLE', NULL, NULL,
+            ${JSON.stringify({ people: [A3, BOB_ID, A2], [A2]: `Asked by ${A3}` })}::JSONB)
       `);
 
       await connection.query(sql.unsafe`
@@ -328,7 +352,12 @@ describe('user accounts: merge split identities migration', () => {
 
     const auditLogs = await withoutRls(connection =>
       connection.any(
-        sql.type(z.object({ action: z.string(), user_id: z.string(), entity_id: z.string().nullable() }))`SELECT action, user_id, entity_id FROM accounter_schema.audit_logs ORDER BY action, entity_id`,
+        sql.type(z.object({ action: z.string(), user_id: z.string(), entity_id: z.string().nullable() }))`
+        SELECT action, user_id, entity_id
+        FROM accounter_schema.audit_logs
+        WHERE user_id IS NOT NULL
+        ORDER BY action, entity_id
+      `,
       ),
     );
     expect(auditLogs).toEqual([
@@ -513,6 +542,23 @@ describe('user accounts: merge split identities migration', () => {
       { year: 2023, replaced: replaced(null) },
       { year: 2024, replaced: replaced(BOB_ID) },
       { year: 2025, replaced: replaced(A1) },
+    ]);
+  });
+
+  it('repoints whoever the details of an audit entry name, and nothing else of the entry', async () => {
+    const details = await withoutRls(connection =>
+      connection.anyFirst(
+        sql.type(z.object({ details: z.string() }))`
+          SELECT details::TEXT AS details
+          FROM accounter_schema.audit_logs
+          WHERE action IN ('ADMIN_CONTEXT_UPDATED', 'SEVERAL_PEOPLE')
+          ORDER BY action, entity_id
+        `,
+      ),
+    );
+    expect(details.map(entry => JSON.parse(entry))).toEqual([
+      ...[A1, BOB_ID, API_KEY, null].map(actor => JSON.parse(settingsChangedBy(actor))),
+      { people: [A1, BOB_ID, A1], [A1]: `Asked by ${A1}` },
     ]);
   });
 

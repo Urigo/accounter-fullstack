@@ -14,12 +14,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *    of one identity in the same business collapse into one row with the more privileged role, so an
  *    owner is never locked out.
  * 3. Repoints everything that names a merged id: invitations (invitee and inviter), audit logs (actor,
- *    the removed user of `BusinessUser` entries, and who had finalized financial statements that were
- *    finalized again), permission overrides, and the dynamic report snapshot author, approval stamps
- *    (`leaf_approvals[*].setBy`), comment authors and thread resolvers, discussion authors, mentions
- *    and resolvers, saved report views, agent feedback, workspace request decisions, the employee a
- *    user is, who finalized financial statements or replaced a finalized copy, and who created or
- *    approved payroll records.
+ *    the removed user of `BusinessUser` entries, and anyone their details name), permission overrides,
+ *    and the dynamic report snapshot author, approval stamps (`leaf_approvals[*].setBy`), comment
+ *    authors and thread resolvers, discussion authors, mentions and resolvers, saved report views,
+ *    agent feedback, workspace request decisions, the employee a user is, who finalized financial
+ *    statements or replaced a finalized copy, and who created or approved payroll records.
  * 4. Backfills `user_accounts` from `business_users` and points `business_users.user_id` at it.
  *
  * The foreign keys onto `business_users(user_id, business_id)` are re-added with `ON UPDATE CASCADE`,
@@ -174,12 +173,20 @@ export default {
     WHERE a.entity = 'BusinessUser'
       AND a.entity_id = m.old_id::TEXT;
 
-    -- Finalizing a year again records in the entry's details who had finalized it before.
-    UPDATE accounter_schema.audit_logs a
-    SET details = jsonb_set(a.details, '{replaced,finalizedBy}', to_jsonb(m.new_id::TEXT))
-    FROM user_id_merge m
-    WHERE a.action = 'FINANCIAL_STATEMENTS_FINAL_REPLACED'
-      AND a.details #>> '{replaced,finalizedBy}' = m.old_id::TEXT;
+    -- An entry's details can name people too: who had finalized a year that was finalized again, who
+    -- changed a setting. An id is unique, so it is replaced wherever it stands, and one merged id at a
+    -- time, because one entry can name several.
+    DO $$
+    DECLARE
+      v_merge RECORD;
+    BEGIN
+      FOR v_merge IN SELECT old_id::TEXT AS old_id, new_id::TEXT AS new_id FROM user_id_merge
+      LOOP
+        UPDATE accounter_schema.audit_logs
+        SET details = REPLACE(details::TEXT, v_merge.old_id, v_merge.new_id)::JSONB
+        WHERE STRPOS(details::TEXT, v_merge.old_id) > 0;
+      END LOOP;
+    END $$;
 
     -- Overrides that would collide once merged: keep the canonical id's, else the earliest.
     DELETE FROM accounter_schema.user_permission_overrides
