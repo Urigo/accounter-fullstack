@@ -892,6 +892,7 @@ export function bookDepreciationIssues(
  * - tax depreciation (130) is taken as equal to book depreciation (120), a manual 120 included,
  *   unless 130 has a manual amount of its own: then the two no longer cancel, and a warning says by
  *   how much taxable income moved
+ * - excess expenses on line 110: a reminder to compare them with form 1214 (codes 072 and 122)
  */
 export function taxAdjustmentIssues(
   taxAdjustment: ReadonlyArray<Shaam6111Entry & { computedAmount?: number }>,
@@ -936,6 +937,17 @@ export function taxAdjustmentIssues(
       path: 'taxAdjustment.130',
       message:
         "Tax depreciation (130) is taken as equal to book depreciation (120). If the tax rates differ from the book rates, the file is not right for this year: a manual amount on 130 can't correct it yet, because it would move taxable income away from the tax computation and block the file.",
+    });
+  }
+  // Form 1214 reports the same excess expenses in code 072, and says in code 122 whether form
+  // 1227 comes with it. Nothing ties the two forms once either has a manual amount, so whoever
+  // files them is asked to compare.
+  const excessExpensesOnForm = taxAdjustment.find(line => line.code === 110)?.amount ?? 0;
+  if (excessExpensesOnForm !== 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'taxAdjustment.110',
+      message: `Line 110 reports excess expenses of ${formatAmount(excessExpensesOnForm)}. Check that code 072 of form 1214 reports the same amount, and code 122 of form 1214 (form 1227).`,
     });
   }
   return issues;

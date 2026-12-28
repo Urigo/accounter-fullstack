@@ -51,6 +51,7 @@ import {
   applyForm6111ObligationDefault,
   checkAmountOverridesAgainstDefaults,
   defaultAmountIssues,
+  excessExpensesOnForm6111Issues,
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
 import {
@@ -768,6 +769,9 @@ export function assembleReport1214Input({
       ),
     );
   }
+  mappingIssues.push(
+    ...excessExpensesOnForm6111Issues((amounts as Record<string, number | undefined>)['072']),
+  );
   const payrollSalaries = payroll
     ? shareholderPayrollSalariesForReport(shareholders, payroll)
     : undefined;

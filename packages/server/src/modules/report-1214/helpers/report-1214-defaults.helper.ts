@@ -25,6 +25,7 @@ export const REPORT_1214_DEFAULT_RULES = {
   form6111ObligationFromTurnover: 'accounter.declarations.form6111ObligationFromTurnover',
   /** warning: the stored declaration 834 disagrees with the turnover. */
   form6111ObligationConflict: 'accounter.declarations.form6111ObligationConflict',
+  excessExpensesOnForm6111: 'accounter.amounts.excessExpensesOnForm6111',
 } as const;
 
 /** The record 1000 code of the turnover (without VAT); see `CODE_SOURCES`. */
@@ -219,4 +220,26 @@ export function applyForm6111ObligationDefault(
     ];
   }
   return [];
+}
+
+/**
+ * Form 6111 reports the same excess expenses on line 110 of its tax adjustment. Nothing ties the
+ * two forms once either has a manual amount, so an amount in code 072 asks whoever files them to
+ * compare. `excessExpenses`: the amount the report uses for code 072.
+ */
+export function excessExpensesOnForm6111Issues(
+  excessExpenses: number | undefined,
+): Report1214IssueProto[] {
+  if (!excessExpenses) {
+    return [];
+  }
+  return [
+    {
+      ruleId: REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+      severity: 'warning',
+      path: 'amounts["072"]',
+      code: '072',
+      message: `Code 072 reports excess expenses of ${excessExpenses}. Check that line 110 of form 6111 (the tax adjustment) reports the same amount`,
+    },
+  ];
 }
