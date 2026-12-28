@@ -108,10 +108,10 @@ records and the refund links are written in one transaction.
   ones (the charge's validation and balance, the charges with ledger changes, the ledger lock check,
   the VAT report's other charges, the R&D ruling report). For such a charge they calculate the same
   payslips, show the ledger that attaching them gives, and store nothing.
-- **Only the business owner does it**, as with the finalize step above. For the accountant or an AI
-  agent, storing the ledger of such a charge is refused with a message that says the payroll is
-  ready for the owner: a ledger stored without the salaries would be wrong, and would keep the
-  charge from getting them when the owner opens it.
+- **The business owner or the accountant does it**, in the app. Finalizing a run by hand, the step
+  above, stays the owner's. For an AI agent, storing the ledger of such a charge is refused with a
+  message that says who can do it: a ledger stored without the salaries would be wrong, and would
+  keep the charge from getting them when one of the two opens it.
 - **The earlier months of the tax year come first.** Income tax and its credits add up over the
   year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
   them for good. A month is not attached while one of its workers has no payslip or salary record of

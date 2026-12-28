@@ -143,7 +143,7 @@ export default gql`
     tookReportablePosition: Boolean
     " 1034-1046: reportable position numbers (form 1346); the form allows 5 "
     reportablePositions: [Int!]
-    " 834 "
+    " 834. Unset: the report sets it from the turnover (code 094) against the year's threshold "
     form6111Obligation: Report1214Form6111Obligation
     " 835 "
     financialStatementsAttached: Boolean

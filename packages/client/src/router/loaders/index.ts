@@ -3,6 +3,7 @@
  */
 
 export { chargeLoader } from './charge-loader.js';
+export { chartsRedirectLoader } from './charts-redirect-loader.js';
 export { businessLoader, loadBusinessScreen } from './business-loader.js';
 export { rootLoader, shouldRevalidateRoot } from './root-loader.js';
 export { loadTaxCategoryScreen, taxCategoryLoader } from './tax-category-loader.js';
@@ -21,7 +22,12 @@ export {
   workerLoader,
   workersLoader,
 } from './payroll-loaders.js';
+export { contractsLoader } from './contracts-loader.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
+export {
+  financialStatementsLoader,
+  shouldRevalidateFinancialStatements,
+} from './financial-statements-loader.js';
 export {
   shouldRevalidateVatMonthlyReport,
   vatMonthlyReportLoader,

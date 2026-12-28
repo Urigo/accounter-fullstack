@@ -29,11 +29,7 @@ import {
   type SalaryRecordFromPayslip,
 } from './finalize-mapping.helper.js';
 import { monthOfDate, pickEffective, previousMonth, type YearMonth } from './month.helper.js';
-import {
-  canFinalizePayroll,
-  canReviewPayroll,
-  type PayrollCaller,
-} from './payroll-access.helper.js';
+import { canAttachPayroll, canReviewPayroll, type PayrollCaller } from './payroll-access.helper.js';
 import { fundAccountInMonth, workerName } from './payroll-calculation.helper.js';
 import type { PayslipResult } from './payroll-engine.js';
 import {
@@ -634,8 +630,8 @@ export type PayrollAttachment =
 /**
  * Gives a salary charge with no salary records the payroll of its month, when that payroll pays
  * exactly what the charge paid: finalizes the month's approved run onto the charge, or a run
- * calculated for it. Leaves the charge as it is otherwise, and when the caller may not finalize
- * payroll (`canFinalizePayroll`).
+ * calculated for it. Leaves the charge as it is otherwise, and when the caller may not attach a
+ * payroll (`canAttachPayroll`).
  *
  * The earlier months of the tax year come first: income tax and its credits add up over the year,
  * so a payslip carries what the months before it came to, and finalizing keeps that for good.
@@ -656,7 +652,7 @@ export async function attachPayrollToCharge(
       return { outcome: 'NOTHING_TO_ATTACH' };
     }
     const caller = await callerOfChargeBusiness(injector, charge);
-    if (!caller || !canFinalizePayroll(caller)) {
+    if (!caller || !canAttachPayroll(caller)) {
       return { outcome: 'NOT_ALLOWED', month: payroll.month };
     }
     const refunds = await refundsToRecord(injector, charge, payroll.payslipRefunds);

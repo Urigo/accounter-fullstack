@@ -74,6 +74,7 @@ export async function updateSingleBusiness(
         ...fields,
         financialEntityId: businessId,
         ...irsCodeUpdateParams(fields),
+        fromYear: fields.classificationFromYear,
         isActive: fields.isActive ?? null,
       },
       { userId: await getActingUserId(injector) },

@@ -54,6 +54,9 @@ export async function deleteCharges(chargeIds: string[], injector: Injector): Pr
     // so they run one after the other: a failure stops the remaining steps instead of leaving them
     // in flight against a transaction about to roll back.
     await injector.get(TenantAwareDBClient).transaction(async (client: PoolClient) => {
+      // The admin-context row before any charge or ledger row: the order a ledger lock, a merge and
+      // every other ledger write take them in, so this deletion cannot deadlock with one of them.
+      await injector.get(AdminContextProvider).getLedgerLockForWrite(client);
       await step(`Failed to clear tags`, () =>
         injector.get(ChargeTagsProvider).clearAllChargeTags(ids, client),
       );

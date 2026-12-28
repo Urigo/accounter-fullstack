@@ -205,9 +205,7 @@ async function regenerateSingleChargeLedgerRecords(
 ): Promise<ResolversTypes['GeneratedLedgerRecords']> {
   const { injector } = context;
   try {
-    const { ledgerLock, ownerId } = await injector
-      .get(AdminContextProvider)
-      .getVerifiedAdminContext();
+    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
     const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
     if (!charge) {
       return {
@@ -245,6 +243,9 @@ async function regenerateSingleChargeLedgerRecords(
     const outcome = await injector
       .get(TenantAwareDBClient)
       .transaction(async client => {
+        // The lock date as stored now, held until this write commits: the one read when the request
+        // began may be minutes old in a batch, and the year may have been locked since.
+        const ledgerLock = await injector.get(AdminContextProvider).getLedgerLockForWrite(client);
         const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
         if (!storageLedgerRecords) {
           throw new GraphQLError(`Charge with id ${chargeId} not found`);

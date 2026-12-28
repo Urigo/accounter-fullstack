@@ -3,6 +3,7 @@ import { graphql } from 'react-relay';
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import type { TaxReportQuery } from '../../../relay/__generated__/TaxReportQuery.graphql.js';
 import { RelayProvider } from '../../../relay/relay-provider.js';
@@ -58,6 +59,7 @@ const taxReportQuery = graphql`
         businessTripsExcessExpensesAmount {
           formatted
         }
+        warnings
         salaryExcessExpensesAmount {
           formatted
         }
@@ -151,6 +153,7 @@ const taxReportQuery = graphql`
         businessTripsExcessExpensesAmount {
           formatted
         }
+        warnings
         salaryExcessExpensesAmount {
           formatted
         }
@@ -339,6 +342,17 @@ const TaxReportScreen = (): ReactElement => {
                       )}
                 </div>
               ))}
+          {report &&
+            [report, ...referenceYearsData].flatMap(yearReport =>
+              yearReport.warnings.map(warning => (
+                <div
+                  key={`${yearReport.year}-${warning}`}
+                  className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
+                >
+                  {serverText(warning)}
+                </div>
+              )),
+            )}
           {report && (
             <Table className="text-base">
               <TableHeader>

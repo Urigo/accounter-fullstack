@@ -1541,9 +1541,11 @@ describe('assembleReport973', () => {
               knowledgeAcquisitions: [
                 { amount: 70, year: 2023, location: 'ABROAD', qualifying: false },
               ],
+              toolsInIsraelTaxCategoryIds: ['tc-tools'],
             },
             unrelatedAbroadQualifyingYear: 2023,
             knowledgeAcquisitionsYear: 2023,
+            toolsInIsraelTaxCategoryIdsYear: 2023,
             rndClassificationOverrides: [
               { chargeId: 'charge-9', taxCategoryId: 'tc-dev', qualifying: false, year: 2023 },
             ],
@@ -1553,6 +1555,7 @@ describe('assembleReport973', () => {
       expect(input.partD).toMatchObject({
         foreignDevelopmentTaxCategoryId: 'tc-foreign',
         unrelatedAbroadQualifying: false,
+        toolsInIsraelTaxCategoryIds: ['tc-tools'],
         knowledgeAcquisitions: [{ amount: 70, year: 2023 }],
         classificationOverrides: [{ chargeId: 'charge-9', year: 2023 }],
       });

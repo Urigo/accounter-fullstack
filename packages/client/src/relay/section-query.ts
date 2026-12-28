@@ -117,6 +117,21 @@ function resultOf(previous: OwnResult | null, operation: OperationDescriptor): O
   };
 }
 
+/** What the store has for the operation now, and whether that can be shown without asking again. */
+function inStore(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  operation: OperationDescriptor,
+): Pick<Plan, 'stored' | 'fresh'> {
+  const { variables } = operation.request;
+  const available = environment.check(operation).status === 'available';
+  const stored = available ? environment.lookup(operation.fragment).data : undefined;
+  // An answer that brought errors is asked for again, so the section can report them, or recover.
+  const fresh =
+    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
+  return { stored, fresh };
+}
+
 function plan(
   environment: Environment,
   query: GraphQLTaggedNode,
@@ -124,15 +139,9 @@ function plan(
   asAnswered: boolean,
 ): Plan {
   const operation = createOperationDescriptor(getRequest(query), variables);
-  if (asAnswered) {
-    return { operation, stored: undefined, fresh: false };
-  }
-  const available = environment.check(operation).status === 'available';
-  const stored = available ? environment.lookup(operation.fragment).data : undefined;
-  // An answer that brought errors is asked for again, so the section can report them, or recover.
-  const fresh =
-    available && wasSentRecently(query, variables) && errorsInAnswer(query, variables).length === 0;
-  return { operation, stored, fresh };
+  return asAnswered
+    ? { operation, stored: undefined, fresh: false }
+    : { operation, ...inStore(environment, query, operation) };
 }
 
 /**
@@ -190,7 +199,7 @@ export function useSectionQuery<TQuery extends OperationType>(
     if (pause) {
       return;
     }
-    const { operation, fresh } = current;
+    const { operation } = current;
     const hold = environment.retain(operation);
     const updates = asAnswered
       ? null
@@ -199,6 +208,22 @@ export function useSectionQuery<TQuery extends OperationType>(
             setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
           }
         });
+    // The answer to a request sent elsewhere (a route loader's) can arrive after this was rendered
+    // and before it gets here. There is no request left to join then, and asking would send it twice.
+    const arrived =
+      current.fresh || asAnswered || environment.isRequestActive(operation.request.identifier)
+        ? null
+        : inStore(environment, query, operation);
+    if (arrived?.fresh) {
+      setOwn(previous => ({
+        ...resultOf(previous, operation),
+        data: arrived.stored,
+        fetching: false,
+        error: undefined,
+        hasNext: false,
+      }));
+    }
+    const fresh = current.fresh || arrived?.fresh;
     const request = fresh
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
