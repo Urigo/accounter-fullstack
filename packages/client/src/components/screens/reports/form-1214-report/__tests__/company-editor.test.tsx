@@ -33,11 +33,14 @@ let root: Root;
 let refresh: ReturnType<typeof vi.fn<() => void>>;
 let setDirty: ReturnType<typeof vi.fn<(section: string, dirty: boolean) => void>>;
 
-function renderCompany(company: CompanyOverridesValue | null): void {
+function renderCompany(
+  company: CompanyOverridesValue | null,
+  extra: { bankAccount?: object | null; books?: Record<string, unknown> | null } = {},
+): void {
   act(() =>
     root.render(
       <Form1214ReportProvider year={YEAR} refresh={refresh} setDirty={setDirty}>
-        <Form1214CompanyEditor company={company} />
+        <Form1214CompanyEditor company={company} {...extra} />
       </Form1214ReportProvider>,
     ),
   );
@@ -145,7 +148,7 @@ describe('Form1214CompanyEditor', () => {
     updateMock.mockResolvedValue(true);
     await save();
 
-    expect(updateMock.mock.calls).toEqual([[{ year: YEAR, input: { company: null, bankAccount: null } }, 'company details']]);
+    expect(updateMock.mock.calls).toEqual([[{ year: YEAR, input: { company: null } }, 'company details']]);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(hasText('Unsaved changes')).toBe(false);
   });
@@ -181,6 +184,44 @@ describe('Form1214CompanyEditor', () => {
     // the refreshed block (as the server stored it) replaces what was sent
     renderCompany({ registeredName: 'Draft (stored)' });
     expect(field('Registered name').value).toBe('Draft (stored)');
+  });
+
+  const BANK = { bank: '12', branch: '345', account: '6789' };
+
+  it('leaves the stored bank account alone when only a company detail is edited', async () => {
+    renderCompany({ registeredName: 'Acme' }, { bankAccount: BANK });
+    type(field('Email'), 'office@example.com');
+    updateMock.mockResolvedValue(true);
+    await save();
+    // a block that is sent is replaced whole: sending the account would write back a stale copy
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      company: { registeredName: 'Acme', email: 'office@example.com' },
+    });
+  });
+
+  it('sends the bank account whole, and not the company details, when only it is edited', async () => {
+    renderCompany({ registeredName: 'Acme' }, { bankAccount: BANK });
+    expect(field('Branch').value).toBe('345');
+    type(field('Branch'), '346');
+    updateMock.mockResolvedValue(true);
+    await save();
+    expect(updateMock.mock.calls[0]?.[0].input).toEqual({
+      bankAccount: { bank: '12', branch: '346', account: '6789' },
+    });
+  });
+
+  it('shows what the books give in grey, and "Not reported" where they have nothing', () => {
+    renderCompany(null, { books: { registeredName: 'Acme Ltd', withholdingFileNumber: null } });
+    expect(field('Registered name').placeholder).toBe('Acme Ltd');
+    // clearing an override here would drop the number from the report: do not promise the books
+    expect(field('Withholding file number').placeholder).toBe('Not reported');
+    expect(field('Email').placeholder).toBe('Not reported');
+    expect(field('Phone number').placeholder).toBe('Not reported');
+  });
+
+  it('promises the books only until they are loaded', () => {
+    renderCompany(null);
+    expect(field('Withholding file number').placeholder).toBe('From the books');
   });
 
   it('disables the fields while a save is in flight', () => {

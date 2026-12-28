@@ -33,6 +33,7 @@ import {
   withoutOverride,
   type CellOverrideValue,
 } from './helpers.js';
+import { rndToolsTaxCategoryOptions } from './parts-bcd.js';
 import { ProfileEditorDialog } from './profile-editor.js';
 
 const form973ReportQuery = graphql`
@@ -97,6 +98,7 @@ const form973ReportProfileQuery = graphql`
       }
       partDInputs {
         unrelatedAbroadQualifying
+        toolsInIsraelTaxCategoryIds
         knowledgeAcquisitions {
           description
           year
@@ -116,6 +118,8 @@ const form973ReportProfileQuery = graphql`
           qualifying
         }
         knowledgeAcquisitionsYear
+        toolsInIsraelTaxCategoryIds
+        toolsInIsraelTaxCategoryIdsYear
       }
       rndClassificationOverrides {
         chargeId
@@ -277,6 +281,10 @@ export function Form973Report(): ReactElement {
     () => (view ? overrides.filter(override => !view.cellIds.has(override.cellId)) : []),
     [view, overrides],
   );
+  const rndTaxCategories = useMemo(
+    () => rndToolsTaxCategoryOptions(view?.partD?.classification ?? []),
+    [view],
+  );
   const manualParts = view ? manualPartsOf(view) : [];
   // a year without a layout has no form to show or print
   const noLayout = view !== null && view.version === null;
@@ -308,6 +316,7 @@ export function Form973Report(): ReactElement {
           <ProfileEditorDialog
             year={year}
             profile={profile}
+            rndTaxCategories={rndTaxCategories}
             saving={saving}
             onSave={input => saveProfile(input, t('profile'))}
             staleOverrides={staleOverrides}

@@ -42,7 +42,13 @@ function mockInjector(sessionContext: AdminContext): Injector {
         getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
     [
       SortCodesProvider,

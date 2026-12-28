@@ -1,13 +1,13 @@
 # Relay in the client
 
-All Charges, the business page, the tax category page, every report under `/reports`, the payroll
-screens (payroll, workers, pensions, salaries, an employee's own payroll), the annual audit and the
-year-end prices read the server through [Relay](https://relay.dev). So do the accountant approvals,
-the app around every screen (the user context, the header's counts), the lists the pickers offer
-(see "Picker lists and the user context" below) and the edit dialogs (see "Edit dialogs").
-Everything else uses urql, as described in `packages/client/CLAUDE.md`. The two live side by side:
-each has its own documents, its own compiler and its own store, and they share the endpoint, the
-session and the business scope.
+All Charges, the business page, the tax category page, the contracts page, every report under
+`/reports`, the payroll screens (payroll, workers, pensions, salaries, an employee's own payroll),
+the annual audit and the year-end prices read the server through [Relay](https://relay.dev). So do
+the accountant approvals, the app around every screen (the user context, the header's counts), the
+lists the pickers offer (see "Picker lists and the user context" below) and the edit dialogs (see
+"Edit dialogs"). Everything else uses urql, as described in `packages/client/CLAUDE.md`. The two
+live side by side: each has its own documents, its own compiler and its own store, and they share
+the endpoint, the session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the

@@ -9,7 +9,7 @@ import {
   overrideAmountError,
   reportAmountHints,
 } from '../editors/amount-overrides.js';
-import { parseOptionalNumber } from '../editors/form-values.js';
+import { hasDirtyField, parseOptionalNumber } from '../editors/form-values.js';
 import {
   OTHER_DETAILS_BLOCKS,
   otherDetailsBlockToInput,
@@ -384,5 +384,17 @@ describe('other details', () => {
       ok: false,
       error: 'Attachments: Donation receipts (code 070): Enter a whole number, 0 or more',
     });
+  });
+});
+
+describe('hasDirtyField', () => {
+  it("finds a dirty field anywhere under a part of the form's dirty fields", () => {
+    expect(hasDirtyField(undefined)).toBe(false);
+    expect(hasDirtyField({})).toBe(false);
+    expect(hasDirtyField({ email: false, phone: { prefix: false, number: false } })).toBe(false);
+    expect(hasDirtyField({ phone: { prefix: false, number: true } })).toBe(true);
+    // a field array: only the edited row is marked
+    expect(hasDirtyField([undefined, { amount: true }])).toBe(true);
+    expect(hasDirtyField([{ amount: false }])).toBe(false);
   });
 });

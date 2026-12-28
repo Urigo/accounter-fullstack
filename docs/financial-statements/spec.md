@@ -174,6 +174,51 @@ The settings travel through GraphQL as a JSON string, as the dynamic report temp
 stored in `financial_statements.settings`, one row per business and year. The same row later holds
 the finalized copy.
 
+### Saving over someone else's change
+
+`saveFinancialStatementsSettings` replaces the whole settings, so of two people who edit the same
+year the last to save wins, and the other's change is gone without a word. A save may therefore say
+what it started from: `expectedUpdatedAt`, the `updatedAt` the settings were read with. When it is
+given and the stored row was changed since (or the year has no row), the save is refused: "The
+settings of the financial statements of 2025 were changed since they were read; read them again and
+make your change to what they are now." The row is locked, compared and written in one transaction,
+so two saves that start from the same settings cannot both pass. Every save returns the new
+`updatedAt`, to chain the next one from. Without the argument a save replaces whatever is stored, as
+before. The comparison is to the millisecond, which is what a client reads.
+
+### What an AI agent may not change
+
+An AI agent (a request with the `X-Agent-Client` header, see `docs/agent-api/README.md`) saves
+settings through the same mutation: it links rows, writes the notes' texts and tables and builds the
+structure. Three things in the settings say that a person stands behind the document, and an agent
+may not change them. The server enforces it, in the resolver, by comparing what the agent sends with
+what is stored, by value:
+
+- **whether a note is reviewed** (`notes[].reviewed`)
+- **the approval**: its date and the signatories (`approval`)
+- **the auditor's report**: title, body, signer, signer's title, date and signature line (the whole
+  `auditorReport`; an omitted `signatureLine` is `false`)
+
+The settings are sent whole, so the agent sends these three back as it read them, and such a save
+goes through. A save that changes one is refused with one sentence for each, naming the field, and
+nothing is stored. For a year with no settings yet, "as stored" is empty: no signatories, no dates,
+an auditor's report with no text.
+
+Notes change in more ways than their flag, so:
+
+- a note an agent **adds** must be sent with `reviewed: false`;
+- a note whose **title or blocks** an agent changes is stored with `reviewed: false`, whatever was
+  sent: the review was of the text as it was, and the returned settings show it. Sending it as
+  reviewed when it was not is refused;
+- a note an agent leaves as it is keeps its flag, and one it removes is gone.
+
+`initializeFinancialStatementsSettings` is open to an agent as it is: it takes no text from the
+caller. It clears every `reviewed` flag, the approval date and the auditor's report date, and copies
+the signatories and the auditor's report text from the business's own earlier year, which the agent
+did not write.
+
+A person's save is not compared with anything.
+
 An item need not be in any subtotal: a line of its own after a subtotal, such as the fixed assets
 after the current assets, is a term of the statement's total and of nothing else.
 
@@ -379,6 +424,9 @@ reads.
 - A year with no settings is refused.
 - When a check is `FAIL`, finalizing is refused in one sentence that names the failing checks,
   unless a reason is typed. The reason is stored.
+- A year that has not ended is refused the same way, unless a reason is typed: while today (in
+  Israel) is not after the period end, the books of the year are not whole. One reason covers both
+  refusals, and the audit log entry then carries `beforePeriodEnd: true`.
 - The document is computed before the transaction opens. The transaction locks the year's row and
   refuses when the settings changed in between, or when another request finalized the year in
   between. A change to the ledger or to the templates between computing and storing is not detected:
@@ -390,7 +438,12 @@ reads.
   with the year, the failing checks and the reason.
 - Finalizing again replaces the copy; the audit log entry is then
   `FINANCIAL_STATEMENTS_FINAL_REPLACED`, and also says when, by whom and why the replaced copy was
-  finalized. The replaced document itself is not kept.
+  finalized. The replaced document is kept: in the same transaction it is moved, as it was stored,
+  to `financial_statements_replaced_finals`, one row per replacement, with who had finalized it,
+  when and why, and who replaced it and when. `FinancialStatementsProvider.getReplacedFinals` reads
+  them, the latest replacement first. (A table of its own and not the audit log's details: the log
+  is a trail of events that nothing reads back, and a whole signed document is not a detail of one.)
+  No query returns them yet.
 - To an AI agent the mutation is destructive: the first call returns a preview and a confirmation
   token.
 
@@ -467,7 +520,11 @@ What each one looks at:
   An item that sits in the total directly and in no subtotal is fine (see "Settings"); a subtotal
   that leaves out an item its total adds elsewhere cannot be told from that, and is not named.
 
-- `retained-earnings` is `INFO` when the settings have no retained earnings movement.
+- `retained-earnings` is `INFO` when the settings have no retained earnings movement. It is also
+  what catches a year that was closed by hand: a closing entry that moves the year's profit and loss
+  accounts into a retained earnings account leaves a result of zero, which `profit-equals-ledger`
+  finds equal to the ledger, and the movement then no longer leads from the opening balance to the
+  balance sheet. Settings with no movement have no check that catches it.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
   there is no movement, and is `INFO` when there is neither. Its details name the accounts that
   explain a difference: a profit and loss account under no row, and an account of another kind under
@@ -606,6 +663,19 @@ amounts with their optional remarks, the wording (the captions, the line under e
 zero) and who signs, with the auditor's signature line. Rows are added and removed, and the terms of
 a sum changed, in the whole settings as JSON.
 
+**While editing.** The settings are a draft in the browser until they are saved. Leaving the screen
+with unsaved changes asks first, and what is typed while a save is on its way stays as unsaved
+changes. A key is what the prior year's final copy knows a row by, so a new note row or note never
+takes a key the saved settings, the draft or a prior-year override has named, also after its row was
+removed. Removing a note, or a block that holds something, asks first. A figure in a cell of a typed
+table ("-500", "6%-7%") is set left to right inside its cell. When the document cannot be read
+again, the earlier read stays on screen, marked as such, and cannot be printed. The finalize dialog
+reads the checks again when it opens, and asks for the reason also when the year has not ended.
+Every save sends the `updatedAt` its draft started from; when the server refuses it because the
+settings changed since, the screen keeps the draft and offers to read the stored settings, after
+asking, or to keep editing. With several businesses, the screen names the one the statements belong
+to.
+
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:
 there the pages print without them, and the draft mark prints only where a section starts. The
@@ -615,7 +685,7 @@ screen says so beside the print button.
 
 - Roles and stable keys on the template nodes themselves, replacing the links by node id
 - The depreciation rates table and the intangible assets table from the depreciation data
-- Versions of the finalized statements, reopening rules, a waiver per check
+- Reading the replaced final copies of a year in the app, reopening rules, a waiver per check
 - A PDF rendered on the server and stored with the finalized copy; a Word export
 - Starter templates and note texts for a new business; rounding that forces columns to add up
 - Restated comparatives with a generated footnote

@@ -74,6 +74,7 @@ export function statementsFixture(over: Record<string, unknown> = {}) {
     finalizeReason: null as string | null,
     differsFromFinal: null as boolean | null,
     hasComparatives: true,
+    periodEnd: '2025-12-31',
     company: { name: 'אקמה תוכנה בע"מ', registrationNumber: '515000000' },
     titles: {
       document: 'דוחות כספיים',

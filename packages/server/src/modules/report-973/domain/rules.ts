@@ -478,6 +478,27 @@ export const RULES = [
       'R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.',
   },
   {
+    id: '973.partD.toolsInIsrael',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D booked on a tax category the profile lists as R&D tools used in Israel (toolsInIsraelTaxCategoryIds) is taken as the own R&D of the enterprise in Israel (row 20), although its vendor is abroad or its sort code is that of subcontractors: the place of a tool is where it is used. The list in force for the report year applies to all the R&D the report counts, the purchases of earlier years included. Override the place of a charge whose tools were used abroad.',
+  },
+  {
+    id: '973.partD.toolsSubcontractorCategory',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The profile lists as R&D tools used in Israel a tax category whose lines the books mark as subcontractor work (sort code 924 or the foreign development tax category), so that work was moved to the own R&D of the enterprise in Israel (row 20). Check that the category holds tools and not subcontractors; if it holds both, take it off the list and override the charges of the tools.',
+  },
+  {
+    id: '973.partD.unmatchedToolsCategory',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'A tax category the profile lists as R&D tools used in Israel has no R&D line other than salaries in the period Part D counts (a mistyped or deleted category, one that is not an R&D category of this business, or one that holds salaries only, which are never tools). It has no effect.',
+  },
+  {
     id: '973.partD.loanedEmployer',
     severity: 'INFO',
     part: 'D',

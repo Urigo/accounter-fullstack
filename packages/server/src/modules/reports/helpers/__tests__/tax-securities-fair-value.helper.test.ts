@@ -70,7 +70,13 @@ function mockInjector(
         getCorporateTaxByCorporateIdAndDate: async () => rates,
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [
+      BusinessTripsProvider,
+      {
+        getBusinessTripsByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+      },
+    ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
     // no sort code has a tax treatment, unless given
     [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } }],

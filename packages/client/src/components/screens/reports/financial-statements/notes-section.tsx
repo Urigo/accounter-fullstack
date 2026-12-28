@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from 'react';
+import { useContext, useState, type ReactElement } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { t } from '../../../../i18n/index.js';
+import { ConfirmationModal } from '../../../common/modals/confirmation-modal.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -13,13 +14,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { ListActions, TextAreaField, TextField, type ChangeSettings } from './fields.js';
+import {
+  ListActions,
+  ReservedKeysContext,
+  TextAreaField,
+  TextField,
+  type ChangeSettings,
+} from './fields.js';
 import {
   addBlock,
   addHeaderGroup,
   addNote,
   addTableColumn,
   addTableRow,
+  blockHasContent,
   breakdownItems,
   headerGroupsSpan,
   moveBlock,
@@ -340,7 +348,12 @@ type NoteCardProps = {
   isLast: boolean;
   settings: StatementsSettings;
   onChange: ChangeSettings;
+  /** Asks before something a person typed is removed, and removes it on a yes */
+  confirmRemoval: (removal: Removal) => void;
 };
+
+/** A removal that is asked about first: what goes, and how it goes */
+type Removal = { title: string; description: string; remove: () => void };
 
 function NoteCard({
   note,
@@ -349,6 +362,7 @@ function NoteCard({
   isLast,
   settings,
   onChange,
+  confirmRemoval,
 }: NoteCardProps): ReactElement {
   const breakdowns = breakdownItems(settings);
   return (
@@ -387,7 +401,15 @@ function NoteCard({
           onMoveDown={
             isLast ? undefined : () => onChange(current => moveNote(current, note.key, 1))
           }
-          onRemove={() => onChange(current => removeNote(current, note.key))}
+          onRemove={() =>
+            confirmRemoval({
+              title: t('Remove the note {name}?', { name: note.title }),
+              description: t(
+                'Its texts and tables go with it, and items that refer to it no longer do. It comes back only by leaving without saving.',
+              ),
+              remove: () => onChange(current => removeNote(current, note.key)),
+            })
+          }
         />
       </div>
       <ul className="mt-3 flex flex-col gap-3">
@@ -433,7 +455,24 @@ function NoteCard({
                 size="icon"
                 aria-label={t('Remove the {kind} block', { kind: blockName(block.type) })}
                 data-testid={`block-remove-${note.key}-${index}`}
-                onClick={() => onChange(current => removeBlock(current, note.key, index))}
+                onClick={() => {
+                  const remove = () => onChange(current => removeBlock(current, note.key, index));
+                  // An empty block is nothing to lose
+                  if (!blockHasContent(block)) {
+                    remove();
+                    return;
+                  }
+                  confirmRemoval({
+                    title: t('Remove the {kind} block of {name}?', {
+                      kind: blockName(block.type),
+                      name: note.title,
+                    }),
+                    description: t(
+                      'What it holds is removed. It comes back only by leaving without saving.',
+                    ),
+                    remove,
+                  });
+                }}
               >
                 <Trash2 aria-hidden="true" />
               </Button>
@@ -464,8 +503,24 @@ type Props = { settings: StatementsSettings; onChange: ChangeSettings };
 
 /** The notes, in the order they print: titles, texts, typed tables and breakdowns. */
 export function NotesSection({ settings, onChange }: Props): ReactElement {
+  const reserved = useContext(ReservedKeysContext);
+  // One question at a time; it stays as it was asked while its dialog closes
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  const [asking, setAsking] = useState(false);
+  const confirmRemoval = (next: Removal) => {
+    setRemoval(next);
+    setAsking(true);
+  };
   return (
     <div className="flex flex-col gap-3" data-testid="notes">
+      <ConfirmationModal
+        open={asking}
+        setOpen={setAsking}
+        title={removal?.title ?? ''}
+        description={removal?.description}
+        labels={{ cancel: t('Cancel'), confirm: t('Remove') }}
+        onConfirm={() => removal?.remove()}
+      />
       <ul className="flex flex-col gap-3">
         {settings.notes.map((note, index) => (
           <NoteCard
@@ -476,6 +531,7 @@ export function NotesSection({ settings, onChange }: Props): ReactElement {
             isLast={index === settings.notes.length - 1}
             settings={settings}
             onChange={onChange}
+            confirmRemoval={confirmRemoval}
           />
         ))}
       </ul>
@@ -484,7 +540,7 @@ export function NotesSection({ settings, onChange }: Props): ReactElement {
         variant="outline"
         className="w-fit"
         data-testid="add-note"
-        onClick={() => onChange(current => addNote(current, NEW_NOTE_TITLE))}
+        onClick={() => onChange(current => addNote(current, NEW_NOTE_TITLE, reserved))}
       >
         <Plus aria-hidden="true" />
         {t('Add a note')}

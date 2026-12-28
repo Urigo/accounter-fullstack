@@ -4,10 +4,12 @@ import {
   PROFIT_LOSS_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
 import {
+  bookDepreciationOfYear,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
   buildProfitAndLossEntries,
   buildTaxAdjustmentEntries,
+  excessExpensesAddBack,
   countRoundedLines,
   fileEntries,
   isCorporateRegistrationNumber,
@@ -723,6 +725,42 @@ describe('buildBalanceSheetEntries', () => {
   });
 });
 
+describe('bookDepreciationOfYear', () => {
+  // the year's depreciation charge on three expense accounts, and a correction of the year before
+  const net = netAmountsByFinancialEntity([
+    entry('rnd-depreciation', 'accumulated-depreciation', 300),
+    entry('gnm-depreciation', 'accumulated-depreciation', 120),
+    entry('marketing-depreciation', 'accumulated-depreciation', 80),
+    entry('rnd-depreciation', 'accumulated-depreciation', 45),
+    entry('salaries', 'bank', 1000),
+  ]);
+
+  it('is the ledger total of the depreciation expense categories, a prior-year correction included', () => {
+    expect(
+      bookDepreciationOfYear(net, ['rnd-depreciation', 'gnm-depreciation', 'marketing-depreciation']),
+    ).toBe(545);
+  });
+
+  it('skips categories that are not set, and counts one named twice once', () => {
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', null, undefined])).toBe(120);
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', 'gnm-depreciation'])).toBe(120);
+  });
+
+  it('is 0 for a year with nothing booked, and a reversal lowers it', () => {
+    expect(bookDepreciationOfYear(new Map(), ['rnd-depreciation'])).toBe(0);
+    const reversed = netAmountsByFinancialEntity([
+      entry('rnd-depreciation', 'accumulated-depreciation', 300),
+      entry('accumulated-depreciation', 'rnd-depreciation', 100),
+    ]);
+    expect(bookDepreciationOfYear(reversed, ['rnd-depreciation'])).toBe(200);
+  });
+
+  it('is unknown when the business has no depreciation expense category', () => {
+    expect(bookDepreciationOfYear(net, [null, null, null])).toBeNull();
+    expect(bookDepreciationOfYear(net, [])).toBeNull();
+  });
+});
+
 describe('buildTaxAdjustmentEntries', () => {
   const baseInputs: Shaam6111TaxAdjustmentInputs = {
     profitBeforeTax: 400,
@@ -758,25 +796,25 @@ describe('buildTaxAdjustmentEntries', () => {
   it('takes an unrealized securities fair value gain out as a deduction (200), a loss back in (190)', () => {
     const gainInputs = { ...baseInputs, securitiesFairValue: -300 };
     const gain = buildTaxAdjustmentEntries(gainInputs);
-    expect(amountOf(gain, 190)).toBe(25);
+    expect(amountOf(gain, 190)).toBe(15);
     expect(amountOf(gain, 200)).toBe(300);
     expect(amountOf(gain, 500)).toBe(taxReportTaxableIncome(gainInputs));
 
     const lossInputs = { ...baseInputs, securitiesFairValue: 120 };
     const loss = buildTaxAdjustmentEntries(lossInputs);
-    expect(amountOf(loss, 190)).toBe(25 + 120);
+    expect(amountOf(loss, 190)).toBe(15 + 120);
     expect(amountOf(loss, 200)).toBe(0);
     expect(amountOf(loss, 500)).toBe(taxReportTaxableIncome(lossInputs));
   });
 
-  it('spreads the adjustments over the form lines, excess expenses in 190 with the other additions', () => {
+  it('spreads the adjustments over the form lines, excess expenses on a line of their own (110)', () => {
     const entries = buildTaxAdjustmentEntries(baseInputs);
     expect(amountOf(entries, 100)).toBe(400);
     expect(amountOf(entries, 104)).toBe(400);
-    expect(amountOf(entries, 110)).toBe(0);
+    expect(amountOf(entries, 110)).toBe(7 + 3);
     expect(amountOf(entries, 150)).toBe(20);
     expect(amountOf(entries, 182)).toBe(4);
-    expect(amountOf(entries, 190)).toBe(10 + 5 + 7 + 3);
+    expect(amountOf(entries, 190)).toBe(10 + 5);
     expect(amountOf(entries, 200)).toBe(0);
     expect(amountOf(entries, 370)).toBe(25 + 20 + 4);
     expect(amountOf(entries, 510)).toBe(0);
@@ -801,7 +839,7 @@ describe('buildTaxAdjustmentEntries', () => {
       researchAndDevelopmentAddBack: 300,
       researchAndDevelopmentForTax: -250,
     });
-    expect(amountOf(addition, 190)).toBe(300 + 25);
+    expect(amountOf(addition, 190)).toBe(300 + 15);
     expect(amountOf(addition, 200)).toBe(250);
 
     const deductionInputs = {
@@ -810,7 +848,7 @@ describe('buildTaxAdjustmentEntries', () => {
       researchAndDevelopmentForTax: -400,
     };
     const deduction = buildTaxAdjustmentEntries(deductionInputs);
-    expect(amountOf(deduction, 190)).toBe(300 + 25);
+    expect(amountOf(deduction, 190)).toBe(300 + 15);
     expect(amountOf(deduction, 200)).toBe(400);
     expect(amountOf(deduction, 370)).toBe(25 + 20 + 4 - 100);
     expect(amountOf(deduction, 500)).toBe(taxReportTaxableIncome(deductionInputs));
@@ -834,16 +872,139 @@ describe('buildTaxAdjustmentEntries', () => {
   });
 
   it('reports a refund of excess expenses as a deduction (200), never a negative 110', () => {
+    const inputs = {
+      ...baseInputs,
+      fines: 0,
+      untaxableGifts: 0,
+      businessTripsExcessExpenses: 20,
+      salaryExcessExpenses: -70,
+      nontaxableLinkage: 0,
+    };
+    const entries = buildTaxAdjustmentEntries(inputs);
+    expect(amountOf(entries, 110)).toBe(0);
+    expect(amountOf(entries, 190)).toBe(0);
+    expect(amountOf(entries, 200)).toBe(50);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(inputs));
+  });
+
+  it('rounds the excess expenses (110) once, and leaves what rounding drops with 190 / 200', () => {
+    const inputs = {
+      ...baseInputs,
+      fines: 0,
+      untaxableGifts: 0,
+      businessTripsExcessExpenses: 7.3,
+      salaryExcessExpenses: 3.3,
+      nontaxableLinkage: 0,
+    };
+    const entries = buildTaxAdjustmentEntries(inputs);
+    expect(amountOf(entries, 110)).toBe(11);
+    expect(excessExpensesAddBack(inputs)).toBe(11);
+    // the 0.4 that rounding added to 110 is no deduction
+    expect(amountOf(entries, 190)).toBe(0);
+    expect(amountOf(entries, 200)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(Math.round(taxReportTaxableIncome(inputs)));
+  });
+
+  it('keeps 110 + 190 on what 190 alone was, with no deduction (200) from rounding 110', () => {
+    const inputs = {
+      ...baseInputs,
+      fines: 10.6,
+      untaxableGifts: 0,
+      businessTripsExcessExpenses: 5.3,
+      salaryExcessExpenses: 0.3,
+      nontaxableLinkage: 0,
+    };
+    // 10.6 + 5.6 = 16.2: 190 alone was 16
+    const entries = buildTaxAdjustmentEntries(inputs);
+    expect(amountOf(entries, 110)).toBe(6);
+    expect(amountOf(entries, 190)).toBe(10);
+    expect(amountOf(entries, 200)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(Math.round(taxReportTaxableIncome(inputs)));
+
+    // rounding 110 down leaves its remainder with 190: 10.6 + 5.4 = 16
+    const down = buildTaxAdjustmentEntries({ ...inputs, salaryExcessExpenses: 0.1 });
+    expect(amountOf(down, 110)).toBe(5);
+    expect(amountOf(down, 190)).toBe(11);
+    expect(amountOf(down, 200)).toBe(0);
+
+    // under half a shekel of excess expenses is no line 110: it stays an addition in 190
+    const small = buildTaxAdjustmentEntries({
+      ...inputs,
+      businessTripsExcessExpenses: 0.2,
+      salaryExcessExpenses: 0.2,
+    });
+    expect(amountOf(small, 110)).toBe(0);
+    expect(amountOf(small, 190)).toBe(11);
+    expect(amountOf(small, 200)).toBe(0);
+  });
+
+  it('keeps the totals where they were when sums land on half a shekel', () => {
+    // the adjustments sum to 51.5 less a floating-point hair, which rounds to 51: adding what
+    // rounding 110 left after the other terms, rather than in its place, gave 52
     const entries = buildTaxAdjustmentEntries({
       ...baseInputs,
-      fines: -50,
-      untaxableGifts: 0,
-      businessTripsExcessExpenses: 0,
-      salaryExcessExpenses: 0,
+      profitBeforeTax: 0.12,
+      profitAndLossTotal: 0,
+      researchAndDevelopmentAddBack: 14.89,
+      researchAndDevelopmentForTax: -10.21,
+      fines: 10.68,
+      untaxableGifts: 4.32,
+      businessTripsExcessExpenses: 14.42,
+      salaryExcessExpenses: 3.17,
+      reserves: 0,
       nontaxableLinkage: 0,
+      donations: -0.07,
+      securitiesFairValue: 14.18,
     });
-    expect(amountOf(entries, 110)).toBe(0);
-    expect(amountOf(entries, 200)).toBe(50);
+    expect(amountOf(entries, 110)).toBe(18);
+    expect(amountOf(entries, 370)).toBe(51);
+    expect(amountOf(entries, 400)).toBe(51);
+  });
+
+  it('takes a manual amount for the excess expenses (110)', () => {
+    const entries = buildTaxAdjustmentEntries({ ...baseInputs, overrides: new Map([[110, 40]]) });
+    expect(amountOf(entries, 110)).toBe(40);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs) + 30);
+  });
+
+  it('reports a negative depreciation total as 0 on both lines', () => {
+    const entries = buildTaxAdjustmentEntries({ ...baseInputs, depreciation: -50 });
+    expect(amountOf(entries, 120)).toBe(0);
+    expect(amountOf(entries, 130)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs));
+  });
+
+  it('carries 130 with a manual 120, so a manual amount on 120 alone moves no total', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+    const manual = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[120, 420]]) });
+
+    expect(amountOf(manual, 120)).toBe(420);
+    expect(amountOf(manual, 130)).toBe(420);
+    for (const code of [370, 400, 500]) {
+      expect(amountOf(manual, code)).toBe(amountOf(computed, code));
+    }
+  });
+
+  it('lets a manual 130 stand on its own, with or without a manual 120', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+
+    const only130 = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[130, 400]]) });
+    expect(amountOf(only130, 120)).toBe(465);
+    expect(amountOf(only130, 130)).toBe(400);
+    expect(amountOf(only130, 400)).toBe(amountOf(computed, 400)! + 65);
+
+    const both = buildTaxAdjustmentEntries({
+      ...inputs,
+      overrides: new Map([
+        [120, 420],
+        [130, 400],
+      ]),
+    });
+    expect(amountOf(both, 120)).toBe(420);
+    expect(amountOf(both, 130)).toBe(400);
+    expect(amountOf(both, 400)).toBe(amountOf(computed, 400)! + 20);
   });
 
   it('reports book and tax depreciation (120 / 130) as equal, leaving 370 unchanged', () => {
@@ -887,10 +1048,10 @@ describe('buildTaxAdjustmentEntries', () => {
     expect(amountOf(entries, 100)).toBe(400);
     expect(amountOf(entries, 190)).toBe(0);
     expect(amountOf(entries, 160)).toBe(15);
-    expect(amountOf(entries, 370)).toBe(20 + 15 + 4);
-    expect(amountOf(entries, 400)).toBe(400 + 39);
+    expect(amountOf(entries, 370)).toBe(10 + 20 + 15 + 4);
+    expect(amountOf(entries, 400)).toBe(400 + 49);
     expect(amountOf(entries, 480)).toBe(100);
-    expect(amountOf(entries, 500)).toBe(439 - 100);
+    expect(amountOf(entries, 500)).toBe(449 - 100);
   });
 
   it('only accepts manual amounts for lines that are not computed totals', () => {

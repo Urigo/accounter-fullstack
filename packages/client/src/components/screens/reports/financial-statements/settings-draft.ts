@@ -29,9 +29,47 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Whether a note's block has the parts its form reads: a table's cells, a text, an item's key. */
+function looksLikeBlock(block: unknown): boolean {
+  if (!isRecord(block)) {
+    return false;
+  }
+  switch (block['type']) {
+    case 'text':
+      return typeof block['body'] === 'string';
+    case 'breakdown':
+      return typeof block['itemKey'] === 'string';
+    case 'table':
+      return (
+        Array.isArray(block['columns']) &&
+        block['columns'].every(column => typeof column === 'string') &&
+        Array.isArray(block['rows']) &&
+        block['rows'].every(
+          row => Array.isArray(row) && row.every(cell => typeof cell === 'string'),
+        ) &&
+        (block['headerGroups'] === undefined ||
+          (Array.isArray(block['headerGroups']) &&
+            block['headerGroups'].every(
+              group =>
+                isRecord(group) &&
+                typeof group['label'] === 'string' &&
+                typeof group['span'] === 'number',
+            )))
+      );
+    default:
+      return false;
+  }
+}
+
+/** A part that may be left out, and is an object of the given kind of values when it is there. */
+function optionalRecord(value: unknown, isValue: (entry: unknown) => boolean): boolean {
+  return value === undefined || (isRecord(value) && Object.values(value).every(isValue));
+}
+
 /**
- * Whether a value has the parts of the settings the editor reads without checking. The rest is the
- * server's to validate, with a sentence per problem.
+ * Whether a value has the parts of the settings the editor reads without checking: every list it
+ * walks and every text it puts in a field, so nothing typed into the structure dialog can take the
+ * editor down. The rest is the server's to validate, with a sentence per problem.
  */
 export function looksLikeSettings(value: unknown): value is StatementsSettings {
   if (!isRecord(value) || !isRecord(value['statements']) || !Array.isArray(value['notes'])) {
@@ -46,21 +84,35 @@ export function looksLikeSettings(value: unknown): value is StatementsSettings {
         row =>
           isRecord(row) &&
           typeof row['key'] === 'string' &&
+          typeof row['label'] === 'string' &&
           (row['kind'] !== 'item' ||
             (Array.isArray(row['nodeIds']) &&
               (row['noteRows'] === undefined ||
                 (Array.isArray(row['noteRows']) &&
                   row['noteRows'].every(
-                    noteRow => isRecord(noteRow) && Array.isArray(noteRow['nodeIds']),
+                    noteRow =>
+                      isRecord(noteRow) &&
+                      typeof noteRow['key'] === 'string' &&
+                      typeof noteRow['label'] === 'string' &&
+                      Array.isArray(noteRow['nodeIds']),
                   ))))) &&
-          ((row['kind'] !== 'subtotal' && row['kind'] !== 'total') || Array.isArray(row['terms'])),
+          ((row['kind'] !== 'subtotal' && row['kind'] !== 'total') ||
+            (Array.isArray(row['terms']) &&
+              row['terms'].every(term => isRecord(term) && typeof term['key'] === 'string'))),
       )
     );
   });
   const retained = value['retainedEarnings'];
   return (
     rowsAreRows &&
-    value['notes'].every(note => isRecord(note) && Array.isArray(note['blocks'])) &&
+    value['notes'].every(
+      note =>
+        isRecord(note) &&
+        typeof note['key'] === 'string' &&
+        typeof note['title'] === 'string' &&
+        Array.isArray(note['blocks']) &&
+        note['blocks'].every(looksLikeBlock),
+    ) &&
     (retained === null ||
       (isRecord(retained) &&
         Array.isArray(retained['dividendNodeIds']) &&
@@ -68,8 +120,26 @@ export function looksLikeSettings(value: unknown): value is StatementsSettings {
     isRecord(value['company']) &&
     isRecord(value['approval']) &&
     Array.isArray(value['approval']['signatories']) &&
-    isRecord(value['auditorReport'])
+    value['approval']['signatories'].every(isRecord) &&
+    isRecord(value['auditorReport']) &&
+    optionalRecord(
+      value['priorOverrides'],
+      override => isRecord(override) && typeof override['amount'] === 'number',
+    ) &&
+    optionalRecord(value['titles'], title => typeof title === 'string') &&
+    optionalRecord(value['texts'], text => typeof text === 'string') &&
+    optionalRecord(value['zeroText'], text => typeof text === 'string')
   );
+}
+
+/**
+ * Settings that passed `looksLikeSettings`, with the one part the editor always reads filled in
+ * when it was left out: the prior-year overrides, which the server takes as none.
+ */
+function withDefaults(settings: StatementsSettings): StatementsSettings {
+  return (settings.priorOverrides as unknown) === undefined
+    ? { ...settings, priorOverrides: {} }
+    : settings;
 }
 
 /** The saved settings of a year from the server's JSON string; null when the year has none. */
@@ -79,7 +149,7 @@ export function parseSettings(json: string | null | undefined): StatementsSettin
   }
   try {
     const parsed: unknown = JSON.parse(json);
-    return looksLikeSettings(parsed) ? parsed : null;
+    return looksLikeSettings(parsed) ? withDefaults(parsed) : null;
   } catch {
     return null;
   }
@@ -107,7 +177,7 @@ export function parseStructure(text: string): StructureResult {
     return { settings: null, problem: 'json' };
   }
   return looksLikeSettings(parsed)
-    ? { settings: parsed, problem: null }
+    ? { settings: withDefaults(parsed), problem: null }
     : { settings: null, problem: 'shape' };
 }
 
@@ -313,23 +383,47 @@ function rowKeys(settings: StatementsSettings): Set<string> {
   );
 }
 
-/** `prefix1`, `prefix2`, …: the first one nothing uses yet. */
-export function unusedKey(taken: ReadonlySet<string>, prefix: string): string {
-  let index = 1;
-  while (taken.has(`${prefix}${index}`)) {
-    index += 1;
-  }
-  return `${prefix}${index}`;
+/**
+ * Every key settings name: their rows and note rows, their notes, and the rows their prior-year
+ * overrides are for, which may be gone. A new row or note takes none of them.
+ */
+export function namedKeys(settings: StatementsSettings): Set<string> {
+  return new Set([
+    ...rowKeys(settings),
+    ...settings.notes.map(note => note.key),
+    ...Object.keys(settings.priorOverrides ?? {}),
+  ]);
 }
 
-/** Adds a note row at the end of an item's note table, with a key of its own and no links. */
+/**
+ * `prefix1`, `prefix2`, …: the one after the highest that was ever taken, never the first gap. A
+ * key is what last year's final statements know a row by, so the key of a row that was removed
+ * must not come back on another row: it would print the old row's prior-year figure.
+ */
+export function unusedKey(taken: Iterable<string>, prefix: string): string {
+  let highest = 0;
+  for (const key of taken) {
+    const rest = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+    if (/^\d+$/.test(rest)) {
+      highest = Math.max(highest, Number(rest));
+    }
+  }
+  return `${prefix}${highest + 1}`;
+}
+
+/**
+ * Adds a note row at the end of an item's note table, with a key of its own and no links. `reserved`
+ * are keys the draft no longer has and a new row must still not take: those of the saved settings
+ * and of rows removed since the editor opened.
+ */
 export function addNoteRow(
   settings: StatementsSettings,
   statement: StatementKey,
   itemKey: string,
   label: string,
+  reserved: Iterable<string> = [],
 ): StatementsSettings {
-  const key = unusedKey(rowKeys(settings), `${itemKey}.row`);
+  const key = unusedKey([...namedKeys(settings), ...reserved], `${itemKey}.row`);
   return mapItem(settings, statement, itemKey, item => ({
     ...item,
     noteRows: [...(item.noteRows ?? []), { key, label, nodeIds: [] }],
@@ -410,9 +504,13 @@ export function updateRetainedEarnings(
 
 // ── Notes ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Adds a note at the end, not reviewed, with one empty text. */
-export function addNote(settings: StatementsSettings, title: string): StatementsSettings {
-  const key = unusedKey(new Set(settings.notes.map(note => note.key)), 'note');
+/** Adds a note at the end, not reviewed, with one empty text; `reserved` as for `addNoteRow`. */
+export function addNote(
+  settings: StatementsSettings,
+  title: string,
+  reserved: Iterable<string> = [],
+): StatementsSettings {
+  const key = unusedKey([...namedKeys(settings), ...reserved], 'note');
   return {
     ...settings,
     notes: [
@@ -916,4 +1014,20 @@ export function countFlags(flags: SettingsFlags): { unlinked: number; missing: n
     unlinked: flags.unlinked.size,
     missing: flags.missing.size + (flags.missingDividendNodes.length > 0 ? 1 : 0),
   };
+}
+
+/** Whether a note's block holds anything a person would miss: removing an empty one asks nothing. */
+export function blockHasContent(block: StatementNoteBlock): boolean {
+  switch (block.type) {
+    case 'text':
+      return block.body.trim() !== '';
+    case 'breakdown':
+      return block.itemKey !== '';
+    case 'table':
+      return (
+        block.rows.length > 0 ||
+        block.columns.some(column => column.trim() !== '') ||
+        (block.headerGroups ?? []).length > 0
+      );
+  }
 }

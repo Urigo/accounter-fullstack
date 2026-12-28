@@ -22,6 +22,7 @@ export {
   workerLoader,
   workersLoader,
 } from './payroll-loaders.js';
+export { contractsLoader } from './contracts-loader.js';
 export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
 export {
   financialStatementsLoader,

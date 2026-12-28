@@ -471,6 +471,44 @@ describe('StatementsDocument', () => {
     expect(rows[1]!.querySelector('td')!.className).not.toContain('border-t-2');
   });
 
+  it('sets the figures of a typed table left to right, so a minus sign stays in front', async () => {
+    const el = await renderDocument({
+      notes: [
+        {
+          key: 'movement',
+          number: 1,
+          title: 'תנועה',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTableBlock',
+              columns: ['פריט', 'סכום', 'שיעור'],
+              tableRows: [['הפרשה (Demo)', '-500', '6%-7%']],
+              totalRow: false,
+              headerGroups: [],
+            },
+          ],
+        },
+      ],
+    });
+    const cells = [...byTestId(el, 'note-movement').querySelectorAll('tbody td')];
+    expect(cells.map(td => td.textContent)).toEqual(['הפרשה (Demo)', '-500', '6%-7%']);
+    expect(cells.map(td => td.querySelector('bdi[data-figure]')?.getAttribute('dir') ?? null)).toEqual(
+      [null, 'ltr', 'ltr'],
+    );
+  });
+
+  it('dims a document that is an earlier read, and does not print it', async () => {
+    const el = await render(
+      <StatementsDocument
+        data={fragmentKey<StatementsDocument_statements$key>(statementsFixture())}
+        fetching={false}
+        stale
+      />,
+    );
+    expect((byTestId(el, 'print') as HTMLButtonElement).disabled).toBe(true);
+    expect(byTestId(el, 'section-cover').parentElement?.className).toContain('opacity-60');
+  });
+
   it('prints a typed table with no total and one header level as it was', async () => {
     const el = await renderDocument();
     const table = byTestId(el, 'note-shareCapital').querySelector('[data-block="table"]')!;

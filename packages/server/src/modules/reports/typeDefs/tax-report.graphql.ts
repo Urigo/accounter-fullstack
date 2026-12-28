@@ -38,6 +38,8 @@ export default gql`
     untaxableGifts: ReportCommentary!
     " non-deductible business trip expenses, added back: the excess expenditure of the trips dated in the year, plus sort code 945 expenses on tax-excluded categories "
     businessTripsExcessExpensesAmount: FinancialAmount!
+    " problems that make the year's figures unreliable, each a whole sentence; empty when there are none. Today: business trips whose excess expenses may be missing from businessTripsExcessExpensesAmount, by name: a trip dated in the year whose summary reports a problem (see BusinessTripSummary.errors), and a trip with no attendee dates, which is in no year, that has ledger records in the year "
+    warnings: [String!]!
     " non-deductible salary expenses, added back: the admin context's salary excess expenses tax category "
     salaryExcessExpensesAmount: FinancialAmount!
     " reserves, added back: sort code 931 accounts that are not tax-excluded "

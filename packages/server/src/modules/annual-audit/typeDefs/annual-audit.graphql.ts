@@ -236,11 +236,13 @@ export default gql`
     TAX_INCENTIVES
     " the form 1214 report as a whole, for an issue of a section the setup step does not know "
     REPORT_1214
-    " the form 1214 report, company details section "
+    " the form 1214 report, part ב: the company details and the bank account "
     REPORT_1214_COMPANY
-    " the form 1214 report, declarations section "
+    " the form 1214 report, part ה: the preparer details "
+    REPORT_1214_PREPARER
+    " the form 1214 report, part א: the declarations and the qualifying company "
     REPORT_1214_DECLARATIONS
-    " the form 1214 report, other details section "
+    " the form 1214 report, the details asked among the amount lines: attachment counts, other taxable income, capital-gains appendices "
     REPORT_1214_OTHER_DETAILS
     " the form 1214 report, shareholders section "
     REPORT_1214_SHAREHOLDERS

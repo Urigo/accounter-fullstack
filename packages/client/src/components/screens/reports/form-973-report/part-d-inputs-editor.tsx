@@ -28,11 +28,15 @@ import {
   MAX_ACQUISITIONS,
   MIN_ACQUISITION_YEAR,
   rowsOnSwitchToList,
+  toolsNote,
+  toolsOnSwitchToList,
+  toolsOptions,
   unrelatedAbroadNote,
   type AcquisitionDraft,
   type AcquisitionsMode,
   type EffectivePartDInputs,
   type PartDInputsDraft,
+  type RndTaxCategoryOption,
 } from './part-d-inputs.js';
 import type { Tri } from './profile-forms.js';
 import { TriControl } from './tri-control.js';
@@ -47,22 +51,27 @@ type Props = {
   year: number;
   draft: PartDInputsDraft;
   onChange: (draft: PartDInputsDraft) => void;
-  /** Errors by `unrelatedAbroad`, `acquisitions` and `acquisitions.<row>.<field>` */
+  /** Errors by `unrelatedAbroad`, `tools`, `acquisitions` and `acquisitions.<row>.<field>` */
   errors: Record<string, Message>;
   /** The inputs in force for the year, with the year of each member */
   effective?: EffectivePartDInputs | null;
   /** Whether this year's profile stores the member itself (the inherited one is then not in force) */
   storesOwnUnrelated: boolean;
   storesOwnAcquisitions: boolean;
+  storesOwnTools: boolean;
+  /** The R&D tax categories of the books, which the tools list chooses from */
+  rndTaxCategories?: readonly RndTaxCategoryOption[];
   /** The language of the labels (English when absent) */
   lang?: ReportLang;
 };
 
 /**
  * The Part D inputs of the profile: whether R&D by an unrelated party abroad is qualifying
- * (inherit / yes / no) and the capitalised knowledge acquisitions of row 21. Each is inherited on
- * its own from the latest earlier year that states it; the list has a mode for "none from this
- * year on" (an empty list stops the inheritance) next to "inherit" and the list itself.
+ * (inherit / yes / no), the tax categories of R&D tools used in Israel (their R&D is the
+ * enterprise's own in Israel whatever the vendor's country) and the capitalised knowledge
+ * acquisitions of row 21. Each is inherited on its own from the latest earlier year that states
+ * it; a list has a mode for "none from this year on" (an empty list stops the inheritance) next
+ * to "inherit" and the list itself.
  */
 export function PartDInputsEditor({
   year,
@@ -72,6 +81,8 @@ export function PartDInputsEditor({
   effective,
   storesOwnUnrelated,
   storesOwnAcquisitions,
+  storesOwnTools,
+  rndTaxCategories = [],
   lang = 'en',
 }: Props): ReactElement {
   const t = useProfileLabels(lang);
@@ -85,6 +96,7 @@ export function PartDInputsEditor({
       ),
     });
   const inheritedList = effective?.knowledgeAcquisitions ?? [];
+  const toolOptions = toolsOptions(rndTaxCategories, draft, effective);
 
   return (
     <div className="space-y-5" data-testid="part-d-inputs">
@@ -106,6 +118,86 @@ export function PartDInputsEditor({
               : translateMessage(lang, unrelatedAbroadNote(effective))
             : t('savedForYear', { year })}
         </p>
+      </div>
+
+      <div className="space-y-2" data-testid="field-partDInputs.tools">
+        <Label>{t('toolsInIsrael')}</Label>
+        <p className="text-xs text-muted-foreground">{t('toolsInIsraelHint')}</p>
+        <div
+          role="radiogroup"
+          aria-label={t('toolsInIsraelGroup')}
+          className="inline-flex rounded-lg bg-gray-100 p-1 "
+        >
+          {MODES.map(({ mode, label }) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={draft.toolsMode === mode}
+              onClick={() =>
+                // switching to the list with nothing ticked starts from the list in force
+                set({
+                  toolsMode: mode,
+                  ...(mode === 'list' ? { tools: toolsOnSwitchToList(draft, effective) } : {}),
+                })
+              }
+              className={cn(
+                'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+                draft.toolsMode === mode
+                  ? 'bg-white text-gray-950 shadow-sm '
+                  : 'text-gray-500 hover:text-gray-900 ',
+              )}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        {draft.toolsMode === 'inherit' && (
+          <p className="text-xs text-muted-foreground" data-testid="tools-note">
+            {storesOwnTools
+              ? t('toolsRemoves', { year })
+              : translateMessage(lang, toolsNote(effective))}
+          </p>
+        )}
+        {draft.toolsMode === 'none' && (
+          <p className="text-xs text-muted-foreground" data-testid="tools-note">
+            {t('toolsNoneFrom', { year })}
+          </p>
+        )}
+        {draft.toolsMode === 'list' && (
+          <div className="space-y-2" data-testid="tools-list">
+            {errors.tools && (
+              <p role="alert" className="text-xs text-red-600">
+                {errorText('tools')}
+              </p>
+            )}
+            {toolOptions.length === 0 && (
+              <p className="text-xs text-muted-foreground">{t('toolsNoCategories')}</p>
+            )}
+            {toolOptions.map(option => (
+              <div key={option.id} className="flex items-center gap-2">
+                <Checkbox
+                  id={`tools-${option.id}`}
+                  data-testid={`tools-option-${option.id}`}
+                  checked={draft.tools.includes(option.id)}
+                  onCheckedChange={checked =>
+                    set({
+                      tools:
+                        checked === true
+                          ? [...draft.tools.filter(id => id !== option.id), option.id]
+                          : draft.tools.filter(id => id !== option.id),
+                    })
+                  }
+                />
+                <Label htmlFor={`tools-${option.id}`} className="font-normal">
+                  <span dir="auto">
+                    {option.name ?? t('toolsUnknownCategory', { id: option.id })}
+                  </span>
+                </Label>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="space-y-2" data-testid="field-partDInputs.acquisitions">

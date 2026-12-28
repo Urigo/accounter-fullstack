@@ -122,7 +122,13 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
       try {
         return injector
           .get(DepreciationCategoriesProvider)
-          .updateDepreciationCategory(input)
+          .updateDepreciationCategory({
+            // the query filters on depreciationCategoryId: passing the input as it is (its field
+            // is `id`) matched no row
+            depreciationCategoryId: input.id,
+            name: input.name,
+            percentage: input.percentage,
+          })
           .then(depreciationCategories => {
             if (!depreciationCategories || depreciationCategories.length === 0) {
               return {

@@ -272,6 +272,7 @@ export const notes: readonly Note[] = [
       'figure of a row is, in this order: the override in the settings (with a footnote when ' +
       'it has a remark), the figure the final copy of the prior year printed for the same row key, or ' +
       'the books when that year is not finalized (priorSource BOOKS, and the prior-year check ' +
-      'fails). So finalize the years in order, earliest first.',
+      'fails). So finalize the years in order, earliest first. A year that has not ended is ' +
+      'refused unless a reason is given, as a year with a failing check is.',
   },
 ];
