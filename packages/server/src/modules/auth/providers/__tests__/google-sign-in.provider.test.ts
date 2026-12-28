@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { report } from '../../../../auth/http.js';
+import { setLogWriter } from '../../../../observability/log.js';
 import type { Environment } from '../../../../shared/types/index.js';
 import { GoogleSignInProvider } from '../google-sign-in.provider.js';
 
@@ -17,6 +19,8 @@ let publicJwks: { keys: object[] };
 /** What the next token says about the person, and what was sent to get it. */
 let person: Record<string, unknown>;
 let tokenRequest: URLSearchParams | null;
+/** What the code is refused with, when it is. */
+let tokenRefusal: Record<string, unknown> | null;
 let isDown: boolean;
 
 async function answer(request: IncomingMessage, response: ServerResponse) {
@@ -46,6 +50,9 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
         chunks.push(chunk as Buffer);
       }
       tokenRequest = new URLSearchParams(Buffer.concat(chunks).toString());
+      if (tokenRefusal) {
+        return send(tokenRefusal, 401);
+      }
       const idToken = await new SignJWT(person)
         .setProtectedHeader({ alg: 'RS256', kid: 'test' })
         .setIssuer(issuer)
@@ -82,6 +89,7 @@ afterAll(() => new Promise(resolve => google.close(resolve)));
 beforeEach(() => {
   isDown = false;
   tokenRequest = null;
+  tokenRefusal = null;
   person = {
     sub: '1234567890',
     email: 'Ada@Gmail.com',
@@ -114,6 +122,20 @@ async function signIn(change: { nonce?: string; codeVerifier?: string; query?: s
     ...change,
   });
   return { url: new URL(url), profile };
+}
+
+/** What the server's log says about a sign-in that Google refuses. */
+async function loggedRefusal(change?: Parameters<typeof signIn>[0]) {
+  const refusal = await signIn(change).catch((error: unknown) => error);
+  const lines: string[] = [];
+  setLogWriter(line => void lines.push(line));
+  try {
+    report(refusal);
+  } finally {
+    setLogWriter();
+  }
+  expect(lines).toHaveLength(1);
+  return JSON.parse(lines[0]) as Record<string, unknown>;
 }
 
 describe('GoogleSignInProvider', () => {
@@ -166,6 +188,42 @@ describe('GoogleSignInProvider', () => {
     ['Google reports a problem', { query: `?error=server_error&state=${STATE}` }, 'GOOGLE_FAILED'],
   ])('refuses when %s', async (_, change, code) => {
     await expect(signIn(change)).rejects.toMatchObject({ code });
+  });
+
+  it('logs why Google refused the code, and nothing else of the answer', async () => {
+    tokenRefusal = {
+      error: 'invalid_client',
+      error_description: 'The provided client secret is invalid.',
+      access_token: 'not-for-the-log',
+    };
+    expect(await loggedRefusal()).toMatchObject({
+      level: 'warn',
+      msg: 'sign-in-refused',
+      code: 'GOOGLE_FAILED',
+      error: {
+        message:
+          'Google answered with status 401, invalid_client: The provided client secret is invalid.',
+      },
+    });
+    expect(JSON.stringify(await loggedRefusal())).not.toMatch(/not-for-the-log|the-code/);
+  });
+
+  it('logs with what Google sent the browser back, and nothing else of the address', async () => {
+    const query = `?error=server_error&error_description=Try+later&state=${STATE}&hd=acme.example`;
+    const logged = await loggedRefusal({ query });
+    expect(logged).toMatchObject({
+      msg: 'sign-in-refused',
+      code: 'GOOGLE_FAILED',
+      error: { message: 'Google sent the browser back with server_error: Try later' },
+    });
+    expect(JSON.stringify(logged)).not.toMatch(/the-state|acme/);
+  });
+
+  it('logs a reason that comes without a description', async () => {
+    tokenRefusal = { error: 'invalid_grant' };
+    expect(await loggedRefusal()).toMatchObject({
+      error: { message: 'Google answered with status 401, invalid_grant' },
+    });
   });
 
   it('refuses an address Google did not confirm', async () => {
