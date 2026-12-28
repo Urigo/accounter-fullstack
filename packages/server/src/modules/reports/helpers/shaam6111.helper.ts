@@ -21,10 +21,21 @@ import { AdminBusinessesProvider } from '../../financial-entities/providers/admi
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
+import type { StatementRow } from '../../financial-statements/helpers/settings.helper.js';
+import { computeStatementAmounts } from '../../financial-statements/helpers/statements-amounts.helper.js';
+import {
+  claimAccounts,
+  claimingRowsOf,
+  indexTemplate,
+} from '../../financial-statements/helpers/statements-claims.helper.js';
 import {
   loadStatementTemplateNames,
   loadStatementTemplates,
 } from '../../financial-statements/helpers/templates.helper.js';
+import {
+  FinancialStatementsProvider,
+  storedSettings,
+} from '../../financial-statements/providers/financial-statements.provider.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import type { IGetAllSortCodesResult } from '../../sort-codes/types.js';
@@ -263,72 +274,165 @@ export function counterpartiesById(
 }
 
 /**
- * A warning for the debit balances mapped to advances from customers (9370) that were reported as
- * local customers (7310) because nothing says who the counterparty is.
+ * What the user should know about where the balance sheet placed suppliers and customers:
+ * - a warning for the debit balances mapped to advances from customers (9370) that were reported as
+ *   local customers (7310) because nothing says who the counterparty is
+ * - a warning for those reported as advances to suppliers (7410) only because the business has no
+ *   client record, which does not prove it is a supplier
+ * - a warning for the accounts mapped to advances to suppliers (7410) that the company owes and
+ *   that stay there as a negative amount, since nothing says where the supplier is
+ * - a note of the suppliers reported on the suppliers line of their country (9210, 9220) and not
+ *   on the one they are mapped to: a business's country has a default, so a wrong one moves a line
  */
-export function assumedPlacementIssues(
+export function placementIssues(
   placements: readonly Shaam6111BalanceSheetPlacement[],
   nameOf: (entityId: string) => string,
 ): Shaam6111Issue[] {
-  const assumed = placements.filter(placement => placement.isAssumed);
-  if (assumed.length === 0) {
-    return [];
-  }
-  const names = assumed.map(placement => nameOf(entityIdOfKey(placement.entityKey)));
-  return [
-    {
+  const namesOf = (list: readonly Shaam6111BalanceSheetPlacement[]) =>
+    list.map(placement => nameOf(entityIdOfKey(placement.entityKey)));
+  const issues: Shaam6111Issue[] = [];
+
+  const assumed = namesOf(placements.filter(placement => placement.isAssumed));
+  if (assumed.length > 0) {
+    issues.push({
       severity: 'WARNING',
       path: 'mapping',
-      message: `Accounts mapped to advances from customers (9370) that have a debit balance and are not businesses are reported as local customers (7310), because nothing says whether each is a customer or a supplier: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ', …' : ''}`,
-    },
-  ];
+      message: `Accounts mapped to advances from customers (9370) that have a debit balance are reported as local customers (7310), because nothing says whether each is a customer or a supplier: the account is not a business, or the admin settings name no country. Map each to the line it belongs to: ${assumed.slice(0, 10).join(', ')}${assumed.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const withoutClientRecord = namesOf(
+    placements.filter(placement => placement.code === 9370 && placement.line === 7410),
+  );
+  if (withoutClientRecord.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Businesses mapped to advances from customers (9370) that have a debit balance and no client record are reported as advances to suppliers (7410). If one of them is a customer, add its client record, or map it to another line: ${withoutClientRecord.slice(0, 10).join(', ')}${withoutClientRecord.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const owedOnAdvances = namesOf(
+    placements.filter(
+      placement => placement.code === 7410 && placement.line === 7410 && placement.isNegative,
+    ),
+  );
+  if (owedOnAdvances.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Accounts mapped to advances to suppliers (7410) that the company owes stay on 7410 as a negative amount, because nothing says whether each supplier is local or abroad. Map each to a suppliers line: ${owedOnAdvances.slice(0, 10).join(', ')}${owedOnAdvances.length > 10 ? ', …' : ''}`,
+    });
+  }
+
+  const byCountry = placements
+    .filter(
+      placement =>
+        placement.code !== placement.line &&
+        [9210, 9220].includes(placement.code) &&
+        [9210, 9220].includes(placement.line),
+    )
+    .map(
+      placement =>
+        `${nameOf(entityIdOfKey(placement.entityKey))} (mapped to ${placement.code}, reported on ${placement.line})`,
+    );
+  if (byCountry.length > 0) {
+    issues.push({
+      severity: 'INFO',
+      path: 'mapping',
+      message: `Suppliers are reported by their country, on local suppliers (9210) or suppliers abroad (9220), and these are reported on the other line than the one they are mapped to. If a country is wrong, correct it on the business: ${byCountry.slice(0, 10).join(', ')}${byCountry.length > 10 ? ', …' : ''}`,
+    });
+  }
+  return issues;
 }
 
+/** An account that form 6111 and another report show on different sides. */
+export type BalanceSheetSideDifference = {
+  entityId: string;
+  /** the line the account is mapped to */
+  code: number;
+  /** the line form 6111 reports it on */
+  line: number;
+};
+
 /**
- * The accounts that form 6111 and a balance sheet template of the dynamic report put on different
- * sides: form 6111 reports the account on the other side of the line it is mapped to and the
- * template shows it where it is placed, or the other way round. The financial statements are built
- * from the same template, so they differ from the form in the same accounts.
+ * The accounts that form 6111 and the financial statements show on different sides of the balance
+ * sheet, or, without statement rows to read a side from, the accounts form 6111 and the template
+ * treat differently.
+ *
+ * - `sided`: the statements' rows say the side of each account: it is counted in a row once the
+ *   template's own rule (`oppositeSide`) and the row's (`splitBySignTo`) have moved it, and a row
+ *   is on the debit side (assets) or the credit side (liabilities and equity). That side is
+ *   compared with the side of the form's line. Accounts no row counts are not compared.
+ * - not `sided`: a template says where an account is placed and not which side that is. So only
+ *   this is compared: form 6111 reports the account on the other side of the line it is mapped to
+ *   and the template shows it where it is placed, or the other way round. Such an account can
+ *   still be on the same side in both, when it is placed on the side the form moves it to.
  *
  * Only accounts the template has are compared. The accounts of the positions with the state are
- * left out: form 6111 nets them (income tax, other government institutions), so one account's
- * side says nothing.
+ * left out: form 6111 nets them (income tax, other government institutions), so one account's side
+ * says nothing.
  *
  * @param debitPositiveBalance the balance of an account at the year's end, as the template shows it
- * @returns the entity ids, in the order of `placements`
+ * @param statementRows the balance sheet rows of the year's financial statements settings
  */
-export function balanceSheetSideMismatches(
+export function balanceSheetSideDifferences(
   placements: readonly Shaam6111BalanceSheetPlacement[],
   template: readonly DynamicReportNodeType[],
   debitPositiveBalance: (entityId: string) => number | undefined,
-): string[] {
-  const leaves = new Set(template.filter(node => !node.droppable).map(node => String(node.id)));
+  statementRows: readonly StatementRow[] = [],
+): { sided: boolean; differences: BalanceSheetSideDifference[] } {
+  const split = splitReportBySign(template, debitPositiveBalance);
   const movedByTemplate = new Set(
-    splitReportBySign(template, debitPositiveBalance)
-      .filter(node => 'shownFrom' in node && node.shownFrom)
-      .map(node => String(node.id)),
+    split.flatMap(node => ('shownFrom' in node && node.shownFrom ? [String(node.id)] : [])),
   );
-  const mismatches: string[] = [];
-  for (const placement of placements) {
-    const entityId = entityIdOfKey(placement.entityKey);
-    if (
-      leaves.has(entityId) &&
-      !isNettedBalanceSheetCode(placement.code) &&
-      placement.isOnOtherSide !== movedByTemplate.has(entityId) &&
-      !mismatches.includes(entityId)
-    ) {
-      mismatches.push(entityId);
+  const leaves = new Set(template.filter(node => !node.droppable).map(node => String(node.id)));
+
+  // The side the statements show each account on
+  const claimingRows = claimingRowsOf(statementRows);
+  const sideOf = new Map<string, 'debit' | 'credit'>();
+  if (claimingRows.length > 0) {
+    const { accounts } = computeStatementAmounts(
+      statementRows,
+      claimingRows,
+      claimAccounts(claimingRows, indexTemplate(split)),
+      // agorot, credit less debit
+      accountId => -(debitPositiveBalance(accountId) ?? 0) * 100,
+      new Map([...movedByTemplate].map(accountId => [accountId, ''])),
+    );
+    const rowSide = new Map(claimingRows.map(row => [row.key, row.side]));
+    for (const [rowKey, counted] of accounts) {
+      for (const { accountId } of counted) {
+        sideOf.set(accountId, rowSide.get(rowKey)!);
+      }
     }
   }
-  return mismatches;
+  const sided = claimingRows.length > 0;
+
+  const differences = new Map<string, BalanceSheetSideDifference>();
+  for (const { entityKey, code, line, isOnOtherSide } of placements) {
+    const entityId = entityIdOfKey(entityKey);
+    if (!leaves.has(entityId) || isNettedBalanceSheetCode(code) || differences.has(entityId)) {
+      continue;
+    }
+    const differs = sided
+      ? sideOf.has(entityId) && sideOf.get(entityId) !== (line >= 9000 ? 'credit' : 'debit')
+      : isOnOtherSide !== movedByTemplate.has(entityId);
+    if (differs) {
+      differences.set(entityId, { entityId, code, line });
+    }
+  }
+  return { sided, differences: [...differences.values()] };
 }
 
 /**
- * A warning when form 6111 and the year's balance sheet template (the annual audit's final one,
- * else its working one) put accounts on different sides. No template for the year: nothing to
- * compare, and no issue.
+ * A warning when form 6111 and the year's balance sheet template put accounts on different sides.
+ * The template is the one the financial statements are built from: the one their settings name,
+ * else the annual audit's final one, else its working one. No template for the year: nothing to
+ * compare, and no issue. A template or settings that cannot be read give a warning of their own:
+ * this check never stops the report.
  */
-async function balanceSheetTemplateIssues(
+export async function balanceSheetTemplateIssues(
   injector: Injector,
   ownerId: string,
   year: number,
@@ -336,33 +440,78 @@ async function balanceSheetTemplateIssues(
   cumulativeNetByEntity: ReadonlyMap<string, number>,
   nameOf: (entityId: string) => string,
 ): Promise<Shaam6111Issue[]> {
-  const names = await loadStatementTemplateNames(injector, ownerId, year);
-  if (!names.balanceSheet) {
+  let templateName: string | null = null;
+  let result: ReturnType<typeof balanceSheetSideDifferences>;
+  try {
+    const row = await injector.get(FinancialStatementsProvider).getByYear(ownerId, year);
+    const settings = row ? storedSettings(row) : null;
+    const names = await loadStatementTemplateNames(injector, ownerId, year, settings?.templates);
+    templateName = names.balanceSheet;
+    if (!templateName) {
+      return [];
+    }
+    const { balanceSheet: template } = await loadStatementTemplates(injector, ownerId, {
+      balanceSheet: templateName,
+      profitAndLoss: null,
+    });
+    if (!template) {
+      return [];
+    }
+    result = balanceSheetSideDifferences(
+      placements,
+      template,
+      entityId => {
+        const net = cumulativeNetByEntity.get(entityId);
+        // the ledger nets credit less debit; the template shows a debit as positive
+        return net === undefined || net === 0 ? net : -net;
+      },
+      settings?.statements?.balanceSheet ?? [],
+    );
+  } catch {
+    return [
+      {
+        severity: 'WARNING',
+        path: 'balanceSheet',
+        message:
+          'The balance sheet of form 6111 was not compared with the dynamic report template of the year, because the template or the financial statements settings could not be read. Open the template in the dynamic report and save it again.',
+      },
+    ];
+  }
+  const accounts = result.differences.map(
+    ({ entityId, code, line }) => `${nameOf(entityId)} (mapped to ${code}, reported on ${line})`,
+  );
+  if (accounts.length === 0) {
     return [];
   }
-  const { balanceSheet: template } = await loadStatementTemplates(injector, ownerId, {
-    balanceSheet: names.balanceSheet,
-    profitAndLoss: null,
-  });
-  if (!template) {
-    return [];
-  }
-  const mismatches = balanceSheetSideMismatches(placements, template, entityId => {
-    const net = cumulativeNetByEntity.get(entityId);
-    // the ledger nets credit less debit; the template shows a debit as positive
-    return net === undefined || net === 0 ? net : -net;
-  });
-  if (mismatches.length === 0) {
-    return [];
-  }
-  const accounts = mismatches.map(nameOf);
   return [
     {
       severity: 'WARNING',
       path: 'balanceSheet',
-      message: `Form 6111 and the dynamic report template "${names.balanceSheet}", which the financial statements are built from, show these accounts on different sides of the balance sheet. In the template, set "Accounts on the other side" on the branch of each, or change its IRS code: ${accounts.slice(0, 10).join(', ')}${accounts.length > 10 ? ', …' : ''}`,
+      message: result.sided
+        ? `Form 6111 and the financial statements, built from the dynamic report template "${templateName}", show these accounts on different sides of the balance sheet. Check where the template places each and the statement row it is linked to, or its IRS code: ${accounts.slice(0, 10).join(', ')}${accounts.length > 10 ? ', …' : ''}`
+        : `Form 6111 reports these accounts on the other side of the line they are mapped to and the dynamic report template "${templateName}" shows them where it places them, or the other way round. Check that the template places each on the side form 6111 reports it on: ${accounts.slice(0, 10).join(', ')}${accounts.length > 10 ? ', …' : ''}`,
     },
   ];
+}
+
+/**
+ * Who each business is to the reporting business (see `counterpartiesById`): every business, and
+ * the client records of the reporting business only.
+ */
+export async function loadCounterparties(
+  injector: Injector,
+  ownerId: string,
+  locality: string | null | undefined,
+): Promise<Map<string, Shaam6111Counterparty>> {
+  const [businesses, clients] = await Promise.all([
+    injector.get(BusinessesProvider).getAllBusinesses(),
+    injector.get(ClientsProvider).getAllClients(),
+  ]);
+  return counterpartiesById(
+    businesses,
+    clients.filter(client => client.owner_id === ownerId).map(client => client.business_id),
+    locality,
+  );
 }
 
 const formatAmount = (amount: number) =>
@@ -874,13 +1023,9 @@ export async function getShaam6111Data(
       : { net: cumulativeNetByEntity, irsCodes: irsCodeByEntity };
   const cumulativeProfitAndLoss = buildProfitAndLoss(cumulative.net, cumulative.irsCodes);
   // Who each counterparty is decides the line of a supplier's and a customer's balance
-  const [businesses, clients] = await Promise.all([
-    injector.get(BusinessesProvider).getAllBusinesses(),
-    injector.get(ClientsProvider).getAllClients(),
-  ]);
-  const counterparties = counterpartiesById(
-    businesses,
-    clients.map(client => client.business_id),
+  const counterparties = await loadCounterparties(
+    injector,
+    financialEntityId,
     ownerAdminContext.locality,
   );
   const counterpartyOf = (entityKey: string) => counterparties.get(entityIdOfKey(entityKey));
@@ -943,7 +1088,7 @@ export async function getShaam6111Data(
     ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
   );
   issues.push(
-    ...assumedPlacementIssues(placements, entityName),
+    ...placementIssues(placements, entityName),
     ...(await balanceSheetTemplateIssues(
       injector,
       financialEntityId,

@@ -1476,6 +1476,7 @@ describe('suppliers and customers by who they are', () => {
         line: 9210,
         isOnOtherSide: false,
         isAssumed: false,
+        isNegative: false,
       });
       expect(of('local-supplier-paid-ahead')).toMatchObject({ line: 7410, isOnOtherSide: true });
       expect(of('customer-paid-ahead')).toMatchObject({ line: 9370, isOnOtherSide: false });
@@ -1495,6 +1496,13 @@ describe('suppliers and customers by who they are', () => {
       for (const [line, amount] of byLine) {
         expect(amountOf(entries, line)).toBe(amount);
       }
+    });
+
+    it('marks a balance that stays on a line as a negative amount', () => {
+      // an account that is not a business, mapped to advances to suppliers, that the company owes
+      const [owed] = balanceSheetPlacements(new Map([['advances', 90]]), new Map([['advances', 7410]]));
+      expect(owed).toMatchObject({ line: 7410, isOnOtherSide: false, isNegative: true });
+      expect(placements.filter(p => p.isNegative)).toEqual([]);
     });
 
     it('leaves out balances of under half a shekel, accounts with no line, and profit and loss', () => {

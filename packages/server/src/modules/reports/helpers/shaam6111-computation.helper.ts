@@ -790,6 +790,8 @@ export type Shaam6111BalanceSheetPlacement = {
   isOnOtherSide: boolean;
   /** whether the line was chosen without knowing who the counterparty is (see `balanceSheetLine`) */
   isAssumed: boolean;
+  /** whether the balance is on the other side of the line it is reported on: a negative amount */
+  isNegative: boolean;
 };
 
 /**
@@ -825,6 +827,7 @@ export function balanceSheetPlacements(
       line,
       isOnOtherSide: isDebitNaturedBalanceSheetCode(line) !== isDebitNaturedBalanceSheetCode(code),
       isAssumed,
+      isNegative: isOnOtherSide(line, amount, isDebitNaturedBalanceSheetCode),
     });
   }
   return placements;
