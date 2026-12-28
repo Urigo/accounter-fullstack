@@ -38,20 +38,25 @@ function payrollKey(row: { idNumber: string; businessId?: string | null }): stri
 
 /**
  * The payroll salaries of each editor row, by the row's position: those the server gave the saved
- * shareholder with the row's ID number and linked business, `undefined` when it gave none. Row IDs
- * cannot be used, as a save gives every row a new one.
+ * shareholder at that position, `undefined` when it gave none.
  *
- * Saved shareholders that share both (two rows on a placeholder ID, say) are handed out in order,
- * one each: the server gives a worker's salary to one of them only, and the other must not show it.
- * A row whose ID number or business link was edited matches nothing until it is saved, so no stale
- * figure is shown for it.
+ * The server works them out for the saved list as a whole: a worker's salary goes to one row only,
+ * so which row has it depends on the other rows. The hints therefore show only while the rows are
+ * the saved shareholders, in the saved order, each with its saved ID number and business link.
+ * Once a row is added, removed, moved, or has its ID number or link changed, no row shows a hint
+ * until the list is saved; typing a salary or any other value keeps them.
  */
 export function payrollSalariesOfRows(
   rows: ReadonlyArray<Pick<ShareholderRow, 'idNumber' | 'businessId'>>,
   shareholders: readonly ShareholderData[],
 ): Array<PayrollSalaries | undefined> {
-  const byKey = new Map<string, Array<PayrollSalaries | undefined>>();
-  for (const shareholder of shareholders) {
+  const sameList =
+    rows.length === shareholders.length &&
+    rows.every((row, index) => payrollKey(row) === payrollKey(shareholders[index]));
+  if (!sameList) {
+    return rows.map(() => undefined);
+  }
+  return shareholders.map(shareholder => {
     const salaries: PayrollSalaries = {};
     if (shareholder.payrollSalaryMonths1To9 != null) {
       salaries.salaryMonths1To9 = shareholder.payrollSalaryMonths1To9;
@@ -59,17 +64,7 @@ export function payrollSalariesOfRows(
     if (shareholder.payrollSalaryMonths10To12 != null) {
       salaries.salaryMonths10To12 = shareholder.payrollSalaryMonths10To12;
     }
-    const key = payrollKey(shareholder);
-    const sameKey = byKey.get(key) ?? [];
-    sameKey.push(Object.keys(salaries).length > 0 ? salaries : undefined);
-    byKey.set(key, sameKey);
-  }
-  const taken = new Map<string, number>();
-  return rows.map(row => {
-    const key = payrollKey(row);
-    const position = taken.get(key) ?? 0;
-    taken.set(key, position + 1);
-    return byKey.get(key)?.[position];
+    return Object.keys(salaries).length > 0 ? salaries : undefined;
   });
 }
 

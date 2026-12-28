@@ -102,6 +102,8 @@ export const REPORT_1214_MAPPING_RULES = {
   payrollSalaryNegative: 'accounter.shareholders.payrollSalary.negative',
   /** warning: a blank salary is the sum of several workers that share the shareholder's ID. */
   payrollWorkersSummed: 'accounter.shareholders.payrollSalary.workersSummed',
+  /** warning: the row's link and its ID number name different workers; both were added up. */
+  payrollLinkAndIdNumberDiffer: 'accounter.shareholders.payrollSalary.linkAndIdNumberDiffer',
   /** warning: the shareholder's worker is counted for another row, so its salary stays blank. */
   payrollWorkerCountedElsewhere: 'accounter.shareholders.payrollSalary.workerCountedElsewhere',
 } as const;
@@ -253,24 +255,35 @@ export function shareholderPayrollSalariesForReport(
     const match = matches[index];
     const row = index + 1;
     const name = shareholder.fullName;
-    if (match.workerCountedForRow !== undefined) {
+    if (match.countedElsewhere) {
+      const otherRow = match.countedElsewhere.row + 1;
       issues.push(
         mappingIssue(
           REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
           'warning',
           `shareholders[${index}]`,
-          `Shareholder row ${row} (${name}): a worker with this ID number or linked business is already counted for shareholder row ${match.workerCountedForRow + 1}, so that worker's payroll salary is not reported here. If this shareholder was paid a salary, type it in the row's salary cells`,
+          match.countedElsewhere.by === 'link'
+            ? `Shareholder row ${row} (${name}): the worker this row is linked to is already counted for shareholder row ${otherRow}, so that worker's payroll salary is not part of this row's salary. If it belongs here, type the salary in the row's salary cells`
+            : `Shareholder row ${row} (${name}): a worker with this row's ID number is linked to shareholder row ${otherRow} and counted there, so that worker's payroll salary is not part of this row's salary. If it belongs here, type the salary in the row's salary cells`,
         ),
       );
     }
     if (match.paidWorkerIds.length > 1) {
+      const linkedId = match.linkedWorker?.nationalId;
       issues.push(
-        mappingIssue(
-          REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
-          'warning',
-          `shareholders[${index}]`,
-          `Shareholder row ${row} (${name}): ${match.paidWorkerIds.length} workers with a salary in ${shareholder.year} have this ID number or linked business, and their payroll salaries were added up. Check that they are the same person, or type the salary in the row's salary cells`,
-        ),
+        match.linkedWorker && linkedId !== shareholder.idNumber
+          ? mappingIssue(
+              REPORT_1214_MAPPING_RULES.payrollLinkAndIdNumberDiffer,
+              'warning',
+              `shareholders[${index}]`,
+              `Shareholder row ${row} (${name}): the row is linked to a worker whose ID number is ${linkedId ?? 'not set'}, and another worker has the row's ID number ${shareholder.idNumber}. The payroll salaries of both were added up, which is most likely not meant: fix the link or the ID number, or type the salary in the row's salary cells`,
+            )
+          : mappingIssue(
+              REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
+              'warning',
+              `shareholders[${index}]`,
+              `Shareholder row ${row} (${name}): ${match.paidWorkerIds.length} workers with a salary in ${shareholder.year} have this row's ID number, and their payroll salaries were added up. Check that they are the same person, or type the salary in the row's salary cells`,
+            ),
       );
     }
     if (!match.salary) {

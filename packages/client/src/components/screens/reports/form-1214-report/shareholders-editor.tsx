@@ -94,8 +94,8 @@ const NUMERIC_COLUMNS: Array<{
  * The shareholders of the year (form 1214 records 1020), edited locally and saved as a whole list:
  * the list order is the report order. A salary left blank is filled by the report from the
  * shareholder's payroll (the gross salary of its salary records), shown in the blank cell; a typed
- * salary replaces it. The payroll figure belongs to the saved ID number and business link: a row
- * that changes either shows none until it is saved. Format typos, repeated IDs and more than 99 rows are caught
+ * salary replaces it. The payroll figures belong to the saved list (its rows, their order, ID
+ * numbers and business links): once any of those changes, none is shown until the list is saved. Format typos, repeated IDs and more than 99 rows are caught
  * here, before the round trip: Save then shows every error and focuses the first instead of
  * sending. The generator reports the rest (the 100% dividend total among them) in the validation
  * panel.
