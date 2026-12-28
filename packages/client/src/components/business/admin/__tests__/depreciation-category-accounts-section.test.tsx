@@ -46,6 +46,12 @@ vi.mock('@/hooks/use-remove-depreciation-category-account.js', () => ({
   }),
 }));
 
+vi.mock('../depreciation-opening-reclassification-draft.js', () => ({
+  DepreciationOpeningReclassificationDraft: ({ year }: { year: number }) => (
+    <div data-testid="opening-draft">{year}</div>
+  ),
+}));
+
 type SelectStubProps = {
   data?: Array<{ value: string; label: string }>;
   value?: string | null;
@@ -192,6 +198,21 @@ describe('DepreciationCategoryAccountsSection', () => {
     [...container.querySelectorAll('button')].find(button =>
       ['Save', 'Replace'].includes(button.textContent ?? ''),
     )!;
+
+  it('opens the opening entry draft of a first year on request, and closes it again', () => {
+    render('accountant');
+    const yearButton = (year: string) =>
+      [...container.querySelectorAll('button')].find(button => button.textContent === year)!;
+    const draft = () => container.querySelector('[data-testid="opening-draft"]');
+
+    expect(draft()).toBeNull();
+    act(() => yearButton('2027').click());
+    expect(draft()?.textContent).toBe('2027');
+    act(() => yearButton('2025').click());
+    expect(draft()?.textContent).toBe('2025');
+    act(() => yearButton('2025').click());
+    expect(draft()).toBeNull();
+  });
 
   it('is shown to the owner and the accountant of the business in scope only', () => {
     render('employee');

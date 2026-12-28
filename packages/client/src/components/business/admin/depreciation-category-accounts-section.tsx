@@ -17,6 +17,7 @@ import { useSectionQuery } from '../../../relay/section-query.js';
 import { depreciationCategoryLabel } from '../../common/depreciation/depreciation-category-label.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
+import { DepreciationOpeningReclassificationDraft } from './depreciation-opening-reclassification-draft.js';
 
 const depreciationCategoryAccountsSectionQuery = graphql`
   query DepreciationCategoryAccountsSectionQuery {
@@ -93,6 +94,13 @@ function DepreciationCategoryAccountsCard(): ReactElement {
   // keep the saved accounts labelled even when the picker no longer offers them
   const knownTaxCategories = useMemo(
     () => rows?.map(row => row.accumulatedDepreciationTaxCategory) ?? [],
+    [rows],
+  );
+
+  // the opening entry draft is loaded only for the year the user opens
+  const [draftYear, setDraftYear] = useState<number | null>(null);
+  const firstYears = useMemo(
+    () => [...new Set(rows?.map(row => row.effectiveFromYear) ?? [])].sort((a, b) => a - b),
     [rows],
   );
 
@@ -229,6 +237,26 @@ function DepreciationCategoryAccountsCard(): ReactElement {
               {replaces ? t('Replace') : t('Save')}
             </Button>
           </div>
+        )}
+        {firstYears.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+            <span className="text-sm text-muted-foreground">{t('Opening entry draft:')}</span>
+            {firstYears.map(firstYear => (
+              <Button
+                key={firstYear}
+                type="button"
+                size="sm"
+                variant={draftYear === firstYear ? 'default' : 'outline'}
+                aria-pressed={draftYear === firstYear}
+                onClick={() => setDraftYear(draftYear === firstYear ? null : firstYear)}
+              >
+                {firstYear}
+              </Button>
+            ))}
+          </div>
+        )}
+        {draftYear !== null && firstYears.includes(draftYear) && (
+          <DepreciationOpeningReclassificationDraft year={draftYear} />
         )}
         <p className="text-xs text-muted-foreground">
           {t(
