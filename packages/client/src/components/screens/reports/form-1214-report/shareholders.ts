@@ -28,14 +28,29 @@ export type SalaryField = (typeof SALARY_FIELDS)[number];
 export type PayrollSalaries = Partial<Record<SalaryField, number>>;
 
 /**
- * The payroll salaries of the saved shareholders, by ID number as the server stores it (zero-padded
- * to 9 digits), so a row keeps its payroll figures through an edit and a save, which gives it a new
- * row ID. Shareholders payroll has no salary for are left out.
+ * What the server matches a shareholder's worker by: the ID number as it is stored (zero-padded to
+ * 9 digits) and the linked business. A row that changes either one is, for payroll, another
+ * shareholder until it is saved.
  */
-export function payrollSalariesByIdNumber(
+function payrollKey(row: { idNumber: string; businessId?: string | null }): string {
+  return `${row.idNumber.trim().padStart(9, '0')}|${row.businessId ?? ''}`;
+}
+
+/**
+ * The payroll salaries of each editor row, by the row's position: those the server gave the saved
+ * shareholder with the row's ID number and linked business, `undefined` when it gave none. Row IDs
+ * cannot be used, as a save gives every row a new one.
+ *
+ * Saved shareholders that share both (two rows on a placeholder ID, say) are handed out in order,
+ * one each: the server gives a worker's salary to one of them only, and the other must not show it.
+ * A row whose ID number or business link was edited matches nothing until it is saved, so no stale
+ * figure is shown for it.
+ */
+export function payrollSalariesOfRows(
+  rows: ReadonlyArray<Pick<ShareholderRow, 'idNumber' | 'businessId'>>,
   shareholders: readonly ShareholderData[],
-): Map<string, PayrollSalaries> {
-  const byIdNumber = new Map<string, PayrollSalaries>();
+): Array<PayrollSalaries | undefined> {
+  const byKey = new Map<string, Array<PayrollSalaries | undefined>>();
   for (const shareholder of shareholders) {
     const salaries: PayrollSalaries = {};
     if (shareholder.payrollSalaryMonths1To9 != null) {
@@ -44,20 +59,18 @@ export function payrollSalariesByIdNumber(
     if (shareholder.payrollSalaryMonths10To12 != null) {
       salaries.salaryMonths10To12 = shareholder.payrollSalaryMonths10To12;
     }
-    const idNumber = shareholder.idNumber.padStart(9, '0');
-    if (Object.keys(salaries).length > 0 && !byIdNumber.has(idNumber)) {
-      byIdNumber.set(idNumber, salaries);
-    }
+    const key = payrollKey(shareholder);
+    const sameKey = byKey.get(key) ?? [];
+    sameKey.push(Object.keys(salaries).length > 0 ? salaries : undefined);
+    byKey.set(key, sameKey);
   }
-  return byIdNumber;
-}
-
-/** The payroll salaries of an editor row: those of the saved shareholder with the row's ID. */
-export function payrollSalariesOfRow(
-  row: Pick<ShareholderRow, 'idNumber'>,
-  byIdNumber: ReadonlyMap<string, PayrollSalaries>,
-): PayrollSalaries | undefined {
-  return byIdNumber.get(row.idNumber.trim().padStart(9, '0'));
+  const taken = new Map<string, number>();
+  return rows.map(row => {
+    const key = payrollKey(row);
+    const position = taken.get(key) ?? 0;
+    taken.set(key, position + 1);
+    return byKey.get(key)?.[position];
+  });
 }
 
 /** The numeric fields of a shareholder, edited as text so a half-typed number survives. */

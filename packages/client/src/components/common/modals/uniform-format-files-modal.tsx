@@ -9,6 +9,8 @@ import { UniformFormatDocument } from '../../../gql/graphql.js';
 import { downloadFile, type TimelessDateString } from '../../../helpers/index.js';
 import { encodeIso88598 } from '../../../helpers/iso-8859-8.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
+import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../providers/urql-error-handler.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -27,6 +29,7 @@ import { Label } from '../../ui/label.js';
     uniformFormat(fromDate: $fromDate, toDate: $toDate) {
       bkmvdata
       ini
+      warnings
     }
   }
 `;
@@ -46,10 +49,13 @@ export function UniformFormatFilesDownloadModal({
   const [toDate, setToDate] = useState<TimelessDateString>(defaultToDate);
   const [isLoading, setIsLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   const [uniformFormatResult, refetchUniformFormat] = useQuery({
     pause: true,
     query: UniformFormatDocument,
+    // a failure is shown in the dialog, so it does not also raise the global toast
+    context: SUPPRESS_ERROR_TOAST_CONTEXT,
     variables: {
       fromDate,
       toDate,
@@ -60,14 +66,18 @@ export function UniformFormatFilesDownloadModal({
     // Handle the query result when it changes
     if (isLoading && !uniformFormatResult.fetching) {
       if (uniformFormatResult.error) {
-        setFormError(t('Failed to fetch uniform format data. Please try again.'));
+        // what the server refuses an export for is written for the user, and arrives translated
+        setFormError(
+          uniformFormatResult.error.graphQLErrors[0]?.message ??
+            t('Failed to fetch uniform format data. Please try again.'),
+        );
         console.error('GraphQL error:', uniformFormatResult.error);
         setIsLoading(false);
         return;
       }
 
       if (uniformFormatResult.data?.uniformFormat) {
-        const { bkmvdata, ini } = uniformFormatResult.data.uniformFormat;
+        const { bkmvdata, ini, warnings: fileWarnings } = uniformFormatResult.data.uniformFormat;
 
         if (!bkmvdata || !ini) {
           setFormError(t('Incomplete data received from the server. Please try again.'));
@@ -86,10 +96,15 @@ export function UniformFormatFilesDownloadModal({
           downloadFile(iniFile);
           setTimeout(() => downloadFile(bkmvdataFile), 100); // Small delay to avoid browser blocking
 
-          // Close modal and reset form
-          onOpenChange(false);
-          setFromDate(defaultFromDate);
-          setToDate(defaultToDate);
+          if (fileWarnings.length > 0) {
+            // the files are downloaded; the dialog stays open to say what to know about them
+            setWarnings(fileWarnings);
+          } else {
+            // Close modal and reset form
+            onOpenChange(false);
+            setFromDate(defaultFromDate);
+            setToDate(defaultToDate);
+          }
         } catch (error) {
           setFormError(t('Failed to encode the files. Please try again.'));
           console.error('Encoding error:', error);
@@ -114,6 +129,7 @@ export function UniformFormatFilesDownloadModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    setWarnings([]);
 
     if (!fromDate || !toDate) {
       setFormError(t('Please select both from and to dates'));
@@ -153,6 +169,7 @@ export function UniformFormatFilesDownloadModal({
         setFromDate(defaultFromDate);
         setToDate(defaultToDate);
         setFormError('');
+        setWarnings([]);
       }
     }
   };
@@ -196,7 +213,28 @@ export function UniformFormatFilesDownloadModal({
           </div>
 
           {formError && (
-            <div className="text-sm text-red-600 bg-red-50 p-3 rounded-md">{formError}</div>
+            <div
+              role="alert"
+              className="max-h-64 overflow-y-auto whitespace-pre-line break-words text-sm text-red-600 bg-red-50 p-3 rounded-md"
+            >
+              {formError}
+            </div>
+          )}
+
+          {warnings.length > 0 && (
+            <div
+              role="status"
+              className="max-h-64 overflow-y-auto break-words text-sm text-amber-800 bg-amber-50 p-3 rounded-md"
+            >
+              <p className="font-medium">
+                {t('The files were downloaded. Before you hand them over, note:')}
+              </p>
+              <ul className="mt-1 list-disc space-y-1 ps-5">
+                {warnings.map(warning => (
+                  <li key={warning}>{serverText(warning)}</li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <DialogFooter className="gap-2">

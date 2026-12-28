@@ -22,6 +22,7 @@ import {
 } from '../helpers/securities-context.helper.js';
 import type {
   AdminContext,
+  IGetAdminContextForUpdateQuery,
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
   IGetAdminContextWithSecurityBusinessesQuery,
@@ -410,6 +411,18 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
 /** Locks the row, so concurrent patches of the jsonb document apply one after the other */
 const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
   SELECT securities_context
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR UPDATE;
+`;
+
+/**
+ * The whole stored row, locked: what a change of the settings is checked against and logged from,
+ * so two changes of one business apply one after the other
+ */
+const getAdminContextForUpdate = sql<IGetAdminContextForUpdateQuery>`
+  SELECT *
   FROM accounter_schema.businesses_admin
   WHERE id = $ownerId!
     AND default_tax_category_id IS NOT NULL
@@ -950,6 +963,25 @@ export class AdminContextProvider {
       });
     }
     return current.ledger_lock ?? null;
+  }
+
+  /**
+   * The stored admin-context row of the request's owner, read inside the caller's transaction with
+   * the row locked until that transaction ends: the settings as they are stored, not as the
+   * request cached them. It is the row `getLedgerLockForUpdate` locks, so the same ordering rule
+   * holds: take it before any ledger write lock.
+   */
+  public async getStoredRowForUpdate(
+    client: Parameters<typeof getAdminContextForUpdate.run>[1],
+  ): Promise<IGetAdminContextsResult> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [row] = await getAdminContextForUpdate.run({ ownerId }, client);
+    if (!row) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return row;
   }
 
   /**

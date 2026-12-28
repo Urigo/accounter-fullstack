@@ -375,6 +375,42 @@ describe('manual tax-adjustment amounts', () => {
     expect(issues[0].message).not.toContain('1214');
   });
 
+  it('warns that a manual amount on 190 may hold the excess expenses line 110 now reports', () => {
+    // fines 2000 and excess expenses 1500: 190 was 3500 before the excess moved to 110. A manual
+    // 190 = 3300 with 160 = 200 was balanced then; now 110 adds the 1500 a second time
+    const withExcess = { ...inputs, fines: 2000, salaryExcessExpenses: 1500, taxableIncome: 4500 };
+    const overrides = { '190': 3300, '160': 200 };
+    const entries = taxAdjustmentWithOverrides(withExcess, overrides);
+    expect(entries.find(entry => entry.code === 110)?.amount).toBe(1500);
+    expect(entries.find(entry => entry.code === 500)).toMatchObject({
+      amount: 6000,
+      computedAmount: 4500,
+    });
+    const issues = taxAdjustmentIssues(entries, overrides);
+    expect(issues.map(issue => [issue.severity, issue.path])).toEqual([
+      ['ERROR', 'taxAdjustment.400'],
+      ['ERROR', 'taxAdjustment.500'],
+      ['WARNING', 'taxAdjustment.190'],
+    ]);
+    expect(issues[2].message).toBe(
+      'Line 190 has a manual amount, and the excess expenses of 1,500 are now reported on line 110 instead of inside line 190. If the manual amount of line 190 includes them, they are counted twice: enter line 190 again without the excess expenses.',
+    );
+
+    // re-entered without the excess: taxable income is back on the tax computation, so nothing
+    // is counted twice and the warning goes
+    const reentered = { '190': 1800, '160': 200 };
+    expect(
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, reentered), reentered),
+    ).toEqual([]);
+
+    // no excess expenses, or a manual 110 of its own: nothing to warn about
+    expect(
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, { '190': 0 }), { '190': 0 }),
+    ).toEqual([]);
+    const both = { '190': 2000, '110': 1500 };
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, both), both)).toEqual([]);
+  });
+
   it('accepts manual amounts that leave taxable income where the tax computation has it', () => {
     // 181 and 200 cancel out: 370, 400 and 500 stay as computed
     const overrides = { '181': 40, '200': 40 };

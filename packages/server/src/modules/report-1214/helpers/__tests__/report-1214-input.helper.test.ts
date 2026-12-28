@@ -14,6 +14,7 @@ import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
+import { payrollSalariesByWorker } from '../shareholder-payroll-salary.helper.js';
 import {
   assembleReport1214Input,
   parseIsraeliPhone,
@@ -846,6 +847,17 @@ describe('assembleReport1214Input', () => {
         source: 'OVERRIDE',
         computedAmount: 1500,
       });
+      // the override is used, and the report says that it replaces a different computed amount
+      expect(overridden.mappingIssues).toContainEqual(
+        expect.objectContaining({
+          ruleId: REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+          severity: 'info',
+          code: '072',
+        }),
+      );
+      expect(ruleIds(computed.mappingIssues)).not.toContain(
+        REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+      );
     });
 
     it('fills the required 263 so a report with no override of it validates', () => {
@@ -892,6 +904,244 @@ describe('assembleReport1214Input', () => {
       expect.objectContaining({ salaryMonths1To9: 90_000, salaryMonths10To12: 0 }),
       expect.not.objectContaining({ salaryMonths1To9: expect.anything() }),
     ]);
+  });
+
+  it('files a payroll salary that has agorot as whole shekels, which the form accepts', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const { input } = assemble({
+      payroll: {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: payrollSalariesByWorker(
+          [
+            {
+              month: '2025-03',
+              employee_id: workerId,
+              base_salary: '10000',
+              travel_and_subsistence: '250.55',
+            },
+            { month: '2025-11', employee_id: workerId, base_salary: '10000.49' },
+          ],
+          2025,
+        ),
+      },
+    });
+    expect(input!.shareholders[0]).toMatchObject({
+      salaryMonths1To9: 10_251,
+      salaryMonths10To12: 10_000,
+    });
+    // a fraction is a field.integer error on the shareholder, and the file is not produced
+    expect(
+      validate1214(input).errors.filter(error => error.path.startsWith('shareholders')),
+    ).toEqual([]);
+  });
+
+  describe('payroll salaries of shareholders', () => {
+    const workerId = '00000000-0000-0000-0000-0000000000cc';
+    const otherWorkerId = '00000000-0000-0000-0000-0000000000cd';
+    const shareholderIssues = (build: ReturnType<typeof assemble>) => {
+      const { errors, warnings } = collectReport1214Issues(build);
+      const ofShareholders = (issue: { path: string }) => issue.path.startsWith('shareholders');
+      return { errors: errors.filter(ofShareholders), warnings: warnings.filter(ofShareholders) };
+    };
+
+    it('passes validate1214 with salaries derived from payroll records', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({ id: 'sh-2', idNumber: '000000018', dividendRightsPercent: 40 }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '12345678-2' },
+            { business_id: otherWorkerId, national_id: '18' },
+          ],
+          salariesByWorker: payrollSalariesByWorker(
+            [
+              { month: `${YEAR}-02`, employee_id: workerId, base_salary: '12000.40', bonus: '99.9' },
+              { month: `${YEAR}-12`, employee_id: workerId, base_salary: '12000.40' },
+              { month: `${YEAR}-06`, employee_id: otherWorkerId, base_salary: '7000' },
+            ],
+            YEAR,
+          ),
+        },
+      });
+      expect(build.input!.shareholders).toEqual([
+        expect.objectContaining({ salaryMonths1To9: 12_100, salaryMonths10To12: 12_000 }),
+        expect.objectContaining({ salaryMonths1To9: 7000, salaryMonths10To12: 0 }),
+      ]);
+      expect(validate1214(build.input).errors.filter(e => e.path.startsWith('shareholders'))).toEqual(
+        [],
+      );
+      expect(shareholderIssues(build)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('blocks the file over a negative payroll salary with an error that names the row and the months', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '000000018',
+            fullName: 'דנה לדוגמה',
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll: {
+          workers: [{ business_id: workerId, national_id: '000000018' }],
+          salariesByWorker: payrollSalariesByWorker(
+            [
+              { month: `${YEAR}-03`, employee_id: workerId, base_salary: '8000' },
+              // a correction month
+              { month: `${YEAR}-11`, employee_id: workerId, base_salary: '-1500.5' },
+            ],
+            YEAR,
+          ),
+        },
+      });
+      // the good months are filed, the negative ones are left out rather than clamped
+      expect(build.input!.shareholders[1]).toMatchObject({ salaryMonths1To9: 8000 });
+      expect(build.input!.shareholders[1]).not.toHaveProperty('salaryMonths10To12');
+      // one error, ours: the generator has no negative field to complain about
+      expect(shareholderIssues(build).errors).toEqual([
+        {
+          ruleId: REPORT_1214_MAPPING_RULES.payrollSalaryNegative,
+          severity: 'error',
+          path: 'shareholders[1].salaryMonths10To12',
+          message:
+            'Shareholder row 2 (דנה לדוגמה): the payroll salary of months 10-12 is negative (-1501), and form 1214 takes no negative salary, so it was left out. Type the salary of months 10-12 in this row by hand (0 when none was paid)',
+        },
+      ]);
+      // a mapping error is what the file resolver refuses on
+      expect(build.mappingIssues.some(issue => issue.severity === 'error')).toBe(true);
+    });
+
+    it('does not report a negative payroll salary that a typed salary replaces', () => {
+      const build = assemble({
+        shareholders: [shareholder({ salaryMonths10To12: 0 })],
+        payroll: {
+          workers: [{ business_id: workerId, national_id: '123456782' }],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 8000, salaryMonths10To12: -1501 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 8000,
+        salaryMonths10To12: 0,
+      });
+      expect(shareholderIssues(build)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('adds up two workers with the ID number of one shareholder, and says so', () => {
+      const build = assemble({
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '123456782' },
+            { business_id: otherWorkerId, national_id: '123456782' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 50_000, salaryMonths10To12: 0 }],
+            [otherWorkerId, { salaryMonths1To9: 10_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      expect(build.input!.shareholders[0]).toMatchObject({
+        salaryMonths1To9: 60_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
+            path: 'shareholders[0]',
+            message: expect.stringContaining(
+              `Shareholder row 1 (ישראל ישראלי): 2 workers with a salary in ${YEAR}`,
+            ),
+          }),
+        ],
+      });
+    });
+
+    it('files the salary of one worker on one row only, and says which row lost it', () => {
+      const payroll = {
+        workers: [{ business_id: workerId, national_id: '123456782' }],
+        salariesByWorker: new Map([
+          [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+        ]),
+      };
+      const build = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '999999964',
+            businessId: workerId,
+            fullName: 'אחזקות לדוגמה',
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll,
+      });
+      // the linked row has it; the row that only carries the ID number does not
+      expect(build.input!.shareholders[0]).not.toHaveProperty('salaryMonths1To9');
+      expect(build.input!.shareholders[1]).toMatchObject({
+        salaryMonths1To9: 90_000,
+        salaryMonths10To12: 30_000,
+      });
+      expect(shareholderIssues(build)).toEqual({
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            ruleId: REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
+            path: 'shareholders[0]',
+            message: expect.stringContaining('already counted for shareholder row 2'),
+          }),
+        ],
+      });
+
+      // with both salaries typed on the row that lost the worker, there is nothing to say
+      const typed = assemble({
+        shareholders: [
+          shareholder({ dividendRightsPercent: 60, salaryMonths1To9: 0, salaryMonths10To12: 0 }),
+          shareholder({
+            id: 'sh-2',
+            idNumber: '999999964',
+            businessId: workerId,
+            dividendRightsPercent: 40,
+          }),
+        ],
+        payroll,
+      });
+      expect(shareholderIssues(typed)).toEqual({ errors: [], warnings: [] });
+    });
+
+    it('gives no payroll salary to placeholder and all-zero IDs', () => {
+      const build = assemble({
+        shareholders: [
+          shareholder({ idNumber: '999999964', dividendRightsPercent: 30 }),
+          shareholder({ id: 'sh-2', idNumber: '999999964', dividendRightsPercent: 30 }),
+          shareholder({ id: 'sh-3', idNumber: '000000000', dividendRightsPercent: 40 }),
+        ],
+        payroll: {
+          workers: [
+            { business_id: workerId, national_id: '999999964' },
+            { business_id: otherWorkerId, national_id: '0' },
+          ],
+          salariesByWorker: new Map([
+            [workerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+            [otherWorkerId, { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 }],
+          ]),
+        },
+      });
+      for (const filed of build.input!.shareholders) {
+        expect(filed).not.toHaveProperty('salaryMonths1To9');
+        expect(filed).not.toHaveProperty('salaryMonths10To12');
+      }
+      expect(
+        build.mappingIssues.filter(issue => issue.ruleId.includes('payrollSalary')),
+      ).toEqual([]);
+    });
   });
 
   it('maps shareholders to the generator shape', () => {

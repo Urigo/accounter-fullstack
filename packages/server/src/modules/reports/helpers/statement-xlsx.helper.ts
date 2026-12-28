@@ -239,5 +239,21 @@ export function taxReportSheets(
   years: readonly TaxReportYearProto[],
   context: StatementContext,
 ): XlsxSheet[] {
-  return statementSheets(TAX_LINES, years, context);
+  const sheets = statementSheets(TAX_LINES, years, context);
+  // what the screen shows above the table: without it the file would present figures the report
+  // itself calls unreliable
+  const warnings = years.flatMap(({ year, warnings }) => warnings.map(text => ({ year, text })));
+  if (warnings.length > 0) {
+    sheets.push(
+      xlsxSheet<(typeof warnings)[number]>({
+        name: 'Warnings',
+        columns: [
+          { heading: 'Year', width: 8, kind: 'integer', value: row => row.year },
+          { heading: 'Warning', width: 140, kind: 'text', value: row => row.text },
+        ],
+        rows: warnings,
+      }),
+    );
+  }
+  return sheets;
 }

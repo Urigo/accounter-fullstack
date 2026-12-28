@@ -713,6 +713,180 @@ describe('report1214', () => {
     expect(parsed.report.rdInvestments).toHaveLength(2);
   });
 
+  it('computes code 072 from the excess expenses in the books, warns about a trip that is in no year, and notes an override', async () => {
+    const TRIP_NAME = 'Report 1214 undated trip';
+    const tripId = makeUUID('business-trip', 'report-1214-undated-trip');
+    const excessId = makeUUID('tax-category', 'report-1214-salary-excess');
+    const bankId = makeUUID('tax-category', 'report-1214-excess-bank');
+    const chargeId = makeUUID('charge', 'report-1214-excess-books');
+    const entities: Array<[id: string, name: string, sortCode: number]> = [
+      [excessId, 'Report 1214 salary excess expenses', 940],
+      [bankId, 'Report 1214 excess bank', 110],
+    ];
+    const removeBooks = async (client: PoolClient) => {
+      await client.query(
+        `UPDATE ${qualifyTable('businesses_admin')} admin
+            SET salary_excess_expenses_tax_category_id = seeded.salary_excess_expenses_tax_category_id
+           FROM ${qualifyTable('businesses_admin')} seeded
+          WHERE admin.id = $1 AND seeded.id = $2`,
+        [OWNER_ID, SEEDED_ADMIN_ID],
+      );
+      await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
+        OWNER_ID,
+      ]);
+      await client.query(
+        `DELETE FROM ${qualifyTable('business_trip_charges')} WHERE charge_id = $1`,
+        [chargeId],
+      );
+      await client.query(`DELETE FROM ${qualifyTable('business_trips')} WHERE id = $1`, [tripId]);
+      await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [chargeId]);
+      for (const [id, , sortCode] of entities) {
+        await client.query(`DELETE FROM ${qualifyTable('tax_categories')} WHERE id = $1`, [id]);
+        await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [id]);
+        await client.query(
+          `DELETE FROM ${qualifyTable('sort_codes')} WHERE key = $1 AND owner_id = $2`,
+          [sortCode, OWNER_ID],
+        );
+      }
+    };
+    await withSuperuserClient(async client => {
+      await removeBooks(client);
+      for (const [id, name, sortCode] of entities) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('sort_codes')} (key, name, owner_id) VALUES ($1, $2, $3)`,
+          [sortCode, name, OWNER_ID],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code)
+           VALUES ($1, $2, 'tax_category', $3, $4)`,
+          [id, name, OWNER_ID, sortCode],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('tax_categories')} (id, owner_id) VALUES ($1, $2)`,
+          [id, OWNER_ID],
+        );
+      }
+      await client.query(
+        `UPDATE ${qualifyTable('businesses_admin')}
+            SET salary_excess_expenses_tax_category_id = $2 WHERE id = $1`,
+        [OWNER_ID, excessId],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
+        [chargeId, OWNER_ID, 'Report 1214 excess expenses'],
+      );
+      // an invented amount: 1,500.40 of salary expenses that are not deductible
+      await client.query(
+        `INSERT INTO ${qualifyTable('ledger_records')}
+           (owner_id, charge_id, debit_entity1, debit_local_amount1, credit_entity1,
+            credit_local_amount1, currency, invoice_date, value_date)
+         VALUES ($1, $2, $3, 1500.40, $4, 1500.40, 'ILS', $5, $5)`,
+        [OWNER_ID, chargeId, excessId, bankId, `${YEAR}-06-30`],
+      );
+      // a trip without attendees, so without dates, whose charge is booked in the year: nothing
+      // summarises it, and its excess expenses are in no tax computation
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_trips')} (id, name, owner_id) VALUES ($1, $2, $3)`,
+        [tripId, TRIP_NAME, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_trip_charges')} (charge_id, business_trip_id, owner_id)
+         VALUES ($1, $2, $3)`,
+        [chargeId, tripId, OWNER_ID],
+      );
+    });
+
+    try {
+      const code072 = async () => {
+        const { report1214: report } = await execute<{ report1214: AmountsReport }>(
+          AMOUNTS_QUERY,
+          { ownerId: OWNER_ID, year: YEAR },
+        );
+        return {
+          row: report.amounts.find(row => row.code === '072'),
+          notes: report.validation.warnings
+            .map(({ ruleId }) => ruleId)
+            .filter(ruleId => ruleId.startsWith('accounter.amounts.excess')),
+          report,
+        };
+      };
+
+      // the profile's amount overrides do not name 072: the books fill it
+      await updateProfile(completeProfile);
+      await setShareholders(shareholdersInput);
+      const computed = await code072();
+      expect(computed.row).toEqual({
+        code: '072',
+        amount: 1500,
+        source: 'COMPUTED',
+        computedAmount: 1500,
+        defaultAmount: 0,
+        label: 'הוצאות עודפות לפי סעיף 181ב',
+      });
+      // the trip is named on 072, in the tax report and on line 110 of form 6111
+      expect(computed.notes).toEqual(['accounter.amounts.excessExpensesIncomplete']);
+      expect(computed.report.validation.errors).toEqual([]);
+      const { taxReport } = await execute<{ taxReport: { report: { warnings: string[] } } }>(
+        /* GraphQL */ `
+          query Report1214TaxReportWarningsTest($year: Int!) {
+            taxReport(reportYear: $year, referenceYears: []) {
+              report {
+                warnings
+              }
+            }
+          }
+        `,
+        { year: YEAR },
+      );
+      expect(taxReport.report.warnings).toEqual([
+        `The excess expenses of ${YEAR} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${TRIP_NAME}. Complete the trips' attendees, dates and expenses`,
+      ]);
+      const { shaam6111 } = await execute<{
+        shaam6111: {
+          validation: { issues: Array<{ severity: string; path: string; message: string }> };
+        };
+      }>(
+        /* GraphQL */ `
+          query Report1214Shaam6111WarningsTest($year: Int!, $businessId: UUID) {
+            shaam6111(year: $year, businessId: $businessId) {
+              validation {
+                issues {
+                  severity
+                  path
+                  message
+                }
+              }
+            }
+          }
+        `,
+        { year: YEAR, businessId: OWNER_ID },
+      );
+      expect(shaam6111.validation.issues).toContainEqual({
+        severity: 'WARNING',
+        path: 'taxAdjustment.110',
+        message: taxReport.report.warnings[0],
+      });
+      const parsed = parse1214(
+        new Uint8Array(Buffer.from(computed.report.file!.encodedContent, 'base64')),
+      );
+      expect(parsed.report.amounts).toMatchObject({ '072': 1500 });
+
+      // a 0 typed before the books computed the code replaces it, and the report says so
+      await updateProfile({
+        ...completeProfile,
+        amountOverrides: [...completeProfile.amountOverrides, { code: '072', amount: 0 }],
+      });
+      const overridden = await code072();
+      expect(overridden.row).toMatchObject({ amount: 0, source: 'OVERRIDE', computedAmount: 1500 });
+      expect(overridden.notes).toEqual([
+        'accounter.amounts.excessExpensesIncomplete',
+        'accounter.amounts.excessExpensesOverridden',
+      ]);
+    } finally {
+      await withSuperuserClient(removeBooks);
+    }
+  });
+
   it('lets an override replace the computed amount, and still shows the computed one', async () => {
     await updateProfile({
       ...completeProfile,
