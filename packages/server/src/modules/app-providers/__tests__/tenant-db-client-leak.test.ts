@@ -396,7 +396,8 @@ describe('TenantAwareDBClient connection-leak safeguards', () => {
     // Under a saturated pool a read can wait in pool.connect() for seconds. If
     // the request ends meanwhile, dispose() finds no connection to release and
     // only marks the client disposed — so the one that arrives later must not
-    // be kept, or it stays checked out until the watchdog reclaims it.
+    // be kept, or it stays checked out until Postgres ends the session. The
+    // watchdog would not help: it only calls dispose() again.
     let grant!: (connection: PoolClient) => void;
     const dbProvider = {
       pool: { connect: () => new Promise<PoolClient>(resolve => (grant = resolve)) },
