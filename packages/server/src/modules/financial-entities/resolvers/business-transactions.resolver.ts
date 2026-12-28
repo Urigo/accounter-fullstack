@@ -1,20 +1,83 @@
 import { GraphQLError } from 'graphql';
-import type { Resolvers } from '../../../__generated__/types.js';
+import type { Injector } from 'graphql-modules';
+import type {
+  BusinessTransactionsFilter,
+  FinancialAmount,
+  Resolvers,
+} from '../../../__generated__/types.js';
 import { Currency } from '../../../shared/enums.js';
 import {
   compareTimelessDates,
   formatFinancialAmount,
   minTimelessDate,
 } from '../../../shared/helpers/index.js';
-import type { BusinessTransactionProto } from '../../../shared/types/index.js';
+import type { BusinessTransactionProto, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
-import { handleBusinessTransaction } from '../helpers/business-transactions.helper.js';
+import {
+  accountOpeningBalance,
+  handleBusinessTransaction,
+  isProfitLossSortCode,
+} from '../helpers/business-transactions.helper.js';
 import { hashLedgerFingerprint } from '../helpers/ledger-fingerprint.helper.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import type { FinancialEntitiesModule, IGetBusinessesByIdsResult } from '../types.js';
 import { businessTransactionsSumFromLedgerRecords } from './business-transactions-sum-from-ledger-records.resolver.js';
+
+/**
+ * The opening balance of an account card: the filters name one account, a from date and at most
+ * one owner. See `accountOpeningBalance` for the rule.
+ */
+async function cardOpeningBalance(
+  injector: Injector,
+  filters: BusinessTransactionsFilter | null | undefined,
+): Promise<FinancialAmount | null> {
+  const { businessIDs, fromDate, ownerIds } = filters ?? {};
+  if (businessIDs?.length !== 1 || !fromDate || (ownerIds?.length ?? 0) > 1) {
+    return null;
+  }
+  const [accountId] = businessIDs;
+  const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const ownerId = ownerIds?.[0] ?? adminContext.ownerId;
+  const yearStart = `${fromDate.slice(0, 4)}-01-01` as TimelessDateString;
+
+  const balancesBefore = async (beforeDate: TimelessDateString) => {
+    const rows = await injector
+      .get(LedgerProvider)
+      .getLedgerBalancesBeforeDate({ beforeDate, ownerId });
+    const balances = new Map<string, number>();
+    for (const { entity_id, sum } of rows) {
+      if (entity_id) {
+        balances.set(entity_id, Number(sum ?? '0'));
+      }
+    }
+    return balances;
+  };
+  const balancesBeforePeriod = await balancesBefore(fromDate);
+  const balancesBeforeYear =
+    fromDate === yearStart ? balancesBeforePeriod : await balancesBefore(yearStart);
+
+  const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+  const profitLossEntityIds = new Set(
+    entities.filter(entity => isProfitLossSortCode(entity.sort_code)).map(entity => entity.id),
+  );
+
+  return formatFinancialAmount(
+    accountOpeningBalance({
+      accountId,
+      balancesBeforePeriod,
+      balancesBeforeYear,
+      isProfitLossEntity: entityId => profitLossEntityIds.has(entityId),
+      // the setting belongs to the request's business: another owner's books do not use it
+      retainedEarningsAccountId:
+        ownerId === adminContext.ownerId
+          ? adminContext.general.taxCategories.retainedEarningsTaxCategoryId
+          : null,
+    }),
+    adminContext.defaultLocalCurrency,
+  );
+}
 
 export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
   Pick<
@@ -134,6 +197,7 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         }
 
         return {
+          openingBalance: await cardOpeningBalance(context.injector, filters),
           businessTransactions: rawTransactions.sort((a, b) => {
             const dateA = chargeDates.get(a.chargeId);
             const dateB = chargeDates.get(b.chargeId);

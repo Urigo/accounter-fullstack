@@ -122,7 +122,11 @@ async function ledgerWorkbook(): Promise<Record<string, SheetRecords>> {
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({ ownerId: 'owner', defaultLocalCurrency: 'ILS' }),
+        getVerifiedAdminContext: async () => ({
+          ownerId: 'owner',
+          defaultLocalCurrency: 'ILS',
+          general: { taxCategories: { retainedEarningsTaxCategoryId: null } },
+        }),
       },
     ],
     [

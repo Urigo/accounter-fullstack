@@ -19,6 +19,7 @@ import {
   applyOpeningBalances,
   handleBusinessLedgerRecord,
   isProfitLossSortCode,
+  transferIncomeToRetainedEarnings,
 } from '../helpers/business-transactions.helper.js';
 import { ledgerFingerprintTuple } from '../helpers/ledger-fingerprint.helper.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -38,6 +39,7 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     type,
     includeRevaluation = true,
     includeOpeningBalances = false,
+    afterIncomeTransfer = false,
   } = filters || {};
   const isFilteredByFinancialEntities = !!businessIDs?.length || type;
 
@@ -97,13 +99,14 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     const openingDate =
       includeOpeningBalances && fromDate ? addDaysToTimelessDate(fromDate, -1) : null;
 
-    const [{ defaultLocalCurrency }, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
+    const [adminContext, financialEntitiesIDs, ledgerRecords, priorLedgerRecords] =
       await Promise.all([
         injector.get(AdminContextProvider).getVerifiedAdminContext(),
         financialEntitiesIDsPromise(),
         ledgerRecordsPromise(),
         openingDate ? ledgerRecordsPromise({ toDate: openingDate }) : Promise.resolve(null),
       ]);
+    const { defaultLocalCurrency } = adminContext;
 
     const sumLedgerRecords = (
       records: typeof ledgerRecords,
@@ -203,38 +206,89 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
       date: toDate || todayTimelessDate(),
     });
 
-    if (!priorLedgerRecords || !openingDate) {
+    // the revaluation at the end of the previous period is part of its closing balances
+    const priorSums =
+      priorLedgerRecords && openingDate
+        ? sumLedgerRecords(priorLedgerRecords, { include: true, date: openingDate })
+        : null;
+
+    if (!priorSums && !afterIncomeTransfer) {
       return {
         __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
         businessTransactionsSum: Object.values(periodSums),
         priorYearsResult: null,
+        periodResult: null,
+        retainedEarningsAccount: null,
       };
     }
 
-    // the revaluation at the end of the previous period is part of its closing balances
-    const priorSums = sumLedgerRecords(priorLedgerRecords, { include: true, date: openingDate });
-
-    const priorEntities = await injector
+    const configuredRetainedEarningsId =
+      adminContext.general.taxCategories.retainedEarningsTaxCategoryId;
+    const entities = await injector
       .get(FinancialEntitiesProvider)
-      .getFinancialEntityByIdLoader.loadMany(Object.keys(priorSums));
+      .getFinancialEntityByIdLoader.loadMany([
+        ...new Set([
+          ...Object.keys(periodSums),
+          ...Object.keys(priorSums ?? {}),
+          ...(configuredRetainedEarningsId ? [configuredRetainedEarningsId] : []),
+        ]),
+      ]);
     const profitLossEntityIds = new Set<string>();
-    for (const entity of priorEntities) {
+    for (const entity of entities) {
       if (entity && !(entity instanceof Error) && isProfitLossSortCode(entity.sort_code)) {
         profitLossEntityIds.add(entity.id);
       }
     }
+    const isProfitLossEntity = (entityId: string) => profitLossEntityIds.has(entityId);
 
-    const { sums, priorYearsResult } = applyOpeningBalances(
-      periodSums,
-      priorSums,
-      entityId => profitLossEntityIds.has(entityId),
-      defaultLocalCurrency,
-    );
+    // The retained earnings account carries the computed amounts on its own row when it can: it is
+    // the account of the business whose books are summed, it is a balance sheet account, and the
+    // report is not narrowed to accounts that leave it out. Otherwise they are returned alone, for
+    // lines of their own, and nothing fails.
+    const retainedEarningsAccountId =
+      configuredRetainedEarningsId &&
+      !isProfitLossEntity(configuredRetainedEarningsId) &&
+      (ownerIds ?? []).every(ownerId => ownerId === adminContext.ownerId) &&
+      (!isFilteredByFinancialEntities ||
+        financialEntitiesIDs.includes(configuredRetainedEarningsId))
+        ? configuredRetainedEarningsId
+        : null;
+
+    let sums = periodSums;
+    let priorYearsResult: number | null = null;
+    if (priorSums) {
+      ({ sums, priorYearsResult } = applyOpeningBalances(
+        sums,
+        priorSums,
+        isProfitLossEntity,
+        defaultLocalCurrency,
+        retainedEarningsAccountId,
+      ));
+    }
+    let periodResult: number | null = null;
+    if (afterIncomeTransfer) {
+      ({ sums, periodResult } = transferIncomeToRetainedEarnings(
+        sums,
+        isProfitLossEntity,
+        defaultLocalCurrency,
+        retainedEarningsAccountId,
+      ));
+    }
 
     return {
       __typename: 'BusinessTransactionsSumFromLedgerRecordsSuccessfulResult',
       businessTransactionsSum: Object.values(sums),
-      priorYearsResult: formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
+      priorYearsResult:
+        priorYearsResult === null
+          ? null
+          : formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
+      periodResult:
+        periodResult === null ? null : formatFinancialAmount(periodResult, defaultLocalCurrency),
+      retainedEarningsAccount:
+        entities.find(
+          (entity): entity is IGetFinancialEntitiesByIdsResult =>
+            !!entity && !(entity instanceof Error) && entity.id === retainedEarningsAccountId,
+        ) ?? null,
     };
   } catch (e) {
     console.error(e);

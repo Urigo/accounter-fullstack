@@ -18,6 +18,7 @@ const SORT_CODES: Record<string, number> = {
   customer: 110,
   revenue: 800,
   expense: 940,
+  retained: 600,
 };
 
 let recordCount = 0;
@@ -65,11 +66,17 @@ const RECORDS: IGetLedgerRecordsByChargesIdsResult[] = [
   record('c6', '2026-01-10', 'revenue', 'bank', 999),
 ];
 
-function makeContext() {
+function makeContext(retainedEarningsTaxCategoryId: string | null) {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
+      {
+        getVerifiedAdminContext: async () => ({
+          ownerId: 'owner',
+          defaultLocalCurrency: Currency.Ils,
+          general: { taxCategories: { retainedEarningsTaxCategoryId } },
+        }),
+      },
     ],
     [
       LedgerProvider,
@@ -101,11 +108,14 @@ function makeContext() {
   return { injector: { get: (token: unknown) => providers.get(token) } } as never;
 }
 
-async function run(filters: Record<string, unknown>) {
+async function run(
+  filters: Record<string, unknown>,
+  retainedEarningsTaxCategoryId: string | null = null,
+) {
   const result = await businessTransactionsSumFromLedgerRecords!(
     {},
     { filters },
-    makeContext(),
+    makeContext(retainedEarningsTaxCategoryId),
     {} as never,
   );
   if (!('businessTransactionsSum' in result)) {
@@ -117,7 +127,12 @@ async function run(filters: Record<string, unknown>) {
       sum,
     ]),
   );
-  return { byId, priorYearsResult: result.priorYearsResult };
+  return {
+    byId,
+    priorYearsResult: result.priorYearsResult,
+    periodResult: result.periodResult,
+    retainedEarningsAccount: result.retainedEarningsAccount as { id: string } | null | undefined,
+  };
 }
 
 const closing = (sum: RawBusinessTransactionsSum) => (sum.openingBalance ?? 0) + sum.ILS.total;
@@ -158,5 +173,148 @@ describe('businessTransactionsSumFromLedgerRecords with opening balances', () =>
     const { byId, priorYearsResult } = await run({ ...YEAR, includeOpeningBalances: true });
     const total = Object.values(byId).reduce((sum, account) => sum + closing(account), 0);
     expect(total + (priorYearsResult?.raw ?? 0)).toBeCloseTo(0);
+  });
+});
+
+/*
+ * The one choice of the trial balance: before the income transfer (the default) or after it. The
+ * year 2025 of the books above: revenue 500, expense 100, a profit of 400; earlier years 800.
+ */
+describe('businessTransactionsSumFromLedgerRecords after income transfer', () => {
+  const YEAR = { fromDate: '2025-01-01', toDate: '2025-12-31', includeOpeningBalances: true };
+  const AFTER = { ...YEAR, afterIncomeTransfer: true };
+
+  const totals = (byId: Record<string, RawBusinessTransactionsSum>) =>
+    Object.values(byId).reduce(
+      (total, sum) => ({
+        debit: total.debit + sum.ILS.debit,
+        credit: total.credit + sum.ILS.credit,
+        closing: total.closing + closing(sum),
+      }),
+      { debit: 0, credit: 0, closing: 0 },
+    );
+
+  describe('with a retained earnings account', () => {
+    it('unchecked: the year on income and expense accounts, prior years alone on retained earnings', async () => {
+      const { byId, priorYearsResult, periodResult, retainedEarningsAccount } = await run(
+        YEAR,
+        'retained',
+      );
+
+      expect(closing(byId.revenue)).toBe(500);
+      expect(closing(byId.expense)).toBe(-100);
+      expect(byId.retained.openingBalance).toBe(800);
+      expect(closing(byId.retained)).toBe(800);
+      expect(retainedEarningsAccount?.id).toBe('retained');
+      expect(priorYearsResult?.raw).toBe(800);
+      expect(periodResult).toBeNull();
+    });
+
+    it("checked: income and expense accounts at zero, and the year's profit added to retained earnings", async () => {
+      const { byId, periodResult } = await run(AFTER, 'retained');
+
+      expect(closing(byId.revenue)).toBe(0);
+      expect(closing(byId.expense)).toBe(0);
+      expect(byId.retained.openingBalance).toBe(800);
+      expect(byId.retained.ILS.credit).toBe(400);
+      expect(closing(byId.retained)).toBe(1200);
+      expect(periodResult?.raw).toBe(400);
+    });
+
+    it('total debits equal total credits in both states, with no line outside the accounts', async () => {
+      for (const filters of [YEAR, AFTER]) {
+        const { byId } = await run(filters, 'retained');
+        const { debit, credit, closing: closingTotal } = totals(byId);
+        expect(debit).toBeCloseTo(credit);
+        expect(closingTotal).toBeCloseTo(0);
+      }
+    });
+
+    it("checked minus unchecked moves exactly the year's profit", async () => {
+      const unchecked = await run(YEAR, 'retained');
+      const checked = await run(AFTER, 'retained');
+
+      const moved: Record<string, number> = {};
+      for (const id of Object.keys(checked.byId)) {
+        const difference = closing(checked.byId[id]) - closing(unchecked.byId[id]);
+        if (difference !== 0) {
+          moved[id] = difference;
+        }
+      }
+      expect(moved).toEqual({ revenue: -500, expense: 100, retained: 400 });
+      expect(moved.retained).toBe(checked.periodResult?.raw);
+      // balance sheet accounts are the same rows in both states
+      for (const id of ['bank', 'customer']) {
+        expect(checked.byId[id]).toEqual(unchecked.byId[id]);
+      }
+    });
+
+    it('keeps the figures of the accounts as they were before the account was set', async () => {
+      const without = await run(YEAR);
+      const withAccount = await run(YEAR, 'retained');
+
+      for (const id of Object.keys(without.byId)) {
+        expect(withAccount.byId[id]).toEqual(without.byId[id]);
+      }
+      // the same amount, on the account's row instead of a line of its own
+      expect(withAccount.byId.retained.openingBalance).toBe(without.priorYearsResult?.raw);
+    });
+  });
+
+  describe('with no retained earnings account', () => {
+    it('never fails: the amounts come back for lines of their own', async () => {
+      const { byId, priorYearsResult, periodResult, retainedEarningsAccount } = await run(AFTER);
+
+      expect(retainedEarningsAccount).toBeNull();
+      expect(byId.retained).toBeUndefined();
+      expect(closing(byId.revenue)).toBe(0);
+      expect(closing(byId.expense)).toBe(0);
+      expect(priorYearsResult?.raw).toBe(800);
+      expect(periodResult?.raw).toBe(400);
+    });
+
+    it('balances in both states once the lines are counted', async () => {
+      const unchecked = await run(YEAR);
+      const before = totals(unchecked.byId);
+      expect(before.debit).toBeCloseTo(before.credit);
+      expect(before.closing + 800).toBeCloseTo(0);
+
+      const checked = await run(AFTER);
+      const after = totals(checked.byId);
+      // the transfer line is a credit of the profit
+      expect(after.debit).toBeCloseTo(after.credit + 400);
+      expect(after.closing + 800 + 400).toBeCloseTo(0);
+    });
+  });
+
+  it('treats an account with a profit and loss sort code as not set', async () => {
+    const { byId, retainedEarningsAccount, periodResult } = await run(AFTER, 'expense');
+
+    expect(retainedEarningsAccount).toBeNull();
+    expect(closing(byId.expense)).toBe(0);
+    expect(periodResult?.raw).toBe(400);
+  });
+
+  it("leaves the account out when the report is of another business's books", async () => {
+    const { byId, retainedEarningsAccount } = await run(
+      { ...AFTER, ownerIds: ['another-owner'] },
+      'retained',
+    );
+
+    expect(retainedEarningsAccount).toBeNull();
+    expect(byId.retained).toBeUndefined();
+  });
+
+  it('transfers the result of a period with no opening balances too', async () => {
+    const { byId, priorYearsResult, periodResult } = await run(
+      { fromDate: '2025-01-01', toDate: '2025-12-31', afterIncomeTransfer: true },
+      'retained',
+    );
+
+    expect(priorYearsResult).toBeNull();
+    expect(periodResult?.raw).toBe(400);
+    expect(byId.revenue.ILS.total).toBe(0);
+    expect(byId.retained.ILS.total).toBe(400);
+    expect(byId.retained.openingBalance).toBeUndefined();
   });
 });

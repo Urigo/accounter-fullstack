@@ -49,6 +49,7 @@ const TrialBalanceReportScreen = (): ReactElement => {
         ownerIds: filter?.ownerIds,
         businessIDs: filter?.businessIDs,
         includeOpeningBalances: isYearStart(filter?.fromDate),
+        afterIncomeTransfer: !!filter?.afterIncomeTransfer,
       },
     },
     { keepPreviousData: true },

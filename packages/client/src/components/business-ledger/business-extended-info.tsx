@@ -29,12 +29,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { getAllColumns, getInitialColumnVisibility } from './business-extended-info-columns.js';
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
+import { withRunningBalances } from './running-balances.js';
 
 const businessExtendedInfoQuery = graphql`
   query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
+        openingBalance {
+          formatted
+          raw
+        }
         businessTransactions {
           amount {
             formatted
@@ -156,35 +161,22 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     [data],
   );
 
-  const extendedLedgerRecords: Array<ExtendedLedger> = useMemo(() => {
-    const records: Array<ExtendedLedger> = [];
-    for (let i = 0; i < ledgerRecords.length; i++) {
-      const coreRecord = ledgerRecords[i];
-      const ilsBalance =
-        i === 0 ? coreRecord.amount.raw : (records[i - 1].ilsBalance ?? 0) + coreRecord.amount.raw;
-      const foreignCurrenciesBalance: Record<string, number> = {};
-      Object.values(Currency).map(currency => {
-        if (currency !== Currency.Ils) {
-          const key = `${currency.toLowerCase()}Balance`;
-          foreignCurrenciesBalance[key] =
-            i === 0
-              ? ((coreRecord.foreignAmount?.currency === currency
-                  ? coreRecord.foreignAmount?.raw
-                  : 0) ?? 0)
-              : (records[i - 1]?.[key] ?? 0) +
-                (coreRecord.foreignAmount?.currency === currency
-                  ? coreRecord.foreignAmount?.raw
-                  : 0);
-        }
-      });
-      records.push({
-        ...coreRecord,
-        ilsBalance,
-        ...foreignCurrenciesBalance,
-      } as ExtendedLedger);
-    }
-    return records;
-  }, [ledgerRecords]);
+  // Null when the card has none: no from date, or the server answered with an error.
+  const openingBalance =
+    data?.businessTransactionsFromLedgerRecords.__typename ===
+    'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
+      ? (data.businessTransactionsFromLedgerRecords.openingBalance ?? null)
+      : null;
+
+  const extendedLedgerRecords: Array<ExtendedLedger> = useMemo(
+    () =>
+      withRunningBalances(
+        ledgerRecords,
+        openingBalance?.raw ?? 0,
+        Object.values(Currency).filter(currency => currency !== Currency.Ils),
+      ) as Array<ExtendedLedger>,
+    [ledgerRecords, openingBalance?.raw],
+  );
 
   const activeCurrencies = useMemo(
     () =>
@@ -333,6 +325,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
         </div>
         <DownloadCSV
           ledgerRecords={extendedLedgerRecords}
+          openingBalance={openingBalance?.raw}
           businessName={businessName}
           fromDate={filter?.fromDate ?? undefined}
           toDate={filter?.toDate ?? undefined}
@@ -354,6 +347,13 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
             ))}
           </TableHeader>
           <TableBody>
+            {openingBalance && (
+              <TableRow className="bg-gray-100 font-medium" data-testid="opening-balance-row">
+                <TableCell colSpan={columns.length}>
+                  {t('Opening balance: {amount}', { amount: openingBalance.formatted })}
+                </TableCell>
+              </TableRow>
+            )}
             {table.getRowModel().rows?.length ? (
               table
                 .getRowModel()
