@@ -17,40 +17,47 @@ import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
+/** The fields shown here, for the query below and the one of the whole section (`salaries-info.tsx`). */
+export const salaryReimbursementsFragment = graphql`
+  fragment SalaryReimbursements_charge on Charge {
+    __typename
+    ... on SalaryCharge {
+      reimbursements {
+        id
+        employee {
+          id
+          name
+        }
+        reimbursedCharge {
+          id
+          userDescription
+        }
+        amount {
+          raw
+        }
+      }
+      reimbursementSuggestions {
+        employee {
+          id
+          name
+        }
+        charge {
+          id
+          userDescription
+          minDocumentsDate
+        }
+        owed {
+          raw
+        }
+      }
+    }
+  }
+`;
+
 const reimbursementsQuery = graphql`
   query SalaryReimbursementsQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
-      __typename
-      ... on SalaryCharge {
-        reimbursements {
-          id
-          employee {
-            id
-            name
-          }
-          reimbursedCharge {
-            id
-            userDescription
-          }
-          amount {
-            raw
-          }
-        }
-        reimbursementSuggestions {
-          employee {
-            id
-            name
-          }
-          charge {
-            id
-            userDescription
-            minDocumentsDate
-          }
-          owed {
-            raw
-          }
-        }
-      }
+      ...SalaryReimbursements_charge @relay(mask: false)
     }
   }
 `;

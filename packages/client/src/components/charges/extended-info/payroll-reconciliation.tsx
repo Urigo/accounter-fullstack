@@ -21,21 +21,42 @@ import { Badge } from '../../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 
-const payrollQuery = graphql`
-  query PayrollReconciliationQuery($chargeId: UUID!) {
-    charge(chargeId: $chargeId) {
-      __typename
-      ... on SalaryCharge {
-        payrollRun {
-          id
-          month
-          status
-          totals {
-            workerCount
-            net
-          }
+/** The fields the panel shows, for the query below and the one of the whole section (`salaries-info.tsx`). */
+export const payrollReconciliationFragment = graphql`
+  fragment PayrollReconciliation_charge on Charge {
+    __typename
+    ... on SalaryCharge {
+      payrollRun {
+        id
+        month
+        status
+        totals {
+          workerCount
+          net
         }
-        payrollReconciliation {
+      }
+      payrollReconciliation {
+        balanced
+        lines {
+          kind
+          counterparty {
+            id
+            name
+            __typename
+          }
+          expected
+          paid
+          difference
+          matched
+          deferred
+        }
+      }
+      calculatedPayroll {
+        month
+        status
+        source
+        reason
+        reconciliation {
           balanced
           lines {
             kind
@@ -51,29 +72,15 @@ const payrollQuery = graphql`
             deferred
           }
         }
-        calculatedPayroll {
-          month
-          status
-          source
-          reason
-          reconciliation {
-            balanced
-            lines {
-              kind
-              counterparty {
-                id
-                name
-                __typename
-              }
-              expected
-              paid
-              difference
-              matched
-              deferred
-            }
-          }
-        }
       }
+    }
+  }
+`;
+
+const payrollQuery = graphql`
+  query PayrollReconciliationQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      ...PayrollReconciliation_charge @relay(mask: false)
     }
   }
 `;
@@ -208,14 +215,19 @@ export function ReconciliationTable({
   );
 }
 
-/** The payroll run behind a salary charge, and the reconciliation of its payments. */
-export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactElement | null {
-  const [{ data, fetching, error }, refetch] = useSectionQuery<PayrollReconciliationQuery>(
-    payrollQuery,
-    { chargeId },
-    { quiet: true },
-  );
+/** Reads what `SalaryChargePayroll` shows. */
+export function useSalaryChargePayroll(chargeId: string) {
+  return useSectionQuery<PayrollReconciliationQuery>(payrollQuery, { chargeId }, { quiet: true });
+}
 
+/** The payroll run behind a salary charge, and the reconciliation of its payments. */
+export function SalaryChargePayroll({
+  chargeId,
+  payroll: [{ data, fetching, error }, refetch],
+}: {
+  chargeId: string;
+  payroll: ReturnType<typeof useSalaryChargePayroll>;
+}): ReactElement | null {
   if (fetching && !data) {
     return <AccounterBarSpinner />;
   }
