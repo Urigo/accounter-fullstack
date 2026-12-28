@@ -16,6 +16,7 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  chartsRedirectLoader,
   contractsLoader,
   financialStatementsLoader,
   loadAllChargesScreen,
@@ -127,16 +128,6 @@ const BusinessTrips = lazyScreen(() =>
 );
 const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
-);
-
-// Charts
-const ChartPage = lazyScreen(() =>
-  import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
-);
-const MonthlyIncomeExpenseChart = lazyScreen(() =>
-  import('../components/charts/monthly-income-expense/index.js').then(m => ({
-    default: m.MonthlyIncomeExpenseChart,
-  })),
 );
 
 // Documents
@@ -610,26 +601,9 @@ export const routes: RouteObject[] = [
                 ],
               },
 
-              // Charts section
-              {
-                path: 'charts',
-                handle: { breadcrumb: t('Charts') },
-                children: [
-                  {
-                    index: true,
-                    element: withSuspense(ChartPage),
-                    handle: { title: t('Charts') },
-                  },
-                  {
-                    path: 'monthly-income-expense',
-                    element: withSuspense(MonthlyIncomeExpenseChart),
-                    handle: {
-                      title: t('Monthly Income/Expense'),
-                      breadcrumb: t('Income/Expense'),
-                    },
-                  },
-                ],
-              },
+              // The chart screens the balance report replaced: old links open it on their dates
+              { path: 'charts', loader: chartsRedirectLoader },
+              { path: 'charts/monthly-income-expense', loader: chartsRedirectLoader },
 
               // Documents section
               {
