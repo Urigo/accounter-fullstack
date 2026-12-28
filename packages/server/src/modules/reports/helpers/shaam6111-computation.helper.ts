@@ -382,6 +382,32 @@ function toEntries(map: CodeAmounts, labels: Record<number, string>): Shaam6111E
  * Ledger aggregation
  * ---------------------------------------------------------------------------------------------- */
 
+/**
+ * Book depreciation of a year (6111 line 120): what the ledger carries on the business's
+ * depreciation expense tax categories in that year, as a positive expense. The books decide, not
+ * the depreciation report: a correction of an earlier year's depreciation booked in this year is
+ * part of this year's expense, and the report does not show it.
+ *
+ * @param yearNetByEntity the year's net per entity, credit − debit (`netAmountsByFinancialEntity`)
+ * @param depreciationExpenseTaxCategoryIds the admin context's depreciation expense categories
+ *   (R&D, general and management, marketing); unset ones are skipped
+ * @returns null when no category is configured: the books then have no depreciation account to read
+ */
+export function bookDepreciationOfYear(
+  yearNetByEntity: ReadonlyMap<string, number>,
+  depreciationExpenseTaxCategoryIds: readonly (string | null | undefined)[],
+): number | null {
+  const ids = new Set(depreciationExpenseTaxCategoryIds.filter(id => id != null));
+  if (ids.size === 0) {
+    return null;
+  }
+  let expense = 0;
+  for (const id of ids) {
+    expense -= yearNetByEntity.get(id) ?? 0;
+  }
+  return expense;
+}
+
 /** Nets ledger records per financial entity, as credit − debit in local currency. */
 export function netAmountsByFinancialEntity(
   records: readonly LedgerRecordAmounts[],
@@ -705,7 +731,10 @@ export type Shaam6111TaxAdjustmentInputs = {
    * loss as a positive one. Optional: 0 when absent.
    */
   securitiesFairValue?: number;
-  /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */
+  /**
+   * Book depreciation for the year (positive): the ledger's depreciation expense
+   * (`bookDepreciationOfYear`). Tax depreciation is taken as equal to it.
+   */
   depreciation?: number;
   /** Donations booked as expenses (positive add-back). */
   donations?: number;

@@ -32,6 +32,7 @@ import { loadCompanyIdentity } from './company-identity.helper.js';
 import { calculateDepreciationAmount } from './depreciation-report.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
+  bookDepreciationOfYear,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
   buildTaxAdjustmentEntries,
@@ -639,6 +640,16 @@ export async function getShaam6111Data(
     cumulativeProfitAndLoss.roundedLineCount,
   );
 
+  // Lines 120 / 130 follow the books: the year's ledger total of the depreciation expense
+  // categories, which includes a correction of an earlier year booked in this one. The depreciation
+  // report's total stands in only for a business with no such category configured.
+  const depreciationCategories = ownerAdminContext.depreciation;
+  const bookDepreciation = bookDepreciationOfYear(yearNetByEntity, [
+    depreciationCategories?.rndDepreciationExpensesTaxCategoryId,
+    depreciationCategories?.gnmDepreciationExpensesTaxCategoryId,
+    depreciationCategories?.marketingDepreciationExpensesTaxCategoryId,
+  ]);
+
   // Tax adjustments use the same computation as the tax report (annual workflow step 13)
   const taxAdjustment = taxAdjustmentWithOverrides(
     {
@@ -660,7 +671,7 @@ export async function getShaam6111Data(
       reserves: taxAmounts.reserves.amount,
       nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
-      depreciation: depreciation.totalDepreciationYearlyAmount,
+      depreciation: bookDepreciation ?? depreciation.totalDepreciationYearlyAmount,
       donations: taxAmounts.donations.amount,
       // the tax computation leaves donations out of taxable income until the section 46 credit is
       // computed; the 6111 adds them back on 183, so 510 follows 400
@@ -691,6 +702,16 @@ export async function getShaam6111Data(
   );
   if (unsummarisedTrips) {
     issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
+  }
+  if (
+    bookDepreciation != null &&
+    Math.round(bookDepreciation) !== Math.round(depreciation.totalDepreciationYearlyAmount)
+  ) {
+    issues.push({
+      severity: 'INFO',
+      path: 'taxAdjustment.120',
+      message: `Book depreciation (120) is the depreciation expense in the ledger for the year, ${formatAmount(Math.round(bookDepreciation))}. The depreciation report shows ${formatAmount(Math.round(depreciation.totalDepreciationYearlyAmount))} for the year: the two differ when depreciation of another year was booked in this one, or when the year's depreciation is not booked in full.`,
+    });
   }
   if (!dividendTaxCategoryId) {
     issues.push({

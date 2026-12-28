@@ -4,6 +4,7 @@ import {
   PROFIT_LOSS_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
 import {
+  bookDepreciationOfYear,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
   buildProfitAndLossEntries,
@@ -721,6 +722,42 @@ describe('buildBalanceSheetEntries', () => {
     it('still balances', () => {
       expect(amountOf(entries, 9999)).toBe(amountOf(entries, 8888));
     });
+  });
+});
+
+describe('bookDepreciationOfYear', () => {
+  // the year's depreciation charge on three expense accounts, and a correction of the year before
+  const net = netAmountsByFinancialEntity([
+    entry('rnd-depreciation', 'accumulated-depreciation', 300),
+    entry('gnm-depreciation', 'accumulated-depreciation', 120),
+    entry('marketing-depreciation', 'accumulated-depreciation', 80),
+    entry('rnd-depreciation', 'accumulated-depreciation', 45),
+    entry('salaries', 'bank', 1000),
+  ]);
+
+  it('is the ledger total of the depreciation expense categories, a prior-year correction included', () => {
+    expect(
+      bookDepreciationOfYear(net, ['rnd-depreciation', 'gnm-depreciation', 'marketing-depreciation']),
+    ).toBe(545);
+  });
+
+  it('skips categories that are not set, and counts one named twice once', () => {
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', null, undefined])).toBe(120);
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', 'gnm-depreciation'])).toBe(120);
+  });
+
+  it('is 0 for a year with nothing booked, and a reversal lowers it', () => {
+    expect(bookDepreciationOfYear(new Map(), ['rnd-depreciation'])).toBe(0);
+    const reversed = netAmountsByFinancialEntity([
+      entry('rnd-depreciation', 'accumulated-depreciation', 300),
+      entry('accumulated-depreciation', 'rnd-depreciation', 100),
+    ]);
+    expect(bookDepreciationOfYear(reversed, ['rnd-depreciation'])).toBe(200);
+  });
+
+  it('is unknown when the business has no depreciation expense category', () => {
+    expect(bookDepreciationOfYear(net, [null, null, null])).toBeNull();
+    expect(bookDepreciationOfYear(net, [])).toBeNull();
   });
 });
 

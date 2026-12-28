@@ -5,7 +5,10 @@ import { AdminBusinessesProvider } from '../../../financial-entities/providers/a
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { Report1214ProfileProvider } from '../../../report-1214/providers/report-1214-profile.provider.js';
 import { Shaam6111SettingsProvider } from '../../providers/shaam6111-settings.provider.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { loadAnnualTaxData } from '../annual-tax-data.helper.js';
+import { loadCompanyIdentity } from '../company-identity.helper.js';
+import { calculateDepreciationAmount } from '../depreciation-report.helper.js';
 import { SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE } from '../shaam6111-computation.helper.js';
 import { getShaam6111Data } from '../shaam6111.helper.js';
 
@@ -13,6 +16,9 @@ vi.mock('../annual-tax-data.helper.js', () => ({ loadAnnualTaxData: vi.fn() }));
 vi.mock('../company-identity.helper.js', () => ({ loadCompanyIdentity: vi.fn() }));
 vi.mock('../depreciation-report.helper.js', () => ({
   calculateDepreciationAmount: vi.fn().mockResolvedValue({ totalDepreciationYearlyAmount: 0 }),
+}));
+vi.mock('../shaam6111-tax-rate.helper.js', () => ({
+  taxRateConsistencyIssues: vi.fn().mockResolvedValue([]),
 }));
 
 const SESSION_OWNER = 'session-owner';
@@ -47,5 +53,171 @@ describe('getShaam6111Data', () => {
       SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE,
     );
     expect(loadAnnualTaxData).not.toHaveBeenCalled();
+  });
+
+  describe('book depreciation (lines 120 / 130)', () => {
+    const YEAR = 2025;
+    const DEPRECIATION_CATEGORIES = {
+      accumulatedDepreciationTaxCategoryId: 'accumulated-depreciation',
+      rndDepreciationExpensesTaxCategoryId: 'rnd-depreciation',
+      gnmDepreciationExpensesTaxCategoryId: 'gnm-depreciation',
+      marketingDepreciationExpensesTaxCategoryId: null,
+    };
+    const NO_DEPRECIATION_CATEGORIES = {
+      accumulatedDepreciationTaxCategoryId: null,
+      rndDepreciationExpensesTaxCategoryId: null,
+      gnmDepreciationExpensesTaxCategoryId: null,
+      marketingDepreciationExpensesTaxCategoryId: null,
+    };
+
+    const record = (debit: string, credit: string, amount: number) => ({
+      debit_entity1: debit,
+      debit_local_amount1: String(amount),
+      credit_entity1: credit,
+      credit_local_amount1: String(amount),
+      debit_entity2: null,
+      debit_local_amount2: null,
+      credit_entity2: null,
+      credit_local_amount2: null,
+    });
+    const entity = (id: string, irs_code: number) => ({
+      id,
+      irs_code,
+      sort_code: null,
+      owner_id: REPORTED_BUSINESS,
+      type: 'tax_category',
+      name: id,
+    });
+
+    /** The year's own depreciation: 300 of R&D assets and 120 of the office's */
+    const YEAR_DEPRECIATION = [
+      record('rnd-depreciation', 'accumulated-depreciation', 300),
+      record('gnm-depreciation', 'accumulated-depreciation', 120),
+    ];
+    /** Depreciation of the year before that was missed then, booked in this year */
+    const PRIOR_YEAR_CATCH_UP = record('rnd-depreciation', 'accumulated-depreciation', 45);
+
+    async function report(yearRecords: ReturnType<typeof record>[], depreciationCategories: unknown) {
+      const ledger = [record('bank', 'revenue', 5000), ...yearRecords];
+      const expenses = yearRecords.reduce((sum, r) => sum + Number(r.debit_local_amount1), 0);
+      const rndBooked = yearRecords
+        .filter(r => r.debit_entity1 === 'rnd-depreciation')
+        .reduce((sum, r) => sum + Number(r.debit_local_amount1), 0);
+      vi.mocked(loadAnnualTaxData).mockResolvedValue({
+        ledgerRecords: ledger,
+        ledgerByYear: new Map([[YEAR, ledger]]),
+        financialEntities: [
+          entity('bank', 7110),
+          entity('revenue', 1030),
+          entity('rnd-depreciation', 2550),
+          entity('gnm-depreciation', 3580),
+          entity('accumulated-depreciation', 8150),
+        ],
+        financialEntitiesById: new Map(),
+        sortCodes: [],
+        classificationTimeline: EMPTY_CLASSIFICATION_TIMELINE,
+        profitLoss: { profitBeforeTax: { amount: 5000 - expenses } },
+        // as the tax computation gives them: the whole R&D of the books added back, a third deducted
+        researchAndDevelopmentAddBack: rndBooked,
+        taxAmounts: {
+          researchAndDevelopmentExpensesForTax: -rndBooked / 3,
+          fines: { amount: 0 },
+          untaxableGifts: { amount: 0 },
+          businessTripsExcessExpensesAmount: 0,
+          salaryExcessExpensesAmount: 0,
+          reserves: { amount: 0 },
+          nontaxableLinkage: { amount: 0 },
+          securitiesFairValue: { amount: 0 },
+          donations: { amount: 0 },
+          taxableIncomeAmount: 5000 - expenses + rndBooked - rndBooked / 3,
+          taxRate: 0.23,
+          specialTaxRate: 0.23,
+        },
+      } as never);
+      vi.mocked(loadCompanyIdentity).mockResolvedValue({} as never);
+      // the depreciation report knows the year's own depreciation only
+      vi.mocked(calculateDepreciationAmount).mockResolvedValue({
+        totalDepreciationYearlyAmount: 420,
+      } as never);
+
+      const { reportData, issues } = await getShaam6111Data(
+        injectorWith({
+          ownerId: REPORTED_BUSINESS,
+          defaultLocalCurrency: 'ILS',
+          dividends: { dividendTaxCategoryId: null },
+          depreciation: depreciationCategories,
+        }),
+        REPORTED_BUSINESS,
+        YEAR,
+      );
+      const line = (code: number) =>
+        reportData.taxAdjustment.find(entry => entry.code === code)?.amount;
+      return {
+        lines: Object.fromEntries(
+          [100, 120, 130, 190, 200, 370, 400, 500].map(code => [code, line(code)]),
+        ),
+        rndDepreciationLine: reportData.profitAndLoss.find(entry => entry.code === 2550)?.amount,
+        note: issues.find(issue => issue.path === 'taxAdjustment.120'),
+      };
+    }
+
+    it('equals the depreciation report when the books carry exactly the year', async () => {
+      const { lines, note } = await report(YEAR_DEPRECIATION, DEPRECIATION_CATEGORIES);
+
+      expect(lines).toEqual({
+        100: 4580,
+        120: 420,
+        130: 420,
+        190: 300,
+        200: 100,
+        370: 200,
+        400: 4780,
+        500: 4780,
+      });
+      expect(note).toBeUndefined();
+    });
+
+    it('follows the books when a catch-up of an earlier year is booked in the year', async () => {
+      const { lines, rndDepreciationLine, note } = await report(
+        [...YEAR_DEPRECIATION, PRIOR_YEAR_CATCH_UP],
+        DEPRECIATION_CATEGORIES,
+      );
+
+      expect(lines).toEqual({
+        100: 4535,
+        // the ledger's 465, not the depreciation report's 420; tax depreciation equals it
+        120: 465,
+        130: 465,
+        // the whole R&D depreciation of the books, catch-up included, added back and spread
+        190: 345,
+        200: 115,
+        370: 230,
+        400: 4765,
+        500: 4765,
+      });
+      expect(rndDepreciationLine).toBe(345);
+      expect(note).toMatchObject({ severity: 'INFO' });
+      expect(note?.message).toContain('465');
+      expect(note?.message).toContain('420');
+    });
+
+    it('moves nothing but 120 and 130 against the depreciation report figure', async () => {
+      const records = [...YEAR_DEPRECIATION, PRIOR_YEAR_CATCH_UP];
+      const books = await report(records, DEPRECIATION_CATEGORIES);
+      const depreciationReport = await report(records, NO_DEPRECIATION_CATEGORIES);
+
+      expect(depreciationReport.lines).toEqual({ ...books.lines, 120: 420, 130: 420 });
+    });
+
+    it('keeps the depreciation report figure for a business with no depreciation expense category', async () => {
+      const { lines, note } = await report(
+        [...YEAR_DEPRECIATION, PRIOR_YEAR_CATCH_UP],
+        NO_DEPRECIATION_CATEGORIES,
+      );
+
+      expect(lines[120]).toBe(420);
+      expect(lines[130]).toBe(420);
+      expect(note).toBeUndefined();
+    });
   });
 });
