@@ -106,7 +106,7 @@ export class BusinessTripCarRentalExpensesProvider {
     params: IUpdateBusinessTripCarRentalExpenseParams,
   ) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return updateBusinessTripCarRentalExpense.run(params, this.db);
   }

@@ -128,7 +128,7 @@ export class UnbalancedBusinessesProvider {
     return updateChargeUnbalancedBusiness.run(params, this.db);
   }
 
-  public async invalidateByChargeId(chargeId: string) {
+  public invalidateByChargeId(chargeId: string) {
     this.getChargeUnbalancedBusinessesByChargeIds.clear(chargeId);
   }
 
