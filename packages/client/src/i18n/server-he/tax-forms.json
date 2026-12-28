@@ -555,6 +555,6 @@
   "The profit with the adjustments printed here differs from the tax report's taxable income by {0}: the tax report has an adjustment this document does not print.": "הרווח עם ההתאמות המודפסות כאן שונה מההכנסה החייבת שבדוח המס ב-{0}: בדוח המס יש התאמה שמסמך זה אינו מדפיס.",
   "The rows of the table do not add up to the tax report’s taxable income.": "שורות הטבלה אינן מסתכמות להכנסה החייבת שבדוח המס.",
   "The profit with the adjustments comes to the tax report’s taxable income.": "הרווח עם ההתאמות שווה להכנסה החייבת שבדוח המס.",
-  "Some figures, rounded to whole shekels, do not add up to their rounded total.": "חלק מהסכומים, מעוגלים לשקלים שלמים, אינם מסתכמים לסך המעוגל שלהם.",
+  "Some printed figures do not add up to their printed total.": "חלק מהסכומים המודפסים אינם מסתכמים לסך המודפס שלהם.",
   "The printed figures add up to their printed totals.": "הסכומים המודפסים מסתכמים לסיכומים המודפסים."
 }

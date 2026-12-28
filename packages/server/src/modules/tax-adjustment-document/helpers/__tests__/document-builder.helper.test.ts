@@ -243,26 +243,140 @@ describe('buildDocument: the checks', () => {
     });
   });
 
-  it('says, for information, where rounded rows do not add up to the rounded total', () => {
-    const model = buildDocument(
-      documentInput({
-        amounts: {
-          ...NO_AMOUNTS,
-          profitBeforeTax: 1000,
-          fines: 10.4,
-          untaxableGifts: 10.4,
-          salaryExcess: 10.4,
-          taxableIncome: 1031.2,
-        },
-      }),
-    );
-    // 10 + 10 + 10 printed, and a subtotal of 31.20 that prints as 31
-    expect(check(model, 'shown-sums')).toMatchObject({
-      status: 'INFO',
-      details: [
-        '"סך הכול הוסף": the printed rows add up to 30 and the printed figure is 31, a difference of 1.',
-      ],
+  describe('whole shekels that add up', () => {
+    const rowsOf = (amounts: Partial<typeof NO_AMOUNTS>) =>
+      buildDocument(documentInput({ amounts: { ...NO_AMOUNTS, ...amounts } }));
+    const shownOf = (model: ReturnType<typeof buildDocument>) =>
+      Object.fromEntries(
+        model.table.rows.filter(row => row.figure).map(row => [row.key, row.figure!.shown]),
+      );
+
+    it('gives the shekel left over to the row with the largest remainder', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000,
+        fines: 10.3,
+        untaxableGifts: 10.5,
+        salaryExcess: 10.4,
+        taxableIncome: 1031.2,
+      });
+      // each rounded on its own would print 10 + 11 + 10 = 31 as well; here by the remainder
+      expect(shownOf(model)).toMatchObject({
+        profit: 1000,
+        fines: 10,
+        untaxableGifts: 11,
+        salaryExcess: 10,
+        addTotal: 31,
+        taxableIncome: 1031,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
     });
-    expect(failing(model)).toEqual([]);
+
+    it('gives it to the earlier row when two remainders are equal', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000,
+        fines: 10.4,
+        untaxableGifts: 10.4,
+        salaryExcess: 10.4,
+        taxableIncome: 1031.2,
+      });
+      // 31.20 prints as 31: on their own the rows would print 10 + 10 + 10
+      expect(shownOf(model)).toMatchObject({
+        fines: 11,
+        untaxableGifts: 10,
+        salaryExcess: 10,
+        addTotal: 31,
+      });
+      expect(failing(model)).toEqual([]);
+    });
+
+    it('never gives a shekel to an amount of whole shekels', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000.4,
+        fines: 500,
+        untaxableGifts: 10.2,
+        taxableIncome: 1510.6,
+      });
+      // 1,000 + added = 1,511, so the added print 511: the shekel goes to the 10.20, not the 500
+      expect(shownOf(model)).toMatchObject({
+        profit: 1000,
+        fines: 500,
+        untaxableGifts: 11,
+        addTotal: 511,
+        taxableIncome: 1511,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('keeps the profit and the taxable income as they round on their own', () => {
+      const model = rowsOf({
+        profitBeforeTax: 99_999.5,
+        fines: 0.6,
+        reserves: -0.7,
+        taxableIncome: 99_999.4,
+      });
+      const shown = shownOf(model);
+      expect(shown['profit']).toBe(100_000);
+      expect(shown['taxableIncome']).toBe(99_999);
+      // 100,000 + added - deducted = 99,999: the groups take the difference
+      expect((shown['addTotal'] ?? 0) - (shown['deductTotal'] ?? 0)).toBe(-1);
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('makes the amounts deducted add up to their total as well', () => {
+      const model = rowsOf({
+        profitBeforeTax: 5000,
+        researchAndDevelopmentForTax: -100.5,
+        reserves: -200.5,
+        nontaxableLinkage: -50,
+        taxableIncome: 4649,
+      });
+      expect(shownOf(model)).toMatchObject({
+        rndForTax: 101,
+        reserves: 200,
+        nontaxableLinkage: 50,
+        deductTotal: 351,
+        taxableIncome: 4649,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('makes the parts of the split add up to the taxable income', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1001,
+        taxableIncome: 600.5,
+        specialTaxableIncome: 400.5,
+      });
+      // on their own the parts would print 601 + 401 = 1,002
+      expect(shownOf(model)).toMatchObject({
+        taxableIncome: 1001,
+        incomeAtTaxRate: 601,
+        incomeAtSpecialTaxRate: 400,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('shares out a loss the same way', () => {
+      const model = rowsOf({ profitBeforeTax: -2000.6, fines: 0.2, taxableIncome: -2000.4 });
+      // -2,001 + added = -2,000: the 0.20 of fines prints as 1
+      expect(shownOf(model)).toMatchObject({
+        profit: -2001,
+        fines: 1,
+        addTotal: 1,
+        taxableIncome: -2000,
+        incomeAtTaxRate: -2000,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('fails, naming the total, when the amounts themselves do not add up', () => {
+      const model = rowsOf({ profitBeforeTax: 1000, fines: 10.4, taxableIncome: 1500 });
+      expect(check(model, 'adds-up').status).toBe('FAIL');
+      expect(check(model, 'shown-sums')).toMatchObject({
+        status: 'FAIL',
+        details: [
+          '"הכנסה חייבת": the printed rows add up to 1,010 and the printed figure is 1,500, a difference of 490.',
+        ],
+      });
+    });
   });
 });

@@ -5,6 +5,7 @@ import {
   hebrewLongDate,
   isNothing,
   paragraphsOf,
+  shownText,
   textVariables,
   wholeText,
   type TextVariables,
@@ -131,24 +132,223 @@ const ADJUSTMENTS: ReadonlyArray<{ key: LabelKey; amount: (amounts: DocumentAmou
   ];
 
 /** A row before it is rounded: its amount in shekels, as it prints (a deduction is positive). */
-type ExactRow = {
+export type ExactRow = {
   key: string;
   kind: DocumentRowKind;
   label: string;
   amount: number | null;
 };
 
+const WHOLE = 1e-6;
+const floorOf = (amount: number): number => Math.floor(amount + WHOLE);
+const fractionOf = (amount: number): number => Math.max(0, amount - floorOf(amount));
+const hasFraction = (amount: number): boolean => fractionOf(amount) > WHOLE;
+
 /**
- * The printed figures of the rows: each amount rounded once, on its own, to whole shekels, half
- * away from zero, as the financial statements round (`figureOf`). This is the one place the
- * document rounds, so a rule that makes printed rows add up to their printed total can replace it.
- * A total prints a zero as 0, a row as a dash.
+ * Whole shekels for amounts that are not negative, adding up to `total`: each amount is rounded
+ * down, and the shekels left go one each to the amounts with the largest remainder, an earlier
+ * row before a later one when two remainders are equal. An amount of whole shekels (zero too)
+ * never takes one. Undefined when the total cannot be reached that way.
  */
-export function printedRows(rows: readonly ExactRow[]): DocumentRow[] {
-  return rows.map(({ key, kind, label, amount }) => {
+function shareOut(total: number, amounts: readonly number[]): number[] | undefined {
+  const shares = amounts.map(floorOf);
+  const left = total - shares.reduce((sum, share) => sum + share, 0);
+  const takers = amounts
+    .map((amount, index) => ({ index, fraction: fractionOf(amount) }))
+    .filter(({ index }) => hasFraction(amounts[index]!))
+    .sort((first, second) => second.fraction - first.fraction || first.index - second.index);
+  if (left < 0 || left > takers.length) {
+    return undefined;
+  }
+  for (const { index } of takers.slice(0, left)) {
+    shares[index]! += 1;
+  }
+  return shares;
+}
+
+export type PrintedRows = {
+  rows: DocumentRow[];
+  /**
+   * Captions of the totals whose rows could not be made to add up to them; the rows then print
+   * each rounded on its own
+   */
+  notAddingUp: string[];
+};
+
+/**
+ * The printed figures of the rows, in whole shekels, so that every printed total equals the sum
+ * of the printed figures that make it up. This is the one place the document rounds, so a shared
+ * rule for printed documents can replace it.
+ *
+ * - The profit and the taxable income are each rounded on their own, half away from zero
+ *   (`figureOf`, as the financial statements round): they print the same whole shekels wherever
+ *   the tax report's figures are shown, and never move to make the rows add up.
+ * - The totals of the amounts added and deducted are whole shekels whose difference is exactly
+ *   the printed taxable income less the printed profit. Each is its exact total rounded down or
+ *   up; of the pairs that fit, the one nearest the exact totals is taken, and of two equally
+ *   near, the one with the smaller total added.
+ * - The rows of a group share out its printed total, and the parts of the split by tax rate share
+ *   out the printed taxable income (`shareOut`).
+ * - A row that prints as zero is left out, and a group left with no row is left out whole.
+ *
+ * When the exact amounts do not add up themselves (the tax report has an adjustment this table
+ * does not print), or no whole shekels fit, each figure is rounded on its own and the totals that
+ * do not add up are named.
+ */
+export function printedRows(exact: readonly ExactRow[]): PrintedRows {
+  const amountOf = (row: ExactRow): number => row.amount ?? 0;
+  const opening = exact.find(row => row.kind === 'opening');
+  const total = exact.find(row => row.kind === 'total');
+  const subtotals = exact.filter(row => row.kind === 'subtotal');
+  const itemsOf = (subtotal: ExactRow | undefined): ExactRow[] => {
+    if (!subtotal) {
+      return [];
+    }
+    const end = exact.indexOf(subtotal);
+    const start = exact.findLastIndex((row, index) => index < end && row.kind === 'heading');
+    return exact.slice(start + 1, end).filter(row => row.kind === 'item');
+  };
+  const [addTotal, deductTotal] = [
+    subtotals.find(row => row.key === 'addTotal'),
+    subtotals.find(row => row.key === 'deductTotal'),
+  ];
+  const added = itemsOf(addTotal);
+  const deducted = itemsOf(deductTotal);
+  const split = exact.filter(row => row.kind === 'split');
+
+  const shown = new Map<string, number>();
+  const notAddingUp: string[] = [];
+  const whole = (amount: number): number => figureOf(amount * 100).shown;
+  const onItsOwn = (rows: readonly ExactRow[]) => {
+    for (const row of rows) {
+      shown.set(row.key, whole(amountOf(row)));
+    }
+  };
+
+  const profit = opening ? whole(amountOf(opening)) : 0;
+  const taxable = total ? whole(amountOf(total)) : 0;
+  if (opening) {
+    shown.set(opening.key, profit);
+  }
+  if (total) {
+    shown.set(total.key, taxable);
+  }
+
+  // The amounts added and deducted
+  const sum = (rows: readonly ExactRow[]) => rows.reduce((all, row) => all + amountOf(row), 0);
+  const [exactAdded, exactDeducted] = [sum(added), sum(deducted)];
+  const net = taxable - profit;
+  const exactAddsUp = isNothing(
+    ((opening ? amountOf(opening) : 0) +
+      exactAdded -
+      exactDeducted -
+      (total ? amountOf(total) : 0)) *
+      100,
+  );
+  const fits = [
+    floorOf(exactAdded),
+    floorOf(exactAdded) + 1,
+    floorOf(exactDeducted) + net,
+    floorOf(exactDeducted) + 1 + net,
+  ]
+    .filter((candidate, index, all) => all.indexOf(candidate) === index)
+    .map(addedTotal => ({
+      addedTotal,
+      deductedTotal: addedTotal - net,
+      addedShares: shareOut(addedTotal, added.map(amountOf)),
+      deductedShares: shareOut(addedTotal - net, deducted.map(amountOf)),
+    }))
+    .filter(fit => fit.addedShares && fit.deductedShares)
+    .sort(
+      (first, second) =>
+        Math.abs(first.addedTotal - exactAdded) +
+          Math.abs(first.deductedTotal - exactDeducted) -
+          (Math.abs(second.addedTotal - exactAdded) +
+            Math.abs(second.deductedTotal - exactDeducted)) || first.addedTotal - second.addedTotal,
+    );
+  const fit = exactAddsUp ? fits[0] : undefined;
+  if (fit) {
+    added.forEach((row, index) => shown.set(row.key, fit.addedShares![index]!));
+    deducted.forEach((row, index) => shown.set(row.key, fit.deductedShares![index]!));
+    if (addTotal) {
+      shown.set(addTotal.key, fit.addedTotal);
+    }
+    if (deductTotal) {
+      shown.set(deductTotal.key, fit.deductedTotal);
+    }
+  } else {
+    onItsOwn([...added, ...deducted, ...subtotals]);
+    if (exactAddsUp && total) {
+      notAddingUp.push(total.label);
+    }
+  }
+
+  // The split of the taxable income by tax rate
+  if (split.length > 0) {
+    const sign = taxable < 0 ? -1 : 1;
+    const sameSign = split.every(row => sign * amountOf(row) > -WHOLE);
+    const sumsToTotal = total && isNothing((sum(split) - amountOf(total)) * 100);
+    const shares =
+      sameSign && sumsToTotal
+        ? shareOut(
+            sign * taxable,
+            split.map(row => Math.max(0, sign * amountOf(row))),
+          )
+        : undefined;
+    if (shares) {
+      split.forEach((row, index) => shown.set(row.key, sign * shares[index]! || 0));
+    } else {
+      onItsOwn(split);
+      const printed = split.reduce((all, row) => all + (shown.get(row.key) ?? 0), 0);
+      if (printed !== taxable) {
+        notAddingUp.push(exact.find(row => row.key === 'splitHeading')?.label ?? 'split');
+      }
+    }
+  }
+
+  // What prints: no row of zero, no group without a row, no heading over nothing
+  const rows: DocumentRow[] = [];
+  const prints = (row: ExactRow): boolean => (shown.get(row.key) ?? 0) !== 0;
+  const groups: Array<{ heading: ExactRow; body: ExactRow[] }> = [];
+  for (const row of exact) {
+    if (row.kind === 'heading') {
+      groups.push({ heading: row, body: [] });
+    } else if (row.kind === 'item' || row.kind === 'subtotal' || row.kind === 'split') {
+      groups.at(-1)?.body.push(row);
+    }
+  }
+  const left = new Set<string>();
+  for (const { heading, body } of groups) {
+    const lines = body.filter(row => row.kind !== 'subtotal');
+    if (!lines.some(prints)) {
+      for (const row of [heading, ...body]) {
+        left.add(row.key);
+      }
+    }
+    for (const row of lines) {
+      if (!prints(row)) {
+        left.add(row.key);
+      }
+    }
+  }
+  for (const { key, kind, label, amount } of exact) {
+    if (left.has(key)) {
+      continue;
+    }
+    if (amount === null) {
+      rows.push({ key, kind, label, figure: null });
+      continue;
+    }
     const zero: ZeroText = kind === 'item' || kind === 'split' ? '-' : '0';
-    return { key, kind, label, figure: amount === null ? null : figureOf(amount * 100, zero) };
-  });
+    const figure = shown.get(key) ?? 0;
+    rows.push({
+      key,
+      kind,
+      label,
+      figure: { exact: figureOf(amount * 100).exact, shown: figure, text: shownText(figure, zero) },
+    });
+  }
+  return { rows, notAddingUp };
 }
 
 /** A rate as it prints: 0.23 is "23", 0.075 is "7.5". */
@@ -208,11 +408,11 @@ export function buildDocument(input: DocumentInput): DocumentModel {
   };
   const label = (key: LabelKey, extra?: TextVariables): string => filled(caption(key), extra);
 
-  // The table, in shekels. A row of nothing is not printed, and neither is an empty group.
+  // The table, in shekels: every row that has an amount. What prints is decided where it rounds.
   const adjustments = ADJUSTMENTS.map(({ key, amount }) => ({ key, amount: amount(amounts) }));
-  const prints = (amount: number) => figureOf(amount * 100).shown !== 0;
-  const added = adjustments.filter(({ amount }) => amount > 0);
-  const deducted = adjustments.filter(({ amount }) => amount < 0);
+  const something = (amount: number) => !isNothing(amount * 100);
+  const added = adjustments.filter(({ amount }) => amount > 0 && something(amount));
+  const deducted = adjustments.filter(({ amount }) => amount < 0 && something(amount));
   const addTotal = added.reduce((total, { amount }) => total + amount, 0);
   const deductTotal = deducted.reduce((total, { amount }) => total - amount, 0);
   // The report's own taxable income before it is split by rate (`TaxReportYear.adjustedProfit`)
@@ -234,12 +434,11 @@ export function buildDocument(input: DocumentInput): DocumentModel {
     sign: 1 | -1,
     sum: number,
   ) => {
-    const printed = rows.filter(({ amount }) => prints(amount));
-    if (printed.length === 0) {
+    if (rows.length === 0) {
       return;
     }
     exact.push({ key: heading, kind: 'heading', label: label(heading), amount: null });
-    for (const { key, amount } of printed) {
+    for (const { key, amount } of rows) {
       exact.push({ key, kind: 'item', label: label(key), amount: sign * amount });
     }
     exact.push({ key: total, kind: 'subtotal', label: label(total), amount: sum });
@@ -259,7 +458,7 @@ export function buildDocument(input: DocumentInput): DocumentModel {
       amount: amounts.specialTaxableIncome,
       rate: amounts.specialTaxRate,
     },
-  ].filter(({ amount }) => prints(amount));
+  ].filter(({ amount }) => something(amount));
   if (split.length > 0) {
     exact.push({
       key: 'splitHeading',
@@ -271,7 +470,7 @@ export function buildDocument(input: DocumentInput): DocumentModel {
       exact.push({ key, kind: 'split', label: label(key, { rate: rateText(rate) }), amount });
     }
   }
-  const rows = printedRows(exact);
+  const { rows } = printedRows(exact);
 
   const letter = letterOf(settings, variables);
   const tableTitle = filled(settings.table.title.trim() || DEFAULT_TABLE_TITLE);
@@ -506,10 +705,9 @@ function checksOf(
       sumProblems,
       said(
         sumProblems.length > 0
-          ? 'Some figures, rounded to whole shekels, do not add up to their rounded total.'
+          ? 'Some printed figures do not add up to their printed total.'
           : 'The printed figures add up to their printed totals.',
       ),
-      'INFO',
     ),
   ];
 }

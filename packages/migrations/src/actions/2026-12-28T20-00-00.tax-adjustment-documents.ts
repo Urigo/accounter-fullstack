@@ -23,7 +23,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.tax_adjustment_documents;`
  */
 export default {
-  name: '2026-12-28T16-00-00.tax-adjustment-documents.sql',
+  name: '2026-12-28T20-00-00.tax-adjustment-documents.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.tax_adjustment_documents (
       owner_id   UUID        NOT NULL
