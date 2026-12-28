@@ -5,6 +5,7 @@ import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.j
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { BoiExchangeRatesClient } from '../../app-providers/boi-exchange-rates-client.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
+import { holdConnection } from '../../app-providers/hold-connection.js';
 import {
   buildExchangeRateRows,
   EXCHANGE_RATES_BACKFILL_START,
@@ -115,7 +116,7 @@ export class ExchangeRatesSyncProvider {
       return result;
     }
 
-    const client = await this.dbProvider.pool.connect();
+    const { client, release } = await holdConnection(this.dbProvider.pool);
     try {
       await client.query('BEGIN');
       const [{ locked } = { locked: false }] = await tryLockExchangeRatesSync.run(
@@ -154,7 +155,7 @@ export class ExchangeRatesSyncProvider {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      release();
     }
 
     if (result.conflicts.length > 0) {
