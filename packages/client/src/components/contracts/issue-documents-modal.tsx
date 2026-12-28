@@ -1,30 +1,28 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-  type ReactElement,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format, subMonths } from 'date-fns';
 import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
 import {
   AccounterLoader,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
   type PreviewDocumentInput,
 } from '@/components/common/index.js';
-import { ContractBasedDocumentDraftsDocument, NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
+import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
+import { getDocumentNameFromType } from '@/helpers/documents.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';
+import type { IssueDocumentsModalQuery } from '../../relay/__generated__/IssueDocumentsModalQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { ConfirmationModal } from '../common/index.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { EditIssueDocumentModal } from '../screens/documents/issue-documents/edit-issue-document-modal.js';
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -32,7 +30,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '../ui/dialog.js';
 import { Form } from '../ui/form.js';
 import { Label } from '../ui/label.js';
@@ -40,52 +37,42 @@ import { Spinner } from '../ui/spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ContractBasedDocumentDrafts($issueMonth: TimelessDate!, $contractIds: [UUID!]!) {
+const issueDocumentsModalQuery = graphql`
+  query IssueDocumentsModalQuery($issueMonth: TimelessDate!, $contractIds: [UUID!]!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: $contractIds) {
-      ...NewDocumentDraft
+      ...sharedFragments_NewDocumentDraft @relay(mask: false)
     }
   }
 `;
 
-type Props = ComponentProps<typeof Button> & {
-  contractIds: string[];
+type Props = {
+  contractIds: readonly string[];
+  onClose: () => void;
 };
 
-export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+/** Drafts a month's document of each contract, to review and issue. Mounted is open. */
+export const IssueDocumentsModal = ({ contractIds, onClose }: Props): ReactElement => {
   const [issueMonth, setIssueMonth] = useState<TimelessDateString>(
     format(subMonths(new Date(), 1), 'yyyy-MM-dd') as TimelessDateString,
   );
   const [documentDrafts, setDocumentDrafts] = useState<PreviewDocumentInput[]>([]);
   const { issueDocuments, fetching: issuing } = useIssueMonthlyDocuments();
 
-  const [{ data, fetching }, fetchDrafts] = useQuery({
-    query: ContractBasedDocumentDraftsDocument,
-    variables: {
-      issueMonth,
-      contractIds,
-    },
-    pause: !isDialogOpen,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<IssueDocumentsModalQuery>(
+    issueDocumentsModalQuery,
+    { issueMonth, contractIds },
+  );
   useEffect(() => {
     if (data?.periodicalDocumentDraftsByContracts) {
       setDocumentDrafts(
         data.periodicalDocumentDraftsByContracts.map(draft =>
           convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
-            getFragmentData(NewDocumentDraftFragmentDoc, draft),
+            getFragmentData(NewDocumentDraftFragmentDoc, asUrqlFragment(draft)),
           ),
         ),
       );
     }
   }, [data, setDocumentDrafts]);
-
-  useEffect(() => {
-    if (isDialogOpen) {
-      void fetchDrafts();
-    }
-  }, [isDialogOpen, fetchDrafts]);
 
   const form = useForm<{ drafts: PreviewDocumentInput[] }>({
     values: {
@@ -98,9 +85,9 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
       await issueDocuments({
         generateDocumentsInfo: data.drafts,
       });
-      setIsDialogOpen(false);
+      onClose();
     },
-    [issueDocuments],
+    [issueDocuments, onClose],
   );
 
   const { fields, remove, update } = useFieldArray({
@@ -121,12 +108,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
   }, [fields, watchFieldArray]);
 
   return (
-    <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm" variant="outline" disabled={contractIds.length === 0}>
-          {t('Issue Documents')}
-        </Button>
-      </DialogTrigger>
+    <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent className="min-w-[90vw] w-full max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t('Issue Documents for Contracts')}</DialogTitle>
@@ -136,6 +118,11 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
         </DialogHeader>
         {fetching ? (
           <AccounterLoader />
+        ) : error ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t("Couldn't prepare the documents")}</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+          </Alert>
         ) : (
           <Form {...form}>
             {/* Issuing runs only from the confirmation dialog; a native submit (e.g. Enter in a
@@ -185,7 +172,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
                             {row.client?.name}
                           </Link>
                         </TableCell>
-                        <TableCell>{row.type}</TableCell>
+                        <TableCell>{getDocumentNameFromType(row.type)}</TableCell>
                         <TableCell>
                           {row.income?.[0]?.price} {row.income?.[0]?.currency}
                         </TableCell>
@@ -210,6 +197,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
                                 <Button
                                   className="size-7.5"
                                   variant="secondary"
+                                  aria-label={t('Remove document')}
                                   onClick={() => remove(index)}
                                 >
                                   <X size={16} />
@@ -246,7 +234,7 @@ export const IssueDocumentsModal = ({ contractIds }: Props): ReactElement => {
                     count: controlledFields.length,
                   })}
                 >
-                  <Button disabled={issuing}>
+                  <Button disabled={issuing || controlledFields.length === 0}>
                     {issuing && <Spinner />}
                     {t('Issue')}
                   </Button>
