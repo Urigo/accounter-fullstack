@@ -187,6 +187,8 @@ const config: CodegenConfig = {
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           DepreciationCategory:
             '../modules/depreciation/types.js#IGetAllDepreciationCategoriesResult',
+          DepreciationCategoryAccount:
+            '../modules/depreciation/types.js#IGetDepreciationCategoryAccountsByOwnerIdsResult',
           DepreciationRecord: '../modules/depreciation/types.js#IGetDepreciationRecordsByIdsResult',
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',

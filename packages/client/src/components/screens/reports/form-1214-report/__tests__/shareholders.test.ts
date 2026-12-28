@@ -239,12 +239,12 @@ describe('payrollSalariesOfRows', () => {
   };
   const PAYROLL = { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 };
 
-  it('gives a row the payroll salaries of the saved shareholder with its ID number and link', () => {
+  it('gives each row the payroll salaries of the saved shareholder at its position', () => {
     const other: ShareholderData = { ...saved, id: 'sh-2', idNumber: '000000018' };
     expect(
-      payrollSalariesOfRows([other, withPayroll].map(shareholderToRow), [withPayroll, other]),
+      payrollSalariesOfRows([other, withPayroll].map(shareholderToRow), [other, withPayroll]),
     ).toEqual([undefined, PAYROLL]);
-    // the ID number is compared as stored, whatever padding the cell has
+    // the ID number is compared as stored, whatever padding the cell has; other edits do not matter
     expect(
       payrollSalariesOfRows(
         [{ idNumber: ' 12345678 ', businessId: withPayroll.businessId ?? null }],
@@ -284,22 +284,41 @@ describe('payrollSalariesOfRows', () => {
     }
   });
 
-  it('hands out the salaries of rows with the same ID number and link in order, one each', () => {
-    const first: ShareholderData = { ...withPayroll, idNumber: '999999964', businessId: BUSINESS };
-    // the server counts a worker once: the second row linked to it has nothing
-    const second: ShareholderData = { ...saved, id: 'sh-2', idNumber: '999999964', businessId: BUSINESS };
+  it('shows no hint on any row once a link or an ID number differs from the saved list', () => {
+    const other: ShareholderData = { ...saved, id: 'sh-2', idNumber: '000000018' };
+    const rows = [withPayroll, other].map(shareholderToRow);
+    const shareholders = [withPayroll, other];
+    expect(payrollSalariesOfRows(rows, shareholders)).toEqual([PAYROLL, undefined]);
     expect(
-      payrollSalariesOfRows([first, second].map(shareholderToRow), [first, second]),
-    ).toEqual([PAYROLL, undefined]);
+      payrollSalariesOfRows([rows[0], { ...rows[1], businessId: BUSINESS }], shareholders),
+    ).toEqual([undefined, undefined]);
+    expect(
+      payrollSalariesOfRows([{ ...rows[0], idNumber: '18' }, rows[1]], shareholders),
+    ).toEqual([undefined, undefined]);
   });
 
-  it('shows nothing for a row whose business link or ID number changed since the save', () => {
-    const row = shareholderToRow(withPayroll);
-    expect(payrollSalariesOfRows([{ ...row, businessId: BUSINESS }], [withPayroll])).toEqual([
+  it('shows no hint once a row is removed, added or moved: the server decides per list', () => {
+    const first: ShareholderData = { ...withPayroll, idNumber: '999999964', businessId: BUSINESS };
+    // linked to the same worker: the server counts it once, for the first row
+    const second: ShareholderData = {
+      ...saved,
+      id: 'sh-2',
+      idNumber: '999999964',
+      businessId: BUSINESS,
+    };
+    const shareholders = [first, second];
+    const rows = shareholders.map(shareholderToRow);
+    expect(payrollSalariesOfRows(rows, shareholders)).toEqual([PAYROLL, undefined]);
+    // with the first row removed the salary would move to the second: nothing is shown till saved
+    expect(payrollSalariesOfRows([rows[1]], shareholders)).toEqual([undefined]);
+    expect(payrollSalariesOfRows([...rows, emptyShareholderRow('new-1')], shareholders)).toEqual([
+      undefined,
+      undefined,
       undefined,
     ]);
-    expect(payrollSalariesOfRows([{ ...row, idNumber: '18' }], [withPayroll])).toEqual([undefined]);
-    expect(payrollSalariesOfRows([emptyShareholderRow('new-1')], [withPayroll])).toEqual([
+    const unlinked = shareholderToRow({ ...second, businessId: null });
+    expect(payrollSalariesOfRows([unlinked, rows[0]], [second, first])).toEqual([
+      undefined,
       undefined,
     ]);
   });

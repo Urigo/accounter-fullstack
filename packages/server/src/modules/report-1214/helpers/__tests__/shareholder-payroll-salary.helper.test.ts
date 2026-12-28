@@ -89,6 +89,9 @@ describe('normalizeWorkerNationalId', () => {
     expect(normalizeWorkerNationalId('12345678')).toBe('012345678');
     expect(normalizeWorkerNationalId('01234567-8')).toBe('012345678');
     expect(normalizeWorkerNationalId(' 0123 4567 8 ')).toBe('012345678');
+    // an en dash, and the right-to-left marks an ID pasted from Hebrew text carries
+    expect(normalizeWorkerNationalId('01234567\u20138')).toBe('012345678');
+    expect(normalizeWorkerNationalId('\u200f012345678\u200f')).toBe('012345678');
   });
 
   it('gives null for a missing ID and for one that is not a number (a passport)', () => {
@@ -104,6 +107,7 @@ describe('resolveShareholderPayrollSalaries', () => {
   const SALARY = { salaryMonths1To9: 90_000, salaryMonths10To12: 30_000 };
   const OTHER_SALARY = { salaryMonths1To9: 45_000, salaryMonths10To12: 15_000 };
   const NOTHING = { salary: null, paidWorkerIds: [] };
+  const LINKED = { workerId: WORKER, nationalId: '012345678' };
 
   const payrollOf = (
     workers: Array<{ business_id: string; national_id: string | null }>,
@@ -139,7 +143,7 @@ describe('resolveShareholderPayrollSalaries', () => {
     );
     expect(
       resolveShareholderPayrollSalaries([{ idNumber: '999999964', businessId: WORKER }], payroll),
-    ).toEqual([{ salary: SALARY, paidWorkerIds: [WORKER] }]);
+    ).toEqual([{ salary: SALARY, paidWorkerIds: [WORKER], linkedWorker: LINKED }]);
   });
 
   it('gives null for a worker without a salary record in the year, and for a non-worker', () => {
@@ -167,12 +171,12 @@ describe('resolveShareholderPayrollSalaries', () => {
     const sameId = { idNumber: '012345678', businessId: null };
     // whichever row comes first, the linked one has the salary
     expect(resolveShareholderPayrollSalaries([linked, sameId], payroll)).toEqual([
-      { salary: SALARY, paidWorkerIds: [WORKER] },
-      { ...NOTHING, workerCountedForRow: 0 },
+      { salary: SALARY, paidWorkerIds: [WORKER], linkedWorker: LINKED },
+      { ...NOTHING, countedElsewhere: { row: 0, by: 'idNumber' } },
     ]);
     expect(resolveShareholderPayrollSalaries([sameId, linked], payroll)).toEqual([
-      { ...NOTHING, workerCountedForRow: 1 },
-      { salary: SALARY, paidWorkerIds: [WORKER] },
+      { ...NOTHING, countedElsewhere: { row: 1, by: 'idNumber' } },
+      { salary: SALARY, paidWorkerIds: [WORKER], linkedWorker: LINKED },
     ]);
   });
 
@@ -190,8 +194,8 @@ describe('resolveShareholderPayrollSalaries', () => {
         payroll,
       ),
     ).toEqual([
-      { salary: SALARY, paidWorkerIds: [WORKER] },
-      { ...NOTHING, workerCountedForRow: 0 },
+      { salary: SALARY, paidWorkerIds: [WORKER], linkedWorker: { workerId: WORKER, nationalId: null } },
+      { ...NOTHING, countedElsewhere: { row: 0, by: 'link' } },
     ]);
   });
 
@@ -221,7 +225,13 @@ describe('resolveShareholderPayrollSalaries', () => {
         [{ idNumber: '012345678', businessId: OTHER_WORKER }],
         payroll,
       ),
-    ).toEqual([{ ...summed, paidWorkerIds: [OTHER_WORKER, WORKER] }]);
+    ).toEqual([
+      {
+        ...summed,
+        paidWorkerIds: [OTHER_WORKER, WORKER],
+        linkedWorker: { workerId: OTHER_WORKER, nationalId: '012345678' },
+      },
+    ]);
   });
 
   it('never matches an all-zero ID or a placeholder ID', () => {
