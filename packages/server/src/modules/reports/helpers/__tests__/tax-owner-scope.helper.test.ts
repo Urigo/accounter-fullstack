@@ -107,7 +107,10 @@ function sessionOf(active: Owner) {
         getCorporateTaxByCorporateIdAndDate: async (owner: Owner) => TAX_RATES[owner],
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates }],
+    [
+      BusinessTripsProvider,
+      { getBusinessTripsByDates, getUndatedBusinessTripsWithLedgerByDates: async () => [] },
+    ],
     // read with no owner filter: the tax-excluded categories of both businesses
     [
       TaxCategoriesProvider,

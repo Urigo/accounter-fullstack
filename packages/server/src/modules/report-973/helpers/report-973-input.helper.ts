@@ -832,6 +832,9 @@ function partDInputOf(data: Report973Data): Form973Input['partD'] {
       ? {}
       : { unrelatedAbroadQualifying: partDInputs.unrelatedAbroadQualifying }),
     knowledgeAcquisitions: acquisitions,
+    toolsInIsraelTaxCategoryIds: Array.isArray(partDInputs.toolsInIsraelTaxCategoryIds)
+      ? partDInputs.toolsInIsraelTaxCategoryIds
+      : [],
     classificationOverrides: rndClassificationOverrides
       .filter(entry => entry.row === undefined || (entry.row >= 20 && entry.row <= 24))
       .map(entry => ({

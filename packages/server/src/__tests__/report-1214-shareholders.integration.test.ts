@@ -534,21 +534,26 @@ describe('report 1214 shareholders', () => {
 
   it('reads the gross salary of the shareholder from its payroll salary records', async () => {
     const workerId = makeUUID('business', 'report-1214-shareholders-worker');
+    // another tenant's worker with the same national ID: its salary is not this owner's
+    const foreignWorkerId = makeUUID('business', 'report-1214-shareholders-foreign-worker');
+    const workerIds = [workerId, foreignWorkerId];
     const removeWorker = () =>
       withSuperuserClient(async client => {
-        await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE employee_id = $1`, [
-          workerId,
+        await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE employee_id = ANY($1)`, [
+          workerIds,
         ]);
-        await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = $1`, [
-          workerId,
+        await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = ANY($1)`, [
+          workerIds,
         ]);
         await client.query(
-          `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = $1`,
-          [workerId],
+          `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = ANY($1)`,
+          [workerIds],
         );
-        await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [workerId]);
-        await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
-          workerId,
+        await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [
+          workerIds,
+        ]);
+        await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
+          workerIds,
         ]);
       });
     await removeWorker();
@@ -561,6 +566,20 @@ describe('report 1214 shareholders', () => {
              (business_id, owner_id, employer, start_work_date, national_id)
            VALUES ($1, $2, $2, '2020-01-01', '42')`,
           [workerId, OWNER_ID],
+        );
+        await ensureBusiness(client, foreignWorkerId, OTHER_OWNER_ID, 'Dana Cohen (elsewhere)');
+        await client.query(
+          `INSERT INTO ${qualifyTable('employees')}
+             (business_id, owner_id, employer, start_work_date, national_id)
+           VALUES ($1, $2, $2, '2020-01-01', '42')`,
+          [foreignWorkerId, OTHER_OWNER_ID],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (month, employee_id, owner_id, employer, direct_payment_amount, base_salary,
+              job_percentage)
+           VALUES ($1, $2, $3, $3, 7000, 7777, 100)`,
+          [`${YEAR}-05`, foreignWorkerId, OTHER_OWNER_ID],
         );
         // 10,000 base and a 500 bonus a month; the employer's pension is not salary. The December
         // before and the January after belong to other years
@@ -632,7 +651,7 @@ describe('report 1214 shareholders', () => {
   });
 
   describe('copyShareholdersFromYear', () => {
-    it('copies into an empty year, keeping order and values', async () => {
+    it('copies into an empty year, keeping order and values but not the salaries', async () => {
       const source = await setShareholders(YEAR, [
         { ...holdco, businessId: LINKED_BUSINESS_ID },
         dana,
@@ -641,8 +660,13 @@ describe('report 1214 shareholders', () => {
         copyShareholdersFromYear: Shareholder[];
       }>(COPY_SHAREHOLDERS_MUTATION, { ownerId: OWNER_ID, fromYear: YEAR, toYear: OTHER_YEAR });
 
+      // a year's salaries are not another year's: they are left for the new year's payroll
+      expect(source[1]).toMatchObject({ salaryMonths1To9: 90_000, salaryMonths10To12: 30_000.5 });
       const strip = ({ id: _id, year: _year, ...rest }: Shareholder) => rest;
-      expect(copied.map(strip)).toEqual(source.map(strip));
+      expect(copied.map(strip)).toEqual(
+        source.map(strip).map(row => ({ ...row, salaryMonths1To9: null, salaryMonths10To12: null })),
+      );
+      expect(copied[1].otherPayments).toBe(0);
       expect(copied[0].businessId).toBe(LINKED_BUSINESS_ID);
       expect(copied.every(s => s.year === OTHER_YEAR)).toBe(true);
       expect(copied.some(s => source.some(src => src.id === s.id))).toBe(false);

@@ -341,5 +341,13 @@
   "Employee not found for one of the salary record of charge {0}": "לא נמצא עובד עבור אחת מרשומות המשכורת של החיוב {0}",
   "{0}: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand": "{0}: חשבונית עמלה על סך 0 ש-Deel עדיין לא הפיקה לה קבלה. אם Deel שילמה אותה מקרדיטים ששולמו מראש, סנכרון מאוחר יותר ירשום אותם לאחר הפקת הקבלה. אין לרשום אותם ידנית",
   "The years before this period have a profit or loss, and no retained earnings account is set to carry it. Create a balance sheet tax category for retained earnings and choose it in the settings of the business": "לשנים שלפני התקופה יש רווח או הפסד, ולא הוגדר חשבון יתרת עודפים שיישא אותו. צרו קטגוריית מס מאזנית ליתרת העודפים ובחרו אותה בהגדרות העסק",
-  "The retained earnings account set for the business has a profit and loss sort code (800 to 999). Give it a balance sheet sort code": "לחשבון יתרת העודפים שהוגדר לעסק יש קוד מיון של רווח והפסד (800 עד 999). תנו לו קוד מיון מאזני"
+  "The retained earnings account set for the business has a profit and loss sort code (800 to 999). Give it a balance sheet sort code": "לחשבון יתרת העודפים שהוגדר לעסק יש קוד מיון של רווח והפסד (800 עד 999). תנו לו קוד מיון מאזני",
+  "Charge {0} (/charges/{1}) has ledger records dated outside the period, so its journal lines in the period do not balance: debit {2}, credit {3}": "לחיוב {0} (/charges/{1}) יש רשומות הנהלת חשבונות שתאריכן מחוץ לתקופה, ולכן שורות היומן שלו בתקופה אינן מאוזנות: חובה {2}, זכות {3}",
+  "The ledger of charge {0} (/charges/{1}) does not balance: debit {2}, credit {3}": "הנהלת החשבונות של חיוב {0} (/charges/{1}) אינה מאוזנת: חובה {2}, זכות {3}",
+  "Account {0} has journal lines (debit {1}, credit {2}) and no account record": "לחשבון {0} יש שורות יומן (חובה {1}, זכות {2}) ואין לו רשומת חשבון",
+  "Account \"{0}\" ({1}): the ledger records of its journal lines add up to debit {2}, credit {3}, and the ledger has debit {4}, credit {5} for it in the period": "חשבון \"{0}\" ({1}): רשומות הנהלת החשבונות של שורות היומן שלו מסתכמות בחובה {2}, זכות {3}, ואילו בהנהלת החשבונות רשומים לו בתקופה חובה {4}, זכות {5}",
+  "The journal lines of the period add up to debit {0} and credit {1}, because {2} of its charges have ledger records dated outside it": "שורות היומן של התקופה מסתכמות בחובה {0} ובזכות {1}, כי ל-{2} מהחיובים שלה יש רשומות הנהלת חשבונות שתאריכן מחוץ לתקופה",
+  "The journal lines of the period add up to debit {0} and credit {1}, because one of its charges has ledger records dated outside it": "שורות היומן של התקופה מסתכמות בחובה {0} ובזכות {1}, כי לאחד מהחיובים שלה יש רשומות הנהלת חשבונות שתאריכן מחוץ לתקופה",
+  "And {0} more": "ועוד {0}",
+  "The uniform format files were not produced. Problems to fix first: {0}": "קובצי המבנה האחיד לא הופקו. בעיות שיש לתקן קודם: {0}"
 }

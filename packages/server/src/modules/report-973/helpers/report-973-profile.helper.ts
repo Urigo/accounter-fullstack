@@ -49,6 +49,8 @@ const MIN_ACQUISITION_YEAR = 1959;
 const MAX_ACQUISITION_YEAR = 2100;
 /** Most row 21 knowledge acquisitions one profile stores. */
 export const MAX_KNOWLEDGE_ACQUISITIONS = 50;
+/** Most tax categories of R&D tools used in Israel one profile stores. */
+export const MAX_TOOLS_TAX_CATEGORIES = 50;
 /** Longest cell id stored. */
 export const MAX_CELL_ID_LENGTH = 100;
 /** Largest amount stored: a sanity bound that keeps JSON numbers exact enough. */
@@ -187,10 +189,11 @@ export function normalizePartFInputs(input: Report973PartFInputsInput): Report97
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The Part D inputs: the `unrelatedAbroadQualifying` setting, and the row 21 acquisitions that were
+ * The Part D inputs: the `unrelatedAbroadQualifying` setting, the row 21 acquisitions that were
  * capitalised and so are not in the R&D ledger (at most 50; each with a non-negative amount, a
- * year, a place and the regulation 4 / 7 answer). A member left out is not stored: it inherits the
- * latest earlier year's. `knowledgeAcquisitions: []` is stored and means none from this year on.
+ * year, a place and the regulation 4 / 7 answer), and the tax categories of R&D tools used in
+ * Israel (at most 50 UUIDs; a repeated one is stored once). A member left out is not stored: it
+ * inherits the latest earlier year's. An empty list is stored and means none from this year on.
  */
 export function normalizePartDInputs(input: Report973PartDInputsInput): Report973PartDInputsData {
   const acquisitions = input.knowledgeAcquisitions ?? undefined;
@@ -199,8 +202,28 @@ export function normalizePartDInputs(input: Report973PartDInputsInput): Report97
       `partDInputs.knowledgeAcquisitions exceeds the size limit of ${MAX_KNOWLEDGE_ACQUISITIONS} items (got ${acquisitions.length})`,
     );
   }
+  const tools = input.toolsInIsraelTaxCategoryIds ?? undefined;
+  if (tools && tools.length > MAX_TOOLS_TAX_CATEGORIES) {
+    throw badUserInput(
+      `partDInputs.toolsInIsraelTaxCategoryIds exceeds the size limit of ${MAX_TOOLS_TAX_CATEGORIES} items (got ${tools.length})`,
+    );
+  }
+  const toolsInIsraelTaxCategoryIds = tools && [
+    ...new Set(
+      tools.map((id, index) => {
+        const trimmed = id.trim().toLowerCase();
+        if (!UUID_PATTERN.test(trimmed)) {
+          throw badUserInput(
+            `R&D tools tax category ${index + 1}: the tax category id must be a UUID (got "${id}")`,
+          );
+        }
+        return trimmed;
+      }),
+    ),
+  ];
   return compact({
     unrelatedAbroadQualifying: normalizeBoolean(input.unrelatedAbroadQualifying),
+    toolsInIsraelTaxCategoryIds,
     knowledgeAcquisitions: acquisitions?.map((row, index) => {
       const path = `Knowledge acquisition ${index + 1}`;
       const amount = normalizeAmount(row.amount, `${path}: the amount`);
@@ -397,8 +420,9 @@ export interface PartDProfileRow {
  *
  * - **Inputs**, member by member (like the Part E baseline): `unrelatedAbroadQualifying` from the
  *   latest year that stored a value; `knowledgeAcquisitions` from the latest year whose block has
- *   the key, as a whole list. A stored `[]` is a list (none from that year on) and stops the
- *   inheritance; a block without the key, or `{}`, inherits.
+ *   the key, as a whole list, and `toolsInIsraelTaxCategoryIds` the same way. A stored `[]` is a
+ *   list (none from that year on) and stops the inheritance; a block without the key, or `{}`,
+ *   inherits.
  * - **Classification overrides**: every year's, merged per `(chargeId, taxCategoryId)`; the latest
  *   year's entry replaces an earlier one for the same key as a whole entry (an entry that sets no
  *   member resets the key to the computed values from its year on). Each carries its year.
@@ -411,6 +435,7 @@ export function mergePartDProfiles(
   const partDInputs: Report973PartDInputsData = {};
   let unrelatedAbroadQualifyingYear: number | null = null;
   let knowledgeAcquisitionsYear: number | null = null;
+  let toolsInIsraelTaxCategoryIdsYear: number | null = null;
   const byKey = new Map<string, Report973EffectiveRndClassificationOverride>();
   for (const row of sorted) {
     const inputs = asObject<Report973PartDInputsData>(row.partDInputs);
@@ -422,6 +447,10 @@ export function mergePartDProfiles(
       partDInputs.knowledgeAcquisitions = inputs.knowledgeAcquisitions;
       knowledgeAcquisitionsYear = row.year;
     }
+    if (Array.isArray(inputs.toolsInIsraelTaxCategoryIds)) {
+      partDInputs.toolsInIsraelTaxCategoryIds = inputs.toolsInIsraelTaxCategoryIds;
+      toolsInIsraelTaxCategoryIdsYear = row.year;
+    }
     for (const entry of asArray<Report973RndClassificationOverrideData>(
       row.rndClassificationOverrides,
     )) {
@@ -432,6 +461,7 @@ export function mergePartDProfiles(
     partDInputs,
     unrelatedAbroadQualifyingYear,
     knowledgeAcquisitionsYear,
+    toolsInIsraelTaxCategoryIdsYear,
     rndClassificationOverrides: [...byKey.values()],
   };
 }
@@ -503,12 +533,16 @@ export function partDInputsToGql(stored: Report973PartDInputsData): Report973Par
   const acquisitions = Array.isArray(stored.knowledgeAcquisitions)
     ? stored.knowledgeAcquisitions
     : null;
-  if (stored.unrelatedAbroadQualifying === undefined && acquisitions === null) {
+  const tools = Array.isArray(stored.toolsInIsraelTaxCategoryIds)
+    ? stored.toolsInIsraelTaxCategoryIds
+    : null;
+  if (stored.unrelatedAbroadQualifying === undefined && acquisitions === null && tools === null) {
     return null;
   }
   return {
     unrelatedAbroadQualifying: stored.unrelatedAbroadQualifying ?? null,
     knowledgeAcquisitions: acquisitions === null ? null : knowledgeAcquisitionsToGql(acquisitions),
+    toolsInIsraelTaxCategoryIds: tools === null ? null : [...tools],
   };
 }
 
@@ -526,6 +560,8 @@ export function effectivePartDInputsToGql(
       effective.partDInputs.knowledgeAcquisitions ?? [],
     ),
     knowledgeAcquisitionsYear: effective.knowledgeAcquisitionsYear,
+    toolsInIsraelTaxCategoryIds: [...(effective.partDInputs.toolsInIsraelTaxCategoryIds ?? [])],
+    toolsInIsraelTaxCategoryIdsYear: effective.toolsInIsraelTaxCategoryIdsYear,
   };
 }
 

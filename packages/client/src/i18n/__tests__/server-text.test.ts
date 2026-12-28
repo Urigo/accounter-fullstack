@@ -112,6 +112,31 @@ describe('the refusal of a classification change in the locked period', () => {
   });
 });
 
+describe('the refusal of a settings change in the locked period', () => {
+  const translate = createServerTranslator(hebrew);
+
+  it.each([
+    ['fines', 'קנסות'],
+    ['Gain from sale of foreign securities', 'רווח ממכירת ניירות ערך זרים'],
+    ['pension fund expenses', 'הוצאות קרן פנסיה'],
+  ])('is whole in Hebrew for the %s setting', (label, hebrewLabel) => {
+    const translated = plain(
+      translate(
+        [
+          `The ${label} tax category setting cannot be changed: tax category "Parking fines" has ledger records in the locked period (the ledger is locked until 2024-12-31).`,
+          'The reports of the locked years are computed from this setting as it is now, so changing it would change years that were already reported. To keep them as they were reported, leave the setting as it is and change the classification of the tax category itself from a tax year on (classificationFromYear), or choose a tax category that has no ledger records in the locked years.',
+        ].join('\n'),
+      ),
+    );
+
+    expect(translated).toContain(hebrewLabel);
+    expect(translated).toContain('"Parking fines"');
+    expect(translated).toContain('2024-12-31');
+    // only the name and the input field are left in Latin letters
+    expect(translated.replace(/"[^"]*"|classificationFromYear/g, '')).not.toMatch(/[A-Za-z]/);
+  });
+});
+
 describe('createServerTranslator', () => {
   const translate = createServerTranslator({
     'Tax category not found': 'קטגוריית המס לא נמצאה',
