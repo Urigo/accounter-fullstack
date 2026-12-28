@@ -868,8 +868,8 @@ describe('balanceSheetSideDifferences', () => {
     isAssumed: false,
     isNegative: false,
   });
-  const ids = (result: { differences: { entityId: string }[] }) =>
-    result.differences.map(difference => difference.entityId);
+  const ids = (result: { byMove: { entityId: string }[] }) =>
+    result.byMove.map(difference => difference.entityId);
 
   // debit positive, as the template shows them
   const balances: Record<string, number> = {
@@ -900,16 +900,17 @@ describe('balanceSheetSideDifferences', () => {
       ];
       // the VAT account moves in both too, and is one position with the state in form 6111 anyway
       expect(balanceSheetSideDifferences(placements, template, balanceOf)).toEqual({
-        sided: false,
-        differences: [],
+        bySide: [],
+        byMove: [],
       });
     });
 
     it('names the account form 6111 moves and the template keeps, with its lines', () => {
       const template = [branch('advances', 0), branch('suppliers', 0), ...leaves];
-      expect(balanceSheetSideDifferences(placements, template, balanceOf).differences).toEqual([
-        { entityId: 'supplier-paid-ahead', code: 9220, line: 7410 },
-      ]);
+      expect(balanceSheetSideDifferences(placements, template, balanceOf)).toEqual({
+        bySide: [],
+        byMove: [{ entityId: 'supplier-paid-ahead', code: 9220, line: 7410 }],
+      });
     });
 
     it('names the account the template moves and form 6111 keeps', () => {
@@ -954,15 +955,15 @@ describe('balanceSheetSideDifferences', () => {
         balanceOf,
         rows,
       );
-      expect(result).toEqual({ sided: true, differences: [] });
+      expect(result).toEqual({ bySide: [], byMove: [] });
     });
 
     it('names the account the statements show on the other side than the form', () => {
       const result = balanceSheetSideDifferences(placements, template, balanceOf, rows);
-      expect(result.sided).toBe(true);
-      expect(result.differences).toEqual([
-        { entityId: 'supplier-paid-ahead', code: 9220, line: 7410 },
-      ]);
+      expect(result).toEqual({
+        bySide: [{ entityId: 'supplier-paid-ahead', code: 9220, line: 7410 }],
+        byMove: [],
+      });
     });
 
     it('follows a row that moves its balances of the other sign', () => {
@@ -972,7 +973,7 @@ describe('balanceSheetSideDifferences', () => {
         item('suppliersRow', 'credit', ['suppliers'], 'advancesRow'),
       ];
       expect(
-        balanceSheetSideDifferences(placements, template, balanceOf, splitting).differences,
+        balanceSheetSideDifferences(placements, template, balanceOf, splitting).bySide,
       ).toEqual([]);
     });
 
@@ -982,14 +983,28 @@ describe('balanceSheetSideDifferences', () => {
           ? branch('suppliers', 0, { side: 'debit', branchId: 'advances' })
           : node,
       );
-      expect(balanceSheetSideDifferences(placements, withRule, balanceOf, rows).differences).toEqual(
+      expect(balanceSheetSideDifferences(placements, withRule, balanceOf, rows).bySide).toEqual(
         [],
       );
     });
 
-    it('does not compare an account no row counts', () => {
-      const result = balanceSheetSideDifferences(placements, template, balanceOf, [rows[0]]);
-      expect(result).toEqual({ sided: true, differences: [] });
+    it('compares an account no row counts by whether it moved', () => {
+      // only the customers row is linked: the supplier paid ahead is under no row
+      expect(balanceSheetSideDifferences(placements, template, balanceOf, [rows[0]])).toEqual({
+        bySide: [],
+        byMove: [{ entityId: 'supplier-paid-ahead', code: 9220, line: 7410 }],
+      });
+    });
+
+    it('still reports what it would without rows when no row is linked to the template yet', () => {
+      const unlinked = rows.map(row => ({ ...row, nodeIds: [] }));
+      expect(balanceSheetSideDifferences(placements, template, balanceOf, unlinked)).toEqual(
+        balanceSheetSideDifferences(placements, template, balanceOf),
+      );
+      const elsewhere = rows.map(row => ({ ...row, nodeIds: ['node-of-another-template'] }));
+      expect(
+        balanceSheetSideDifferences(placements, template, balanceOf, elsewhere).byMove,
+      ).toEqual([{ entityId: 'supplier-paid-ahead', code: 9220, line: 7410 }]);
     });
   });
 });

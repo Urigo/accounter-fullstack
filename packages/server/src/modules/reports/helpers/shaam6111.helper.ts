@@ -15,6 +15,7 @@ import {
   YesNo,
 } from '@accounter/shaam6111-generator';
 import type * as SchemaTypes from '../../../__generated__/types.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { ClassificationTimeline } from '../../financial-entities/helpers/classification-history.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
@@ -247,6 +248,8 @@ export function cumulativeNetByYearlyClassification(
   return { net, irsCodes };
 }
 
+const { log } = getLogger(import.meta.url);
+
 /** The entity of a balance's key: the keys of a yearly classification are an entity and a code. */
 const entityIdOfKey = (entityKey: string): string => entityKey.split(':')[0];
 
@@ -360,14 +363,16 @@ export type BalanceSheetSideDifference = {
  * sheet, or, without statement rows to read a side from, the accounts form 6111 and the template
  * treat differently.
  *
- * - `sided`: the statements' rows say the side of each account: it is counted in a row once the
- *   template's own rule (`oppositeSide`) and the row's (`splitBySignTo`) have moved it, and a row
- *   is on the debit side (assets) or the credit side (liabilities and equity). That side is
- *   compared with the side of the form's line. Accounts no row counts are not compared.
- * - not `sided`: a template says where an account is placed and not which side that is. So only
- *   this is compared: form 6111 reports the account on the other side of the line it is mapped to
- *   and the template shows it where it is placed, or the other way round. Such an account can
- *   still be on the same side in both, when it is placed on the side the form moves it to.
+ * - `bySide`, for an account a statement row counts: the rows say its side. It is counted in a row
+ *   once the template's own rule (`oppositeSide`) and the row's (`splitBySignTo`) have moved it,
+ *   and a row is on the debit side (assets) or the credit side (liabilities and equity). That side
+ *   is compared with the side of the form's line.
+ * - `byMove`, for an account no row counts (no rows, rows not linked yet, or linked to the nodes of
+ *   another template): a template says where an account is placed and not which side that is. So
+ *   only this is compared: form 6111 reports the account on the other side of the line it is
+ *   mapped to and the template shows it where it is placed, or the other way round. Such an
+ *   account can still be on the same side in both, when it is placed on the side the form moves
+ *   it to.
  *
  * Only accounts the template has are compared. The accounts of the positions with the state are
  * left out: form 6111 nets them (income tax, other government institutions), so one account's side
@@ -381,7 +386,7 @@ export function balanceSheetSideDifferences(
   template: readonly DynamicReportNodeType[],
   debitPositiveBalance: (entityId: string) => number | undefined,
   statementRows: readonly StatementRow[] = [],
-): { sided: boolean; differences: BalanceSheetSideDifference[] } {
+): { bySide: BalanceSheetSideDifference[]; byMove: BalanceSheetSideDifference[] } {
   const split = splitReportBySign(template, debitPositiveBalance);
   const movedByTemplate = new Set(
     split.flatMap(node => ('shownFrom' in node && node.shownFrom ? [String(node.id)] : [])),
@@ -407,22 +412,26 @@ export function balanceSheetSideDifferences(
       }
     }
   }
-  const sided = claimingRows.length > 0;
-
-  const differences = new Map<string, BalanceSheetSideDifference>();
+  // Each account is compared once: by its side when a row counts it, else by whether it moved
+  const seen = new Set<string>();
+  const bySide: BalanceSheetSideDifference[] = [];
+  const byMove: BalanceSheetSideDifference[] = [];
   for (const { entityKey, code, line, isOnOtherSide } of placements) {
     const entityId = entityIdOfKey(entityKey);
-    if (!leaves.has(entityId) || isNettedBalanceSheetCode(code) || differences.has(entityId)) {
+    if (!leaves.has(entityId) || isNettedBalanceSheetCode(code) || seen.has(entityId)) {
       continue;
     }
-    const differs = sided
-      ? sideOf.has(entityId) && sideOf.get(entityId) !== (line >= 9000 ? 'credit' : 'debit')
-      : isOnOtherSide !== movedByTemplate.has(entityId);
-    if (differs) {
-      differences.set(entityId, { entityId, code, line });
+    seen.add(entityId);
+    const side = sideOf.get(entityId);
+    if (side !== undefined) {
+      if (side !== (line >= 9000 ? 'credit' : 'debit')) {
+        bySide.push({ entityId, code, line });
+      }
+    } else if (isOnOtherSide !== movedByTemplate.has(entityId)) {
+      byMove.push({ entityId, code, line });
     }
   }
-  return { sided, differences: [...differences.values()] };
+  return { bySide, byMove };
 }
 
 /**
@@ -467,7 +476,13 @@ export async function balanceSheetTemplateIssues(
       },
       settings?.statements?.balanceSheet ?? [],
     );
-  } catch {
+  } catch (error) {
+    log('warn', 'shaam6111-template-comparison-failed', {
+      detail: 'the balance sheet template or the statements settings could not be read',
+      error: serializeError(error),
+      ownerId,
+      year,
+    });
     return [
       {
         severity: 'WARNING',
@@ -477,21 +492,26 @@ export async function balanceSheetTemplateIssues(
       },
     ];
   }
-  const accounts = result.differences.map(
-    ({ entityId, code, line }) => `${nameOf(entityId)} (mapped to ${code}, reported on ${line})`,
-  );
-  if (accounts.length === 0) {
-    return [];
-  }
-  return [
-    {
+  const describe = ({ entityId, code, line }: BalanceSheetSideDifference) =>
+    `${nameOf(entityId)} (mapped to ${code}, reported on ${line})`;
+  const bySide = result.bySide.map(describe);
+  const byMove = result.byMove.map(describe);
+  const issues: Shaam6111Issue[] = [];
+  if (bySide.length > 0) {
+    issues.push({
       severity: 'WARNING',
       path: 'balanceSheet',
-      message: result.sided
-        ? `Form 6111 and the financial statements, built from the dynamic report template "${templateName}", show these accounts on different sides of the balance sheet. Check where the template places each and the statement row it is linked to, or its IRS code: ${accounts.slice(0, 10).join(', ')}${accounts.length > 10 ? ', …' : ''}`
-        : `Form 6111 reports these accounts on the other side of the line they are mapped to and the dynamic report template "${templateName}" shows them where it places them, or the other way round. Check that the template places each on the side form 6111 reports it on: ${accounts.slice(0, 10).join(', ')}${accounts.length > 10 ? ', …' : ''}`,
-    },
-  ];
+      message: `Form 6111 and the financial statements, built from the dynamic report template "${templateName}", show these accounts on different sides of the balance sheet. Check where the template places each and the statement row it is linked to, or its IRS code: ${bySide.slice(0, 10).join(', ')}${bySide.length > 10 ? ', …' : ''}`,
+    });
+  }
+  if (byMove.length > 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'balanceSheet',
+      message: `Form 6111 reports these accounts on the other side of the line they are mapped to and the dynamic report template "${templateName}" shows them where it places them, or the other way round. Check that the template places each on the side form 6111 reports it on: ${byMove.slice(0, 10).join(', ')}${byMove.length > 10 ? ', …' : ''}`,
+    });
+  }
+  return issues;
 }
 
 /**
