@@ -13,6 +13,7 @@ import { UserContext } from '../../../providers/user-context.js';
 import { DatePickerInput, PopUpModal } from '../../common/index.js';
 import { NegatableMultiSelect } from '../../common/inputs/negatable-multi-select.js';
 import { Button } from '../../ui/button.js';
+import { Checkbox } from '../../ui/checkbox.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Switch } from '../../ui/switch.js';
@@ -199,6 +200,24 @@ function TrialBalanceReportFilterForm({
                   </FormControl>
                   <span>{field.value ? t('show') : t('remove')}</span>
                 </div>
+              </FormItem>
+            )}
+          />
+          <FormField
+            name="afterIncomeTransfer"
+            control={control}
+            render={({ field }) => (
+              <FormItem className="flex flex-row items-center gap-2 rounded-lg border p-3 shadow-sm">
+                <FormControl>
+                  <Checkbox
+                    id="trial-balance-after-income-transfer"
+                    checked={field.value === true}
+                    onCheckedChange={checked => field.onChange(checked === true)}
+                  />
+                </FormControl>
+                <FormLabel htmlFor="trial-balance-after-income-transfer">
+                  {t('after income transfer')}
+                </FormLabel>
               </FormItem>
             )}
           />

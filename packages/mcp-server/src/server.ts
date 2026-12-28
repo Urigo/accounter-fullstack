@@ -10,8 +10,12 @@ import { createRequestContext, elapsedMs, setRequestContext } from './context.js
 import { completionFields, createRequestLogger, log } from './logger.js';
 import { mcpHttpHandler } from './mcp/handler.js';
 import {
+  ACCOUNTER_SCOPES,
   buildProtectedResourceMetadata,
+  MCP_RESOURCE_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
+  protectedResourceMetadataPath,
+  protectedResourceUrl,
 } from './oauth/metadata.js';
 import { getMetrics } from './observability/metrics.js';
 import { CORRELATION_ID_ATTRIBUTE } from './observability/tracing.js';
@@ -42,7 +46,7 @@ export function sendJson(res: ServerResponse, statusCode: number, body: unknown)
 
 type RouteHandler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;
 
-export const MCP_ROUTE_PATH = '/mcp';
+export const MCP_ROUTE_PATH = MCP_RESOURCE_PATH;
 
 /**
  * Normalize a request path for routing: strip a single-or-repeated trailing
@@ -57,6 +61,20 @@ export const MCP_ROUTE_PATH = '/mcp';
 export function normalizeRoutePath(route: string): string {
   return route.length > 1 ? route.replace(/\/+$/, '') || '/' : route;
 }
+
+/** Who issues the tokens this server accepts: Accounter first, then Auth0. */
+const issuers = (): string[] =>
+  [env.accounterAuth, env.auth0].flatMap(auth => auth?.issuerUrl ?? []);
+
+const protectedResourceMetadataHandler: RouteHandler = (_req, res) => {
+  const body = buildProtectedResourceMetadata({
+    resource: protectedResourceUrl(env.server.publicBaseUrl, MCP_ROUTE_PATH),
+    // One of them, so that no client has to choose. With both set, Auth0's tokens still work.
+    authorizationServers: issuers().slice(0, 1),
+    scopes: env.accounterAuth ? ACCOUNTER_SCOPES : undefined,
+  });
+  sendJson(res, 200, body);
+};
 
 export const routes: Record<string, Record<string, RouteHandler>> = {
   GET: {
@@ -73,15 +91,12 @@ export const routes: Record<string, Record<string, RouteHandler>> = {
     '/metrics': (_req, res) => {
       sendJson(res, 200, getMetrics().snapshot());
     },
-    // OAuth 2.0 Protected Resource Metadata (RFC 9728) — lets Claude clients
-    // discover the Auth0 authorization server for this resource.
-    [PROTECTED_RESOURCE_METADATA_PATH]: (_req, res) => {
-      const body = buildProtectedResourceMetadata({
-        resource: env.server.publicBaseUrl,
-        authorizationServers: [env.auth0.issuerUrl],
-      });
-      sendJson(res, 200, body);
-    },
+    // OAuth 2.0 Protected Resource Metadata (RFC 9728) — lets clients
+    // discover the authorization server for this resource. RFC 9728
+    // serves a resource with a path under the well-known root plus that path;
+    // the root route stays as an alias for clients that probe the origin.
+    [PROTECTED_RESOURCE_METADATA_PATH]: protectedResourceMetadataHandler,
+    [protectedResourceMetadataPath(MCP_ROUTE_PATH)]: protectedResourceMetadataHandler,
     // Streamable HTTP's optional GET (server-initiated SSE stream) is not
     // supported in this phase — respond deterministically.
     [MCP_ROUTE_PATH]: (_req, res) => {
@@ -169,7 +184,10 @@ export async function requestHandler(req: IncomingMessage, res: ServerResponse):
     // Kill-switch: when MCP is disabled the server serves health only, so the
     // MCP transport and its OAuth resource-metadata discovery route are treated
     // as absent (404) rather than being advertised/served.
-    const isMcpRoute = route === MCP_ROUTE_PATH || route === PROTECTED_RESOURCE_METADATA_PATH;
+    const isMcpRoute =
+      route === MCP_ROUTE_PATH ||
+      route === PROTECTED_RESOURCE_METADATA_PATH ||
+      route === protectedResourceMetadataPath(MCP_ROUTE_PATH);
     const handler = isMcpRoute && !env.server.enabled ? undefined : routes[context.method]?.[route];
     if (handler) {
       await handler(req, res);
@@ -288,6 +306,7 @@ export function start(): Server {
       port: env.server.port,
       enabled: env.server.enabled,
       localDevAuth: localDevAuth !== null,
+      issuers: issuers(),
       pid: process.pid,
     });
   });

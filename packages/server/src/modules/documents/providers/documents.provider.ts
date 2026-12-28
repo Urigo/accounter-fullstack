@@ -621,11 +621,7 @@ export class DocumentsProvider {
    */
   public async updateDocument(params: IUpdateDocumentParams, dbConnection?: IDatabaseConnection) {
     if (params.documentId) {
-      const document = await this.getDocumentsByIdLoader.load(params.documentId);
-      if (document?.charge_id) {
-        this.getDocumentsByChargeIdLoader.clear(document.charge_id);
-      }
-      this.invalidateById(params.documentId);
+      await this.invalidateById(params.documentId);
     }
     const totalAmount = params.totalAmount == null ? undefined : Math.abs(params.totalAmount); // ensure amount is positive, as the sign is determined by debtor/creditor
     return updateDocument.run({ ...params, totalAmount }, dbConnection ?? this.db);
@@ -669,11 +665,6 @@ export class DocumentsProvider {
   }
 
   public async insertDocuments(params: IInsertDocumentsParams, dbConnection?: IDatabaseConnection) {
-    if (params.documents.length) {
-      params.documents.map(doc => {
-        if (doc.chargeId) this.invalidateByChargeId(doc.chargeId);
-      });
-    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const documentsWithOwnerId = params.documents.map(doc =>
       reassureOwnerIdExists(
@@ -681,20 +672,30 @@ export class DocumentsProvider {
         ownerId,
       ),
     );
-    return insertDocuments.run({ documents: documentsWithOwnerId }, dbConnection ?? this.db);
+    const inserted = await insertDocuments.run(
+      { documents: documentsWithOwnerId },
+      dbConnection ?? this.db,
+    );
+    // Only what finds the new documents changed, so there is nothing to read here
+    for (const { chargeId, debtorId, creditorId, fileHash } of params.documents) {
+      if (chargeId) this.getDocumentsByChargeIdLoader.clear(chargeId);
+      if (debtorId) this.getDocumentsByBusinessIdLoader.clear(debtorId);
+      if (creditorId) this.getDocumentsByBusinessIdLoader.clear(creditorId);
+      if (fileHash) this.getDocumentByHash.clear(Number(fileHash));
+    }
+    this.allDocumentsCache = null;
+    return inserted;
   }
 
   public async replaceDocumentsChargeId(
     params: IReplaceDocumentsChargeIdParams,
     client?: PoolClient,
   ) {
-    if (params.assertChargeID) {
-      this.invalidateByChargeId(params.assertChargeID);
-    }
-    if (params.replaceChargeID) {
-      this.invalidateByChargeId(params.replaceChargeID);
-    }
-    return replaceDocumentsChargeId.run(params, client ?? this.db);
+    const moved = await replaceDocumentsChargeId.run(params, client ?? this.db);
+    // Forgets everything rather than read which documents moved: a read here could join one from
+    // outside the caller's transaction, which waits for that transaction to end
+    this.clearCache();
+    return moved;
   }
 
   public async invalidateById(id: string) {
@@ -707,18 +708,6 @@ export class DocumentsProvider {
     }
     this.getDocumentsByIdLoader.clear(id);
     this.getAllocationStatusByDocumentIdLoader.clear(id);
-    this.allDocumentsCache = null;
-  }
-
-  public async invalidateByChargeId(chargeId: string) {
-    const documents = await this.getDocumentsByChargeIdLoader.load(chargeId);
-    documents.map(doc => {
-      this.getDocumentsByIdLoader.clear(doc.id);
-      this.getAllocationStatusByDocumentIdLoader.clear(doc.id);
-      if (doc.debtor_id) this.getDocumentsByBusinessIdLoader.clear(doc.debtor_id);
-      if (doc.creditor_id) this.getDocumentsByBusinessIdLoader.clear(doc.creditor_id);
-    });
-    this.getDocumentsByChargeIdLoader.clear(chargeId);
     this.allDocumentsCache = null;
   }
 

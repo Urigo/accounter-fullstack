@@ -31,16 +31,20 @@ export const DOCKER_COMPOSE_DEFAULTS = {
   password: 'postgres',
 } as const;
 
-export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--government-id <id>]
-       [--registration-date <YYYY-MM-DD>] [--rotate-api-key] [--json]
+export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--owner-email <address>]
+       [--government-id <id>] [--registration-date <YYYY-MM-DD>] [--rotate-api-key] [--json]
 
 Creates, in a LOCAL database only, a tenant ready to receive a scrape: the business with its
 admin context, an owner user, the owner's membership, and a scraper-role API key. Prints the ids,
-the API key (once, when it is created) and the commands to start the server and the client with
-dev auth as that owner. Running it again reports the existing tenant.
+the API key (once, when it is created) and the commands to start the server and the client as that
+owner: with dev auth, or with a sign-in when --owner-email says who they are. Running it again
+reports the existing tenant.
 
 Options:
   --name <name>       Business name (default: "${DEFAULT_BUSINESS_NAME}"). The ids derive from it.
+  --owner-email <address>
+                      Whoever signs in with this address is the owner. Tenants created with the
+                      same address have the same owner.
   --government-id <id>
                       The business's tax or company number (default: ${DEFAULT_GOVERNMENT_ID}).
   --registration-date <YYYY-MM-DD>
@@ -58,6 +62,7 @@ that is not local is refused, and nothing overrides that.`;
 export type LocalTenantArgs = {
   help: boolean;
   name: string;
+  ownerEmail: string | null;
   governmentId: string;
   registrationDate: string;
   rotateApiKey: boolean;
@@ -70,6 +75,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     args: [...argv],
     options: {
       name: { type: 'string' },
+      'owner-email': { type: 'string' },
       'government-id': { type: 'string' },
       'registration-date': { type: 'string' },
       'rotate-api-key': { type: 'boolean', default: false },
@@ -89,6 +95,11 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     throw new Error('--name cannot be empty.');
   }
 
+  const ownerEmail = values['owner-email']?.trim().toLowerCase() ?? null;
+  if (ownerEmail !== null && !/^[^\s@]+@[^\s@]+$/.test(ownerEmail)) {
+    throw new Error(`--owner-email must be an email address, got: ${ownerEmail}`);
+  }
+
   const governmentId = values['government-id']?.trim() ?? DEFAULT_GOVERNMENT_ID;
   if (governmentId === '') {
     throw new Error('--government-id cannot be empty.');
@@ -102,6 +113,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
   return {
     help: values.help ?? false,
     name,
+    ownerEmail,
     governmentId,
     registrationDate,
     rotateApiKey: values['rotate-api-key'] ?? false,
@@ -183,5 +195,15 @@ export function startCommands(connection: LocalConnection, userId: string) {
     server: `${prefix} ALLOW_DEV_AUTH=1 yarn workspace @accounter/server dev`,
     client: `ALLOW_DEV_AUTH=1 DEV_AUTH_USER_ID=${userId} yarn workspace @accounter/client dev`,
     devAuthHeader: `X-Dev-Auth: ${userId}`,
+  };
+}
+
+/** The commands to run both with a real sign-in. The server prints the emails it would send. */
+export function signInCommands(connection: LocalConnection) {
+  return {
+    server:
+      `${connectionEnvPrefix(connection)} AUTH_PUBLIC_URL=http://localhost:4000 ` +
+      'FRONTEND_URL=http://localhost:3001 EMAIL_PROVIDER=console yarn workspace @accounter/server dev',
+    client: 'AUTH_SESSIONS=1 yarn workspace @accounter/client dev',
   };
 }

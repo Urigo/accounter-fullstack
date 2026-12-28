@@ -401,6 +401,8 @@
   "The balance sheet has no dynamic report template.": "למאזן אין תבנית של דוח דינמי.",
   "The profit and loss statement has no dynamic report template.": "לדוח רווח והפסד אין תבנית של דוח דינמי.",
   "The row \"{0}\" is linked to the node \"{1}\", which is not in the template \"{2}\".": "השורה \"{0}\" מקושרת לצומת \"{1}\", שאינו קיים בתבנית \"{2}\".",
+  "The row \"{0}\" is linked to the heading \"{1}\", which has no accounts under it in the template \"{2}\", so the link adds nothing to the row.": "השורה \"{0}\" מקושרת לכותרת \"{1}\", שאין תחתיה חשבונות בתבנית \"{2}\", ולכן הקישור אינו מוסיף דבר לשורה.",
+  "Every linked node exists in its template and no account is claimed by two rows, but some rows are linked to a heading that has no accounts under it.": "כל צומת מקושר קיים בתבנית שלו ואין חשבון שמשויך לשתי שורות, אך יש שורות שמקושרות לכותרת שאין תחתיה חשבונות.",
   "The account \"{0}\" is claimed by more than one row: {1}.": "החשבון \"{0}\" משויך ליותר משורה אחת: {1}.",
   "The dividend of the retained earnings movement is linked to the node \"{0}\", which is not in the template \"{1}\".": "הדיבידנד שבתנועה ביתרת העודפים מקושר לצומת \"{0}\", שאינו קיים בתבנית \"{1}\".",
   "Some links between the statements' rows and the dynamic report templates are broken.": "חלק מהקישורים בין שורות הדוחות לבין תבניות הדוח הדינמי שבורים.",

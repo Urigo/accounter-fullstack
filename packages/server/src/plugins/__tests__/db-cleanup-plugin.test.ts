@@ -201,6 +201,21 @@ describe('dbCleanupPlugin', () => {
     expect(anonymous.dbRequest?.operationName).toBe('anonymous');
   });
 
+  it.each([
+    ['a query', '{ __typename }', undefined, 'query'],
+    ['a mutation', 'mutation { __typename }', undefined, 'mutation'],
+    ['the one that is run', 'query Read { a } mutation Write { b }', 'Write', 'mutation'],
+    ['none that can be told', 'query Read { a } mutation Write { b }', undefined, null],
+  ])('records the type of the operation: %s', (_, source, operationName, expected) => {
+    const context = buildContext(new AbortController());
+    onContextBuilding(context);
+    expect(context.dbRequest?.operationType).toBeNull();
+    dbCleanupPlugin().onExecute!({
+      args: { contextValue: context, document: parse(source), operationName },
+    } as never);
+    expect(context.dbRequest?.operationType).toBe(expected);
+  });
+
   it('marks the context once end-of-execution disposal has run, but not on abort', async () => {
     const controller = new AbortController();
     const context = buildContext(controller);

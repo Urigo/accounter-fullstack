@@ -98,6 +98,39 @@ default, so the reserve is the vacation pay alone, as before.
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.
 
+### Attaching the payroll of a month that was already paid
+
+A salary charge with no salary records gets the payroll of its month without anyone choosing the
+charge: when that payroll (the month's approved run, else a calculation) pays exactly what the
+charge paid, storing the charge's ledger finalizes it onto the charge. The payslips, the salary
+records and the refund links are written in one transaction.
+
+- **Only a ledger that is stored does it**: `regenerateLedgerRecords`, or opening a charge with no
+  ledger, which stores its first one. Queries generate ledgers too, to compare them with the stored
+  ones (the charge's validation and balance, the charges with ledger changes, the ledger lock check,
+  the VAT report's other charges, the R&D ruling report). For such a charge they calculate the same
+  payslips, show the ledger that attaching them gives, and store nothing.
+- **The business owner or the accountant does it**, in the app. Finalizing a run by hand, the step
+  above, stays the owner's. For an AI agent, storing the ledger of such a charge is refused with a
+  message that says who can do it: a ledger stored without the salaries would be wrong, and would
+  keep the charge from getting them when one of the two opens it.
+- **The earlier months of the tax year come first.** Income tax and its credits add up over the
+  year, so a payslip carries the year-to-date amounts of the months before it, and finalizing keeps
+  them for good. A month is not attached while one of its workers has no payslip or salary record of
+  an earlier month of the year that they were employed in, or when such a month was stored only
+  after the run was approved or a later month was finalized. The charge's calculated payroll says
+  which month it is, and for whom when others have it (`EARLIER_MONTH_MISSING`); a charge that the
+  payroll pays exactly is refused a ledger until then, for the reason above.
+  `regenerateLedgerRecords` generates the salary charges of one call oldest month first.
+
+A business that starts using Accounter in the middle of a year enters the earlier months as salary
+records, by hand or from a file, before the first month is finalized; those count as stored. So does
+a record with no pay, for a month a worker was employed in and earned nothing. A finalized payslip
+does not change and the months after it continue from its amounts, so a month stored later stays out
+of them all; and a month that was finalized without one of its workers takes no more records. Then
+the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
+those payslips.
+
 ### Expenses refunded with the salary
 
 An employee who paid an expense for the business out of pocket (a taxi on a business trip, say) is
@@ -175,11 +208,11 @@ An owner invites an employee (`employee` role) linked to their own worker record
 and enters their vacation and sickness days for the month. Every payroll query checks the link on
 the server; nothing relies on the client hiding data.
 
-Accounter does not email the invitation. The invite dialog shows its link once, to copy and send;
-the server keeps only a hash of the token. When the email already signs in to the business (the
-owner adding themself as a worker, say), no invitation is made: such a member could not accept one,
-since they already have a membership, so the worker is linked to their login at once. Only a login
-whose email Auth0 reports as verified counts.
+The invitation is emailed if the server has an email provider. If it has none, the invite dialog
+shows the link once, to copy and send; the server keeps only a hash of the token. When the email
+already signs in to the business (the owner adding themself as a worker, say), no invitation is
+made: such a member could not accept one, since they already have a membership, so the worker is
+linked to their login at once. Only a login whose address was verified counts.
 
 ## Audit
 
@@ -198,6 +231,11 @@ are listed as unchecked. A month whose records repeat the previous month's field
 flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never corrected from its
 payslips. Fixed salaries can repeat for real, so the flag needs three or more employees, or a
 one-off amount (a gift, convalescence pay, days of vacation or sickness) that repeats too.
+
+A finalized payslip whose year-to-date amounts count fewer months than its worker was employed in is
+flagged (`YTD_MONTH_MISSING`): an earlier month of the year was missing when it was finalized. The
+payslips after it continue from the same amounts, so they are flagged too. Storing the missing month
+later does not change any of them.
 
 ## Law changes
 

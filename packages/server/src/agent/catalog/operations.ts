@@ -636,11 +636,10 @@ query ledgerRecords(
   {
     document: `
 """
-Ledger balance of a business (a supplier, a customer, any counterparty) or tax category over a
-date range: credit, debit and total (credit minus debit) in the local currency, and per foreign
-currency (no row for the local part). Use it for what is owed to a supplier, what a customer
-owes, or a trial balance. Not paginated, one row per entity: bound it with filters.businessIDs,
-fromDate and toDate.
+Ledger balance of a business or tax category over a date range: credit, debit and total (credit
+minus debit) in local currency, and per foreign currency. Use it for what is owed to a supplier,
+what a customer owes, or a trial balance. Not paginated, one row per entity: bound it with
+filters. priorYearsResult and periodResult are extra lines unless retainedEarningsAccount is set.
 """
 query ledgerBalances($filters: BusinessTransactionsFilter) {
   businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -651,6 +650,8 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
         credit { raw currency }
         debit { raw currency }
         total { raw currency }
+        openingBalance { raw currency }
+        closingBalance { raw currency }
         foreignCurrenciesSum {
           currency
           credit { raw currency }
@@ -658,6 +659,9 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
           total { raw currency }
         }
       }
+      priorYearsResult { raw currency }
+      periodResult { raw currency }
+      retainedEarningsAccount { id name }
     }
     ... on CommonError { message }
   }
@@ -666,16 +670,17 @@ query ledgerBalances($filters: BusinessTransactionsFilter) {
   {
     document: `
 """
-Account card of a business or tax category: its statement from the ledger, one line per ledger
-record side with date, amount, counter account, reference and charge. Use it to reconcile
-against a supplier's (vendor's) or customer's own statement. amount is in local currency: credit
-positive, debit negative. Lines are grouped by charge, not by date. Not paginated: pass
-filters.businessIDs and dates.
+Account card of a business or tax category: one line per record side with date, amount, counter
+account, reference and charge. Use it to reconcile against a supplier's (vendor's) or customer's
+own statement. amount: local currency, credit positive, debit negative. Lines are grouped by
+charge, not by date. Not paginated: pass filters.businessIDs and dates. openingBalance: before
+fromDate.
 """
 query ledgerStatement($filters: BusinessTransactionsFilter!) {
   businessTransactionsFromLedgerRecords(filters: $filters) {
     __typename
     ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
+      openingBalance { raw currency }
       businessTransactions {
         invoiceDate
         reference
