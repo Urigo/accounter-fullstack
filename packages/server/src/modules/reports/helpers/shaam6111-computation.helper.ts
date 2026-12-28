@@ -775,26 +775,42 @@ export function excessExpensesAddBack(amounts: {
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
   // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
-  // rounding leaves, stay with the other adjustments
+  // rounding leaves of 182 and 183, stay with the other adjustments
   const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
   const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
   const excessExpenses = excessExpensesAddBack(inputs);
+  // What line 110 leaves of the excess expenses: a net refund (a deduction), or what rounding 110
+  // left (under a shekel, of either sign)
+  const excessExpensesRemainder =
+    inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses;
   const depreciation = Math.round(inputs.depreciation ?? 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
-  const adjustments = [
+  const adjustmentsBeforeExcessExpenses = [
     inputs.researchAndDevelopmentAddBack,
     inputs.researchAndDevelopmentForTax,
     inputs.fines,
     inputs.untaxableGifts,
-    inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses,
+  ];
+  const adjustments = [
+    ...adjustmentsBeforeExcessExpenses,
+    excessExpensesRemainder,
     inputs.nontaxableLinkage - taxDebtFinancing,
     (inputs.donations ?? 0) - donations,
     inputs.securitiesFairValue ?? 0,
     // the books' profit is what the tax is computed on: carry the rounding difference along
     inputs.profitBeforeTax - accountingProfit,
   ];
-  const additions = adjustments.filter(amount => amount > 0).reduce((a, b) => a + b, 0);
+  // What rounding 110 left is no adjustment of its own: when it is negative it still joins the
+  // additions (never below 0), so that 110 + 190 is what 190 alone was and rounding 110 adds no
+  // deduction. Each term stays in its place in both sums, so the totals do not depend on it.
+  const excessExpensesIndex = adjustmentsBeforeExcessExpenses.length;
+  const joinsAdditions = (amount: number, index: number) =>
+    amount > 0 || (index === excessExpensesIndex && excessExpenses > 0);
+  const additions = Math.max(
+    adjustments.filter(joinsAdditions).reduce((a, b) => a + b, 0),
+    0,
+  );
   const net = adjustments.reduce((a, b) => a + b, 0);
   // Rounded so that 190 − 200 is the rounded net: 400 and 500 stay on the books' taxable income.
   // Rounding never decreases with its argument, so 200 can't go negative.

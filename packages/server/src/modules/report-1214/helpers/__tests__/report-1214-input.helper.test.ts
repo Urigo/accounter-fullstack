@@ -847,6 +847,17 @@ describe('assembleReport1214Input', () => {
         source: 'OVERRIDE',
         computedAmount: 1500,
       });
+      // the override is used, and the report says that it replaces a different computed amount
+      expect(overridden.mappingIssues).toContainEqual(
+        expect.objectContaining({
+          ruleId: REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+          severity: 'info',
+          code: '072',
+        }),
+      );
+      expect(ruleIds(computed.mappingIssues)).not.toContain(
+        REPORT_1214_MAPPING_RULES.excessExpensesOverridden,
+      );
     });
 
     it('fills the required 263 so a report with no override of it validates', () => {

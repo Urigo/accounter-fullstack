@@ -5,7 +5,12 @@ import {
 } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import { excessExpensesAddBack } from '../../reports/helpers/shaam6111-computation.helper.js';
-import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
+import { unsummarisedBusinessTripsWarning } from '../../reports/helpers/tax.helper.js';
+import type {
+  Report1214AmountProto,
+  Report1214IssueProto,
+  Report1214ProfileProto,
+} from '../types.js';
 
 /** Rule IDs of the mapping issues raised while computing record 1000 amounts. */
 export const REPORT_1214_AMOUNT_RULES = {
@@ -13,6 +18,12 @@ export const REPORT_1214_AMOUNT_RULES = {
   computationFailed: 'accounter.amounts.computationFailed',
   /** warning: a computed amount was not a finite number and was left out (a bug, not user data). */
   computedInvalid: 'accounter.amounts.computedInvalid',
+  /** warning: business trips could not be summarised, so the excess expenses (072) may be too low. */
+  excessExpensesIncomplete: 'accounter.amounts.excessExpensesIncomplete',
+  /** info: the stored override of 072 differs from the excess expenses the books compute. */
+  excessExpensesOverridden: 'accounter.amounts.excessExpensesOverridden',
+  /** warning: 014 says 012 is greater than 072, and the report's amounts say otherwise. */
+  excessAdvancesChoiceConflict: 'accounter.amounts.excessAdvancesChoiceConflict',
 } as const;
 
 /** What the computed amounts are derived from. */
@@ -116,6 +127,77 @@ export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
     },
   },
 } satisfies Report1214CodeSources);
+
+/** The record 1000 code of the excess expenses (section 181ב); see `CODE_SOURCES`. */
+export const EXCESS_EXPENSES_CODE = '072';
+/** The record 1000 code of the advances paid on excess expenses for the tax year. */
+const EXCESS_EXPENSES_ADVANCES_CODE = '012';
+/** The record 1000 choice whose values 2 and 12 say that 012 is greater than 072. */
+const WITHHOLDING_ABOVE_INCOME_CODE = '014';
+
+/**
+ * What a reader of the report should know about the excess expenses (072), now that the books
+ * compute them. Pure.
+ *
+ * - warning: some of the year's business trips could not be summarised, so the computed amount may
+ *   be too low. Raised also under an override, which the user may have typed for that reason.
+ * - info: a stored override replaces a different computed amount. An override typed while 072 had
+ *   no computed amount (a 0, say) would otherwise hide what the books now hold.
+ * - warning: 014 says that 012 is greater than 072 (values 2 and 12), and with the amounts the
+ *   report uses it is not. 014 is filled by hand, and an answer given while 072 was 0 can be wrong
+ *   now. The other direction is not checked: the form does not say when 014 must be answered.
+ */
+export function excessExpensesIssues(
+  year: number,
+  tax: AnnualTaxData | null,
+  rows: ReadonlyArray<Pick<Report1214AmountProto, 'code' | 'amount' | 'source' | 'computedAmount'>>,
+): Report1214IssueProto[] {
+  const issues: Report1214IssueProto[] = [];
+  const path = `amounts["${EXCESS_EXPENSES_CODE}"]`;
+  const row = (code: string) => rows.find(candidate => candidate.code === code);
+  const excessExpenses = row(EXCESS_EXPENSES_CODE);
+
+  const unsummarised = unsummarisedBusinessTripsWarning(
+    year,
+    tax?.taxAmounts.unsummarisedBusinessTrips,
+  );
+  if (unsummarised && excessExpenses) {
+    issues.push({
+      ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesIncomplete,
+      severity: 'warning',
+      path,
+      code: EXCESS_EXPENSES_CODE,
+      message: unsummarised,
+    });
+  }
+
+  if (
+    excessExpenses?.source === 'OVERRIDE' &&
+    excessExpenses.computedAmount != null &&
+    excessExpenses.computedAmount !== excessExpenses.amount
+  ) {
+    issues.push({
+      ruleId: REPORT_1214_AMOUNT_RULES.excessExpensesOverridden,
+      severity: 'info',
+      path,
+      code: EXCESS_EXPENSES_CODE,
+      message: `Code 072 (excess expenses) is set by hand to ${excessExpenses.amount}, while the tax adjustment report computes ${excessExpenses.computedAmount}. The amount set by hand is used: remove it from the 1214 profile to use the computed one`,
+    });
+  }
+
+  const choice = row(WITHHOLDING_ABOVE_INCOME_CODE)?.amount;
+  const advances = row(EXCESS_EXPENSES_ADVANCES_CODE)?.amount ?? 0;
+  if (excessExpenses && (choice === 2 || choice === 12) && advances <= excessExpenses.amount) {
+    issues.push({
+      ruleId: REPORT_1214_AMOUNT_RULES.excessAdvancesChoiceConflict,
+      severity: 'warning',
+      path: `amounts["${WITHHOLDING_ABOVE_INCOME_CODE}"]`,
+      code: WITHHOLDING_ABOVE_INCOME_CODE,
+      message: `Code 014 is set to ${choice}, which says that the advances on excess expenses (code 012) are greater than the excess expenses (code 072), but code 012 is ${advances} and code 072 is ${excessExpenses.amount}. Check codes 012, 014 and 072 in the 1214 profile`,
+    });
+  }
+  return issues;
+}
 
 /** Whether any code computed for `year` needs the books (`loadAnnualTaxData`). */
 export function codeSourcesNeedTaxData(

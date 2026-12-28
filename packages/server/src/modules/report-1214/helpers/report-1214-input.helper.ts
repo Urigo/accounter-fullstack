@@ -42,6 +42,7 @@ import {
   CODE_SOURCES,
   codeSourcesNeedTaxData,
   computeMainFormAmounts,
+  excessExpensesIssues,
   REPORT_1214_AMOUNT_RULES,
   type Report1214CodeSources,
 } from './report-1214-amounts.helper.js';
@@ -734,6 +735,7 @@ export function assembleReport1214Input({
   );
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
+    ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,
