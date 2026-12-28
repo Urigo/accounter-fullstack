@@ -1,6 +1,8 @@
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// From source, not the package root: the root resolves through the package's `dist`, which the
+// client's own `tsc` (the "Client Publish" build) runs without.
 import {
   AccountingMethod as FileAccountingMethod,
   AccountingSystem as FileAccountingSystem,
@@ -9,7 +11,7 @@ import {
   CurrencyType as FileCurrencyType,
   IFRSReportingOption as FileIfrsReportingOption,
   ReportingMethod as FileReportingMethod,
-} from '@accounter/shaam6111-generator';
+} from '../../../../../../../shaam6111-generator/src/types/header.js';
 import type { HeaderTab_business$key } from '../../../../../relay/__generated__/HeaderTab_business.graphql.js';
 import type { HeaderTab_data$key } from '../../../../../relay/__generated__/HeaderTab_data.graphql.js';
 import { fragmentKey } from '../../../../../relay/testing.js';
