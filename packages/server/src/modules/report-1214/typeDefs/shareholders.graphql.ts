@@ -26,7 +26,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). Returns the new rows of the target year, an empty list when the source year has none "
+    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). The saved salaries are not copied (they are left null, so the target year's payroll fills them); everything else is. Returns the new rows of the target year, an empty list when the source year has none "
     copyShareholdersFromYear(
       " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
       ownerId: UUID
@@ -64,9 +64,9 @@ export default gql`
     salaryMonths1To9: Float
     " Salary of months 10-12 (October to December) of the year as saved for the shareholder, ILS. Null when nothing is saved: the report then uses payrollSalaryMonths10To12 "
     salaryMonths10To12: Float
-    " The shareholder's gross salary (שכר ברוטו) for salary months 1-9 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs (employer national insurance, pension, severance and training fund) and without imputed benefits. The worker is the one linked to the shareholder's business, else the one with the shareholder's ID number. Null when the shareholder is not a worker or has no salary record in the year "
+    " The shareholder's gross salary (שכר ברוטו) for salary months 1-9 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs (employer national insurance, pension, severance and training fund) and without imputed benefits. The workers are the one linked to the shareholder's business and those with the shareholder's ID number (all-zero and placeholder IDs are not compared); several are added up, and a worker counted for another shareholder of the year is not counted again. May be negative (a correction month): the report then files nothing for these months and blocks the file until a salary is saved. Null when the shareholder is not a worker or has no salary record in the year "
     payrollSalaryMonths1To9: Float
-    " The shareholder's gross salary (שכר ברוטו) for salary months 10-12 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs and imputed benefits. Null when the shareholder is not a worker or has no salary record in the year "
+    " The shareholder's gross salary (שכר ברוטו) for salary months 10-12 of the year from the worker's payroll salary records, in whole ILS as the form takes it, without employer costs and imputed benefits, matched as payrollSalaryMonths1To9 is. Null when the shareholder is not a worker or has no salary record in the year "
     payrollSalaryMonths10To12: Float
     " Other payments to the shareholder, ILS "
     otherPayments: Float

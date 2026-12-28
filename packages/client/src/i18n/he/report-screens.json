@@ -296,6 +296,8 @@
   "Other rights %": "זכויות אחרות %",
   "Salary 1-9": "שכר 1-9",
   "From payroll": "מנתוני השכר",
+  "Negative in payroll: type the salary": "שלילי בנתוני השכר: יש להקליד את השכר",
+  "A salary from payroll is the gross salary, without imputed benefits (זקיפות שווי). The form reports those under Other payments, which payroll does not fill: type it.": "שכר מנתוני השכר הוא שכר הברוטו, ללא זקיפות שווי. הטופס מדווח אותן תחת \"תשלומים אחרים\", שדה שאינו מתמלא מנתוני השכר: יש להקליד אותו.",
   "Payroll: {amount}": "לפי השכר: {amount}",
   "Use the payroll salary of {amount} for {cell}": "שימוש בשכר לפי נתוני השכר, {amount}, עבור {cell}",
   "Salary 10-12": "שכר 10-12",

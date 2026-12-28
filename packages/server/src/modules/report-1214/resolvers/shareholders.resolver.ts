@@ -3,7 +3,7 @@ import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
-import { shareholderPayrollSalary } from '../helpers/shareholder-payroll-salary.helper.js';
+import { resolveShareholderPayrollSalaries } from '../helpers/shareholder-payroll-salary.helper.js';
 import {
   assertReport1214Year,
   mapShareholderRow,
@@ -38,12 +38,22 @@ async function assertLinkedBusinessesBelongToOwner(
   }
 }
 
-/** The gross salary payroll paid the shareholder in its year, `null` when it is not a worker. */
+/**
+ * The gross salary payroll paid the shareholder in its year, `null` when it is not a worker. The
+ * year's whole list is resolved (`resolveShareholderPayrollSalaries`), as a worker's salary goes to
+ * one row only; both loads are cached for the operation.
+ */
 async function payrollSalaryOf(injector: Injector, shareholder: ShareholderProto) {
-  const payroll = await injector
-    .get(ShareholderPayrollProvider)
-    .getPayrollData(shareholder.ownerId, shareholder.year);
-  return shareholderPayrollSalary(shareholder, payroll);
+  const { ownerId, year } = shareholder;
+  const [rows, payroll] = await Promise.all([
+    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
+  ]);
+  const index = rows.findIndex(row => row.id === shareholder.id);
+  if (index === -1) {
+    return null;
+  }
+  return resolveShareholderPayrollSalaries(rows.map(mapShareholderRow), payroll)[index].salary;
 }
 
 export const shareholdersResolvers: Report_1214Module.Resolvers = {
