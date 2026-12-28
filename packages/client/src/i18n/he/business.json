@@ -588,5 +588,15 @@
   "You have unsaved changes in the equity settings. Discard them and leave?": "יש שינויים שלא נשמרו בהגדרות ההון. לבטל אותם ולצאת?",
   "Equity": "הון",
   "The equity accounts that reports need to know by their role.": "חשבונות ההון שהדוחות צריכים להכיר לפי תפקידם.",
-  "Failed to load equity settings": "טעינת הגדרות ההון נכשלה"
+  "Failed to load equity settings": "טעינת הגדרות ההון נכשלה",
+  "Accumulated depreciation per asset group": "פחת שנצבר לפי קבוצת נכסים",
+  "Form 6111 and the financial statements report accumulated depreciation per asset group. Give a depreciation category its own accumulated depreciation account from a tax year on; a category without one uses the accumulated depreciation account above.": "טופס 6111 והדוחות הכספיים מציגים את הפחת שנצבר לפי קבוצת נכסים. הגדירו לקטגוריית פחת חשבון פחת שנצבר משלה החל משנת מס; קטגוריה ללא חשבון משלה משתמשת בחשבון הפחת שנצבר שלמעלה.",
+  "Failed to load the accumulated depreciation accounts": "טעינת חשבונות הפחת שנצבר נכשלה",
+  "No category has its own account: all of them use the accumulated depreciation account above.": "לאף קטגוריה אין חשבון משלה: כולן משתמשות בחשבון הפחת שנצבר שלמעלה.",
+  "Depreciation category": "קטגוריית פחת",
+  "From tax year": "החל משנת מס",
+  "Accumulated depreciation account": "חשבון פחת שנצבר",
+  "The accumulated depreciation account above": "חשבון הפחת שנצבר שלמעלה",
+  "Remove the account of {category} from {year}": "הסרת החשבון של {category} החל מ-{year}",
+  "Saving moves no balance and changes no stored ledger record: regenerate the depreciation charge of that year to book by the new account. The accumulated depreciation of earlier years stays on the old account until a reclassification entry moves it. If a manual entry already moves a group's share in that year, remove it, or the share is counted twice. A year the ledger lock reaches cannot be changed.": "השמירה אינה מעבירה יתרה ואינה משנה פקודות יומן שמורות: הפיקו מחדש את חיוב הפחת של אותה שנה כדי לרשום לפי החשבון החדש. הפחת שנצבר של שנים קודמות נשאר בחשבון הישן עד שפקודת סיווג מחדש תעביר אותו. אם פקודה ידנית כבר מעבירה את חלקה של קבוצה באותה שנה, הסירו אותה, אחרת החלק ייספר פעמיים. לא ניתן לשנות שנה שנעילת הנהלת החשבונות מגיעה אליה."
 }

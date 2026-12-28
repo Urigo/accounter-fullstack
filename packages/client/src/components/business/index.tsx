@@ -40,6 +40,7 @@ import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefe
 import { prefetchAll } from '../financial-entity/use-prefetch-tabs.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
+import { DepreciationCategoryAccountsSection } from './admin/depreciation-category-accounts-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { EquitySettingsSection } from './admin/equity-settings-section.js';
 import {
@@ -218,6 +219,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
           <AdminBusinessSection business={business} refetchBusiness={refetchBusiness} />
           <SecuritiesSettingsSection adminBusinessId={business.id} />
           <DepreciationSettingsSection adminBusinessId={business.id} />
+          <DepreciationCategoryAccountsSection adminBusinessId={business.id} />
           <EquitySettingsSection adminBusinessId={business.id} />
           <TaxIncentivesSection adminBusinessId={business.id} />
         </div>
