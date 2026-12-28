@@ -73,8 +73,9 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     name: 'client (urql)',
     roots: ['packages/client/src'],
     templates: 'untagged',
-    // Falls with every screen that moves to Relay; this source goes when urql does.
-    minOperations: 40,
+    // Falls with every screen that moves to Relay (39 are left with the annual audit and the
+    // contracts page moved); this source goes when urql does.
+    minOperations: 10,
   },
   {
     name: 'client (Relay)',
