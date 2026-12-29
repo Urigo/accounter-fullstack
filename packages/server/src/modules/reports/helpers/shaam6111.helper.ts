@@ -51,6 +51,7 @@ import {
   type Shaam6111TaxAdjustmentInputs,
 } from './shaam6111-computation.helper.js';
 import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
+import { unsummarisedBusinessTripsWarning } from './tax.helper.js';
 
 /** The SHAAM 6111 file name, per the software-houses specification (IKSP/DKASPI.DAT). */
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
@@ -505,6 +506,19 @@ export function taxAdjustmentIssues(
       });
     }
   }
+  // Until excess expenses moved to line 110 they were part of the computed 190, so a manual amount
+  // typed for 190 back then holds them too, and line 110 now counts them a second time. Taxable
+  // income (500) is then off the tax computation, which the error above reports without saying
+  // why. With 500 on its computed amount the manual amounts count nothing twice.
+  const excessExpenses = taxAdjustment.find(line => line.code === 110)?.amount ?? 0;
+  const taxableIncomeMoved = taxAdjustment.find(line => line.code === 500)?.computedAmount != null;
+  if ('190' in overrides && !('110' in overrides) && excessExpenses !== 0 && taxableIncomeMoved) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'taxAdjustment.190',
+      message: `Line 190 has a manual amount, and the excess expenses of ${formatAmount(excessExpenses)} are now reported on line 110 instead of inside line 190. If the manual amount of line 190 includes them, they are counted twice: enter line 190 again without the excess expenses.`,
+    });
+  }
   const bookDepreciation = taxAdjustment.find(line => line.code === 120)?.amount ?? 0;
   if (bookDepreciation !== 0 && !('130' in overrides)) {
     issues.push({
@@ -671,6 +685,13 @@ export async function getShaam6111Data(
     });
   }
   issues.push(...taxAdjustmentIssues(taxAdjustment, settings.taxAdjustmentOverrides));
+  const unsummarisedTrips = unsummarisedBusinessTripsWarning(
+    year,
+    taxAmounts.unsummarisedBusinessTrips,
+  );
+  if (unsummarisedTrips) {
+    issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
+  }
   if (!dividendTaxCategoryId) {
     issues.push({
       severity: 'INFO',

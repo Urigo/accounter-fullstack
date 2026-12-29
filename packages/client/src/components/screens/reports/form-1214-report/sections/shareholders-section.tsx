@@ -21,6 +21,8 @@ const reportFragment = graphql`
       isMaterialShareholder
       salaryMonths1To9
       salaryMonths10To12
+      payrollSalaryMonths1To9
+      payrollSalaryMonths10To12
       otherPayments
       businessId
     }

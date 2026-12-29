@@ -9,6 +9,7 @@ import {
   fetchTaxCategory,
   validateSecuritiesContextPatch,
 } from '../helpers/admin-context.helper.js';
+import { changeAdminContextSettings } from '../helpers/locked-year-settings.helper.js';
 import {
   parseSecuritiesContextPatch,
   SECURITIES_TAX_CATEGORY_KEYS,
@@ -49,7 +50,8 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         }),
   },
   Mutation: {
-    updateAdminContext: async (_, { context }, { injector }) => {
+    updateAdminContext: async (_, { context }, graphqlContext) => {
+      const { injector } = graphqlContext;
       // the lock date moves only through lockLedgerRecords / unlockLedger, which log the change
       if (context.ledgerLock != null) {
         throw new GraphQLError(
@@ -66,27 +68,12 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         }
       }
       if (context.retainedEarningsTaxCategoryId) {
-        const [current, taxCategory] = await Promise.all([
-          injector.get(AdminContextProvider).getVerifiedAdminContext(),
-          injector
-            .get(FinancialEntitiesProvider)
-            .getFinancialEntityByIdLoader.load(context.retainedEarningsTaxCategoryId),
-        ]);
+        const taxCategory = await injector
+          .get(FinancialEntitiesProvider)
+          .getFinancialEntityByIdLoader.load(context.retainedEarningsTaxCategoryId);
         if (isProfitLossSortCode(taxCategory?.sort_code)) {
           throw new GraphQLError(
             'The retained earnings account must be a balance sheet tax category, not one with a profit and loss sort code (800 to 999)',
-          );
-        }
-        // Reports of every year open the earlier years' result on this account, so replacing it
-        // would rewrite the reports of the locked years too. Setting it for the first time does not.
-        const currentId = current.general.taxCategories.retainedEarningsTaxCategoryId;
-        if (
-          current.ledgerLock &&
-          currentId &&
-          currentId !== context.retainedEarningsTaxCategoryId
-        ) {
-          throw new GraphQLError(
-            'The retained earnings account cannot be replaced while a ledger lock is set, because the reports of the locked years open on it',
           );
         }
       }
@@ -104,11 +91,25 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           : undefined,
       });
 
-      return injector
-        .get(AdminContextProvider)
-        .updateAdminContext({
-          ...context,
-        })
+      // checked against the locked years, written and logged in one transaction
+      return changeAdminContextSettings(
+        graphqlContext,
+        {
+          mutation: 'updateAdminContext',
+          context,
+          securities: context.foreignSecuritiesFeesCategoryId
+            ? {
+                taxCategories: [
+                  {
+                    key: 'FOREIGN_SECURITIES_FEES',
+                    taxCategoryId: context.foreignSecuritiesFeesCategoryId,
+                  },
+                ],
+              }
+            : undefined,
+        },
+        () => injector.get(AdminContextProvider).updateAdminContext({ ...context }),
+      )
         .then(res => {
           if (!res) {
             throw new GraphQLError(`Error updating admin context`);
@@ -123,7 +124,8 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           throw new GraphQLError(`Error updating admin context`);
         });
     },
-    updateSecuritiesContext: async (_, { input }, { injector }) => {
+    updateSecuritiesContext: async (_, { input }, graphqlContext) => {
+      const { injector } = graphqlContext;
       let patch: SecuritiesContextPatch;
       try {
         patch = parseSecuritiesContextPatch(input);
@@ -134,7 +136,11 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       await validateSecuritiesContextPatch(injector, patch);
 
       try {
-        const context = await injector.get(AdminContextProvider).updateSecuritiesContext(patch);
+        const context = await changeAdminContextSettings(
+          graphqlContext,
+          { mutation: 'updateSecuritiesContext', securities: patch },
+          () => injector.get(AdminContextProvider).updateSecuritiesContext(patch),
+        );
         return toSecuritiesContextProto(context);
       } catch (e) {
         if (e instanceof GraphQLError) {

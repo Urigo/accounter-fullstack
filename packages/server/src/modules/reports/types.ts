@@ -192,6 +192,8 @@ export type TaxReportYearProto = {
   fines: CommentaryProto;
   untaxableGifts: CommentaryProto;
   businessTripsExcessExpensesAmount: number;
+  /** Problems that make the year's figures unreliable, each a whole sentence. */
+  warnings: string[];
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
   nontaxableLinkage: CommentaryProto;

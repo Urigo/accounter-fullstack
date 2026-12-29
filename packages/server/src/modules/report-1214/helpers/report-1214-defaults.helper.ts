@@ -45,9 +45,10 @@ export interface Report1214AmountDefault {
 /**
  * The record 1000 codes with a default, used when nothing computes, regime-fills or overrides them.
  *
- * - 072 and 081 are 0: the form allows 0, and nothing in the books maps to either. The rule behind
- *   each is still a question for the accountant, so they stay defaults with an override, not
- *   computed values.
+ * - 072 is 0 only while the books are not loaded: otherwise it is computed from the excess expenses
+ *   of the tax adjustment report (`CODE_SOURCES`), so an override of it is not noted here.
+ * - 081 is 0: the form allows 0, and nothing in the books maps to it. The rule behind it is still a
+ *   question for the accountant, so it stays a default with an override, not a computed value.
  * - 263, 122 and 162 take their "not applicable" value (9 / 2 / 9), what a company in none of the
  *   situations they describe files. Filling them from the declarations they summarise waits for the
  *   accountant to confirm each mapping. 273 needs nothing: the generator derives it from 1029 and
@@ -56,7 +57,7 @@ export interface Report1214AmountDefault {
 export const AMOUNT_DEFAULTS: Readonly<
   Partial<Record<MainFormInputCode, Report1214AmountDefault>>
 > = Object.freeze({
-  '072': { amount: 0, noteOverride: true },
+  '072': { amount: 0, noteOverride: false },
   '081': { amount: 0, noteOverride: true },
   '122': { amount: 2, noteOverride: false },
   '162': { amount: 9, noteOverride: false },
@@ -75,7 +76,7 @@ export function amountDefaultsFor(year: number): Record<string, number> {
 
 /**
  * An info issue for each stored override that differs from its code's default, for the codes whose
- * default is noted (`noteOverride`): a non-zero 072 or 081 is visible before filing. Overrides of
+ * default is noted (`noteOverride`): a non-zero 081 is visible before filing. Overrides of
  * codes the year's layout does not take are left to the other checks.
  */
 export function checkAmountOverridesAgainstDefaults(

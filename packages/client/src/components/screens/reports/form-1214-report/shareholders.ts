@@ -13,9 +13,65 @@ export type ShareholderData = {
   isMaterialShareholder?: boolean | null;
   salaryMonths1To9?: number | null;
   salaryMonths10To12?: number | null;
+  /** The gross salary payroll paid the shareholder as a worker, which a blank salary stands for. */
+  payrollSalaryMonths1To9?: number | null;
+  payrollSalaryMonths10To12?: number | null;
   otherPayments?: number | null;
   businessId?: string | null;
 };
+
+/** The salary fields the report fills from payroll while they are blank. */
+export const SALARY_FIELDS = ['salaryMonths1To9', 'salaryMonths10To12'] as const;
+export type SalaryField = (typeof SALARY_FIELDS)[number];
+
+/** The payroll salaries of one shareholder, by the salary field each one fills. */
+export type PayrollSalaries = Partial<Record<SalaryField, number>>;
+
+/**
+ * What the server matches a shareholder's worker by: the ID number as it is stored (zero-padded to
+ * 9 digits) and the linked business. A row that changes either one is, for payroll, another
+ * shareholder until it is saved.
+ */
+function payrollKey(row: { idNumber: string; businessId?: string | null }): string {
+  return `${row.idNumber.trim().padStart(9, '0')}|${row.businessId ?? ''}`;
+}
+
+/**
+ * The payroll salaries of each editor row, by the row's position: those the server gave the saved
+ * shareholder with the row's ID number and linked business, `undefined` when it gave none. Row IDs
+ * cannot be used, as a save gives every row a new one.
+ *
+ * Saved shareholders that share both (two rows on a placeholder ID, say) are handed out in order,
+ * one each: the server gives a worker's salary to one of them only, and the other must not show it.
+ * A row whose ID number or business link was edited matches nothing until it is saved, so no stale
+ * figure is shown for it.
+ */
+export function payrollSalariesOfRows(
+  rows: ReadonlyArray<Pick<ShareholderRow, 'idNumber' | 'businessId'>>,
+  shareholders: readonly ShareholderData[],
+): Array<PayrollSalaries | undefined> {
+  const byKey = new Map<string, Array<PayrollSalaries | undefined>>();
+  for (const shareholder of shareholders) {
+    const salaries: PayrollSalaries = {};
+    if (shareholder.payrollSalaryMonths1To9 != null) {
+      salaries.salaryMonths1To9 = shareholder.payrollSalaryMonths1To9;
+    }
+    if (shareholder.payrollSalaryMonths10To12 != null) {
+      salaries.salaryMonths10To12 = shareholder.payrollSalaryMonths10To12;
+    }
+    const key = payrollKey(shareholder);
+    const sameKey = byKey.get(key) ?? [];
+    sameKey.push(Object.keys(salaries).length > 0 ? salaries : undefined);
+    byKey.set(key, sameKey);
+  }
+  const taken = new Map<string, number>();
+  return rows.map(row => {
+    const key = payrollKey(row);
+    const position = taken.get(key) ?? 0;
+    taken.set(key, position + 1);
+    return byKey.get(key)?.[position];
+  });
+}
 
 /** The numeric fields of a shareholder, edited as text so a half-typed number survives. */
 export const PERCENT_FIELDS = [
