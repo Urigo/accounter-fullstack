@@ -228,13 +228,13 @@ describe('TaxCategoryPage', () => {
       expect(facts()).toContain('IRS code2400 (sort code default)');
     });
 
-    it("marks an IRS code equal to the sort code's default as a redundant override", () => {
+    it("marks an IRS code equal to the sort code's default as a duplicate", () => {
       render({
         irsCode: 2400,
         sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
       });
 
-      expect(facts()).toContain('IRS code2400 (redundant override)');
+      expect(facts()).toContain('IRS code2400 (duplicate)');
     });
 
     it("marks an IRS code that differs from the sort code's default as an override", () => {

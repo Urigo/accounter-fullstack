@@ -388,11 +388,11 @@ describe('TaxCategoryForm', () => {
       });
     });
 
-    it("warns that an IRS code equal to the sort code's default is a redundant override", () => {
+    it("warns that an IRS code equal to the sort code's default is a duplicate", () => {
       render({ irsCode: 2400 });
 
       expect(note()?.dataset.source).toBe('redundant');
-      expect(note()?.textContent).toContain('Redundant override');
+      expect(note()?.textContent).toContain('Duplicate');
       expect(noteButton()?.textContent).toBe('Clear override');
     });
 
