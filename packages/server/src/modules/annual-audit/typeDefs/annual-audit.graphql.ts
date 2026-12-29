@@ -83,7 +83,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Records that the year-end trial balance of a business was exported to a file just now (step 10 of the annual audit). The time is stored in the evidence of the step 10 row, which is created as PENDING when missing; the step's status and notes are not changed. Only the last export is kept. It does not produce the file "
+    " Records that the year-end trial balance of a business was exported to a file just now (step 10 of the annual audit). The time is stored in the evidence of the step 10 row, which is created as PENDING when missing; the step's status and notes are not changed. Only the last export is kept. It works in a year whose ledger is locked too: it changes no books. It does not produce the file "
     recordAnnualAuditTrialBalanceExport(
       input: RecordAnnualAuditTrialBalanceExportInput!
     ): AnnualAuditStepStatusInfo!
@@ -459,7 +459,7 @@ export default gql`
   input RecordAnnualAuditTrialBalanceExportInput {
     " the business whose trial balance was exported; it must be the request's active business for the write to go through "
     ownerId: UUID!
-    " the audited tax year the trial balance covers "
+    " the audited tax year the trial balance covers, 2000 to 2100 "
     year: Int!
   }
 

@@ -21,6 +21,14 @@ import type { AnnualAuditModule, SetAnnualAuditStepStatusInput } from '../types.
  */
 const ANNUAL_AUDIT_ROLES = ['business_owner', 'accountant'] as const;
 
+function assertTaxYear(year: number): void {
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw new GraphQLError(`Invalid year ${year}: expected a tax year from 2000 to 2100`, {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+}
+
 /**
  * Saves a step's manual status. Step 3 cannot be COMPLETED while the opening balance check lists a
  * difference without an explanation: approving the step means there is none, or each is explained.
@@ -91,11 +99,7 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     },
     annualAuditSortCodeChecks: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
       // the years form 6111 accepts: the check is meant to protect it
-      if (!Number.isInteger(year) || year < 2000 || year > 2100) {
-        throw new GraphQLError(`Invalid year ${year}: expected a tax year from 2000 to 2100`, {
-          extensions: { code: 'BAD_USER_INPUT' },
-        });
-      }
+      assertTaxYear(year);
       try {
         const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
           allowedRoles: ANNUAL_AUDIT_ROLES,
@@ -243,6 +247,7 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       }
     },
     recordAnnualAuditTrialBalanceExport: async (_, { input }, { injector }) => {
+      assertTaxYear(input.year);
       try {
         const ownerId = await resolveReportOwner(injector, input.ownerId, 'write', {
           allowedRoles: ANNUAL_AUDIT_ROLES,

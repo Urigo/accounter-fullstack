@@ -25,4 +25,10 @@ describe('yearEndTrialBalanceOf', () => {
     expect(yearEndTrialBalanceOf({ ...year, ownerIds: ['owner-1', 'owner-2'] }, [])).toBeNull();
     expect(yearEndTrialBalanceOf({ ...year, ...owner, businessIDs: ['account-1'] }, [])).toBeNull();
   });
+
+  it('is nothing after the income transfer, where the profit and loss accounts are closed', () => {
+    const filter = { ...year, ownerIds: ['owner-1'] };
+    expect(yearEndTrialBalanceOf({ ...filter, afterIncomeTransfer: true }, [])).toBeNull();
+    expect(yearEndTrialBalanceOf({ ...filter, afterIncomeTransfer: false }, [])).not.toBeNull();
+  });
 });

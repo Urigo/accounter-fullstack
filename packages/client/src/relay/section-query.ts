@@ -12,7 +12,7 @@ import {
 } from 'relay-runtime';
 import { answerError } from '../helpers/response-error.js';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
-import { errorsInAnswer, wasSentRecently } from './network.js';
+import { errorsInAnswer, wasSentBeforeSave, wasSentRecently } from './network.js';
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
@@ -264,19 +264,36 @@ export function useSectionQuery<TQuery extends OperationType>(
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
-    const ask = () =>
+    /** `answered` at the first part of the answer, `ended` once no part is still to come. */
+    const ask = () => {
+      const answered = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<void>();
       fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
         networkCacheConfig,
-      }).toPromise();
+      }).subscribe({
+        next: () => answered.resolve(),
+        error: (error: Error) => {
+          answered.reject(error);
+          ended.resolve();
+        },
+        complete: () => {
+          answered.resolve();
+          ended.resolve();
+        },
+      });
+      return { answered: answered.promise, ended: ended.promise };
+    };
     setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
     try {
       // Relay joins a request to the same one already under way. When that was sent before the
-      // save this refetch is to show, its answer is from before the save too: ask again.
-      const joined = environment.isRequestActive(operation.request.identifier);
-      await ask();
-      if (joined && !wasSentRecently(query, operation.request.variables)) {
-        await ask();
+      // save this refetch is to show, its answer is from before the save too: ask again, once its
+      // deferred parts are in, or the second request would join it as well.
+      const first = ask();
+      await first.answered;
+      if (wasSentBeforeSave(query, operation.request.variables)) {
+        await first.ended;
+        await ask().answered;
       }
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({

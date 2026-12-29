@@ -7,11 +7,12 @@ import type { TrialBalanceReportFilters } from './trial-balance-report-filters.j
 
 /**
  * The business and year whose year-end trial balance the filter shows, as step 10 of the annual
- * audit asks for it: one owner, all of its accounts, 1 January to 31 December. Null for any other
- * report, such as a month's or a few accounts'.
+ * audit asks for it: one owner, all of its accounts, 1 January to 31 December, before the income
+ * transfer. Null for any other report, such as a month's or a few accounts', or one after the income
+ * transfer, which shows the profit and loss accounts closed.
  */
 export function yearEndTrialBalanceOf(
-  { fromDate, toDate, ownerIds, businessIDs, type }: TrialBalanceReportFilters,
+  { fromDate, toDate, ownerIds, businessIDs, type, afterIncomeTransfer }: TrialBalanceReportFilters,
   ownerScopeIds: readonly string[] | undefined,
 ): { ownerId: string; year: number } | null {
   const year = fromDate?.slice(0, 4);
@@ -19,7 +20,7 @@ export function yearEndTrialBalanceOf(
     return null;
   }
   const owners = new Set(ownerIds?.length ? ownerIds : ownerScopeIds);
-  if (owners.size !== 1 || businessIDs?.length || type) {
+  if (owners.size !== 1 || businessIDs?.length || type || afterIncomeTransfer) {
     return null;
   }
   return { ownerId: [...owners][0]!, year: Number(year) };

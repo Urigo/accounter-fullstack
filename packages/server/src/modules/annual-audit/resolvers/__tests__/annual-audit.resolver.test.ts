@@ -152,10 +152,10 @@ describe('AnnualAuditOpeningBalanceDifference amounts', () => {
 });
 
 describe('recordAnnualAuditTrialBalanceExport', () => {
-  const record = (injector: Injector) =>
+  const record = (injector: Injector, year = 2025) =>
     resolver(annualAuditResolvers.Mutation!.recordAnnualAuditTrialBalanceExport)(
       {},
-      { input: { ownerId: REQUESTED_OWNER_ID, year: 2025 } },
+      { input: { ownerId: REQUESTED_OWNER_ID, year } },
       { injector },
     );
 
@@ -172,6 +172,14 @@ describe('recordAnnualAuditTrialBalanceExport', () => {
       subject: 'annual audit',
     });
     expect(annualAuditProvider.recordTrialBalanceExport).toHaveBeenCalledWith(OWNER_ID, 2025);
+  });
+
+  it.each([-1, 1999, 2101, 40_000])('refuses the year %i and records nothing', async year => {
+    const { injector, annualAuditProvider } = makeInjector();
+    await expect(record(injector, year)).rejects.toThrow(
+      `Invalid year ${year}: expected a tax year from 2000 to 2100`,
+    );
+    expect(annualAuditProvider.recordTrialBalanceExport).not.toHaveBeenCalled();
   });
 
   it('records nothing when the caller may not write the owner', async () => {
