@@ -791,35 +791,38 @@ function checkNotesReviewed(
   }
   // Not a fault: a text may well name another year (when the company was founded). But one that was
   // meant to follow the year does not, and it is easy to miss in settings copied from last year.
-  const typedYears = typedYearsIn(typedSettings, presentation, computation.input.year).map(
-    ({ place, years }) => {
-      const written = years.join(', ');
-      switch (place.kind) {
-        case 'note':
-          return `The note "${place.title}" names ${written}, typed by hand.`;
-        case 'auditorReport':
-          return `The auditor's report names ${written}, typed by hand.`;
-        case 'text':
-          return `The text "${place.text}" names ${written}, typed by hand.`;
-      }
-    },
-  );
+  const yearWarnings: string[] = [];
+  const typedYears = typedYearsIn(typedSettings, presentation, computation.input.year);
+  for (const { place, years } of typedYears) {
+    const written = years.join(', ');
+    switch (place.kind) {
+      case 'note':
+        yearWarnings.push(`The note "${place.title}" names ${written}, typed by hand.`);
+        break;
+      case 'auditorReport':
+        yearWarnings.push(`The auditor's report names ${written}, typed by hand.`);
+        break;
+      case 'text':
+        yearWarnings.push(`The text "${place.text}" names ${written}, typed by hand.`);
+        break;
+    }
+  }
   const key = 'notes-reviewed';
   if (problems.length > 0) {
     return {
       key,
       status: 'FAIL',
       message: 'Some notes and texts of the statements are not ready to print.',
-      details: [...problems, ...typedYears],
+      details: [...problems, ...yearWarnings],
     };
   }
-  if (typedYears.length > 0) {
+  if (yearWarnings.length > 0) {
     return {
       key,
       status: 'INFO',
       message:
         'The notes and texts are ready to print. Some name years typed by hand, which do not change when the settings are copied to another year: where the year should follow the statements, write {{year}}, {{priorYear}}, {{periodEnd}} or {{priorPeriodEnd}}.',
-      details: typedYears,
+      details: yearWarnings,
     };
   }
   return {
