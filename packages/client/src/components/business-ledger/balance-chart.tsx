@@ -141,7 +141,7 @@ export function BusinessBalanceChart({
             width={64}
             tickFormatter={value => compactAmount.format(Number(value))}
           />
-          <ReferenceLine y={0} stroke="var(--border)" />
+          <ReferenceLine y={0} stroke="var(--hc-border-emphasis)" />
           <ChartTooltip
             content={
               <ChartTooltipContent
