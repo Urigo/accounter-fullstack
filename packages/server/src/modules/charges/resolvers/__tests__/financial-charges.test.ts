@@ -5,6 +5,11 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import type { AdminContext } from '../../../admin-context/types.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
+import {
+  YEAR_END_INPUTS_MISSING_CODE,
+  yearEndInputs,
+  type YearEndInput,
+} from '../../../ledger/helpers/year-end-inputs.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../tags/providers/tags.provider.js';
@@ -29,6 +34,12 @@ vi.mock(
   '../../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js',
   () => ({ generateLedgerRecordsForFinancialCharge: vi.fn() }),
 );
+
+// every input is there unless a test says otherwise; the inputs have tests of their own
+vi.mock('../../../ledger/helpers/year-end-inputs.helper.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../ledger/helpers/year-end-inputs.helper.js')>()),
+  yearEndInputs: vi.fn(),
+}));
 
 const OWNER_ID = 'b0000000-0000-4000-8000-000000000001';
 const TAG_ID = 'a0000000-0000-4000-8000-000000000001';
@@ -352,6 +363,7 @@ beforeEach(() => {
   registry = [];
   nextId = 1;
   heldLocks = new Map();
+  vi.mocked(yearEndInputs).mockReset().mockResolvedValue([]);
   vi.mocked(generateLedgerRecordsForFinancialCharge).mockReset();
   // a generated ledger dates the charge on December 31 (on the date for a revaluation)
   vi.mocked(generateLedgerRecordsForFinancialCharge).mockImplementation(async charge => {
@@ -612,6 +624,83 @@ describe('generateFinancialCharges', () => {
     );
 
     expect(generateCharge).not.toHaveBeenCalled();
+  });
+});
+
+describe('a charge whose inputs are missing', () => {
+  const input = (issue: string | null, required = true): YearEndInput => ({
+    id: 'price-a',
+    kind: 'SECURITY_PRICE',
+    required,
+    subject: 'Security A',
+    subjectId: 'a0000000-0000-4000-8000-0000000000aa',
+    issue,
+  });
+  /** Only this kind lacks its input */
+  const missingFor = (kind: FinancialChargeKind) =>
+    vi
+      .mocked(yearEndInputs)
+      .mockImplementation(async slot => [input(slot.kind === kind ? 'No price is set' : null)]);
+
+  it.each(SINGLE_MUTATIONS)(
+    '$mutation is refused naming what is missing, and creates nothing',
+    async ({ kind, mutation, args, name }) => {
+      missingFor(kind);
+
+      const error = (await mutations[mutation]!(null, args, context(), {}).catch(
+        e => e,
+      )) as GraphQLError;
+
+      expect(error.message).toBe(
+        `${name} was not generated, because data it is computed from is missing\nSecurity A: No price is set`,
+      );
+      expect(error.extensions.code).toBe(YEAR_END_INPUTS_MISSING_CODE);
+      expect(generateCharge).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+
+      // the input is entered
+      vi.mocked(yearEndInputs).mockResolvedValue([input(null)]);
+      await mutations[mutation]!(null, args, context(), {});
+      expect(charges).toHaveLength(1);
+    },
+  );
+
+  it('is created when what is missing is not required', async () => {
+    vi.mocked(yearEndInputs).mockResolvedValue([input('Check it', false)]);
+    await mutations.generateDepreciationCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    );
+    expect(charges).toHaveLength(1);
+  });
+
+  it('is said to exist when it does, not to lack an input', async () => {
+    storeCharge('vacationReserve', 'Vacation reserves charge for 2025', '2025-12-31');
+    missingFor('vacationReserve');
+    const error = (await mutations.generateVacationReserveCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    ).catch(e => e)) as GraphQLError;
+    expect(error.extensions.code).toBe(FINANCIAL_CHARGE_ALREADY_EXISTS_CODE);
+  });
+
+  it('is skipped in bulk, and so are the tax expenses computed after it', async () => {
+    missingFor('vacationReserve');
+    const result = (await mutations.generateFinancialCharges!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    )) as Record<string, StoredCharge | null>;
+
+    expect(result.vacationReserveCharge).toBeNull();
+    expect(result.taxExpensesCharge).toBeNull();
+    expect(result.securitiesFairValueCharge).toBeTruthy();
+    expect(charges).toHaveLength(5);
   });
 });
 

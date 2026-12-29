@@ -298,6 +298,8 @@ const config: CodegenConfig = {
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           FinancialChargesGenerationResult:
             '../modules/charges/types.js#FinancialChargesGenerationResultProto',
+          YearEndFinancialChargeInput:
+            '../modules/charges/types.js#YearEndFinancialChargeInputProto',
           YearEndFinancialChargeSlot: '../modules/charges/types.js#YearEndFinancialChargeSlotProto',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
           VacationReserveSchedule:

@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import { AVERAGE_MONTHLY_WORK_DAYS } from '../../../shared/constants.js';
 import { endOfTimelessYear, getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import type {
   IGetFundAccountsByWorkerIdsResult,
   IGetTermsByWorkerIdsResult,
@@ -333,10 +334,13 @@ export function employerCostRate(params: {
  *
  * The provision is the balance times a full-time day's wage (see `vacationDailyWage`), plus the
  * employer's costs on that pay when the business includes them (see `employerCostRate`).
+ *
+ * @param adminContext the business it is for; the request's primary one when left out
  */
 export async function buildVacationReserveSchedule(
   injector: Injector,
   year: number,
+  adminContext?: AdminContext,
 ): Promise<VacationReserveScheduleProto> {
   const {
     ownerId,
@@ -348,7 +352,7 @@ export async function buildVacationReserveSchedule(
       vacationReserveEmployerCostRate,
       vacationReserveIncludeEmployerCosts,
     },
-  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
   const settings: VacationReserveSettings = {
     divisorFiveDayWeek: vacationReserveDivisorFiveDayWeek ?? null,
     divisorSixDayWeek: vacationReserveDivisorSixDayWeek ?? null,

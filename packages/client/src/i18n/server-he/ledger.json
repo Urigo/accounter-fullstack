@@ -396,5 +396,22 @@
   "A depreciation expense account cannot be the accumulated depreciation account of a depreciation category.": "חשבון הוצאות פחת אינו יכול לשמש כחשבון הפחת שנצבר של קטגוריית פחת.",
   "The cost account of a fixed asset cannot be the accumulated depreciation account of a depreciation category.": "חשבון העלות של רכוש קבוע אינו יכול לשמש כחשבון הפחת שנצבר של קטגוריית פחת.",
   "The ledger could not be generated because of an unexpected error": "לא ניתן היה ליצור את הנהלת החשבונות בגלל שגיאה בלתי צפויה",
-  "The generated ledger does not balance": "הנהלת החשבונות שנוצרה אינה מאוזנת"
+  "The generated ledger does not balance": "הנהלת החשבונות שנוצרה אינה מאוזנת",
+  "{0} was not generated, because data it is computed from is missing": "{0} לא נוצר, כי חסרים נתונים שמהם הוא מחושב",
+  "Employee {0}: {1}": "עובד {0}: {1}",
+  "It is left out of the entry: {0}": "ההחזקה לא תיכלל בפקודה: {0}",
+  "No price is set for {0}, and {1}. Set it on the year-end prices screen": "לא נקבע מחיר ל-{0}, ו{1}. יש להזין אותו במסך מחירי סוף השנה",
+  "Its price for {0} is in {1}, but the holding is in {2}. Set it on the year-end prices screen": "המחיר שלו ל-{0} נקוב ב-{1}, אך האחזקה היא ב-{2}. יש להזין אותו במסך מחירי סוף השנה",
+  "There is no market price for {0} yet: the latest one is of {1}": "עדיין אין מחיר שוק ל-{0}: האחרון הוא מ-{1}",
+  "No vacation balance is recorded for {0}. It would be computed from the months since {1}, which can give another number": "לא רשומה יתרת חופשה ל-{0}. היא תחושב מהחודשים שמאז {1}, והתוצאה עלולה להיות שונה",
+  "No vacation balance is recorded for {0}, and it cannot be computed from earlier months": "לא רשומה יתרת חופשה ל-{0}, ולא ניתן לחשב אותה מחודשים קודמים",
+  "There is no salary record for {0}, so the month would not be counted": "אין רשומת שכר ל-{0}, ולכן החודש לא ייספר",
+  "The recovery day value of {0} is not stored": "ערך יום ההבראה של {0} אינו שמור במערכת",
+  "The recovery day value of {0} is not stored yet, so the one of {1} is used": "ערך יום ההבראה של {0} עדיין אינו שמור במערכת, ולכן נעשה שימוש בערך של {1}",
+  "Check that the assets bought, sold and scrapped in {0} are in the asset register: a missing one is left out of the entry": "יש לוודא שהנכסים שנקנו, נמכרו ונגרעו ב-{0} רשומים בפנקס הרכוש הקבוע: נכס חסר לא ייכלל בפקודה",
+  "No corporate tax rate is stored for {0}": "לא שמור שיעור מס חברות ל-{0}",
+  "It is not generated yet, and the tax is computed from the profit after it": "החיוב עדיין לא נוצר, והמס מחושב מהרווח שאחריו",
+  "There is no {0} exchange rate for {1} yet: the date has not passed": "עדיין אין שער חליפין של {0} ל-{1}: התאריך טרם חלף",
+  "No {0} exchange rate is stored for {1}": "לא שמור שער חליפין של {0} ל-{1}",
+  "The latest stored exchange rates before {0} are of {1}: the {2} rate for {3} is not stored": "שערי החליפין האחרונים השמורים לפני {0} הם מ-{1}: השער של {2} ל-{3} אינו שמור"
 }

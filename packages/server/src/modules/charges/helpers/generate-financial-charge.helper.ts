@@ -12,6 +12,12 @@ import {
   missingFairValueTaxCategories,
   securitiesSettingsMissingError,
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
+import {
+  missingRequiredInputs,
+  yearEndInputs,
+  yearEndInputsMissingError,
+  type YearEndInputsSlot,
+} from '../../ledger/helpers/year-end-inputs.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
@@ -145,6 +151,32 @@ function assertNotLocked(
 }
 
 /**
+ * Refuses to create the charge of a slot whose entry lacks a required input. A slot that is taken
+ * is left to the duplicate check: that the charge exists is what the user needs to hear.
+ */
+async function assertInputsForNewCharge(
+  slot: YearEndInputsSlot,
+  adminContext: AdminContext,
+  context: GraphQLModules.Context,
+  info: GraphQLResolveInfo,
+): Promise<void> {
+  const missing = missingRequiredInputs(await yearEndInputs(slot, adminContext, context, info));
+  if (missing.length === 0) {
+    return;
+  }
+  const { registered, unassigned } = await findYearEndFinancialCharges(
+    context.injector,
+    slot.ownerId,
+    adminContext,
+    slot.period,
+    [slot.kind],
+  );
+  if (!registered[slot.kind] && !unassigned[slot.kind]?.length) {
+    throw yearEndInputsMissingError(slot, missing);
+  }
+}
+
+/**
  * Creates one year-end financial charge of a business, registers it for its slot in
  * `year_end_financial_charges`, and generates its ledger.
  *
@@ -154,6 +186,9 @@ function assertNotLocked(
  * it; nothing is created then. The lookup, the insert and the registration run in one transaction
  * under an advisory lock on (owner, kind, period), and the table's unique slot constraint backs
  * it: two concurrent requests cannot both create the charge.
+ *
+ * An entry whose required inputs are missing (see `yearEndInputs`) is refused before anything is
+ * created, with `yearEndInputsMissingError`.
  *
  * The ledger is generated after the charge is committed, as before: a ledger generation failure
  * is not reported, and the charge is still returned.
@@ -171,6 +206,12 @@ export async function generateFinancialChargeOfKind(
   const periodDate = financialChargePeriodDate(kind, date);
 
   try {
+    await assertInputsForNewCharge(
+      { ownerId: targetId, kind, period: periodDate },
+      adminContext,
+      context,
+      info,
+    );
     const tagId = await getFinancialTagId(injector);
 
     const chargeId = await injector.get(TenantAwareDBClient).transaction(async client => {
@@ -225,7 +266,7 @@ export async function generateFinancialChargeOfKind(
 
     await generateLedgerRecordsForFinancialCharge(
       charge,
-      { insertLedgerRecordsIfNotExists: true },
+      { insertLedgerRecordsIfNotExists: true, yearEndInputsChecked: true },
       context,
       info,
     );
