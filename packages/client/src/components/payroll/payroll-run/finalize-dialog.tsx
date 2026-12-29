@@ -33,6 +33,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunStatusBadge } from '../status-badges.js';
+import { FinalizeWarning } from './finalize-warning.js';
 
 const chargesQuery = graphql`
   query FinalizeDialogChargesQuery($filters: ChargeFilter!) {
@@ -177,6 +178,8 @@ export function FinalizeRunDialog({
               <AlertDescription>{t('This month is already finalized.')}</AlertDescription>
             </Alert>
           )}
+          {/* The payroll page says this itself, in full, behind the dialog it opens. */}
+          {approved && fixedChargeId && <FinalizeWarning month={month} />}
 
           {!fixedChargeId && (
             <div className="flex flex-col gap-1.5">

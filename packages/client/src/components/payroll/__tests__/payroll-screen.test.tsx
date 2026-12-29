@@ -414,6 +414,17 @@ describe('Payroll screen', () => {
       expect(disabledButtons()).toBe(0);
     });
 
+    it('says that a run is out of date when its gross is another one now', async () => {
+      roleState.current = OWNER;
+      mockQueries({
+        ...runFixture(PayrollRunStatus.Approved),
+        totals: { ...totalsFixture, gross: 44_000 },
+      });
+      await render();
+      expect(outOfDate()?.textContent).toContain('gross is ₪ 45,000.00, not ₪ 44,000.00.');
+      expect(outOfDate()?.textContent).not.toContain('An earlier month');
+    });
+
     it('says that it cannot tell when the preview of a stored run fails', async () => {
       roleState.current = OWNER;
       for (const [status, told] of [

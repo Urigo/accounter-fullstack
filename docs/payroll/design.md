@@ -136,7 +136,9 @@ recalculated: which earlier months of the year are missing and for whom, and whi
 payslips the amounts continue from although they leave one out (`PayrollPreview.missingMonths` and
 `incompletePayslips`). The preview is calculated when the page opens, for a stored run too, so a
 month entered after the run was calculated is in the preview and not in the run. The page compares
-the two and asks to recalculate the run.
+the two and asks to recalculate the run. The dialog that fills a salary charge from an approved run
+says both in short and links to the page, because the owner can finalize from it without opening the
+page.
 
 ### Expenses refunded with the salary
 

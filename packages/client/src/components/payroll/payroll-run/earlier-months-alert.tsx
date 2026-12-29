@@ -34,6 +34,24 @@ const previewFragment = graphql`
 
 type EarlierMonth = EarlierMonthsAlert_preview$data['missingMonths'][number];
 
+/**
+ * In one line, that the month's year-to-date amounts leave out earlier months of the tax year; null
+ * when they leave out none.
+ */
+export function earlierMonthsTitle({
+  missingMonths,
+  incompletePayslips,
+}: Pick<EarlierMonthsAlert_preview$data, 'missingMonths' | 'incompletePayslips'>): string | null {
+  if (missingMonths.length === 0 && incompletePayslips.length === 0) {
+    return null;
+  }
+  return missingMonths.length > 1
+    ? t('The year-to-date amounts leave out {count} earlier months', {
+        count: missingMonths.length,
+      })
+    : t('The year-to-date amounts leave out an earlier month');
+}
+
 type Props = {
   preview: EarlierMonthsAlert_preview$key;
   /** whether the month has a stored run, which keeps its amounts until it is recalculated */
@@ -46,10 +64,12 @@ type Props = {
  * longer be entered, so nothing here holds a run back.
  */
 export function EarlierMonthsAlert({ preview: previewKey, hasRun }: Props): ReactElement | null {
-  const { missingMonths, incompletePayslips } = useFragment(previewFragment, previewKey);
-  if (missingMonths.length === 0 && incompletePayslips.length === 0) {
+  const preview = useFragment(previewFragment, previewKey);
+  const title = earlierMonthsTitle(preview);
+  if (!title) {
     return null;
   }
+  const { missingMonths, incompletePayslips } = preview;
 
   // A finalized payslip does not change, and the amounts after it continue from its own: a month
   // before it that it leaves out can no longer be added, one after it still can.
@@ -65,13 +85,7 @@ export function EarlierMonthsAlert({ preview: previewKey, hasRun }: Props): Reac
   return (
     <Alert className="border-amber-300 bg-amber-50" data-testid="earlier-months">
       <AlertTriangle className="size-4" />
-      <AlertTitle>
-        {missingMonths.length > 1
-          ? t('The year-to-date amounts leave out {count} earlier months', {
-              count: missingMonths.length,
-            })
-          : t('The year-to-date amounts leave out an earlier month')}
-      </AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="space-y-2">
         {missingMonths.length > 0 && (
           <div>
