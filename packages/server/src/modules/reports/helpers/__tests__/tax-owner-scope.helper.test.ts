@@ -109,7 +109,7 @@ function sessionOf(active: Owner) {
     ],
     [
       BusinessTripsProvider,
-      { getBusinessTripsByDates, getUndatedBusinessTripsWithLedgerByDates: async () => [] },
+      { getBusinessTripsByDates, getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [] },
     ],
     // read with no owner filter: the tax-excluded categories of both businesses
     [
