@@ -140,7 +140,7 @@ describe('a row added to a section', () => {
     expect(failedChecks(model)).toEqual(['prior-year']);
   });
 
-  it('is noticed in the profit and loss when no total adds it up', () => {
+  it('is named by the profit and loss check when no total adds it up', () => {
     const changed = settings();
     addGrants(changed);
     const beforeTax = changed.statements.profitAndLoss.find(row => row.key === 'beforeTax');
@@ -149,6 +149,11 @@ describe('a row added to a section', () => {
     }
     const model = build(changed);
     expect(exactOf(model.profitAndLoss.rows, 'beforeTax')).toBe(1600.4);
-    expect(failedChecks(model)).toContain('profit-equals-ledger');
+    expect(model.checks.find(check => check.key === 'profit-equals-ledger')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        '"רווח לתקופה" leaves out "מענקים", which has 90.00: neither it nor a subtotal it counts has this row among its terms.',
+      ],
+    });
   });
 });

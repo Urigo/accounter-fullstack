@@ -638,9 +638,9 @@ What each one looks at:
   print no retained earnings. `retained-earnings` is another thing: that the movement of a year ends
   at the balance sheet of the same year.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
-  there is no movement, and is `INFO` when there is neither. Its details name the accounts that
-  explain a difference: a profit and loss account under no row, and an account of another kind under
-  a profit and loss row.
+  there is no movement, and is `INFO` when there is neither. Its details name what explains a
+  difference: a row with a figure that no sum leading to the result counts, a profit and loss
+  account under no row, and an account of another kind under a profit and loss row.
 - `note-totals` names each account that an item counts and none of its note rows does, or the
   difference when those accounts hold less than half an agora each.
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the

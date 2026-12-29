@@ -684,7 +684,23 @@ function checkProfitEqualsLedger({ computation }: Context): ModelCheck {
     }
   }
   const differs = !sameAmount(result, ledger);
-  const problems = differs ? offenders.sort(byName).map(({ message }) => message) : [];
+  const problems: string[] = [];
+  const resultRow = rows.find(row => row.key === resultKey);
+  if (differs && (resultRow?.kind === 'subtotal' || resultRow?.kind === 'total')) {
+    // A row that was added to the statement and to none of the sums that lead to the result.
+    const counted = coefficientsOf(rows, resultRow);
+    for (const row of rows.filter(isItem)) {
+      const amount = profitAndLoss.amounts.get(row.key) ?? 0;
+      if (!counted.get(row.key) && !isNothing(amount)) {
+        problems.push(
+          `"${resultRow.label}" leaves out "${row.label}", which has ${exactText(amount)}: neither it nor a subtotal it counts has this row among its terms.`,
+        );
+      }
+    }
+  }
+  if (differs) {
+    problems.push(...offenders.sort(byName).map(({ message }) => message));
+  }
   return {
     key: 'profit-equals-ledger',
     status: differs ? 'FAIL' : 'PASS',
