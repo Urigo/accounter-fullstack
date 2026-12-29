@@ -71,6 +71,12 @@ export function dividendsDistributedInYear(
  *   computes the line, so this is how a loss from before the books is known;
  * - the year itself has a taxable loss, a capital loss included, by the tax report.
  *
+ * Known limit: the year-end tax charge credits the asset only when the deferred tax expenses
+ * category is set too (it reports an error otherwise). Without it, a used-up loss leaves the asset
+ * in the books and the answer stays yes, so the message asks the reader to check.
+ *
+ * TODO: yes on 848 says that form 1344 is attached; the server does not produce that form yet.
+ *
  * `'NONE'` needs books of the year and a deferred tax asset category: without the category a loss
  * of an earlier year would not show, so the answer is `null`.
  */
@@ -168,7 +174,7 @@ function dividendMessage(
 function carriedLossMessage({ source, amount }: CarriedTaxLoss, year: number): string {
   switch (source) {
     case 'OPENING_DEFERRED_TAX_ASSET':
-      return `Form 1344 attached (848) is set to yes from the books: ${year} opens with a deferred tax asset of ${amount} for losses of earlier years. Answer it in the 1214 profile to override`;
+      return `Form 1344 attached (848) is set to yes from the books: ${year} opens with a deferred tax asset of ${amount} for losses of earlier years. If those losses were already used up, answer no in the 1214 profile`;
     case 'FORM_6111_LINE_480':
       return `Form 1344 attached (848) is set to yes from form 6111 of ${year}, which reports losses of ${amount} from earlier years on line 480. Answer it in the 1214 profile to override`;
     case 'LOSS_OF_THE_YEAR':
