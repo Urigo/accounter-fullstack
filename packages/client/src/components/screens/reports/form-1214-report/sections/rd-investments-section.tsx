@@ -1,10 +1,10 @@
 import { useMemo, useRef, type ReactElement } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useWatch } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Form1214RdInvestmentsSectionFragmentDoc } from '../../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
 import { t } from '../../../../../i18n/index.js';
+import type { RdInvestmentsSection_report$key } from '../../../../../relay/__generated__/RdInvestmentsSection_report.graphql.js';
 import { Button } from '../../../../ui/button.js';
 import { Form } from '../../../../ui/form.js';
 import {
@@ -31,9 +31,8 @@ import { EditorActions } from '../profile-editor-parts.js';
 import { useForm1214Report } from '../report-context.js';
 import { Empty, Section } from './section-layout.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment Form1214RdInvestmentsSection on Report1214 {
+const reportFragment = graphql`
+  fragment RdInvestmentsSection_report on Report1214 {
     id
     profile {
       id
@@ -47,7 +46,7 @@ import { Empty, Section } from './section-layout.js';
 `;
 
 type Props = {
-  data: FragmentType<typeof Form1214RdInvestmentsSectionFragmentDoc>;
+  data: RdInvestmentsSection_report$key;
 };
 
 type StoredRdInvestments = Parameters<typeof rdInvestmentRowsFromProfile>[0];
@@ -56,11 +55,18 @@ const totalFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
 /** Investments in R&D companies (records 1030): edited as a list and saved whole. */
 export function Form1214RdInvestmentsSection({ data }: Props): ReactElement {
-  const { profile } = getFragmentData(Form1214RdInvestmentsSectionFragmentDoc, data);
+  const { profile } = useFragment(reportFragment, data);
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="rd-investments" title={t('R&D investments')}>
+    <Section
+      id="rd-investments"
+      title='השקעות בחברות מו"פ (טופס 991)'
+      description={t(
+        'The investments behind code {code} of part טז. The report totals them into the code.',
+        { code: RD_TOTAL_CODE },
+      )}
+    >
       <RdInvestmentsEditor key={year} rdInvestments={profile.rdInvestments} />
     </Section>
   );
@@ -110,9 +116,9 @@ function RdInvestmentsEditor({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t('Company')}</TableHead>
-                  <TableHead>{t('File number')}</TableHead>
-                  <TableHead className="text-end">{t('Amount')}</TableHead>
+                  <TableHead>שם החברה</TableHead>
+                  <TableHead>מספר תיק החברה</TableHead>
+                  <TableHead className="text-end">סכום ההשקעה</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">{t('Actions')}</span>
                   </TableHead>

@@ -1,17 +1,14 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  SecuritiesSemiAnnualSalesFragmentDoc,
-  SecurityTradeType,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { SecurityTradeType } from '../../../../gql/graphql.js';
+import type { SalesAppendix_report$key } from '../../../../relay/__generated__/SalesAppendix_report.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Amount, BilingualLabel, SectionHeading } from './declaration-line.js';
 import { formatShekels, formatShortDate } from './helpers.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment SecuritiesSemiAnnualSales on SecuritiesSemiAnnualReport {
+const reportFragment = graphql`
+  fragment SalesAppendix_report on SecuritiesSemiAnnualReport {
     id
     sales {
       id
@@ -54,12 +51,12 @@ const COLUMNS: { he: string; en: string; numeric?: boolean }[] = [
 const optional = (amount?: { raw: number } | null) => (amount ? formatShekels(amount.raw) : '—');
 
 type Props = {
-  data: FragmentType<typeof SecuritiesSemiAnnualSalesFragmentDoc>;
+  data: SalesAppendix_report$key;
 };
 
 /** Appendix A: every sale and redemption of the half, with how its gain was worked out */
 export function SalesAppendix({ data }: Props): ReactElement {
-  const { sales } = getFragmentData(SecuritiesSemiAnnualSalesFragmentDoc, data);
+  const { sales } = useFragment(reportFragment, data);
 
   return (
     <section

@@ -1,15 +1,13 @@
 import { useContext, useEffect, useState } from 'react';
-import { useClient } from 'urql';
-import { ProviderKey, ProvidersInUseDocument } from '../gql/graphql.js';
-import { UserContext } from '../providers/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../providers/urql-error-handler.js';
-import { operationContextForBusiness } from '../providers/urql.js';
+import { graphql } from 'react-relay';
+import { ProviderKey } from '../gql/schema-types.js';
+import { UserContext } from '../providers/user-context.js';
+import type { UsePaysThroughDeelQuery } from '../relay/__generated__/UsePaysThroughDeelQuery.graphql.js';
+import { fetchOfBusiness } from '../relay/fetch-of-business.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ProvidersInUse {
+const providersQuery = graphql`
+  query UsePaysThroughDeelQuery {
     providerCredentials {
-      id
       provider
     }
   }
@@ -21,7 +19,6 @@ import { operationContextForBusiness } from '../providers/urql.js';
  * Nothing is asked before `enabled`, so that a page load does not carry the request.
  */
 export function usePaysThroughDeel(enabled: boolean): boolean {
-  const client = useClient();
   const { userContext } = useContext(UserContext);
   const [businessWithDeel, setBusinessWithDeel] = useState<string | null>(null);
 
@@ -37,16 +34,13 @@ export function usePaysThroughDeel(enabled: boolean): boolean {
     }
     let cancelled = false;
     void (async () => {
-      // The server answers for one business per request. One at a time, because urql takes requests
-      // that differ only in their business for the same one while they are in flight.
+      // The server answers for one business per request. One at a time: the first with Deel is enough.
       for (const businessId of ownedKey.split(',')) {
-        const { data } = await client
-          .query(
-            ProvidersInUseDocument,
-            {},
-            { ...SUPPRESS_ERROR_TOAST_CONTEXT, ...operationContextForBusiness(businessId) },
-          )
-          .toPromise();
+        const data = await fetchOfBusiness<UsePaysThroughDeelQuery>(
+          providersQuery,
+          {},
+          businessId,
+        ).catch(() => null);
         if (cancelled) {
           return;
         }
@@ -60,7 +54,7 @@ export function usePaysThroughDeel(enabled: boolean): boolean {
     return () => {
       cancelled = true;
     };
-  }, [enabled, client, ownedKey]);
+  }, [enabled, ownedKey]);
 
   // Checked against the scope, so an answer for an earlier one is not shown
   return businessWithDeel !== null && ownedInScope.includes(businessWithDeel);

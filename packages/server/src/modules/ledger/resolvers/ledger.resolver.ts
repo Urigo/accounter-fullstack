@@ -21,6 +21,7 @@ import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { salaryChargesByMonth } from '../../payroll/helpers/charge-payroll.helper.js';
 import {
   getChargeLedgerContext,
   otherBusinessLedgerMessage,
@@ -204,9 +205,7 @@ async function regenerateSingleChargeLedgerRecords(
 ): Promise<ResolversTypes['GeneratedLedgerRecords']> {
   const { injector } = context;
   try {
-    const { ledgerLock, ownerId } = await injector
-      .get(AdminContextProvider)
-      .getVerifiedAdminContext();
+    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
     const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
     if (!charge) {
       return {
@@ -226,7 +225,7 @@ async function regenerateSingleChargeLedgerRecords(
     // reconciles it with the lock and stores what is missing, under the charge's lock.
     const generated = await generateChargeLedger(
       charge,
-      { insertLedgerRecordsIfNotExists: false },
+      { insertLedgerRecordsIfNotExists: false, storedByCaller: true },
       context,
       info,
     );
@@ -244,6 +243,9 @@ async function regenerateSingleChargeLedgerRecords(
     const outcome = await injector
       .get(TenantAwareDBClient)
       .transaction(async client => {
+        // The lock date as stored now, held until this write commits: the one read when the request
+        // began may be minutes old in a batch, and the year may have been locked since.
+        const ledgerLock = await injector.get(AdminContextProvider).getLedgerLockForWrite(client);
         const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
         if (!storageLedgerRecords) {
           throw new GraphQLError(`Charge with id ${chargeId} not found`);
@@ -534,13 +536,31 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       // Process in bounded-concurrency chunks (rather than one big `Promise.all`)
       // so a large selection doesn't fan out every charge's loader/insert/delete
       // work at once and exhaust DB connections. Order of results is preserved.
-      const results: ResolversTypes['GeneratedLedgerRecords'][] = [];
-      for (let i = 0; i < chargeIds.length; i += REGENERATE_LEDGER_CONCURRENCY) {
-        const chunk = chargeIds.slice(i, i + REGENERATE_LEDGER_CONCURRENCY);
-        const chunkResults = await Promise.all(
-          chunk.map(chargeId => regenerateSingleChargeLedgerRecords(chargeId, context, info)),
+      //
+      // The salary charges that can get the payroll of their month trade places among
+      // themselves, so the oldest month comes first, and each waits for the one before
+      // it: a month's payroll is calculated from the months before it.
+      const salariesByMonth = await salaryChargesByMonth(context.injector, chargeIds);
+      const isSalaries = new Set(salariesByMonth);
+      const order = chargeIds.map((_, place) =>
+        isSalaries.has(place) ? salariesByMonth.shift()! : place,
+      );
+
+      const results = new Array<ResolversTypes['GeneratedLedgerRecords']>(chargeIds.length);
+      const regenerate = async (place: number): Promise<void> => {
+        results[place] = await regenerateSingleChargeLedgerRecords(chargeIds[place], context, info);
+      };
+      for (let i = 0; i < order.length; i += REGENERATE_LEDGER_CONCURRENCY) {
+        let previousSalaries = Promise.resolve();
+        await Promise.all(
+          order.slice(i, i + REGENERATE_LEDGER_CONCURRENCY).map(place => {
+            if (!isSalaries.has(place)) {
+              return regenerate(place);
+            }
+            previousSalaries = previousSalaries.then(() => regenerate(place));
+            return previousSalaries;
+          }),
         );
-        results.push(...chunkResults);
       }
       return results;
     },
@@ -691,6 +711,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             proposedRecords: [],
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
+            warnings: generated.warnings ?? [],
             missingSecuritiesTaxCategories,
             missingAdminContextTaxCategories,
             missingFinancialAccountTaxCategories,
@@ -712,6 +733,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           proposedRecords: toUpdate,
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
+          warnings: generated.warnings ?? [],
           missingSecuritiesTaxCategories,
           missingAdminContextTaxCategories,
           missingFinancialAccountTaxCategories,

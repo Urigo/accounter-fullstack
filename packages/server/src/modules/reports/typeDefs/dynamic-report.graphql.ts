@@ -22,7 +22,7 @@ export default gql`
     updateDynamicReportTemplate(
       " the name of the template to overwrite "
       name: String!
-      " the whole tree as a JSON string: an array of nodes shaped like DynamicReportNode (id, parent, text, droppable, data with nodeType, isOpen and optional hebrewText and sortCode). Unknown keys are rejected. Nodes left out are removed from the template "
+      " the whole tree as a JSON string: an array of nodes shaped like DynamicReportNode (id, parent, text, droppable, data with nodeType, isOpen and optional hebrewText, sortCode and, on a branch, oppositeSide: { side: debit or credit, branchId }). Unknown keys are rejected. Nodes left out are removed from the template "
       template: String!
       " the figures on screen for this save, stored as a baseline for later comparison; omit to save the layout only "
       snapshot: DynamicReportSnapshotInput
@@ -230,5 +230,15 @@ export default gql`
     hebrewText: String
     " the sort code a sort-code-branch stands for "
     sortCode: Int
+    " on a branch: where the accounts under it whose balance is on the other side are shown, such as suppliers paid ahead shown under advances to suppliers; null when every account is shown where it is placed "
+    oppositeSide: DynamicReportOppositeSide
+  }
+
+  " a branch's rule for splitting its accounts by the side of their balance, as audited statements present a group of counterparties: the accounts whose balance is on the given side are shown and summed under another branch "
+  type DynamicReportOppositeSide {
+    " debit or credit: the side of the balances that move "
+    side: String!
+    " the id of the branch those accounts are shown under "
+    branchId: String!
   }
 `;

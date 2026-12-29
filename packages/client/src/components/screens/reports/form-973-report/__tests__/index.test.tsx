@@ -1,6 +1,9 @@
 import React, { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { Form973ProfileDocument, Form973ReportScreenDocument } from '../../../../../gql/graphql.js';
+import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
+import { Form973Report } from '../index.js';
+import { buttonByText, click, typeInto } from './dom.js';
+import { pfeAreaACells, PTE_ROWS, sheetData } from './fixtures.js';
 
 const { useQueryMock, navigateMock, updateMock, reloadReportMock, reloadProfileMock, location } =
   vi.hoisted(() => ({
@@ -12,7 +15,17 @@ const { useQueryMock, navigateMock, updateMock, reloadReportMock, reloadProfileM
     location: { search: '?year=2024' },
   }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../../../relay/testing.js')).mockedSectionQuery(
+    useQueryMock,
+  ),
+}));
+
+vi.mock('relay-runtime', async importOriginal => ({
+  ...(await importOriginal<typeof import('relay-runtime')>()),
+  readInlineData: (_fragment: unknown, key: unknown) => key,
+}));
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
@@ -36,11 +49,6 @@ vi.mock('../../../../ui/select.js', () => ({
   SelectContent: () => null,
   SelectItem: () => null,
 }));
-
-import { Form973Report } from '../index.js';
-import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
-import { buttonByText, click, typeInto } from './dom.js';
-import { PTE_ROWS, pfeAreaACells, sheetData } from './fixtures.js';
 
 type Result = { data?: unknown; fetching?: boolean; error?: unknown };
 type SavedInput = {
@@ -81,12 +89,15 @@ const PROFILE = {
 };
 
 /** Answers each query by its document: the report and the profile */
-function answer(reportResult: Result, profileResult: Result = { data: { report973Profile: PROFILE } }) {
-  useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
-    if (query === Form973ReportScreenDocument) {
+function answer(
+  reportResult: Result,
+  profileResult: Result = { data: { report973Profile: PROFILE } },
+) {
+  useQueryMock.mockImplementation(({ query }: { query: string }) => {
+    if (query === 'Form973ReportQuery') {
       return [reportResult, reloadReportMock];
     }
-    if (query === Form973ProfileDocument) {
+    if (query === 'Form973ReportProfileQuery') {
       return [profileResult, reloadProfileMock];
     }
     throw new Error('Unexpected query');
@@ -131,11 +142,13 @@ describe('Form973Report', () => {
   it('queries the report and the profile of the year in the URL, without an owner', async () => {
     answer(reportResult());
     await render(<Form973Report />);
-    const calls = useQueryMock.mock.calls.map(([args]) => args as { query: unknown; variables: unknown });
-    expect(calls.find(call => call.query === Form973ReportScreenDocument)?.variables).toEqual({
+    const calls = useQueryMock.mock.calls.map(
+      ([args]) => args as { query: unknown; variables: unknown },
+    );
+    expect(calls.find(call => call.query === 'Form973ReportQuery')?.variables).toEqual({
       year: 2024,
     });
-    expect(calls.find(call => call.query === Form973ProfileDocument)?.variables).toEqual({
+    expect(calls.find(call => call.query === 'Form973ReportProfileQuery')?.variables).toEqual({
       year: 2024,
     });
   });
@@ -224,7 +237,9 @@ describe('Form973Report', () => {
     answer(reportResult(), {
       data: undefined,
       fetching: false,
-      error: { message: 'boom', graphQLErrors: [{ message: 'No profile for you' }] },
+      error: Object.assign(new Error('boom'), {
+        source: { errors: [{ message: 'No profile for you' }] },
+      }),
     });
     const el = await render(<Form973Report />);
     const alert = byTestId(el, 'profile-error');
@@ -236,7 +251,11 @@ describe('Form973Report', () => {
   });
 
   it('shows the load error inline', async () => {
-    answer({ data: undefined, fetching: false, error: { message: 'boom', graphQLErrors: [{ message: 'Not allowed' }] } });
+    answer({
+      data: undefined,
+      fetching: false,
+      error: Object.assign(new Error('boom'), { source: { errors: [{ message: 'Not allowed' }] } }),
+    });
     const failed = await render(<Form973Report />);
     expect(failed.textContent).toContain('Could not load the report');
     expect(failed.textContent).toContain('Not allowed');
@@ -288,7 +307,11 @@ describe('Form973Report', () => {
     };
     answer(
       reportResult(
-        sheetData({ cells: pfeAreaACells(), rows: PTE_ROWS, tech: { classification: [group] } }) as unknown as Record<string, unknown>,
+        sheetData({
+          cells: pfeAreaACells(),
+          rows: PTE_ROWS,
+          tech: { classification: [group] },
+        }) as unknown as Record<string, unknown>,
       ),
       {
         data: {
@@ -298,8 +321,22 @@ describe('Form973Report', () => {
               { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21, location: null, qualifying: null },
             ],
             effectiveRndClassificationOverrides: [
-              { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21, location: null, qualifying: null, year: 2024 },
-              { chargeId: 'c1', taxCategoryId: 'cat-1', row: 23, location: null, qualifying: null, year: 2022 },
+              {
+                chargeId: 'c9',
+                taxCategoryId: 'cat-2',
+                row: 21,
+                location: null,
+                qualifying: null,
+                year: 2024,
+              },
+              {
+                chargeId: 'c1',
+                taxCategoryId: 'cat-1',
+                row: 23,
+                location: null,
+                qualifying: null,
+                year: 2022,
+              },
             ],
           },
         },
@@ -309,7 +346,9 @@ describe('Form973Report', () => {
     expect(byTestId(el, 'override-year').textContent).toBe('set in 2022');
     await click(byTestId(el, 'edit-classification'));
     // the override in force is read from the profile's overrides in force, with its year
-    expect(byTestId(document.body, 'inherited-in-force').textContent).toContain('In force from 2022: row 23');
+    expect(byTestId(document.body, 'inherited-in-force').textContent).toContain(
+      'In force from 2022: row 23',
+    );
     await click(byTestId(document.body, 'reset-override'));
     expect(updateMock).toHaveBeenCalledTimes(1);
     const [variables, what] = updateMock.mock.calls[0] as [
@@ -354,7 +393,10 @@ describe('Form973Report', () => {
     const el = await render(<Form973Report />);
     await click(buttonByText(el, 'Form 973 profile'));
     const form = document.body.querySelector('[data-testid="profile-editor-form"]') as HTMLElement;
-    await typeInto(form.querySelector('input[id="groupFigures.groupEmployees"]') as HTMLInputElement, '450');
+    await typeInto(
+      form.querySelector('input[id="groupFigures.groupEmployees"]') as HTMLInputElement,
+      '450',
+    );
     await click(buttonByText(form, 'Save profile'));
 
     expect(updateMock).toHaveBeenCalledWith(
@@ -367,8 +409,8 @@ describe('Form973Report', () => {
       'profile',
     );
     // both queries are fetched again from the network
-    expect(reloadReportMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
-    expect(reloadProfileMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(reloadReportMock).toHaveBeenCalled();
+    expect(reloadProfileMock).toHaveBeenCalled();
   });
 
   it('keeps the profile editor disabled until the profile is loaded', async () => {
@@ -400,7 +442,7 @@ describe('Form973Report', () => {
       },
       'override of row 36 c7_5',
     );
-    expect(reloadReportMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(reloadReportMock).toHaveBeenCalled();
   });
 
   it('builds a second save on what the first stored, not on the profile read before it', async () => {
@@ -467,23 +509,22 @@ describe('Form973Report', () => {
           data: {
             report973Profile: {
               ...PROFILE,
-              cellOverrides: [{ cellId: 'A.address', numberValue: null, textValue: 'כתובת אחרת' }, { ...FIRST, textValue: null }],
+              cellOverrides: [
+                { cellId: 'A.address', numberValue: null, textValue: 'כתובת אחרת' },
+                { ...FIRST, textValue: null },
+              ],
             },
           },
         }),
       );
-      expect(sent).toEqual([
-        { cellId: 'A.address', textValue: 'כתובת אחרת' },
-        FIRST,
-        SECOND,
-      ]);
+      expect(sent).toEqual([{ cellId: 'A.address', textValue: 'כתובת אחרת' }, FIRST, SECOND]);
     });
 
     it('keeps what the save stored when the refetch failed', async () => {
       // the stale profile still lists only the first override
       const sent = await saveTwice(
         profileResult({
-          error: { message: 'down', graphQLErrors: [{ message: 'down' }], networkError: null },
+          error: Object.assign(new Error('down'), { source: { errors: [{ message: 'down' }] } }),
         }),
       );
       expect(sent).toEqual([{ cellId: 'A.address', textValue: 'כתובת אחרת' }, FIRST, SECOND]);

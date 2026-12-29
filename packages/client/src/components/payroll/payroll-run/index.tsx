@@ -1,25 +1,18 @@
-import { useCallback, useMemo, type ReactElement } from 'react';
+import { useCallback, type ReactElement } from 'react';
 import { AlertTriangle, Receipt, ShieldAlert } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  PayrollMonthPreviewDocument,
-  PayrollMonthRunDocument,
-  PayrollMonthSalaryChargesDocument,
-  PayrollMonthTotalsFieldsFragmentDoc,
-  PayrollRunStatus,
-} from '../../../gql/graphql.js';
-import { getFragmentData } from '../../../gql/index.js';
-import {
-  defaultPayrollMonth,
-  formatIls,
-  formatMonth,
-  isPayrollMonth,
-  type PayrollMonth,
-} from '../../../helpers/payroll.js';
+import { PayrollRunStatus } from '../../../gql/schema-types.js';
+import { formatIls, formatMonth, payrollMonthOf } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
+import type { PayrollRun_totals$key } from '../../../relay/__generated__/PayrollRun_totals.graphql.js';
+import type { PayrollRunPreviewQuery } from '../../../relay/__generated__/PayrollRunPreviewQuery.graphql.js';
+import type { PayrollRunQuery } from '../../../relay/__generated__/PayrollRunQuery.graphql.js';
+import type { PayrollRunSalaryChargesQuery } from '../../../relay/__generated__/PayrollRunSalaryChargesQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -32,20 +25,15 @@ import { RunLifecycle, RunStatusBadge } from '../status-badges.js';
 import { RunActions } from './run-actions.js';
 import { RunComments } from './run-comments.js';
 import { RunFiles } from './run-files.js';
-import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
+import { PayrollSummaryTable } from './summary-table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment PayrollMonthTotalsFields on PayrollTotals {
+const totalsFragment = graphql`
+  fragment PayrollRun_totals on PayrollTotals {
     workerCount
     gross
     net
     netToPay
     employerCost
-    incomeTax
-    nationalInsuranceEmployee
-    nationalInsuranceEmployer
-    healthInsurance
     pensionEmployee
     pensionEmployer
     severance
@@ -64,37 +52,29 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollMonthSalaryCharges($month: String!) {
+const salaryChargesQuery = graphql`
+  query PayrollRunSalaryChargesQuery($month: String!) {
     payrollMonthSalaryCharges(month: $month) {
       id
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollMonthRun($month: String!) {
+const runQuery = graphql`
+  query PayrollRunQuery($month: String!) {
     payrollRun(month: $month) {
-      id
-      month
       status
       rulesVersion
-      createdAt
-      approvedAt
-      finalizedAt
       totals {
-        ...PayrollMonthTotalsFields
+        gross
+        ...PayrollRun_totals
+        ...SummaryTable_totals
       }
       payslips {
-        id
-        workerId
-        worker {
-          id
-          name
-        }
-        ...PayrollMonthPayslipFields
+        ...SummaryTable_payslips
+      }
+      previousMonthDiff {
+        ...SummaryTable_previousMonth
       }
       skippedWorkers {
         worker {
@@ -103,52 +83,26 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
         }
         reason
       }
-      comments {
-        id
-        authorRole
-        workerId
-        text
-        createdAt
-      }
-      previousMonthDiff {
-        workerId
-        previousGross
-        previousNet
-        previousEmployerCost
-      }
-      charge {
-        id
-      }
-      files {
-        id
-        kind
-        fileName
-        mimeType
-        createdAt
-      }
+      ...RunActions_run
+      ...RunComments_run
+      ...RunFiles_run
     }
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollMonthPreview($month: String!) {
+const previewQuery = graphql`
+  query PayrollRunPreviewQuery($month: String!) {
     payrollPreview(month: $month) {
-      id
-      month
-      rulesVersion
       totals {
         gross
-        ...PayrollMonthTotalsFields
+        ...PayrollRun_totals
+        ...SummaryTable_totals
       }
       payslips {
-        id
-        workerId
-        worker {
-          id
-          name
-        }
-        ...PayrollMonthPayslipFields
+        ...SummaryTable_payslips
+      }
+      previousMonthDiff {
+        ...SummaryTable_previousMonth
       }
       skippedWorkers {
         worker {
@@ -159,7 +113,6 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
       }
       unapprovedInputs {
         id
-        status
         vacationDays
         sickDays
         reserveDays
@@ -168,58 +121,54 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
           name
         }
       }
-      previousMonthDiff {
-        workerId
-        previousGross
-        previousNet
-        previousEmployerCost
-      }
     }
   }
 `;
 
 export function PayrollScreen(): ReactElement {
+  return (
+    <RelayProvider>
+      <PayrollMonthScreen />
+    </RelayProvider>
+  );
+}
+
+function PayrollMonthScreen(): ReactElement {
   const params = useParams<{ month: string }>();
   const navigate = useNavigate();
-  const month: PayrollMonth = isPayrollMonth(params.month) ? params.month : defaultPayrollMonth();
+  const month = payrollMonthOf(params.month);
   const { isOwner, canReview } = usePayrollRole();
 
-  const [runResult, refetchRun] = useQuery({
-    query: PayrollMonthRunDocument,
-    variables: { month },
-  });
+  const [runResult, refetchRun] = useSectionQuery<PayrollRunQuery>(
+    runQuery,
+    { month },
+    { quiet: true },
+  );
   const run = runResult.data?.payrollRun;
   const finalized = run?.status === PayrollRunStatus.Finalized;
   // A finalized month is history: nothing left to preview.
-  const [previewResult, refetchPreview] = useQuery({
-    query: PayrollMonthPreviewDocument,
-    variables: { month },
-    pause: runResult.fetching || finalized,
-  });
+  const [previewResult, refetchPreview] = useSectionQuery<PayrollRunPreviewQuery>(
+    previewQuery,
+    { month },
+    { pause: (runResult.fetching && !runResult.data) || finalized, quiet: true },
+  );
   const preview = finalized ? undefined : previewResult.data?.payrollPreview;
-  const [chargesResult] = useQuery({
-    query: PayrollMonthSalaryChargesDocument,
-    variables: { month },
-    pause: !canReview,
-  });
+  const [chargesResult] = useSectionQuery<PayrollRunSalaryChargesQuery>(
+    salaryChargesQuery,
+    { month },
+    { pause: !canReview },
+  );
   const salaryCharges = chargesResult.data?.payrollMonthSalaryCharges ?? [];
 
   const refresh = useCallback(() => {
-    refetchRun({ requestPolicy: 'network-only' });
-    refetchPreview({ requestPolicy: 'network-only' });
-  }, [refetchRun, refetchPreview]);
+    void refetchRun();
+    if (!finalized) {
+      void refetchPreview();
+    }
+  }, [refetchRun, refetchPreview, finalized]);
 
   const source = run ?? preview;
-  const totals = source
-    ? getFragmentData(PayrollMonthTotalsFieldsFragmentDoc, source.totals)
-    : null;
-  const diffs = useMemo(
-    () =>
-      new Map<string, PayslipDiff>(
-        (source?.previousMonthDiff ?? []).map(diff => [diff.workerId, diff]),
-      ),
-    [source?.previousMonthDiff],
-  );
+  const totals = useFragment<PayrollRun_totals$key>(totalsFragment, source?.totals);
 
   // A stored run that is not final can fall behind its inputs (an approval, a new terms version).
   const previewDiffers =
@@ -377,8 +326,8 @@ export function PayrollScreen(): ReactElement {
           <PayrollSummaryTable
             month={month}
             payslips={source.payslips}
-            totals={totals}
-            diffs={diffs}
+            totals={source.totals}
+            previousMonth={source.previousMonthDiff}
           />
 
           <div className="grid gap-4 lg:grid-cols-3">
@@ -467,14 +416,7 @@ export function PayrollScreen(): ReactElement {
             <RunFiles month={month} run={run ?? null} isOwner={isOwner} onChange={refresh} />
           </div>
 
-          {run && canReview && (
-            <RunComments
-              month={month}
-              comments={run.comments}
-              workers={source.payslips.map(payslip => payslip.worker)}
-              onChange={refresh}
-            />
-          )}
+          {run && canReview && <RunComments month={month} run={run} onChange={refresh} />}
 
           <p className="text-sm text-gray-500">
             <Link className="text-blue-700 hover:underline" to={ROUTES.PAYROLL.AUDIT(month, month)}>

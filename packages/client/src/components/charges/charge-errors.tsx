@@ -42,6 +42,7 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
       }
       validate {
         errors
+        warnings
         missingSecuritiesTaxCategories
         missingAdminContextTaxCategories
         missingSecurityPrices {
@@ -108,6 +109,7 @@ interface Props {
 export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => {
   const charge = getFragmentData(ChargesTableErrorsFieldsFragmentDoc, data);
   const errors = charge?.errorsLedger?.validate?.errors ?? [];
+  const warnings = charge?.errorsLedger?.validate?.warnings ?? [];
   const missingSecuritiesTaxCategories =
     charge?.errorsLedger?.validate?.missingSecuritiesTaxCategories ?? [];
   const missingAdminContextTaxCategories =
@@ -126,7 +128,8 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
     missingAccountTaxCategories.length > 0 ||
     !!missingSecurityPrices;
 
-  return charge && (hasErrors || flaggedRateGaps.length > 0 || generalFeesSuggestion) ? (
+  return charge &&
+    (hasErrors || warnings.length > 0 || flaggedRateGaps.length > 0 || generalFeesSuggestion) ? (
     // Mantine's `Paper shadow="xs" p="md"` carried its own 16px padding; shadcn's Card
     // carries none. `List withPadding` indented by theme.spacing.xl (32px), and its
     // list-style-position was inside with no padding of its own.
@@ -143,8 +146,21 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           </ul>
         </>
       )}
-      {generalFeesSuggestion && (
+      {warnings.length > 0 && (
         <div className={hasErrors ? 'pt-3' : undefined}>
+          <div className="flex items-center gap-1.5 text-amber-600">
+            <TriangleAlert className="size-4" aria-hidden="true" />
+            {t('Warnings:')}
+          </div>
+          <ul className="list-disc list-inside ps-8 text-sm text-amber-700">
+            {warnings.map((warning, i) => (
+              <li key={i}>{serverText(warning)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {generalFeesSuggestion && (
+        <div className={hasErrors || warnings.length > 0 ? 'pt-3' : undefined}>
           <div className="text-red-500">
             {t('Only fee transactions: a charge of fees alone has no counterparty or documents.')}
           </div>
@@ -158,7 +174,9 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         </div>
       )}
       {flaggedRateGaps.length > 0 && (
-        <div className={hasErrors || generalFeesSuggestion ? 'pt-3' : undefined}>
+        <div
+          className={hasErrors || warnings.length > 0 || generalFeesSuggestion ? 'pt-3' : undefined}
+        >
           <div className="flex items-center gap-1.5 text-amber-600">
             <TriangleAlert className="size-4" aria-hidden="true" />
             {t('Exchange rate far from the official rate:')}

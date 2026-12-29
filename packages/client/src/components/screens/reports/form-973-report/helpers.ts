@@ -1,10 +1,4 @@
-import {
-  Form973CellFragmentDoc,
-  Form973PartsBcdFragmentDoc,
-  Form973SheetFragmentDoc,
-  type Form973PartsBcdFragment as BcdFragment,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { readInlineData } from 'relay-runtime';
 import type { Report973CellOverrideInput } from '../../../../gql/schema-types.js';
 import {
   FALLBACK_MIN_YEAR,
@@ -12,6 +6,12 @@ import {
   listYearsLatestFirst,
 } from '../../../../hooks/use-business-year-range.js';
 import { t } from '../../../../i18n/index.js';
+import type { Report973_cell$key } from '../../../../relay/__generated__/Report973_cell.graphql.js';
+import type {
+  Report973_partsBcd$data,
+  Report973_partsBcd$key,
+} from '../../../../relay/__generated__/Report973_partsBcd.graphql.js';
+import type { Report973_report$key } from '../../../../relay/__generated__/Report973_report.graphql.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index.js';
 import {
@@ -26,6 +26,7 @@ import {
   type PartBRowView,
   type PartDView,
 } from './parts-bcd.js';
+import { cellFragment, partsBcdFragment, reportFragment } from './report-973.js';
 
 /**
  * Everything the form 973 screen knows about the server's report lives here: the form's layout
@@ -333,14 +334,14 @@ function missingCell(cellId: string, issues: readonly CellIssue[]): CellView {
  * the form computes. Parts and rows the server does not list count as available.
  */
 export function buildForm973View(
-  data: FragmentType<typeof Form973SheetFragmentDoc>,
+  data: Report973_report$key,
   issues: readonly CellIssue[] = [],
 ): Form973View {
-  const report = getFragmentData(Form973SheetFragmentDoc, data);
+  const report = readInlineData(reportFragment, data);
   const cells = new Map<string, CellView>();
   const issuesOf = (cellId: string): CellIssue[] => issues.filter(issue => issue.path === cellId);
   // Parts B to D are optional for the sheet (a preferred enterprise has none; a test may omit them)
-  const bcd = getFragmentData(Form973PartsBcdFragmentDoc, report);
+  const bcd = readInlineData<Report973_partsBcd$key>(partsBcdFragment, report);
   const lists = [
     report.partA,
     bcd.partB?.cells ?? [],
@@ -352,7 +353,7 @@ export function buildForm973View(
   ];
   for (const list of lists) {
     for (const item of list) {
-      const cell = getFragmentData(Form973CellFragmentDoc, item);
+      const cell = readInlineData<Report973_cell$key>(cellFragment, item);
       cells.set(cell.cellId, {
         cellId: cell.cellId,
         label: cell.label,
@@ -397,7 +398,7 @@ export function buildForm973View(
   };
 }
 
-function buildPartBView(partB: BcdFragment['partB']): PartBView | null {
+function buildPartBView(partB: Report973_partsBcd$data['partB']): PartBView | null {
   if (!partB) {
     return null;
   }
@@ -425,7 +426,7 @@ function buildPartBView(partB: BcdFragment['partB']): PartBView | null {
   };
 }
 
-function buildPartCView(partC: NonNullable<BcdFragment['partC']>): PartCView {
+function buildPartCView(partC: NonNullable<Report973_partsBcd$data['partC']>): PartCView {
   return {
     assets: partC.activeAssets.map(asset => ({
       id: asset.id,
@@ -438,7 +439,7 @@ function buildPartCView(partC: NonNullable<BcdFragment['partC']>): PartCView {
   };
 }
 
-function buildPartDView(partD: NonNullable<BcdFragment['partD']>): PartDView {
+function buildPartDView(partD: NonNullable<Report973_partsBcd$data['partD']>): PartDView {
   return {
     crossedCellIds: new Set(partD.crossedCellIds),
     nexusRatio: partD.nexusRatio ?? null,

@@ -1,19 +1,38 @@
 import type { ReactElement } from 'react';
-import { DepreciationReportRecordCoreFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import type { DepreciationSummaryRow_summary$key } from '../../../../relay/__generated__/DepreciationSummaryRow_summary.graphql.js';
 import { TableCell, TableRow } from '../../../ui/table.js';
 import type { TranslateFn } from './i18n.js';
 import { Ltr } from './ltr.js';
 
+const depreciationSummaryFragment = graphql`
+  fragment DepreciationSummaryRow_summary on DepreciationCoreRecord {
+    id
+    originalCost
+    reportYearDelta
+    reportYearDisposedCost
+    reportYearRefundedCost
+    totalDepreciableCosts
+    reportYearClaimedDepreciation
+    pastYearsAccumulatedDepreciation
+    reportYearDisposedDepreciation
+    reportYearDepreciationCorrection
+    totalDepreciation
+    netValue
+    reportYearDisposalProceeds
+    reportYearDisposalGainLoss
+  }
+`;
+
 type Props = {
-  data: FragmentType<typeof DepreciationReportRecordCoreFragmentDoc>;
+  data: DepreciationSummaryRow_summary$key;
   groupName?: string;
   t: TranslateFn;
 };
 
 export const DepreciationSummaryRow = ({ data, groupName, t }: Props): ReactElement => {
-  const summary = getFragmentData(DepreciationReportRecordCoreFragmentDoc, data);
+  const summary = useFragment(depreciationSummaryFragment, data);
 
   return (
     <TableRow className="font-bold border-b border-black">

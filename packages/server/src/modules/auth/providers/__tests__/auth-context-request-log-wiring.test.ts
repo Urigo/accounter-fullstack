@@ -24,8 +24,8 @@ const SECOND = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 const membershipRows = {
   rows: [
-    { user_id: USER_ID, business_id: PRIMARY, role_id: 'business_owner', auth0_user_id: null },
-    { user_id: USER_ID, business_id: SECOND, role_id: 'business_owner', auth0_user_id: null },
+    { user_id: USER_ID, business_id: PRIMARY, role_id: 'business_owner' },
+    { user_id: USER_ID, business_id: SECOND, role_id: 'business_owner' },
   ],
   rowCount: 2,
 };

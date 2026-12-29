@@ -18,7 +18,7 @@ const FIRST_PARAGRAPH_LIMIT = 512;
 
 const PRINCIPAL: AuthPrincipal = {
   subject: 'user-1',
-  issuer: 'https://tenant.auth0.com/',
+  issuer: 'https://api.example.com',
   audience: 'aud',
   scopes: [],
   email: null,
@@ -88,7 +88,7 @@ describe('buildInstructions', () => {
       const text = buildInstructions(authFor(), WRITE);
 
       expect(paragraphsOf(text)[1]).toBe(
-        'This user does not belong to a business in Accounter yet, so there is no data to read.',
+        'This user cannot read the books of any business in Accounter yet, so there is no data to read.',
       );
       expect(text).not.toContain('pass "business"');
     });

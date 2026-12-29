@@ -864,8 +864,6 @@ export async function fetchAndFilterInvoices(injector: Injector) {
         const deelContract = await injector
           .get(DeelClientProvider)
           .getContractDetails(invoice.contract_id);
-        console.debug(`New contract found: ${invoice.contract_id}
-          ${JSON.stringify(deelContract, null, 2)}`);
         throw new Error(`Deel contract ID [${invoice.contract_id}] not found in DB. Match business to the following contract details:
           id: ${deelContract.data.id}
           contractor_id: ${deelContract.data.worker?.id}

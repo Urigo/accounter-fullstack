@@ -10,7 +10,7 @@ import {
   type LeaveSalaryRow,
 } from '../../salaries/helpers/leave-balance.helper.js';
 import type { YearMonth } from './month.helper.js';
-import { previousMonth, yearOf } from './month.helper.js';
+import { monthOfDate, monthsOfYear, previousMonth, yearOf } from './month.helper.js';
 import { emptyYtdState, trimBlMonths, type YtdState } from './payroll-engine.js';
 
 type Numeric = string | number | null | undefined;
@@ -100,7 +100,7 @@ export function salaryRowGross(row: SalaryHistoryRow): number {
 }
 
 /** The wage a deposit was made on: the amount over its rate, or the base salary without a rate. */
-function depositWage(amount: number, rate: Numeric, fallback: number): number {
+export function depositWage(amount: number, rate: Numeric, fallback: number): number {
   if (!amount) {
     return 0;
   }
@@ -227,6 +227,59 @@ function carryIntoYear(state: YtdState, taxYear: number): YtdState {
   };
 }
 
+/** What is stored of a worker when `month` is calculated: payslips and salary records. */
+export interface StoredHistory {
+  month: YearMonth;
+  payslips: readonly StoredPayslipYtd[];
+  salaryRows: readonly SalaryHistoryRow[];
+  context?: HistoryContext;
+}
+
+/**
+ * The months the worker was employed in, in the tax year of `month` and before it, that have neither
+ * a payslip nor a salary record. The year-to-date state of `buildYtdState` does not count them.
+ */
+export function missingMonthsOfYear({
+  month,
+  payslips,
+  salaryRows,
+  context,
+}: StoredHistory): YearMonth[] {
+  const stored = new Set([...payslips, ...salaryRows].map(row => row.month));
+  const started = context?.startDate ? monthOfDate(context.startDate) : '';
+  return monthsOfYear(yearOf(month)).filter(
+    earlier => earlier >= started && earlier < month && !stored.has(earlier),
+  );
+}
+
+/** The payslip that the year-to-date state of a month continues from: the latest one before it. */
+function latestPayslip({ month, payslips }: StoredHistory): StoredPayslipYtd | null {
+  let latest: StoredPayslipYtd | null = null;
+  for (const payslip of payslips) {
+    if (payslip.month < month && (!latest || payslip.month > latest.month)) {
+      latest = payslip;
+    }
+  }
+  return latest;
+}
+
+/**
+ * The month of the payslip that the year-to-date state of `month` continues from, when that payslip
+ * counts fewer months than the worker was employed in. A finalized payslip does not change, so a
+ * month stored after it stays out of the amounts for the rest of the tax year.
+ */
+export function incompletePayslipBefore(history: StoredHistory): YearMonth | null {
+  const latest = latestPayslip(history);
+  if (!latest) {
+    return null;
+  }
+  const month = latest.month as YearMonth;
+  return yearOf(month) === yearOf(history.month) &&
+    latest.ytd.payslips < monthsCountedInTaxYear(month, history.context?.startDate)
+    ? month
+    : null;
+}
+
 /**
  * The year-to-date state a worker starts `month` with.
  *
@@ -237,21 +290,10 @@ function carryIntoYear(state: YtdState, taxYear: number): YtdState {
  * payroll system, or entered by hand. Rows of an earlier tax year add only to the Bituach Leumi
  * history (a payment is spread over the 11 months before it) and the balances.
  */
-export function buildYtdState(params: {
-  month: YearMonth;
-  payslips: readonly StoredPayslipYtd[];
-  salaryRows: readonly SalaryHistoryRow[];
-  context?: HistoryContext;
-}): YtdState {
+export function buildYtdState(params: StoredHistory): YtdState {
   const { month } = params;
   const taxYear = yearOf(month);
-
-  let latest: StoredPayslipYtd | null = null;
-  for (const payslip of params.payslips) {
-    if (payslip.month < month && (!latest || payslip.month > latest.month)) {
-      latest = payslip;
-    }
-  }
+  const latest = latestPayslip(params);
 
   let state: YtdState;
   if (latest) {

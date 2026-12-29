@@ -371,10 +371,13 @@ describe('generateLedgerRecordsForExchangeRevaluation', () => {
     });
   });
 
-  it('fails when there is nothing to revalue', async () => {
-    const result = await generate({ accounts: [BANK_ILS], flagged: [], balances: [] });
-    expect(result).toMatchObject({
-      message: expect.stringContaining('No foreign accounts or tax categories to revalue found'),
-    });
+  it('generates an empty ledger, without an error, when there is nothing to revalue', async () => {
+    const result = expectGeneratedRecords(
+      await generate({ accounts: [BANK_ILS], flagged: [], balances: [] }),
+    );
+    expect(result.records).toEqual([]);
+    expect(result.errors).toEqual([]);
+    expect(result.missingSecuritiesTaxCategories).toEqual([]);
+    expect(businessTransactionsSumFromLedgerRecords).not.toHaveBeenCalled();
   });
 });

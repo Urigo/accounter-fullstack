@@ -1,12 +1,10 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router';
-import {
-  DepreciationReportDisposalsFragmentDoc,
-  type DepreciationDisposalType,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { type DepreciationDisposalType } from '../../../../gql/schema-types.js';
 import { formatTimelessDate } from '../../../../helpers/dates.js';
 import { formatStringifyAmount } from '../../../../helpers/numbers.js';
+import type { DepreciationDisposalsTable_records$key } from '../../../../relay/__generated__/DepreciationDisposalsTable_records.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
   Table,
@@ -19,9 +17,8 @@ import {
 import { useReportLabels, type LabelKey, type ReportLang } from './i18n.js';
 import { Ltr } from './ltr.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment DepreciationReportDisposals on DepreciationReportRecord {
+const recordsFragment = graphql`
+  fragment DepreciationDisposalsTable_records on DepreciationReportRecord @relay(plural: true) {
     id
     chargeId
     description
@@ -63,15 +60,15 @@ const amount = (value: number) => (
 );
 
 type Props = {
-  records: FragmentType<typeof DepreciationReportDisposalsFragmentDoc>[];
+  records: DepreciationDisposalsTable_records$key;
   lang: ReportLang;
 };
 
 /** The report year's sales and write-offs: the working paper behind the disposals columns (1342 / 1399ח) */
 export const DepreciationDisposalsTable = ({ records, lang }: Props): ReactElement | null => {
   const t = useReportLabels(lang);
-  const rows = records
-    .map(record => getFragmentData(DepreciationReportDisposalsFragmentDoc, record))
+  const assets = useFragment(recordsFragment, records);
+  const rows = assets
     .flatMap(record => record.disposals.map(disposal => ({ record, disposal })))
     .sort((a, b) => a.disposal.disposalDate.localeCompare(b.disposal.disposalDate));
 

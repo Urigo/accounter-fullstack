@@ -86,14 +86,14 @@ against the finished types.
 
 ## Super-Admin & Client Onboarding
 
-Super-admins are platform operators identified by their Auth0 user ID in the `super_admins` DB
-table. They are the only users who can call the `bootstrapNewClient` mutation to provision a new
-tenant from scratch.
+Super-admins are platform operators whose account is listed in the `super_admins` DB table. They are
+the only users who can call the `bootstrapNewClient` mutation to provision a new tenant from
+scratch.
 
 ### Registering a Super-Admin
 
 ```bash
-AUTH0_USER_ID='auth0|<id>' yarn @accounter/server seed:super-admin
+SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
 ```
 
 The app DB user has no INSERT privilege on `super_admins` (RLS-enforced); this script uses the
@@ -103,7 +103,7 @@ DBA-level credentials from `.env`.
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
 one transaction: admin business entity, authority businesses, all required tax categories, the admin
-context (on the admin business's `businesses_admin` row), and an Auth0 invitation for the new owner.
+context (on the admin business's `businesses_admin` row), and an invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).
@@ -200,7 +200,8 @@ Full seed-and-validate pipeline test that:
 - `ALLOW_DEMO_SEED=1` environment variable; without it the test is skipped. The test passes it
   through to the seed script and never sets it itself
 
-It seeds and resets the test database, `accounter_test`, never the database `POSTGRES_DB` names.
+It seeds and resets a database of its own, `accounter_demo_seed_test`, which its setup creates and
+migrates. It never uses the database `POSTGRES_DB` names, or the one the other tests share.
 
 **Graceful Failure**: If the test database could not be brought to the latest migration, the test
 fails with a pointer to the setup's output, rather than hanging or producing cryptic errors.
@@ -231,8 +232,8 @@ This package includes a Vitest-friendly PostgreSQL test harness with:
 
 The tests have a database of their own, `accounter_test`, on the server that `POSTGRES_HOST` and
 `POSTGRES_PORT` name. They never use the database `POSTGRES_DB` names. That one is your dev
-database, and tests commit migrations and reference data, while the demo seed test resets what it
-reaches.
+database, and tests commit migrations and reference data. The demo seed test uses a second one,
+`accounter_demo_seed_test`, because it empties the domain tables and leaves a demo company behind.
 
 There is nothing to prepare. Before any test runs, the vitest global setup
 (`scripts/vitest-global-setup.ts`):
@@ -260,6 +261,12 @@ Enable harness diagnostics to see pool metrics and lifecycle events:
 ### Notes
 
 - Seeding in tests is done inside transactions to prevent cross-test leakage.
+- Test files run at the same time on this one database, so give your rows ids that no other file
+  uses, and delete and count only the rows your file made. Never switch a table's triggers with
+  `ALTER TABLE ... DISABLE TRIGGER`: that switches them for every file. To store raw bank rows
+  without what their insert triggers add, use `createTriggerlessPool`
+  (`src/__tests__/helpers/triggerless-pool.ts`), or `SET LOCAL session_replication_role = replica`
+  in a transaction of your own.
 - The harness exposes `LATEST_MIGRATION_NAME` so tests can assert exact schema version via
   `accounter_schema.migration`.
 - Env file writes during seeding are isolated when `TEST_ENV_FILE` is set; otherwise `.env` in repo

@@ -1,13 +1,11 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { FileDown, ShieldCheck, Trash2 } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import {
-  MyPayrollDocument,
   PayrollFormKind,
   PayrollLeaveKind,
   PayrollMonthInputsStatus,
-  type MyPayrollQuery,
-} from '../../../gql/graphql.js';
+} from '../../../gql/schema-types.js';
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { formatMonth, formatNumber, parseOptionalNumber } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
@@ -19,6 +17,9 @@ import {
 } from '../../../hooks/use-payroll-self-service.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { dateLocale, numericDateLocale, t } from '../../../i18n/index.js';
+import type { MyPayrollQuery } from '../../../relay/__generated__/MyPayrollQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -32,9 +33,8 @@ import { PayslipList } from '../payslip-list.js';
 import { YearStepper } from '../period-pickers.js';
 import { InputsStatusBadge } from '../status-badges.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query MyPayroll {
+const myPayrollQuery = graphql`
+  query MyPayrollQuery {
     myPayroll {
       openMonth
       leaveDays {
@@ -55,14 +55,7 @@ import { InputsStatusBadge } from '../status-badges.js';
         }
       }
       payslips {
-        id
-        month
-        gross
-        net
-        employerCost
-        incomeTax
-        warnings
-        ...PayrollPayslipFields
+        ...PayslipList_payslips
       }
       monthInputs {
         id
@@ -79,7 +72,7 @@ import { InputsStatusBadge } from '../status-badges.js';
   }
 `;
 
-type MyPayrollData = NonNullable<MyPayrollQuery['myPayroll']>;
+type MyPayrollData = NonNullable<MyPayrollQuery['response']['myPayroll']>;
 type LeaveDay = MyPayrollData['leaveDays'][number];
 
 const LEAVE_KINDS: Array<{ kind: PayrollLeaveKind; label: string }> = [
@@ -111,8 +104,19 @@ function formatDay(date: string): string {
  * part of it is checked on the server against the caller's linked worker record.
  */
 export function MyPayroll(): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({ query: MyPayrollDocument });
-  const refresh = (): void => refetch({ requestPolicy: 'network-only' });
+  return (
+    <RelayProvider>
+      <MyPayrollScreen />
+    </RelayProvider>
+  );
+}
+
+function MyPayrollScreen(): ReactElement {
+  const [{ data, fetching, error }, refresh] = useSectionQuery<MyPayrollQuery>(
+    myPayrollQuery,
+    {},
+    { quiet: true },
+  );
   const mine = data?.myPayroll;
 
   return (
@@ -426,7 +430,7 @@ function LeaveDaysSection({
   openInputs,
   onChange,
 }: {
-  days: LeaveDay[];
+  days: readonly LeaveDay[];
   monthInputs: MyPayrollData['monthInputs'];
   openMonth: string;
   openInputs: MyPayrollData['monthInputs'][number] | undefined;

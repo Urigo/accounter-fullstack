@@ -25,7 +25,6 @@ import { bankDepositsModule } from './modules/bank-deposits/index.js';
 import { businessTripsModule } from './modules/business-trips/index.js';
 import { chargesMatcherModule } from './modules/charges-matcher/index.js';
 import { chargesModule } from './modules/charges/index.js';
-import { chartsModule } from './modules/charts/index.js';
 import { commonModule } from './modules/common/index.js';
 import { contractsModule } from './modules/contracts/index.js';
 import { corporateTaxesModule } from './modules/corporate-taxes/index.js';
@@ -39,6 +38,7 @@ import { emailIngestionModule } from './modules/email-ingestion/index.js';
 import { exchangeRatesModule } from './modules/exchange-rates/index.js';
 import { financialAccountsModule } from './modules/financial-accounts/index.js';
 import { financialEntitiesModule } from './modules/financial-entities/index.js';
+import { financialStatementsModule } from './modules/financial-statements/index.js';
 import { foreignSecuritiesModule } from './modules/foreign-securities/index.js';
 import { greenInvoiceModule } from './modules/green-invoice/index.js';
 import { ledgerModule } from './modules/ledger/index.js';
@@ -55,6 +55,7 @@ import { salariesModule } from './modules/salaries/index.js';
 import { scraperIngestionModule } from './modules/scraper-ingestion/index.js';
 import { sortCodesModule } from './modules/sort-codes/index.js';
 import { tagsModule } from './modules/tags/index.js';
+import { taxAdjustmentDocumentModule } from './modules/tax-adjustment-document/index.js';
 import { taxIncentivesModule } from './modules/tax-incentives/index.js';
 import { transactionsModule } from './modules/transactions/index.js';
 import { vatModule } from './modules/vat/index.js';
@@ -89,7 +90,6 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       tagsModule,
       discussionsModule,
       transactionsModule,
-      chartsModule,
       corporateTaxesModule,
       countriesModule,
       vatModule,
@@ -101,6 +101,8 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       foreignSecuritiesModule,
       adminContextModule,
       annualAuditModule,
+      financialStatementsModule,
+      taxAdjustmentDocumentModule,
       report1214Module,
       report973Module,
       taxIncentivesModule,

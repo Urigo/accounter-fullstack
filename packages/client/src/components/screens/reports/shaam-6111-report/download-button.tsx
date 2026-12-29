@@ -1,17 +1,17 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { Download } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { toast } from 'sonner';
-import { useClient } from 'urql';
-import { Shaam6111FileDocument } from '../../../../gql/graphql.js';
 import { base64ToBytes, downloadFile } from '../../../../helpers/files.js';
+import { requestErrorMessage } from '../../../../helpers/response-error.js';
 import { t } from '../../../../i18n/index.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import type { DownloadButtonShaam6111FileQuery } from '../../../../relay/__generated__/DownloadButtonShaam6111FileQuery.graphql.js';
+import { fetchCompleteAnswer } from '../../../../relay/fetch-complete-answer.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query Shaam6111File($year: Int!, $businessId: UUID) {
+const downloadButtonShaam6111FileQuery = graphql`
+  query DownloadButtonShaam6111FileQuery($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
       id
       file {
@@ -32,43 +32,31 @@ type Props = {
 
 /** Downloads the 6111 file for upload to SHAAM (Windows-1255, as the server encoded it). */
 export function Shaam6111DownloadButton({ year, businessId, disabled }: Props): ReactElement {
-  const client = useClient();
   const [fetching, setFetching] = useState(false);
 
   const download = useCallback(async () => {
     setFetching(true);
     try {
-      const { data, error } = await client
-        .query(
-          Shaam6111FileDocument,
-          { year, businessId },
-          // This button reports its own failure: skip the client-wide error toast so a failed
-          // download (e.g. books changed since the panel loaded) shows one toast, not two. The
-          // file reflects the current books, so it is never served from a cache.
-          { ...SUPPRESS_ERROR_TOAST_CONTEXT, requestPolicy: 'network-only' },
-        )
-        .toPromise();
-      // `file` is null (with an error) while the report has blocking validation issues
-      const file = data?.shaam6111.file;
-      if (error || !file) {
-        toast.error(t('Error'), {
-          // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
-          description:
-            error?.graphQLErrors[0]?.message ??
-            error?.networkError?.message ??
-            t('Failed to generate the 6111 file'),
-        });
-        return;
+      // Asked for on each click: the file reflects the current books.
+      const data = await fetchCompleteAnswer<DownloadButtonShaam6111FileQuery>(
+        downloadButtonShaam6111FileQuery,
+        { year, businessId },
+      );
+      const { file } = data.shaam6111;
+      if (!file) {
+        throw new Error(t('Failed to generate the 6111 file'));
       }
       downloadFile(
         new File([base64ToBytes(file.encodedContent)], file.fileName, {
           type: 'application/octet-stream',
         }),
       );
+    } catch (error) {
+      toast.error(t('Error'), { description: requestErrorMessage(error as Error) });
     } finally {
       setFetching(false);
     }
-  }, [client, year, businessId]);
+  }, [year, businessId]);
 
   // The title sits on a wrapper: a disabled button has `pointer-events: none` and never shows it
   return (

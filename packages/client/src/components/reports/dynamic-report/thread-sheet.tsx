@@ -48,6 +48,10 @@ export function ThreadSheet({ layer }: { layer: CommentsLayer }): ReactElement {
             onSend={() => void layer.postComment()}
             isSending={layer.isSending}
             sendError={layer.sendError}
+            edits={layer.edits}
+            onEditChange={(commentId, edit) =>
+              layer.setEdit(commentId, edit && { ...edit, nodeId: activeNode.nodeId })
+            }
             onEdit={layer.editComment}
             onDelete={layer.deleteComment}
             onResolvedChange={resolved => void layer.setResolved(resolved)}

@@ -1,17 +1,17 @@
 import { useState, type ReactElement } from 'react';
-import {
-  ReportSubCommentaryTableFieldsFragmentDoc,
-  type ReportSubCommentaryTableFieldsFragment,
-} from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { t } from '../../../i18n/index.js';
+import type {
+  ReportSubCommentaryRow_records$data,
+  ReportSubCommentaryRow_records$key,
+} from '../../../relay/__generated__/ReportSubCommentaryRow_records.graphql.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { LedgerTable } from '../../ledger-table/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment ReportSubCommentaryTableFields on ReportCommentarySubRecord {
+const recordsFragment = graphql`
+  fragment ReportSubCommentaryRow_records on ReportCommentarySubRecord @relay(plural: true) {
     financialEntity {
       id
       name
@@ -20,13 +20,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
       formatted
     }
     ledgerRecords {
-      ...LedgerRecordsTableFields
+      ...sharedFragments_LedgerRecordsTableFields @relay(mask: false)
     }
   }
 `;
 
 type EntityRowProps = {
-  record: ReportSubCommentaryTableFieldsFragment;
+  record: ReportSubCommentaryRow_records$data[number];
 };
 
 const SubCommentaryEntityRow = ({ record }: EntityRowProps): ReactElement => {
@@ -47,7 +47,7 @@ const SubCommentaryEntityRow = ({ record }: EntityRowProps): ReactElement => {
         <TableRow>
           <TableCell colSpan={99}>
             <div className="ms-8">
-              <LedgerTable ledgerRecordsData={record.ledgerRecords} />
+              <LedgerTable ledgerRecordsData={asUrqlFragment(record.ledgerRecords)} />
             </div>
           </TableCell>
         </TableRow>
@@ -58,14 +58,12 @@ const SubCommentaryEntityRow = ({ record }: EntityRowProps): ReactElement => {
 
 type Props = {
   dataRow: (extendButton: ReactElement) => ReactElement;
-  subCommentaryData: FragmentType<typeof ReportSubCommentaryTableFieldsFragmentDoc>[];
+  subCommentaryData: ReportSubCommentaryRow_records$key;
 };
 
 export const ReportSubCommentaryRow = ({ subCommentaryData, dataRow }: Props): ReactElement => {
   const [opened, setOpened] = useState(false);
-  const records = subCommentaryData.map(record =>
-    getFragmentData(ReportSubCommentaryTableFieldsFragmentDoc, record),
-  );
+  const records = useFragment(recordsFragment, subCommentaryData);
 
   const button = <ToggleExpansionButton toggleExpansion={setOpened} isExpanded={opened} />;
 
@@ -88,7 +86,7 @@ export const ReportSubCommentaryRow = ({ subCommentaryData, dataRow }: Props): R
               </TableHeader>
               <TableBody>
                 {records
-                  ?.sort((a, b) => a.financialEntity.name.localeCompare(b.financialEntity.name))
+                  .toSorted((a, b) => a.financialEntity.name.localeCompare(b.financialEntity.name))
                   .map(record => (
                     <SubCommentaryEntityRow key={record.financialEntity.id} record={record} />
                   ))}

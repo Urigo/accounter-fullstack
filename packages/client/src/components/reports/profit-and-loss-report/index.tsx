@@ -1,15 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Navigate, useParams, useSearchParams } from 'react-router';
-import { useQuery } from 'urql';
 import { PrintToPdfButton } from '@/components/common/index.js';
-import { ProfitAndLossReportDocument } from '../../../gql/graphql.js';
-import {
-  dedupeFragments,
-  parseYearListSearchParam,
-  parseYearSearchParam,
-} from '../../../helpers/index.js';
+import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type { ProfitAndLossReportQuery } from '../../../relay/__generated__/ProfitAndLossReportQuery.graphql.js';
+import { RelayProvider } from '../../../relay/relay-provider.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   getReportYearsSearchParams,
   REPORT_REFERENCE_YEAR_PARAM,
@@ -20,16 +18,11 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
+import { ProfitAndLossXlsxButton } from '../shared/report-xlsx-button.js';
 import { ProfitAndLossReportFilter } from './profit-and-loss-report-filters.js';
 
-// Hoisted, matching `vat-monthly-report/index.tsx`: `dedupeFragments` builds a new
-// `DocumentNode` on every call, so doing it inline re-printed and re-hashed the
-// document on each render just to arrive at the same operation key.
-const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ProfitAndLossReport($reportYear: Int!, $referenceYears: [Int!]!) {
+const profitAndLossReportQuery = graphql`
+  query ProfitAndLossReportQuery($reportYear: Int!, $referenceYears: [Int!]!) {
     profitAndLossReport(reportYear: $reportYear, referenceYears: $referenceYears) {
       id
       report {
@@ -39,13 +32,13 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         costOfSales {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         grossProfit {
           formatted
@@ -54,19 +47,19 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         marketingExpenses {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         managementAndGeneralExpenses {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         operatingProfit {
           formatted
@@ -75,13 +68,13 @@ const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         otherIncome {
           amount {
             formatted
           }
-          ...ReportCommentaryTableFields
+          ...ReportCommentaryRow_commentary
         }
         profitBeforeTax {
           formatted
@@ -164,7 +157,13 @@ export const ProfitAndLossReportYearRedirect = (): ReactElement => {
   return <Navigate replace to={ROUTES.REPORTS.PROFIT_AND_LOSS(year, referenceYears)} />;
 };
 
-export const ProfitAndLossReport = (): ReactElement => {
+export const ProfitAndLossReport = (): ReactElement => (
+  <RelayProvider>
+    <ProfitAndLossReportScreen />
+  </RelayProvider>
+);
+
+const ProfitAndLossReportScreen = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -210,13 +209,14 @@ export const ProfitAndLossReport = (): ReactElement => {
   );
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: profitAndLossReportQuery,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<ProfitAndLossReportQuery>(
+    profitAndLossReportQuery,
+    {
       reportYear: year,
       referenceYears,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   useEffect(() => {
     setFiltersContext(
@@ -238,7 +238,12 @@ export const ProfitAndLossReport = (): ReactElement => {
   return (
     <PageLayout
       title={t('Profit and Loss Report')}
-      headerActions={<PrintToPdfButton filename={`profit_and_loss_${year}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <ProfitAndLossXlsxButton year={year} referenceYears={referenceYears} />
+          <PrintToPdfButton filename={`profit_and_loss_${year}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />

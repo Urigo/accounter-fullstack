@@ -419,6 +419,12 @@ describe('buildAnnualAuditSetupChecks', () => {
             issue({ message: 'Answer 879', path: 'declarations.hadRelatedPartyTransactions' }),
             issue({ message: 'Answer 879', path: 'declarations.hadRelatedPartyTransactions' }),
             issue({ message: 'Bank account incomplete', path: 'bankAccount', severity: 'warning' }),
+            issue({ message: 'No purchase amount', path: 'qualifyingCompany.israeliPurchaseAmount' }),
+            issue({
+              message: 'No receipts count',
+              path: 'attachments.donationReceiptsCount',
+              severity: 'warning',
+            }),
           ],
         }),
       );
@@ -427,13 +433,21 @@ describe('buildAnnualAuditSetupChecks', () => {
           checkId: 'profile1214.company.issues',
           severity: 'ERROR',
           target: 'REPORT_1214_COMPANY',
-          details: ['No phone', 'No preparer'],
+          details: ['No phone', 'Bank account incomplete'],
+        }),
+        // the preparer is in part ה of the page, not with the company details
+        expect.objectContaining({
+          checkId: 'profile1214.preparer.issues',
+          severity: 'ERROR',
+          target: 'REPORT_1214_PREPARER',
+          message: 'The 2025 form 1214 preparer details have 1 issue to fix.',
+          details: ['No preparer'],
         }),
         expect.objectContaining({
           checkId: 'profile1214.declarations.issues',
           severity: 'ERROR',
           target: 'REPORT_1214_DECLARATIONS',
-          details: ['Answer 878', 'Answer 879'],
+          details: ['Answer 878', 'Answer 879', 'No purchase amount'],
         }),
         expect.objectContaining({
           checkId: 'profile1214.otherDetails.issues',
@@ -486,7 +500,6 @@ describe('buildAnnualAuditSetupChecks', () => {
             }),
             issue({ message: 'Other income code unknown', path: 'otherTaxableIncome[0].code' }),
             issue({ message: 'Gains summary incomplete', path: 'capitalGainsSummary' }),
-            issue({ message: 'Qualifying company unanswered', path: 'qualifyingCompany' }),
           ],
         }),
       );
@@ -501,11 +514,7 @@ describe('buildAnnualAuditSetupChecks', () => {
           checkId: 'profile1214.otherDetails.issues',
           severity: 'ERROR',
           target: 'REPORT_1214_OTHER_DETAILS',
-          details: [
-            'Other income code unknown',
-            'Gains summary incomplete',
-            'Qualifying company unanswered',
-          ],
+          details: ['Other income code unknown', 'Gains summary incomplete'],
         }),
         expect.objectContaining({
           checkId: 'profile1214.rdInvestments.issues',

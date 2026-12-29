@@ -1,29 +1,37 @@
 import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { flexRender, useTable, type ColumnDef, type Row } from '@tanstack/react-table';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
 } from '@/lib/table-features.js';
-import { Currency, YearlyLedgerDocument, type YearlyLedgerQuery } from '../../../gql/graphql.js';
+import { Currency } from '../../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../../helpers/index.js';
 import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import type {
+  YearlyLedgerQuery,
+  YearlyLedgerQuery$data,
+} from '../../../relay/__generated__/YearlyLedgerQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { DataTablePagination } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import { YearlyLedgerXlsxButton } from '../shared/report-xlsx-button.js';
 import { DownloadCSV, unclassifiedAccountsWithOpening } from './download-csv.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query YearlyLedger($year: Int!) {
+const yearlyLedgerQuery = graphql`
+  query YearlyLedgerQuery($year: Int!) {
     yearlyLedgerReport(year: $year) {
       id
       year
+      retainedEarningsAccount {
+        id
+      }
       priorYearsResult {
         raw
       }
@@ -65,14 +73,14 @@ import { DownloadCSV, unclassifiedAccountsWithOpening } from './download-csv.js'
           balance
         }
       }
-      ...LedgerCsvFields
+      ...DownloadCsv_report
     }
   }
 `;
 
 const formatter = getCurrencyFormatter(Currency.Ils);
 
-type EntityInfo = YearlyLedgerQuery['yearlyLedgerReport']['financialEntitiesInfo'][number];
+type EntityInfo = YearlyLedgerQuery$data['yearlyLedgerReport']['financialEntitiesInfo'][number];
 
 type RowType = EntityInfo['records'][number] &
   Pick<
@@ -157,15 +165,21 @@ export const YearlyLedgerReport = (): ReactElement => {
   const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
   // fetch data
-  const [{ data, fetching }] = useQuery({
-    query: YearlyLedgerDocument,
-    variables: {
+  const [{ data, fetching }] = useSectionQuery<YearlyLedgerQuery>(
+    yearlyLedgerQuery,
+    {
       year,
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const reportData = data?.yearlyLedgerReport;
-  const { financialEntitiesInfo, year: reportYear, priorYearsResult } = reportData ?? {};
+  const {
+    financialEntitiesInfo,
+    year: reportYear,
+    priorYearsResult,
+    retainedEarningsAccount,
+  } = reportData ?? {};
 
   const unclassified = useMemo(
     () => unclassifiedAccountsWithOpening(financialEntitiesInfo ?? []),
@@ -234,9 +248,11 @@ export const YearlyLedgerReport = (): ReactElement => {
             maxDate={maxDate}
           />
           <DownloadCSV data={reportData} year={year} />
+          <YearlyLedgerXlsxButton year={year} />
         </div>
       </div>,
     );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `table` is a fresh object on every render (see above)
   }, [
     year,
     fetching,
@@ -325,7 +341,8 @@ export const YearlyLedgerReport = (): ReactElement => {
                 );
               })}
               {/* After the last card, as on the trial balance: on the last page only. */}
-              {priorYearsResult && !table.getCanNextPage() && (
+              {/* on the retained earnings account's card when the business has one set */}
+              {priorYearsResult && !retainedEarningsAccount && !table.getCanNextPage() && (
                 <PriorYearsResultRows amount={priorYearsResult.raw} />
               )}
             </TableBody>

@@ -49,6 +49,18 @@ describe('CommentIndicator', () => {
     expect(button?.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('marks a row with a comment that was not sent, or with one below it', () => {
+    const mark = () => container.querySelector('[data-comment-unsent]');
+    renderIndicator(comments());
+    expect(mark()).toBeNull();
+    const button = renderIndicator(comments({ unsent: 'here' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet');
+    // Visible without hovering the row
+    expect(button?.className).not.toContain('opacity-0');
+    renderIndicator(comments({ own: OPEN, unsent: 'below' }));
+    expect(mark()?.getAttribute('aria-label')).toBe('A comment not sent yet below');
+  });
+
   it('mutes a resolved thread', () => {
     const button = renderIndicator(comments({ own: RESOLVED }));
     expect(button?.dataset['commentIndicator']).toBe('resolved');

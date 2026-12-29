@@ -22,6 +22,9 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
+
 
 /**
  * A merge of charges followed by a regeneration, with the ledger locked in between, through the
@@ -244,7 +247,10 @@ const isFrozen = (record: StoredRecord) =>
 async function removeFixture() {
   await withSuperuserClient(async client => {
     for (const table of ['ledger_records', 'documents', 'transactions', 'charges']) {
-      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`;
+      await (table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [OWNER_ID])
+        : client.query(sql, [OWNER_ID]));
     }
     await client.query(
       `DELETE FROM ${qualifyTable('financial_accounts_tax_categories')} WHERE tax_category_id = $1`,
@@ -304,6 +310,7 @@ beforeAll(async () => {
       OWNER_ID,
     ]);
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
@@ -383,9 +390,12 @@ describe('merging an open charge into a charge with locked records, then regener
   });
 
   async function remove(table: string, id: string | undefined) {
-    await withSuperuserClient(client =>
-      client.query(`DELETE FROM ${qualifyTable(table)} WHERE id = $1`, [id]),
-    );
+    await withSuperuserClient(client => {
+      const sql = `DELETE FROM ${qualifyTable(table)} WHERE id = $1`;
+      return table === 'ledger_records'
+        ? queryPastLedgerLockTrigger(client, sql, [id])
+        : client.query(sql, [id]);
+    });
   }
 
   // A document of one year matched to its payment of the other: what a late match looks like.

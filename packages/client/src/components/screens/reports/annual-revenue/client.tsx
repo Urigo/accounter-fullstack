@@ -2,19 +2,18 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import {
-  AnnualRevenueReportClientFragmentDoc,
-  Currency,
-  type AnnualRevenueReportClientFragment,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import { Currency } from '@/gql/graphql.js';
 import { t } from '../../../../i18n/index.js';
+import type {
+  Client_annualRevenueClient$data,
+  Client_annualRevenueClient$key,
+} from '../../../../relay/__generated__/Client_annualRevenueClient.graphql.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment AnnualRevenueReportClient on AnnualRevenueReportCountryClient {
+const annualRevenueClientFragment = graphql`
+  fragment Client_annualRevenueClient on AnnualRevenueReportCountryClient {
     id
     name
     revenueLocal {
@@ -30,7 +29,7 @@ import { formatCurrency } from './utils.js';
     records {
       id
       date
-      ...AnnualRevenueReportRecord
+      ...Record_annualRevenueRecord
     }
   }
 `;
@@ -42,11 +41,11 @@ type Client = {
   revenueUSD: number;
   records: Array<{
     id: string;
-    data: AnnualRevenueReportClientFragment['records'][number];
+    data: Client_annualRevenueClient$data['records'][number];
   }>;
 };
 
-function clientFromFragment(fragment: AnnualRevenueReportClientFragment): Client {
+function clientFromFragment(fragment: Client_annualRevenueClient$data): Client {
   return {
     id: fragment.id,
     name: fragment.name,
@@ -62,11 +61,11 @@ function clientFromFragment(fragment: AnnualRevenueReportClientFragment): Client
 export const AnnualRevenueClient = ({
   clientData,
 }: {
-  clientData: FragmentType<typeof AnnualRevenueReportClientFragmentDoc>;
+  clientData: Client_annualRevenueClient$key;
 }): ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(false);
 
-  const clientFragment = getFragmentData(AnnualRevenueReportClientFragmentDoc, clientData);
+  const clientFragment = useFragment(annualRevenueClientFragment, clientData);
   const client = clientFromFragment(clientFragment);
 
   const toggleClient = () => {

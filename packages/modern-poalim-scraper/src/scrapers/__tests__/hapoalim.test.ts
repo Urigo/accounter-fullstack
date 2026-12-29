@@ -645,6 +645,7 @@ describe('hapoalim: losing waiters', () => {
     });
 
     const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '1' });
+    // oxlint-disable-next-line vitest/valid-expect -- attached before the clock moves, awaited below
     const outcome = expect(login).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
     await vi.runAllTimersAsync();
     await outcome;
@@ -1196,6 +1197,7 @@ describe('hapoalim: mytrade securities', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = scraper.getSecuritiesInfo(account);
+    // oxlint-disable-next-line vitest/valid-expect -- attached before the clock moves, awaited below
     const failure = expect(result).rejects.toThrow(
       new RegExp(
         `Timed out waiting for the mytrade SPA.*Tried 2 tabs; the last one was at ${BIZ}/mytrade/app\\.`,

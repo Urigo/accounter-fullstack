@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyAuditedMonths,
   copiedSalaryMonthFindings,
+  incompleteYtdFindings,
   salaryRowAsWorkerMonth,
   type ComparedSalaryRow,
 } from '../salary-history-audit.helper.js';
@@ -141,6 +142,35 @@ describe('copiedSalaryMonthFindings', () => {
         ]),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('incompleteYtdFindings', () => {
+  const payslip = (
+    month: `${number}-${number}`,
+    monthsCounted: number,
+    startDate = '2020-01-01',
+  ) => ({ workerId: 'worker-a', month, monthsCounted, startDate });
+
+  it('flags a payslip that counts fewer months than the worker was employed in', () => {
+    const findings = incompleteYtdFindings([
+      payslip('2026-02', 2),
+      // March was not stored when April was finalized, and May continues from April
+      payslip('2026-04', 3),
+      payslip('2026-05', 4),
+    ]);
+    expect(findings.map(({ workerId, month, code }) => [workerId, month, code])).toEqual([
+      ['worker-a', '2026-04', 'YTD_MONTH_MISSING'],
+      ['worker-a', '2026-05', 'YTD_MONTH_MISSING'],
+    ]);
+    expect(findings[0].message).toContain('count 3 of the 4 months of employment');
+  });
+
+  it('counts from the month the worker started in, and anew in January', () => {
+    expect(
+      incompleteYtdFindings([payslip('2026-07', 2, '2026-06-15'), payslip('2027-01', 1)]),
+    ).toEqual([]);
+    expect(incompleteYtdFindings([payslip('2026-07', 1, '2026-06-15')])).toHaveLength(1);
   });
 });
 

@@ -207,14 +207,14 @@ Use these names for the same things everywhere, so one query finds them across m
 | Field                                                   | Meaning                                                                 |
 | ------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `chargeId`, `businessId`, `transactionId`, `documentId` | Internal UUIDs of the record the line is about.                         |
-| `userId`                                                | Internal user id (never the Auth0 id).                                  |
+| `userId`                                                | Internal user id (never the id that Google has for the person).         |
 | `count`                                                 | How many items the line covers (records processed, failures, retries).  |
 | `durationMs`                                            | Elapsed milliseconds, as a number.                                      |
 | `error`                                                 | `serializeError(error)`: never the raw error, never under another name. |
 
 - camelCase ids, one per field: `chargeId`, not `charge: { id }` and never the whole domain object.
-- Never emails, people's or businesses' names, amounts, Auth0 ids, tokens, or request / upstream
-  bodies. Log the id and look the rest up.
+- Never emails, people's or businesses' names, amounts, a person's id at Google, tokens, or request
+  / upstream bodies. Log the id and look the rest up.
 - `module`, `component`, `service`, `env`, `release` and `msg` / `level` / `time` are set by the
   logger; don't pass them as fields.
 - Inside a request, `requestId`, `correlationId`, `operationName`, `userId` and `businessId` are

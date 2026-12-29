@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { ArrowDownUp, Calculator } from 'lucide-react';
 import { useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PriceIndexMode } from '../../../gql/graphql.js';
+import { PriceIndexMode } from '../../../gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { DatePickerInput } from '../../common/inputs/date-picker-input.js';

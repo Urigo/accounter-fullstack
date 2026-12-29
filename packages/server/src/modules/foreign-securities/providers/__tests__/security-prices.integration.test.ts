@@ -12,9 +12,10 @@ import { SecurityPricesProvider } from '../security-prices.provider.js';
 
 let pool: Pool;
 
-const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000007a0';
-const SECURITY_ID = '00000000-0000-0000-0000-0000000007a1';
-const OTHER_SECURITY_ID = '00000000-0000-0000-0000-0000000007a2';
+// Ids of its own: suites share one database, and this one deletes these businesses at the end.
+const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000007d0';
+const SECURITY_ID = '00000000-0000-0000-0000-0000000007d1';
+const OTHER_SECURITY_ID = '00000000-0000-0000-0000-0000000007d2';
 const YEAR_END = '2024-12-31' as TimelessDateString;
 const NEXT_YEAR_END = '2025-12-31' as TimelessDateString;
 
@@ -27,7 +28,6 @@ function createProvider(ownerId = TEST_OWNER_ID) {
         tenant: { businessId: ownerId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

@@ -9,6 +9,10 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import {
+  LedgerYearEndBalancesProvider,
+  yearEndsLockedBetween,
+} from '../../ledger/providers/ledger-year-end-balances.provider.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
@@ -18,9 +22,11 @@ import {
 } from '../helpers/securities-context.helper.js';
 import type {
   AdminContext,
+  IGetAdminContextForUpdateQuery,
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
   IGetAdminContextWithSecurityBusinessesQuery,
+  IGetLedgerLockForShareQuery,
   IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
   IGetSecurityBusinessIdsQuery,
@@ -379,6 +385,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $donationsTaxCategoryId,
       donations_tax_category_id
     ),
+    retained_earnings_tax_category_id = COALESCE(
+      $retainedEarningsTaxCategoryId,
+      retained_earnings_tax_category_id
+    ),
     ledger_lock = COALESCE(
       $ledgerLock,
       ledger_lock
@@ -407,12 +417,36 @@ const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
   FOR UPDATE;
 `;
 
+/**
+ * The whole stored row, locked: what a change of the settings is checked against and logged from,
+ * so two changes of one business apply one after the other
+ */
+const getAdminContextForUpdate = sql<IGetAdminContextForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR UPDATE;
+`;
+
 const getLedgerLockForUpdate = sql<IGetLedgerLockForUpdateQuery>`
   SELECT ledger_lock
   FROM accounter_schema.businesses_admin
   WHERE id = $ownerId!
     AND default_tax_category_id IS NOT NULL
   FOR UPDATE;
+`;
+
+/**
+ * Read inside a ledger write's transaction. FOR SHARE lets ledger writes of one owner run side by
+ * side, while a lock or reopen (FOR UPDATE on the same row) waits for them to finish, and a write
+ * waits for a lock move that is under way and reads the date it left.
+ */
+const getLedgerLockForShare = sql<IGetLedgerLockForShareQuery>`
+  SELECT ledger_lock
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+  FOR SHARE;
 `;
 
 const updateLedgerLock = sql<IUpdateLedgerLockQuery>`
@@ -493,6 +527,7 @@ export class AdminContextProvider {
     private db: TenantAwareDBClient,
     private auditLogsProvider: AuditLogsProvider,
     private ledgerRecordsLockProvider: LedgerRecordsLockProvider,
+    private ledgerYearEndBalancesProvider: LedgerYearEndBalancesProvider,
   ) {}
 
   public normalizeContext(row: IGetAdminContextsResult): AdminContext {
@@ -657,6 +692,7 @@ export class AdminContextProvider {
           developmentLocalTaxCategoryId: rawContext.development_local_tax_category_id,
           salaryExcessExpensesTaxCategoryId: rawContext.salary_excess_expenses_tax_category_id,
           donationsTaxCategoryId: rawContext.donations_tax_category_id ?? null,
+          retainedEarningsTaxCategoryId: rawContext.retained_earnings_tax_category_id ?? null,
         },
       },
     };
@@ -795,7 +831,9 @@ export class AdminContextProvider {
    * transaction. The current lock is re-read with `FOR UPDATE`, so concurrent lock/unlock calls
    * are checked against the stored value rather than the request cache.
    * - `LOCK` moves the lock forward only; locking to the current date is a no-op.
-   * - `LOCK` also flags the owner's records dated on or before `date` as locked.
+   * - `LOCK` also flags the owner's records dated on or before `date` as locked, and freezes the
+   *   balances of each 31 December it moves past (`LedgerYearEndBalancesProvider`): the figures
+   *   step 3 of the next annual audit checks the opening balances against.
    * - `LOCK` with `expectedFrom` is refused when the stored date is another one: the caller checked
    *   the charges against that date before opening this transaction (`checkLedgerLockReadiness`).
    * - `UNLOCK` moves the date back to an earlier date and requires a reason. Flagged records stay
@@ -871,6 +909,13 @@ export class AdminContextProvider {
       if (action === 'LOCK') {
         // per-record lock: reported records stay locked even if the date is moved back later
         await this.ledgerRecordsLockProvider.lockRecordsUpTo({ ownerId, date }, client);
+        // the year ends the lock now covers: their balances are what next year opens with
+        for (const year of yearEndsLockedBetween(from, date)) {
+          await this.ledgerYearEndBalancesProvider.freezeYearEnd(
+            { ownerId, year, ledgerLock: date },
+            client,
+          );
+        }
       }
       await this.auditLogsProvider.log(
         {
@@ -903,6 +948,9 @@ export class AdminContextProvider {
    * The owner's ledger lock date, read inside the caller's transaction with the admin-context row
    * locked until that transaction ends. `moveLedgerLock` takes the same row lock, so the lock
    * cannot move between a check made on this date and a write that follows it on `client`.
+   *
+   * A scope that needs both this lock and `getLedgerLockForWrite` (any ledger write) takes this one
+   * first: two transactions that each hold the share lock and then ask for this one deadlock.
    */
   public async getLedgerLockForUpdate(
     client: Parameters<typeof getLedgerLockForUpdate.run>[1],
@@ -915,6 +963,49 @@ export class AdminContextProvider {
       });
     }
     return current.ledger_lock ?? null;
+  }
+
+  /**
+   * The stored admin-context row of the request's owner, read inside the caller's transaction with
+   * the row locked until that transaction ends: the settings as they are stored, not as the
+   * request cached them. It is the row `getLedgerLockForUpdate` locks, so the same ordering rule
+   * holds: take it before any ledger write lock.
+   */
+  public async getStoredRowForUpdate(
+    client: Parameters<typeof getAdminContextForUpdate.run>[1],
+  ): Promise<IGetAdminContextsResult> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [row] = await getAdminContextForUpdate.run({ ownerId }, client);
+    if (!row) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return row;
+  }
+
+  /**
+   * The stored ledger lock date of an owner (the request's own by default), for a write to the
+   * ledger: read inside the caller's transaction, not from the request's cache, with the
+   * admin-context row share-locked until that transaction ends. `moveLedgerLock` locks the same row
+   * for update, so the two take turns: either the write commits first and the lock then marks what
+   * it wrote, or the lock commits first and the write reads the new date and refuses.
+   *
+   * Call it first in the transaction, before any charge or ledger row is locked: `moveLedgerLock`,
+   * the merges and the classification guards all lock this row first, and a writer that took it
+   * last could deadlock with them. Ledger writes of one owner do not wait for each other.
+   *
+   * Undefined when the owner has no admin-context row the request can see.
+   */
+  public async getLedgerLockForWrite(
+    client: Parameters<typeof getLedgerLockForShare.run>[1],
+    ownerId?: string | null,
+  ): Promise<TimelessDateString | null | undefined> {
+    const [current] = await getLedgerLockForShare.run(
+      { ownerId: ownerId || (await this.resolveOwnerIdForRequest()) },
+      client,
+    );
+    return current ? (current.ledger_lock ?? null) : undefined;
   }
 
   /**

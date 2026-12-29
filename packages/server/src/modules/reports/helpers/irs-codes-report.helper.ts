@@ -1,4 +1,4 @@
-import { compareTimelessDates } from '../../../shared/helpers/index.js';
+import { compareTimelessDates, getTimelessDateYear } from '../../../shared/helpers/index.js';
 import type { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
 import type { CommentarySubRecordProto } from '../types.js';
@@ -37,19 +37,33 @@ export function groupLedgerRecordsByIrsCode(
     Pick<IGetAllFinancialEntitiesResult, 'id' | 'name' | 'irs_code' | 'sort_code'>
   >,
   defaultIrsCodeBySortCode: Map<number, number> = new Map(),
+  /**
+   * The entities and default IRS codes as they were in a tax year, for books where a
+   * classification changed from some year on: each record is then grouped by its own year.
+   */
+  classifiedAt?: (year: number) => {
+    entitiesById: typeof entitiesById;
+    defaultIrsCodeBySortCode: Map<number, number>;
+  },
 ): IrsCodeGroup[] {
   const groups = new Map<number | null, Map<string, EntityAccumulator>>();
 
   for (const record of ledgerRecords) {
+    const classified = classifiedAt?.(getTimelessDateYear(record.invoice_date)) ?? {
+      entitiesById,
+      defaultIrsCodeBySortCode,
+    };
     for (const slot of LEDGER_SLOTS) {
       const entityId = record[slot.entity];
       if (!entityId) {
         continue;
       }
-      const entity = entitiesById.get(entityId);
+      const entity = classified.entitiesById.get(entityId);
       const irsCode =
         entity?.irs_code ??
-        (entity?.sort_code == null ? null : defaultIrsCodeBySortCode.get(entity.sort_code)) ??
+        (entity?.sort_code == null
+          ? null
+          : classified.defaultIrsCodeBySortCode.get(entity.sort_code)) ??
         null;
       const amount = Number(record[slot.amount] ?? 0) * slot.sign;
 

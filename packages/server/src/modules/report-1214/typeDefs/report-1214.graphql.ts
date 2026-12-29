@@ -24,16 +24,32 @@ export default gql`
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
-    " The company details the DB gives for the year (business, admin business and its withholding tax annual ID for the year), which the report uses where the profile saves no company override "
+    " The answers the report gives by itself to declarations the profile leaves unset: item 9 (Capital Investment Law) from the business's tax incentive regimes of the year, and items 7 (losses carried forward, form 1344) and 10 (dividend distributed) from the books "
+    declarationDefaults: Report1214DeclarationDefaults!
+    " The turnover, in shekels without VAT, above which a company must attach form 6111 in this tax year, as the tax authority prints it on form 1214 next to 834. It is the same for every company. The report answers 834 (declarations.form6111Obligation) from the turnover (code 094) against it while the profile leaves 834 unset. Null for a tax year whose form 1214 is not supported yet "
+    form6111TurnoverThreshold: Int
+    " The company details the DB gives for the year (business and admin business), which the report uses where the profile saves no company override "
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
-    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes, replaced by the profile's overrides "
+    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
     amounts: [Report1214Amount!]!
     " Issues found while building the report from the books and the profile, and the form's validation rules "
     validation: Report1214Validation!
     " The file to upload to SHAAM. Null (with a REPORT_1214_VALIDATION_FAILED error) while validation has errors, so the other fields still resolve "
     file: Report1214File
+  }
+
+  " What the business's tax incentive regimes and books of the tax year say about form 1214 declarations. The report uses a value of true where the profile leaves the declaration unset; a stored answer wins, and one that disagrees raises a warning "
+  type Report1214DeclarationDefaults {
+    " Field 849 (item 9, benefits under the Capital Investment Law are claimed): a tax incentive regime is active in the year "
+    claimsCapitalInvestmentLawBenefits: Boolean!
+    " Field 850 (item 9א, preferred or technological enterprise): a preferred, special preferred, preferred technology or special preferred technology regime is active in the year. Not used while the profile answers field 849 with no "
+    preferredEnterprise: Boolean!
+    " Field 862 (item 10, a dividend was distributed in the year): the year's ledger debits the admin context's dividend tax category, as line 585 of form 6111 reports. Null when the books cannot tell: no such category is set, or nothing is booked in the year "
+    dividendDistributed: Boolean
+    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111) or the year has a loss, a capital loss included. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
+    form1344Attached: Boolean
   }
 
   " Form 1214 company details as the DB gives them for a tax year; null where the DB has no value "
@@ -53,7 +69,7 @@ export default gql`
     businessAddress: String
     " The admin business books address; no fallback "
     booksAddress: String
-    " The admin business withholding tax annual ID of the year, else the withholding file the 6111 report picks "
+    " The withholding (deductions) file number the 6111 report also prints: the admin business withholding tax company ID, never the company's own number. The yearly withholding tax annual IDs are not used "
     withholdingFileNumber: String
   }
 
@@ -65,6 +81,8 @@ export default gql`
     OVERRIDE
     " Filled in from the business's tax incentive regimes (codes 018 and 102), as nothing computed or overridden sets it "
     REGIME
+    " The code's fixed default (0 for codes 072 and 081, the not-applicable value for codes 122, 162 and 263), as nothing computed, overridden or filled in from the regimes sets it "
+    DEFAULT
   }
 
   " A record 1000 amount of a form 1214 report "
@@ -73,10 +91,12 @@ export default gql`
     code: String!
     " The amount the report uses for the code "
     amount: Float!
-    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins) or filled in from the tax incentive regimes "
+    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins), filled in from the tax incentive regimes or the code's default "
     source: Report1214AmountSource!
     " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, for codes filled in from the tax incentive regimes (source REGIME), and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
     computedAmount: Float
+    " The code's fixed default (codes 072, 081, 122, 162 and 263), also when an override replaces it; null for the other codes "
+    defaultAmount: Float
     " The code's Hebrew name, for the codes Accounter computes; null for override-only codes "
     label: String
   }

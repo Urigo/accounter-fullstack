@@ -34,6 +34,7 @@ function chargeData(
   missingSecurityPrices: { year: number; count: number } | null = null,
   missingAdminContextTaxCategories: string[] = [],
   generalFeesSuggestion: { taxCategory: { id: string; name: string } } | null = null,
+  warnings: string[] = [],
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
@@ -43,6 +44,7 @@ function chargeData(
       exchangeRateGaps,
       validate: {
         errors,
+        warnings,
         missingSecuritiesTaxCategories,
         missingFinancialAccountTaxCategories,
         missingSecurityPrices,
@@ -106,6 +108,12 @@ describe('ChargeErrors', () => {
     render(chargeData([]));
 
     expect(container.innerHTML).toBe('');
+  });
+
+  it('shows a warning apart from the errors', () => {
+    render(chargeData([], [], [], [], null, [], null, ['A smaller credit is booked']));
+
+    expect(container.textContent).toBe('Warnings:A smaller credit is booked');
   });
 
   it('lists the ledger errors without quick-fixes when no configuration is missing', () => {

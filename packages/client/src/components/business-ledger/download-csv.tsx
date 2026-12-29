@@ -10,6 +10,8 @@ import type { ExtendedLedger } from './business-extended-info.js';
 
 interface Props {
   ledgerRecords: Array<ExtendedLedger>;
+  /** the balance the card opens with, in the local currency; unset when it has none */
+  openingBalance?: number | null;
   businessName: string;
   fromDate?: TimelessDateString;
   toDate?: TimelessDateString;
@@ -17,23 +19,27 @@ interface Props {
 
 export const DownloadCSV = ({
   ledgerRecords,
+  openingBalance,
   businessName,
   fromDate,
   toDate,
 }: Props): ReactElement => {
   const createFileVariables = useCallback(async () => {
-    const csvData = convertToCSV(ledgerRecords);
+    const csvData = convertToCSV(ledgerRecords, openingBalance);
     const fileName = `business_${businessName}_ledger_records${fromDate ? `_${fromDate}` : ''}${toDate ? `_${toDate}` : ''}`;
     return {
       fileName,
       fileContent: csvData,
     };
-  }, [ledgerRecords, businessName, fromDate, toDate]);
+  }, [ledgerRecords, openingBalance, businessName, fromDate, toDate]);
 
   return <DownloadCSVButton createFileVariables={createFileVariables} />;
 };
 
-const convertToCSV = (ledgerRecords: Array<ExtendedLedger>): string => {
+export const convertToCSV = (
+  ledgerRecords: Array<ExtendedLedger>,
+  openingBalance?: number | null,
+): string => {
   let csvString = '';
 
   const currencies = Array.from(
@@ -43,6 +49,11 @@ const convertToCSV = (ledgerRecords: Array<ExtendedLedger>): string => {
   );
 
   csvString += `Sorting Date,Date,Amount,Amount Balance,${getHeadersFromForeignCurrencies(currencies)}Reference,Details,Counter Account\r\n`;
+
+  // the opening balance has a row of its own, before the movements its running balance starts from
+  if (openingBalance != null) {
+    csvString += `,Opening Balance,,${openingBalance.toFixed(2)},${',,'.repeat(currencies.length)},,,\r\n`;
+  }
 
   for (const record of ledgerRecords) {
     const stringifiedRecord = handleLedgerRecord(record, currencies);

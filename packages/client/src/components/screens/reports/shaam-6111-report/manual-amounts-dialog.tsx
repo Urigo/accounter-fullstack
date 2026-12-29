@@ -32,7 +32,7 @@ export function ManualAmountsDialog({
   year: number;
   /** The lines that take a manual amount */
   lines: Line[];
-  overrides: { code: number; amount: number }[];
+  overrides: readonly { code: number; amount: number }[];
   onSaved?: () => void;
 }): ReactElement {
   const toValues = () =>
@@ -84,6 +84,7 @@ export function ManualAmountsDialog({
               </span>
               <Input
                 type="number"
+                aria-label={`${line.label} (${line.code})`}
                 value={values[line.code] ?? ''}
                 onChange={event =>
                   setValues(previous => ({ ...previous, [line.code]: event.target.value }))

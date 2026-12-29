@@ -339,6 +339,8 @@ export function ChargeExtendedInfoView({
     ledgerRecordsAreReady && charge
       ? getFragmentData(ChargeLedgerRecordsTableFieldsFragmentDoc, charge).ledger.records.length > 0
       : !!charge?.metadata?.ledgerCount;
+  // The count is read first, and reading the ledger generates a missing one.
+  const ledgerGenerated = hasLedgerRecords && charge?.metadata?.ledgerCount === 0;
   const hasTransactions = !!charge?.metadata?.transactionsCount;
   const hasDocs = !!charge?.metadata?.documentsCount;
   const hasReceipts = !!charge?.metadata?.receiptsCount;
@@ -707,7 +709,9 @@ export function ChargeExtendedInfoView({
               <AccordionItem value="salaries">
                 <AccordionTrigger disabled={!isSalaryCharge}>{t('Salaries')}</AccordionTrigger>
                 <AccordionContent>
-                  {salariesAreReady && <SalariesTable salaryRecordsProps={charge} />}
+                  {salariesAreReady && (
+                    <SalariesTable salaryRecordsProps={charge} ledgerGenerated={ledgerGenerated} />
+                  )}
                 </AccordionContent>
               </AccordionItem>
             )}

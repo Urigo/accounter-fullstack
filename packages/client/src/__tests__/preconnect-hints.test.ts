@@ -1,54 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { preconnectHints, preconnectOrigins } from '../../preconnect-hints.js';
+import { preconnectHints } from '../../preconnect-hints.js';
 
-describe('preconnectOrigins', () => {
-  it('connects to the API and Auth0 in production', () => {
-    expect(preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example' }, 'production')).toEqual([
-      'https://accounter.onrender.com',
-      'https://tenant.auth0.example',
+/** The hints a build with these settings writes into its page. */
+function hintsOf(env: Record<string, string>, mode = 'production'): unknown[] {
+  const plugin = preconnectHints(env);
+  (plugin.configResolved as (config: { mode: string }) => void)({ mode });
+  return (plugin.transformIndexHtml as () => unknown[])();
+}
+
+const hint = (href: string, crossorigin: string) => ({
+  tag: 'link',
+  attrs: { rel: 'preconnect', href, crossorigin },
+  injectTo: 'head-prepend',
+});
+
+describe('preconnectHints', () => {
+  it('opens the connection to the API that requests with a session cookie use', () => {
+    expect(hintsOf({ GRAPHQL_URL: '' })).toEqual([
+      hint('https://api.accounter.tax', 'use-credentials'),
+    ]);
+    expect(hintsOf({ GRAPHQL_URL: '' }, 'staging')).toEqual([
+      hint('https://api-staging.accounter.tax', 'use-credentials'),
+    ]);
+  });
+
+  it('opens the one that requests without cookies use under dev auth', () => {
+    expect(hintsOf({ GRAPHQL_URL: '', ALLOW_DEV_AUTH: '1' })).toEqual([
+      hint('https://api.accounter.tax', ''),
     ]);
   });
 
   it('takes the origin of a configured API URL', () => {
-    expect(
-      preconnectOrigins({ GRAPHQL_URL: 'http://localhost:4100/graphql' }, 'production'),
-    ).toEqual(['http://localhost:4100']);
-  });
-
-  it('keeps a scheme already on the Auth0 domain', () => {
-    expect(
-      preconnectOrigins({ AUTH0_DOMAIN: 'https://tenant.auth0.example/' }, 'development'),
-    ).toEqual(['http://localhost:4000', 'https://tenant.auth0.example']);
-  });
-
-  it('leaves Auth0 out under dev auth, which never asks it for a token', () => {
-    expect(
-      preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example', ALLOW_DEV_AUTH: '1' }, 'production'),
-    ).toEqual(['https://accounter.onrender.com']);
+    expect(hintsOf({ GRAPHQL_URL: 'http://localhost:4100/graphql' })).toEqual([
+      hint('http://localhost:4100', 'use-credentials'),
+    ]);
   });
 
   it('skips a relative API URL, which needs no connection of its own', () => {
-    expect(preconnectOrigins({ GRAPHQL_URL: '/graphql' }, 'production')).toEqual([]);
-  });
-});
-
-describe('preconnectHints', () => {
-  it('adds one crossorigin preconnect link per origin to the head, for the resolved mode', () => {
-    const plugin = preconnectHints({ GRAPHQL_URL: '', AUTH0_DOMAIN: 'tenant.auth0.example' });
-    (plugin.configResolved as (config: { mode: string }) => void)({ mode: 'staging' });
-    const tags = (plugin.transformIndexHtml as () => unknown[])();
-
-    expect(tags).toEqual([
-      {
-        tag: 'link',
-        attrs: { rel: 'preconnect', href: 'https://accounter-staging.onrender.com', crossorigin: '' },
-        injectTo: 'head-prepend',
-      },
-      {
-        tag: 'link',
-        attrs: { rel: 'preconnect', href: 'https://tenant.auth0.example', crossorigin: '' },
-        injectTo: 'head-prepend',
-      },
-    ]);
+    expect(hintsOf({ GRAPHQL_URL: '/graphql' })).toEqual([]);
   });
 });

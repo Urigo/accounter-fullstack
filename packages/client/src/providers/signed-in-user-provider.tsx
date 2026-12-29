@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { graphql } from 'react-relay';
 import { AccounterLoader } from '../components/common/loaders/loader.js';
+import { authMode } from '../lib/auth-mode.js';
+import { confirmSession } from '../lib/cookie-session.js';
 import type {
   SignedInUserProviderQuery,
   SignedInUserProviderQuery$data,
@@ -15,7 +17,6 @@ import {
   toUserInfoContext,
   UserContext,
   type SessionState,
-  type User,
   type UserInfo,
 } from './user-context.js';
 
@@ -77,8 +78,8 @@ export const readUserContext = (): Promise<SignedInUserProviderQuery$data> =>
 type Defaults = SignedInUserProviderQuery$data['userContext'];
 
 /**
- * The user context a provider hands to the app: `user`, with what the provider's latest read of
- * the user context (`data`, `fetching`) said.
+ * The user context a provider hands to the app: what the provider's latest read of it (`data`,
+ * `fetching`) said.
  *
  * It is kept in step with the read while rendering, not by effects after it. The app comes back
  * in the very render that takes the loader away, and screens seed their filters from the user
@@ -86,12 +87,11 @@ type Defaults = SignedInUserProviderQuery$data['userContext'];
  * on the one before.
  *
  * A read behind the loader (`fetching`) replaces the answer before it, which was for another
- * business scope or another identity, so that one is dropped as the loader appears. A re-read in
- * the background (`refreshUserContext`) does not set `fetching`, and a failed one brings no data:
- * both leave the context as it is.
+ * business scope, so that one is dropped as the loader appears. A re-read in the background
+ * (`refreshUserContext`) does not set `fetching`, and a failed one brings no data: both leave the
+ * context as it is.
  */
 function useUserContextState(
-  user: User | null,
   data: SignedInUserProviderQuery$data | undefined,
   fetching: boolean,
 ): {
@@ -114,13 +114,10 @@ function useUserContextState(
   }
 
   const [userContext, setUserContext] = useState<UserInfo | null>(null);
-  const [builtFrom, setBuiltFrom] = useState<{ user: User | null; defaults: Defaults }>({
-    user: null,
-    defaults: null,
-  });
-  if (builtFrom.user !== user || builtFrom.defaults !== defaults) {
-    setBuiltFrom({ user, defaults });
-    setUserContext(user && defaults ? { ...user, context: toUserInfoContext(defaults) } : null);
+  const [builtFrom, setBuiltFrom] = useState<Defaults>(null);
+  if (builtFrom !== defaults) {
+    setBuiltFrom(defaults);
+    setUserContext(defaults ? { context: toUserInfoContext(defaults) } : null);
   }
 
   return { userContext, setUserContext };
@@ -130,34 +127,19 @@ function useUserContextState(
  * Reads the user context of whoever is signed in and gives it to the app, which waits behind a
  * loader for it. Loaded from a chunk of its own (`user-provider.tsx`).
  */
-export function SignedInUserProvider({
-  username,
-  children,
-}: {
-  username: string;
-  children?: ReactNode;
-}): ReactNode {
-  const [user, setUser] = useState<User>({ username });
-
+export function SignedInUserProvider({ children }: { children?: ReactNode }): ReactNode {
   // Read again by itself in a new Relay store, with `fetching` set from that very render:
   // `setBusinessScope` starts a new store, and the server answers per business scope (the read
   // scope, and the single-business fields that exist only when the scope is one business).
-  const [{ data, fetching, error }, readAgain] = useLookupQuery<SignedInUserProviderQuery>(
-    query,
-    {},
-  );
+  const [{ data, fetching, error }] = useLookupQuery<SignedInUserProviderQuery>(query, {});
   const session = useMemo(() => toSessionState(data, error, fetching), [data, error, fetching]);
-  const { userContext, setUserContext } = useUserContextState(user, data, fetching);
-
+  const { viewer } = session;
   useEffect(() => {
-    if (username !== user.username) {
-      setUser({ username });
-      // Another identity, signed in without a reload (re-authentication in place). It is the same
-      // store and the same request, so the app would stay up on the previous identity's screens.
-      // Read by hand, it starts over behind the loader.
-      readAgain();
+    if (authMode === 'sessions' && viewer) {
+      confirmSession({ email: viewer.email ?? null });
     }
-  }, [username, user, readAgain]);
+  }, [viewer]);
+  const { userContext, setUserContext } = useUserContextState(data, fetching);
 
   if (fetching) {
     return <AccounterLoader />;

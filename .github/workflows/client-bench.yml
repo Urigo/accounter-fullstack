@@ -211,11 +211,6 @@ jobs:
       - name: Start Servers
         env:
           TEST_ENV_FILE: /dev/null
-          AUTH0_DOMAIN: ''
-          AUTH0_AUDIENCE: ''
-          AUTH0_CLIENT_ID: ''
-          AUTH0_CLIENT_SECRET: ''
-          AUTH0_MANAGEMENT_AUDIENCE: ''
           HIVE_TOKEN: ''
           OTEL_ENABLED: '0'
           POSTGRES_DB: accounter_e2e
@@ -260,13 +255,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
+      # Without `--with-deps`: the runner image ships Chrome, and with it every library Chromium
+      # needs. The flag would only add fonts, 22 MB from Ubuntu's package mirror, and that mirror is
+      # sometimes so slow that the download takes longer than the rest of the job.
       - name: Install Chromium
         if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
-        run: yarn workspace @accounter/client playwright install --with-deps chromium
-
-      - name: Install Chromium System Dependencies
-        if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
-        run: yarn workspace @accounter/client playwright install-deps chromium
+        run: yarn workspace @accounter/client playwright install chromium
 
       # The CPU is slowed 4×, so the client's own work outweighs the runner's noise.
       - name: Run Benchmark

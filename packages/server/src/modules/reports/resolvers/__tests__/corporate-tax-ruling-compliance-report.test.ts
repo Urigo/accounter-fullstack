@@ -4,6 +4,8 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { corporateTaxRulingComplianceReport } from '../reports/corporate-tax-ruling-compliance-report.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /**
  * Characterisation of the compliance report's R&D classification by sort code (invented data):
@@ -75,6 +77,8 @@ const records = [
 
 function injector(): Injector {
   const providers = new Map<unknown, unknown>([
+    // no classification was ever changed from a tax year on
+    [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [
       AdminContextProvider,
       {
@@ -95,13 +99,26 @@ function injector(): Injector {
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
+const run = (years: number[]) =>
+  (corporateTaxRulingComplianceReport as unknown as (
+    parent: unknown,
+    args: { years: number[] },
+    context: { injector: Injector },
+  ) => Promise<Record<string, any>[]>)(null, { years }, { injector: injector() });
+
 describe('corporateTaxRulingComplianceReport', () => {
+  it('gives each rule an id of its own in every year, as its result differs between them', async () => {
+    const reports = await run([2023, 2024]);
+    const ids = reports.flatMap(report => [
+      report.rndRelativeToIncome.id,
+      report.localDevelopmentRelativeToRnd.id,
+      report.foreignDevelopmentRelativeToRnd.id,
+    ]);
+    expect(new Set(ids).size).toBe(6);
+  });
+
   it('classifies the R&D sort codes as before', async () => {
-    const reports = await (corporateTaxRulingComplianceReport as unknown as (
-      parent: unknown,
-      args: { years: number[] },
-      context: { injector: Injector },
-    ) => Promise<Record<string, any>[]>)(null, { years: [2024] }, { injector: injector() });
+    const reports = await run([2024]);
 
     expect(reports).toHaveLength(1);
     const [report] = reports;

@@ -1,12 +1,7 @@
 import { useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router';
-import { useQuery } from 'urql';
-import {
-  ChargeType,
-  PayrollFinalizeChargesDocument,
-  PayrollFinalizeRunStatusDocument,
-  PayrollRunStatus,
-} from '../../../gql/graphql.js';
+import { ChargeType, PayrollRunStatus } from '../../../gql/schema-types.js';
 import {
   addMonths,
   defaultPayrollMonth,
@@ -20,6 +15,9 @@ import {
 import { useFinalizePayrollRun } from '../../../hooks/use-payroll-run-mutations.js';
 import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
+import type { FinalizeDialogChargesQuery } from '../../../relay/__generated__/FinalizeDialogChargesQuery.graphql.js';
+import type { FinalizeDialogRunQuery } from '../../../relay/__generated__/FinalizeDialogRunQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
@@ -36,16 +34,14 @@ import { Label } from '../../ui/label.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunStatusBadge } from '../status-badges.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollFinalizeCharges($filters: ChargeFilter!) {
+const chargesQuery = graphql`
+  query FinalizeDialogChargesQuery($filters: ChargeFilter!) {
     allCharges(filters: $filters, limit: 50) {
       nodes {
         id
         userDescription
         minEventDate
         totalAmount {
-          raw
           formatted
         }
       }
@@ -53,18 +49,13 @@ import { RunStatusBadge } from '../status-badges.js';
   }
 `;
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollFinalizeRunStatus($month: String!) {
+const runQuery = graphql`
+  query FinalizeDialogRunQuery($month: String!) {
     payrollRun(month: $month) {
-      id
-      month
       status
       totals {
         workerCount
         net
-        gross
-        employerCost
       }
     }
   }
@@ -103,23 +94,23 @@ export function FinalizeRunDialog({
   const [chargeId, setChargeId] = useState<string>(fixedChargeId ?? '');
   const { fetching, execute } = useFinalizePayrollRun();
 
-  const [{ data: runData, fetching: runFetching }] = useQuery({
-    query: PayrollFinalizeRunStatusDocument,
-    variables: { month },
-    pause: !open || !isPayrollMonth(month),
-  });
+  const { data: runData, fetching: runFetching } = useFormQuery<FinalizeDialogRunQuery>(
+    runQuery,
+    { month },
+    { pause: !open || !isPayrollMonth(month) },
+  );
   // A salary charge is dated by its payments, usually early in the following month.
-  const [{ data: chargesData, fetching: chargesFetching }] = useQuery({
-    query: PayrollFinalizeChargesDocument,
-    variables: {
+  const { data: chargesData, fetching: chargesFetching } = useFormQuery<FinalizeDialogChargesQuery>(
+    chargesQuery,
+    {
       filters: {
         byChargeTypes: [ChargeType.Payroll],
         fromAnyDate: toTimelessDate(`${month}-01`),
         toAnyDate: toTimelessDate(lastDay(addMonths(month, 1))),
       },
     },
-    pause: !open || !!fixedChargeId || !isPayrollMonth(month),
-  });
+    { pause: !open || !!fixedChargeId || !isPayrollMonth(month) },
+  );
 
   const run = runData?.payrollRun;
   const approved = run?.status === PayrollRunStatus.Approved;

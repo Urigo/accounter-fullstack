@@ -49,8 +49,8 @@
   },
   "dependencies": {
     "@graphql-hive/logger": "2.0.0",
-    "@graphql-mesh/fusion-runtime": "3.0.16",
-    "@graphql-mesh/transport-connect": "0.14.2",
+    "@graphql-mesh/fusion-runtime": "3.0.17",
+    "@graphql-mesh/transport-connect": "0.14.3",
     "graphql": "17.1.0"
   },
   "devDependencies": {
@@ -58,9 +58,9 @@
     "@graphql-codegen/typescript": "7.0.2",
     "@graphql-codegen/typescript-generic-sdk": "6.0.1",
     "@graphql-codegen/typescript-operations": "7.0.5",
-    "@graphql-mesh/compose-cli": "2.0.0",
+    "@graphql-mesh/compose-cli": "2.0.1",
     "@graphql-tools/utils": "13.2.4",
-    "@omnigraph/json-schema": "0.114.3",
+    "@omnigraph/json-schema": "0.114.4",
     "rimraf": "6.1.6",
     "typescript": "7.1.2"
   },

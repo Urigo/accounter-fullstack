@@ -9,6 +9,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -109,6 +110,7 @@ beforeAll(async () => {
   });
   await insert('businesses', { id: OTHER_OWNER_ID, country: 'ISR', owner_id: OTHER_OWNER_ID });
   await insert('businesses_admin', { id: OTHER_OWNER_ID, owner_id: OTHER_OWNER_ID });
+  await ensureUserAccount(db.getPool(), USER);
   // The most recently updated membership is the primary one: the business a request works in
   await insert('business_users', {
     user_id: USER,

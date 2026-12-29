@@ -1,7 +1,8 @@
 {
   // The Playwright suite runs in Node, not the browser bundle, so it is kept out of the client's
   // own tsconfig (and its `vite build`). The seed pulls in server and migration sources, hence the
-  // repo root's settings rather than the client's.
+  // repo root's settings rather than the client's. The landing page's screenshot script
+  // (`demo-screenshots/`) runs the same way and is checked here with it.
   "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "tsBuildInfoFile": "../../../node_modules/.cache/tsbuildinfo/client-e2e.tsbuildinfo",
@@ -9,5 +10,9 @@
     "rootDir": "../../..",
     "noEmit": true
   },
-  "include": ["**/*.ts", "../../server/src/shared/types/graphql-modules.d.ts"]
+  "include": [
+    "**/*.ts",
+    "../demo-screenshots/**/*.ts",
+    "../../server/src/shared/types/graphql-modules.d.ts"
+  ]
 }

@@ -1,16 +1,12 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Settings } from 'lucide-react';
-import { useQuery } from 'urql';
-import {
-  PayrollEmployerSettingsDocument,
-  PayrollEmployerSettingsFieldsFragmentDoc,
-  type PayrollEmployerSettingsFieldsFragment,
-} from '../../gql/graphql.js';
-import { getFragmentData } from '../../gql/index.js';
+import { graphql } from 'react-relay';
 import type { PayrollEmployerSettingsInput } from '../../gql/schema-types.js';
 import { parseOptionalNumber } from '../../helpers/payroll.js';
 import { useUpdatePayrollEmployerSettings } from '../../hooks/use-payroll-employer-settings.js';
 import { t } from '../../i18n/index.js';
+import type { EmployerSettingsQuery } from '../../relay/__generated__/EmployerSettingsQuery.graphql.js';
+import { useFormQuery } from '../../relay/form-query.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import {
@@ -25,34 +21,28 @@ import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
 import { PayrollErrorAlert } from './payroll-error.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment PayrollEmployerSettingsFields on PayrollEmployerSettings {
-    id
-    deductionFileNumber
-    nationalInsuranceFileNumber
-    masavInstitutionCode
-    masavSenderCode
-    contactFirstName
-    contactLastName
-    contactPhone
-    contactMobile
-    contactEmail
-    bankNumber
-    branchNumber
-    accountNumber
-  }
-`;
-
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query PayrollEmployerSettings {
+const employerSettingsQuery = graphql`
+  query EmployerSettingsQuery {
     payrollEmployerSettings {
       id
-      ...PayrollEmployerSettingsFields
+      deductionFileNumber
+      nationalInsuranceFileNumber
+      masavInstitutionCode
+      masavSenderCode
+      contactFirstName
+      contactLastName
+      contactPhone
+      contactMobile
+      contactEmail
+      bankNumber
+      branchNumber
+      accountNumber
     }
   }
 `;
+
+/** What the server has of the settings; null until they are first saved. */
+type Settings = NonNullable<EmployerSettingsQuery['response']['payrollEmployerSettings']> | null;
 
 type FormState = Record<keyof PayrollEmployerSettingsInput, string>;
 
@@ -71,7 +61,7 @@ const FIELDS: (keyof PayrollEmployerSettingsInput)[] = [
   'accountNumber',
 ];
 
-function toForm(settings: PayrollEmployerSettingsFieldsFragment | null): FormState {
+function toForm(settings: Settings): FormState {
   const form = {} as FormState;
   for (const key of FIELDS) {
     const value = settings?.[key];
@@ -127,7 +117,7 @@ function toInput(form: FormState): PayrollEmployerSettingsInput {
 }
 
 type FormProps = {
-  settings: PayrollEmployerSettingsFieldsFragment | null;
+  settings: Settings;
   canEdit: boolean;
   onCancel: () => void;
   onSaved: () => void;
@@ -232,14 +222,12 @@ type DialogProps = {
 
 /** The employer's payroll registrations, which the run files (pension, MASAV, Form 102) need. */
 export function EmployerSettingsDialog({ open, onOpenChange, canEdit }: DialogProps): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: PayrollEmployerSettingsDocument,
-    pause: !open,
-    requestPolicy: 'network-only',
-  });
-  const settings = data?.payrollEmployerSettings
-    ? getFragmentData(PayrollEmployerSettingsFieldsFragmentDoc, data.payrollEmployerSettings)
-    : null;
+  const { data, fetching, error } = useFormQuery<EmployerSettingsQuery>(
+    employerSettingsQuery,
+    {},
+    { pause: !open },
+  );
+  const settings = data?.payrollEmployerSettings ?? null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -254,21 +242,16 @@ export function EmployerSettingsDialog({ open, onOpenChange, canEdit }: DialogPr
           </DialogDescription>
         </DialogHeader>
         <PayrollErrorAlert error={error} subject={t('the payroll settings')} />
-        {fetching && !data ? (
+        {fetching ? (
           <div className="flex justify-center p-6">
             <AccounterBarSpinner />
           </div>
         ) : error ? null : (
           <EmployerSettingsForm
-            // A fresh read starts the form from what the server holds.
-            key={settings?.id ?? 'none'}
             settings={settings}
             canEdit={canEdit}
             onCancel={() => onOpenChange(false)}
-            onSaved={() => {
-              refetch({ requestPolicy: 'network-only' });
-              onOpenChange(false);
-            }}
+            onSaved={() => onOpenChange(false)}
           />
         )}
       </DialogContent>

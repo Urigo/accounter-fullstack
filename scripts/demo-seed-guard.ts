@@ -130,8 +130,8 @@ function databaseName(target: DatabaseTarget): string {
  * 1. A production name is refused first, on any host, and nothing overrides it. The host
  *    check cannot see through a tunnel or port-forward that presents a deployed database as
  *    `localhost`; the name can.
- * 2. A name that marks a demo database passes, on any host: the staging deploy, the CI
- *    service container (`accounter_test`).
+ * 2. A name that marks a demo database passes, on any host: the staging deploy, the demo seed
+ *    test's own database (`accounter_demo_seed_test`).
  * 3. The dev container's own database passes on a local host.
  * 4. Anything else passes only when `ALLOW_DEMO_SEED_DATABASE` names it exactly. That
  *    includes every other local database, so a local copy of production is not reset because

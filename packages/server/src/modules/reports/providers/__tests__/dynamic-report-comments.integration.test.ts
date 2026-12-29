@@ -25,7 +25,6 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { authDirectiveTransformer } from '../../../auth/directives/auth-directives.js';
 import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
-import type { Auth0ManagementProvider } from '../../../auth/providers/auth0-management.provider.js';
 import { BusinessUsersProvider } from '../../../auth/providers/business-users.provider.js';
 import { TimelessDateScalar } from '../../../common/resolvers/timeless-date.js';
 import { dynamicReportCommentsResolver } from '../../resolvers/dynamic-report-comments.resolver.js';
@@ -36,6 +35,7 @@ import {
   type AddCommentParams,
 } from '../dynamic-report-comments.provider.js';
 import { DynamicReportProvider } from '../dynamic-report.provider.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 
 let pool: Pool;
 /** Connections that run as a non-superuser role, so the tables' RLS policies actually apply. */
@@ -47,12 +47,11 @@ const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000008c0';
 const OTHER_OWNER_ID = '00000000-0000-0000-0000-0000000008cf';
 const TEMPLATE_NAME = 'comments-integration-template';
 
-// Members of TEST_OWNER_ID. USER_1 has an Auth0 identity; USER_2 only the email they were invited
+// Members of TEST_OWNER_ID. USER_1's account has a name; USER_2 only the email they were invited
 // with; FORMER_USER has no membership at all (a user who has since left).
 const USER_1 = '00000000-0000-4000-8000-0000000008d1';
 const USER_2 = '00000000-0000-4000-8000-0000000008d2';
 const FORMER_USER = '00000000-0000-4000-8000-0000000008d3';
-const USER_1_AUTH0_ID = 'auth0|dynamic-report-comments-user-1';
 const USER_1_NAME = 'Grace Hopper';
 const USER_2_EMAIL = 'dynamic-report-comments-user-2@example.com';
 
@@ -88,7 +87,6 @@ function createTenantAuthContextProvider(businessId: string): AuthContextProvide
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -135,12 +133,6 @@ const API_KEY_CALLER = 'api-key:test';
  * Fresh providers per call, as `Scope.Operation` gives a real request.
  */
 function createContext(userId: string, { ownerId = TEST_OWNER_ID, roleId = 'accountant' } = {}) {
-  const auth0 = {
-    getUserProfileById: (auth0UserId: string) =>
-      Promise.resolve(
-        auth0UserId === USER_1_AUTH0_ID ? { name: USER_1_NAME, email: 'grace@example.com' } : null,
-      ),
-  } as unknown as Auth0ManagementProvider;
   // One operation-scoped DB client shared by the report providers, as in a real request, so a
   // resolver's transaction() covers every provider call inside it
   const db = createDbClient(ownerId);
@@ -156,7 +148,7 @@ function createContext(userId: string, { ownerId = TEST_OWNER_ID, roleId = 'acco
     ],
     [
       BusinessUsersProvider,
-      new BusinessUsersProvider(createDbClient(ownerId), {} as never, auth0, {} as never),
+      new BusinessUsersProvider(createDbClient(ownerId), {} as never, {} as never),
     ],
     [AdminContextProvider, createMockAdminContextProvider(ownerId)],
     [
@@ -164,7 +156,7 @@ function createContext(userId: string, { ownerId = TEST_OWNER_ID, roleId = 'acco
       {
         getAuthContext: () =>
           Promise.resolve({
-            authType: userId.startsWith('api-key:') ? 'apiKey' : 'jwt',
+            authType: userId.startsWith('api-key:') ? 'apiKey' : 'session',
             user: { userId, roleId },
             tenant: { businessId: ownerId },
           }),
@@ -419,11 +411,17 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
+  await ensureUserAccount(pool, USER_1);
+  await pool.query('UPDATE accounter_schema.user_accounts SET display_name = $2 WHERE id = $1', [
+    USER_1,
+    USER_1_NAME,
+  ]);
+  await ensureUserAccount(pool, USER_2);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, $2, $4, 'accountant'), ($3, NULL, $4, 'accountant')
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $3, 'accountant'), ($2, $3, 'accountant')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [USER_1, USER_1_AUTH0_ID, USER_2, TEST_OWNER_ID],
+    [USER_1, USER_2, TEST_OWNER_ID],
   );
   await pool.query(
     `INSERT INTO accounter_schema.invitations
@@ -484,7 +482,7 @@ describe('posting and listing', () => {
 
     expect(rest).toEqual([]);
     expect(thread.messages.map(message => message.content)).toEqual(['first', 'second', 'third']);
-    // An Auth0 name, then an invitation email for a member with no Auth0 identity.
+    // The name of an account, then an invitation email for a member whose account has none.
     expect(thread.messages.map(message => message.author)).toEqual([
       USER_1_NAME,
       USER_2_EMAIL,

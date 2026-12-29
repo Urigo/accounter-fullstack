@@ -9,6 +9,7 @@ export default gql`
       " the business to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
     ): Shaam6111Report! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Never implemented: always fails. Use shaam6111, once per year "
     shaam6111ByYear(businessId: UUID, fromYear: Int!, toYear: Int!): [Shaam6111Report!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -61,6 +62,8 @@ export default gql`
     id: ID!
     " the business the report is for "
     business: Business!
+    " The company's registered name (השם הרשום) as the annual forms print it: the registered name of the year's form 1214 profile, else the business's Hebrew name, else its name. The same name the financial statements and form 1214 show "
+    companyName: String!
     " the tax year "
     year: Int!
     " The file to upload to SHAAM. Null (with an error) while the report has blocking validation issues, so data and validation still resolve alongside it "

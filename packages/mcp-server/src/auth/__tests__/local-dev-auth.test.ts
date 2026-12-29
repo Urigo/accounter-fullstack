@@ -12,8 +12,8 @@ const USER_ID = '1bb10fc7-90de-5fe9-9e2a-102fb80b9bee';
 
 const localEnv: NodeJS.ProcessEnv = {
   MCP_PUBLIC_BASE_URL: 'http://localhost:3100',
-  AUTH0_ISSUER_URL: 'https://tenant.auth0.com/',
-  AUTH0_AUDIENCE: 'https://api.accounter.example',
+  AUTH_PUBLIC_URL: 'http://localhost:4000',
+  MCP_SERVER_SECRET: 'a-secret-of-at-least-32-characters',
   GRAPHQL_UPSTREAM_URL: 'http://localhost:4000/graphql',
   MCP_LOCAL_DEV_AUTH_USER_ID: USER_ID,
 };
@@ -98,7 +98,7 @@ describe('isLoopbackHostname', () => {
 });
 
 describe('localDevPrincipal', () => {
-  it('names the user and carries no Auth0 issuer or scopes', () => {
+  it('names the user and carries no real issuer or scopes', () => {
     expect(localDevPrincipal(USER_ID)).toMatchObject({
       subject: USER_ID,
       issuer: 'local-dev-auth',

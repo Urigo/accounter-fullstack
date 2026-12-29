@@ -20,10 +20,8 @@ import { TransferOrdersProvider } from '../transfer-orders.provider.js';
 /**
  * Linking transfer orders to the transactions of their account statement rows.
  *
- * Other suites switch the Poalim insert triggers off and on while they run, and every suite shares
- * one database. So each case runs in a transaction of its own that switches the foreign trigger off
- * (the lock keeps the others waiting), writes the statement row and its transaction by hand, links
- * on the same connection, and rolls everything back.
+ * Each case runs in a transaction of its own: it writes the statement row and its transaction by
+ * hand, links on the same connection, and rolls everything back.
  */
 
 let pool: Pool;
@@ -60,9 +58,6 @@ async function inRolledBackTransaction(fn: (client: PoolClient) => Promise<void>
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(
-      'ALTER TABLE accounter_schema.poalim_foreign_account_transactions DISABLE TRIGGER ALL',
-    );
     await fn(client);
   } finally {
     await client.query('ROLLBACK');
@@ -75,6 +70,9 @@ async function insertStatementRow(
   client: PoolClient,
   row: { reference: number; amount: number; currency: string; date: string; eventNumber: number },
 ): Promise<string> {
+  // For this one statement, on this connection only: the insert trigger would add a charge and a
+  // transaction next to the ones below.
+  await client.query('SET LOCAL session_replication_role = replica');
   const {
     rows: [foreign],
   } = await client.query<{ id: string }>(
@@ -101,6 +99,7 @@ async function insertStatementRow(
       accountNumber,
     ],
   );
+  await client.query('SET LOCAL session_replication_role = origin');
   const {
     rows: [raw],
   } = await client.query<{ id: string }>(

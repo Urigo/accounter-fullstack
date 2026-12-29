@@ -102,7 +102,7 @@ export default gql`
     hourlyRate: Float
     " hours worked in the month "
     hours: Float
-    " position size as a percentage (100 means full time) "
+    " position size as a percentage (100 means full time), or 0 for a worker paid by the hour: the share of a full-time job is then taken from the hours. A new record that leaves it out gets 100 "
     jobPercentage: Float
     " salary month as YYYY-MM "
     month: String!
@@ -192,6 +192,8 @@ export default gql`
     hourlyRate: Float
     " hours worked in the month "
     hours: Float
+    " position size as a percentage (100 means full time), or 0 for a worker paid by the hour: the share of a full-time job is then taken from the hours "
+    jobPercentage: Float
     " month of the record to update, as YYYY-MM (a YYYY-MM-DD date is cut to its month) "
     month: String!
     " pension contribution deducted from the employee "
@@ -253,7 +255,7 @@ export default gql`
   " result of insertSalaryRecords and insertOrUpdateSalaryRecords: the saved records, or CommonError with the failure message "
   union InsertSalaryRecordsResult = InsertSalaryRecordsSuccessfulResult | CommonError
 
-  " successful result of insertSalaryRecords and insertOrUpdateSalaryRecords" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " successful result of insertSalaryRecords and insertOrUpdateSalaryRecords"
   type InsertSalaryRecordsSuccessfulResult {
     " the records as saved "
     salaryRecords: [Salary!]!
@@ -262,7 +264,7 @@ export default gql`
   " result of updateSalaryRecord: the updated record, or CommonError with the failure message "
   union UpdateSalaryRecordResult = UpdateSalaryRecordSuccessfulResult | CommonError
 
-  " successful result of updateSalaryRecord" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " successful result of updateSalaryRecord"
   type UpdateSalaryRecordSuccessfulResult {
     " the record after the update "
     salaryRecord: Salary!
@@ -275,7 +277,7 @@ export default gql`
     employees: [LtdFinancialEntity!]!
   }
 
-  " a salary (payroll) record of one employee for one month. It has no id: employee and month identify it. Amounts are in the local currency of the business that owns the record, and a component that was not recorded reads as 0" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " a salary (payroll) record of one employee for one month. It has no id: employee and month identify it. Amounts are in the local currency of the business that owns the record, and a component that was not recorded reads as 0"
   type Salary {
     " salary month as YYYY-MM "
     month: String!
@@ -338,6 +340,12 @@ export default gql`
     reserveDutyPay: FinancialAmount
     " deductions from the net that settle a debt of the employee, such as an advance repaid; the transfer is the net less these "
     voluntaryDeductions: FinancialAmount
+    " position size as a percentage (100 means full time), or 0 for a worker paid by the hour: the share of a full-time job is then taken from the hours "
+    jobPercentage: Float!
+    " hours worked in the month; null when not recorded "
+    hours: Float
+    " pay per hour; null when not recorded "
+    hourlyRate: FinancialAmount
     " days worked in the month; null when not recorded "
     workDays: Float
     sicknessDays: SicknessDays

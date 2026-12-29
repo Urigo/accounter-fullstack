@@ -56,9 +56,15 @@ export interface Form101Exemptions {
   spouseWithoutIncome?: boolean;
   /** 6. Parent in a single-parent family. */
   singleParentFamily?: boolean;
-  /** 7. Children in my custody. */
+  /**
+   * 7. Children in my custody: a married woman, a parent in a single-parent family who receives
+   * the child allowance, or a sole parent.
+   */
   childrenInCustody?: Form101ChildCounts;
-  /** 8. Children not in my custody (parent who did not tick 7, or single parent). */
+  /**
+   * 8. Children of a parent who did not tick 7, in custody or not (a married father, for example),
+   * of an unmarried woman whose children are not in her custody, and of a sole parent.
+   */
   childrenNotInCustody?: Form101ChildCounts;
   /** 9. Sole parent (הורה יחיד) of children in my custody. */
   soleParent?: boolean;

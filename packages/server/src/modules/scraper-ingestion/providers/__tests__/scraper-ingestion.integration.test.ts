@@ -2,17 +2,12 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb, closeTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { createTriggerlessPool } from '../../../../__tests__/helpers/triggerless-pool.js';
 import type {
-  AmexTransactionInput,
   CalTransactionInput,
   DiscountTransactionInput,
-  IsracardTransactionInput,
   MaxTransactionInput,
-  PoalimForeignTransactionInput,
-  PoalimIlsTransactionInput,
-  PoalimSwiftTransactionInput,
 } from '../../../../__generated__/types.js';
-import { Currency } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
@@ -29,7 +24,11 @@ import {
 } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
+/** Stores the raw rows without what their insert triggers make of them. */
+let triggerlessPool: Pool;
 let provider: ScraperIngestionProvider;
+/** The same on `triggerlessPool`, for the uploads of raw rows. */
+let rawProvider: ScraperIngestionProvider;
 let businessId: string;
 
 const RUN = uniqueNumber(6);
@@ -39,11 +38,18 @@ const DISCOUNT_ACCOUNT_2 = `DISC-${RUN}-2`;
 // `short_card_number` is varchar(4).
 const MAX_CARD = String(uniqueNumber(4));
 
-const TRIGGER_TABLES = [
-  'cal_creditcard_transactions',
-  'bank_discount_transactions',
-  'max_creditcard_transactions',
-];
+/**
+ * This file's rows of each raw table, by the ids that its uploads carry. Cleanup and counts are
+ * scoped to them: other suites run in parallel against the same tables and commit rows of their
+ * own, so emptying or counting the whole table makes both suites flaky.
+ */
+const OWN_ROWS = {
+  cal_creditcard_transactions: "trn_int_id LIKE 'CAL-TXN-%'",
+  bank_discount_transactions: "urn LIKE 'DISCOUNT-URN-%'",
+  max_creditcard_transactions: "uid LIKE 'MAX-UID-%'",
+} as const;
+
+type RawTable = keyof typeof OWN_ROWS;
 
 function createMockAuthContextProvider(): AuthContextProvider {
   return {
@@ -54,7 +60,6 @@ function createMockAuthContextProvider(): AuthContextProvider {
         tenant: { businessId: '00000000-0000-0000-0000-000000000000' },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -65,10 +70,8 @@ function createMockAuthContextProvider(): AuthContextProvider {
   } as unknown as AuthContextProvider;
 }
 
-beforeAll(async () => {
-  pool = await connectTestDb();
-  await runMigrationsIfNeeded(pool);
-  const dbProvider = new DBProvider(pool);
+function createProvider(connections: Pool): ScraperIngestionProvider {
+  const dbProvider = new DBProvider(connections);
   const dbClient = new TenantAwareDBClient(dbProvider, createMockAuthContextProvider());
   const fiatExchangeProvider = new FiatExchangeProvider(dbProvider);
   // Stub the DataLoader so it returns null for any date (no pre-existing rates in test DB)
@@ -76,11 +79,19 @@ beforeAll(async () => {
     loadMany: async (dates: readonly TimelessDateString[]) => dates.map(() => null),
     clearAll: () => {},
   } as unknown as typeof fiatExchangeProvider.getExchangeRatesByDatesLoader;
-  provider = new ScraperIngestionProvider(
+  return new ScraperIngestionProvider(
     dbClient,
     fiatExchangeProvider,
     new ScraperAccountSetupProvider(dbClient, createMockAuthContextProvider()),
   );
+}
+
+beforeAll(async () => {
+  pool = await connectTestDb();
+  await runMigrationsIfNeeded(pool);
+  triggerlessPool = createTriggerlessPool();
+  provider = createProvider(pool);
+  rawProvider = createProvider(triggerlessPool);
 
   businessId = await createTestBusiness(pool, `Scraper Ingestion ${RUN}`);
   await setUpAccount(pool, { accountNumber: CAL_CARD, type: 'CREDIT_CARD', ownerId: businessId });
@@ -94,35 +105,29 @@ beforeAll(async () => {
     });
   }
   await setUpAccount(pool, { accountNumber: MAX_CARD, type: 'CREDIT_CARD', ownerId: businessId });
-
-  // Disable triggers so inserts don't cascade into charges/transactions,
-  // which require financial_accounts and owner_id to be set up.
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} DISABLE TRIGGER ALL`);
-  }
 });
 
 afterAll(async () => {
+  // Each table is cleared before its tests, not after, so the last test's rows are still there.
+  for (const table of Object.keys(OWN_ROWS) as RawTable[]) await removeRows(table);
   if (businessId) await removeAccountsOf(pool, businessId);
-  for (const table of TRIGGER_TABLES) {
-    await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
-  }
+  await triggerlessPool.end();
   await closeTestDb();
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-async function truncate(table: string) {
+async function removeRows(table: RawTable) {
   // DELETE, not TRUNCATE ... CASCADE: the raw bank tables are referenced by
   // transactions_raw_list, which `transactions` references in turn, so a cascading truncate
   // empties those for every integration suite running concurrently (and takes ACCESS EXCLUSIVE
-  // locks on them). Triggers are disabled in beforeAll, so no dependent rows exist here.
-  await pool.query(`DELETE FROM accounter_schema.${table}`);
+  // locks on them). The rows were stored without triggers, so no dependent rows exist here.
+  await triggerlessPool.query(`DELETE FROM accounter_schema.${table} WHERE ${OWN_ROWS[table]}`);
 }
 
-async function countRows(table: string): Promise<number> {
+async function countRows(table: RawTable): Promise<number> {
   const { rows } = await pool.query<{ count: string }>(
-    `SELECT count(*) FROM accounter_schema.${table}`,
+    `SELECT count(*) FROM accounter_schema.${table} WHERE ${OWN_ROWS[table]}`,
   );
   return Number(rows[0].count);
 }
@@ -130,7 +135,7 @@ async function countRows(table: string): Promise<number> {
 // ── Cal ───────────────────────────────────────────────────────────────────────
 
 describe('uploadCalTransactions', () => {
-  beforeEach(() => truncate('cal_creditcard_transactions'));
+  beforeEach(() => removeRows('cal_creditcard_transactions'));
 
   const baseTx: CalTransactionInput = {
     trnIntId: 'CAL-TXN-001',
@@ -142,21 +147,21 @@ describe('uploadCalTransactions', () => {
   };
 
   it('inserts new cal transactions', async () => {
-    const result = await provider.uploadCalTransactions([baseTx]);
+    const result = await rawProvider.uploadCalTransactions([baseTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
   });
 
   it('skips duplicate cal transactions by trnIntId', async () => {
-    await provider.uploadCalTransactions([baseTx]);
-    const result = await provider.uploadCalTransactions([baseTx]);
+    await rawProvider.uploadCalTransactions([baseTx]);
+    const result = await rawProvider.uploadCalTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
 
   it('reports what the bank changed in a stored transaction', async () => {
-    const first = await provider.uploadCalTransactions([baseTx]);
-    const again = await provider.uploadCalTransactions([
+    const first = await rawProvider.uploadCalTransactions([baseTx]);
+    const again = await rawProvider.uploadCalTransactions([
       { ...baseTx, merchantName: 'Cal Store Ltd', trnAmt: '150' },
     ]);
     expect(again).toMatchObject({ inserted: 0, skipped: 1 });
@@ -170,14 +175,14 @@ describe('uploadCalTransactions', () => {
 
   it('inserts two transactions with different trnIntId', async () => {
     const tx2: CalTransactionInput = { ...baseTx, trnIntId: 'CAL-TXN-002' };
-    const result = await provider.uploadCalTransactions([baseTx, tx2]);
+    const result = await rawProvider.uploadCalTransactions([baseTx, tx2]);
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(0);
   });
 
   it('refuses a card that is not set up before storing anything, naming it', async () => {
     const missing = await unusedNumber(pool);
-    const upload = provider.uploadCalTransactions([
+    const upload = rawProvider.uploadCalTransactions([
       baseTx,
       { ...baseTx, trnIntId: 'CAL-TXN-003', card: missing },
     ]);
@@ -191,7 +196,7 @@ describe('uploadCalTransactions', () => {
   it('takes an account of any type, as the trigger does', async () => {
     const card = uniqueNumber(9);
     await setUpAccount(pool, { accountNumber: card, type: 'BANK_ACCOUNT', ownerId: businessId });
-    const result = await provider.uploadCalTransactions([{ ...baseTx, card }]);
+    const result = await rawProvider.uploadCalTransactions([{ ...baseTx, card }]);
     expect(result.inserted).toBe(1);
   });
 });
@@ -199,7 +204,7 @@ describe('uploadCalTransactions', () => {
 // ── Discount ──────────────────────────────────────────────────────────────────
 
 describe('uploadDiscountTransactions', () => {
-  beforeEach(() => truncate('bank_discount_transactions'));
+  beforeEach(() => removeRows('bank_discount_transactions'));
 
   const baseTx: DiscountTransactionInput = {
     urn: 'DISCOUNT-URN-001',
@@ -210,21 +215,21 @@ describe('uploadDiscountTransactions', () => {
   };
 
   it('inserts new discount transactions', async () => {
-    const result = await provider.uploadDiscountTransactions([baseTx]);
+    const result = await rawProvider.uploadDiscountTransactions([baseTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
   });
 
   it('skips duplicate discount transactions by urn + accountNumber', async () => {
-    await provider.uploadDiscountTransactions([baseTx]);
-    const result = await provider.uploadDiscountTransactions([baseTx]);
+    await rawProvider.uploadDiscountTransactions([baseTx]);
+    const result = await rawProvider.uploadDiscountTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
 
   it('reports what the bank changed in a stored transaction', async () => {
-    const first = await provider.uploadDiscountTransactions([baseTx]);
-    const again = await provider.uploadDiscountTransactions([
+    const first = await rawProvider.uploadDiscountTransactions([baseTx]);
+    const again = await rawProvider.uploadDiscountTransactions([
       { ...baseTx, operationDescription: 'Transfer to supplier' },
     ]);
     expect(again.changedTransactions).toEqual([
@@ -243,14 +248,14 @@ describe('uploadDiscountTransactions', () => {
 
   it('inserts same urn with different accountNumber', async () => {
     const tx2: DiscountTransactionInput = { ...baseTx, accountNumber: DISCOUNT_ACCOUNT_2 };
-    const result = await provider.uploadDiscountTransactions([baseTx, tx2]);
+    const result = await rawProvider.uploadDiscountTransactions([baseTx, tx2]);
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(0);
   });
 
   it('refuses an account that is not set up before storing anything, naming it', async () => {
     const missing = `DISC-${RUN}-missing`;
-    const upload = provider.uploadDiscountTransactions([
+    const upload = rawProvider.uploadDiscountTransactions([
       baseTx,
       { ...baseTx, accountNumber: missing },
     ]);
@@ -269,7 +274,7 @@ describe('uploadDiscountTransactions', () => {
     const accountNumber = `DISC-${RUN}-no-details`;
     await setUpAccount(pool, { accountNumber, type: 'BANK_ACCOUNT', ownerId: businessId });
     await expect(
-      provider.uploadDiscountTransactions([{ ...baseTx, accountNumber }]),
+      rawProvider.uploadDiscountTransactions([{ ...baseTx, accountNumber }]),
     ).rejects.toMatchObject({
       message: expect.stringContaining('is set up in Accounter without bank details'),
       extensions: { accounts: [{ accountNumber, reason: 'NO_BANK_DETAILS' }] },
@@ -286,7 +291,7 @@ describe('uploadDiscountTransactions', () => {
       branchNumber: 600,
     });
     await expect(
-      provider.uploadDiscountTransactions([{ ...baseTx, accountNumber: elsewhere }]),
+      rawProvider.uploadDiscountTransactions([{ ...baseTx, accountNumber: elsewhere }]),
     ).rejects.toMatchObject({
       message: expect.stringContaining('(set up as bank-branch 12-600)'),
       extensions: { accounts: [{ accountNumber: elsewhere, reason: 'BANK_BRANCH_MISMATCH' }] },
@@ -300,7 +305,7 @@ describe('uploadDiscountTransactions', () => {
       bankNumber: 11,
       branchNumber: 999,
     });
-    const result = await provider.uploadDiscountTransactions([
+    const result = await rawProvider.uploadDiscountTransactions([
       { ...baseTx, accountNumber: otherBranch },
     ]);
     expect(result.inserted).toBe(1);
@@ -310,7 +315,7 @@ describe('uploadDiscountTransactions', () => {
 // ── Max ───────────────────────────────────────────────────────────────────────
 
 describe('uploadMaxTransactions', () => {
-  beforeEach(() => truncate('max_creditcard_transactions'));
+  beforeEach(() => removeRows('max_creditcard_transactions'));
 
   const baseTx: MaxTransactionInput = {
     uid: 'MAX-UID-001',
@@ -374,21 +379,21 @@ describe('uploadMaxTransactions', () => {
   };
 
   it('inserts new max transactions', async () => {
-    const result = await provider.uploadMaxTransactions([baseTx]);
+    const result = await rawProvider.uploadMaxTransactions([baseTx]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
   });
 
   it('skips duplicate max transactions by uid', async () => {
-    await provider.uploadMaxTransactions([baseTx]);
-    const result = await provider.uploadMaxTransactions([baseTx]);
+    await rawProvider.uploadMaxTransactions([baseTx]);
+    const result = await rawProvider.uploadMaxTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
 
   it('reports a restated amount, which Max stores as a new row, against the stored one', async () => {
-    const first = await provider.uploadMaxTransactions([baseTx]);
-    const again = await provider.uploadMaxTransactions([
+    const first = await rawProvider.uploadMaxTransactions([baseTx]);
+    const again = await rawProvider.uploadMaxTransactions([
       { ...baseTx, originalAmount: 420, actualPaymentAmount: '420.00' },
     ]);
     expect(again.inserted).toBe(1);
@@ -404,14 +409,14 @@ describe('uploadMaxTransactions', () => {
   });
 
   it('does not take a later installment of a deal for a change of the first', async () => {
-    await provider.uploadMaxTransactions([baseTx]);
-    const next = await provider.uploadMaxTransactions([{ ...baseTx, paymentDate: '2024-03-15' }]);
+    await rawProvider.uploadMaxTransactions([baseTx]);
+    const next = await rawProvider.uploadMaxTransactions([{ ...baseTx, paymentDate: '2024-03-15' }]);
     expect(next).toMatchObject({ inserted: 1, changedTransactions: [] });
   });
 
   it('refuses a card that is not set up, or missing, before storing anything', async () => {
     const missing = String(await unusedNumber(pool, 4));
-    const upload = provider.uploadMaxTransactions([
+    const upload = rawProvider.uploadMaxTransactions([
       baseTx,
       { ...baseTx, uid: 'MAX-UID-002', shortCardNumber: missing },
       { ...baseTx, uid: 'MAX-UID-003', shortCardNumber: null },

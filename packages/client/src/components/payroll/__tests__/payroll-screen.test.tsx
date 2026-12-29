@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PayrollMonthPreviewDocument, PayrollMonthRunDocument, PayrollRunStatus } from '../../../gql/graphql.js';
+import { PayrollRunStatus } from '../../../gql/schema-types.js';
 import type { PayrollRole } from '../../../hooks/use-payroll-role.js';
 import { PayrollScreen } from '../payroll-run/index.js';
 import { payslipFixture, totalsFixture } from './fixtures.js';
@@ -14,9 +14,16 @@ const { useQueryMock, roleState } = vi.hoisted(() => ({
   roleState: { current: null as unknown as PayrollRole },
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
-  useClient: () => ({ query: vi.fn() }),
+vi.mock('../../../relay/section-query.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useSectionQuery: (await import('../../../relay/testing.js')).mockedSectionQuery(useQueryMock),
+}));
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+vi.mock('../../../relay/relay-provider.js', () => ({
+  RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 
 vi.mock('../../../hooks/use-payroll-role.js', () => ({
@@ -92,11 +99,11 @@ function runFixture(status: PayrollRunStatus) {
 }
 
 function mockQueries(run: ReturnType<typeof runFixture> | null): void {
-  useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
-    if (query === PayrollMonthRunDocument) {
+  useQueryMock.mockImplementation(({ query }: { query: string }) => {
+    if (query === 'PayrollRunQuery') {
       return [{ data: { payrollRun: run }, fetching: false }, vi.fn()];
     }
-    if (query === PayrollMonthPreviewDocument) {
+    if (query === 'PayrollRunPreviewQuery') {
       return [
         {
           data: {
