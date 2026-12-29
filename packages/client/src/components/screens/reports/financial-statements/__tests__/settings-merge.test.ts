@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, addNoteRow, moveNote, removeNote, updateNote } from '../settings-draft.js';
+import { addNote, addNoteRow, moveNote, removeNote, removeNoteRow, updateNote } from '../settings-draft.js';
 import { mergeSettings, settingText } from '../settings-merge.js';
-import type { StatementNoteBlock, StatementsSettings } from '../settings-types.js';
+import { referenceProblems } from '../settings-references.js';
+import type {
+  StatementItemRow,
+  StatementNoteBlock,
+  StatementRow,
+  StatementsSettings,
+  StatementSumRow,
+} from '../settings-types.js';
 import { settingsFixture } from './fixtures.js';
 
 const text = (body: string): StatementNoteBlock => ({ type: 'text', body });
@@ -14,6 +21,8 @@ const table = (rows: string[][]): StatementNoteBlock => ({
 /** The fixture with the notes the tests change: `general`, `policies` and `loans` */
 function base(): StatementsSettings {
   const settings = settingsFixture();
+  // its note is not among these
+  Object.assign(settings.statements.balanceSheet[3]!, { noteKey: 'general' });
   settings.notes = [
     { key: 'general', title: 'General', reviewed: true, blocks: [text('Founded'), text('Based')] },
     { key: 'policies', title: 'Policies', reviewed: false, blocks: [text('Cost')] },
@@ -209,5 +218,240 @@ describe('mergeSettings', () => {
       mineRow: { amount: 5 },
       theirRow: { amount: 7, remark: 'Typed' },
     });
+  });
+});
+
+describe('blocks that one side added or removed', () => {
+  const general = (...bodies: string[]) => setBlocks(base(), 'general', bodies.map(text));
+  const bodies = (settings: StatementsSettings) =>
+    blocksOf(settings, 'general')?.map(block => (block.type === 'text' ? block.body : block.type));
+
+  it.each([
+    ['at the end', ['Founded', 'Based', 'New'], ['Founded in 2019', 'Based', 'New']],
+    ['at the start', ['New', 'Founded', 'Based'], ['New', 'Founded in 2019', 'Based']],
+    ['between', ['Founded', 'New', 'Based'], ['Founded in 2019', 'New', 'Based']],
+  ])('keeps a paragraph added %s beside one the other side edited', (_where, added, expected) => {
+    const edited = general('Founded in 2019', 'Based');
+    for (const [mine, theirs] of [
+      [edited, general(...added)],
+      [general(...added), edited],
+    ] as const) {
+      const { merged, conflicts } = mergeSettings(base(), mine, theirs);
+      expect(bodies(merged)).toEqual(expected);
+      expect(conflicts).toEqual([]);
+    }
+  });
+
+  it('keeps a paragraph of each side, and one that both added once', () => {
+    const { merged } = mergeSettings(
+      base(),
+      general('Founded', 'Based', 'Both', 'Mine'),
+      general('Founded', 'Based', 'Both', 'Theirs'),
+    );
+    expect(bodies(merged)?.toSorted()).toEqual(['Based', 'Both', 'Founded', 'Mine', 'Theirs']);
+  });
+
+  it('keeps a paragraph that one side removed and the other edited, and reports it', () => {
+    const { merged, conflicts } = mergeSettings(
+      base(),
+      general('Based'),
+      general('Founded in 2019', 'Based'),
+    );
+    expect(bodies(merged)).toEqual(['Founded in 2019', 'Based']);
+    expect(conflicts).toMatchObject([{ kind: 'removed-here' }]);
+  });
+});
+
+describe('changes that depend on each other', () => {
+  type Statement = 'balanceSheet' | 'profitAndLoss';
+  const change = (edit: (settings: StatementsSettings) => void): StatementsSettings => {
+    const settings = base();
+    edit(settings);
+    return settings;
+  };
+  const row = <T extends StatementRow>(settings: StatementsSettings, key: string): T =>
+    Object.values(settings.statements)
+      .flat()
+      .find(candidate => candidate.key === key) as T;
+  const addRow = (settings: StatementsSettings, statement: Statement, added: StatementRow) =>
+    settings.statements[statement].push(added);
+  /** Takes a row out of its statement and out of the sums, as a person does in the structure */
+  const dropRow = (settings: StatementsSettings, key: string) => {
+    for (const statement of ['balanceSheet', 'profitAndLoss'] as const) {
+      settings.statements[statement] = settings.statements[statement]
+        .filter(candidate => candidate.key !== key)
+        .map(candidate =>
+          'terms' in candidate
+            ? { ...candidate, terms: candidate.terms.filter(term => term.key !== key) }
+            : candidate,
+        );
+    }
+  };
+
+  it('starts from settings with no problems', () => {
+    expect(referenceProblems(base())).toEqual([]);
+  });
+
+  it('keeps a note that one side removed and the other linked a row to', () => {
+    const removed = removeNote(base(), 'policies');
+    const linked = change(settings => {
+      row<StatementItemRow>(settings, 'cash').noteKey = 'policies';
+    });
+    const here = mergeSettings(base(), removed, linked);
+    expect(blocksOf(here.merged, 'policies')).toEqual([text('Cost')]);
+    expect(here.conflicts).toMatchObject([{ path: ['notes', 'policies'], kind: 'used-there' }]);
+    expect(referenceProblems(here.merged)).toEqual([]);
+    const there = mergeSettings(base(), linked, removed);
+    expect(there.conflicts).toMatchObject([{ path: ['notes', 'policies'], kind: 'used-here' }]);
+    expect(referenceProblems(there.merged)).toEqual([]);
+  });
+
+  it('keeps an item that one side removed and the other put in a sum, in its old sums too', () => {
+    const { merged, conflicts } = mergeSettings(
+      base(),
+      change(settings => dropRow(settings, 'customers')),
+      change(settings =>
+        addRow(settings, 'balanceSheet', {
+          kind: 'total',
+          key: 'allAssets',
+          label: 'All assets',
+          side: 'debit',
+          terms: [{ key: 'customers', sign: 1 }],
+        }),
+      ),
+    );
+    expect(row(merged, 'customers')).toEqual(row(base(), 'customers'));
+    expect(row<StatementSumRow>(merged, 'currentAssets').terms).toEqual(
+      row<StatementSumRow>(base(), 'currentAssets').terms,
+    );
+    expect(conflicts).toMatchObject([
+      { path: ['statements', 'balanceSheet', 'customers'], kind: 'used-there' },
+    ]);
+    expect(referenceProblems(merged)).toEqual([]);
+  });
+
+  it('keeps a note row that one side removed and the other sends balances to', () => {
+    const removed = removeNoteRow(
+      base(),
+      'balanceSheet',
+      'debtors',
+      'debtors.supplierAdvances',
+    );
+    const pointed = change(settings => {
+      row<StatementItemRow>(settings, 'retainedEarnings').splitBySignTo =
+        'debtors.supplierAdvances';
+    });
+    const { merged, conflicts } = mergeSettings(base(), removed, pointed);
+    expect(row<StatementItemRow>(merged, 'debtors').noteRows).toEqual(
+      row<StatementItemRow>(base(), 'debtors').noteRows,
+    );
+    // the split that went with the row is back as well
+    expect(row<StatementItemRow>(merged, 'suppliers').splitBySignTo).toBe(
+      'debtors.supplierAdvances',
+    );
+    expect(conflicts).toMatchObject([{ kind: 'used-there' }]);
+    expect(referenceProblems(merged)).toEqual([]);
+  });
+
+  it('brings back an item with its note rows when only a note row of it is still used', () => {
+    const { merged } = mergeSettings(
+      base(),
+      change(settings => {
+        const suppliers = row<StatementItemRow>(settings, 'suppliers');
+        delete suppliers.splitBySignTo;
+        delete settings.priorOverrides['debtors.government'];
+        dropRow(settings, 'debtors');
+      }),
+      change(settings => {
+        settings.priorOverrides['debtors.government'] = { amount: 5 };
+      }),
+    );
+    expect(row(merged, 'debtors')).toEqual(row(base(), 'debtors'));
+    expect(merged.priorOverrides['debtors.government']).toEqual({ amount: 5 });
+    expect(referenceProblems(merged)).toEqual([]);
+  });
+
+  it('gives new keys to an item and its note rows when both sides added them under the same', () => {
+    const adding = (label: string) =>
+      change(settings =>
+        addRow(settings, 'balanceSheet', {
+          kind: 'item',
+          key: 'loans1',
+          label,
+          side: 'credit',
+          nodeIds: [],
+          noteRows: [{ key: 'loans1.row1', label: 'Bank', nodeIds: [] }],
+        }),
+      );
+    const { merged, conflicts } = mergeSettings(base(), adding('My loans'), adding('Their loans'));
+    const labels = merged.statements.balanceSheet.map(({ label }) => label);
+    expect(labels).toEqual(expect.arrayContaining(['My loans', 'Their loans']));
+    expect(conflicts).toEqual([]);
+    expect(referenceProblems(merged)).toEqual([]);
+  });
+
+  it('does not add up the terms of two subtotals that were added under one key', () => {
+    const adding = (key: string) =>
+      change(settings =>
+        addRow(settings, 'balanceSheet', {
+          kind: 'subtotal',
+          key: 'part1',
+          label: '',
+          side: 'debit',
+          terms: [{ key, sign: 1 }],
+        }),
+      );
+    const { merged } = mergeSettings(base(), adding('cash'), adding('customers'));
+    const terms = merged.statements.balanceSheet
+      .filter(candidate => candidate.key.startsWith('part'))
+      .map(candidate => ('terms' in candidate ? candidate.terms.map(({ key }) => key) : []));
+    expect(terms.toSorted()).toEqual([['cash'], ['customers']]);
+  });
+
+  it('does not put an amount beside a name the other side gave the table row', () => {
+    const mine = setBlocks(base(), 'loans', [table([['Bank', '11'], ['Owner', '20']])]);
+    const theirs = setBlocks(base(), 'loans', [table([['Lender', '10'], ['Owner', '22']])]);
+    const { merged, conflicts } = mergeSettings(base(), mine, theirs);
+    expect(blocksOf(merged, 'loans')).toEqual([table([['Bank', '11'], ['Owner', '22']])]);
+    expect(conflicts).toMatchObject([{ kind: 'both-changed', other: ['Lender', '10'] }]);
+  });
+
+  it('drops how a split is decided when the other side ended the split', () => {
+    const ended = change(settings => {
+      delete row<StatementItemRow>(settings, 'suppliers').splitBySignTo;
+    });
+    const decided = change(settings => {
+      row<StatementItemRow>(settings, 'suppliers').splitBy = 'net';
+    });
+    for (const [mine, theirs] of [
+      [ended, decided],
+      [decided, ended],
+    ] as const) {
+      expect(referenceProblems(mergeSettings(base(), mine, theirs).merged)).toEqual([]);
+    }
+  });
+
+  it('names two sums that add each other up as a problem', () => {
+    const start = change(settings => {
+      for (const key of ['first', 'second']) {
+        addRow(settings, 'balanceSheet', {
+          kind: 'subtotal',
+          key,
+          label: key,
+          side: 'debit',
+          terms: [{ key: 'cash', sign: 1 }],
+        });
+      }
+    });
+    const adding = (to: string, key: string) => {
+      const settings = structuredClone(start);
+      row<StatementSumRow>(settings, to).terms.push({ key, sign: 1 });
+      return settings;
+    };
+    const { merged } = mergeSettings(start, adding('first', 'second'), adding('second', 'first'));
+    expect(referenceProblems(merged)).toEqual([
+      'The row "first" adds itself up, directly or through the rows it adds up.',
+      'The row "second" adds itself up, directly or through the rows it adds up.',
+    ]);
   });
 });

@@ -1553,6 +1553,17 @@ describe('FinancialStatements', () => {
       expect(listed()).toBeUndefined();
     });
 
+    it('says what the changes together leave broken', async () => {
+      const el = await refusedSave();
+      someoneElseSaves(theirs => {
+        Object.assign(theirs.statements.balanceSheet[1]!, { noteKey: 'gone' });
+      });
+      await click(byTestId(el, 'merge-stored'));
+      expect(byTestId(el, 'merge-problems').textContent).toContain(
+        'The item "cash" points at the note "gone", which does not exist.',
+      );
+    });
+
     it('drops the draft only when asked to, and after a yes', async () => {
       window.confirm ??= () => true;
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

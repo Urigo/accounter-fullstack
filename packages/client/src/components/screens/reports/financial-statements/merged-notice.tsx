@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import { settingText, type MergeConflict } from './settings-merge.js';
+import { referenceProblems } from './settings-references.js';
 import type { StatementsSettings } from './settings-types.js';
 
 /** The section of the editor a setting is typed in, by its first property */
@@ -47,6 +49,12 @@ function outcome({ kind, other }: MergeConflict): string {
   if (kind === 'removed-there') {
     return t('They removed it and you changed it, so it was kept with your change.');
   }
+  if (kind === 'used-there') {
+    return t('You removed it and their changes use it, so it was kept.');
+  }
+  if (kind === 'used-here') {
+    return t('They removed it and your changes use it, so it was kept.');
+  }
   const text = settingText(other);
   return text
     ? t('Yours stayed. They have: {text}', { text })
@@ -66,11 +74,25 @@ type Props = {
  * theirs that gave way to the person's own, so that nothing is dropped without being shown.
  */
 export function MergedNotice({ conflicts, settings, dirty, onClose }: Props): ReactElement {
+  // Two changes that are right each on its own can contradict each other: said until it is mended
+  const problems = referenceProblems(settings);
   return (
     <Alert data-testid="settings-merged">
       <AlertTitle>{t('The saved changes were added to yours')}</AlertTitle>
       <AlertDescription>
         {dirty && <p>{t('Check the settings and save them: nothing is saved yet.')}</p>}
+        {problems.length > 0 && (
+          <>
+            <p className="text-red-700">
+              {t('Together the changes do not add up. Fix this before you save:')}
+            </p>
+            <ul className="list-disc ps-5 text-red-700" data-testid="merge-problems">
+              {problems.map(problem => (
+                <li key={problem}>{serverText(problem)}</li>
+              ))}
+            </ul>
+          </>
+        )}
         {conflicts.length > 0 && (
           <>
             <p>

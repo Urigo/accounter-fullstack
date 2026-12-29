@@ -792,11 +792,15 @@ Every save sends the `updatedAt` its draft started from; when the server refuses
 settings changed since, the screen keeps the draft and offers to add the saved changes to it, or to
 discard the draft, after asking. Adding them merges by row, note, paragraph and table cell, against
 the settings both people started from (`settings-merge.ts`): what only one of them changed is taken
-from that one, two notes or rows added under one key both stay, and what one removed and the other
-edited stays. Where both changed the same text the draft's stays and the other one is listed until
-the person closes the list. Nothing is sent until they save. A note whose text came out of the merge
-different from the one that was marked reviewed is not reviewed. With several businesses, the screen
-names the one the statements belong to.
+from that one, two notes or rows added under one key both stay, and so do paragraphs that each of
+them added to one note. What one removed stays when the other edited it or put it to use, such as in
+a total, and is listed. A table row is not mixed when one of them renamed it and the other changed
+its figures. Problems that the two changes cause only together, such as two sums that add each other
+up, are listed until they are fixed; a save would refuse them (`settings-references.ts`). Where both
+changed the same text the draft's stays and the other one is listed until the person closes the
+list. Nothing is sent until they save. A note whose text came out of the merge different from the
+one that was marked reviewed is not reviewed. With several businesses, the screen names the one the
+statements belong to.
 
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:
