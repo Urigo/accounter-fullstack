@@ -8,6 +8,7 @@ import {
 } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
+import { computeDonationsTaxCredit } from '../../../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { ClassificationHistoryProvider } from '../../../../financial-entities/providers/classification-history.provider.js';
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import {
@@ -18,6 +19,7 @@ import {
   calculateYearTax,
   computeDeferredTax,
   FOREIGN_TAX_CREDIT_REFERENCE,
+  totalTaxableIncome,
   type DeferredTaxByBasket,
   type TaxBasketKey,
 } from '../../../../reports/helpers/tax.helper.js';
@@ -169,8 +171,9 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
 
     const {
       taxBaskets,
-      currentTaxExpense: yearTax,
       foreignTaxCreditByTaxCategory = [],
+      donations,
+      specialTaxRate: corporateTaxRate,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, undefined, adminContext);
 
     const errors = new Set<string>();
@@ -204,7 +207,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     // by the basket each record is booked for. It is read as the ledger stands: the earlier years'
     // tax charges are generated first.
     let openingDeferredTaxAsset: DeferredTaxByBasket = {};
-    if (yearTax > 0 && deferredTaxAssetTaxCategoryId) {
+    if (taxBaskets.some(({ tax }) => tax > 0) && deferredTaxAssetTaxCategoryId) {
       const assetRecords = await injector.get(LedgerProvider).getLedgerRecordsByFilters({
         ownerIds: [charge.owner_id],
         financialEntityIds: [deferredTaxAssetTaxCategoryId],
@@ -243,8 +246,44 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     // a later profitable year of that basket uses it up, lowering the current tax by the amount
     // used. When the two rates differ, one year can book both: the tax of the basket with a
     // profit, and the asset of the basket in a loss
-    const { currentTaxExpense, deferredTaxAssetCreated, deferredTaxAssetUtilized } =
-      computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
+    const {
+      currentTaxExpense: taxBeforeCredits,
+      deferredTaxAssetCreated,
+      deferredTaxAssetUtilized,
+      incomeOffsetByLosses,
+    } = computeDeferredTax({ taxBaskets, openingDeferredTaxAsset });
+
+    // Foreign tax withheld on the year's income pays a part of its tax. It is never more than the
+    // current tax: a tax that a carried loss covers is not there to credit
+    let foreignTaxCreditRoom = Math.round(taxBeforeCredits * 100) / 100;
+    const foreignTaxCredits: typeof foreignTaxCreditByTaxCategory = [];
+    for (const { taxCategoryId, amount: credit } of foreignTaxCreditByTaxCategory) {
+      const amount = Math.round(Math.min(credit, foreignTaxCreditRoom) * 100) / 100;
+      if (amount > 0) {
+        foreignTaxCreditRoom -= amount;
+        foreignTaxCredits.push({ taxCategoryId, amount });
+      }
+    }
+
+    // The credit for donations lowers the tax itself, so the tax is booked after it. It is computed
+    // here again, as a carried loss leaves less income for its ceiling and less tax to credit than
+    // the tax report shows
+    const donationsTaxCredit = computeDonationsTaxCredit({
+      year,
+      donations: donations.amount,
+      taxableIncome: totalTaxableIncome(taxBaskets) - incomeOffsetByLosses,
+      taxDue: foreignTaxCreditRoom,
+      corporateTaxRate,
+    });
+    if (donationsTaxCredit.amountsMissing) {
+      for (const warning of donationsTaxCredit.warnings) {
+        errors.add(warning);
+      }
+    }
+    const currentTaxExpense =
+      donationsTaxCredit.credit > 0
+        ? Math.round((taxBeforeCredits - donationsTaxCredit.credit) * 100) / 100
+        : taxBeforeCredits;
 
     const yearEndEntry = (
       entry: Pick<
@@ -283,17 +322,9 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       );
     }
 
-    // Foreign tax withheld on the year's income pays a part of its tax: the credit is moved from
-    // the withholding tax category to the tax authority, which is then owed the tax less the
-    // credit. It is never more than the current tax booked above: a tax that a carried loss
-    // covers is not there to credit
-    let foreignTaxCreditRoom = Math.round(currentTaxExpense * 100) / 100;
-    for (const { taxCategoryId, amount: credit } of foreignTaxCreditByTaxCategory) {
-      const amount = Math.round(Math.min(credit, foreignTaxCreditRoom) * 100) / 100;
-      if (amount <= 0) {
-        continue;
-      }
-      foreignTaxCreditRoom -= amount;
+    // the foreign tax credit is moved from the withholding tax category to the tax authority,
+    // which is then owed the tax less the credit
+    for (const { taxCategoryId, amount } of foreignTaxCredits) {
       ledgerEntries.push(
         yearEndEntry({
           isCreditorCounterparty: false,

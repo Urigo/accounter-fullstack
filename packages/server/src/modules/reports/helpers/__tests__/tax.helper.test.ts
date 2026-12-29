@@ -800,6 +800,7 @@ describe('computeDeferredTax with a carried capital loss', () => {
       currentTaxExpense: 92,
       deferredTaxAssetCreated: { CAPITAL: 632.5 },
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -817,6 +818,7 @@ describe('computeDeferredTax with a carried capital loss', () => {
       currentTaxExpense: 167,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { CAPITAL: 138 },
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -830,6 +832,7 @@ describe('computeDeferredTax with a carried capital loss', () => {
       currentTaxExpense: 0,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { CAPITAL: 100, REGULAR_RATE: 130 },
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -843,6 +846,7 @@ describe('computeDeferredTax with a carried capital loss', () => {
       currentTaxExpense: 230,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 });
@@ -863,6 +867,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 0,
       deferredTaxAssetCreated: { ALL: 120_000 },
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -873,6 +878,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 23_000,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { ALL: 120_000 },
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -883,12 +889,13 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 0,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { ALL: 50_000 },
+      incomeOffsetByLosses: 0,
     });
   });
 
   it('books the whole tax as current tax with no carried asset', () => {
     expect(computeDeferredTax({ taxBaskets: oneRate(143_000), openingDeferredTaxAsset: {} })).toEqual(
-      { currentTaxExpense: 143_000, deferredTaxAssetCreated: {}, deferredTaxAssetUtilized: {} },
+      { currentTaxExpense: 143_000, deferredTaxAssetCreated: {}, deferredTaxAssetUtilized: {}, incomeOffsetByLosses: 0 },
     );
   });
 
@@ -899,6 +906,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 10_000,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -909,6 +917,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 0,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -925,6 +934,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 69_000,
       deferredTaxAssetCreated: { PREFERRED_RATE: 7500 },
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -941,6 +951,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 22_500,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: {},
+      incomeOffsetByLosses: 0,
     });
   });
 
@@ -959,7 +970,20 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 17_000,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { ALL: 12_000, PREFERRED_RATE: 4000, REGULAR_RATE: 23_000 },
+      incomeOffsetByLosses: 0,
     });
+  });
+
+  it('tells how much income the used asset covers, at the rate of each basket', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 1000, lossTax: 0, rate: 0.1 },
+          { basket: 'REGULAR_RATE', tax: 2000, lossTax: 0, rate: 0.2 },
+        ],
+        openingDeferredTaxAsset: { PREFERRED_RATE: 500, REGULAR_RATE: 1000 },
+      }).incomeOffsetByLosses,
+    ).toBeCloseTo(10_000, 6);
   });
 
   it('uses the assets of every basket in a year with one rate', () => {
@@ -972,6 +996,7 @@ describe('computeDeferredTax', () => {
       currentTaxExpense: 19_500,
       deferredTaxAssetCreated: {},
       deferredTaxAssetUtilized: { PREFERRED_RATE: 7500, REGULAR_RATE: 23_000 },
+      incomeOffsetByLosses: 0,
     });
   });
 });

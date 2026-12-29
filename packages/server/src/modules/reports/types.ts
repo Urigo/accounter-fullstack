@@ -197,7 +197,7 @@ export type TaxReportYearProto = {
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
   nontaxableLinkage: CommentaryProto;
-  /** Added back; the section 46 credit for them is not computed */
+  /** Added back; they earn `donationsTaxCredit` */
   donations: CommentaryProto;
   /** The unrealized securities fair value gain or loss, taken out of taxable income */
   securitiesFairValue: CommentaryProto;
@@ -206,6 +206,10 @@ export type TaxReportYearProto = {
   taxRate: number;
   specialTaxableIncome: CommentaryProto;
   specialTaxRate: number;
+  /** The section 46 credit for the donations, which `annualTaxExpense` is after */
+  donationsTaxCredit: number;
+  /** The donations that earned no credit in the year */
+  uncreditedDonations: number;
   annualTaxExpense: number;
   taxableLoss: number;
   taxableIncomeLoss: number;

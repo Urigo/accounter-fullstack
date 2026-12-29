@@ -8,6 +8,7 @@ import { BusinessTripAttendeesProvider } from '../../business-trips/providers/bu
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
+import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
@@ -295,8 +296,9 @@ export async function calculateTaxAmounts(
     negate: true,
   };
   // Donations (6111 line 183): not a deductible expense, so they are added back. They earn a
-  // section 46 credit instead, which is not computed: the year's tax is before that credit.
-  // A category that is already added back in another role is not added back again as donations
+  // section 46 credit instead (`computeDonationsTaxCredit`), which the year's tax is after.
+  // A category that is already added back in another role is not added back again as donations, and
+  // earns no credit
   const donationsAddedBackApart =
     !!donationsTaxCategoryId &&
     donationsTaxCategoryId !== fineTaxCategoryId &&
@@ -534,6 +536,16 @@ export async function calculateTaxAmounts(
     securitiesIncomeForeignTax,
   });
 
+  // at the regular rate also for a preferred enterprise: section 46 names the rate of section
+  // 126(a), whatever rate the income is taxed at
+  const donationsTaxCredit = computeDonationsTaxCredit({
+    year,
+    donations: donations.amount,
+    taxableIncome: totalTaxableIncome(currentTax.taxBaskets),
+    taxDue: currentTax.currentTaxExpense - currentTax.foreignTaxCredit,
+    corporateTaxRate: regularTaxRate,
+  });
+
   return {
     researchAndDevelopmentExpensesForTax,
     fines,
@@ -552,6 +564,9 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The year's tax after the credit for donations; before the foreign tax credit */
+    currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
+    donationsTaxCredit,
   };
 }
 
@@ -713,6 +728,11 @@ export type TaxBasket = {
   lossTax: number;
 };
 
+/** The taxable income of the baskets with a profit: a loss of one offsets nothing of another */
+export function totalTaxableIncome(taxBaskets: readonly Pick<TaxBasket, 'income'>[]): number {
+  return taxBaskets.reduce((total, { income }) => total + Math.max(0, income), 0);
+}
+
 function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
   const loss = Math.max(0, -income);
   const profit = Math.max(0, income);
@@ -753,7 +773,8 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ *   `computeDeferredTax`), before the foreign tax credit and before the credit for donations;
+ *   never negative.
  * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
@@ -885,13 +906,16 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
+ *
+ * `incomeOffsetByLosses` is the year's income whose tax the used asset covers, for the baskets that
+ * name their rate.
  */
 export function computeDeferredTax({
   taxBaskets,
   openingDeferredTaxAsset,
 }: {
   taxBaskets: readonly (Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
-    Partial<Pick<TaxBasket, 'capitalGainTax'>>)[];
+    Partial<Pick<TaxBasket, 'capitalGainTax' | 'rate'>>)[];
   openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
@@ -912,7 +936,8 @@ export function computeDeferredTax({
   const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
   let tax = 0;
   let utilized = 0;
-  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0 } of taxBaskets) {
+  let incomeOffsetByLosses = 0;
+  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0, rate = 0 } of taxBaskets) {
     add(deferredTaxAssetCreated, basket, toCents(lossTax));
     tax += basketTax;
     let taxLeft = basketTax;
@@ -934,6 +959,9 @@ export function computeDeferredTax({
         use(asset, taxLeft);
       }
     }
+    if (rate > 0) {
+      incomeOffsetByLosses += (basketTax - taxLeft) / rate;
+    }
   }
 
   return {
@@ -941,6 +969,7 @@ export function computeDeferredTax({
     currentTaxExpense: utilized > 0 ? Math.max(0, toCents(tax - utilized)) : tax,
     deferredTaxAssetCreated,
     deferredTaxAssetUtilized,
+    incomeOffsetByLosses,
   };
 }
 

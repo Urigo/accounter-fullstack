@@ -120,6 +120,8 @@ describe('taxReportSheets', () => {
     specialTaxableIncomeLoss: 0,
     capitalLossOffset: 0,
     capitalLoss: 0,
+    donationsTaxCredit: 0,
+    uncreditedDonations: 0,
     foreignTaxCredit: 0,
     mixedRateLoss: false,
   };
@@ -151,6 +153,17 @@ describe('taxReportSheets', () => {
       taxReportSheets([year, { ...year, year: 2023, donations: line(920, { support: 70 }) }], CONTEXT),
     );
     expect(amountsOf(Report, 'Donations')).toEqual({ '2024': 0, '2023': 70 });
+  });
+
+  it('writes the credit for donations and the donations without one, before the annual tax', async () => {
+    const without = await writeAndRead(taxReportSheets([year], CONTEXT));
+    expect(JSON.stringify(without.Report)).not.toContain('Donations');
+    const { Report } = await writeAndRead(
+      taxReportSheets([{ ...year, donationsTaxCredit: 23, uncreditedDonations: 5 }], CONTEXT),
+    );
+    const credit = 'Tax Credit for Donations (all taken as to approved institutions)';
+    expect(amountsOf(Report, credit)).toEqual({ '2024': 23 });
+    expect(amountsOf(Report, 'Donations With No Tax Credit This Year')).toEqual({ '2024': 5 });
   });
 
   it('names a sort code it does not know by its number only', async () => {

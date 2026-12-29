@@ -143,6 +143,16 @@ const TAX_LINES: readonly StatementLine<TaxReportYearProto>[] = [
     label: 'Capital Loss Offset Against Securities Dividends and Interest',
     amount: year => year.capitalLossOffset,
   },
+  {
+    label: 'Tax Credit for Donations (all taken as to approved institutions)',
+    amount: year => year.donationsTaxCredit,
+    hideWhenZero: true,
+  },
+  {
+    label: 'Donations With No Tax Credit This Year',
+    amount: year => year.uncreditedDonations,
+    hideWhenZero: true,
+  },
   { label: 'Annual Tax Expense', amount: year => year.annualTaxExpense, isTotal: true },
   { label: 'Of it, Covered by Foreign Tax Credit', amount: year => year.foreignTaxCredit },
 ];

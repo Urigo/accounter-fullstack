@@ -53,7 +53,7 @@ type AssetRecord = Parameters<typeof sumEntityDebitBalance>[0][number] & {
   reference1?: string | null;
 };
 type BasketTax = Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
-  Partial<Pick<TaxBasket, 'capitalGainTax'>>;
+  Partial<Pick<TaxBasket, 'capitalGainTax' | 'income' | 'rate'>>;
 
 const assetRecord = (debit: number, credit: number, reference1?: string): AssetRecord => ({
   reference1,
@@ -83,7 +83,10 @@ async function generate({
   assetRecords = [],
   sortCodes = {},
   foreignTaxCreditByTaxCategory,
+  donations = 0,
 }: {
+  /** The year's donations, credited at 23% */
+  donations?: number;
   /** The year's foreign tax credit, by the withholding tax category it is booked on */
   foreignTaxCreditByTaxCategory?: { taxCategoryId: string; amount: number }[];
   /** The tax of a year with one rate; negative in a loss year */
@@ -98,6 +101,8 @@ async function generate({
     taxBaskets,
     currentTaxExpense: taxBaskets.reduce((total, { tax }) => total + tax, 0),
     foreignTaxCreditByTaxCategory,
+    donations: { amount: donations, records: [] },
+    specialTaxRate: 0.23,
   } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
   const providers = new Map<unknown, unknown>([
@@ -282,6 +287,54 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(sides(result).map(side => [side.debit, side.amount])).toEqual([[TAX_EXPENSES, 143_000]]);
     expect(result.errors).toEqual([expect.stringContaining('deferredTaxExpensesTaxCategory')]);
     expect(result.missingAdminContextTaxCategories).toEqual(['DEFERRED_TAX_EXPENSES']);
+  });
+});
+
+describe('generateLedgerRecordsForTaxExpenses with donations', () => {
+  const profit: BasketTax[] = [
+    { basket: 'ALL', income: 100_000, rate: 0.23, tax: 23_000, lossTax: 0 },
+  ];
+  const booked = (result: LedgerRecordsProto) =>
+    sides(result).map(({ debit, credit, amount }) => [debit, credit, amount]);
+
+  it('books the tax after the credit for donations', async () => {
+    const { result } = await generate({ taxBaskets: profit, donations: 10_000 });
+    expect(result.errors).toEqual([]);
+    expect(booked(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 20_700]]);
+  });
+
+  it('measures the ceiling on the income a carried loss leaves', async () => {
+    // 11,500 of the tax is covered by a carried loss, so 50,000 of income is left: 15,000 credited
+    const { result } = await generate({
+      taxBaskets: profit,
+      donations: 20_000,
+      assetRecords: [assetRecord(11_500, 0)],
+    });
+    expect(booked(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 11_500 - 3450],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 11_500],
+    ]);
+  });
+
+  it('credits no donations when a carried loss covers the whole tax', async () => {
+    const { result } = await generate({
+      taxBaskets: profit,
+      donations: 10_000,
+      assetRecords: [assetRecord(50_000, 0)],
+    });
+    expect(booked(result)).toEqual([[DEFERRED_EXPENSES, DEFERRED_ASSET, 23_000]]);
+  });
+
+  it('credits donations only against the tax the foreign tax credit leaves', async () => {
+    const { result } = await generate({
+      taxBaskets: profit,
+      donations: 10_000,
+      foreignTaxCreditByTaxCategory: [{ taxCategoryId: DIVIDEND_WITHHOLDING, amount: 22_000 }],
+    });
+    expect(booked(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 22_000],
+      [TAX_BUSINESS, DIVIDEND_WITHHOLDING, 22_000],
+    ]);
   });
 });
 

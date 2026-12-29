@@ -193,6 +193,8 @@ export const REPORTS: ReportDefinition[] = [
             securitiesFairValue ${COMMENTARY}
             capitalLoss ${AMOUNT}
             capitalLossOffset ${AMOUNT}
+            donationsTaxCredit ${AMOUNT}
+            uncreditedDonations ${AMOUNT}
             foreignTaxCredit ${AMOUNT}
             adjustedProfit ${AMOUNT}
             taxableIncome ${AMOUNT}

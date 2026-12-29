@@ -104,6 +104,13 @@ const taxReportQuery = graphql`
           ...ReportCommentaryRow_commentary
         }
         specialTaxRate
+        donationsTaxCredit {
+          formatted
+        }
+        uncreditedDonations {
+          raw
+          formatted
+        }
         annualTaxExpense {
           formatted
         }
@@ -201,6 +208,13 @@ const taxReportQuery = graphql`
           ...ReportCommentaryRow_commentary
         }
         specialTaxRate
+        donationsTaxCredit {
+          formatted
+        }
+        uncreditedDonations {
+          raw
+          formatted
+        }
         annualTaxExpense {
           formatted
         }
@@ -672,6 +686,39 @@ const TaxReportScreen = (): ReactElement => {
                     <TableCell />
                     {referenceYearsData.map(report => (
                       <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {hasDonations && (
+                  <TableRow data-testid="tax-report-donations-credit">
+                    <TableCell>
+                      {t('Tax Credit for Donations (Section 46)')}
+                      <div className="max-w-sm text-xs whitespace-normal text-muted-foreground">
+                        {t(
+                          'At the special tax rate, already taken off the annual tax. All booked donations are taken as given to approved institutions: check the receipts.',
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>{report.donationsTaxCredit.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.donationsTaxCredit.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.uncreditedDonations.raw > 0,
+                ) && (
+                  <TableRow data-testid="tax-report-uncredited-donations">
+                    <TableCell>{t('Donations With No Tax Credit This Year')}</TableCell>
+                    <TableCell>{report.uncreditedDonations.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>
+                        {report.uncreditedDonations.formatted}
+                      </TableCell>
                     ))}
                     <TableCell />
                   </TableRow>

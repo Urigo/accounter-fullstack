@@ -38,7 +38,7 @@ export default gql`
     untaxableGifts: ReportCommentary!
     " non-deductible business trip expenses, added back: the excess expenditure of the trips dated in the year, plus sort code 945 expenses on tax-excluded categories "
     businessTripsExcessExpensesAmount: FinancialAmount!
-    " problems that make the year's figures unreliable, each a whole sentence; empty when there are none. Today: business trips whose excess expenses may be missing from businessTripsExcessExpensesAmount, by name: a trip dated in the year whose summary reports a problem (see BusinessTripSummary.errors), and a trip with no attendee dates, which is in no year, that has ledger records in the year. Also, for a year whose ledger is locked: the part of the excess expenses of trips crossing the year end that the year leaves out "
+    " problems that make the year's figures unreliable, each a whole sentence; empty when there are none. Today: business trips whose excess expenses may be missing from businessTripsExcessExpensesAmount, by name: a trip dated in the year whose summary reports a problem (see BusinessTripSummary.errors), and a trip with no attendee dates, which is in no year, that has ledger records in the year. Also, for a year whose ledger is locked: the part of the excess expenses of trips crossing the year end that the year leaves out. And why donations earned no tax credit in the year (see uncreditedDonations) "
     warnings: [String!]!
     " non-deductible salary expenses, added back: the admin context's salary excess expenses tax category "
     salaryExcessExpensesAmount: FinancialAmount!
@@ -46,7 +46,7 @@ export default gql`
     reserves: ReportCommentary!
     " non-taxable linkage differences: sort code 990 accounts that are tax-excluded, with the sign reversed "
     nontaxableLinkage: ReportCommentary!
-    " donations (תרומות), added back: the admin context's donations tax category, the amount form 6111 reports on line 183; a net refund is negative. The tax credit for donations (section 46) is not computed: annualTaxExpense is before it "
+    " donations (תרומות), added back: the admin context's donations tax category, the amount form 6111 reports on line 183; a net refund is negative. They earn donationsTaxCredit instead "
     donations: ReportCommentary!
     " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
     securitiesFairValue: ReportCommentary!
@@ -61,8 +61,12 @@ export default gql`
     specialTaxableIncome: ReportCommentary!
     " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
-    " current tax for the year, before a loss carried from earlier years is used, before foreignTaxCredit and before the section 46 credit for donations, which is not computed; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
+    " current tax for the year, before a loss carried from earlier years is used, before foreignTaxCredit, and after donationsTaxCredit; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
     annualTaxExpense: FinancialAmount!
+    " tax credit for the year's donations (זיכוי בעד תרומות, section 46 of the Income Tax Ordinance), as a positive amount, or 0; already taken off annualTaxExpense. The regular corporate tax rate (specialTaxRate) on the donations, up to 30% of the taxable income or the year's cap, and never more than the tax left after foreignTaxCredit. Every booked donation is taken to be to an approved institution "
+    donationsTaxCredit: FinancialAmount!
+    " donations of the year that earned no credit in it, as a positive amount, or 0: above the ceiling, over what the tax due can use, not over the yearly minimum, or in a year whose yearly amounts are missing. warnings says which. Nothing is carried to another year, nor brought from an earlier one "
+    uncreditedDonations: FinancialAmount!
     " total taxable loss for the year as a positive amount, or 0: taxableIncomeLoss plus specialTaxableIncomeLoss plus capitalLoss "
     taxableLoss: FinancialAmount!
     " loss of the income outside sort code 991, as a positive amount, or 0. When the two rates differ it is carried forward against that income only (קיזוז הפסדים); with one rate it is the loss of the whole year, after the sort code 991 income "
