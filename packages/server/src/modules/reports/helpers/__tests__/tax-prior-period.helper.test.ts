@@ -1,12 +1,16 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../../admin-context/types.js';
+import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
+import { BusinessTripExpensesProvider } from '../../../business-trips/providers/business-trips-expenses.provider.js';
+import { BusinessTripTaxVariablesProvider } from '../../../business-trips/providers/business-trips-tax-variables.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { ChargePriorPeriodProvider } from '../../../charges/providers/charge-prior-period.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
+import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/tax-treatment.helper.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
@@ -39,7 +43,10 @@ const ADMIN_CONTEXT = {
   foreignSecurities: { taxCategories: {} },
 } as unknown as AdminContext;
 
-function mockInjector(marks: Record<string, number>): Injector {
+function mockInjector(
+  marks: Record<string, number>,
+  others: [unknown, unknown][] = [],
+): Injector {
   const providers = new Map<unknown, unknown>([
     [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
     [AdminContextProvider, { getVerifiedAdminContext: async () => ADMIN_CONTEXT }],
@@ -81,6 +88,7 @@ function mockInjector(marks: Record<string, number>): Injector {
         },
       },
     ],
+    ...others,
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
@@ -242,5 +250,143 @@ describe('prior-period adjustments in the tax computation', () => {
         none,
       );
     });
+  });
+});
+
+describe('a marked charge of a business trip', () => {
+  /*
+   * A trip of 2 days with a ceiling of 100 dollars a day for subsistence, at 1 shekel to the dollar:
+   * 500 were spent, so 300 are excess. One more expense, a flight of 1,000, has no ceiling.
+   */
+  const expense = (chargeId: string, amount: number, extra: object = {}) => ({
+    id: `expense-${chargeId}`,
+    charge_ids: [chargeId],
+    amount: String(-amount),
+    currency: 'ILS',
+    value_date: '2025-01-20',
+    ...extra,
+  });
+  const trip = { id: 'trip', name: 'Example trip', destination: null };
+
+  async function computeTrip(
+    marks: Record<string, number>,
+    { crossing = false } = {},
+  ) {
+    const injector = mockInjector(marks, [
+      [
+        AdminContextProvider,
+        {
+          getVerifiedAdminContext: async () => ({
+            ...ADMIN_CONTEXT,
+            defaultLocalCurrency: 'ILS',
+            defaultCryptoConversionFiatCurrency: 'USD',
+          }),
+        },
+      ],
+      [ExchangeProvider, { getExchangeRates: async () => 1 }],
+      [
+        BusinessTripsProvider,
+        {
+          getBusinessTripsByDates: async () => (crossing ? [] : [trip]),
+          getUndatedBusinessTripsWithLedgerByDates: async () => [],
+          getBusinessTripsCrossingDates: async () => (crossing ? [trip] : []),
+        },
+      ],
+      [
+        BusinessTripAttendeesProvider,
+        {
+          getBusinessTripsAttendeesByBusinessTripIdLoader: {
+            load: async () => [
+              {
+                id: 'attendee',
+                name: 'Example attendee',
+                arrival: crossing ? '2024-12-31' : '2025-01-10',
+                departure: crossing ? '2025-01-01' : '2025-01-11',
+              },
+            ],
+          },
+        },
+      ],
+      [
+        BusinessTripTaxVariablesProvider,
+        {
+          getTaxVariablesByDateLoader: {
+            load: async () => ({
+              max_accommodation_per_night_first_7_nights: '100',
+              max_accommodation_per_night_nights_8_to_90: '100',
+              max_tns_with_accommodation: '100',
+              max_tns_without_accommodation: '100',
+              max_car_rental_per_day: '100',
+            }),
+          },
+        },
+      ],
+      [
+        BusinessTripExpensesProvider,
+        {
+          getBusinessTripExtendedExpensesByBusinessTripId: vi.fn(async () => ({
+            flightExpenses: [expense('flight', 1000, { class: 'ECONOMY' })],
+            accommodationsExpenses: [],
+            travelAndSubsistenceExpenses: [expense('meals', 400), expense('taxi', 100)],
+            otherExpenses: [],
+            carRentalExpenses: [],
+          })),
+        },
+      ],
+    ]);
+    const books = new Map([
+      [
+        2025,
+        [
+          record('sale', BANK, 'income', 10_000),
+          record('flight', 'rent', BANK, 1000),
+          record('meals', 'rent', BANK, 400),
+          record('taxi', 'rent', BANK, 100),
+        ],
+      ],
+    ]);
+    const result = await calculateYearTax(injector, 2025, books, new Map(), ADMIN_CONTEXT);
+    return {
+      excess: result.businessTripsExcessExpensesAmount,
+      priorPeriod: result.priorPeriodAdjustments.amount,
+      taxable: result.taxableIncomeAmount,
+      unsummarised: result.unsummarisedBusinessTrips,
+    };
+  }
+
+  it('has the excess of an unmarked trip added back', async () => {
+    expect(await computeTrip({})).toEqual({
+      excess: 300,
+      priorPeriod: 0,
+      taxable: 8800,
+      unsummarised: [],
+    });
+  });
+
+  it('is added back once: whole, and not its excess again', async () => {
+    const result = await computeTrip({ flight: 2024, meals: 2024, taxi: 2024 });
+    // nothing of the trip is left in the year, so the taxable income is the sale alone
+    expect(result).toMatchObject({ excess: 0, priorPeriod: 1500, taxable: 10_000 });
+  });
+
+  it('leaves the other expenses of the trip their part of the excess, by amount', async () => {
+    const result = await computeTrip({ meals: 2024 });
+    // 400 of the 500: 240 of the 300 excess is in what was taken out, and 60 stays
+    expect(result.excess).toBeCloseTo(60, 6);
+    expect(result.priorPeriod).toBe(400);
+    expect(result.taxable).toBeCloseTo(8500 + 400 + 60, 6);
+  });
+
+  it('changes no excess when its category has none', async () => {
+    expect(await computeTrip({ flight: 2024 })).toMatchObject({ excess: 300, priorPeriod: 1000 });
+  });
+
+  it('counts once in a trip that crosses the year end too', async () => {
+    // one of the two days is in 2025
+    expect((await computeTrip({}, { crossing: true })).excess).toBeCloseTo(150, 6);
+    expect((await computeTrip({ meals: 2024 }, { crossing: true })).excess).toBeCloseTo(30, 6);
+    expect(
+      (await computeTrip({ meals: 2024, taxi: 2024 }, { crossing: true })).excess,
+    ).toBeCloseTo(0, 6);
   });
 });

@@ -29,6 +29,7 @@ import {
   FilteringOptions,
   recordsByFinancialEntityIdAndSortCodeValidations,
 } from './misc.helper.js';
+import { tripExcessWithoutPriorPeriods } from './prior-period-trips.helper.js';
 import { splitPriorPeriodRecords } from './prior-period.helper.js';
 import {
   DecoratedLedgerRecord,
@@ -245,6 +246,21 @@ export async function calculateTaxAmounts(
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
     .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
+  // the excess of a trip, without the part of the charges taken out whole as prior-period ones
+  const priorPeriodChargeIds = new Set(priorPeriodRecords.map(record => record.charge_id));
+  const summarizeTrip = async (trip: BusinessTripProto) => {
+    const summary = await businessTripSummary(injector, trip);
+    return {
+      name: trip.name ?? trip.id,
+      excessExpenses: await tripExcessWithoutPriorPeriods(
+        injector,
+        trip.id,
+        summary,
+        priorPeriodChargeIds,
+      ),
+      hasErrors: !!summary.errors?.length,
+    };
+  };
   const businessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsByDates({
@@ -253,15 +269,7 @@ export async function calculateTaxAmounts(
       // row-level security lets the trips of every business in the read scope through
       ownerId,
     })
-    .then(
-      async businessTrips =>
-        await Promise.all(
-          businessTrips.map(async trip => ({
-            name: trip.name ?? trip.id,
-            summary: await businessTripSummary(injector, trip as BusinessTripProto),
-          })),
-        ),
-    );
+    .then(trips => Promise.all(trips.map(trip => summarizeTrip(trip as BusinessTripProto))));
   // trips with no attendee dates are in no year for the query above: they are only named
   const undatedBusinessTripsPromise = injector
     .get(BusinessTripsProvider)
@@ -281,19 +289,13 @@ export async function calculateTaxAmounts(
     .then(trips =>
       Promise.all(
         trips.map(async (trip): Promise<YearEndBusinessTrip> => {
-          const [summary, attendees] = await Promise.all([
-            businessTripSummary(injector, trip as BusinessTripProto),
+          const [summarized, attendees] = await Promise.all([
+            summarizeTrip(trip as BusinessTripProto),
             injector
               .get(BusinessTripAttendeesProvider)
               .getBusinessTripsAttendeesByBusinessTripIdLoader.load(trip.id),
           ]);
-          return {
-            name: trip.name ?? trip.id,
-            excessExpenses:
-              summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0,
-            hasErrors: !!summary.errors?.length,
-            attendees: attendees ?? [],
-          };
+          return { ...summarized, attendees: attendees ?? [] };
         }),
       ),
     );
@@ -455,10 +457,9 @@ export async function calculateTaxAmounts(
   // ledger in the year is not summarised at all. Either way its excess expenses are missing from
   // the amount, and the reports that use the amount say so (`unsummarisedBusinessTripsWarning`).
   const unsummarisedBusinessTrips: string[] = undatedBusinessTrips.map(trip => trip.name);
-  for (const { name, summary } of businessTrips) {
-    const amount = summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0;
-    businessTripsExcessExpensesAmount += amount;
-    if (summary.errors?.length) {
+  for (const { name, excessExpenses, hasErrors } of businessTrips) {
+    businessTripsExcessExpensesAmount += excessExpenses;
+    if (hasErrors) {
       unsummarisedBusinessTrips.push(name);
     }
   }

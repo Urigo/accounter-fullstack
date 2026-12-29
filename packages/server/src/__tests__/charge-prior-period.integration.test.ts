@@ -436,4 +436,52 @@ describe('a marked charge', () => {
     await setYear(late, 2024);
     expect(await taxReport()).toEqual({ profit: -100, priorPeriod: 70, taxable: -30 });
   });
+
+  it('raises the year-end tax charge by the tax on it', async () => {
+    const [{ tax_expenses_tax_category_id: taxExpensesId }] = await query<{
+      tax_expenses_tax_category_id: string;
+    }>(
+      `SELECT tax_expenses_tax_category_id FROM ${qualifyTable('businesses_admin')} WHERE owner_id = $1`,
+      [OWNER_ID],
+    );
+    const taxCharge = randomUUID();
+    await query(
+      `INSERT INTO ${qualifyTable('charges')} (id, owner_id, type, tax_category_id, user_description)
+       VALUES ($1, $2, 'FINANCIAL', $3, 'Tax expenses for 2025')`,
+      [taxCharge, OWNER_ID, taxExpensesId],
+    );
+    const [refund, late] = [await seedCharge(), await seedCharge()];
+    // a negative expense stands in for the profit of the year
+    await seedExpense(refund, '2025-01-10', { amount: -1000 });
+    await seedExpense(late, '2025-02-01', { amount: 100 });
+
+    const bookedTax = async () => {
+      const response = await execute(
+        /* GraphQL */ `
+          mutation ($chargeIds: [UUID!]!) {
+            regenerateLedgerRecords(chargeIds: $chargeIds) {
+              __typename
+              ... on CommonError {
+                message
+              }
+            }
+          }
+        `,
+        { chargeIds: [taxCharge] },
+      );
+      expect(response).toEqual({
+        data: { regenerateLedgerRecords: [{ __typename: 'Ledger' }] },
+      });
+      const records = await query<{ amount: string }>(
+        `SELECT debit_local_amount1 AS amount FROM ${qualifyTable('ledger_records')}
+         WHERE charge_id = $1 AND debit_entity1 = $2`,
+        [taxCharge, taxExpensesId],
+      );
+      return records.map(({ amount }) => Number(amount));
+    };
+    // 23% of 900, and of 1,000 once the 100 belong to 2024
+    expect(await bookedTax()).toEqual([207]);
+    expect((await setYear(late, 2024)).errors).toBeUndefined();
+    expect(await bookedTax()).toEqual([230]);
+  });
 });
