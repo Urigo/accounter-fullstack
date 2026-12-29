@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DiscussionsList } from '../discussions-list.js';
@@ -84,6 +84,25 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
     button => button.textContent?.trim() === name || button.getAttribute('aria-label') === name,
   );
 
+/** Holds the edits, as the layer does */
+function WithEdits(props: ThreadViewProps) {
+  const [edits, setEdits] = useState(props.edits);
+  return (
+    <ThreadView
+      {...props}
+      edits={edits}
+      onEditChange={(id, edit) =>
+        setEdits(prev => {
+          const next = new Map(prev);
+          if (edit) next.set(id, edit);
+          else next.delete(id);
+          return next;
+        })
+      }
+    />
+  );
+}
+
 function renderThread(props: Partial<ThreadViewProps> = {}): ThreadViewProps {
   const full: ThreadViewProps = {
     label: 'Acme Ltd',
@@ -96,9 +115,11 @@ function renderThread(props: Partial<ThreadViewProps> = {}): ThreadViewProps {
     onEdit: vi.fn<(id: string, content: string) => Promise<boolean>>(async () => true),
     onDelete: vi.fn<(id: string) => Promise<boolean>>(async () => true),
     onResolvedChange: vi.fn<(resolved: boolean) => void>(),
+    edits: new Map(),
+    onEditChange: vi.fn<ThreadViewProps['onEditChange']>(),
     ...props,
   };
-  act(() => root.render(<ThreadView {...full} />));
+  act(() => root.render(<WithEdits {...full} />));
   return full;
 }
 

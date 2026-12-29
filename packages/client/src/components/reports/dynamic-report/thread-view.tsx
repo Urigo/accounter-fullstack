@@ -62,6 +62,9 @@ function isSendShortcut(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
   return event.key === 'Enter' && (event.metaKey || event.ctrlKey);
 }
 
+/** The text of an edit, and the message's text when it started. */
+export type EditText = { text: string; original: string };
+
 export type ThreadViewProps = {
   /** The node's row text. */
   label: string;
@@ -82,6 +85,10 @@ export type ThreadViewProps = {
   isSending?: boolean;
   /** The last send failed; the draft is kept. */
   sendError?: string | null;
+  /** The edits of messages not saved yet, by message id; the caller keeps them. */
+  edits: ReadonlyMap<string, EditText>;
+  /** Starts or changes the edit of a message; null ends it. */
+  onEditChange: (commentId: string, edit: EditText | null) => void;
   /** Each resolves to whether the change went through. */
   onEdit: (commentId: string, content: string) => Promise<boolean>;
   onDelete: (commentId: string) => Promise<boolean>;
@@ -111,6 +118,8 @@ export function ThreadView({
   onSend,
   isSending = false,
   sendError = null,
+  edits,
+  onEditChange,
   onEdit,
   onDelete,
   onResolvedChange,
@@ -228,6 +237,8 @@ export function ThreadView({
                   key={message.id}
                   message={message}
                   chip={chips.get(message.id) ?? null}
+                  edit={edits.get(message.id) ?? null}
+                  onEditChange={edit => onEditChange(message.id, edit)}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -355,16 +366,20 @@ function Composer({
 function MessageItem({
   message,
   chip,
+  edit,
+  onEditChange,
   onEdit,
   onDelete,
 }: {
   message: CommentMessage;
   chip: string | null;
+  edit: EditText | null;
+  onEditChange: (edit: EditText | null) => void;
   onEdit: (commentId: string, content: string) => Promise<boolean>;
   onDelete: (commentId: string) => Promise<boolean>;
 }): ReactElement {
-  const [isEditing, setIsEditing] = useState(false);
-  const [editText, setEditText] = useState('');
+  const isEditing = edit !== null;
+  const editText = edit?.text ?? '';
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editId = useId();
@@ -376,15 +391,15 @@ function MessageItem({
     !isSaving && isSendable(editText) && editText.trim() !== (message.content ?? '').trim();
 
   const startEditing = (): void => {
-    setEditText(message.content ?? '');
-    setIsEditing(true);
+    const original = message.content ?? '';
+    onEditChange({ text: original, original });
   };
 
   const save = async (): Promise<void> => {
     if (!canSave) return;
     setIsSaving(true);
     try {
-      if (await onEdit(message.id, editText)) setIsEditing(false);
+      if (await onEdit(message.id, editText)) onEditChange(null);
     } finally {
       setIsSaving(false);
     }
@@ -456,7 +471,7 @@ function MessageItem({
           <Textarea
             id={editId}
             value={editText}
-            onChange={event => setEditText(event.target.value)}
+            onChange={event => onEditChange({ text: event.target.value, original: edit.original })}
             onKeyDown={event => {
               if (isSendShortcut(event)) {
                 event.preventDefault();
@@ -472,7 +487,7 @@ function MessageItem({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setIsEditing(false)}
+              onClick={() => onEditChange(null)}
               disabled={isSaving}
             >
               {t('Cancel')}
