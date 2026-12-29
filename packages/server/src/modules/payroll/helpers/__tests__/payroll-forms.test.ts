@@ -99,6 +99,18 @@ describe('payslipFormData', () => {
     expect(() => validatePayslip(data)).not.toThrow();
   });
 
+  it('names the months that the payslip makes up for, in Hebrew as the form is', () => {
+    const notesOf = (payslip: PayslipResult) =>
+      payslipFormData({ employer: employer(), worker: formWorker(), payslip }).notes ?? [];
+    expect(notesOf({ ...january, month: '2026-08', lateMonths: ['2026-05', '2026-06'] })).toContain(
+      'תלוש השכר הזה כולל השלמה עבור שכר 05/2026, 06/2026, שלא נכלל בחישוב תלוש השכר הסופי של חודש מאוחר יותר. מס ההכנסה וההטבות החייבות במס בו יכולים להיות שונים מבחודש רגיל.',
+    );
+    // most payslips make up for none, and older ones do not say
+    for (const payslip of [january, { ...january, lateMonths: [] }]) {
+      expect(notesOf(payslip).join()).not.toContain('השלמה');
+    }
+  });
+
   it('needs the deduction file number of the employer', () => {
     expect(() =>
       payslipFormData({

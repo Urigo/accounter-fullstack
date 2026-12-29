@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { YearMonth } from '../month.helper.js';
 import {
   auditHistory,
   buildPayslipInput,
@@ -9,7 +10,9 @@ import {
   form102Totals,
   type PayslipResult,
   recordedPayslipOf,
+  type YtdState,
 } from '../payroll-engine.js';
+import { buildYtdState } from '../ytd-state.helper.js';
 import { SECOND_WORKER_ID, taxProfile, workerMonth } from './payroll-fixtures.js';
 
 const ytd2026 = emptyYtdState(2026);
@@ -369,7 +372,8 @@ describe('auditHistory', () => {
       return {
         worker,
         recorded: recordedPayslipOf(month === '2026-02' && tamper ? tamper(payslip) : payslip),
-        ytdBefore,
+        // the months after the first carry on from what was recorded before them
+        ytdBefore: month === '2026-01' ? ytdBefore : null,
       };
     });
   }
@@ -387,6 +391,38 @@ describe('auditHistory', () => {
     expect(finding).toBeDefined();
     expect(finding!.workerId).toBe(workerMonth().workerId);
     expect(['ERROR', 'WARNING']).toContain(finding!.severity);
+  });
+
+  it('checks a payslip that makes up for a month left out against a state of its own', () => {
+    const worker = (month: YearMonth) => workerMonth({ month, startDate: '2026-06-01' });
+    const [june, july] = (['2026-06', '2026-07'] as const).map(month =>
+      calculateWorkerMonth(worker(month), ytd2026),
+    );
+    const madeUp = buildYtdState({
+      month: '2026-08',
+      // July was finalized before June was stored
+      payslips: [july, june],
+      salaryRows: [],
+      context: { startDate: '2026-06-01' },
+    });
+    const august = calculateWorkerMonth(worker('2026-08'), madeUp);
+    const september = calculateWorkerMonth(worker('2026-09'), august.ytd);
+
+    const wrongMonths = (augustFrom: YtdState | null) => {
+      const findings = auditHistory(
+        [june, july, august, september].map(payslip => ({
+          worker: worker(payslip.month),
+          recorded: recordedPayslipOf(payslip),
+          ytdBefore: { '2026-06': ytd2026, '2026-08': augustFrom }[payslip.month as string] ?? null,
+        })),
+      );
+      return [
+        ...new Set(findings.filter(({ severity }) => severity !== 'INFO').map(({ month }) => month)),
+      ];
+    };
+    // July's payslip is the one that is off, not the one that makes up for it
+    expect(wrongMonths(madeUp)).toEqual(['2026-07']);
+    expect(wrongMonths(null)).toContain('2026-08');
   });
 });
 

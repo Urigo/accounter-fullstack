@@ -43,7 +43,6 @@ const compared = (run: ReturnType<typeof payroll>, now: Partial<Preview> = {}): 
     payrollPreview: {
       ...payroll(45_000, 11),
       missingMonths: [],
-      incompletePayslips: [],
       ...now,
     },
   },
@@ -134,11 +133,6 @@ describe('Finalizing an approved run from its salary charge', () => {
       'several are',
       compared(UP_TO_DATE, { missingMonths: [earlierMonth('2026-08'), earlierMonth('2026-10')] }),
       ['The year-to-date amounts leave out 2 earlier months'],
-    ],
-    [
-      'the amounts continue from a finalized payslip that leaves one out',
-      compared(UP_TO_DATE, { incompletePayslips: [earlierMonth('2026-10')] }),
-      [LEAVES_OUT_ONE],
     ],
     [
       'an earlier month was stored after the run was calculated',

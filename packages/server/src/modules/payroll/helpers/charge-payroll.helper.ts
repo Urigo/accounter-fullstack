@@ -417,15 +417,13 @@ async function earlierMonthMissingReason(
   const { month } = calculation;
   const onPayroll = new Set(payslips.map(payslip => payslip.workerId));
   const isOnPayroll = ({ workerId }: { workerId: string }) => onPayroll.has(workerId);
-  const describe = (list: readonly MonthOfWorker[]) =>
-    describeMonths(
-      injector,
-      ownerId,
-      list.filter(isOnPayroll),
-      calculation.workerMonths.filter(isOnPayroll),
-    );
 
-  const missing = await describe(calculation.missingMonths);
+  const missing = await describeMonths(
+    injector,
+    ownerId,
+    calculation.missingMonths.filter(isOnPayroll),
+    calculation.workerMonths.filter(isOnPayroll),
+  );
   if (missing) {
     return `The payroll of ${month} cannot be attached yet, because its year-to-date amounts count the earlier months of the year and there is no payslip or salary record of ${missing}. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records. If the missing month is already finalized, finalize the payroll run of ${month} by hand.`;
   }
@@ -434,10 +432,6 @@ async function earlierMonthMissingReason(
   );
   if (payslips.some(({ workerId, ytd }) => ytd.payslips < (monthsCounted.get(workerId) ?? 0))) {
     return `The approved payroll of ${month} cannot be attached, because it was calculated before an earlier month of the year was stored and its year-to-date amounts leave that month out. Calculate the payroll run again and approve it.`;
-  }
-  const incomplete = await describe(calculation.incompletePayslips);
-  if (incomplete) {
-    return `The payroll of ${month} cannot be attached, because its year-to-date amounts continue from the finalized payslips of ${incomplete}, which leave out an earlier month of the year. Check the amounts and finalize the payroll run of ${month} by hand.`;
   }
   return null;
 }

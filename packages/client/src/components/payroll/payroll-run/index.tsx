@@ -23,6 +23,7 @@ import { PayrollErrorAlert } from '../payroll-error.js';
 import { MonthStepper } from '../period-pickers.js';
 import { RunLifecycle, RunStatusBadge } from '../status-badges.js';
 import { EarlierMonthsAlert } from './earlier-months-alert.js';
+import { LateMonthsAlert } from './late-months-alert.js';
 import { RunActions } from './run-actions.js';
 import { RunComments } from './run-comments.js';
 import { RunFiles } from './run-files.js';
@@ -131,6 +132,7 @@ const previewQuery = graphql`
         }
       }
       ...EarlierMonthsAlert_preview
+      ...LateMonthsAlert_preview
     }
   }
 `;
@@ -261,6 +263,8 @@ function PayrollMonthScreen(): ReactElement {
       )}
 
       {preview && <EarlierMonthsAlert preview={preview} hasRun={!!run} />}
+      {/* A run that is still without the month does not make up for it until it is recalculated. */}
+      {preview && !leavesOutStoredMonth && <LateMonthsAlert preview={preview} />}
 
       {preview && preview.unapprovedInputs.length > 0 && (
         <Alert className="border-amber-300 bg-amber-50" data-testid="unapproved-inputs">

@@ -10,7 +10,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import type { SalaryRecordFromPayslip } from '../helpers/finalize-mapping.helper.js';
 import { assertRunTransition, type PayrollCaller } from '../helpers/payroll-access.helper.js';
-import type { PayslipResult, YtdState } from '../helpers/payroll-engine.js';
+import type { PayslipResult } from '../helpers/payroll-engine.js';
 import type {
   IAddPayrollRunCommentQuery,
   IDeleteGeneratedRunFilesQuery,
@@ -572,11 +572,7 @@ function noRun(month: string) {
   });
 }
 
-/** The payslip and year-to-date state a stored row holds. */
+/** The payslip a stored row holds. */
 export function payslipOfRow(row: { result: unknown }): PayslipResult {
   return row.result as PayslipResult;
-}
-
-export function ytdOfRow(row: { ytd: unknown }): YtdState {
-  return row.ytd as YtdState;
 }
