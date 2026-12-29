@@ -34,7 +34,8 @@ they disconnect the app on their account page.
 
 Clients that prefer Client ID Metadata Documents (CIMD), as the MCP specification now does, fall
 back to registering: the authorization server does not advertise CIMD, which the library it is built
-on has only as an experiment.
+on has only as an experiment. Where a person can choose, as in Claude's dialog, it has to be
+**Automatic registration (DCR)**.
 
 ## Settings
 
@@ -75,7 +76,7 @@ curl -s https://api.example.com/.well-known/oauth-authorization-server
 
 | Symptom                                                                                  | Cause                                                                                                                                              | Fix                                                                                                                                                                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Accounter shows a page that the app is not known                                         | The client sent a client ID that Accounter did not give out, or one that was deleted because nobody connected with it for 30 days.                 | Remove the connector and add it again without a client ID.                                                                                                                                                  |
+| Accounter shows a page that the app is not known                                         | The client sent a client ID that Accounter did not give out, a CIMD address, or an ID deleted because nobody connected with it for 30 days.        | Remove the connector and add it again without a client ID, in Claude with **Automatic registration (DCR)**.                                                                                                 |
 | `invalid_redirect_uri` when registering                                                  | The redirect URI is plain `http` on another host, has a fragment, or uses a short scheme that is not on our list.                                  | The client has to use `https`, localhost, or a scheme that is a domain name in reverse. For an app that people do use, add its scheme to `APP_SCHEMES` in `packages/server/src/auth/oauth/registration.ts`. |
 | `429` when registering, or "Too many attempts" when connecting                           | More than 200 registrations, or 100 connections started, in an hour from one network, which many people may share when a service does it for them. | Wait. If it is not abuse, raise the limit in `packages/server/src/auth/oauth/server.ts`.                                                                                                                    |
 | The client reports `invalid_target`, or sign-in succeeds and every call fails with `401` | `MCP_RESOURCE_URL` on the GraphQL server is not the connector's address.                                                                           | Set it to `<MCP_PUBLIC_BASE_URL>/mcp`.                                                                                                                                                                      |
