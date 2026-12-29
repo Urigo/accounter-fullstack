@@ -10,7 +10,7 @@ let cached: UpstreamGraphQLClient | undefined;
  * for. The caller's bearer token is forwarded per call.
  */
 export function createUpstreamClient(
-  config: Pick<AppConfig, 'upstream' | 'accounterAuth' | 'localDevAuth'>,
+  config: Pick<AppConfig, 'upstream' | 'auth' | 'localDevAuth'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): UpstreamGraphQLClient {
   return new UpstreamGraphQLClient({

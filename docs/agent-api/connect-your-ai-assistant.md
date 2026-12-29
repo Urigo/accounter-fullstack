@@ -29,13 +29,13 @@ for a client ID or a client secret empty.
 
 If you run your own Accounter, the address is your deployment's own. The operator guide,
 [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md), says how to set up
-the sign-in, and what is different where assistants still sign in with Auth0.
+the sign-in.
 
 ### If you connected with a client ID before
 
-Until 2026-12-29 each assistant needed a client ID from this guide. A connector added that way no
-longer works: when you connect it, Accounter says that it does not know the app. Remove the
-connector and add it again without a client ID.
+Until 2026-12-29 each assistant needed a client ID from this guide. A connector added that way has
+stopped working: Accounter says that it does not know the app. Remove the connector and add it again
+without a client ID.
 
 ## What happens when you connect
 
@@ -249,4 +249,4 @@ again. That is expected.
 | It asks you to confirm a delete or a merge     | This is the preview step.                                                                                                 | Read what it will do. Agree only if it is what you meant.                            |
 
 For anything else, operators have a longer table in
-[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#troubleshooting).
+[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#when-a-client-cannot-connect).

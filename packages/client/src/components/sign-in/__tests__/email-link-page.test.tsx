@@ -1,18 +1,15 @@
 import { act } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthApiError } from '../../../lib/auth-api.js';
 import { ROUTES } from '../../../router/routes.js';
 import { clickOn, control } from '../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 
-const { redeemSignInLink, session } = vi.hoisted(() => {
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
-  return {
-    redeemSignInLink: vi.fn(),
-    session: { opensSignedIn: false, noteArriving: vi.fn(() => true) },
-  };
-});
+const { redeemSignInLink, session } = vi.hoisted(() => ({
+  redeemSignInLink: vi.fn(),
+  session: { opensSignedIn: false, noteArriving: vi.fn(() => true) },
+}));
 
 vi.mock('../../../lib/auth-api.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -34,10 +31,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
 });
 
 function Address() {

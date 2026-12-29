@@ -211,11 +211,6 @@ jobs:
       - name: Start Servers
         env:
           TEST_ENV_FILE: /dev/null
-          AUTH0_DOMAIN: ''
-          AUTH0_AUDIENCE: ''
-          AUTH0_CLIENT_ID: ''
-          AUTH0_CLIENT_SECRET: ''
-          AUTH0_MANAGEMENT_AUDIENCE: ''
           HIVE_TOKEN: ''
           OTEL_ENABLED: '0'
           POSTGRES_DB: accounter_e2e

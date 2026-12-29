@@ -80,7 +80,6 @@ function longNoteText(): string {
   return paragraphs.join('\n\n');
 }
 
-/** The pages of a PDF Chromium wrote: its page objects, which it does not compress. */
 /**
  * What the statements' page rule puts in the top corner: the draft mark on every page, read from
  * the property the document sets, and nothing on the first page, the cover. Runs in the page.
@@ -103,6 +102,7 @@ function draftMarginBox(): { every: boolean; first: string | null } {
   return found;
 }
 
+/** The pages of a PDF Chromium wrote: its page objects, which it does not compress. */
 function pdfPageCount(pdf: Buffer): number {
   return pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)?.length ?? 0;
 }
@@ -579,6 +579,10 @@ test('financial statements print: long notes over pages, with a running header a
     ),
   ).toBe('"טיוטה"');
   expect(await page.evaluate(draftMarginBox)).toEqual({ every: true, first: 'none' });
+  // Times New Roman, or the face of its measures where it is not installed, in the page as in its margins.
+  expect(
+    await page.getByTestId('section-notes').evaluate(sheet => getComputedStyle(sheet).fontFamily),
+  ).toMatch(/^["']?Times New Roman["']?, David,/);
   const pdf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
   // the cover, the contents, the two statements, and at least four pages of notes
   expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(8);
@@ -587,6 +591,32 @@ test('financial statements print: long notes over pages, with a running header a
     writeFileSync(join(SHOTS_DIR, 'long-notes.pdf'), pdf);
   }
   await page.emulateMedia({ media: 'screen' });
+
+  // In the dark theme the paper is still light, its margins included: a dark `color-scheme` left
+  // on the document paints them black.
+  await page.evaluate(() => localStorage.setItem('accounter-theme', 'dark'));
+  await page.reload();
+  await expect(page.getByTestId('section-notes')).toBeVisible();
+  const look = () =>
+    page.evaluate(() => {
+      const root = document.documentElement;
+      const sheet = document.querySelector('[data-testid="section-notes"]')!;
+      return {
+        dark: root.classList.contains('dark'),
+        scheme: getComputedStyle(root).colorScheme,
+        paper: getComputedStyle(sheet).backgroundColor,
+      };
+    });
+  const onScreen = await look();
+  expect(onScreen).toMatchObject({ dark: true, scheme: 'dark' });
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  const printed = await look();
+  expect(printed).toMatchObject({ dark: false, scheme: 'light' });
+  expect(printed.paper).not.toBe(onScreen.paper);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
+  expect(await look()).toEqual(onScreen);
 
   expect(await errorToasts(page)).toEqual([]);
 });

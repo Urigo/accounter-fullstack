@@ -1,18 +1,15 @@
 import { act } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthApiError, type ConnectionRequest } from '../../../lib/auth-api.js';
 import { ROUTES } from '../../../router/routes.js';
 import { clickOn, control } from '../../../test-utils/forms.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 
-const { api, session } = vi.hoisted(() => {
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
-  return {
-    api: { fetchConnectionRequest: vi.fn(), allowConnection: vi.fn(), denyConnection: vi.fn() },
-    session: { opensSignedIn: true, onSignedInElsewhere: vi.fn() },
-  };
-});
+const { api, session } = vi.hoisted(() => ({
+  api: { fetchConnectionRequest: vi.fn(), allowConnection: vi.fn(), denyConnection: vi.fn() },
+  session: { opensSignedIn: true, onSignedInElsewhere: vi.fn() },
+}));
 
 vi.mock('../../../lib/auth-api.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -47,10 +44,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
 });
 
 function Elsewhere() {

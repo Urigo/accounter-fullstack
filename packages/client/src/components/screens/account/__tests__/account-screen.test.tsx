@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
 import { AuthApiError } from '../../../../lib/auth-api.js';
 import {
@@ -13,24 +13,21 @@ import { AccountScreen } from '../index.js';
 
 /** The account page over Relay's store, against a server that keeps one account. */
 
-const { current, api, passkeys, toast } = vi.hoisted(() => {
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
-  return {
-    current: { environment: null as unknown },
-    api: { fetchSignInMethods: vi.fn(), sendSignInLink: vi.fn(), startGoogle: vi.fn() },
-    passkeys: {
-      supportsPasskeys: vi.fn<() => boolean>(),
-      loadPasskeys: vi.fn(async () => ({})),
-      addPasskey: vi.fn(),
-    },
-    toast: {
-      success: vi.fn(),
-      error: vi.fn(),
-      loading: vi.fn(),
-      dismiss: vi.fn(),
-    },
-  };
-});
+const { current, api, passkeys, toast } = vi.hoisted(() => ({
+  current: { environment: null as unknown },
+  api: { fetchSignInMethods: vi.fn(), sendSignInLink: vi.fn(), startGoogle: vi.fn() },
+  passkeys: {
+    supportsPasskeys: vi.fn<() => boolean>(),
+    loadPasskeys: vi.fn(async () => ({})),
+    addPasskey: vi.fn(),
+  },
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  },
+}));
 
 vi.mock('../../../../relay/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -127,7 +124,6 @@ beforeEach(() => {
     google: true,
     email: true,
     passkey: true,
-    auth0: true,
   });
   passkeys.supportsPasskeys.mockReturnValue(true);
   current.environment = createTestEnvironment((operation, variables) => {
@@ -140,10 +136,6 @@ beforeEach(() => {
     asked.push({ operation, variables });
     return onChange(operation, variables);
   });
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
 });
 
 /** Lets the server's answers arrive, and what follows from them. */

@@ -42,7 +42,7 @@ function createProvider(options: {
     getAuthContext: vi.fn().mockResolvedValue(
       options.businessId
         ? {
-            authType: 'jwt',
+            authType: 'session',
             tenant: { businessId: options.businessId },
             ...(options.activeReadScopeBusinessIds
               ? {

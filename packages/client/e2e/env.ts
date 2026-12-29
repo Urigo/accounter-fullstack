@@ -64,8 +64,8 @@ export const CLIENT_BUILD_DIR =
   SERVER_PORT === DEFAULT_SERVER_PORT ? 'dist-e2e' : `dist-e2e-${SERVER_PORT}`;
 
 /**
- * The same client in a build that signs people in with Accounter's own sessions, one port up, for
- * `sign-in.e2e.ts`. The server's sign-in returns here, so it names this address too.
+ * The same client in a build that signs people in, one port up, for `sign-in.e2e.ts`. The server's
+ * sign-in returns here, so it names this address too.
  */
 export const SESSION_CLIENT_PORT = CLIENT_PORT + 1;
 export const SESSION_CLIENT_URL = `http://localhost:${SESSION_CLIENT_PORT}`;

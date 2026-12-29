@@ -59,6 +59,12 @@
 }
 
 @theme {
+  /*
+    The printed financial statements: Times New Roman, which has Hebrew letters, or David, as signed
+    statements are set. Where neither is installed (Linux), the faces drawn to the measures of Times.
+  */
+  --font-statements: 'Times New Roman', David, 'Liberation Serif', Tinos, serif;
+
   /* Honeycomb's one curve, at its duration for a surface that changes size. */
   --animate-accordion-up: accordion-up var(--hc-motion-duration-steady)
     var(--hc-motion-ease-authentic);
@@ -213,7 +219,7 @@
 
   @top-center {
     content: var(--statements-company, '');
-    font-family: var(--font-serif, serif);
+    font-family: var(--font-statements, 'Times New Roman', David, serif);
     font-size: 9pt;
     color: #374151;
     direction: rtl;
@@ -221,7 +227,7 @@
 
   @top-left {
     content: var(--statements-draft, '');
-    font-family: var(--font-serif, serif);
+    font-family: var(--font-statements, 'Times New Roman', David, serif);
     font-size: 9pt;
     font-weight: 700;
     letter-spacing: 0.2em;
@@ -231,7 +237,7 @@
 
   @bottom-center {
     content: counter(page);
-    font-family: var(--font-serif, serif);
+    font-family: var(--font-statements, 'Times New Roman', David, serif);
     font-size: 9pt;
     color: #374151;
   }
@@ -252,6 +258,14 @@
 }
 
 @media print {
+  /*
+    Paper is light whatever the theme: a dark `color-scheme` makes the browser paint the page's
+    margins black. `!important` because next-themes writes it on the element.
+  */
+  :root {
+    color-scheme: light !important;
+  }
+
   /* `!important` so no screen's own background is printed instead of white. */
   html,
   body {

@@ -1,10 +1,9 @@
 import { useContext, useEffect, type ReactElement } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { PageSkeleton } from '../../components/layout/page-skeleton.js';
-import { useSession } from '../../hooks/use-session.js';
 import { useSessionViewer, useViewer } from '../../hooks/use-viewer.js';
 import { authMode } from '../../lib/auth-mode.js';
-import { hasStoredAuth0Session } from '../../lib/auth0-session.js';
+import { opensSignedIn } from '../../lib/cookie-session.js';
 import { UserContext } from '../../providers/user-context.js';
 import { ROUTES } from '../routes.js';
 
@@ -25,14 +24,9 @@ export function ProtectedRoute({ children }: GuardProps): ReactElement {
 }
 
 function SignedInRoute({ children }: GuardProps): ReactElement {
-  const { status } = useSession();
   const location = useLocation();
 
-  if (status === 'loading') {
-    return <PageSkeleton />;
-  }
-
-  if (status === 'signed-out') {
+  if (!opensSignedIn) {
     return (
       <Navigate
         to={ROUTES.LOGIN}
@@ -93,32 +87,14 @@ export function OnboardingGuard({ children }: GuardProps): ReactElement {
 }
 
 /**
- * Owns the site root, which serves two audiences.
- *
- * A visitor without a session gets the public landing page; anyone already
- * signed in is sent straight into the app. Unlike the other guards this one
- * does not hold the render back while Auth0 is loading by default — the landing
- * page is the first thing a stranger ever sees, and making them wait on an Auth0
- * round trip to read marketing copy is the wrong trade. A cached session is the
- * one case worth waiting for: it means a redirect is coming, so painting the
- * marketing page first would only be a flash.
+ * Owns the site root, which serves two audiences: a visitor without a session gets the public
+ * landing page, and somebody signed in is sent straight into the app.
  */
 export function LandingRoute({ children }: GuardProps): ReactElement {
-  const { status } = useSession();
-
-  if (status === 'loading') {
-    return hasStoredAuth0Session() ? <PageSkeleton /> : children;
-  }
-
-  if (status === 'signed-in') {
-    return <Navigate to={ROUTES.APP_HOME} replace />;
-  }
-
-  return children;
+  return opensSignedIn ? <Navigate to={ROUTES.APP_HOME} replace /> : children;
 }
 
 export function PublicOnlyGuard({ children }: GuardProps): ReactElement {
-  const { status } = useSession();
   const location = useLocation();
 
   // There is no signing in under dev auth, and the page stays open to look at.
@@ -129,16 +105,12 @@ export function PublicOnlyGuard({ children }: GuardProps): ReactElement {
   const invitationReturnTo =
     typeof window === 'undefined' ? null : sessionStorage.getItem('auth:invitationReturnTo');
 
-  if (status === 'loading') {
-    return <PageSkeleton />;
-  }
-
   // Somebody signed in still has business here when they were asked to sign in again (`reauth`),
   // and when the email address of a login they are adding must be confirmed first (`#confirm`).
   const isAskedToStay =
     new URLSearchParams(location.search).get('reauth') === '1' ||
     new URLSearchParams(location.hash.slice(1)).has('confirm');
-  if (status === 'signed-in' && !isAskedToStay) {
+  if (opensSignedIn && !isAskedToStay) {
     if (invitationReturnTo) {
       sessionStorage.removeItem('auth:invitationReturnTo');
     }

@@ -1,7 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import type { DataRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { OwnSessionExpiryDialog } from './components/own-session-expiry-dialog.js';
+import { SessionExpiryDialog } from './components/session-expiry-dialog.js';
 import {
   onSignedInElsewhere,
   onSignedOutElsewhere,
@@ -32,14 +32,14 @@ function followOtherTabs(): () => void {
   };
 }
 
-/** The app of a build that signs people in with Accounter's own sessions (`lib/auth-mode.ts`). */
-export function OwnSessionApp({ router }: { router: DataRouter }): ReactElement {
+/** The app of a build that signs people in (`lib/auth-mode.ts`). */
+export function SessionApp({ router }: { router: DataRouter }): ReactElement {
   useEffect(followOtherTabs, []);
 
   return (
     <>
       <RouterProvider router={router} />
-      <OwnSessionExpiryDialog />
+      <SessionExpiryDialog />
     </>
   );
 }

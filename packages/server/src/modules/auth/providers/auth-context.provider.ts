@@ -1,6 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
-import { isBadTokenError, verifyAuth0Token } from '../../../auth/auth0-token.js';
 import { hashSecret, isSameSecret } from '../../../auth/secrets.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
@@ -27,7 +26,7 @@ type QueryableDB = Pick<DBProvider, 'query'>;
 /** Whoever signed in to make the request, whether or not they belong to a business. */
 type Person = CallerIdentity & {
   memberships: BusinessMembership[];
-  /** The browser session, when they signed in here and not with Auth0. */
+  /** The browser session. Local dev auth has none. */
   session: UserSession | null;
 };
 
@@ -60,13 +59,11 @@ export async function handleDevBypassAuth(
     user_id: string;
     business_id: string;
     role_id: string;
-    auth0_user_id: string | null;
   }>(
-    `SELECT bu.user_id, bu.business_id, bu.role_id, ua.auth0_user_id
-     FROM accounter_schema.business_users bu
-     JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
-     WHERE bu.user_id = $1
-     ORDER BY bu.updated_at DESC`,
+    `SELECT user_id, business_id, role_id
+     FROM accounter_schema.business_users
+     WHERE user_id = $1
+     ORDER BY updated_at DESC`,
     [normalizedUserId],
   );
 
@@ -85,7 +82,6 @@ export async function handleDevBypassAuth(
     token: normalizedUserId,
     user: {
       userId: primary.user_id,
-      auth0UserId: primary.auth0_user_id,
       email: 'dev-user',
       roleId: primary.role_id,
       permissions: [],
@@ -140,11 +136,7 @@ export class AuthContextProvider {
    */
   public async getCallerIdentity(): Promise<CallerIdentity | null> {
     const person = await this.getPerson();
-    if (!person) {
-      return null;
-    }
-    const { memberships: _memberships, session: _session, ...identity } = person;
-    return identity;
+    return person && { userId: person.userId, email: person.email };
   }
 
   /** The browser session behind this request; null for every other way to authenticate. */
@@ -192,9 +184,6 @@ export class AuthContextProvider {
         return this.resolveTokenContext(await this.accessTokens.find(token));
       case 'mcp':
         return this.resolveTokenContext((await this.mcpTokens?.find(token)) ?? null);
-      case 'auth0App':
-        return this.resolveAuth0AppContext(token);
-      case 'jwt':
       case 'session': {
         const person = await this.getPerson();
         return person && this.toContext(person);
@@ -203,10 +192,9 @@ export class AuthContextProvider {
   }
 
   /** The context of someone who acts for themselves or through a program; null without a business. */
-  private toContext(person: Omit<Person, 'session'>): AuthContext | null {
-    const { userId, auth0UserId, email, emailVerified, memberships } = person;
+  private toContext({ userId, email, memberships }: Omit<Person, 'session'>): AuthContext | null {
     const [primary] = memberships;
-    if (!userId || !primary) {
+    if (!primary) {
       return null;
     }
     return {
@@ -214,9 +202,8 @@ export class AuthContextProvider {
       token: this.rawAuth.token,
       user: {
         userId,
-        auth0UserId,
         email: email ?? '',
-        emailVerified,
+        emailVerified: email !== null,
         roleId: primary.roleId,
         permissions: [],
         permissionsVersion: 0,
@@ -238,9 +225,7 @@ export class AuthContextProvider {
     const memberships = await this.accounts.listMemberships(userId);
     const context = this.toContext({
       userId,
-      auth0UserId: null,
       email,
-      emailVerified: email !== null,
       memberships: memberships.filter(
         ({ businessId }) => !businessIds || businessIds.includes(businessId),
       ),
@@ -249,19 +234,6 @@ export class AuthContextProvider {
       throw tokenReachesNothing();
     }
     return { ...context, readOnly: access === 'READ' };
-  }
-
-  /** The same for an assistant that someone connected with Auth0, which knows no lesser access. */
-  private async resolveAuth0AppContext(token: string): Promise<AuthContext> {
-    const person = await this.resolveAuth0Person(token);
-    if (!person) {
-      throw tokenEnded();
-    }
-    const context = this.toContext(person);
-    if (!context) {
-      throw tokenReachesNothing();
-    }
-    return context;
   }
 
   private getPerson(): Promise<Person | null> {
@@ -275,8 +247,6 @@ export class AuthContextProvider {
       return null;
     }
     switch (authType) {
-      case 'jwt':
-        return this.resolveAuth0Person(token);
       case 'session':
         return this.resolveSessionPerson(token);
       case 'devBypass': {
@@ -284,9 +254,7 @@ export class AuthContextProvider {
         return context?.user
           ? {
               userId: context.user.userId,
-              auth0UserId: context.user.auth0UserId ?? null,
               email: null,
-              emailVerified: false,
               memberships: context.memberships ?? [],
               session: null,
             }
@@ -302,62 +270,8 @@ export class AuthContextProvider {
     if (!session) {
       return null;
     }
-    const { userId, auth0UserId, email } = session;
-    return {
-      userId,
-      auth0UserId,
-      email,
-      // An account only ever gets an address that its owner proved to be theirs.
-      emailVerified: email !== null,
-      memberships: await this.accounts.listMemberships(userId),
-      session,
-    };
-  }
-
-  private async resolveAuth0Person(token: string): Promise<Person | null> {
-    if (!this.env.auth0) {
-      return null;
-    }
-    let claims;
-    try {
-      claims = await verifyAuth0Token(token, this.env.auth0);
-    } catch (error) {
-      if (!isBadTokenError(error)) {
-        throw error;
-      }
-      // These errors carry the token's claims (`payload`, and again under `cause`), so only the
-      // code and message are logged. An expired token is routine and not logged at all.
-      if (error.code !== 'ERR_JWT_EXPIRED') {
-        log('warn', 'auth0-token-rejected', { code: error.code, reason: error.message });
-      }
-      return null;
-    }
-    const auth0UserId = claims.sub;
-    if (!auth0UserId) {
-      log('warn', 'auth0-token-rejected', { code: 'NO_SUBJECT' });
-      return null;
-    }
-    const email = typeof claims['email'] === 'string' ? claims['email'] : null;
-    const emailVerified = claims['email_verified'] === true;
-    const identity = { auth0UserId, email, emailVerified, session: null };
-
-    const member = await this.accounts.findMemberByAuth0Login(auth0UserId);
-    if (member) {
-      return { ...identity, ...member };
-    }
-    // Nobody has used this login here yet, or its account has no workspace. An address that is
-    // certainly theirs leads to the person's account, and connects the login to it.
-    const account = await this.accounts.find({
-      provider: 'AUTH0',
-      subject: auth0UserId,
-      email,
-      emailProof: emailVerified ? 'EARLIER' : 'NONE',
-    });
-    return {
-      ...identity,
-      userId: account?.userId ?? null,
-      memberships: account ? await this.accounts.listMemberships(account.userId) : [],
-    };
+    const { userId, email } = session;
+    return { userId, email, memberships: await this.accounts.listMemberships(userId), session };
   }
 
   /** Runs a check of the credentials, and tells a check that failed apart from bad credentials. */
@@ -493,7 +407,6 @@ export class AuthContextProvider {
       },
       user: {
         userId: `api-key:${apiKey.id}`,
-        auth0UserId: null,
         email: '',
         roleId: apiKey.role_id,
         permissions: [],
@@ -522,7 +435,6 @@ export class AuthContextProvider {
       token,
       user: {
         userId: 'gateway-control-plane',
-        auth0UserId: null,
         email: '',
         roleId: 'gateway_control_plane',
         permissions: [],

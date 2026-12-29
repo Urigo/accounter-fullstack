@@ -8,7 +8,7 @@ const PRODUCTION: SignInVariables = {
 const problemsOf = (vars: SignInVariables) => signInProblems(vars).map(({ variable }) => variable);
 
 describe('signInProblems', () => {
-  it('has nothing to say about a server that signs in with Auth0 only, or a complete setup', () => {
+  it('has nothing to say about a server nobody signs in to, or a complete setup', () => {
     expect(problemsOf({ FRONTEND_URL: 'http://192.168.1.5:3001' })).toEqual([]);
     expect(problemsOf(PRODUCTION)).toEqual([]);
     expect(

@@ -3,5 +3,4 @@
 ---
 
 The guides name the option to choose under "OAuth client" when Accounter is added to Claude:
-**Automatic registration (DCR)**. They also say that a connector which was added with a client ID no
-longer works, and has to be removed and added again.
+**Automatic registration (DCR)**. Claude's own client (CIMD) does not work with Accounter.

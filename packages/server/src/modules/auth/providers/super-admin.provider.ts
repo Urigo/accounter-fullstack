@@ -6,18 +6,19 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { IGetSuperAdminQuery } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
 
-// An Auth0 id counts only until the row knows its account. After that, whoever has the login next is
-// not the super-admin.
+// A row may still name its person by the id they had at Auth0. That counts only until the row knows
+// their account.
 const getSuperAdmin = sql<IGetSuperAdminQuery>`
-  SELECT id
-  FROM accounter_schema.super_admins
-  WHERE user_id = $userId!
-     OR (user_id IS NULL AND auth0_user_id = $auth0UserId)
+  SELECT sa.id
+  FROM accounter_schema.super_admins sa
+  JOIN accounter_schema.user_accounts ua ON ua.id = $userId!
+  WHERE sa.user_id = ua.id
+     OR (sa.user_id IS NULL AND sa.auth0_user_id = ua.auth0_user_id)
   LIMIT 1;
 `;
 
 /** How someone authenticates who is there themself, not a program they gave a token to. */
-const IN_PERSON: ReadonlySet<AuthType | null> = new Set<AuthType>(['session', 'jwt', 'devBypass']);
+const IN_PERSON: ReadonlySet<AuthType | null> = new Set<AuthType>(['session', 'devBypass']);
 
 @Injectable({ scope: Scope.Operation, global: true })
 export class SuperAdminProvider {
@@ -32,8 +33,7 @@ export class SuperAdminProvider {
     if (!auth?.user || !IN_PERSON.has(auth.authType)) {
       return false;
     }
-    const { userId, auth0UserId } = auth.user;
-    const rows = await getSuperAdmin.run({ userId, auth0UserId }, this.db);
+    const rows = await getSuperAdmin.run({ userId: auth.user.userId }, this.db);
     return rows.length > 0;
   }
 

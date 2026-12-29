@@ -19,15 +19,7 @@ type ApiKeyRow = {
 };
 
 describe('AuthContextProvider API key unit tests', () => {
-  const mockEnv = {
-    auth0: {
-      domain: 'test.auth0.com',
-      audience: 'test-audience',
-      clientId: 'test-client-id',
-      clientSecret: 'test-client-secret',
-      managementAudience: 'https://test.auth0.com/api/v2/',
-    },
-  } as unknown as Environment;
+  const mockEnv = {} as Environment;
 
   let mockDb: { query: ReturnType<typeof vi.fn> };
 
@@ -182,15 +174,7 @@ describe('AuthContextProvider API key unit tests', () => {
 });
 
 describe('API key GraphQL integration', () => {
-  const env = {
-    auth0: {
-      domain: 'test.auth0.com',
-      audience: 'test-audience',
-      clientId: 'test-client-id',
-      clientSecret: 'test-client-secret',
-      managementAudience: 'https://test.auth0.com/api/v2/',
-    },
-  } as unknown as Environment;
+  const env = {} as Environment;
 
   const keyRows: Record<string, ApiKeyRow> = {
     validScraperKey: {
@@ -310,7 +294,7 @@ describe('API key GraphQL integration', () => {
         },
         {
           provide: RAW_AUTH,
-          useFactory: (context: { rawAuth?: { authType: 'jwt' | 'apiKey' | null; token: string | null } }) => {
+          useFactory: (context: { rawAuth?: { authType: 'session' | 'apiKey' | null; token: string | null } }) => {
             return context.rawAuth ?? { authType: null, token: null };
           },
           scope: Scope.Operation,

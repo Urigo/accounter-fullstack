@@ -25,7 +25,7 @@ export const APP_URL = 'http://localhost:3001';
 
 export const signInEnv = {
   ...env,
-  auth0: undefined,
+
   general: { ...env.general, frontendUrl: APP_URL },
   email: { provider: 'resend', apiKey: 'test', from: 'Accounter <accounter@example.com>' },
   signIn: {
@@ -140,7 +140,7 @@ export async function createSignInApp(
       signInPlugin(appEnv.signIn!, application.injector),
       ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
-      authPlugin({ auth0: appEnv.auth0, signIn: appEnv.signIn }),
+      authPlugin({ signIn: appEnv.signIn }),
       ...(agents ? agentPlugins(transformedSchema, { confirmationSecret: 'test' }) : []),
       useGraphQLModules(application),
       useSchema(transformedSchema),

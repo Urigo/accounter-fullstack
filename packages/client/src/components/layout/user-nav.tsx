@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState, type JSX, type ReactElement } from 'react';
+import { lazy, Suspense, useContext, useState, type JSX } from 'react';
 import {
   CircleCheckBig,
   CircleUserRound,
@@ -10,16 +10,15 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { roleLabel } from '../../helpers/role-labels.js';
-import { useLogout } from '../../hooks/use-logout.js';
-import { useSession } from '../../hooks/use-session.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { t } from '../../i18n/index.js';
 import { authMode } from '../../lib/auth-mode.js';
+import { signOut } from '../../lib/sign-out.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 import { canRunManualAutomations } from '../manual-automations/manual-automations-access.js';
-import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar.js';
+import { Avatar, AvatarFallback } from '../ui/avatar.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -43,29 +42,17 @@ const BalanceChargeModal = lazy(() =>
 
 type UserNavModal = 'balance-charge' | 'pull-documents';
 
-export function UserNav(): JSX.Element | null {
+export function UserNav(): JSX.Element {
   const { userContext } = useContext(UserContext);
-  const { status, person } = useSession();
   const { viewer } = useSessionViewer();
   const [openModal, setOpenModal] = useState<UserNavModal | null>(null);
 
-  if (status !== 'signed-in') {
-    return null;
-  }
-
-  const userEmail = person?.email ?? viewer?.email;
-  const userName = person?.name ?? userEmail ?? userContext?.username ?? t('User');
-  const initials = userName
-    .split(' ')
-    .map(namePart => namePart[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
+  const email = viewer?.email;
 
   const membership = userContext?.context.memberships.find(
     ({ businessId }) => businessId === userContext.context.adminBusinessId,
   );
-  const role = roleLabel(person?.role ?? membership?.role ?? 'member');
+  const role = roleLabel(membership?.role ?? 'member');
 
   function showModal(modal: UserNavModal): void {
     setOpenModal(modal);
@@ -85,35 +72,28 @@ export function UserNav(): JSX.Element | null {
             aria-label={t('User menu')}
           >
             <Avatar className="h-8 w-8 items-center flex flex-row justify-center">
-              <AvatarImage src={person?.picture} alt={userName} />
-              <AvatarFallback>{initials || <User2Icon size={20} />}</AvatarFallback>
+              <AvatarFallback>
+                {email?.[0]?.toUpperCase() ?? <User2Icon size={20} />}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56" align="end" forceMount>
           <DropdownMenuLabel className="font-normal">
             <div className="flex flex-col space-y-1">
-              <p className="text-sm font-medium leading-none">{userName}</p>
-              {/* Someone who signs in by email has no other name. */}
-              {userEmail === userName ? null : (
-                <p className="text-xs leading-none text-muted-foreground">
-                  {userEmail ?? t('No email')}
-                </p>
-              )}
+              <p className="text-sm font-medium leading-none">{email ?? t('No email')}</p>
               <p className="text-xs leading-none text-muted-foreground">
                 {t('Role: {role}', { role })}
               </p>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {authMode === 'auth0' ? null : (
-            <DropdownMenuItem asChild>
-              <Link to={ROUTES.ACCOUNT}>
-                <CircleUserRound className="size-4" />
-                {t('Your account')}
-              </Link>
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem asChild>
+            <Link to={ROUTES.ACCOUNT}>
+              <CircleUserRound className="size-4" />
+              {t('Your account')}
+            </Link>
+          </DropdownMenuItem>
           {userContext?.context.adminBusinessId && (
             <>
               <DropdownMenuItem asChild>
@@ -166,7 +146,12 @@ export function UserNav(): JSX.Element | null {
               </DropdownMenuItem>
             </Tooltip>
           )}
-          {authMode === 'dev' ? null : <LogOutItem />}
+          {authMode === 'dev' ? null : (
+            <DropdownMenuItem onSelect={() => void signOut()}>
+              <LogOut className="size-4" />
+              {t('Log out')}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <Suspense fallback={null}>
@@ -179,15 +164,5 @@ export function UserNav(): JSX.Element | null {
         )}
       </Suspense>
     </>
-  );
-}
-
-function LogOutItem(): ReactElement {
-  const logOut = useLogout();
-  return (
-    <DropdownMenuItem onSelect={() => void logOut()}>
-      <LogOut className="size-4" />
-      {t('Log out')}
-    </DropdownMenuItem>
   );
 }

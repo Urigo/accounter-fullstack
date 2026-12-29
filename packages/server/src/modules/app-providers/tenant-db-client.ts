@@ -303,7 +303,7 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  * RLS Enforcement:
  * - app.current_business_id: Set to the authenticated user's active business
  * - app.current_user_id: Set to the authenticated user's ID (or NULL for API keys)
- * - app.auth_type: Set to 'jwt' or 'apiKey'
+ * - app.auth_type: Set to the request's `AuthType`, such as 'session' or 'apiKey'
  *
  * **Usage:**
  * Inject into Operation-scoped providers via constructor DI:

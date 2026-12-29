@@ -1,8 +1,9 @@
 ## Specification: User Management and Role-Based Access Control (RBAC)
 
 > **History.** The plan that signing in with Auth0 was built from, kept as the record of how it came
-> to be. Parts were built differently and others have changed since: for how it works now, see
-> [Authentication Architecture](../architecture/authentication.md).
+> to be. Accounter signs people in itself now, and support for Auth0 is gone: see
+> [Authentication Architecture](../architecture/authentication.md) and
+> [Moving off Auth0](../operations/moving-off-auth0.md).
 
 ### Critical Risks (Showstoppers)
 
@@ -83,7 +84,7 @@ to ensure zero-downtime migration:
     5. User gains immediate business access upon first login
 
     > Invitations no longer create an Auth0 user. Current behaviour:
-    > [Invite New User](../operations/auth0-runbook.md#invite-new-user) in the operations runbook.
+    > [Invitations](../architecture/authentication.md#invitations).
 
   - **Multi-Business Support**: If user is invited to additional businesses after initial
     activation, they accept invitations while authenticated, linking new business/role to existing
@@ -119,9 +120,8 @@ to ensure zero-downtime migration:
     GitHub, Microsoft, etc.). Enabling social logins requires only Auth0 tenant configuration with
     zero code changes.
 
-    > A second sign-in method creates a separate Auth0 user, unless it is linked to the first
-    > through Auth0 account linking. See
-    > [Sign-in Methods](../operations/auth0-runbook.md#sign-in-methods).
+    > A second sign-in method created a separate Auth0 user, unless it was linked to the first
+    > through Auth0 account linking.
 
   - **Multi-Factor Authentication (MFA)**: Auth0 supports MFA (TOTP, SMS, Push notifications) out of
     the box. Enabling MFA for high-security accounts requires only Auth0 tenant configuration.

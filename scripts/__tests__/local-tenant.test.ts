@@ -175,7 +175,7 @@ describe('signInCommands', () => {
     expect(commands.server).toMatch(
       /AUTH_PUBLIC_URL=http:\/\/localhost:4000 FRONTEND_URL=http:\/\/localhost:3001 EMAIL_PROVIDER=console yarn workspace @accounter\/server dev$/,
     );
-    expect(commands.client).toBe('AUTH_SESSIONS=1 yarn workspace @accounter/client dev');
+    expect(commands.client).toBe('yarn workspace @accounter/client dev');
     expect(`${commands.server} ${commands.client}`).not.toContain('DEV_AUTH');
   });
 });

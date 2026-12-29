@@ -248,7 +248,7 @@ describe('discussionCountScopes: whose discussions the counts cover (V4, M2, B1)
   const CALLER = '01900000-0000-7000-8000-0000000000a1';
 
   const context = (overrides: Partial<AuthContext> = {}): AuthContext => ({
-    authType: 'jwt',
+    authType: 'session',
     user: {
       userId: CALLER,
       email: 'member@example.com',

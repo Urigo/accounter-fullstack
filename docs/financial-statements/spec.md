@@ -764,10 +764,12 @@ checks, and the finalize action.
 its own. A long section runs over as many pages as it needs: every page but the cover has the
 company's name on top and its page number at the bottom, a table repeats its headings on each page
 and never splits a row, and a short table stays whole. A heading stays with what is under it, and a
-sum with the row above it. The line under each statement prints small under the balance sheet, above
-who approved it, and under the retained earnings movement. A typed table's `totalRow` prints bold
-under a rule, and its `headerGroups` as a row of captions over the columns. The auditor's signature
-line is the same line the signatories sign on.
+sum with the row above it. In a note, a sub-heading, a line that ends with a colon and the paragraph
+over a table count as headings. The document is set in Times New Roman, or in David where that is
+not installed, and prints on white paper whatever the app's theme is. The line under each statement
+prints small under the balance sheet, above who approved it, and under the retained earnings
+movement. A typed table's `totalRow` prints bold under a rule, and its `headerGroups` as a row of
+captions over the columns. The auditor's signature line is the same line the signatories sign on.
 
 **Starting a year.** A year with no settings offers where to start from: the latest earlier year
 that has settings, each of the nearest six later years that has them (a year started after the ones

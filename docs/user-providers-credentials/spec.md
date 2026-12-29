@@ -590,7 +590,7 @@ Add `CREDENTIALS_ENCRYPTION_KEY` to:
 | Raw credentials never returned to the client | GraphQL resolvers only read/return `ProviderCredentialStatus`; `getDecrypted` is `private` and only used inside providers |
 | Cross-tenant read/write blocked              | Postgres RLS `USING (owner_id = get_current_business_id())` enforced at DB layer                                          |
 | Only `business_owner` can write credentials  | `@requiresRole(role: "business_owner")` on all set/delete mutations                                                       |
-| Credentials in transit protected by TLS      | Auth0 JWT-protected GraphQL endpoint; credentials travel inside the TLS-encrypted request body                            |
+| Credentials in transit protected by TLS      | Only members reach the GraphQL fields; credentials travel inside the TLS-encrypted request body                           |
 | Resolver args not logged                     | Any structured logging middleware must redact `id`, `secret`, `apiToken` fields — add to logging redaction list           |
 | Encryption key rotation                      | Re-encrypt all rows with the new key before removing the old key; no mechanism for this is automated yet (manual process) |
 

@@ -7,19 +7,14 @@ import { TokenVerificationError, verifyAccessTokenWithKey, type AuthPrincipal } 
 /** What an access token that someone made for a program of theirs starts with. */
 const ACCESS_TOKEN_PREFIX = 'acct_pat_';
 
-// Each set fetches its keys lazily, caches them and notices when they are rotated.
-const jwksCache = new Map<string, JWTVerifyGetKey>();
-
-function getRemoteJwks(jwksUrl: string): JWTVerifyGetKey {
-  return jwksCache.getOrInsertComputed(jwksUrl, () => createRemoteJWKSet(new URL(jwksUrl)));
-}
+// Fetches the keys lazily, caches them and notices when they are rotated.
+let jwks: JWTVerifyGetKey | undefined;
 
 /**
  * Verifies the bearer token of a request. Throws `TokenVerificationError` for one that is not good.
  *
  * It is one of these:
- * - A token of Accounter's own OAuth server, for this server only.
- * - A token of Auth0, where that is still configured.
+ * - A token of the API's OAuth server, for this server only.
  * - An access token that someone made. Only the API can check it, and does: the first thing every
  *   request leads to is a call to the API for the caller's businesses (`mcp/handler.ts`).
  */
@@ -27,21 +22,17 @@ export async function verifyAccessToken(token: string): Promise<AuthPrincipal> {
   if (token.startsWith(ACCESS_TOKEN_PREFIX)) {
     return unverifiedPrincipal(token);
   }
-  const { accounterAuth, auth0, server } = env;
-  if (accounterAuth && issuerOf(token) === accounterAuth.issuerUrl) {
-    return verifyAccessTokenWithKey(token, getRemoteJwks(accounterAuth.jwksUrl), {
-      issuer: accounterAuth.issuerUrl,
-      audience: protectedResourceUrl(server.publicBaseUrl),
-      typ: 'at+jwt',
-    });
+  const { auth, server } = env;
+  // Checked again with the signature. Here it saves asking the API for keys that cannot fit.
+  if (issuerOf(token) !== auth.issuerUrl) {
+    throw new TokenVerificationError('the token is not from the configured issuer');
   }
-  if (auth0) {
-    return verifyAccessTokenWithKey(token, getRemoteJwks(auth0.jwksUrl), {
-      issuer: auth0.issuerUrl,
-      audience: auth0.audience,
-    });
-  }
-  throw new TokenVerificationError('the token is not from the configured issuer');
+  jwks ??= createRemoteJWKSet(new URL(auth.jwksUrl));
+  return verifyAccessTokenWithKey(token, jwks, {
+    issuer: auth.issuerUrl,
+    audience: protectedResourceUrl(server.publicBaseUrl),
+    typ: 'at+jwt',
+  });
 }
 
 function issuerOf(token: string): string | undefined {
@@ -66,7 +57,7 @@ function unverifiedPrincipal(token: string): AuthPrincipal {
   };
 }
 
-/** Test-only: clear the memoized JWKS resolvers. */
+/** Test-only: forget the keys. */
 export function resetJwksCache(): void {
-  jwksCache.clear();
+  jwks = undefined;
 }

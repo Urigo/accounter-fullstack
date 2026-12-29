@@ -7,7 +7,6 @@ import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type { IMarkInvitationEmailedQuery } from '../types.js';
 import { AuthRateLimitsProvider } from './auth-rate-limits.provider.js';
-import { Auth0ManagementProvider } from './auth0-management.provider.js';
 import { EmailProvider } from './email.provider.js';
 import { INVITATION_EXPIRATION_DAYS } from './invitations.provider.js';
 import { PendingInvitationsProvider } from './pending-invitations.provider.js';
@@ -37,7 +36,6 @@ export class InvitationDeliveryProvider {
     private email: EmailProvider,
     private rateLimits: AuthRateLimitsProvider,
     private pendingInvitations: PendingInvitationsProvider,
-    private auth0ManagementProvider: Auth0ManagementProvider,
   ) {}
 
   /**
@@ -45,22 +43,15 @@ export class InvitationDeliveryProvider {
    * link on, so this never throws. Call it once the invitation is committed.
    */
   public async deliver(invitation: NewInvitation): Promise<boolean> {
-    const [sent] = await Promise.all([
-      this.sendEmail(invitation).catch(error => {
-        log('error', 'invitation-email-failed', {
-          invitationId: invitation.id,
-          error: serializeError(error),
-        });
-        return false;
-      }),
-      // Left by an earlier invitation, it would keep the person from signing up with Auth0.
-      this.auth0ManagementProvider
-        .deleteInvitationUsersByEmail(invitation.email)
-        .catch(error =>
-          log('error', 'auth0-invitation-user-not-deleted', { error: serializeError(error) }),
-        ),
-    ]);
-    return sent;
+    try {
+      return await this.sendEmail(invitation);
+    } catch (error) {
+      log('error', 'invitation-email-failed', {
+        invitationId: invitation.id,
+        error: serializeError(error),
+      });
+      return false;
+    }
   }
 
   private async sendEmail({ id, businessId, email, token }: NewInvitation): Promise<boolean> {

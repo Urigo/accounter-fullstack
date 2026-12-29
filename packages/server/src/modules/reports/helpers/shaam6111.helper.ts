@@ -1182,9 +1182,7 @@ export async function getShaam6111Data(
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
       depreciation: bookDepreciation ?? depreciation.totalDepreciationYearlyAmount,
       donations: taxAmounts.donations.amount,
-      // the tax computation leaves donations out of taxable income until the section 46 credit is
-      // computed; the 6111 adds them back on 183, so 510 follows 400
-      taxableIncome: taxAmounts.taxableIncomeAmount + taxAmounts.donations.amount,
+      taxableIncome: taxAmounts.taxableIncomeAmount,
       hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
       // 585: the year's net debit of the dividend category (credit − debit, negated)
       dividendsDistributed: dividendTaxCategoryId

@@ -30,8 +30,9 @@ and the picker lists read through Relay instead of urql, and the rest is moving 
 
 ## Signing in
 
-- `src/lib/auth-mode.ts` says how a build signs people in. Screens never ask: they use `useSession`,
-  `useLogin` and `useLogout`. Every `fetch` of the API adds `API_FETCH_OPTIONS`.
+- The session is a cookie only the server can read. `opensSignedIn` (`src/lib/cookie-session.ts`)
+  says whether a page opens as somebody's, `useLogin` opens the sign-in screen and `signOut` ends
+  the session. Every `fetch` of the API adds `API_FETCH_OPTIONS` (`src/lib/auth-mode.ts`).
 - Only `UNAUTHENTICATED` leads to the sign-in screen. `AUTH_UNAVAILABLE`, or no answer at all, means
   that the server cannot tell who it is.
 - The Content Security Policy is written at build time (`security-headers.ts`). To show or call
@@ -56,8 +57,8 @@ and the picker lists read through Relay instead of urql, and the rest is moving 
 - urql has no cache: a query on it always goes to the network, and its screen refetches after its
   own mutations. (Relay has a normalized store: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
-  Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
-  to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
+  Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }` to
+  `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
   identical variables is blocked. Leave it off for updates, toggles and deletes: they are safe to
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.

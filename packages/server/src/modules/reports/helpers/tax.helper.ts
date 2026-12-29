@@ -8,6 +8,7 @@ import { BusinessTripAttendeesProvider } from '../../business-trips/providers/bu
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
+import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
@@ -294,25 +295,34 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
-  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
-  // Until that credit is computed they stay out of taxable income, which taxes them as if
-  // deducted; adding them back without the credit would overstate the tax by about rate × amount
-  const donationsFilter: FilteringOptions = {
-    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
-    negate: true,
-  };
+  // Donations (6111 line 183): not a deductible expense, so they are added back. They earn a
+  // section 46 credit instead (`computeDonationsTaxCredit`), which the year's tax is after.
+  // A category that is already added back in another role is not added back again as donations, and
+  // earns no credit
+  const donationsAddedBackApart =
+    !!donationsTaxCategoryId &&
+    donationsTaxCategoryId !== fineTaxCategoryId &&
+    donationsTaxCategoryId !== untaxableGiftsTaxCategoryId &&
+    donationsTaxCategoryId !== salaryExcessExpensesTaxCategoryId;
+  const isDonations = (financialEntityId: string) =>
+    donationsAddedBackApart && financialEntityId === donationsTaxCategoryId;
+  const donationsFilter: FilteringOptions = { rule: isDonations, negate: true };
   // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
-  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too. The
+  // same goes for the donations, here and in the filters below that go by sort code
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
       reservesSortCodes.has(sortCode) &&
       !excludedTaxCategories.includes(financialEntityId) &&
-      financialEntityId !== salaryExcessExpensesTaxCategoryId,
+      financialEntityId !== salaryExcessExpensesTaxCategoryId &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
+      nontaxableLinkageSortCodes.has(sortCode) &&
+      excludedTaxCategories.includes(financialEntityId) &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
@@ -357,10 +367,11 @@ export async function calculateTaxAmounts(
   // reduced `tax_rate` the rest of the income gets, and so is the result of securities sales. The
   // unrealized securities amounts above are not income of either rate, so they are left out here:
   // `securitiesFairValue` takes them out of the profit, and counting them here too would move
-  // them into the income taxed at `tax_rate`
+  // them into the income taxed at `tax_rate`. Donations on such a sort code are left out too: they
+  // are not deductible from either income, and the add-back takes them out of the profit
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      (regularRateIncomeSortCodes.has(sortCode) ||
+      ((regularRateIncomeSortCodes.has(sortCode) && !isDonations(taxCategoryId)) ||
         securitiesCapitalTaxCategoryIds.has(taxCategoryId)) &&
       !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
     negate: false,
@@ -428,7 +439,9 @@ export async function calculateTaxAmounts(
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        businessTripsSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        businessTripsSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -440,7 +453,9 @@ export async function calculateTaxAmounts(
   const yearlyRndExcludedRndFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        nonDeductibleRndSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        nonDeductibleRndSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -498,6 +513,7 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount +
     reserves.amount +
     nontaxableLinkage.amount +
+    donations.amount +
     securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
@@ -521,6 +537,21 @@ export async function calculateTaxAmounts(
     securitiesIncomeForeignTax,
   });
 
+  const donationsTaxCredit = computeDonationsTaxCredit({
+    year,
+    // TODO(section 46): every booked donation is taken to be to an approved institution, as the books
+    // do not say
+    donations: donations.amount,
+    // TODO(section 46): assumed that the 30% ceiling is of the income at both rates, without netting
+    // a loss at one rate against income at the other
+    taxableIncome: totalTaxableIncome(currentTax.taxBaskets),
+    // TODO(section 46): assumed that the foreign tax credit is used before this one
+    taxDue: currentTax.currentTaxExpense - currentTax.foreignTaxCredit,
+    // TODO(section 46): assumed for a preferred enterprise too, as the section names the rate of
+    // section 126(a), whatever rate the income is taxed at
+    corporateTaxRate: regularTaxRate,
+  });
+
   return {
     researchAndDevelopmentExpensesForTax,
     fines,
@@ -539,6 +570,9 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The year's tax after the credit for donations; before the foreign tax credit */
+    currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
+    donationsTaxCredit,
   };
 }
 
@@ -700,6 +734,11 @@ export type TaxBasket = {
   lossTax: number;
 };
 
+/** The taxable income of the baskets with a profit: a loss of one offsets nothing of another */
+export function totalTaxableIncome(taxBaskets: readonly Pick<TaxBasket, 'income'>[]): number {
+  return taxBaskets.reduce((total, { income }) => total + Math.max(0, income), 0);
+}
+
 function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
   const loss = Math.max(0, -income);
   const profit = Math.max(0, income);
@@ -740,7 +779,8 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ *   `computeDeferredTax`), before the foreign tax credit and before the credit for donations;
+ *   never negative.
  * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
@@ -872,13 +912,16 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
+ *
+ * `incomeOffsetByLosses` is the year's income whose tax the used asset covers, for the baskets that
+ * name their rate.
  */
 export function computeDeferredTax({
   taxBaskets,
   openingDeferredTaxAsset,
 }: {
   taxBaskets: readonly (Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
-    Partial<Pick<TaxBasket, 'capitalGainTax'>>)[];
+    Partial<Pick<TaxBasket, 'capitalGainTax' | 'rate'>>)[];
   openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
@@ -899,7 +942,8 @@ export function computeDeferredTax({
   const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
   let tax = 0;
   let utilized = 0;
-  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0 } of taxBaskets) {
+  let incomeOffsetByLosses = 0;
+  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0, rate = 0 } of taxBaskets) {
     add(deferredTaxAssetCreated, basket, toCents(lossTax));
     tax += basketTax;
     let taxLeft = basketTax;
@@ -921,6 +965,9 @@ export function computeDeferredTax({
         use(asset, taxLeft);
       }
     }
+    if (rate > 0) {
+      incomeOffsetByLosses += (basketTax - taxLeft) / rate;
+    }
   }
 
   return {
@@ -928,6 +975,7 @@ export function computeDeferredTax({
     currentTaxExpense: utilized > 0 ? Math.max(0, toCents(tax - utilized)) : tax,
     deferredTaxAssetCreated,
     deferredTaxAssetUtilized,
+    incomeOffsetByLosses,
   };
 }
 

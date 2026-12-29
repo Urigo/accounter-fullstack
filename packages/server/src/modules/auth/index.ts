@@ -4,7 +4,6 @@ import { AccessTokensProvider } from './providers/access-tokens.provider.js';
 import { ApiKeysProvider } from './providers/api-keys.provider.js';
 import { AuthFlowsProvider } from './providers/auth-flows.provider.js';
 import { AuthRateLimitsProvider } from './providers/auth-rate-limits.provider.js';
-import { Auth0ManagementProvider } from './providers/auth0-management.provider.js';
 import { AuthorizationProvider } from './providers/authorization.provider.js';
 import { BusinessUsersProvider } from './providers/business-users.provider.js';
 import { ConnectedAppsProvider } from './providers/connected-apps.provider.js';
@@ -47,7 +46,6 @@ export const authModule = createModule({
   providers: () => [
     AcceptInvitationsProvider,
     AccessTokensProvider,
-    Auth0ManagementProvider,
     AuthFlowsProvider,
     AuthRateLimitsProvider,
     // AuthContextProvider is added in the root module to avoid circular dependency

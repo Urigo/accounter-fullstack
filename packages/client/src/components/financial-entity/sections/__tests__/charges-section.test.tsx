@@ -36,7 +36,6 @@ vi.mock('../../../../relay/relay-provider.js', () => ({
 }));
 
 const userContext = {
-  username: 'user',
   context: { adminBusinessId: 'admin-business' },
 } as unknown as UserInfo;
 

@@ -35,7 +35,6 @@ function db(businessId = ownerId, connections = pool): TenantAwareDBClient {
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

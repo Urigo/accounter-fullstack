@@ -5,7 +5,6 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { UUID_REGEX } from '../../../shared/constants.js';
-import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -14,7 +13,6 @@ import type {
   IDeleteBusinessUserQuery,
   IGetBusinessMembersByBusinessIdsQuery,
   IGetBusinessUserIdentitiesQuery,
-  IGetBusinessUsersByAuth0IdsQuery,
   IGetMemberByEmailQuery,
   IInsertBusinessUserParams,
   IInsertBusinessUserQuery,
@@ -25,7 +23,6 @@ import type {
   IUpdatePendingInvitationRoleQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
-import { Auth0ManagementProvider } from './auth0-management.provider.js';
 
 // Validated auth context: business owner with a resolved tenant business id.
 type ValidatedAuthContext = NoOptionalField<AuthContext, 'user'> & {
@@ -44,57 +41,25 @@ export type BusinessUserRecord = {
   createdAt: Date;
 };
 
-// Cap on parallel Auth0 Management API lookups, to stay well within Auth0's
-// rate limits even when a business has many users.
-const AUTH0_LOOKUP_CONCURRENCY = 5;
-
-/**
- * Map over `items` running at most `limit` mappers concurrently.
- * A small pool-based limiter so we don't fan out unbounded external calls
- * (and without pulling in an extra dependency).
- */
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  mapper: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (nextIndex < items.length) {
-      const current = nextIndex++;
-      results[current] = await mapper(items[current]);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-}
-
-const getBusinessUsersByAuth0Ids = sql<IGetBusinessUsersByAuth0IdsQuery>`
-  SELECT bu.user_id, ua.auth0_user_id, bu.business_id, bu.role_id
-  FROM accounter_schema.user_accounts ua
-  JOIN accounter_schema.business_users bu ON bu.user_id = ua.id
-  WHERE ua.auth0_user_id IN $$auth0UserIds
-  ORDER BY bu.updated_at DESC;
-`;
-
 // Memberships by user id, for resolving display names. Filtered by business as well, and the exact
 // (user, business) pairs are matched in code: a user is only named within a business they belong to.
+// The invitation tells the address of someone who never signed in.
 const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
   SELECT
     bu.user_id,
     bu.business_id,
-    ua.auth0_user_id,
-    ua.email,
     ua.display_name,
-    (
-      SELECT i.email
-      FROM accounter_schema.invitations i
-      WHERE i.user_id = bu.user_id
-        AND i.business_id = bu.business_id
-      ORDER BY i.created_at DESC
-      LIMIT 1
-    ) AS fallback_email
+    COALESCE(
+      ua.email,
+      (
+        SELECT i.email
+        FROM accounter_schema.invitations i
+        WHERE i.user_id = bu.user_id
+          AND i.business_id = bu.business_id
+        ORDER BY i.created_at DESC
+        LIMIT 1
+      )
+    ) AS email
   FROM accounter_schema.business_users bu
   JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
   WHERE bu.user_id IN $$userIds
@@ -148,8 +113,8 @@ const getMemberByEmail = sql<IGetMemberByEmailQuery>`
 `;
 
 // Whoever was removed keeps their account, and can accept what is sent to an address that counts as
-// theirs. For an account with no address of its own that is what Auth0 says, so the address of any
-// login, or the one in the audit log when nobody signed in to it since logins are kept here.
+// theirs. An account without one can still get the address of any of its logins, or, when nobody
+// signed in to it since logins are kept here, the one it was known by when they were removed.
 const isRemovedMember = sql<IIsRemovedMemberQuery>`
   SELECT EXISTS (
     SELECT 1
@@ -202,23 +167,24 @@ const updatePendingInvitationRole = sql<IUpdatePendingInvitationRoleQuery>`
 `;
 
 // Strictly tenant-scoped: only rows for the current business are returned.
-// The invitation's email is a fallback for users whose own is not known here yet.
+// The invitation tells the address of someone who never signed in.
 const listBusinessUsers = sql<IListBusinessUsersQuery>`
   SELECT
     bu.user_id,
-    ua.auth0_user_id,
-    ua.email,
     ua.display_name,
     bu.role_id,
     bu.created_at,
-    (
-      SELECT i.email
-      FROM accounter_schema.invitations i
-      WHERE i.user_id = bu.user_id
-        AND i.business_id = bu.business_id
-      ORDER BY i.created_at DESC
-      LIMIT 1
-    ) AS fallback_email
+    COALESCE(
+      ua.email,
+      (
+        SELECT i.email
+        FROM accounter_schema.invitations i
+        WHERE i.user_id = bu.user_id
+          AND i.business_id = bu.business_id
+        ORDER BY i.created_at DESC
+        LIMIT 1
+      )
+    ) AS email
   FROM accounter_schema.business_users bu
   JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
   WHERE bu.business_id = $ownerId
@@ -259,23 +225,8 @@ export class BusinessUsersProvider {
   constructor(
     private db: TenantAwareDBClient,
     private authContextProvider: AuthContextProvider,
-    private auth0ManagementProvider: Auth0ManagementProvider,
     private auditLogsProvider: AuditLogsProvider,
   ) {}
-
-  private async batchBusinessUsersByAuth0Ids(auth0UserIds: readonly string[]) {
-    const businessUsers = await getBusinessUsersByAuth0Ids.run(
-      {
-        auth0UserIds: auth0UserIds ? [...auth0UserIds] : [],
-      },
-      this.db,
-    );
-    return filterByKeys(auth0UserIds, businessUsers, t => t.auth0_user_id);
-  }
-
-  public getBusinessUsersByAuth0IdsLoader = new DataLoader((auth0UserIds: readonly string[]) =>
-    this.batchBusinessUsersByAuth0Ids(auth0UserIds),
-  );
 
   private async batchMemberNames(
     keys: readonly BusinessUserKey[],
@@ -295,21 +246,12 @@ export class BusinessUsersProvider {
       this.db,
     );
 
-    // The query filters users and businesses independently, so drop the cross-matches (a requested
-    // user's membership in some other requested business) before any Auth0 lookup.
-    const requested = new Set(keys.map(businessUserKey));
-    const matches = rows.filter(row =>
-      requested.has(businessUserKey({ userId: row.user_id, businessId: row.business_id })),
+    const members = new Map<string, BusinessMemberName>(
+      rows.map(row => [
+        businessUserKey({ userId: row.user_id, businessId: row.business_id }),
+        { name: row.display_name ?? row.email },
+      ]),
     );
-
-    const members = new Map<string, BusinessMemberName>();
-    await mapWithConcurrency(matches, AUTH0_LOOKUP_CONCURRENCY, async row => {
-      const { name, email } = await this.identify(row);
-      members.set(businessUserKey({ userId: row.user_id, businessId: row.business_id }), {
-        name: name || email,
-      });
-    });
-
     return keys.map(key => members.get(businessUserKey(key)) ?? null);
   }
 
@@ -385,39 +327,13 @@ export class BusinessUsersProvider {
 
     const rows = await listBusinessUsers.run({ ownerId: authContext.tenant.businessId }, this.db);
 
-    return mapWithConcurrency(rows, AUTH0_LOOKUP_CONCURRENCY, async row => {
-      const { name, email } = await this.identify(row);
-      return {
-        id: row.user_id,
-        email: email ?? '',
-        name,
-        roleId: row.role_id,
-        createdAt: row.created_at,
-      };
-    });
-  }
-
-  /**
-   * Who a member is, as their account knows it. Auth0 fills in for someone who still signs in only
-   * with it, and the invitation for someone who never signed in.
-   */
-  private async identify(row: {
-    auth0_user_id: string | null;
-    email: string | null;
-    display_name: string | null;
-    fallback_email: string | null;
-  }): Promise<{ name: string | null; email: string | null }> {
-    const profile =
-      row.auth0_user_id && !(row.email && row.display_name)
-        ? await this.auth0ManagementProvider
-            .getUserProfileById(row.auth0_user_id)
-            // Auth0 is unavailable: make do with what is known here.
-            .catch(() => null)
-        : null;
-    return {
-      name: row.display_name || profile?.name || null,
-      email: row.email || profile?.email || row.fallback_email || null,
-    };
+    return rows.map(row => ({
+      id: row.user_id,
+      email: row.email ?? '',
+      name: row.display_name,
+      roleId: row.role_id,
+      createdAt: row.created_at,
+    }));
   }
 
   /**
@@ -452,7 +368,6 @@ export class BusinessUsersProvider {
         {
           ownerId,
           userId: user.userId,
-          auth0UserId: user.auth0UserId ?? undefined,
           action: 'USER_ROLE_CHANGED',
           entity: 'BusinessUser',
           entityId: userId,
@@ -517,7 +432,6 @@ export class BusinessUsersProvider {
         {
           ownerId: authContext.tenant.businessId,
           userId: authContext.user.userId,
-          auth0UserId: authContext.user.auth0UserId ?? undefined,
           action: 'BUSINESS_USER_REMOVED',
           entity: 'BusinessUser',
           entityId: userId,

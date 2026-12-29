@@ -8,10 +8,10 @@ Each run:
 1. drops and recreates the e2e database (`accounter_e2e` by default), migrates it to the latest
    migration and seeds it (`seed-database.ts`, data in `data.ts`);
 2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`) and
-   Accounter's own sign-in both on;
+   signing in both on;
 3. builds the client twice and serves both with `vite preview`: into `dist-e2e` (`dist-e2e-<port>`
    for a non-default `E2E_SERVER_PORT`) under dev auth, as the seeded user, and into the same name
-   with `-sessions` as a build that signs people in (`AUTH_SESSIONS=1`);
+   with `-sessions` without it, as a build that signs people in;
 4. runs `*.e2e.ts` in Chromium.
 
 Two of the files are there for changes that touch every screen, such as a shared hook or a

@@ -47,7 +47,7 @@ export function LandingAccess(): ReactElement {
             <button
               type="button"
               className={buttonClass('primary', 'lg')}
-              onClick={() => void login({ signUp: true })}
+              onClick={() => void login()}
             >
               {access.company.action}
               <ArrowRight className="rtl:rotate-180" aria-hidden="true" />

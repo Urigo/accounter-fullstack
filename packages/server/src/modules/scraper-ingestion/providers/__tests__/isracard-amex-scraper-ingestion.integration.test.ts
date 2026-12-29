@@ -47,7 +47,6 @@ function createMockAuthContextProvider(): AuthContextProvider {
         tenant: { businessId: '00000000-0000-0000-0000-000000000000' },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

@@ -92,7 +92,6 @@ const DONE_NOTE = item({
 
 function userContextWith(memberships: { businessId: string; businessName: string }[]): UserInfo {
   return {
-    username: 'uri',
     context: {
       memberships: memberships.map(membership => ({ ...membership, role: 'business_owner' })),
       activeReadScope: [GUILD_ID],

@@ -37,9 +37,9 @@ describe('authPlugin', () => {
     });
   };
 
-  it('should extract JWT token from Authorization header', async () => {
+  it('should extract an access token from the Authorization header', async () => {
     const yoga = createTestYoga();
-    const token = 'valid.jwt.token';
+    const token = 'acct_pat_of-somebody';
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
       method: 'POST',
@@ -54,7 +54,7 @@ describe('authPlugin', () => {
     const rawAuth = JSON.parse(result.data.test);
 
     expect(rawAuth).toEqual({
-      authType: 'jwt',
+      authType: 'accessToken',
       token,
     });
   });
@@ -81,9 +81,9 @@ describe('authPlugin', () => {
     });
   });
 
-  it('should prioritize JWT when both headers are present', async () => {
+  it('should prioritize the access token when both headers are present', async () => {
     const yoga = createTestYoga();
-    const token = 'jwt.token.priority';
+    const token = 'acct_pat_priority';
     const key = 'ignored-api-key';
 
     const response = await yoga.fetch('http://localhost:4000/graphql', {
@@ -100,7 +100,7 @@ describe('authPlugin', () => {
     const rawAuth = JSON.parse(result.data.test);
 
     expect(rawAuth).toEqual({
-      authType: 'jwt',
+      authType: 'accessToken',
       token,
     });
   });
@@ -250,7 +250,7 @@ describe('authPlugin', () => {
       headers: {
         'Content-Type': 'application/json',
         'X-Dev-Auth': 'dev-user',
-        Authorization: 'Bearer ignored.jwt.token',
+        Authorization: 'Bearer acct_pat_ignored',
       },
       body: JSON.stringify({ query: '{ test }' }),
     });
@@ -275,8 +275,8 @@ describe('authPlugin', () => {
       secureCookies: true,
       mcp: { resourceUrl: 'https://mcp.accounter.test/mcp', serverSecret: 's'.repeat(32) },
     };
-    const jwtFrom = (iss: string, claims: object = {}) =>
-      [{ alg: 'RS256' }, { iss, ...claims }]
+    const jwtFrom = (iss: string) =>
+      [{ alg: 'RS256' }, { iss }]
         .map(part => Buffer.from(JSON.stringify(part)).toString('base64url'))
         .join('.') + '.signature';
     const OURS = jwtFrom(signIn.publicUrl);
@@ -305,37 +305,22 @@ describe('authPlugin', () => {
     it('an access token that someone made', async () => {
       const token = `acct_pat_${'a'.repeat(43)}`;
       expect(await rawAuthOf(token)).toEqual({ authType: 'accessToken', token });
-      // Also where people still sign in with Auth0.
-      expect(await rawAuthOf(token, {}, {})).toEqual({ authType: 'accessToken', token });
     });
 
-    it('a token of Auth0', async () => {
-      const token = jwtFrom('https://accounter.auth0.test/');
-      expect(await rawAuthOf(token)).toEqual({ authType: 'jwt', token });
-      expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual({ authType: 'jwt', token });
-      expect(await rawAuthOf('not a token')).toEqual({ authType: 'jwt', token: 'not a token' });
-    });
-
-    it('a token that Auth0 gave an assistant, once the web app is known', async () => {
-      const auth0 = { webClientId: 'web-app' };
-      const issuer = 'https://accounter.auth0.test/';
-      // The claim with the app's name depends on the token profile that the API has at Auth0.
-      for (const claim of ['azp', 'client_id']) {
-        const ofWebApp = jwtFrom(issuer, { [claim]: 'web-app' });
-        expect(await rawAuthOf(ofWebApp, {}, { auth0 })).toEqual({
-          authType: 'jwt',
-          token: ofWebApp,
-        });
-
-        const token = jwtFrom(issuer, { [claim]: 'an-assistant' });
-        expect(await rawAuthOf(token, { 'X-Agent-Client': 'Claude' }, { auth0 })).toEqual({
-          authType: 'auth0App',
-          token,
-        });
-        expect(await rawAuthOf(token, {}, { auth0 })).toEqual({ authType: null, token: null });
+    it('one that somebody else gave out, which is nobody here', async () => {
+      const nobody = { authType: null, token: null };
+      for (const token of [jwtFrom('https://login.example.com/'), jwtFrom(''), 'not a token']) {
+        expect(await rawAuthOf(token)).toEqual(nobody);
+        expect(await rawAuthOf(token, FROM_MCP_SERVER)).toEqual(nobody);
+        // Nor does it fall back to other credentials of the request.
+        expect(await rawAuthOf(token, { 'X-API-Key': 'key' })).toEqual(nobody);
       }
-      const ofUnknownApp = jwtFrom(issuer);
-      expect(await rawAuthOf(ofUnknownApp, {}, { auth0 })).toEqual({ authType: null, token: null });
+    });
+
+    it("an assistant's token on a server without the MCP server, which is nobody either", async () => {
+      expect(
+        await rawAuthOf(OURS, FROM_MCP_SERVER, { signIn: { ...signIn, mcp: null } }),
+      ).toEqual({ authType: null, token: null });
     });
 
     it("an assistant's token, only from the MCP server and only as an agent", async () => {
