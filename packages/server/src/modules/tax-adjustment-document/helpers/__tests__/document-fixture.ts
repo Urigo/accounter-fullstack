@@ -71,7 +71,7 @@ export function form6111Of(amounts: DocumentAmounts): NonNullable<DocumentInput[
     hasPreferredTaxRate: false,
   });
   const line = (code: number) => entries.find(entry => entry.code === code)!.amount;
-  return { profit: line(100), taxableIncome: line(500), donations: 0 };
+  return { profit: line(100), taxableIncome: line(500) };
 }
 
 export function documentInput(overrides: Partial<DocumentInput> = {}): DocumentInput {
