@@ -24,6 +24,8 @@ type StatementLine<Year> = {
   isTotal?: boolean;
   /** The amount is a rate, as a fraction */
   isRate?: boolean;
+  /** The line is left out when it is zero in every year of the file */
+  hideWhenZero?: boolean;
 };
 
 const PROFIT_AND_LOSS_LINES: readonly StatementLine<ProfitAndLossReportYearProto>[] = [
@@ -105,6 +107,12 @@ const TAX_LINES: readonly StatementLine<TaxReportYearProto>[] = [
     records: year => year.nontaxableLinkage.records,
   },
   {
+    label: 'Donations',
+    amount: year => year.donations.amount,
+    records: year => year.donations.records,
+    hideWhenZero: true,
+  },
+  {
     label: 'Securities fair value and currency revaluation (unrealized)',
     amount: year => year.securitiesFairValue.amount,
     records: year => year.securitiesFairValue.records,
@@ -159,10 +167,13 @@ type AccountRow = {
 
 /** `years` are the report year, then the comparison years, as on the screen */
 function statementSheets<Year extends { year: number }>(
-  lines: readonly StatementLine<Year>[],
+  allLines: readonly StatementLine<Year>[],
   years: readonly Year[],
   { currency, entities, sortCodes }: StatementContext,
 ): XlsxSheet[] {
+  const lines = allLines.filter(
+    line => !line.hideWhenZero || years.some(year => line.amount(year) !== 0),
+  );
   const accountNames = new Map(entities.map(({ id, name }) => [id, name]));
   const sortCodeNames = new Map(sortCodes.map(({ key, name }) => [key, name]));
   const accountName = (id: string) => accountNames.get(id) ?? id;

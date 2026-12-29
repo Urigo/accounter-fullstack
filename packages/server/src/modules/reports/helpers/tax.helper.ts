@@ -294,25 +294,33 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
-  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
-  // Until that credit is computed they stay out of taxable income, which taxes them as if
-  // deducted; adding them back without the credit would overstate the tax by about rate × amount
-  const donationsFilter: FilteringOptions = {
-    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
-    negate: true,
-  };
+  // Donations (6111 line 183): not a deductible expense, so they are added back. They earn a
+  // section 46 credit instead, which is not computed: the year's tax is before that credit.
+  // A category that is already added back in another role is not added back again as donations
+  const donationsAddedBackApart =
+    !!donationsTaxCategoryId &&
+    donationsTaxCategoryId !== fineTaxCategoryId &&
+    donationsTaxCategoryId !== untaxableGiftsTaxCategoryId &&
+    donationsTaxCategoryId !== salaryExcessExpensesTaxCategoryId;
+  const isDonations = (financialEntityId: string) =>
+    donationsAddedBackApart && financialEntityId === donationsTaxCategoryId;
+  const donationsFilter: FilteringOptions = { rule: isDonations, negate: true };
   // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
-  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too. The
+  // same goes for the donations, here and in the filters below that go by sort code
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
       reservesSortCodes.has(sortCode) &&
       !excludedTaxCategories.includes(financialEntityId) &&
-      financialEntityId !== salaryExcessExpensesTaxCategoryId,
+      financialEntityId !== salaryExcessExpensesTaxCategoryId &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
+      nontaxableLinkageSortCodes.has(sortCode) &&
+      excludedTaxCategories.includes(financialEntityId) &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
@@ -428,7 +436,9 @@ export async function calculateTaxAmounts(
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        businessTripsSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        businessTripsSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -440,7 +450,9 @@ export async function calculateTaxAmounts(
   const yearlyRndExcludedRndFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        nonDeductibleRndSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        nonDeductibleRndSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -498,6 +510,7 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount +
     reserves.amount +
     nontaxableLinkage.amount +
+    donations.amount +
     securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;

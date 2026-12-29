@@ -197,6 +197,8 @@ export type TaxReportYearProto = {
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
   nontaxableLinkage: CommentaryProto;
+  /** Added back; the section 46 credit for them is not computed */
+  donations: CommentaryProto;
   /** The unrealized securities fair value gain or loss, taken out of taxable income */
   securitiesFairValue: CommentaryProto;
 

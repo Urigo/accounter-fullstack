@@ -189,6 +189,7 @@ export const REPORTS: ReportDefinition[] = [
             salaryExcessExpensesAmount ${AMOUNT}
             reserves ${COMMENTARY}
             nontaxableLinkage ${COMMENTARY}
+            donations ${COMMENTARY}
             securitiesFairValue ${COMMENTARY}
             capitalLoss ${AMOUNT}
             capitalLossOffset ${AMOUNT}

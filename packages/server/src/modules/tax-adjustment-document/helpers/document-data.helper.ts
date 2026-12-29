@@ -52,7 +52,7 @@ export async function loadDocumentInput(
       reserves: taxAmounts.reserves.amount,
       nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
-      // what `getShaam6111Data` gives line 183 and adds to line 500
+      // what `getShaam6111Data` gives line 183
       donations: taxAmounts.donations.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       taxRate: taxAmounts.taxRate,

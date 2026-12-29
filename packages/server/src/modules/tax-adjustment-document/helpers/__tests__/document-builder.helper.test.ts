@@ -128,8 +128,8 @@ describe('buildDocument: the table', () => {
 });
 
 describe('buildDocument: donations', () => {
-  // the tax report's taxable income leaves the donations out; form 6111 adds them to line 500
-  const DONATIONS = { ...AMOUNTS, donations: 700 };
+  // the tax report's taxable income includes them, as line 500 of form 6111 does
+  const DONATIONS = { ...AMOUNTS, donations: 700, taxableIncome: AMOUNTS.taxableIncome + 700 };
 
   it('prints a row for them, in the taxable income and in the part at the company rate', () => {
     const model = buildDocument(
@@ -157,14 +157,11 @@ describe('buildDocument: donations', () => {
     ]);
     expect(model.table.rows.find(row => row.key === 'donations')?.label).toBe('הוצאות בגין תרומות');
     expect(failing(model)).toEqual([]);
-    expect(check(model, 'adds-up').message).toBe(
-      'The profit with the adjustments comes to the tax report’s taxable income with the donations added back.',
-    );
   });
 
   it('adds up in whole shekels when they have agorot', () => {
     const model = buildDocument(
-      documentInput({ amounts: { ...AMOUNTS, donations: 700.3 } }),
+      documentInput({ amounts: { ...AMOUNTS, donations: 700.3, taxableIncome: AMOUNTS.taxableIncome + 700.3 } }),
     );
     expect(check(model, 'adds-up').status).toBe('PASS');
     expect(check(model, 'shown-sums').status).toBe('PASS');
@@ -178,7 +175,7 @@ describe('buildDocument: donations', () => {
   ])("prints the taxable income of form 6111's own lines: %s", (_, donations) => {
     // Whole shekels but for the donations: the form rounds its lines 150 and 190 apart, which can
     // move line 500 by a shekel whether or not there are donations
-    const amounts = { ...AMOUNTS, businessTripsExcess: 2500, reserves: -4000, donations };
+    const amounts = { ...AMOUNTS, businessTripsExcess: 2500, reserves: -4000, donations, taxableIncome: AMOUNTS.taxableIncome + donations };
     // the lines as `getShaam6111Data` builds them from the tax report's amounts
     const lines = buildTaxAdjustmentEntries({
       profitBeforeTax: amounts.profitBeforeTax,
@@ -192,7 +189,7 @@ describe('buildDocument: donations', () => {
       nontaxableLinkage: amounts.nontaxableLinkage,
       securitiesFairValue: amounts.securitiesFairValue,
       donations,
-      taxableIncome: amounts.taxableIncome + donations,
+      taxableIncome: amounts.taxableIncome,
       hasPreferredTaxRate: true,
     });
     const line = (code: number) => lines.find(entry => entry.code === code)?.amount ?? 0;
@@ -210,9 +207,6 @@ describe('buildDocument: donations', () => {
   it('prints no row in a year without them', () => {
     const model = buildDocument(documentInput());
     expect(model.table.rows.map(row => row.key)).not.toContain('donations');
-    expect(check(model, 'adds-up').message).toBe(
-      'The profit with the adjustments comes to the tax report’s taxable income.',
-    );
   });
 
   it('takes the caption the settings give', () => {
@@ -238,7 +232,7 @@ describe('buildDocument: donations', () => {
   it('deducts a net refund, as line 200 of form 6111 does', () => {
     const model = buildDocument(
       documentInput({
-        amounts: { ...NO_AMOUNTS, profitBeforeTax: 1000, donations: -200, taxableIncome: 1000 },
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: 1000, donations: -200, taxableIncome: 800 },
       }),
     );
     expect(printed(model)).toEqual([
@@ -256,7 +250,7 @@ describe('buildDocument: donations', () => {
   it('reduces the loss of a loss year', () => {
     const model = buildDocument(
       documentInput({
-        amounts: { ...NO_AMOUNTS, profitBeforeTax: -8000, donations: 500, taxableIncome: -8000 },
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: -8000, donations: 500, taxableIncome: -7500 },
       }),
     );
     expect(printed(model)).toEqual([
@@ -275,7 +269,7 @@ describe('buildDocument: donations', () => {
   it("prints a taxable income when they exceed the year's loss", () => {
     const model = buildDocument(
       documentInput({
-        amounts: { ...NO_AMOUNTS, profitBeforeTax: -300, donations: 500, taxableIncome: -300 },
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: -300, donations: 500, taxableIncome: 200 },
       }),
     );
     const total = model.table.rows.find(row => row.key === 'taxableIncome');
@@ -283,36 +277,28 @@ describe('buildDocument: donations', () => {
     expect(failing(model)).toEqual([]);
   });
 
-  it("leaves the loss check on the tax report's own amounts", () => {
-    // the tax is computed on a loss of 500 beside an income of 1,000, whatever is added back here
-    const model = buildDocument(
-      documentInput({
-        amounts: {
-          ...NO_AMOUNTS,
-          profitBeforeTax: 500,
-          donations: 600,
-          taxableIncome: -500,
-          taxRate: 0.075,
-          specialTaxableIncome: 1000,
-        },
-      }),
-    );
-    expect(failing(model)).toEqual(['loss-presentation']);
-    expect(check(model, 'loss-presentation').details).toEqual([
-      'The income at one tax rate is a loss (-500.00) while the income at the other is a profit (1,000.00).',
-    ]);
-  });
-
-  it('names an adjustment the table does not print, with the donations added back', () => {
-    const model = buildDocument(
-      documentInput({ amounts: { ...DONATIONS, taxableIncome: DONATIONS.taxableIncome + 700 } }),
-    );
-    expect(check(model, 'adds-up')).toMatchObject({
+  it('decides the loss check on the income after them, the one the tax is computed on', () => {
+    const lossCheck = (donations: number) =>
+      check(
+        buildDocument(
+          documentInput({
+            amounts: {
+              ...NO_AMOUNTS,
+              profitBeforeTax: 500,
+              donations,
+              taxableIncome: -500 + donations,
+              taxRate: 0.075,
+              specialTaxableIncome: 1000,
+            },
+          }),
+        ),
+        'loss-presentation',
+      );
+    expect(lossCheck(600).status).toBe('PASS');
+    expect(lossCheck(200)).toMatchObject({
       status: 'FAIL',
-      message:
-        'The rows of the table do not add up to the tax report’s taxable income with the donations added back.',
       details: [
-        "The profit with the adjustments printed here differs from the tax report's taxable income with the donations added back by -700.00: the tax report has an adjustment this document does not print.",
+        'The income at one tax rate is a loss (-300.00) while the income at the other is a profit (1,000.00).',
       ],
     });
   });

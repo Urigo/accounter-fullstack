@@ -46,6 +46,8 @@ export default gql`
     reserves: ReportCommentary!
     " non-taxable linkage differences: sort code 990 accounts that are tax-excluded, with the sign reversed "
     nontaxableLinkage: ReportCommentary!
+    " donations (תרומות), added back: the admin context's donations tax category, the amount form 6111 reports on line 183; a net refund is negative. The tax credit for donations (section 46) is not computed: annualTaxExpense is before it "
+    donations: ReportCommentary!
     " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
     securitiesFairValue: ReportCommentary!
 
@@ -59,7 +61,7 @@ export default gql`
     specialTaxableIncome: ReportCommentary!
     " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
-    " current tax for the year, before a loss carried from earlier years is used and before foreignTaxCredit; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
+    " current tax for the year, before a loss carried from earlier years is used, before foreignTaxCredit and before the section 46 credit for donations, which is not computed; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
     annualTaxExpense: FinancialAmount!
     " total taxable loss for the year as a positive amount, or 0: taxableIncomeLoss plus specialTaxableIncomeLoss plus capitalLoss "
     taxableLoss: FinancialAmount!

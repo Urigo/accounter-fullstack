@@ -59,7 +59,9 @@ describe('the final copy', () => {
     expect(final).toEqual(stored);
     expect(final.table.rows.map(row => row.key)).not.toContain('donations');
 
-    const live = buildDocument(documentInput({ amounts: { ...AMOUNTS, donations: 700 } }));
+    const live = buildDocument(documentInput({
+ amounts: { ...AMOUNTS, donations: 700, taxableIncome: AMOUNTS.taxableIncome + 700 },
+ }));
     expect(live.table.rows.map(row => row.key)).toContain('donations');
     expect(differsFromFinal(live, final)).toBe(true);
     // and in a year without donations nothing printed changed

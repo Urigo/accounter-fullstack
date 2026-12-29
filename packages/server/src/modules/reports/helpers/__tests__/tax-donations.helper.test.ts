@@ -13,10 +13,9 @@ import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpe
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
 
 /*
- * Donations are not a deductible expense: they earn a section 46 credit instead. The credit is not
- * computed yet, so the donations category of the admin context is collected for 6111 line 183 but
- * kept out of taxable income (adding it back without the credit would overstate the tax). All
- * values are made up.
+ * Donations are not a deductible expense: the donations category of the admin context is added back
+ * to taxable income once, as 6111 line 183 does. The section 46 credit they earn is not computed.
+ * All values are made up.
  */
 
 const DONATIONS = 'tax-category-donations';
@@ -84,47 +83,55 @@ const RECORDS = [record(BANK, INCOME, 1000), record(DONATIONS, BANK, 200)];
 const PROFIT_BEFORE_TAX = 800;
 
 describe('calculateTaxAmounts with donations', () => {
-  it('collects donations without adding them back to taxable income', async () => {
-    const result = await calculateTaxAmounts(
-      mockInjector(adminContext(DONATIONS)),
+  const compute = (session: AdminContext, records = RECORDS, given?: AdminContext) =>
+    calculateTaxAmounts(
+      mockInjector(session),
       2025,
-      RECORDS,
-      0,
-      0,
-      PROFIT_BEFORE_TAX,
-    );
-
-    expect(result.donations.amount).toBeCloseTo(200, 6);
-    expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
-  });
-
-  it('collects nothing when no donations category is set', async () => {
-    const result = await calculateTaxAmounts(
-      mockInjector(adminContext(null)),
-      2025,
-      RECORDS,
-      0,
-      0,
-      PROFIT_BEFORE_TAX,
-    );
-
-    expect(result.donations.amount).toBe(0);
-    expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
-  });
-
-  it("uses the given admin context's category, not the session's", async () => {
-    const result = await calculateTaxAmounts(
-      mockInjector(adminContext(null)),
-      2025,
-      RECORDS,
+      records,
       0,
       0,
       PROFIT_BEFORE_TAX,
       undefined,
-      adminContext(DONATIONS),
+      given,
     );
 
+  it('adds donations back to taxable income once, and to the tax', async () => {
+    const result = await compute(adminContext(DONATIONS));
     expect(result.donations.amount).toBeCloseTo(200, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    // 23% of 1,000: before the section 46 credit, which is not computed
+    expect(result.currentTaxExpense).toBeCloseTo(230, 6);
+  });
+
+  it('collects nothing when no donations category is set', async () => {
+    const result = await compute(adminContext(null));
+    expect(result.donations.amount).toBe(0);
     expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(184, 6);
+  });
+
+  it("uses the given admin context's category, not the session's", async () => {
+    const result = await compute(adminContext(null), RECORDS, adminContext(DONATIONS));
+    expect(result.donations.amount).toBeCloseTo(200, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+  });
+
+  it.each(['fineTaxCategoryId', 'untaxableGiftsTaxCategoryId', 'salaryExcessExpensesTaxCategoryId'])(
+    'counts a category that is also %s once',
+    async role => {
+      const context = adminContext(DONATIONS);
+      Object.assign(context.general.taxCategories, { [role]: DONATIONS });
+      const result = await compute(context);
+      expect(result.donations.amount).toBe(0);
+      expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    },
+  );
+
+  it('counts donations on a reserves sort code once, as donations', async () => {
+    const onReserves = { ...record(DONATIONS, BANK, 200), debit_entity_sort_code1: 931 };
+    const result = await compute(adminContext(DONATIONS), [RECORDS[0]!, onReserves]);
+    expect(result.reserves.amount).toBe(0);
+    expect(result.donations.amount).toBeCloseTo(200, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
   });
 });
