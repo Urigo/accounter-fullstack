@@ -484,12 +484,27 @@ function mismatches(model: StatementsModel, from: StatementsSettings): string[] 
   return found;
 }
 
-/** The figures that are a shekel or more away from their exact amount. */
+/** The figures that may carry a shekel: the closing balance, where it is counted, and opens. */
+const CARRYING = new Set([
+  'retained',
+  'equity',
+  'retainedEarningsMovement.closing',
+  'retainedEarningsMovement.opening',
+]);
+
+/**
+ * The figures that are a shekel or more away from their exact amount: two or more for those that
+ * carry the difference, and any that is not its own rounding for the year's result.
+ */
 const farFigures = (model: StatementsModel): string[] =>
   rowsOf(model).flatMap(row =>
     [row.current, row.prior]
       .filter((figure): figure is Figure => figure !== null)
-      .filter(figure => Math.abs(figure.shown - figure.exact) >= 1)
+      .filter(({ shown, exact }) =>
+        row.key === 'netProfit' || row.key === 'retainedEarningsMovement.profit'
+          ? shown !== Math.sign(exact) * Math.round(Math.abs(exact)) + 0
+          : Math.abs(shown - exact) >= (CARRYING.has(row.key) ? 2 : 1),
+      )
       .map(figure => `${row.key}: ${figure.exact} prints ${figure.shown}`),
   );
 
@@ -647,19 +662,19 @@ describe('a chain of years', () => {
     }
     expect(texts(first, 'retained')).toEqual(['201', null]);
     expect(texts(second, 'retainedEarningsMovement.opening')[0]).toBe('201');
-    expect(texts(second, 'retained')).toEqual(['1,201', '201']);
-    expect(texts(third, 'retainedEarningsMovement.opening')).toEqual(['1,201', '201']);
+    expect(texts(second, 'retained')).toEqual(['1,202', '201']);
+    expect(texts(third, 'retainedEarningsMovement.opening')).toEqual(['1,202', '201']);
     // 1,501.79
-    expect(texts(third, 'retained')).toEqual(['1,502', '1,201']);
-    expect(texts(third, 'netProfit')).toEqual(['301', '1,000']);
+    expect(texts(third, 'retained')).toEqual(['1,502', '1,202']);
+    expect(texts(third, 'netProfit')).toEqual(['300', '1,001']);
   });
 
-  it('prints the result that leads from the opening balance to the closing one', () => {
-    // 200.50 opens as 201 and 1,201.49 closes as 1,201, so the result of 1,000.99 prints 1,000:
-    // the furthest a result prints from its amount, and still under a shekel
+  it('closes at what the opening balance and the result add up to', () => {
+    // 200.50 opens as 201 and the result of 1,000.99 prints 1,001, so 1,201.49 closes as 1,202
     const model = statementsOf(2025, statementsOf(2024));
-    expect(rowOf(model, 'netProfit').current).toEqual({ exact: 1000.99, shown: 1000, text: '1,000' });
-    expect(texts(model, 'retainedEarningsMovement.profit')[0]).toBe('1,000');
+    expect(rowOf(model, 'netProfit').current).toEqual({ exact: 1000.99, shown: 1001, text: '1,001' });
+    expect(texts(model, 'retainedEarningsMovement.profit')[0]).toBe('1,001');
+    expect(rowOf(model, 'retained').current).toEqual({ exact: 1201.49, shown: 1202, text: '1,202' });
   });
 });
 

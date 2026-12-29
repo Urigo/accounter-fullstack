@@ -20,6 +20,11 @@ export type RoundedAmount = {
   amount: number;
   /** the whole shekels the figure prints whatever the others do: it was decided elsewhere */
   fixed?: number;
+  /**
+   * how many shekels beyond the two whole numbers around its amount the figure may print, either
+   * way, when the others leave it no nearer one; none when omitted
+   */
+  room?: number;
 };
 
 /** A figure that is the sum of others: the figure `id` prints must be what `terms` add up to. */
@@ -37,12 +42,56 @@ const SAME_DISTANCE = 1e-7;
 type Term = { id: string; factor: number };
 
 /**
+ * The sums that hold in the exact amounts, by the id of the figure, each term once with what it
+ * counts for. No rounding makes the others add up.
+ */
+function relationsOf(
+  amounts: readonly RoundedAmount[],
+  sums: readonly RoundedSum[],
+): Map<string, Term[][]> {
+  const exact = new Map(amounts.map(({ id, amount }) => [id, amount]));
+  const relations = new Map<string, Term[][]>();
+  for (const sum of sums) {
+    if (!exact.has(sum.id) || sum.terms.some(term => !exact.has(term.id))) {
+      continue;
+    }
+    const factors = new Map<string, number>();
+    for (const term of sum.terms) {
+      factors.set(term.id, (factors.get(term.id) ?? 0) + term.sign);
+    }
+    const terms = [...factors]
+      .filter(([id, factor]) => factor !== 0 && id !== sum.id)
+      .map(([id, factor]) => ({ id, factor }));
+    const total = terms.reduce((acc, term) => acc + term.factor * exact.get(term.id)!, 0);
+    if (terms.length === 0 || !sameAmount(total, exact.get(sum.id)!)) {
+      continue;
+    }
+    relations.set(sum.id, [...(relations.get(sum.id) ?? []), terms]);
+  }
+  return relations;
+}
+
+/** How many of the sums the whole shekels do not meet. */
+const countUnmet = (
+  relations: ReadonlyMap<string, readonly Term[][]>,
+  shown: ReadonlyMap<string, number>,
+): number =>
+  [...relations]
+    .flatMap(([id, sumsOfId]) => sumsOfId.map(terms => ({ id, terms })))
+    .filter(
+      ({ id, terms }) =>
+        terms.reduce((total, term) => total + term.factor * shown.get(term.id)!, 0) !==
+        shown.get(id),
+    ).length;
+
+/**
  * The whole shekels every figure prints, by id.
  *
  * - A figure prints one of the two whole numbers its exact amount lies between, so it is never a
  *   whole shekel or more away from the exact amount. An amount that is a whole number of shekels
  *   prints as it is, and an amount of nothing (under half an agora) prints zero: neither is ever
- *   given a shekel of another row.
+ *   given a shekel of another row. Only a figure with `room` may go past the two, and only as far
+ *   as the figures around it make it; an amount of nothing prints zero there too.
  * - A figure that nothing adds up prints its own rounding, half away from zero.
  * - The rows a sum adds up start from their own rounding. When they then add up to more or less
  *   than the figure of the sum, the difference goes, a shekel a row, to the rows whose exact amount
@@ -51,8 +100,8 @@ type Term = { id: string; factor: number };
  *   amounts the row that comes first.
  * - Before a figure is decided, what the rows under it can add up to is worked out, down to the
  *   last row, with the figures that are already fixed as they are. The figure is chosen within
- *   that, so a figure that is fixed further down (the opening balance of the retained earnings, a
- *   prior-year override) is met where the amounts allow it.
+ *   that, so a figure that is fixed further down (the year's result, the opening balance of the
+ *   retained earnings, a prior-year override) is met where the amounts allow it.
  * - A sum whose exact amount is not what its terms add up to is left alone: no rounding makes it
  *   add up. So is a sum that fixed figures leave no way to meet: its rows print their own
  *   rounding. The checks name both.
@@ -69,35 +118,14 @@ export function roundTogether(
   const position = new Map(amounts.map((amount, index) => [amount.id, index]));
   const exactOf = (id: string): number => byId.get(id)!.amount;
 
-  // The sums that hold in the exact amounts, each term once with what it counts for.
-  const relations = new Map<string, Term[][]>();
-  const isTerm = new Set<string>();
-  for (const sum of sums) {
-    if (!byId.has(sum.id) || sum.terms.some(term => !byId.has(term.id))) {
-      continue;
-    }
-    const factors = new Map<string, number>();
-    for (const term of sum.terms) {
-      factors.set(term.id, (factors.get(term.id) ?? 0) + term.sign);
-    }
-    const terms = [...factors]
-      .filter(([id, factor]) => factor !== 0 && id !== sum.id)
-      .map(([id, factor]) => ({ id, factor }));
-    const total = terms.reduce((acc, term) => acc + term.factor * exactOf(term.id), 0);
-    if (terms.length === 0 || !sameAmount(total, exactOf(sum.id))) {
-      continue;
-    }
-    relations.set(sum.id, [...(relations.get(sum.id) ?? []), terms]);
-    for (const term of terms) {
-      isTerm.add(term.id);
-    }
-  }
+  const relations = relationsOf(amounts, sums);
+  const isTerm = new Set([...relations.values()].flat(2).map(term => term.id));
 
   const shown = new Map<string, number>();
 
-  /** The whole numbers a figure may print by its own amount: the two it lies between. */
+  /** The whole numbers a figure may print by its own amount: the two it lies between, and its room. */
   const own = (id: string): [number, number] => {
-    const { amount, fixed } = byId.get(id)!;
+    const { amount, fixed, room = 0 } = byId.get(id)!;
     if (fixed !== undefined) {
       return [fixed, fixed];
     }
@@ -106,10 +134,10 @@ export function roundTogether(
     }
     // An amount that is whole shekels to the agora prints as it is: 100.004 is 100.00.
     if (wholeAgorot(amount) % 100 === 0) {
-      return [wholeShekels(amount), wholeShekels(amount)];
+      return [wholeShekels(amount) - room, wholeShekels(amount) + room];
     }
     const shekels = amount / 100;
-    return [Math.floor(shekels + WHOLE), Math.ceil(shekels - WHOLE)];
+    return [Math.floor(shekels + WHOLE) - room, Math.ceil(shekels - WHOLE) + room];
   };
 
   // What a figure may print so that the rows under it can still add up to it. Worked out again
@@ -264,21 +292,13 @@ export function roundTogether(
   // totals. Where a row is counted in sums that are not one inside the other (a subtotal beside
   // the totals that shares rows with them), a sum met first can leave a later one no way to add
   // up although figures that meet both exist. Then they are searched for.
-  const isMet = (figures: ReadonlyMap<string, number>): boolean =>
-    [...relations].every(([id, sumsOfId]) =>
-      sumsOfId.every(
-        terms =>
-          terms.reduce((total, term) => total + term.factor * figures.get(term.id)!, 0) ===
-          figures.get(id),
-      ),
-    );
-  if (isMet(shown)) {
+  if (countUnmet(relations, shown) === 0) {
     return shown;
   }
   return searchFigures() ?? shown;
 
   /**
-   * Figures that meet every sum, each one of the two whole numbers its amount lies between, or
+   * Figures that meet every sum, each one of the whole numbers its amount lets it print, or
    * null when there are none (or too many ways to look through). The figures of the pass above
    * are tried first, in the order they were decided, so the result stays as near to it as the
    * sums allow.
@@ -347,7 +367,10 @@ export function roundTogether(
       const id = decidedOrder[index]!;
       const [low, high] = bounds.get(id)!;
       const first = within(shown.get(id)!, [low, high]);
-      for (const value of [first, first === low ? high : low]) {
+      const values = Array.from({ length: high - low + 1 }, (_, index) => low + index).sort(
+        (one, other) => Math.abs(one - first) - Math.abs(other - first),
+      );
+      for (const value of values) {
         if (tries-- <= 0) {
           return null;
         }
@@ -378,20 +401,165 @@ export function roundTogether(
  *    which is the opening balance plus the result less the dividend.
  * 5. The result of the movement is the result row of the profit and loss.
  *
- * So the balance sheet is rounded first, from its totals down to the retained earnings; the
- * movement then gives the result, and the profit and loss is rounded from its result up to its
- * first row. What each figure can print is worked out before the figure above it is chosen
- * (`roundTogether`), so the chain is met from the total of the balance sheet down to the last
- * expense.
+ * The year's result is never moved to make the others add up: it prints its own amount, rounded to
+ * the nearest shekel, in every place. The retained earnings carry the difference:
  *
- * @param fixed figures that are decided elsewhere, in whole shekels: the opening balance of the
- *   retained earnings as the prior year printed it, and the overrides of a prior column
+ * - The year opens at the figure the prior year closed with in print, and closes at what that, the
+ *   result and the dividend add up to. The rest of the balance sheet is rounded around it.
+ * - When the closing balance cannot print one of the two whole numbers around its amount, it (with
+ *   the equity totals above it) may print one shekel further, so it is always under two shekels
+ *   from its amount.
+ * - When the figures still cannot add up (the rest of the balance sheet is whole shekels), or the
+ *   closing balance would be further off, the opening balance is rounded as any row, and prints
+ *   another figure than the prior year closed with. This keeps what is carried from growing from
+ *   year to year.
  */
 export function roundColumn(
   settings: StatementsSettings,
   column: YearColumn,
-  fixed: ReadonlyMap<string, number> = new Map(),
+  options: {
+    /** figures that are decided elsewhere, in whole shekels: the overrides of a prior column */
+    fixed?: ReadonlyMap<string, number>;
+    /** what the prior year's retained earnings closed with in print, when the year opens at it */
+    openedAt?: number;
+  } = {},
+): {
+  /** the whole shekels each figure prints */
+  shown: Map<string, number>;
+  /** whether the opening balance prints another figure than `openedAt`, so that the rest adds up */
+  openingMoved: boolean;
+} {
+  const { openedAt } = options;
+  const fixed = new Map([
+    ...resultShown(settings, column, options.fixed),
+    ...(options.fixed ?? []),
+  ]);
+  const { amounts, sums } = figuresOf(settings, column, fixed);
+  const openingKey = RETAINED_EARNINGS_ROW_KEYS.opening;
+  const carrying = carryingKeys(settings);
+
+  /** The opening balance at a figure, unless an override already decides it. */
+  const openingAt = (figure: number): RoundedAmount[] =>
+    amounts.map(amount =>
+      amount.id === openingKey && amount.fixed === undefined
+        ? { ...amount, fixed: figure }
+        : amount,
+    );
+  const withRoom = (list: readonly RoundedAmount[]): RoundedAmount[] =>
+    list.map(amount => (carrying.has(amount.id) ? { ...amount, room: 1 } : amount));
+  const attempts: RoundedAmount[][] = [];
+  if (openedAt !== undefined) {
+    attempts.push(openingAt(openedAt), withRoom(openingAt(openedAt)));
+  } else if (column.roll && column.roll.opening !== null) {
+    // Nothing ties the opening balance: its own rounding, where the rest can add up around it.
+    attempts.push(openingAt(wholeShekels(column.roll.opening)));
+  }
+  attempts.push(amounts);
+  const relations = relationsOf(amounts, sums);
+  let best: { shown: Map<string, number>; unmet: number } | null = null;
+  // The first that adds up. A column that never does (its amounts do not) takes the one that
+  // misses the fewest sums, the earlier one first.
+  for (const attempt of attempts) {
+    const shown = roundTogether(attempt, sums);
+    const unmet = countUnmet(relations, shown);
+    if (best === null || unmet < best.unmet) {
+      best = { shown, unmet };
+    }
+    if (unmet === 0) {
+      break;
+    }
+  }
+  const { shown } = best!;
+  const opening = shown.get(openingKey);
+  return {
+    shown,
+    openingMoved: openedAt !== undefined && opening !== undefined && opening !== openedAt,
+  };
+}
+
+/**
+ * The year's result in whole shekels, by the row of the profit and loss and by the row of the
+ * movement: its own amount rounded to the nearest shekel. An override of either is left to decide
+ * what the other prints.
+ */
+function resultShown(
+  settings: StatementsSettings,
+  column: YearColumn,
+  overridden: ReadonlyMap<string, number> = new Map(),
 ): Map<string, number> {
+  const result = new Map<string, number>();
+  const { profitAndLoss, roll } = column;
+  const movementKey = RETAINED_EARNINGS_ROW_KEYS.profit;
+  const rowKey =
+    settings.retainedEarnings?.profitKey ??
+    settings.statements.profitAndLoss.findLast(row => row.kind === 'total')?.key;
+  if (
+    !profitAndLoss ||
+    rowKey === undefined ||
+    overridden.has(rowKey) ||
+    overridden.has(movementKey)
+  ) {
+    return result;
+  }
+  result.set(rowKey, wholeShekels(profitAndLoss.amounts.get(rowKey) ?? 0));
+  if (roll && roll.profit !== null) {
+    result.set(movementKey, wholeShekels(roll.profit));
+  }
+  return result;
+}
+
+/**
+ * The figures that hold the closing balance of the retained earnings: the movement's, the item of
+ * the balance sheet, and the sums that count it, up to the total its side closes with. That total
+ * is not one of them: it prints what the other side prints.
+ */
+function carryingKeys(settings: StatementsSettings): Set<string> {
+  const { retainedEarnings } = settings;
+  if (!retainedEarnings) {
+    return new Set();
+  }
+  const rows = settings.statements.balanceSheet;
+  const closing = closingTotals(rows);
+  const keys = new Set<string>([
+    RETAINED_EARNINGS_ROW_KEYS.closing,
+    retainedEarnings.balanceSheetKey,
+  ]);
+  for (let size = 0; size !== keys.size;) {
+    size = keys.size;
+    for (const row of rows) {
+      if (
+        (row.kind === 'subtotal' || row.kind === 'total') &&
+        row.key !== closing.debit &&
+        row.key !== closing.credit &&
+        row.terms.some(term => keys.has(term.key))
+      ) {
+        keys.add(row.key);
+      }
+    }
+  }
+  return keys;
+}
+
+/** The row each side of the balance sheet closes with: its last total. */
+function closingTotals(rows: StatementsSettings['statements']['balanceSheet']): {
+  debit?: string;
+  credit?: string;
+} {
+  const totals: { debit?: string; credit?: string } = {};
+  for (const row of rows) {
+    if (row.kind === 'total') {
+      totals[row.side] = row.key;
+    }
+  }
+  return totals;
+}
+
+/** The amounts of a column and the sums they add up in. */
+function figuresOf(
+  settings: StatementsSettings,
+  column: YearColumn,
+  fixed: ReadonlyMap<string, number>,
+): { amounts: RoundedAmount[]; sums: RoundedSum[] } {
   const amounts: RoundedAmount[] = [];
   const sums: RoundedSum[] = [];
   const add = (id: string, amount: number): void => {
@@ -423,13 +591,7 @@ export function roundColumn(
   }
 
   if (column.balanceSheet) {
-    // The row each side closes with: its last total.
-    const totals: { debit?: string; credit?: string } = {};
-    for (const row of settings.statements.balanceSheet) {
-      if (row.kind === 'total') {
-        totals[row.side] = row.key;
-      }
-    }
+    const totals = closingTotals(settings.statements.balanceSheet);
     if (totals.debit && totals.credit) {
       sums.push({ id: totals.debit, terms: [{ id: totals.credit, sign: 1 }] });
     }
@@ -473,10 +635,18 @@ export function roundColumn(
     }
   }
 
-  return roundTogether(amounts, sums);
+  return { amounts, sums };
 }
 
 /** Whether a whole number of shekels is one of the two an amount in agorot lies between. */
 export function isRoundingOf(shown: number, agorot: number): boolean {
   return Math.abs(shown - agorot / 100) < 1 - WHOLE;
+}
+
+/**
+ * Whether a whole number of shekels is one the retained earnings may print for an amount in
+ * agorot, with the shekel they may carry for the figures around them (`roundColumn`).
+ */
+export function isCarriedRoundingOf(shown: number, agorot: number): boolean {
+  return Math.abs(shown - agorot / 100) < 2 - WHOLE;
 }

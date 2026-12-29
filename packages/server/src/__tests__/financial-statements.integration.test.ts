@@ -1452,12 +1452,13 @@ describe('financial statements', () => {
     const { balanceSheet, profitAndLoss, retainedEarnings, notes } = await statementsOf(YEAR);
 
     // The headline figures, written out: they follow from the fixture's story.
-    // The year's result is the figure that takes the retained earnings from their opening
-    // balance to the 126,877 of the balance sheet: (124,204) + 441,081 - 190,000.
-    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח נקי השנה', '441,081', '220,009']);
+    // The year's result prints its own rounding, and the retained earnings close at what the
+    // movement adds up to: (124,204) + 441,082 - 190,000 is 126,878.
+    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח נקי השנה', '441,082', '220,009']);
     expect(printed([rowOf(profitAndLoss.rows, 'incomeTax')])).toEqual([
       // the profit of 2024 was covered by the loss of 2023: no tax that year
-      ['מיסים על הכנסה', '94,652', '-'],
+      // 94,651.64: the profit before tax of 535,733 less the result of 441,082
+      ['מיסים על הכנסה', '94,651', '-'],
     ]);
     expect(printed([rowOf(profitAndLoss.rows, 'financeIncome')])).toEqual([
       // the dollar fell during 2025
@@ -1468,13 +1469,13 @@ describe('financial statements', () => {
     ]);
     expect(printed([rowOf(balanceSheet.rows, 'retainedEarnings')])).toEqual([
       // retained earnings this year, after an accumulated loss last year
-      ['יתרת עודפים', '126,877', '(124,204)'],
+      ['יתרת עודפים', '126,878', '(124,204)'],
     ]);
     expect(printed(retainedEarnings!.rows)).toEqual([
       ['יתרת עודפים ליום 1 בינואר', '(124,204)', '(344,213)'],
-      ['רווח נקי לשנה', '441,081', '220,009'],
+      ['רווח נקי לשנה', '441,082', '220,009'],
       ['דיבידנד שחולק בשנה', '(190,000)', '-'],
-      ['יתרת עודפים ליום 31 בדצמבר', '126,877', '(124,204)'],
+      ['יתרת עודפים ליום 31 בדצמבר', '126,878', '(124,204)'],
     ]);
 
     // The whole balance sheet: no digital assets and no long-term investments, so neither prints.

@@ -18,13 +18,15 @@ import {
   type ModelRow,
   type StatementsModel,
 } from './statements-model.helper.js';
-import { isRoundingOf, roundColumn } from './statements-rounding.helper.js';
+import { isCarriedRoundingOf, isRoundingOf, roundColumn } from './statements-rounding.helper.js';
 import {
+  agorotOf,
   figureOf,
   fillVariables,
   paragraphsOf,
   shownText,
   textVariables,
+  wholeAgorot,
   wholeShekels,
   type ZeroText,
 } from './statements-text.helper.js';
@@ -93,6 +95,12 @@ export type StatementsPresentation = Pick<
   columns: YearColumn[];
   /** the columns as they print: the year, then the prior year when it is shown */
   printedColumns: PrintedColumn[];
+  /**
+   * What the prior year's retained earnings closed with in print, when the year opens at the same
+   * amount and prints it a shekel away, because the printed figures could not add up otherwise;
+   * null when the opening balance was not moved.
+   */
+  openingMovedFrom: number | null;
   /** the prior-year figure of every row that prints one, once per key */
   priorRows: PrintedPrior[];
   /**
@@ -233,7 +241,7 @@ export function presentStatements(computation: StatementsComputation): Statement
   }
   const priorRounded = computation.priorFinal
     ? null
-    : roundColumn(settings, computation.prior, overridesShown);
+    : roundColumn(settings, computation.prior, { fixed: overridesShown }).shown;
   const priorShown = (key: string, books: number): number =>
     priorRounded?.get(key) ?? wholeShekels(books);
 
@@ -277,20 +285,28 @@ export function presentStatements(computation: StatementsComputation): Statement
 
   // The retained earnings open the year at the figure the prior year closed with in print: the
   // one its column shows here, or the one its own statements printed. A figure the opening
-  // balance of the books cannot round to is not taken: the checks name that difference.
-  const openingShown = new Map<string, number>();
+  // balance of the books cannot round to is not taken: the checks name that difference. The
+  // closing balance may have carried a shekel (`roundColumn`), so where the amount is the same
+  // one, the figure may be a shekel further off.
+  let openedAt: number | undefined;
   const openingExact = current.roll?.opening ?? null;
   if (retainedEarnings && openingExact !== null) {
-    const closedAt = hasComparatives
-      ? statementPrior('balanceSheet', retainedEarnings.balanceSheetKey)?.figure.shown
+    const { balanceSheetKey } = retainedEarnings;
+    const closed = hasComparatives
+      ? statementPrior('balanceSheet', balanceSheetKey)?.figure
       : computation.priorFinal
-        ? printedCurrentFigures(computation.priorFinal).get(retainedEarnings.balanceSheetKey)?.shown
-        : priorRounded?.get(retainedEarnings.balanceSheetKey);
-    if (closedAt !== undefined && isRoundingOf(closedAt, openingExact)) {
-      openingShown.set(RETAINED_EARNINGS_ROW_KEYS.opening, closedAt);
+        ? printedCurrentFigures(computation.priorFinal).get(balanceSheetKey)
+        : figureOf(openingExact, '-', priorShown(balanceSheetKey, openingExact));
+    if (
+      closed &&
+      (isRoundingOf(closed.shown, openingExact) ||
+        (agorotOf(closed.exact) === wholeAgorot(openingExact) &&
+          isCarriedRoundingOf(closed.shown, openingExact)))
+    ) {
+      openedAt = closed.shown;
     }
   }
-  const currentRounded = roundColumn(settings, current, openingShown);
+  const { shown: currentRounded, openingMoved } = roundColumn(settings, current, { openedAt });
   const currentShown = (key: string, amount: number): number =>
     currentRounded.get(key) ?? wholeShekels(amount);
 
@@ -708,6 +724,7 @@ export function presentStatements(computation: StatementsComputation): Statement
     // The books of a prior year that was finalized were checked when it was.
     columns: hasComparatives && !priorFinal ? [current, computation.prior] : [current],
     printedColumns,
+    openingMovedFrom: openingMoved ? (openedAt ?? null) : null,
     priorRows: [...priorRows.values()],
     priorIsPresented:
       hasComparatives &&

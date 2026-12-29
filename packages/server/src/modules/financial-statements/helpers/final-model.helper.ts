@@ -190,8 +190,11 @@ export function finalizeConflict(
     : 'finalized';
 }
 
-/** Whether a whole number of shekels is a rounding of an amount in shekels: under a shekel away. */
-const isRoundingOf = (figure: Figure): boolean => Math.abs(figure.shown - figure.exact) < 1;
+/**
+ * Whether the whole shekels of a figure can be the rounding of its amount: under a shekel away, or
+ * under two for the retained earnings, which may carry a shekel (`isCarriedRoundingOf`).
+ */
+const isRoundingOf = (figure: Figure): boolean => Math.abs(figure.shown - figure.exact) < 2;
 
 /**
  * Whether the document as computed now says something else than the copy that was finalized: a

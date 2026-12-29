@@ -392,8 +392,9 @@ here; the exact amounts are not touched, and the checks that compare amounts com
 What follows from it:
 
 - Every figure prints one of the two whole numbers its exact amount lies between, so no figure is a
-  whole shekel or more away from its amount. Most print as they would on their own; a row that takes
-  a difference can print the other one, so 1,350.40 can print 1,351.
+  whole shekel or more away from its amount. (The retained earnings alone may go one further,
+  below.) Most print as they would on their own; a row that takes a difference can print the other
+  one, so 1,350.40 can print 1,351.
 - An amount of nothing (under half an agora) prints zero and an amount of whole shekels prints as it
   is. Neither is ever given a shekel of another row. Whole shekels are judged to the agora, as the
   exact amount prints: 100.004 is 100.00 and prints 100.
@@ -409,14 +410,30 @@ The sums of a column are one chain, met in this order:
    note is the item's own figure. (A table block with typed numbers is the user's text and prints as
    typed.)
 4. The retained earnings item of the balance sheet is the closing balance of the movement. The
-   opening balance is the figure the prior year closed with in print (below), and the dividend is
-   rounded as any row. What is left is the year's result.
+   opening balance is the figure the prior year closed with in print (below), the year's result is
+   its own rounding, and the dividend is rounded as any row.
 5. The result of the movement is the result row of the profit and loss, which is spread over the
    rows above it in the same way.
 
-So the balance sheet is rounded first and the profit and loss last, and the year's result is what
-ties them: it is the figure that makes the retained earnings movement end at the retained earnings
-of the balance sheet.
+**The year's result is never moved.** It prints its exact amount rounded to the nearest shekel, half
+away from zero, in the profit and loss and in the movement, in the year and in a prior column that
+is computed from the books. (Without a movement in the settings, the result is the last total of the
+profit and loss.) The retained earnings carry the difference:
+
+- The closing balance is the opening balance plus the result less the dividend, as they print. With
+  201 for an opening 200.50 and 1,001 for a result of 1,000.99, a closing balance of 1,201.49 prints
+  1,202. The other rows of the balance sheet are rounded around it.
+- When that is not one of the two whole numbers the closing balance lies between, the closing
+  balance, the retained earnings item and the equity totals that count it may print one shekel
+  further: always under two shekels from the amount. No other row has this room.
+- When the figures still cannot add up, because the rest of the balance sheet is whole shekels or
+  the closing balance would be further off, the opening balance is rounded as any row and prints
+  another figure than the prior year closed with. `opening-retained-earnings` says so, as `INFO`.
+  This keeps what is carried from growing from year to year.
+
+Only the result has this rule. The profit before tax above it is a row like any other, and can print
+the other whole shekel when the taxes on income have agorot. Line 100 of form 6111 is the profit
+before tax as the sum of lines that the form rounds one by one, so it can differ from both.
 
 Before a figure is chosen, what the rows under it can add up to is worked out all the way down, with
 the figures that are already fixed as they are. The figure is chosen within that. So the chain is
@@ -434,18 +451,19 @@ one whole number it can print, the equity and the totals above it are chosen wit
 - The retained earnings open the year at the figure the prior year closed with in print: the figure
   the prior column shows for the retained earnings item, or the one the finalized statements printed
   when the column is turned off. It is taken when it is one of the two whole numbers the opening
-  balance of the books lies between. A figure further away is not taken (the opening balance is then
-  rounded as any row) and the checks name the difference.
+  balance of the books lies between, or, when the prior year closed at the same exact amount, one
+  shekel further, which the closing balance may have carried. A figure further away is not taken
+  (the opening balance is then rounded as any row) and the checks name the difference.
 - A prior column computed from the books is not tied to an opening balance of its own: the document
   holds no figure for the year before it. So while year N-1 is not finalized, the comparatives of
-  year N can print its result a shekel away from what the draft of N-1 itself prints, where N-1
-  opens at a figure its own prior year printed. Finalizing N-1 ends that: its figures are then
-  printed as they are.
+  year N can print its retained earnings, and the rows rounded around them, a shekel away from what
+  the draft of N-1 itself prints, where N-1 opens at a figure its own prior year printed. Finalizing
+  N-1 ends that: its figures are then printed as they are.
 
 **When two demands conflict.** A figure that is fixed wins over a sum: a figure of the finalized
-prior year, an override, and the opening balance are never changed to make a sum add up. A sum is
-also left alone when its exact amount is not what its rows add up to, since no rounding makes it add
-up. The rows of a sum that cannot be met print their own rounding: none of them is moved a shekel
+prior year, an override, and the year's result are never changed to make a sum add up. A sum is also
+left alone when its exact amount is not what its rows add up to, since no rounding makes it add up.
+The rows of a sum that cannot be met print their own rounding: none of them is moved a shekel
 towards a figure they cannot add up to. `shown-sums` names the place: as a failure in a column this
 document rounds, and for information in a prior column that prints finalized figures or overrides.
 
@@ -459,10 +477,11 @@ by two), and `shown-sums` fails for those; the remedy is to change one of the su
 so that they no longer cross.
 
 **A year that was finalized before this rule.** Its final copy prints each figure rounded on its
-own, and the draft of the same books now prints some figures the other whole shekel. That is not a
-change of the books or the settings: `differsFromFinal` does not count a figure whose exact amount
-is the same and whose two printed figures are both roundings of it. The final copy keeps printing as
-it was finalized; finalizing the year again prints it by this rule.
+own, or a result that took the difference, and the draft of the same books now prints some figures
+another whole shekel. That is not a change of the books or the settings: `differsFromFinal` does not
+count a figure whose exact amount is the same and whose two printed figures are both roundings of
+it. The final copy keeps printing as it was finalized; finalizing the year again prints it by this
+rule.
 
 ## Prior year
 
@@ -633,10 +652,12 @@ What each one looks at:
   printed no movement), whatever `comparatives` says. Without them it is the closing balance of the
   prior year's movement as the books give it. The amounts are compared, and so are the figures as
   they print in whole shekels. It is `FAIL` when either differs, with both amounts, the difference,
-  and where the closing balance came from; `PASS` with a note when the books have no figures up to
-  the end of the prior year; `INFO` when the settings have no movement, or the finalized statements
-  print no retained earnings. `retained-earnings` is another thing: that the movement of a year ends
-  at the balance sheet of the same year.
+  and where the closing balance came from; `INFO` when the amounts are equal and the rounding had to
+  print the opening balance another whole shekel for the year to add up ([Rounding](#rounding));
+  `PASS` with a note when the books have no figures up to the end of the prior year; `INFO` when the
+  settings have no movement, or the finalized statements print no retained earnings.
+  `retained-earnings` is another thing: that the movement of a year ends at the balance sheet of the
+  same year.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
   there is no movement, and is `INFO` when there is neither. Its details name what explains a
   difference: a row with a figure that no sum leading to the result counts, a profit and loss

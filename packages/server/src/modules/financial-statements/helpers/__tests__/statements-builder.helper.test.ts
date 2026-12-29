@@ -123,13 +123,15 @@ describe('buildStatements: the whole document', () => {
       ['סה"כ נכסים שוטפים', '4,851', '3,300'],
       ['סה"כ נכסים', '4,851', '3,300'],
       ['התחייבויות שוטפות', null, null],
-      ['ספקים', '850', '800'],
+      // 850.20: takes the shekel that a closing balance of 1,950 leaves
+      ['ספקים', '851', '800'],
       ['זכאים', '1,050', '400'],
-      ['סה"כ התחייבויות', '1,900', '1,200'],
+      ['סה"כ התחייבויות', '1,901', '1,200'],
       ['הון', null, null],
       ['הון מניות', '1,000', '1,000'],
-      ['יתרת עודפים', '1,951', '1,100'],
-      ['סה"כ הון', '2,951', '2,100'],
+      // 1,950.50: what the movement adds up to (1,100 + 1,350 - 500)
+      ['יתרת עודפים', '1,950', '1,100'],
+      ['סה"כ הון', '2,950', '2,100'],
       ['סה"כ התחייבויות והון', '4,851', '3,300'],
     ]);
     expect(model.balanceSheet.rows.map(row => row.kind)).toEqual([
@@ -154,8 +156,8 @@ describe('buildStatements: the whole document', () => {
   it('keeps the exact amount beside the rounded one', () => {
     expect(rowOf(model.balanceSheet.rows, 'retained').current).toEqual({
       exact: 1950.5,
-      shown: 1951,
-      text: '1,951',
+      shown: 1950,
+      text: '1,950',
     });
     expect(rowOf(model.balanceSheet.rows, 'customers').prior).toEqual({
       exact: 2000.4,
@@ -166,21 +168,21 @@ describe('buildStatements: the whole document', () => {
 
   it('prints the profit and loss and the retained earnings movement', () => {
     expect(printed(model.profitAndLoss.rows)).toEqual([
-      ['הכנסות', '3,001', '2,000'],
+      // 3,000.60, less 1,400.20: the rows add up to the result, which prints its own rounding
+      ['הכנסות', '3,000', '2,000'],
       ['הוצאות', '1,400', '1,100'],
-      // 1,600.40 and 1,350.40: the result is what the retained earnings of the balance sheet
-      // leave for it (1,951 - 1,100 + 500), and the rows above it add up to that
-      ['רווח לפני מיסים', '1,601', '900'],
+      ['רווח לפני מיסים', '1,600', '900'],
       ['מיסים על הכנסה', '250', '100'],
-      ['רווח לתקופה', '1,351', '800'],
+      // 1,350.40
+      ['רווח לתקופה', '1,350', '800'],
     ]);
     expect(model.retainedEarnings?.title).toBe('תנועה ביתרת העודפים');
     expect(printed(model.retainedEarnings!.rows)).toEqual([
       ['יתרה לתחילת השנה', '1,100', '300'],
-      ['רווח לשנה', '1,351', '800'],
+      ['רווח לשנה', '1,350', '800'],
       // a deduction, and nothing was distributed in 2024
       ['דיבידנד', '(500)', '-'],
-      ['יתרה לסוף השנה', '1,951', '1,100'],
+      ['יתרה לסוף השנה', '1,950', '1,100'],
     ]);
     expect(model.retainedEarnings!.rows.map(row => row.kind)).toEqual([
       'item',
@@ -446,20 +448,18 @@ describe('buildStatements: amounts', () => {
       // 301.00 exactly
       ['סה"כ נכסים שוטפים', '301', null],
       ['סה"כ נכסים', '301', null],
-      ['זכאים', '1', null],
-      ['סה"כ התחייבויות', '1', null],
       ['הון מניות', '-', null],
-      // 300.50, beside creditors of 0.50 that print 1
-      ['יתרת עודפים', '300', null],
-      ['סה"כ הון', '300', null],
+      // the result of 300.50 prints 301, so the creditors of 0.50 beside it round to nothing
+      ['יתרת עודפים', '301', null],
+      ['סה"כ הון', '301', null],
       ['סה"כ התחייבויות והון', '301', null],
     ]);
     expect(rowOf(model.balanceSheet.rows, 'retained').current?.exact).toBe(300.5);
     expect(printed(model.profitAndLoss.rows)).toEqual([
+      // 301.00, less expenses of 0.50 that round to nothing beside the result
       ['הכנסות', '301', null],
-      ['הוצאות', '1', null],
-      ['רווח לפני מיסים', '300', null],
-      ['רווח לתקופה', '300', null],
+      ['רווח לפני מיסים', '301', null],
+      ['רווח לתקופה', '301', null],
     ]);
     expect(checkOf(model, 'balance-sheet-equal').status).toBe('PASS');
     expect(checkOf(model, 'shown-sums')).toEqual({
@@ -610,31 +610,31 @@ describe('buildStatements: a loss', () => {
 
   it('prints the loss in brackets, under the label for a negative amount', () => {
     expect(printed(model.profitAndLoss.rows)).toEqual([
-      ['הכנסות', '3,001', '2,000'],
+      ['הכנסות', '3,000', '2,000'],
       ['הוצאות', '6,400', '1,100'],
       // the current year decides the label; the prior year was a profit
-      // -3,399.60 and -3,649.60: what the retained earnings of the balance sheet leave
-      ['הפסד לפני מיסים', '(3,399)', '900'],
+      // -3,399.60 and -3,649.60
+      ['הפסד לפני מיסים', '(3,400)', '900'],
       ['מיסים על הכנסה', '250', '100'],
-      ['הפסד לתקופה', '(3,649)', '800'],
+      ['הפסד לתקופה', '(3,650)', '800'],
     ]);
     expect(rowOf(model.profitAndLoss.rows, 'netProfit').current).toEqual({
       exact: -3649.6,
-      shown: -3649,
-      text: '(3,649)',
+      shown: -3650,
+      text: '(3,650)',
     });
   });
 
   it('carries the loss to retained earnings', () => {
     expect(printed([rowOf(model.balanceSheet.rows, 'retained')])).toEqual([
       // -3,049.50, beside liabilities of 6,900.20 and a total of 4,851
-      ['יתרת הפסד', '(3,049)', '1,100'],
+      ['יתרת הפסד', '(3,050)', '1,100'],
     ]);
     expect(printed(model.retainedEarnings!.rows)).toEqual([
       ['יתרה לתחילת השנה', '1,100', '300'],
-      ['הפסד לשנה', '(3,649)', '800'],
+      ['הפסד לשנה', '(3,650)', '800'],
       ['דיבידנד', '(500)', '-'],
-      ['יתרה לסוף השנה', '(3,049)', '1,100'],
+      ['יתרה לסוף השנה', '(3,050)', '1,100'],
     ]);
     expect(statuses(model)).toMatchObject(ALL_PASS);
   });
@@ -684,9 +684,9 @@ describe('buildStatements: the prior year', () => {
     expect(model.priorSource).toBe('none');
     expect(printed(model.retainedEarnings!.rows)).toEqual([
       ['יתרה לתחילת השנה', '1,100', null],
-      ['רווח לשנה', '1,351', null],
+      ['רווח לשנה', '1,350', null],
       ['דיבידנד', '(500)', null],
-      ['יתרה לסוף השנה', '1,951', null],
+      ['יתרה לסוף השנה', '1,950', null],
     ]);
     // a year that is not printed is not checked: the customers of 2024 alone would not fail it
     expect(statuses(model)).toMatchObject(ALL_PASS);
@@ -706,9 +706,9 @@ describe('buildStatements: the prior year', () => {
     );
     expect(printed(model.retainedEarnings!.rows)).toEqual([
       ['יתרה לתחילת השנה', '1,060', '300'],
-      ['רווח לשנה', '1,351', '800'],
+      ['רווח לשנה', '1,350', '800'],
       ['דיבידנד', '(500)', '(40)'],
-      ['יתרה לסוף השנה', '1,911', '1,060'],
+      ['יתרה לסוף השנה', '1,910', '1,060'],
     ]);
     expect(checkOf(model, 'retained-earnings').status).toBe('PASS');
   });
