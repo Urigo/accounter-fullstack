@@ -29,6 +29,7 @@ import {
   claimingRowsOf,
   indexTemplate,
 } from '../../financial-statements/helpers/statements-claims.helper.js';
+import { wholeProfitOfShekels } from '../../financial-statements/helpers/statements-text.helper.js';
 import {
   loadStatementTemplateNames,
   loadStatementTemplates,
@@ -1261,7 +1262,7 @@ export async function getShaam6111Data(
   );
 
   const profitLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;
-  const booksProfitBeforeTax = Math.round(profitBeforeTax.amount);
+  const booksProfitBeforeTax = wholeProfitOfShekels(profitBeforeTax.amount);
   // each 6666 line is rounded to the shekel on its own: only a gap beyond that is a mapping problem
   if (
     !profitAndLossMatchesBooks(profitAndLoss, profitBeforeTax.amount, profitAndLossRoundedLines)

@@ -1,3 +1,4 @@
+import { buildTaxAdjustmentEntries } from '../../../reports/helpers/shaam6111-computation.helper.js';
 import type { DocumentAmounts, DocumentInput } from '../document-builder.helper.js';
 import { starterDocumentSettings, type DocumentSettings } from '../settings.helper.js';
 
@@ -58,6 +59,19 @@ export function readySettings(year = 2025): DocumentSettings {
       signatories: [{ name: 'Dana Example', title: 'דירקטור' }],
     },
   };
+}
+
+/** Lines 100 and 500 as form 6111 itself computes them from the same amounts. */
+export function form6111Of(amounts: DocumentAmounts): NonNullable<DocumentInput['form6111']> {
+  const { businessTripsExcess, salaryExcess, ...same } = amounts;
+  const entries = buildTaxAdjustmentEntries({
+    ...same,
+    businessTripsExcessExpenses: businessTripsExcess,
+    salaryExcessExpenses: salaryExcess,
+    hasPreferredTaxRate: false,
+  });
+  const line = (code: number) => entries.find(entry => entry.code === code)!.amount;
+  return { profit: line(100), taxableIncome: line(500) };
 }
 
 export function documentInput(overrides: Partial<DocumentInput> = {}): DocumentInput {

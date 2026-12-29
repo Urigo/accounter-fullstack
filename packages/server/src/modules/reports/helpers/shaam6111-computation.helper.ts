@@ -45,6 +45,7 @@ import {
   SECTION_1_51,
   TAX_ADJUSTMENT_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
+import { wholeProfitOfShekels } from '../../financial-statements/helpers/statements-text.helper.js';
 import { balanceSide } from './dynamic-report-sign-split.helper.js';
 
 export type Shaam6111Entry = {
@@ -589,8 +590,7 @@ function leafAmounts(
   }
   const rounded: CodeAmounts = new Map();
   for (const [code, amount] of raw) {
-    // `+ 0` normalizes -0, so a zero line never renders as "-0"
-    rounded.set(code, Math.round(amount) + 0);
+    rounded.set(code, wholeProfitOfShekels(amount));
   }
   return rounded;
 }
@@ -762,7 +762,7 @@ export function buildBalanceSheetEntries(
     balanceSheetOppositeSideCode,
     BALANCE_SHEET_NETTED_GROUPS,
   );
-  map.set(9980, (map.get(9980) ?? 0) + Math.round(cumulativeRetainedProfit));
+  map.set(9980, (map.get(9980) ?? 0) + wholeProfitOfShekels(cumulativeRetainedProfit));
   applyRules(map, BALANCE_SHEET_SUMMARY_RULES);
 
   const roundingResidue = (map.get(8888) ?? 0) - (map.get(9999) ?? 0);
@@ -915,7 +915,7 @@ export function excessExpensesAddBack(amounts: {
   salaryExcessExpenses: number;
 }): number {
   return Math.max(
-    Math.round(amounts.businessTripsExcessExpenses + amounts.salaryExcessExpenses),
+    wholeProfitOfShekels(amounts.businessTripsExcessExpenses + amounts.salaryExcessExpenses),
     0,
   );
 }
@@ -947,16 +947,17 @@ export function excessExpensesAddBack(amounts: {
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
   // 110, 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
   // rounding leaves of 182 and 183, stay with the other adjustments
-  const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
-  const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
+  const taxDebtFinancing = Math.max(wholeProfitOfShekels(inputs.nontaxableLinkage), 0);
+  const donations = Math.max(wholeProfitOfShekels(inputs.donations ?? 0), 0);
   const excessExpenses = excessExpensesAddBack(inputs);
   // What line 110 leaves of the excess expenses: a net refund (a deduction), or what rounding 110
   // left (under a shekel, of either sign)
   const excessExpensesRemainder =
     inputs.businessTripsExcessExpenses + inputs.salaryExcessExpenses - excessExpenses;
   // SHAAM takes no negative amount on 120 / 130: a year whose reversals exceed its charge reports 0
-  const depreciation = Math.max(Math.round(inputs.depreciation ?? 0), 0);
-  const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
+  const depreciation = Math.max(wholeProfitOfShekels(inputs.depreciation ?? 0), 0);
+  const accountingProfit =
+    inputs.profitAndLossTotal ?? wholeProfitOfShekels(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
   const adjustmentsBeforeExcessExpenses = [
     inputs.researchAndDevelopmentAddBack,
@@ -986,15 +987,15 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   const net = adjustments.reduce((a, b) => a + b, 0);
   // Rounded so that 190 − 200 is the rounded net: 400 and 500 stay on the books' taxable income.
   // Rounding never decreases with its argument, so 200 can't go negative.
-  const additionsRounded = Math.round(additions);
-  const deductionsRounded = additionsRounded - Math.round(net);
+  const additionsRounded = wholeProfitOfShekels(additions);
+  const deductionsRounded = additionsRounded - wholeProfitOfShekels(net);
 
   const map: CodeAmounts = new Map([
     [100, accountingProfit],
     [110, excessExpenses],
     [120, depreciation],
     [130, depreciation],
-    [150, Math.round(inputs.reserves)],
+    [150, wholeProfitOfShekels(inputs.reserves)],
     [182, taxDebtFinancing],
     [183, donations],
     [190, additionsRounded],
@@ -1002,9 +1003,9 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   ]);
   // 2.6: with no IFRS adjustments, 104 equals 100
   map.set(104, map.get(100)!);
-  const preferredRateIncome = Math.round(inputs.taxableIncome);
+  const preferredRateIncome = wholeProfitOfShekels(inputs.taxableIncome);
   map.set(510, inputs.hasPreferredTaxRate ? Math.max(preferredRateIncome, 0) : 0);
-  map.set(585, Math.max(Math.round(inputs.dividendsDistributed ?? 0), 0));
+  map.set(585, Math.max(wholeProfitOfShekels(inputs.dividendsDistributed ?? 0), 0));
   applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
   const overrides = new Map(
     [...(inputs.overrides ?? [])].filter(([code]) => isOverridableTaxAdjustmentCode(code)),
@@ -1012,7 +1013,7 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   if (overrides.size > 0) {
     const computedTaxableIncome = map.get(500) ?? 0;
     for (const [code, amount] of overrides) {
-      map.set(code, Math.round(amount));
+      map.set(code, wholeProfitOfShekels(amount));
     }
     // Tax depreciation is taken as equal to book depreciation: a manual 120 alone carries 130 with
     // it, so the two keep cancelling. A manual 130 stands on its own
