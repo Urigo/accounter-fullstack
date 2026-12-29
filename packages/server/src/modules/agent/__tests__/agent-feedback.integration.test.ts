@@ -7,6 +7,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, RLS_TEST_ROLE } from '../../../__tests__/helpers/rls-role.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable, testDbConfig } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -306,11 +307,12 @@ beforeAll(async () => {
     [OUTSIDE_USER_ID, OUTSIDE_OWNER_ID, 'business_owner', null, '0 seconds'],
   ];
   for (const [userId, businessId, roleId, auth0UserId, age] of memberships) {
+    await ensureUserAccount(pool, userId, auth0UserId);
     await pool.query(
       `INSERT INTO ${qualifyTable('business_users')}
-         (user_id, business_id, role_id, auth0_user_id, updated_at)
-       VALUES ($1, $2, $3, $4, now() - $5::interval)`,
-      [userId, businessId, roleId, auth0UserId, age],
+         (user_id, business_id, role_id, updated_at)
+       VALUES ($1, $2, $3, now() - $4::interval)`,
+      [userId, businessId, roleId, age],
     );
   }
   await pool.query(

@@ -150,6 +150,28 @@ export async function listOwners(
 }
 
 /**
+ * Makes the replay user a business owner of every owner in `owners`. A membership belongs to an
+ * account, but a clone migrated by an older version of the code may not have the accounts table yet.
+ */
+async function addReplayUser(client: pg.Client, owners: string[]): Promise<void> {
+  const { rows } = await client.query<{ exists: boolean }>(
+    `SELECT to_regclass('accounter_schema.user_accounts') IS NOT NULL AS exists`,
+  );
+  if (rows[0]?.exists) {
+    await client.query(
+      `INSERT INTO accounter_schema.user_accounts (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`,
+      [REPLAY_USER_ID],
+    );
+  }
+  await client.query(
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
+     ON CONFLICT (user_id, business_id) DO NOTHING`,
+    [REPLAY_USER_ID, owners],
+  );
+}
+
+/**
  * Makes a clone ready for a replayed server, after its migrations ran:
  * - the replay role can read and write it, through row-level security;
  * - the replay user is a business owner of every owner in `owners`;
@@ -196,12 +218,7 @@ export async function prepareClone(
        ON CONFLICT (id) DO NOTHING`,
       [owners],
     );
-    await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
-       SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
-       ON CONFLICT (user_id, business_id) DO NOTHING`,
-      [REPLAY_USER_ID, owners],
-    );
+    await addReplayUser(client, owners);
     for (const table of (await adminContextTables(client)).withLedgerLock) {
       await client.query(`UPDATE ${table} SET ledger_lock = NULL WHERE ledger_lock IS NOT NULL`);
     }
@@ -423,12 +440,7 @@ export async function prepareReadOnlyClone(
     );
   });
   await withClient(target, clone, async client => {
-    await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
-       SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
-       ON CONFLICT (user_id, business_id) DO NOTHING`,
-      [REPLAY_USER_ID, owners],
-    );
+    await addReplayUser(client, owners);
     const { rows } = await client.query<{ nspname: string }>(
       `SELECT nspname FROM pg_namespace
        WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'`,

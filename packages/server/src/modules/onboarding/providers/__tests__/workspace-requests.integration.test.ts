@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { CallerIdentity } from '../../../auth/helpers/caller-email.helper.js';
@@ -193,10 +194,12 @@ beforeAll(async () => {
   await cleanup();
 
   await seedTenant(ADMIN_TENANT, 'workspace-requests-test-admin-tenant');
+  await ensureUserAccount(pool, SUPER_ADMIN_USER, SUPER_ADMIN_AUTH0);
+  await ensureUserAccount(pool, MEMBER_USER, MEMBER_AUTH0);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, $2, $5, 'business_owner'), ($3, $4, $5, 'business_owner')`,
-    [SUPER_ADMIN_USER, SUPER_ADMIN_AUTH0, MEMBER_USER, MEMBER_AUTH0, ADMIN_TENANT],
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $3, 'business_owner'), ($2, $3, 'business_owner')`,
+    [SUPER_ADMIN_USER, MEMBER_USER, ADMIN_TENANT],
   );
   await pool.query(
     `INSERT INTO accounter_schema.super_admins (auth0_user_id, note)
