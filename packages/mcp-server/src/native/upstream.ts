@@ -354,7 +354,7 @@ async function readGraphQLResponse(response: Response): Promise<GraphQLResponse>
 let cached: NativeUpstream | undefined;
 
 export function createNativeUpstream(
-  config: Pick<AppConfig, 'upstream' | 'accounterAuth' | 'localDevAuth'>,
+  config: Pick<AppConfig, 'upstream' | 'auth' | 'localDevAuth'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): NativeUpstream {
   return new NativeUpstream({

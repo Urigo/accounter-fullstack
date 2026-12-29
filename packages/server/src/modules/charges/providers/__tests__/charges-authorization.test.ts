@@ -11,7 +11,7 @@ type RoleId = 'business_owner' | 'accountant' | 'employee' | 'scraper' | 'gmail_
 function createMockAuthProvider(roleId: RoleId): Pick<AuthContextProvider, 'getAuthContext'> {
   return {
     getAuthContext: vi.fn().mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       user: {
         userId: 'user-1',
         email: `${roleId}@example.com`,
@@ -19,7 +19,6 @@ function createMockAuthProvider(roleId: RoleId): Pick<AuthContextProvider, 'getA
         permissions: [],
         emailVerified: true,
         permissionsVersion: 1,
-        auth0UserId: `auth0|${roleId}`,
       },
       tenant: {
         businessId: 'biz-1',
@@ -58,7 +57,7 @@ describe('ChargesAuthorizationProvider', () => {
   it('canReadCharges rejects with UNAUTHENTICATED when there is no user in auth context', async () => {
     const authProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         user: null,
         tenant: null,
       }),

@@ -20,7 +20,8 @@ Auth0 client, read-only, five curated tools, business scope enforced by RLS upst
 publishable — see B1.
 
 > Update (2026-10): Claude and Cursor each connect through their own pre-registered public Auth0
-> app; see [`connecting-clients.md`](./connecting-clients.md).
+> app. (Support for Auth0 was removed later:
+> [moving off Auth0](../../../docs/operations/moving-off-auth0.md).)
 
 ---
 
@@ -50,13 +51,12 @@ secret. The pre-registered-client workaround only covers developers and small tr
 > - Even if it did, self-registered clients now get no API access: the Accounter API uses per-app
 >   authorization, so they fail with 'not authorized'.
 > - The 'confidential client secret' argument no longer holds: the Claude and Cursor connector apps
->   are public clients (PKCE, no secret), and pre-registered public client IDs can be published (see
->   the Cursor setup in [`connecting-clients.md`](./connecting-clients.md)). Whether a
->   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
->   open question, tracked in #4616.
+>   are public clients (PKCE, no secret), and pre-registered public client IDs can be published.
+>   Whether a directory-published Claude connector can use a pre-registered client ID instead of DCR
+>   is an open question, tracked in #4616.
 
-> Update (2026-12-24): decided, see D2. The blocker clears for a deployment when its assistants sign
-> in at Accounter: [moving over from Auth0](./connecting-clients.md#moving-over-from-auth0).
+> Update (2026-12-24): decided, see D2. The blocker went away with Auth0: assistants sign in at
+> Accounter ([`connecting-clients.md`](./connecting-clients.md)).
 
 Source: gap 1, F6.
 
@@ -206,8 +206,7 @@ docs and PR descriptions reference them.
   `context.route` keeps the raw pathname.
 - **Auth0 DCR tenant workarounds** (domain-level connection, `allow_all` user policy) — both
   reverted 2026-07-31 and verified by full reconnect. The connector is now authorized by an explicit
-  user-subject grant. Each connector app now has its own grant — see
-  [`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record).
+  user-subject grant. Each connector app now has its own grant.
 - **Stateless-vs-stateful connector** — decided 2026-08-01: stateless, scope carried per call, with
   self-describing responses replacing session stickiness.
 - **MCP GraphQL documents unvalidated** (gap 8) — closed by graphql-codegen; `src/tools/*.ts` and

@@ -18,7 +18,7 @@ describe('AuthorizationProvider DI Integration', () => {
           provide: AuthContextProvider,
           useFactory: () => ({
             getAuthContext: async () => ({
-              authType: 'jwt',
+              authType: 'session',
               user: {
                 userId: 'user-1',
                 email: 'owner@example.com',

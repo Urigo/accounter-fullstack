@@ -182,11 +182,8 @@ describe('the landing page written into the HTML', () => {
     return page.documentElement.dataset.session;
   }
 
-  it.each([
-    ["Accounter's own", { 'accounter:session': '{"email":"dana@example.com"}' }],
-    ["Auth0's", { '@@auth0spajs@@::id::audience::scope': '{}' }],
-  ])('stays hidden for someone with a session of %s, who is sent into the app', (_of, stored) => {
-    expect(openWith(stored)).toBe('');
+  it('stays hidden for someone with a session, who is sent into the app', () => {
+    expect(openWith({ 'accounter:session': '{"email":"dana@example.com"}' })).toBe('');
   });
 
   it.each([

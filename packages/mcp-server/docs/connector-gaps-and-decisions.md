@@ -29,8 +29,8 @@ so they are not re-discovered as bugs. Gap numbers are stable; other docs refere
 
 > Update (2026-12-24): 1 and 3 are about Auth0, and end with it. Accounter now has an authorization
 > server of its own, which clients register with by themselves and which issues tokens for the MCP
-> server alone. They stay open for a deployment until it is moved over: see
-> [`connecting-clients.md`](./connecting-clients.md#moving-over-from-auth0).
+> server alone. Since then support for Auth0 was removed, and with it both gaps:
+> [moving off Auth0](../../../docs/operations/moving-off-auth0.md).
 
 ### 1. Auth0 DCR is rejected by Claude — **critical, blocks production**
 
@@ -60,10 +60,9 @@ Reproduction data is in the Auth0 tenant logs (type `sapi`, "Dynamic client regi
 > - Even if it did, self-registered clients now get no API access: the Accounter API uses per-app
 >   authorization, so they fail with 'not authorized'.
 > - The 'confidential client secret' argument no longer holds: the Claude and Cursor connector apps
->   are public clients (PKCE, no secret), and pre-registered public client IDs can be published (see
->   the Cursor setup in [`connecting-clients.md`](./connecting-clients.md)). Whether a
->   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
->   open question, tracked in #4616.
+>   are public clients (PKCE, no secret), and pre-registered public client IDs can be published.
+>   Whether a directory-published Claude connector can use a pre-registered client ID instead of DCR
+>   is an open question, tracked in #4616.
 
 ### 3. No resource binding: MCP and GraphQL share one audience — **medium**
 
@@ -106,8 +105,8 @@ dashboard's Test tab. The plan was to replace it with a Regular Web Application.
 **Native, public** client, "Accounter MCP server" (`YHHwkpmelOQBnQw4WLctlIBcBsWrcuis`: PKCE, no
 secret, callback `https://claude.ai/api/mcp/auth_callback`), with its own user-access grant on
 `https://api.accounter.com`. Cursor has its own app on the same pattern. The Regular Web App plan is
-dropped. The configuration is recorded in
-[`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record).
+dropped. (The configuration of these apps was recorded in `connecting-clients.md` until support for
+Auth0 was removed; the history of that file has it.)
 
 ## Recorded findings (not gaps)
 

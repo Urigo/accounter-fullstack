@@ -41,7 +41,7 @@ describe('TenantAwareDBClient across the graphql-modules execution lifecycle', (
           useValue: {
             getAuthContext: () =>
               Promise.resolve({
-                authType: 'jwt',
+                authType: 'session',
                 user: { userId: 'user-1' },
                 tenant: { businessId: 'business-1' },
                 activeReadScope: { businessIds: ['business-1'] },

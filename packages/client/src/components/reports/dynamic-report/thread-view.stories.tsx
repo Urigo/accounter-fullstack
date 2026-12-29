@@ -126,9 +126,10 @@ const RESOLVED = thread(
 /*  Harness                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** Holds the draft, as useCommentsLayer does, and resolves every change as accepted. */
+/** Holds the draft and the edits, as useCommentsLayer does, and resolves every change as accepted. */
 function Harness(props: Partial<ThreadViewProps>): ReactElement {
   const [draft, setDraft] = useState(props.draft ?? '');
+  const [edits, setEdits] = useState<ThreadViewProps['edits']>(new Map());
   return (
     <div className="flex h-160 w-md flex-col border bg-background">
       <ThreadView
@@ -145,6 +146,13 @@ function Harness(props: Partial<ThreadViewProps>): ReactElement {
         {...props}
         draft={draft}
         onDraftChange={setDraft}
+        edits={edits}
+        onEditChange={(id, edit) =>
+          setEdits(
+            prev =>
+              new Map([...prev].filter(([key]) => key !== id).concat(edit ? [[id, edit]] : [])),
+          )
+        }
       />
     </div>
   );

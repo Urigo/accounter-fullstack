@@ -70,7 +70,7 @@ describe('a deferred resolver that goes on after its caller has left', () => {
                 {
                   getAuthContext: () =>
                     Promise.resolve({
-                      authType: 'jwt',
+                      authType: 'session',
                       user: { userId: 'user-1' },
                       tenant: { businessId: 'business-1' },
                     }),

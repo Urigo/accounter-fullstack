@@ -9,7 +9,7 @@ import { t } from '../../i18n/index.js';
 import { sendSignInLink } from '../../lib/auth-api.js';
 import { onSignedInElsewhere, opensSignedIn } from '../../lib/cookie-session.js';
 import { loadPasskeys, signInWithPasskey, supportsPasskeys } from '../../lib/passkeys.js';
-import { keepReturnTo, keptReturnTo, localPath } from '../../lib/return-to.js';
+import { keptReturnTo, localPath } from '../../lib/return-to.js';
 import { enter, leaveForGoogle } from '../../lib/sign-in.js';
 import { ROUTES } from '../../router/routes.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
@@ -20,8 +20,8 @@ import { GoogleMark } from './google-mark.js';
 import { NewcomerNote, SignInFrame } from './sign-in-frame.js';
 
 /**
- * Accounter's own sign-in screen (`lib/auth-mode.ts`). Every way in also makes a login for somebody
- * who has none, so there is no signing up.
+ * The sign-in screen. Every way in also makes a login for somebody who has none, so there is no
+ * signing up.
  *
  * Its address carries what brought the person here: `returnTo`, where they go afterwards; `reauth`,
  * when they are asked to sign in again; `error`, the code of a sign-in that failed on another page;
@@ -69,7 +69,6 @@ function WaysIn({
   failure: string | null;
   onLinkSent: (email: string) => void;
 }): ReactElement {
-  const navigate = useNavigate();
   const { methods, error: methodsError, tryAgain } = useSignInMethods();
   const { pending, error, attempt } = useAuthAttempt(failure);
   const offersPasskeys = !!methods?.passkey && supportsPasskeys();
@@ -114,7 +113,6 @@ function WaysIn({
     return frame(<AccounterSpinner className="mx-auto" />);
   }
 
-  const offersOldLogin = methods.auth0 && !!import.meta.env.VITE_AUTH0_DOMAIN;
   return frame(
     <>
       <div className="space-y-3">
@@ -159,19 +157,6 @@ function WaysIn({
               }
             />
           </>
-        ) : null}
-        {offersOldLogin ? (
-          <Button
-            variant="link"
-            className="w-full"
-            disabled={!!pending}
-            onClick={() => {
-              keepReturnTo(returnTo);
-              void navigate(ROUTES.AUTH_CALLBACK);
-            }}
-          >
-            {t('Use the login you had before')}
-          </Button>
         ) : null}
       </div>
       {/* Someone whose session ran out has a workspace: nothing to tell them about getting one. */}

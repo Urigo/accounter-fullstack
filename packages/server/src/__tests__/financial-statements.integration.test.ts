@@ -1157,6 +1157,9 @@ const checkOf = (statements: Statements, key: string) =>
  */
 function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
   const { 'shown-sums': shownSums, ...others } = statuses(statements);
+  // The general note says when the company was founded: a year typed by hand, which is listed in
+  // the statements of any other year.
+  const namesAnotherYear = statements.year !== FIRST_YEAR;
   expect(others).toEqual({
     links: 'PASS',
     'all-placed': 'PASS',
@@ -1166,11 +1169,15 @@ function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
     'profit-equals-ledger': 'PASS',
     'note-totals': 'PASS',
     'prior-year': priorYear,
-    'notes-reviewed': 'PASS',
+    'notes-reviewed': namesAnotherYear ? 'INFO' : 'PASS',
   });
   expect(shownSums).toBe('PASS');
   for (const check of statements.checks.filter(({ key }) => key !== 'shown-sums')) {
-    expect(check.details).toEqual([]);
+    expect(check.details).toEqual(
+      check.key === 'notes-reviewed' && namesAnotherYear
+        ? [`The note "כללי" names ${FIRST_YEAR}, typed by hand.`]
+        : [],
+    );
   }
 }
 
@@ -1608,7 +1615,7 @@ describe('financial statements', () => {
         'retained-earnings': 'PASS',
         'profit-equals-ledger': 'PASS',
         'note-totals': 'PASS',
-        'notes-reviewed': 'PASS',
+        'notes-reviewed': 'INFO',
       });
       expect(rowOf(statements.balanceSheet.rows, 'cash').current?.exact).toBe(
         (layout(BOOKS).amounts.cash(YEAR) + 745_025) / 100,

@@ -27,7 +27,6 @@ function createProvider(tenantId: string) {
         tenant: { businessId: tenantId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

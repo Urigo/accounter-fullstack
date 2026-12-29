@@ -52,6 +52,22 @@ describe('the final copy', () => {
     );
   });
 
+  it('keeps a copy finalized before the donations row as it was stored', () => {
+    // a year with donations as it was computed then: no row, and a taxable income without them
+    const stored = JSON.parse(JSON.stringify(buildDocument(documentInput())));
+    const final = parseStoredModel(stored)!;
+    expect(final).toEqual(stored);
+    expect(final.table.rows.map(row => row.key)).not.toContain('donations');
+
+    const live = buildDocument(documentInput({
+ amounts: { ...AMOUNTS, donations: 700, taxableIncome: AMOUNTS.taxableIncome + 700 },
+ }));
+    expect(live.table.rows.map(row => row.key)).toContain('donations');
+    expect(differsFromFinal(live, final)).toBe(true);
+    // and in a year without donations nothing printed changed
+    expect(differsFromFinal(buildDocument(documentInput()), final)).toBe(false);
+  });
+
   it('gives the draft and the final copy two ids', () => {
     expect(documentId('owner', 2025, 'DRAFT')).toBe('owner:2025');
     expect(documentId('owner', 2025, 'FINAL')).toBe('owner:2025:final');

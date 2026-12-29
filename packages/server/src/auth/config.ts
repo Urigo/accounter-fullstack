@@ -1,4 +1,4 @@
-/** How people sign in to this server without Auth0. Null in the environment when it is off. */
+/** How people sign in to this server. Null in the environment when it is off. */
 export type SignInConfig = {
   /** This server's origin as a browser reaches it. Also the issuer of the tokens MCP clients get. */
   publicUrl: string;
@@ -58,7 +58,7 @@ export function signInProblems(vars: SignInVariables): { variable: string; messa
   if (!vars.AUTH_PUBLIC_URL) {
     for (const variable of ['GOOGLE_SIGN_IN_CLIENT_ID', 'MCP_RESOURCE_URL'] as const) {
       if (vars[variable]) {
-        add(variable, `${variable} needs AUTH_PUBLIC_URL, which turns sign-in without Auth0 on.`);
+        add(variable, `${variable} needs AUTH_PUBLIC_URL, which turns signing in on.`);
       }
     }
     return problems;

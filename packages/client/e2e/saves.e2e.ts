@@ -182,6 +182,16 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
     .first()
     .click();
   await page.locator('textarea').fill('Why this branch?');
+  // Closing the panel keeps what was typed, and the row says that it was not sent
+  await page.keyboard.press('Escape');
+  await expect(
+    report.getByRole('img', { name: 'A comment not sent yet', exact: true }),
+  ).toBeVisible();
+  await report
+    .getByRole('button', { name: /^Add a comment on First branch/ })
+    .first()
+    .click();
+  await expect(page.locator('textarea')).toHaveValue('Why this branch?');
   await saves(page, 'UseAddDynamicReportCommentMutation', () =>
     page.getByRole('button', { name: 'Send', exact: true }).click(),
   );

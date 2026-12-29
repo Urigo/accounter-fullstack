@@ -1,7 +1,8 @@
 import type { AuthPrincipal } from './token.js';
 
 /**
- * Local dev-auth mode: run the MCP server against a GraphQL server on this machine without Auth0.
+ * Local dev-auth mode: run the MCP server against a GraphQL server on this machine without signing
+ * in.
  *
  * With `MCP_LOCAL_DEV_AUTH_USER_ID` set, every `/mcp` request is treated as that user (a
  * `business_users.user_id`), no bearer token is asked for or verified, and every upstream call
@@ -24,7 +25,7 @@ export const DEV_AUTH_HEADER = 'X-Dev-Auth';
 /** Address the server binds to in local mode: loopback only. */
 export const LOCAL_DEV_AUTH_LISTEN_HOST = '127.0.0.1';
 
-/** Issuer recorded on the synthetic principal, so logs never mistake it for an Auth0 one. */
+/** Issuer recorded on the synthetic principal, so logs never mistake it for a token's. */
 export const LOCAL_DEV_AUTH_ISSUER = 'local-dev-auth';
 
 /**

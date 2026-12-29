@@ -30,8 +30,9 @@ moving there: see [Relay](#relay-all-charges-business-tax-category-report-and-pa
 
 ## Signing in
 
-- `src/lib/auth-mode.ts` says how a build signs people in. Screens never ask: they use `useSession`,
-  `useLogin` and `useLogout`. Every `fetch` of the API adds `API_FETCH_OPTIONS`.
+- The session is a cookie only the server can read. `opensSignedIn` (`src/lib/cookie-session.ts`)
+  says whether a page opens as somebody's, `useLogin` opens the sign-in screen and `signOut` ends
+  the session. Every `fetch` of the API adds `API_FETCH_OPTIONS` (`src/lib/auth-mode.ts`).
 - Only `UNAUTHENTICATED` leads to the sign-in screen. `AUTH_UNAVAILABLE`, or no answer at all, means
   that the server cannot tell who it is.
 - The Content Security Policy is written at build time (`security-headers.ts`). To show or call
@@ -56,18 +57,17 @@ moving there: see [Relay](#relay-all-charges-business-tax-category-report-and-pa
 - urql has no cache: a query on it always goes to the network, and its screen refetches after its
   own mutations. (Relay has a normalized store: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
-  Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
-  to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
+  Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }` to
+  `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
   identical variables is blocked. Leave it off for updates, toggles and deletes: they are safe to
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
 ## Relay (All Charges, business, tax category, report and payroll pages)
 
-- All Charges (`src/relay/all-charges`), the business page, the tax category page, every report, the
-  payroll screens, the annual audit and the year-end prices read the server through Relay. Every
-  other screen uses urql as described above. `src/relay/README.md` has the rules; read it before
-  touching any of them.
+- The screens named at the top of this file (All Charges is in `src/relay/all-charges`) and the
+  year-end prices read the server through Relay. Every other screen uses urql as described above.
+  `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.

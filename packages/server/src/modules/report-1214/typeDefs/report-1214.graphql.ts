@@ -24,7 +24,7 @@ export default gql`
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
-    " The answers the report gives to the declarations of item 9 (Capital Investment Law) that the profile leaves unset, from the business's tax incentive regimes of the year "
+    " The answers the report gives by itself to declarations the profile leaves unset: item 9 (Capital Investment Law) from the business's tax incentive regimes of the year, and items 7 (losses carried forward, form 1344) and 10 (dividend distributed) from the books "
     declarationDefaults: Report1214DeclarationDefaults!
     " The turnover, in shekels without VAT, above which a company must attach form 6111 in this tax year, as the tax authority prints it on form 1214 next to 834. It is the same for every company. The report answers 834 (declarations.form6111Obligation) from the turnover (code 094) against it while the profile leaves 834 unset. Null for a tax year whose form 1214 is not supported yet "
     form6111TurnoverThreshold: Int
@@ -40,12 +40,16 @@ export default gql`
     file: Report1214File
   }
 
-  " What the business's tax incentive regimes of the tax year say about the form 1214 declarations of item 9. The report uses a value of true where the profile leaves the declaration unset; a stored answer wins "
+  " What the business's tax incentive regimes and books of the tax year say about form 1214 declarations. The report uses a value of true where the profile leaves the declaration unset; a stored answer wins, and one that disagrees raises a warning "
   type Report1214DeclarationDefaults {
     " Field 849 (item 9, benefits under the Capital Investment Law are claimed): a tax incentive regime is active in the year "
     claimsCapitalInvestmentLawBenefits: Boolean!
     " Field 850 (item 9א, preferred or technological enterprise): a preferred, special preferred, preferred technology or special preferred technology regime is active in the year. Not used while the profile answers field 849 with no "
     preferredEnterprise: Boolean!
+    " Field 862 (item 10, a dividend was distributed in the year): the year's ledger debits the admin context's dividend tax category, as line 585 of form 6111 reports. Null when the books cannot tell: no such category is set, or nothing is booked in the year "
+    dividendDistributed: Boolean
+    " Field 848 (item 7, form 1344, losses carried forward): a tax loss is carried into the year (an opening deferred tax asset, or a manual amount on line 480 of form 6111) or the year has a loss, a capital loss included. Null when the books cannot tell: no loss shows, and no deferred tax asset category is set or nothing is booked in the year "
+    form1344Attached: Boolean
   }
 
   " Form 1214 company details as the DB gives them for a tax year; null where the DB has no value "

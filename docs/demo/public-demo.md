@@ -1,7 +1,7 @@
 # A public "try the demo" door: proposal
 
 **Status**: proposal. Nothing described here is built.  
-**Written**: 2026-12-24
+**Written**: 2026-12-24. Section 3 was updated when signing in moved from Auth0 into Accounter.
 
 The landing page now shows pictures of the app holding the books of an invented company. This
 document asks what it would take to let a visitor open that company themselves, without an
@@ -25,10 +25,12 @@ a single tenant.
 opened (`ledger(generateIfMissing: true)`, a query that writes). `generateDemoLedger()` asks a
 running server to do it for every charge, as an owner.
 
-**Signing in.** A deployed server accepts an Auth0 token or an API key. A person becomes a member of
-a business through an invitation that an owner creates. API keys carry the `scraper` or
-`gmail_listener` role only. Dev auth (`X-Dev-Auth`) is for local development: it makes the caller
-whichever user the header names, so a demo must not be built on it.
+**Signing in.** People sign in with Google, a passkey or an emailed link, and the server keeps a
+session for them ([how](../architecture/authentication.md)). Programs bring an API key, or an access
+token that a person made. A person becomes a member of a business through an invitation that an
+owner creates. API keys carry the `scraper` or `gmail_listener` role only. Dev auth (`X-Dev-Auth`)
+is for local development: it makes the caller whichever user the header names, so a demo must not be
+built on it.
 
 **Roles.** `business_owner`, `accountant`, `employee`, `scraper`, `gmail_listener`. A role is
 checked by a directive on each schema field (`@requiresAuth`, `@requiresRole`, `@requiresAnyRole`),
@@ -46,7 +48,6 @@ read:
 | Validating the ledger of a salary charge             | Attaches the month's payroll when it matches the payments |
 | `myPayroll` of an invited employee                   | Links their worker record to their login                  |
 | Green Invoice fields of a document or a business     | Call Green Invoice                                        |
-| `viewer`, `listBusinessUsers`                        | Read the member's profile from Auth0                      |
 | The business page's company lookup                   | Calls the Israeli Corporations Registry                   |
 
 **Agents.** The MCP server forwards the user's own token, so the same roles apply. On top of them a
@@ -108,9 +109,9 @@ while authenticating. In option A a stronger form would be wanted: a separate da
 `SELECT` only and its own pool.
 
 **c. Outside the database: nothing to call.** In a deployment of its own, the demo has no Green
-Invoice key, no Anthropic key, no file storage, no Auth0 management client, no scraper and no email
-gateway. The code paths that would call them fail closed. In option A each of those calls would need
-its own role check, including the ones reached from a query.
+Invoice key, no Anthropic key, no file storage, no scraper and no email gateway. The code paths that
+would call them fail closed. In option A each of those calls would need its own role check,
+including the ones reached from a query.
 
 **d. Agents.** The mutation rule in (a) is keyed on the role, not on the agent header, so it covers
 an assistant connected with a viewer's credentials. The simplest first version runs no MCP server
@@ -124,18 +125,13 @@ larger job and can follow use: start with the banner and the refusal.
 
 ### 3. How a visitor gets in without an invitation
 
-- **1. A shared Auth0 user with a published password.** No code. But anyone can lock the account
-  out, and Auth0's own protections will; every visitor shares one session history; and it depends on
-  Auth0's limits under load.
-- **2. A demo session the server issues.** The demo server signs a short-lived token for one seeded
-  `demo_viewer` user and accepts it as a credential. No account, no password, no Auth0, and it
-  expires on its own. The identity is an ordinary member row, so the rest of the server sees a
-  normal user. The cost is a third kind of credential in the authentication code, the most sensitive
-  code in the server: it must be impossible to switch on by accident.
-- **2b. The same door, with the token fetched from Auth0 by the server**, for a real demo user whose
-  password only the server holds. The server's authentication code does not change. But it needs a
-  grant type Auth0 discourages, still depends on Auth0's limits, and changes the client as much as
-  option 2 does.
+- **1. A shared account.** No code. But Accounter has no passwords, so it would mean publishing the
+  way into a mailbox. Rejected.
+- **2. A demo session the server opens.** The demo server opens a short session for one seeded
+  `demo_viewer` user, without a sign-in. The visitor needs no account, and the session ends on its
+  own. The user is an ordinary member and the session an ordinary session, so the rest of the server
+  sees nothing new. The cost is a way in that asks for nothing, in the most sensitive code of the
+  server: it must be impossible to switch on by accident.
 - **3. An API key for the viewer role, shipped in the demo's client build.** It reuses a credential
   the server already verifies. But an API key is not a user, so screens that ask who is signed in
   need work, and the key is public by design, so visitors cannot be told apart.
@@ -143,11 +139,11 @@ larger job and can follow use: start with the banner and the refusal.
   the header names, the owner included. Rejected.
 
 **Recommended: 2.** Guard it the way the seed is guarded: the server refuses to start in demo mode
-unless its database's name passes the demo-name check, the token can only ever name the one seeded
-viewer, and it lives for an hour or two. The client gets a `/demo` address that asks for a session
-and opens All Charges; the landing page gets a "Try the demo" link next to "Request access".
+unless its database's name passes the demo-name check, the session can only ever be that of the one
+seeded viewer, and it lives for an hour or two. The client gets a `/demo` address that asks for a
+session and opens All Charges; the landing page gets a "Try the demo" link next to "Request access".
 
-Cost: medium. Most of it is in the client, whose guards and providers assume Auth0.
+Cost: small to medium. The server keeps sessions already, and the client only has to ask for one.
 
 ### 4. Resetting the demo
 
@@ -217,8 +213,7 @@ Until then, the pictures on the landing page are the demo that cannot be abused.
   different and much larger project.
 - **Where it lives, and what it may cost each month**: a deployment of its own is recommended. Its
   address.
-- **Whether the authentication code may learn a third credential** (the demo session), or the door
-  should go through Auth0 instead.
+- **Whether the server may open a session for someone who has not signed in** (the demo session).
 - **Whether the demo's read-only role is a new role**, or a change to an existing one.
 - **The reset**: on each deploy or nightly, by which mechanism, and who puts the seed's opt-in
   variables in that job's command.

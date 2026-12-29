@@ -36,7 +36,6 @@ const bodies = {
   passkeyOptions: zod.object({ add: zod.boolean().default(false) }),
   passkeySignIn: zod.object({ response: credential, returnTo: zod.string().optional() }),
   passkeyAdd: zod.object({ response: credential, name: zod.string().trim().min(1).max(60) }),
-  auth0: zod.object({ token: zod.string().min(1).max(20_000), returnTo: zod.string().optional() }),
 };
 
 type Call = { request: Request; url: URL; browser: Browser };
@@ -50,7 +49,6 @@ type Handler = (call: Call) => Promise<Response>;
  * - `POST /auth/google/start`, then Google, then `GET /auth/google/callback`.
  * - `POST /auth/email/start` sends a link; the page it opens calls `POST /auth/email/finish`.
  * - `POST /auth/passkey/options`, then `/auth/passkey/sign-in` or `/auth/passkey/add`.
- * - `POST /auth/auth0`: trades an Auth0 access token for a session.
  * - `POST /auth/sign-out`.
  *
  * {@link pageCalls} says which requests it accepts.
@@ -159,17 +157,6 @@ export function signInPlugin(config: SignInConfig, injector: Pick<Injector, 'get
         browser,
       });
       return json({ status: 'ADDED' });
-    },
-
-    'POST /auth/auth0': async ({ request, browser }) => {
-      const body = await readBody(request, bodies.auth0);
-      return answer(
-        await signIn.exchangeAuth0Token({
-          token: body.token,
-          returnTo: returnTo(body.returnTo),
-          browser,
-        }),
-      );
     },
 
     'POST /auth/sign-out': async ({ browser }) => {

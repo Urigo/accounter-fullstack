@@ -143,7 +143,6 @@ export class ApiKeysProvider {
         {
           ownerId: authContext.tenant.businessId,
           userId: authContext.user.userId,
-          auth0UserId: authContext.user.auth0UserId ?? undefined,
           action: 'API_KEY_CREATED',
           entity: 'ApiKey',
           entityId: record.id,
@@ -184,7 +183,6 @@ export class ApiKeysProvider {
         {
           ownerId: authContext.tenant.businessId,
           userId: authContext.user.userId,
-          auth0UserId: authContext.user.auth0UserId ?? undefined,
           action: 'API_KEY_REVOKED',
           entity: 'ApiKey',
           entityId: id,

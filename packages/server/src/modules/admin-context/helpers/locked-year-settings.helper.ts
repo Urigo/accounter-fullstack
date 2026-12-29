@@ -341,7 +341,6 @@ export async function changeAdminContextSettings<T>(
         {
           ownerId: before.id,
           userId: userId ?? undefined,
-          auth0UserId: authContext?.user?.auth0UserId ?? undefined,
           action: 'ADMIN_CONTEXT_UPDATED',
           entity: 'AdminContext',
           entityId: before.id,

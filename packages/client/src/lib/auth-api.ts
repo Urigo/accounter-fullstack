@@ -13,7 +13,7 @@ import { graphqlUrlFor } from '../helpers/graphql-url.js';
  */
 
 /** Which ways of signing in the server offers. */
-export type SignInMethods = Record<'google' | 'email' | 'passkey' | 'auth0', boolean>;
+export type SignInMethods = Record<'google' | 'email' | 'passkey', boolean>;
 
 /** `ADDED` is a new way into the account that was already signed in. */
 export type SignInOutcome = { status: 'SIGNED_IN' | 'ADDED'; returnTo: string };
@@ -106,16 +106,6 @@ export async function addPasskeyResponse(passkey: {
 }): Promise<void> {
   await post('/auth/passkey/add', passkey);
 }
-
-/**
- * Trades an access token of the login somebody had with Auth0 for a session. `CONFIRM_EMAIL` when
- * nobody used that login here before: a link that signs in was sent to its address.
- */
-export const tradeAuth0Token = (login: {
-  token: string;
-  returnTo: string;
-}): Promise<SignInOutcome | { status: 'CONFIRM_EMAIL'; email: string }> =>
-  post('/auth/auth0', login);
 
 export async function endThisSession(): Promise<void> {
   await post('/auth/sign-out');

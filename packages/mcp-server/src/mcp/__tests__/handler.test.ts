@@ -40,7 +40,7 @@ vi.mock('../../upstream/default-client.js', () => ({ getUpstreamClient: () => ({
 
 const PRINCIPAL = {
   subject: 'user-1',
-  issuer: 'https://tenant.auth0.com/',
+  issuer: 'https://api.example.com',
   audience: 'aud',
   scopes: [],
   email: null,
@@ -157,8 +157,8 @@ describe('mcpHttpHandler', () => {
     // The handler reads env at the HTTP boundary (public base URL for 401
     // challenges, tool allowlist for dispatch), so provide a valid config.
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -201,8 +201,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + WWW-Authenticate when no bearer token is present', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -222,8 +222,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + error="invalid_token" when the token fails verification', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -279,8 +279,8 @@ describe('mcpHttpHandler', () => {
 
   it('challenges with 401 + error="invalid_token" when identity mapping fails', async () => {
     vi.stubEnv('MCP_PUBLIC_BASE_URL', 'https://mcp.example.com');
-    vi.stubEnv('AUTH0_ISSUER_URL', 'https://tenant.auth0.com/');
-    vi.stubEnv('AUTH0_AUDIENCE', 'aud');
+    vi.stubEnv('AUTH_PUBLIC_URL', 'https://api.example.com');
+    vi.stubEnv('MCP_SERVER_SECRET', 'a-secret-of-at-least-32-characters');
     vi.stubEnv('GRAPHQL_UPSTREAM_URL', 'http://localhost:4000/graphql');
     const { resetEnvCache } = await import('../../config/env.js');
     resetEnvCache();
@@ -345,7 +345,7 @@ describe('dispatchMcpRequest — registry integration', () => {
   const auth = buildAuthContext(
     {
       subject: 'user-1',
-      issuer: 'https://tenant.auth0.com/',
+      issuer: 'https://api.example.com',
       audience: 'aud',
       scopes: [],
       email: null,

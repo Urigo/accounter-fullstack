@@ -29,7 +29,7 @@ describe('AdminContextProvider', () => {
     } as unknown as Mocked<TenantAwareDBClient>;
 
     const mockAuthContext: AuthContext = {
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: 'test-owner-id',
       },
@@ -65,7 +65,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -92,7 +92,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -120,7 +120,7 @@ describe('AdminContextProvider', () => {
     const firstScopedOwnerId = 'scope-owner-a';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },
@@ -148,7 +148,7 @@ describe('AdminContextProvider', () => {
     const primaryOwnerId = 'primary-owner-id';
 
     authContextProvider.getAuthContext.mockResolvedValue({
-      authType: 'jwt',
+      authType: 'session',
       tenant: {
         businessId: primaryOwnerId,
       },

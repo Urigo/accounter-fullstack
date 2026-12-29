@@ -26,8 +26,7 @@ import { prefetchSectionQuery, useSectionQuery } from '../section-query.js';
 
 const { current, getAuthHeaders, toastError } = vi.hoisted(() => ({
   current: { environment: null as unknown },
-  getAuthHeaders:
-    vi.fn<(options?: { businessId?: string }) => Promise<Record<string, string>>>(),
+  getAuthHeaders: vi.fn<(options?: { businessId?: string }) => Record<string, string>>(),
   toastError: vi.fn<(title: string, options?: unknown) => void>(),
 }));
 
@@ -103,7 +102,7 @@ beforeEach(() => {
     store: new Store(new RecordSource()),
   });
   forgetSent(employerSettingsQuery, {});
-  getAuthHeaders.mockReset().mockResolvedValue({});
+  getAuthHeaders.mockReset().mockReturnValue({});
   toastError.mockReset();
   fetchMock.mockReset().mockImplementation(
     async () =>

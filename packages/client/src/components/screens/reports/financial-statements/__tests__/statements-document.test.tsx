@@ -53,7 +53,7 @@ describe('StatementsDocument', () => {
     for (const [index, sheet] of sheets.entries()) {
       expect(sheet.getAttribute('dir')).toBe('rtl');
       expect(sheet.getAttribute('lang')).toBe('he');
-      expect(sheet.className).toContain('font-serif');
+      expect(sheet.className).toContain('font-statements');
       // every section after the cover starts a new printed page
       expect(sheet.className.includes('print:break-before-page')).toBe(index > 0);
     }
@@ -295,6 +295,39 @@ describe('StatementsDocument', () => {
     expect(body!.className).not.toContain('break-after-avoid');
     // each paragraph is right to left whatever it starts with
     expect(body!.getAttribute('dir')).toBe('rtl');
+  });
+
+  it('keeps a caption with the table or the text it leads into', async () => {
+    const text = (...paragraphs: string[]) => ({
+      __typename: 'FinancialStatementsTextBlock' as const,
+      paragraphs,
+    });
+    const table = {
+      __typename: 'FinancialStatementsTableBlock' as const,
+      columns: ['סוג'],
+      tableRows: [['ציוד']],
+      totalRow: false,
+      headerGroups: [],
+    };
+    const el = await renderDocument({
+      notes: [
+        {
+          key: 'captions',
+          number: 1,
+          title: 'רכוש קבוע',
+          blocks: [
+            text('פסקה רגילה.', 'הרכב הרכוש הקבוע'),
+            table,
+            text('**שיעורי הפחת**:', 'להלן הפירוט:', 'פסקה שאחריה אין טבלה.'),
+            text('פסקה אחרונה.'),
+          ],
+        },
+      ],
+    });
+    const kept = [...byTestId(el, 'note-captions').querySelectorAll('p')].map(paragraph =>
+      paragraph.className.includes('break-after-avoid'),
+    );
+    expect(kept).toEqual([false, true, true, true, false, false]);
   });
 
   it('lets a long note flow over pages, and keeps its heading and its tables together', async () => {

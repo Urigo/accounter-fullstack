@@ -3,7 +3,7 @@ import { authMode } from './auth-mode.js';
 import { forgetReturnTo } from './return-to.js';
 
 /**
- * This browser's side of Accounter's own sessions (`auth-mode.ts`).
+ * This browser's side of somebody's session.
  *
  * The session is a cookie that only the server can read. What is kept here is a note of who signed
  * in, so that a page knows before the server has answered whether to open the app or the sign-in
@@ -61,10 +61,10 @@ export function notedPerson(): Person | null {
 const isArriving = (): boolean => !!withStorage(() => sessionStorage.getItem(ARRIVING_KEY));
 const forgetArriving = (): void => void withStorage(() => sessionStorage.removeItem(ARRIVING_KEY));
 
-/** Whether this page opens as somebody's. */
+/** Whether this page opens as somebody's, which under dev auth it always does. */
 export const opensSignedIn = ((): boolean => {
-  if (authMode !== 'sessions') {
-    return false;
+  if (authMode === 'dev') {
+    return true;
   }
   if (globalThis.location?.pathname === '/login') {
     // Whoever is back here left to sign in and did not.

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AccounterLoader } from '../components/common/loaders/loader.js';
-import { useSession } from '../hooks/use-session.js';
+import { opensSignedIn } from '../lib/cookie-session.js';
 import { lazyScreen, ScreenFallbackContext } from '../router/lazy-screen.js';
 
 /**
@@ -17,16 +17,13 @@ const SignedInUserProvider = lazyScreen(() =>
  * read, and the page renders at once.
  */
 export function UserProvider({ children }: { children?: ReactNode }): ReactNode {
-  const { status, person } = useSession();
-  if (status !== 'signed-in') {
+  if (!opensSignedIn) {
     return children;
   }
 
   return (
     <ScreenFallbackContext.Provider value={<AccounterLoader />}>
-      <SignedInUserProvider username={person?.email || person?.name || 'user'}>
-        {children}
-      </SignedInUserProvider>
+      <SignedInUserProvider>{children}</SignedInUserProvider>
     </ScreenFallbackContext.Provider>
   );
 }

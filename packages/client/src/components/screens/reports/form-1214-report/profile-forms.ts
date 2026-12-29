@@ -350,6 +350,26 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
   },
 ] as const satisfies readonly DeclarationField[];
 
+/**
+ * Declarations the form only marks, whose answer the report takes from the books while the profile
+ * saves none (`declarationDefaults` of the report). They are asked as yes, no or "follow the
+ * books", because an unmarked checkbox could not tell a "no" from no answer.
+ */
+export const BOOK_ANSWERED_DECLARATIONS = [
+  {
+    key: 'form1344Attached',
+    field: '848',
+    label: t('Form 1344 attached'),
+    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
+  },
+  {
+    key: 'dividendDistributed',
+    field: '862',
+    label: t('Dividend distributed'),
+    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
+  },
+] as const satisfies readonly DeclarationField[];
+
 /** Optional declarations the form only marks (checked = marked, unchecked = left blank). */
 export const OPTIONAL_FLAG_DECLARATIONS = [
   {
@@ -371,12 +391,6 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     labelHe: 'הוגש טופס 1343 - ניכוי נוסף בשל פחת, בהתאם להוראות ממשיכות לחוק התיאומים',
   },
   {
-    key: 'form1344Attached',
-    field: '848',
-    label: t('Form 1344 attached'),
-    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
-  },
-  {
     key: 'claimsCapitalInvestmentLawBenefits',
     field: '849',
     label: t('Claims benefits under the Law for the Encouragement of Capital Investments'),
@@ -388,12 +402,6 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     field: '850',
     label: t('Preferred enterprise'),
     labelHe: 'במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה',
-  },
-  {
-    key: 'dividendDistributed',
-    field: '862',
-    label: t('Dividend distributed'),
-    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
   },
   {
     key: 'foreignInvestors',
@@ -446,8 +454,10 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
 
 export type RequiredDeclarationKey = (typeof REQUIRED_DECLARATIONS)[number]['key'];
 export type OptionalYesNoDeclarationKey = (typeof OPTIONAL_YES_NO_DECLARATIONS)[number]['key'];
+export type BookAnsweredDeclarationKey = (typeof BOOK_ANSWERED_DECLARATIONS)[number]['key'];
 export type FlagDeclarationKey = (typeof OPTIONAL_FLAG_DECLARATIONS)[number]['key'];
-export type TriStateKey = RequiredDeclarationKey | OptionalYesNoDeclarationKey;
+export type TriStateKey =
+  RequiredDeclarationKey | OptionalYesNoDeclarationKey | BookAnsweredDeclarationKey;
 
 /**
  * Every member of the declarations input has a control: the catalogues above, plus the selects,
@@ -470,6 +480,7 @@ export type _DeclarationsInputCovered = AssertNever<
 const TRI_STATE_KEYS = [
   ...REQUIRED_DECLARATIONS.map(item => item.key),
   ...OPTIONAL_YES_NO_DECLARATIONS.map(item => item.key),
+  ...BOOK_ANSWERED_DECLARATIONS.map(item => item.key),
 ] as [TriStateKey, ...TriStateKey[]];
 const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
   FlagDeclarationKey,
@@ -481,6 +492,14 @@ const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
  * threshold, and an answer here overrides that.
  */
 export const FORM_6111_OBLIGATION_UNSET_LABEL = t('Not answered: follow the turnover (094)');
+
+/**
+ * What the books say about each book-answered declaration (`declarationDefaults` of the report);
+ * null or absent where they cannot tell.
+ */
+export type BookDeclarationAnswers = {
+  readonly [K in BookAnsweredDeclarationKey]?: boolean | null;
+};
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
 export const FORM_1214_MAX_REPORTABLE_POSITIONS = 5;

@@ -288,7 +288,7 @@ export function settings(): StatementsSettings {
         blocks: [
           {
             type: 'text',
-            body: '{{company}} נוסדה בשנת 2023.\n\nהדוחות ליום {{periodEnd}} אושרו ביום {{approvalDate}}.\nמספרי ההשוואה הם ליום {{priorPeriodEnd}} ({{priorYear}}).',
+            body: '{{company}} נוסדה בשנת 2012.\n\nהדוחות ליום {{periodEnd}} אושרו ביום {{approvalDate}}.\nמספרי ההשוואה הם ליום {{priorPeriodEnd}} ({{priorYear}}).',
           },
         ],
       },

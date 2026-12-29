@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeStories, setProjectAnnotations } from '@storybook/react-vite';
 import * as previewAnnotations from '../../.storybook/preview.js';
 
@@ -19,6 +19,12 @@ import * as previewAnnotations from '../../.storybook/preview.js';
  * harness each migration PR is checked against, so they have to be known-good.
  */
 setProjectAnnotations([previewAnnotations]);
+
+// Dev auth, as `.storybook/main.ts` has it.
+vi.hoisted(() => {
+  vi.stubEnv('VITE_DEV_AUTH', '1');
+  vi.stubEnv('VITE_DEV_AUTH_USER_ID', 'storybook');
+});
 
 // Vite turns this into a static map of story module path -> loader.
 type StoryModule = Parameters<typeof composeStories>[0];

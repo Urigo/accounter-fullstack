@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { hashSecret, newSecret } from '../../../../auth/secrets.js';
@@ -8,7 +8,6 @@ import { DBProvider } from '../../../app-providers/db.provider.js';
 import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import type { CallerIdentity } from '../../helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../accept-invitations.provider.js';
-import type { Auth0ManagementProvider } from '../auth0-management.provider.js';
 import { UserAccountsProvider, type ProvenLogin } from '../user-accounts.provider.js';
 
 const BUSINESS_IDS = [randomUUID(), randomUUID()];
@@ -16,18 +15,11 @@ const [BUSINESS_ID, OTHER_BUSINESS_ID] = BUSINESS_IDS;
 
 let pool: Pool;
 let accounts: UserAccountsProvider;
-/** Accounts whose address does not say that they are of this file. */
-const formerIds: string[] = [];
-
-const auth0 = { deleteInvitationUser: vi.fn(), getUserEmailById: vi.fn() };
+/** Accounts that have no address to find them by. */
+const withoutAddress: string[] = [];
 
 const createProvider = () =>
-  new AcceptInvitationsProvider(
-    new DBProvider(pool),
-    auth0 as unknown as Auth0ManagementProvider,
-    new AuditLogsProvider({} as never),
-    accounts,
-  );
+  new AcceptInvitationsProvider(new DBProvider(pool), new AuditLogsProvider({} as never), accounts);
 
 const newEmail = () => `${randomUUID()}@acceptance.test`;
 
@@ -39,28 +31,36 @@ const byLink = (email: string): ProvenLogin => ({
   emailProof: 'CURRENT',
 });
 
-type Signed = CallerIdentity & { userId: string; email: string };
-
-/** Someone with an account here, signed in without Auth0. */
-async function signedIn(email = newEmail()): Promise<Signed> {
+/** Someone who is signed in. */
+async function signedIn(email = newEmail()): Promise<CallerIdentity & { email: string }> {
   const opened = await accounts.open(byLink(email), FROM);
-  return { userId: opened!.userId, auth0UserId: null, email, emailVerified: true };
+  return { userId: opened!.userId, email };
 }
 
-/** Someone who signed in with Auth0 and was never here, with a password unless said otherwise. */
-const newWithAuth0 = (email: string, connection = 'auth0') => ({
-  userId: null,
-  auth0UserId: `${connection}|acceptance-${randomUUID()}`,
-  email,
-  emailVerified: true,
-});
+/** Someone whose account has only a passkey left, or a login whose address may not be theirs. */
+async function signedInWithoutAddress(unconfirmed?: string): Promise<CallerIdentity> {
+  const userId = randomUUID();
+  withoutAddress.push(userId);
+  await pool.query(
+    'INSERT INTO accounter_schema.user_accounts (id, opened_at) VALUES ($1, NOW())',
+    [userId],
+  );
+  if (unconfirmed) {
+    await pool.query(
+      `INSERT INTO accounter_schema.user_identities
+         (user_id, provider, subject, email, email_confirmed)
+       VALUES ($1, 'GOOGLE', $2, $3, FALSE)`,
+      [userId, randomUUID(), unconfirmed],
+    );
+  }
+  return { userId, email: null };
+}
 
 /** Invites `email`, with the placeholder member that `InvitationsProvider` makes. */
 async function invite(
   email: string,
-  options: { businessId?: string; auth0UserId?: string; expired?: boolean } = {},
+  { businessId = BUSINESS_ID, expired = false }: { businessId?: string; expired?: boolean } = {},
 ) {
-  const { businessId = BUSINESS_ID, auth0UserId = null, expired = false } = options;
   const placeholderId = randomUUID();
   const token = newSecret();
   await pool.query('INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)', [placeholderId]);
@@ -71,10 +71,10 @@ async function invite(
   );
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO accounter_schema.invitations
-       (user_id, business_id, email, role_id, token_hash, auth0_user_id, expires_at)
-     VALUES ($1, $2, $3, 'accountant', $4, $5, NOW() + $6::interval)
+       (user_id, business_id, email, role_id, token_hash, expires_at)
+     VALUES ($1, $2, $3, 'accountant', $4, NOW() + $5::interval)
      RETURNING id`,
-    [placeholderId, businessId, email, hashSecret(token), auth0UserId, expired ? '-1 day' : '1 day'],
+    [placeholderId, businessId, email, hashSecret(token), expired ? '-1 day' : '1 day'],
   );
   return { id: rows[0].id, token, placeholderId };
 }
@@ -141,19 +141,15 @@ afterAll(async () => {
     await pool.query(`DELETE FROM accounter_schema.${table} WHERE id = ANY($1)`, [BUSINESS_IDS]);
   }
   const { rows } = await pool.query<{ id: string }>(
-    `SELECT id FROM accounter_schema.user_accounts
-     WHERE email LIKE '%@acceptance.test' OR auth0_user_id LIKE '%|acceptance-%'`,
+    `SELECT id FROM accounter_schema.user_accounts WHERE email LIKE '%@acceptance.test'`,
   );
-  const ids = [...rows.map(({ id }) => id), ...formerIds];
+  const ids = [...rows.map(({ id }) => id), ...withoutAddress];
   await pool.query('DELETE FROM accounter_schema.audit_logs WHERE user_id = ANY($1)', [ids]);
   await pool.query('DELETE FROM accounter_schema.user_accounts WHERE id = ANY($1)', [ids]);
   // The pool is shared with the suites that run at the same time, and stays open.
 });
 
-beforeEach(async () => {
-  vi.resetAllMocks();
-  await cleanup();
-});
+beforeEach(cleanup);
 
 describe('accepting an invitation with its link', () => {
   it('makes the person a member with the account they have', async () => {
@@ -171,7 +167,6 @@ describe('accepting an invitation with its link', () => {
     expect(await howAccepted(invitation.id)).toEqual([
       { user_id: caller.userId, method: 'token' },
     ]);
-    expect(auth0.deleteInvitationUser).not.toHaveBeenCalled();
   });
 
   it('takes any address that is certainly theirs, not only the main one', async () => {
@@ -183,43 +178,6 @@ describe('accepting an invitation with its link', () => {
     await accounts.add(caller.userId, byLink(second), FROM);
     await createProvider().acceptInvitation(token, caller);
     expect(await membersOf()).toEqual([caller.userId]);
-  });
-
-  it('gives an account to someone who came with Auth0 for the first time', async () => {
-    const caller = newWithAuth0(newEmail());
-    const { token } = await invite(caller.email);
-    await createProvider().acceptInvitation(token, caller);
-    const [userId] = await membersOf();
-    expect(await accounts.get(userId)).toMatchObject({
-      // Auth0 only says that the address was theirs once, so no other login finds them by it.
-      email: null,
-      auth0_user_id: caller.auth0UserId,
-    });
-    await expect(accounts.open(byLink(caller.email), FROM)).resolves.not.toMatchObject({ userId });
-  });
-
-  it('finds the account of someone who was removed from every business', async () => {
-    const former = await signedIn(`${randomUUID()}@gmail.com`);
-    formerIds.push(former.userId);
-    const { token } = await invite(former.email);
-    await createProvider().acceptInvitation(token, newWithAuth0(former.email, 'google-oauth2'));
-    expect(await membersOf()).toEqual([former.userId]);
-  });
-
-  it('does not take a new Auth0 login for the person who has its address here', async () => {
-    const owner = await signedIn();
-    const { token } = await invite(owner.email);
-    await createProvider().acceptInvitation(token, newWithAuth0(owner.email));
-    expect(await membersOf()).not.toContain(owner.userId);
-  });
-
-  it('reads the address from Auth0 when its token has none', async () => {
-    const email = newEmail();
-    const { token } = await invite(email);
-    auth0.getUserEmailById.mockResolvedValue({ email, emailVerified: true });
-    const caller = { ...newWithAuth0(email), email: null, emailVerified: false };
-    await createProvider().acceptInvitation(token, caller);
-    expect(await membersOf()).toHaveLength(1);
   });
 
   it('refuses another address than the invited one, and names both', async () => {
@@ -235,13 +193,14 @@ describe('accepting an invitation with its link', () => {
     expect(await membersOf()).toEqual([placeholderId]);
   });
 
-  it('refuses an address nobody verified', async () => {
+  it('refuses an account without an address that is certainly theirs', async () => {
     const email = newEmail();
     const { token, placeholderId } = await invite(email);
-    const caller = { ...newWithAuth0(email), emailVerified: false };
-    await expect(createProvider().acceptInvitation(token, caller)).rejects.toMatchObject({
-      extensions: { code: 'EMAIL_NOT_VERIFIED', signedInEmail: email },
-    });
+    for (const caller of [await signedInWithoutAddress(), await signedInWithoutAddress(email)]) {
+      expect(await codeOf(createProvider().acceptInvitation(token, caller))).toBe(
+        'EMAIL_NOT_VERIFIED',
+      );
+    }
     expect(await membersOf()).toEqual([placeholderId]);
   });
 
@@ -276,8 +235,8 @@ describe('accepting an invitation with its link', () => {
     expect(await membersOf()).toEqual([caller.userId]);
   });
 
-  it('opens one account for a new person who accepts two invitations at once', async () => {
-    const caller = newWithAuth0(newEmail());
+  it('takes two invitations of one person at once', async () => {
+    const caller = await signedIn();
     const invitations = [
       await invite(caller.email),
       await invite(caller.email, { businessId: OTHER_BUSINESS_ID }),
@@ -285,27 +244,13 @@ describe('accepting an invitation with its link', () => {
     await Promise.all(
       invitations.map(({ token }) => createProvider().acceptInvitation(token, caller)),
     );
-    const members = await membersOf();
-    expect(members).toHaveLength(1);
-    expect(await membersOf(OTHER_BUSINESS_ID)).toEqual(members);
-  });
-
-  it('cleans up in Auth0 only once the person is a member, whatever comes of it', async () => {
-    const caller = await signedIn();
-    const { token } = await invite(caller.email, { auth0UserId: 'auth0|invited' });
-    let membersMeanwhile: string[] = [];
-    auth0.deleteInvitationUser.mockImplementation(async () => {
-      membersMeanwhile = await membersOf();
-      throw new Error('Auth0 is down');
-    });
-    expect(await codeOf(createProvider().acceptInvitation(token, caller))).toBe('accepted');
-    expect(auth0.deleteInvitationUser).toHaveBeenCalledExactlyOnceWith('auth0|invited');
-    expect(membersMeanwhile).toEqual([caller.userId]);
+    expect(await membersOf()).toEqual([caller.userId]);
+    expect(await membersOf(OTHER_BUSINESS_ID)).toEqual([caller.userId]);
   });
 });
 
 describe('claiming an invitation without its link', () => {
-  it('takes the verified address as proof, and records that', async () => {
+  it('takes the address as proof, and records that', async () => {
     const caller = await signedIn();
     const { id } = await invite(caller.email.toUpperCase());
     await createProvider().claimInvitation(id, caller);
@@ -327,7 +272,10 @@ describe('claiming an invitation without its link', () => {
     const accepted = await invite(caller.email);
     await provider.claimInvitation(accepted.id, caller);
     const expired = await invite(caller.email, { businessId: OTHER_BUSINESS_ID, expired: true });
-    const ofSomeoneElse = await invite(newEmail());
+    const elsewhere = newEmail();
+    const ofSomeoneElse = await invite(elsewhere);
+    const withoutAny = await signedInWithoutAddress();
+    const withUnconfirmed = await signedInWithoutAddress(elsewhere);
 
     const refusals = await Promise.all(
       [
@@ -335,8 +283,8 @@ describe('claiming an invitation without its link', () => {
         provider.claimInvitation(expired.id, caller),
         provider.claimInvitation(ofSomeoneElse.id, caller),
         provider.claimInvitation(randomUUID(), caller),
-        provider.claimInvitation(ofSomeoneElse.id, { ...caller, emailVerified: false }),
-        provider.claimInvitation(ofSomeoneElse.id, { ...caller, email: null }),
+        provider.claimInvitation(ofSomeoneElse.id, withoutAny),
+        provider.claimInvitation(ofSomeoneElse.id, withUnconfirmed),
       ].map(claim => claim.catch(({ message, extensions }) => ({ message, extensions }))),
     );
     for (const refusal of refusals) {

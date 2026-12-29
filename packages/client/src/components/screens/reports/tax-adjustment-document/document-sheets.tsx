@@ -60,7 +60,7 @@ const CAPTIONS = {
   signature: 'חתימה',
 } as const;
 
-/** The serif face and the text size of the document, on screen as in print: the statements' own */
+/** The serif face and the text size of the document, on screen as in print */
 const DOCUMENT_STYLE = 'font-serif text-sm leading-relaxed';
 
 type RowLook = { row: string; label: string; figure: string };

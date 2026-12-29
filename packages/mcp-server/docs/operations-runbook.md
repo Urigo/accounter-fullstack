@@ -208,7 +208,7 @@ Common fields:
 | `tool`              | Registered tool name.                                                                                                                                                                                                    |
 | `outcome`           | Same label set as the `requestsTotal` metric (`success`, `validation_error`, …).                                                                                                                                         |
 | `latencyMs`         | End-to-end time inside the executor.                                                                                                                                                                                     |
-| `userId`            | Who called: their account id when they signed in at Accounter, their Auth0 subject (it has a `\|` in it) when they signed in there, or `access-token:…` for an access token, whose owner only the GraphQL server knows.  |
+| `userId`            | Who called: their account id, or `access-token:…` for an access token, whose owner only the GraphQL server knows.                                                                                                        |
 | `correlationId`     | Ties the call to its request and to the upstream GraphQL hop.                                                                                                                                                            |
 | `businessScopeSize` | Businesses in the resolved read scope. Present once the policy resolved a scope, **including a rate-limited call** (scope is resolved before the limiter runs); absent only for a validation or authorization rejection. |
 
@@ -280,16 +280,15 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
 1. Check `authFailuresTotal` split: `missing_token` vs `expired_token` vs `invalid_token`.
 2. `invalid_token` spike → read the `reason` in the log lines:
    - A wrong `iss` or `aud`: compare the settings with the
-     [table of where they go](./connecting-clients.md#settings), or `AUTH0_ISSUER_URL` and
-     `AUTH0_AUDIENCE` for tokens of Auth0.
+     [table of where they go](./connecting-clients.md#settings).
    - `Upstream responded with status 401`: the token is genuine, and the GraphQL server no longer
      takes it. Someone disconnected the assistant or revoked their access token. That is not an
      incident unless it hits everyone.
    - An outage of the JWKS endpoint surfaces as a `5xx`, not as a `401`.
 3. `expired_token` spike → tokens are aging out faster than clients refresh; the transport still
-   answers `401 invalid_token` (RFC 6750), but the metric is bucketed as `expired_token`. Tokens of
-   Accounter last an hour. Check that clients refresh them: `POST /oauth/token` in the log of the
-   GraphQL server, and `oauth-request-refused` lines when it refuses.
+   answers `401 invalid_token` (RFC 6750), but the metric is bucketed as `expired_token`. Tokens
+   last an hour. Check that clients refresh them: `POST /oauth/token` in the log of the GraphQL
+   server, and `oauth-request-refused` lines when it refuses.
 4. Every call fails with `500` right after a deploy, and the log says `Authentication required` →
    `MCP_SERVER_SECRET` is not the same on this server and on the GraphQL server.
 5. A `missing_token` spike with prompt recovery (a `401` immediately followed by a
@@ -322,8 +321,8 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
    - **One person's assistant or token:** they disconnect it, or revoke it, on their account page.
      It works at once. For someone who cannot, see "Ending someone's access" in the
      [sign-in runbook](../../../docs/operations/sign-in-runbook.md).
-   - **Every assistant that signed in at Accounter:** change `MCP_SERVER_SECRET` on the GraphQL
-     server. It then refuses all of them until this server has the new value as well.
+   - **Every assistant that signed in:** change `MCP_SERVER_SECRET` on the GraphQL server. It then
+     refuses all of them until this server has the new value as well.
 3. Memberships are resolved server-side from `business_users` via `myMemberships`; a call that names
    a business outside them is refused before anything is sent. Verify the server-side rows and the
    caller's token.
@@ -353,11 +352,10 @@ Diagnosis checklist:
    or `499`/timeouts on `POST /mcp` when the user returned, confirm requests failing at the edge
    while the instance was unavailable. The app cannot log a request it never received.
 3. **Auth is a red herring here unless** `authFailuresTotal.expired_token` / `invalid_token` is
-   actually rising, or refreshing fails (`oauth-request-refused` in the GraphQL server's log; in
-   Auth0 logs, `type: fer`/`fert`). A lone `missing_token` 401 that immediately recovers via
+   actually rising, or refreshing fails (`oauth-request-refused` in the GraphQL server's log). A
+   lone `missing_token` 401 that immediately recovers via
    `/.well-known/oauth-protected-resource/mcp` → `200` is the _normal_ reconnect handshake, not a
-   failure. A reconnect after 30 days without use is expected (with Auth0, after 15 days, and after
-   30 days in any case).
+   failure. A reconnect after 30 days without use is expected.
 
 **Fix: keep the instance always-on.** Run the connector on a hosting tier that does not spin down on
 idle (preferred), or keep it warm with an external pinger hitting `GET /health` more often than the
@@ -381,6 +379,5 @@ functioning; the hosting tier is the lever.
 ## 6. Configuration reference
 
 See [`packages/mcp-server/README.md`](../README.md#configuration) for the full env-var table.
-Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, and at least one of the pairs
-`AUTH_PUBLIC_URL` + `MCP_SERVER_SECRET` and `AUTH0_ISSUER_URL` + `AUTH0_AUDIENCE`. The process fails
-fast at startup on any missing/malformed value.
+Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, `AUTH_PUBLIC_URL` and `MCP_SERVER_SECRET`.
+The process fails fast at startup on any missing/malformed value.

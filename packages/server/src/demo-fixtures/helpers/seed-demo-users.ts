@@ -8,29 +8,33 @@ export type SeedDemoUsersResult = {
 
 export type SeedDemoUsersDBConnection = Pick<Client, 'query'>;
 
+/**
+ * The demo business's owner and accountant. Whoever signs in with `DEMO_OWNER_EMAIL` is the owner.
+ * Without it nobody can sign in as either, and local development acts as them with dev auth.
+ */
 export async function seedDemoUsers(
   dbConnection: SeedDemoUsersDBConnection,
   businessId: string,
 ): Promise<SeedDemoUsersResult> {
-  const demoAuth0UserId = process.env.DEMO_AUTH0_USER_ID ?? null;
+  const ownerEmail = process.env.DEMO_OWNER_EMAIL?.trim().toLowerCase() || null;
 
-  // One Auth0 identity has one local id. When the demo admin's Auth0 user already has an account
-  // (it belongs to other businesses on this database), the demo membership joins that account.
-  let adminUserId = makeUUID('user', 'demo-admin');
-  if (demoAuth0UserId) {
+  // One person has one account. When the address has one already (they signed in before, or belong
+  // to other businesses on this database), the demo membership joins it.
+  let adminUserId = makeUUID('user', ownerEmail ?? 'demo-admin');
+  if (ownerEmail) {
     const existing = await dbConnection.query<{ id: string }>(
-      `SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id = $1`,
-      [demoAuth0UserId],
+      `SELECT id FROM accounter_schema.user_accounts WHERE email = $1 ORDER BY created_at LIMIT 1`,
+      [ownerEmail],
     );
     adminUserId = existing.rows[0]?.id ?? adminUserId;
   }
   const accountantUserId = makeUUID('user', 'demo-accountant');
 
   await dbConnection.query(
-    `INSERT INTO accounter_schema.user_accounts (id, auth0_user_id)
+    `INSERT INTO accounter_schema.user_accounts (id, email)
      VALUES ($1, $2), ($3, NULL)
      ON CONFLICT (id) DO NOTHING`,
-    [adminUserId, demoAuth0UserId, accountantUserId],
+    [adminUserId, ownerEmail, accountantUserId],
   );
 
   await dbConnection.query(

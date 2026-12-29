@@ -13,7 +13,7 @@ import query from '../../../relay/__generated__/BalanceReportQuery.graphql.js';
 import { balanceReportLoader } from '../balance-report-loader.js';
 
 const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
@@ -39,7 +39,7 @@ const read = (search: string) => readBalanceReportFilter(new URLSearchParams(sea
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ['Date'] });
-  canSendMock.mockReset().mockResolvedValue(true);
+  canSendMock.mockReset().mockReturnValue(true);
   prefetchMock.mockReset();
   readContextMock.mockReset().mockResolvedValue({
     adminBusinessId: 'owner-1',

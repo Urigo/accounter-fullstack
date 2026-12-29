@@ -5,7 +5,7 @@ import query from '../../../relay/__generated__/FinancialStatementsQuery.graphql
 import { financialStatementsLoader } from '../financial-statements-loader.js';
 
 const { canSendMock, prefetchMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
 }));
 
@@ -20,7 +20,7 @@ const runLoader = (search = '') =>
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ['Date'] });
-  canSendMock.mockReset().mockResolvedValue(true);
+  canSendMock.mockReset().mockReturnValue(true);
   prefetchMock.mockReset();
 });
 afterEach(() => {
@@ -46,7 +46,7 @@ describe('financialStatementsLoader', () => {
   });
 
   it('sends nothing without a session', async () => {
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     runLoader('?year=2024');
     await vi.waitFor(() => expect(canSendMock).toHaveBeenCalled());
     await Promise.resolve();

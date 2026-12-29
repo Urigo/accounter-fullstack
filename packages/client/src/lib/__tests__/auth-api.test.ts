@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe('the sign-in endpoints', () => {
   it("stand on the API's origin, and are sent the session cookie", async () => {
-    const methods = { google: true, email: true, passkey: false, auth0: false };
+    const methods = { google: true, email: true, passkey: false };
     fetchMock.mockResolvedValue(answer({ methods }));
 
     await expect(fetchSignInMethods()).resolves.toEqual(methods);

@@ -131,9 +131,9 @@ function makeInjector(options: {
       AuthContextProvider,
       {
         getAuthContext: async () => ({
-          authType: 'jwt',
+          authType: 'session',
           tenant: { businessId: OWNER_ID },
-          user: { userId: USER_ID, auth0UserId: 'auth0|made-up' },
+          user: { userId: USER_ID },
         }),
       },
     ],
@@ -435,7 +435,6 @@ describe('the audit entry of a settings change', () => {
       {
         ownerId: OWNER_ID,
         userId: USER_ID,
-        auth0UserId: 'auth0|made-up',
         action: 'ADMIN_CONTEXT_UPDATED',
         entity: 'AdminContext',
         entityId: OWNER_ID,
@@ -446,7 +445,7 @@ describe('the audit entry of a settings change', () => {
             accumulated_depreciation_tax_category_id: { from: null, to: DEPRECIATION_ID },
           },
           actor: USER_ID,
-          authType: 'jwt',
+          authType: 'session',
         },
       },
       expect.anything(),

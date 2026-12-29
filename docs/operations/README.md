@@ -2,8 +2,8 @@
 
 - [Sign-in runbook](sign-in-runbook.md): someone cannot sign in, ending someone's access, emails
   that are not sent, changing secrets.
-- [Auth0 runbook](auth0-runbook.md): the same for people who sign in with Auth0, and the monitoring
-  of its tenant.
+- [Moving off Auth0](moving-off-auth0.md): for a deployment that signs people in with Auth0, what to
+  do before it updates.
 - [Local copy of the production database](prod-db-local-copy.md): `yarn db:fetch-prod` copies
   production into a new, timestamped local database for testing.
 
