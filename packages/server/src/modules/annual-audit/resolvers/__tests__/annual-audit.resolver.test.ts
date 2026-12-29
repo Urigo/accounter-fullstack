@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Injector } from 'graphql-modules';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { AnnualAuditProvider } from '../../providers/annual-audit.provider.js';
 import { OpeningBalanceCheckProvider } from '../../providers/opening-balance-check.provider.js';
 import { annualAuditResolvers } from '../annual-audit.resolver.js';
 
@@ -31,12 +32,16 @@ function makeInjector() {
     adminContextByOwnerIdLoader: { load: vi.fn(async (id: string) => contexts.get(id) ?? null) },
     getVerifiedAdminContext: vi.fn(async () => contexts.get(ACTIVE_OWNER_ID)),
   };
+  const annualAuditProvider = {
+    recordTrialBalanceExport: vi.fn(async (ownerId: string, year: number) => ({ ownerId, year })),
+  };
   const providers = new Map<unknown, unknown>([
+    [AnnualAuditProvider, annualAuditProvider],
     [OpeningBalanceCheckProvider, checkProvider],
     [AdminContextProvider, adminContextProvider],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, checkProvider };
+  return { injector, checkProvider, annualAuditProvider };
 }
 
 type AnyResolver = (parent: unknown, args: unknown, context: unknown) => Promise<unknown>;
@@ -143,5 +148,36 @@ describe('AnnualAuditOpeningBalanceDifference amounts', () => {
       };
       expect(amount.currency).toBe('USD');
     }
+  });
+});
+
+describe('recordAnnualAuditTrialBalanceExport', () => {
+  const record = (injector: Injector) =>
+    resolver(annualAuditResolvers.Mutation!.recordAnnualAuditTrialBalanceExport)(
+      {},
+      { input: { ownerId: REQUESTED_OWNER_ID, year: 2025 } },
+      { injector },
+    );
+
+  beforeEach(() => {
+    resolveReportOwnerMock.mockReset();
+    resolveReportOwnerMock.mockResolvedValue(OWNER_ID);
+  });
+
+  it("checks that the caller may write the owner's books, and records the export for it", async () => {
+    const { injector, annualAuditProvider } = makeInjector();
+    await record(injector);
+    expect(resolveReportOwnerMock).toHaveBeenCalledWith(injector, REQUESTED_OWNER_ID, 'write', {
+      allowedRoles: ['business_owner', 'accountant'],
+      subject: 'annual audit',
+    });
+    expect(annualAuditProvider.recordTrialBalanceExport).toHaveBeenCalledWith(OWNER_ID, 2025);
+  });
+
+  it('records nothing when the caller may not write the owner', async () => {
+    const { injector, annualAuditProvider } = makeInjector();
+    resolveReportOwnerMock.mockRejectedValue(new Error('outside the write scope'));
+    await expect(record(injector)).rejects.toThrow();
+    expect(annualAuditProvider.recordTrialBalanceExport).not.toHaveBeenCalled();
   });
 });

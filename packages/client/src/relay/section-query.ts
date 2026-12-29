@@ -264,12 +264,20 @@ export function useSectionQuery<TQuery extends OperationType>(
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
-    setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
-    try {
-      await fetchQuery(environment, query, operation.request.variables, {
+    const ask = () =>
+      fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
         networkCacheConfig,
       }).toPromise();
+    setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
+    try {
+      // Relay joins a request to the same one already under way. When that was sent before the
+      // save this refetch is to show, its answer is from before the save too: ask again.
+      const joined = environment.isRequestActive(operation.request.identifier);
+      await ask();
+      if (joined && !wasSentRecently(query, operation.request.variables)) {
+        await ask();
+      }
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({
         ...resultOf(previous, operation),

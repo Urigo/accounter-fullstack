@@ -56,7 +56,7 @@ interface Props {
 export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: Props) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  const { insertClient } = useInsertClient();
+  const { insertClient, fetching: isInserting } = useInsertClient();
 
   const [newEmail, setNewEmail] = useState('');
 
@@ -107,12 +107,15 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
 
   const onSubmit = useCallback(
     async (values: ClientFormValues) => {
-      insertClient({
+      // The caller reads the business again when this is done, so the client has to be there by
+      // then. After a failure the form stays open, with what was typed.
+      const client = await insertClient({
         fields: {
           ...values,
           businessId,
         },
       });
+      if (!client) return;
       setIsDialogOpen(false);
       onDone?.();
     },
@@ -225,7 +228,9 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
               >
                 {t('Cancel')}
               </Button>
-              <Button type="submit">{t('Create Client')}</Button>
+              <Button type="submit" disabled={isInserting}>
+                {t('Create Client')}
+              </Button>
             </DialogFooter>
           </form>
         </Form>

@@ -15,6 +15,13 @@ vi.mock('../../../relay/section-query.js', () => ({
   prefetchSectionQuery: vi.fn(),
 }));
 
+const { ownerScopeMock } = vi.hoisted(() => ({
+  ownerScopeMock: vi.fn<() => string[] | undefined>(),
+}));
+vi.mock('../../financial-entity/use-owner-scope-ids.js', () => ({
+  useOwnerScopeIds: ownerScopeMock,
+}));
+
 const { chartMock } = vi.hoisted(() => ({
   chartMock: vi.fn<(props: Record<string, unknown>) => null>(() => null),
 }));
@@ -55,6 +62,7 @@ describe('BusinessExtendedInfo', () => {
     document.body.append(container);
     root = createRoot(container);
     useSectionQueryMock.mockReset();
+    ownerScopeMock.mockReset().mockReturnValue(['owner-1']);
     chartMock.mockClear();
   });
 
@@ -105,15 +113,45 @@ describe('BusinessExtendedInfo', () => {
     expect(container.querySelector('[data-testid="no-opening-balance-note"]')).toBeNull();
   });
 
-  it('says so when an opening balance was asked for and the server has none', () => {
-    // as for records of several businesses
+  const missingNote = () =>
+    container.querySelector('[data-testid="no-opening-balance-note"]')?.textContent;
+
+  it('says that a card of several owners has no opening balance, and how to see it', () => {
     useSectionQueryMock.mockReturnValue(answer(null));
-    render({});
+    render({ filter: { fromDate: '2031-01-01', ownerIds: ['owner-1', 'owner-2'] } });
 
     expect(container.querySelector('[data-testid="opening-balance-row"]')).toBeNull();
-    expect(container.querySelector('[data-testid="no-opening-balance-note"]')?.textContent).toBe(
-      'No opening balance is shown for this card, so its running balance starts at zero.',
+    expect(missingNote()).toBe(
+      'This card covers several businesses, so it starts from zero and leaves out the balance from before 01/01/2031. To see the opening balance, choose one owner in the filter.',
     );
+  });
+
+  it('counts the businesses in scope when the filter names no owner', () => {
+    ownerScopeMock.mockReturnValue(['owner-1', 'owner-2']);
+    useSectionQueryMock.mockReturnValue(answer(null));
+    render({});
+    expect(missingNote()).toContain('This card covers several businesses');
+  });
+
+  it('says that the opening balance of one owner could not be calculated', () => {
+    useSectionQueryMock.mockReturnValue(answer(null));
+    render({ filter: { fromDate: '2031-01-01', ownerIds: ['owner-1'] } });
+    expect(missingNote()).toBe(
+      'The opening balance could not be calculated, so this card starts from zero and leaves out the balance from before 01/01/2031.',
+    );
+  });
+
+  it('says nothing about the opening balance when the records themselves failed to load', () => {
+    useSectionQueryMock.mockReturnValue([
+      {
+        fetching: false,
+        data: {
+          businessTransactionsFromLedgerRecords: { __typename: 'CommonError', message: 'failed' },
+        },
+      },
+    ]);
+    render({});
+    expect(missingNote()).toBeUndefined();
   });
 
   it("shows the caller's note above the table", () => {

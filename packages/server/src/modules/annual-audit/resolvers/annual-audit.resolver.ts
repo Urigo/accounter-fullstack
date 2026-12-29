@@ -242,6 +242,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
+    recordAnnualAuditTrialBalanceExport: async (_, { input }, { injector }) => {
+      try {
+        const ownerId = await resolveReportOwner(injector, input.ownerId, 'write', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        return await injector
+          .get(AnnualAuditProvider)
+          .recordTrialBalanceExport(ownerId, input.year);
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to record the trial balance export for owner ${input.ownerId}, year ${input.year}`,
+          error,
+        );
+      }
+    },
   },
   AnnualAuditOpeningBalanceCheck: {
     id: check => `${check.ownerId}:${check.year}`,

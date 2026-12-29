@@ -249,11 +249,16 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
 
     const updateBusinessInput = convertFormDataToUpdateBusinessInput(normalizedDataToUpdate);
 
-    await updateDbBusiness({
+    const updated = await updateDbBusiness({
       businessId: business.id,
       ownerId: userContext.context.adminBusinessId,
       fields: updateBusinessInput,
     });
+    if (!updated) return;
+
+    // Before the similar charges are looked for: with none, their modal never opens, so it never
+    // closes either, and the other tabs would keep the old values.
+    refetchBusiness?.();
 
     if (normalizedDataToUpdate.tags?.length || normalizedDataToUpdate.description) {
       // Show similar charges modal if tags or description were updated
@@ -262,9 +267,6 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
         description: normalizedDataToUpdate.description,
       });
       setSimilarChargesOpen(true);
-    } else {
-      // Otherwise, just refetch business data
-      refetchBusiness?.();
     }
   };
 

@@ -14,6 +14,7 @@ import {
 } from './trial-balance-groups.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
+import { useRecordYearEndExport } from './year-end-export.js';
 
 const sumsFragment = graphql`
   fragment TrialBalanceTable_sums on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
@@ -71,6 +72,7 @@ type Props = {
 
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
   const sums = useFragment(sumsFragment, data);
+  const onDownloaded = useRecordYearEndExport(filter);
   const { businessTransactionsSum, priorYearsResult } = sums;
   const withOpeningBalances = !!priorYearsResult;
   // On the retained earnings account's row when the business has one set: no lines of their own.
@@ -140,6 +142,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
                 lines={lines}
                 fromDate={filter.fromDate ?? undefined}
                 toDate={filter.toDate ?? undefined}
+                onDownloaded={onDownloaded}
               />
             </TableHead>
           </TableRow>

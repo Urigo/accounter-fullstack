@@ -83,6 +83,12 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Records that the year-end trial balance of a business was exported to a file just now (step 10 of the annual audit). The time is stored in the evidence of the step 10 row, which is created as PENDING when missing; the step's status and notes are not changed. Only the last export is kept. It does not produce the file "
+    recordAnnualAuditTrialBalanceExport(
+      input: RecordAnnualAuditTrialBalanceExportInput!
+    ): AnnualAuditStepStatusInfo!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " Report slot an annual audit dynamic report template serves "
@@ -405,7 +411,7 @@ export default gql`
     status: AnnualAuditStepStatus!
     " free-text notes saved with the status "
     notes: String
-    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both "
+    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both. For step 10 an object with lastExportedAt, when the year-end trial balance was last exported "
     evidence: String
     " when the row was last changed "
     updatedAt: DateTime!
@@ -447,6 +453,14 @@ export default gql`
     templateName: String
     " The report the template is used for. Omitted = both Balance Sheet and Profit and Loss "
     reportType: AnnualAuditReportType
+  }
+
+  " Input for recording an export of the year-end trial balance (step 10) "
+  input RecordAnnualAuditTrialBalanceExportInput {
+    " the business whose trial balance was exported; it must be the request's active business for the write to go through "
+    ownerId: UUID!
+    " the audited tax year the trial balance covers "
+    year: Int!
   }
 
   " Generic input for manually setting any annual audit step status "

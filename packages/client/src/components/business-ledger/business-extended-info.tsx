@@ -11,10 +11,12 @@ import {
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import { formatTimelessDate } from '../../helpers/dates.js';
 import { t } from '../../i18n/index.js';
 import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
+import { useOwnerScopeIds } from '../financial-entity/use-owner-scope-ids.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -190,6 +192,14 @@ export function BusinessExtendedInfo({
         : [],
     [data],
   );
+
+  // Whose records the card shows: the owners in the filter, or everyone in scope without one.
+  const ownerScopeIds = useOwnerScopeIds();
+  const ownerCount = new Set(filter?.ownerIds?.length ? filter.ownerIds : ownerScopeIds).size;
+
+  const answered =
+    data?.businessTransactionsFromLedgerRecords.__typename ===
+    'BusinessTransactionsFromLedgerRecordsSuccessfulResult';
 
   // Null when the card has none: the caller turned it off, no from date, records of several
   // businesses, or the server answered with an error.
@@ -374,9 +384,17 @@ export function BusinessExtendedInfo({
           toDate={filter?.toDate ?? undefined}
         />
       </div>
-      {showOpeningBalance && filter?.fromDate && data && !openingBalance && (
+      {showOpeningBalance && filter?.fromDate && answered && !openingBalance && (
         <p className="text-sm text-gray-700" data-testid="no-opening-balance-note">
-          {t('No opening balance is shown for this card, so its running balance starts at zero.')}
+          {ownerCount > 1
+            ? t(
+                'This card covers several businesses, so it starts from zero and leaves out the balance from before {date}. To see the opening balance, choose one owner in the filter.',
+                { date: formatTimelessDate(filter.fromDate, 'dd/MM/yyyy') },
+              )
+            : t(
+                'The opening balance could not be calculated, so this card starts from zero and leaves out the balance from before {date}.',
+                { date: formatTimelessDate(filter.fromDate, 'dd/MM/yyyy') },
+              )}
         </p>
       )}
       {note && (
