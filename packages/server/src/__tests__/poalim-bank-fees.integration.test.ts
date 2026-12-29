@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { TestDatabase } from './helpers/db-setup.js';
 
-/** How the Poalim insert triggers file the commissions of securities trades. Made-up values. */
+/**
+ * How the Poalim insert triggers file bank fees: the commissions of securities trades, account
+ * management fees and interest on an overdraft. Made-up values.
+ */
 
 const OWNER_ID = makeUUID('business', 'securities-commission-owner');
 const ACCOUNT_NUMBER = 7_654_322;
@@ -22,7 +25,7 @@ afterAll(async () => {
   await database.close();
 });
 
-describe('Poalim insert triggers on securities commissions', () => {
+describe('Poalim insert triggers on bank fees', () => {
   let client: PoolClient;
   /** The bank's number of a row in its account and day, which the raw tables keep unique. */
   let rowNumber = 0;
@@ -69,6 +72,7 @@ describe('Poalim insert triggers on securities commissions', () => {
     originalSystemId: number;
     reference: number;
     currency?: string;
+    description?: string;
   }) {
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO accounter_schema.poalim_foreign_account_transactions (
@@ -80,7 +84,7 @@ describe('Poalim insert triggers on securities commissions', () => {
          contra_account_number, original_event_key, data_group_code, currency_swift_code, bank_number,
          branch_number, account_number, event_details
        ) VALUES (
-         $1::date, $1::text, $1::date, $1::text, $2, 'ROW', 100, $3, 0, 0, $4, 0, 0, 0, 2,
+         $1::date, $1::text, $1::date, $1::text, $2, $8, 100, $3, 0, 0, $4, 0, 0, 0, 2,
          'REGULAR', '', '', $5, $7, $1::date, B'0', 0, 0, 0, B'0', B'0', 'USD', 12, 600, $6, ''
        ) RETURNING id`,
       [
@@ -91,6 +95,7 @@ describe('Poalim insert triggers on securities commissions', () => {
         row.activityTypeCode,
         ACCOUNT_NUMBER,
         (rowNumber += 1),
+        row.description ?? 'ROW',
       ],
     );
     return filed(rows[0].id);
@@ -100,6 +105,7 @@ describe('Poalim insert triggers on securities commissions', () => {
     textCode: number;
     reference: number;
     englishActionDesc: string | null;
+    description?: string;
   }) {
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO accounter_schema.poalim_ils_account_transactions (
@@ -112,10 +118,10 @@ describe('Poalim insert triggers on securities commissions', () => {
          marketing_offer_context, comment_existence_switch, field_desc_display_switch,
          bank_number, branch_number, account_number, english_action_desc
        ) VALUES (
-         $1::date, $1::date, $6, 1, 'ROW', $2, $3, 0, $1::date, $1::date, 100, 2, 0, 0, 0, 'REGULAR',
+         $1::date, $1::date, $6, 1, $7, $2, $3, 0, $1::date, $1::date, 100, 2, 0, 0, 0, 'REGULAR',
          0, 1, 0, 1, '', 0, 0, 0, 0, 0, 0, B'0', B'0', B'0', 12, 600, $4, $5
        ) RETURNING id`,
-      [DATE, row.textCode, row.reference, ACCOUNT_NUMBER, row.englishActionDesc, (rowNumber += 1)],
+      [DATE, row.textCode, row.reference, ACCOUNT_NUMBER, row.englishActionDesc, (rowNumber += 1), row.description ?? 'ROW'],
     );
     return filed(rows[0].id);
   }
@@ -161,6 +167,27 @@ describe('Poalim insert triggers on securities commissions', () => {
         type: null,
       });
     }
+  });
+
+  inTransaction('flags the account management fees', async () => {
+    for (const englishActionDesc of ['MANAGEMENT FEE', 'FIX MNGMNT FEE']) {
+      expect(await ilsRow({ textCode: 0, reference: 7, englishActionDesc })).toMatchObject({
+        is_fee: true,
+        type: null,
+      });
+    }
+  });
+
+  inTransaction('flags interest on an overdraft, not interest earned', async () => {
+    const foreign = (description: string) =>
+      foreignRow({ activityTypeCode: 1, originalSystemId: 1, reference: 8, description });
+    const ils = (description: string) =>
+      ilsRow({ textCode: 0, reference: 8, englishActionDesc: null, description });
+
+    expect(await foreign('ריבית חובה')).toMatchObject({ is_fee: true, type: null });
+    expect(await ils('ריבית חובה')).toMatchObject({ is_fee: true, type: null });
+    expect(await foreign('ריבית זכות')).toMatchObject({ is_fee: false });
+    expect(await ils('ריבית מפקדון')).toMatchObject({ is_fee: false });
   });
 
   inTransaction('does not flag other ILS rows', async () => {
