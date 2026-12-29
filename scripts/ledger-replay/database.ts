@@ -402,3 +402,94 @@ export async function readEntityNames(
     return new Map(rows.map(row => [row.id, row.name]));
   });
 }
+
+/** The role a server connects as when it must only read: `yarn taxes:replay`. */
+export const READ_ONLY_ROLE = 'accounter_replay_readonly';
+const READ_ONLY_ROLE_PASSWORD = 'accounter_replay_readonly';
+
+/**
+ * Makes a clone ready for a server that only reads it, after its migrations ran:
+ * - the replay user is a business owner of every owner in `owners`;
+ * - the read-only role can select from every table, through row-level security, and nothing else:
+ *   it holds no INSERT, UPDATE or DELETE, and its transactions in this clone are read-only. A
+ *   report path that writes (a stored first report, a snapshot) fails there instead of writing.
+ *
+ * Ledger records and locks stay as the source has them.
+ */
+export async function prepareReadOnlyClone(
+  target: ServerTarget,
+  clone: string,
+  owners: string[],
+): Promise<void> {
+  await withClient(target, 'postgres', async client => {
+    await client.query(`
+      DO $do$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${READ_ONLY_ROLE}') THEN
+          CREATE ROLE ${READ_ONLY_ROLE} LOGIN PASSWORD '${READ_ONLY_ROLE_PASSWORD}' NOSUPERUSER NOBYPASSRLS;
+        END IF;
+      END $do$`);
+    await client.query(`GRANT CONNECT ON DATABASE ${quote(clone)} TO ${READ_ONLY_ROLE}`);
+    await client.query(
+      `ALTER ROLE ${READ_ONLY_ROLE} IN DATABASE ${quote(clone)} SET default_transaction_read_only = on`,
+    );
+  });
+  await withClient(target, clone, async client => {
+    await client.query(
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
+       ON CONFLICT (user_id, business_id) DO NOTHING`,
+      [REPLAY_USER_ID, owners],
+    );
+    const { rows } = await client.query<{ nspname: string }>(
+      `SELECT nspname FROM pg_namespace
+       WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'`,
+    );
+    for (const { nspname } of rows) {
+      if (!IDENTIFIER.test(nspname)) {
+        continue;
+      }
+      await client.query(`GRANT USAGE ON SCHEMA ${quote(nspname)} TO ${READ_ONLY_ROLE}`);
+      await client.query(
+        `GRANT SELECT ON ALL TABLES IN SCHEMA ${quote(nspname)} TO ${READ_ONLY_ROLE}`,
+      );
+      await client.query(
+        `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${quote(nspname)} TO ${READ_ONLY_ROLE}`,
+      );
+    }
+  });
+}
+
+/** The read-only role's connection, for the server. */
+export function readOnlyRoleTarget(target: ServerTarget): ServerTarget {
+  return { ...target, user: READ_ONLY_ROLE, password: READ_ONLY_ROLE_PASSWORD };
+}
+
+/**
+ * The first and last month (`YYYY-MM`) each owner has anything dated in: ledger records by invoice
+ * date and documents by date. An owner with neither is left out.
+ */
+export async function readActivityRanges(
+  target: ServerTarget,
+  database: string,
+  owners: string[],
+): Promise<Map<string, { first: string; last: string }>> {
+  return withClient(target, database, async client => {
+    const { rows } = await client.query<{ owner_id: string; first: string; last: string }>(
+      `WITH dates AS (
+         SELECT c.owner_id, lr.invoice_date AS d
+         FROM accounter_schema.ledger_records lr
+         JOIN accounter_schema.charges c ON c.id = lr.charge_id
+         UNION ALL
+         SELECT c.owner_id, d.date
+         FROM accounter_schema.documents d
+         JOIN accounter_schema.charges c ON c.id = d.charge_id
+       )
+       SELECT owner_id, to_char(min(d), 'YYYY-MM') AS first, to_char(max(d), 'YYYY-MM') AS last
+       FROM dates
+       WHERE owner_id = ANY($1::uuid[]) AND d IS NOT NULL
+       GROUP BY owner_id`,
+      [owners],
+    );
+    return new Map(rows.map(row => [row.owner_id, { first: row.first, last: row.last }]));
+  });
+}
