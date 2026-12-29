@@ -98,7 +98,7 @@ __metadata:
     relay-compiler: "npm:21.0.1"
     relay-runtime: "npm:21.0.1"
     rolldown-plugin-relay: "npm:0.2.0"
-    simple-icons: "npm:16.41.0"
+    simple-icons: "npm:16.42.0"
     sonner: "npm:2.0.8"
     storybook: "npm:11.1.0"
     tailwind-merge: "npm:3.7.3"
@@ -17065,10 +17065,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"simple-icons@npm:16.41.0":
-  version: 16.41.0
-  resolution: "simple-icons@npm:16.41.0"
-  checksum: 10c0/93e2e5d508f560a0a7e4cbd0c07ddad3a6523fea802bade3d51ca980eb05d41452d5b8a31ccad20787ffd5ca21c6a080e4f3ca921d73069b7e1ad4059dd1de75
+"simple-icons@npm:16.42.0":
+  version: 16.42.0
+  resolution: "simple-icons@npm:16.42.0"
+  checksum: 10c0/c559cb29afc590c06655acf88da384b455983da0c0b1b22e5ee8aff554b54c104483207e6c0dd174aa0419dbf2d094caf7c80918459590e8303859b5f0cce33f
   languageName: node
   linkType: hard
 
