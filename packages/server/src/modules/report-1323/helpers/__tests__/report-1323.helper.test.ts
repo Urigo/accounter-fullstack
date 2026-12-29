@@ -195,6 +195,17 @@ describe('the foreign tax credit', () => {
     });
   });
 
+  it('leaves out Israeli tax that the computation does not count', () => {
+    const report = build({ input: { israeliTax: { DIVIDEND: 80, INTEREST: 0 } } });
+    expect(checkOf(report, 'foreign-tax-credit')).toMatchObject({ status: 'PASS', details: [] });
+    expect(report.foreignTaxCredit?.[0]).toMatchObject({
+      taxOnForm: 150,
+      taxCounted: 150,
+      israeliTax: 0,
+      otherTax: 0,
+    });
+  });
+
   it('names Israeli tax and tax of no income that the computation counts', () => {
     const report = build({
       input: { israeliTax: { DIVIDEND: 80, INTEREST: 0 } },

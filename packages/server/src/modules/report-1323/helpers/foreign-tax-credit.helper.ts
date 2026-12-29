@@ -29,7 +29,7 @@ export type ForeignTaxCreditRow = {
   taxOnForm: number;
   /** The tax the tax computation takes as foreign */
   taxCounted: number;
-  /** Israeli tax withheld on the same income, which the tax computation takes as foreign */
+  /** Israeli tax withheld on the same income, as far as the tax computation takes it as foreign */
   israeliTax: number;
   /** Tax on the same tax category that is of no dividend or interest: of a redemption, say */
   otherTax: number;
@@ -73,14 +73,17 @@ export function compareForeignTaxCredit(
     );
     const taxOnForm = amountOfForm(form, field) ?? 0;
     const taxCounted = counted?.foreignTax ?? 0;
+    // only what the computation counts beyond the foreign tax can be Israeli tax it took as foreign
+    const beyondForeignTax = taxCounted - foreignTax;
+    const israeliTaxCounted = Math.max(0, Math.min(israeliTax[kind], beyondForeignTax));
     return {
       kind,
       income: whole(gross),
       incomeCounted: whole(counted?.income ?? 0),
       taxOnForm,
       taxCounted: whole(taxCounted),
-      israeliTax: whole(israeliTax[kind]),
-      otherTax: whole(taxCounted - foreignTax - israeliTax[kind]),
+      israeliTax: whole(israeliTaxCounted),
+      otherTax: whole(beyondForeignTax - israeliTaxCounted),
       typedTax: taxOnForm - Math.max(0, whole(foreignTax)),
       credited,
       unused: Math.max(0, taxOnForm - credited),
