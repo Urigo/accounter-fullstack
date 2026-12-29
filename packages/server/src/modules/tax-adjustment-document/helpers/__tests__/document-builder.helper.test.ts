@@ -318,7 +318,7 @@ describe('buildDocument: the checks', () => {
 
     it('fails with both amounts when form 6111 reports another shekel', () => {
       const model = buildDocument(
-        documentInput({ amounts, form6111: { profit: 1002, taxableIncome: 1000 } }),
+        documentInput({ amounts, form6111: { profit: 1002, taxableIncome: 1000, donations: 0 } }),
       );
       expect(check(model, 'form-6111')).toEqual({
         key: 'form-6111',
@@ -334,9 +334,22 @@ describe('buildDocument: the checks', () => {
 
     it('passes when the two agree', () => {
       const model = buildDocument(
-        documentInput({ amounts, form6111: { profit: 1000, taxableIncome: 1001 } }),
+        documentInput({ amounts, form6111: { profit: 1000, taxableIncome: 1001, donations: 0 } }),
       );
       expect(check(model, 'form-6111').status).toBe('PASS');
+    });
+
+    it('names the donations when they are the difference', () => {
+      const model = buildDocument(
+        documentInput({
+          amounts,
+          form6111: { profit: 1000, taxableIncome: 1501, donations: 500 },
+        }),
+      );
+      expect(check(model, 'form-6111').details).toEqual([
+        'The taxable income printed here is 1,001.00 and line 500 of form 6111 is 1,501.00.',
+        "The difference is the year's donations of 500.00, which form 6111 adds back on line 183 and this page does not print.",
+      ]);
     });
 
     it('fails when form 6111 could not be computed', () => {

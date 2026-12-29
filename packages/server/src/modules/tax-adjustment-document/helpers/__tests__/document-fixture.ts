@@ -73,6 +73,7 @@ export function documentInput(overrides: Partial<DocumentInput> = {}): DocumentI
     form6111: {
       profit: Math.round(amounts.profitBeforeTax) || 0,
       taxableIncome: Math.round(amounts.taxableIncome + amounts.specialTaxableIncome) || 0,
+      donations: 0,
     },
     ...overrides,
   };

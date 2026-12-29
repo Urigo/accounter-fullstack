@@ -77,7 +77,7 @@ async function loadForm6111Figures(
     const { reportData } = await getShaam6111Data(injector, ownerId, year);
     const line = (code: number) =>
       reportData.taxAdjustment.find(entry => entry.code === code)?.amount ?? 0;
-    return { profit: line(100), taxableIncome: line(500) };
+    return { profit: line(100), taxableIncome: line(500), donations: line(183) };
   } catch (error) {
     log('warn', 'tax-adjustment-document-form-6111-unavailable', {
       year,

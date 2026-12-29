@@ -122,9 +122,11 @@ export type DocumentInput = {
   warnings: readonly string[];
   /**
    * The same two figures as form 6111 reports them for the year: line 100 (the profit) and line
-   * 500 (the taxable income); null when the form could not be computed
+   * 500 (the taxable income); null when the form could not be computed. `donations` is the
+   * year's donations, which the form adds back on line 183 and the tax report's taxable income
+   * leaves out, so it is the first thing to look at when the taxable incomes differ
    */
-  form6111: { profit: number; taxableIncome: number } | null;
+  form6111: { profit: number; taxableIncome: number; donations: number } | null;
 };
 
 /** The adjustment rows in print order, each with the amount of the tax report it prints. */
@@ -679,6 +681,15 @@ function checksOf(
       form6111Problems.push(
         `The taxable income printed here is ${exactText(shownOf('taxableIncome') * 100)} and line 500 of form 6111 is ${exactText(input.form6111.taxableIncome * 100)}.`,
       );
+      const donations = Math.round(input.form6111.donations);
+      if (
+        donations !== 0 &&
+        input.form6111.taxableIncome - shownOf('taxableIncome') === donations
+      ) {
+        form6111Problems.push(
+          `The difference is the year's donations of ${exactText(donations * 100)}, which form 6111 adds back on line 183 and this page does not print.`,
+        );
+      }
     }
   } else {
     form6111Problems.push(
