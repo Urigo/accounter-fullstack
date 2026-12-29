@@ -52,6 +52,8 @@ export async function loadDocumentInput(
       reserves: taxAmounts.reserves.amount,
       nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
+      // what `getShaam6111Data` gives line 183 and adds to line 500
+      donations: taxAmounts.donations.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,
@@ -65,8 +67,8 @@ export async function loadDocumentInput(
 
 /**
  * Lines 100 (profit) and 500 (taxable income) of the year's form 6111, or null when the form
- * cannot be computed. A
- * form that cannot be computed does not stop the document: the check that compares the two says so.
+ * cannot be computed. A form that cannot be computed does not stop the document: the check that
+ * compares the two says so.
  */
 async function loadForm6111Figures(
   injector: Injector,
@@ -77,7 +79,7 @@ async function loadForm6111Figures(
     const { reportData } = await getShaam6111Data(injector, ownerId, year);
     const line = (code: number) =>
       reportData.taxAdjustment.find(entry => entry.code === code)?.amount ?? 0;
-    return { profit: line(100), taxableIncome: line(500), donations: line(183) };
+    return { profit: line(100), taxableIncome: line(500) };
   } catch (error) {
     log('warn', 'tax-adjustment-document-form-6111-unavailable', {
       year,

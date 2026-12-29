@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildTaxAdjustmentEntries } from '../../../reports/helpers/shaam6111-computation.helper.js';
 import { buildDocument, rateText, type DocumentModel } from '../document-builder.helper.js';
 import { AMOUNTS, documentInput, NO_AMOUNTS, readySettings } from './document-fixture.js';
 
@@ -123,6 +124,197 @@ describe('buildDocument: the table', () => {
     expect(rateText(0.23)).toBe('23');
     expect(rateText(0.075)).toBe('7.5');
     expect(rateText(0.12)).toBe('12');
+  });
+});
+
+describe('buildDocument: donations', () => {
+  // the tax report's taxable income leaves the donations out; form 6111 adds them to line 500
+  const DONATIONS = { ...AMOUNTS, donations: 700 };
+
+  it('prints a row for them, in the taxable income and in the part at the company rate', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: DONATIONS,
+        form6111: { profit: 1_000_000, taxableIncome: 1_100_700 },
+      }),
+    );
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '1,000,000'],
+      ['addHeading', 'heading', null],
+      ['rndByRecords', 'item', '300,000'],
+      ['fines', 'item', '1,500'],
+      ['businessTripsExcess', 'item', '2,500'],
+      ['donations', 'item', '700'],
+      ['addTotal', 'subtotal', '304,700'],
+      ['deductHeading', 'heading', null],
+      ['rndForTax', 'item', '200,000'],
+      ['reserves', 'item', '4,000'],
+      ['deductTotal', 'subtotal', '204,000'],
+      ['taxableIncome', 'total', '1,100,700'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '1,060,700'],
+      ['incomeAtSpecialTaxRate', 'split', '40,000'],
+    ]);
+    expect(model.table.rows.find(row => row.key === 'donations')?.label).toBe('הוצאות בגין תרומות');
+    expect(failing(model)).toEqual([]);
+    expect(check(model, 'adds-up').message).toBe(
+      'The profit with the adjustments comes to the tax report’s taxable income with the donations added back.',
+    );
+  });
+
+  it('adds up in whole shekels when they have agorot', () => {
+    const model = buildDocument(
+      documentInput({ amounts: { ...AMOUNTS, donations: 700.3 } }),
+    );
+    expect(check(model, 'adds-up').status).toBe('PASS');
+    expect(check(model, 'shown-sums').status).toBe('PASS');
+  });
+
+  it.each([
+    ['donations', 700],
+    ['donations with agorot', 700.3],
+    ['a net refund', -200],
+    ['no donations', 0],
+  ])("prints the taxable income of form 6111's own lines: %s", (_, donations) => {
+    // Whole shekels but for the donations: the form rounds its lines 150 and 190 apart, which can
+    // move line 500 by a shekel whether or not there are donations
+    const amounts = { ...AMOUNTS, businessTripsExcess: 2500, reserves: -4000, donations };
+    // the lines as `getShaam6111Data` builds them from the tax report's amounts
+    const lines = buildTaxAdjustmentEntries({
+      profitBeforeTax: amounts.profitBeforeTax,
+      researchAndDevelopmentAddBack: amounts.researchAndDevelopmentAddBack,
+      researchAndDevelopmentForTax: amounts.researchAndDevelopmentForTax,
+      fines: amounts.fines,
+      untaxableGifts: amounts.untaxableGifts,
+      businessTripsExcessExpenses: amounts.businessTripsExcess,
+      salaryExcessExpenses: amounts.salaryExcess,
+      reserves: amounts.reserves,
+      nontaxableLinkage: amounts.nontaxableLinkage,
+      securitiesFairValue: amounts.securitiesFairValue,
+      donations,
+      taxableIncome: amounts.taxableIncome + donations,
+      hasPreferredTaxRate: true,
+    });
+    const line = (code: number) => lines.find(entry => entry.code === code)?.amount ?? 0;
+    const model = buildDocument(
+      documentInput({
+        amounts,
+        form6111: { profit: line(100), taxableIncome: line(500) },
+      }),
+    );
+    expect(failing(model)).toEqual([]);
+    const shown = (key: string) => model.table.rows.find(row => row.key === key)?.figure?.shown;
+    expect(shown('incomeAtTaxRate')).toBe(line(510));
+  });
+
+  it('prints no row in a year without them', () => {
+    const model = buildDocument(documentInput());
+    expect(model.table.rows.map(row => row.key)).not.toContain('donations');
+    expect(check(model, 'adds-up').message).toBe(
+      'The profit with the adjustments comes to the tax report’s taxable income.',
+    );
+  });
+
+  it('takes the caption the settings give', () => {
+    const settings = readySettings();
+    settings.table.labels = { donations: 'תרומות למוסדות' };
+    const model = buildDocument(documentInput({ amounts: DONATIONS, settings }));
+    expect(model.table.rows.find(row => row.key === 'donations')?.label).toBe('תרומות למוסדות');
+  });
+
+  it('still fails when form 6111 differs for another reason, with the two amounts alone', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: DONATIONS,
+        form6111: { profit: 1_000_000, taxableIncome: 1_100_950 },
+      }),
+    );
+    expect(failing(model)).toEqual(['form-6111']);
+    expect(check(model, 'form-6111').details).toEqual([
+      'The taxable income printed here is 1,100,700.00 and line 500 of form 6111 is 1,100,950.00.',
+    ]);
+  });
+
+  it('deducts a net refund, as line 200 of form 6111 does', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: 1000, donations: -200, taxableIncome: 1000 },
+      }),
+    );
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '1,000'],
+      ['deductHeading', 'heading', null],
+      ['donations', 'item', '200'],
+      ['deductTotal', 'subtotal', '200'],
+      ['taxableIncome', 'total', '800'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '800'],
+    ]);
+    expect(failing(model)).toEqual([]);
+  });
+
+  it('reduces the loss of a loss year', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: -8000, donations: 500, taxableIncome: -8000 },
+      }),
+    );
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '(8,000)'],
+      ['addHeading', 'heading', null],
+      ['donations', 'item', '500'],
+      ['addTotal', 'subtotal', '500'],
+      ['taxableIncome', 'total', '(7,500)'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '(7,500)'],
+    ]);
+    expect(model.table.rows.find(row => row.key === 'taxableIncome')?.label).toBe('הפסד לצורכי מס');
+    expect(failing(model)).toEqual([]);
+  });
+
+  it("prints a taxable income when they exceed the year's loss", () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: -300, donations: 500, taxableIncome: -300 },
+      }),
+    );
+    const total = model.table.rows.find(row => row.key === 'taxableIncome');
+    expect([total?.label, total?.figure?.text]).toEqual(['הכנסה חייבת', '200']);
+    expect(failing(model)).toEqual([]);
+  });
+
+  it("leaves the loss check on the tax report's own amounts", () => {
+    // the tax is computed on a loss of 500 beside an income of 1,000, whatever is added back here
+    const model = buildDocument(
+      documentInput({
+        amounts: {
+          ...NO_AMOUNTS,
+          profitBeforeTax: 500,
+          donations: 600,
+          taxableIncome: -500,
+          taxRate: 0.075,
+          specialTaxableIncome: 1000,
+        },
+      }),
+    );
+    expect(failing(model)).toEqual(['loss-presentation']);
+    expect(check(model, 'loss-presentation').details).toEqual([
+      'The income at one tax rate is a loss (-500.00) while the income at the other is a profit (1,000.00).',
+    ]);
+  });
+
+  it('names an adjustment the table does not print, with the donations added back', () => {
+    const model = buildDocument(
+      documentInput({ amounts: { ...DONATIONS, taxableIncome: DONATIONS.taxableIncome + 700 } }),
+    );
+    expect(check(model, 'adds-up')).toMatchObject({
+      status: 'FAIL',
+      message:
+        'The rows of the table do not add up to the tax report’s taxable income with the donations added back.',
+      details: [
+        "The profit with the adjustments printed here differs from the tax report's taxable income with the donations added back by -700.00: the tax report has an adjustment this document does not print.",
+      ],
+    });
   });
 });
 
@@ -318,7 +510,7 @@ describe('buildDocument: the checks', () => {
 
     it('fails with both amounts when form 6111 reports another shekel', () => {
       const model = buildDocument(
-        documentInput({ amounts, form6111: { profit: 1002, taxableIncome: 1000, donations: 0 } }),
+        documentInput({ amounts, form6111: { profit: 1002, taxableIncome: 1000 } }),
       );
       expect(check(model, 'form-6111')).toEqual({
         key: 'form-6111',
@@ -334,22 +526,9 @@ describe('buildDocument: the checks', () => {
 
     it('passes when the two agree', () => {
       const model = buildDocument(
-        documentInput({ amounts, form6111: { profit: 1000, taxableIncome: 1001, donations: 0 } }),
+        documentInput({ amounts, form6111: { profit: 1000, taxableIncome: 1001 } }),
       );
       expect(check(model, 'form-6111').status).toBe('PASS');
-    });
-
-    it('names the donations when they are the difference', () => {
-      const model = buildDocument(
-        documentInput({
-          amounts,
-          form6111: { profit: 1000, taxableIncome: 1501, donations: 500 },
-        }),
-      );
-      expect(check(model, 'form-6111').details).toEqual([
-        'The taxable income printed here is 1,001.00 and line 500 of form 6111 is 1,501.00.',
-        "The difference is the year's donations of 500.00, which form 6111 adds back on line 183 and this page does not print.",
-      ]);
     });
 
     it('fails when form 6111 could not be computed', () => {

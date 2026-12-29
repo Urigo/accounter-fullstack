@@ -27,8 +27,10 @@ import { staleDatesIn } from './stale-dates.helper.js';
  *
  * Pure: everything is computed from the input. The amounts are the tax report's own
  * (`loadAnnualTaxData`, the computation the tax report screen and the 6111 adjustment lines use);
- * nothing here adds an adjustment or changes one, and a check fails when the rows stop adding up
- * to the report's taxable income.
+ * nothing here changes one, and a check fails when the rows stop adding up to the report's taxable
+ * income. The one adjustment the report's taxable income leaves out is the year's donations: they
+ * are added back here, as form 6111 does on line 183, so the taxable income printed here is the
+ * form's line 500 and not the tax report screen's.
  */
 
 /** A printed amount: the same shape the financial statements print. */
@@ -98,7 +100,12 @@ export type DocumentAmounts = {
   reserves: number;
   nontaxableLinkage: number;
   securitiesFairValue: number;
-  /** the income taxed at `taxRate` */
+  /**
+   * The year's donations: the amount form 6111 adds back on line 183. The tax report collects it
+   * and leaves it out of `taxableIncome`; a net refund is negative
+   */
+  donations: number;
+  /** the income taxed at `taxRate`, before the donations are added back */
   taxableIncome: number;
   /** a fraction: 0.23 */
   taxRate: number;
@@ -122,11 +129,9 @@ export type DocumentInput = {
   warnings: readonly string[];
   /**
    * The same two figures as form 6111 reports them for the year: line 100 (the profit) and line
-   * 500 (the taxable income); null when the form could not be computed. `donations` is the
-   * year's donations, which the form adds back on line 183 and the tax report's taxable income
-   * leaves out, so it is the first thing to look at when the taxable incomes differ
+   * 500 (the taxable income); null when the form could not be computed
    */
-  form6111: { profit: number; taxableIncome: number; donations: number } | null;
+  form6111: { profit: number; taxableIncome: number } | null;
 };
 
 /** The adjustment rows in print order, each with the amount of the tax report it prints. */
@@ -140,6 +145,7 @@ const ADJUSTMENTS: ReadonlyArray<{ key: LabelKey; amount: (amounts: DocumentAmou
     { key: 'salaryExcess', amount: amounts => amounts.salaryExcess },
     { key: 'reserves', amount: amounts => amounts.reserves },
     { key: 'nontaxableLinkage', amount: amounts => amounts.nontaxableLinkage },
+    { key: 'donations', amount: amounts => amounts.donations },
     { key: 'securitiesFairValue', amount: amounts => amounts.securitiesFairValue },
   ];
 
@@ -424,8 +430,11 @@ export function buildDocument(input: DocumentInput): DocumentModel {
   const deducted = adjustments.filter(({ amount }) => amount < 0 && something(amount));
   const addTotal = added.reduce((total, { amount }) => total + amount, 0);
   const deductTotal = deducted.reduce((total, { amount }) => total - amount, 0);
-  // The report's own taxable income before it is split by rate (`TaxReportYear.adjustedProfit`)
-  const taxableIncome = amounts.taxableIncome + amounts.specialTaxableIncome;
+  // The donations are income at the company's own rate, as in line 510 of form 6111
+  const incomeAtTaxRate = amounts.taxableIncome + amounts.donations;
+  // The report's own taxable income before it is split by rate (`TaxReportYear.adjustedProfit`),
+  // with the donations added back
+  const taxableIncome = incomeAtTaxRate + amounts.specialTaxableIncome;
 
   const exact: ExactRow[] = [
     {
@@ -466,7 +475,7 @@ export function buildDocument(input: DocumentInput): DocumentModel {
     oneRate
       ? [{ key: 'incomeAtTaxRate' as const, amount: taxableIncome, rate: amounts.taxRate }]
       : [
-          { key: 'incomeAtTaxRate' as const, amount: amounts.taxableIncome, rate: amounts.taxRate },
+          { key: 'incomeAtTaxRate' as const, amount: incomeAtTaxRate, rate: amounts.taxRate },
           {
             key: 'incomeAtSpecialTaxRate' as const,
             amount: amounts.specialTaxableIncome,
@@ -681,25 +690,21 @@ function checksOf(
       form6111Problems.push(
         `The taxable income printed here is ${exactText(shownOf('taxableIncome') * 100)} and line 500 of form 6111 is ${exactText(input.form6111.taxableIncome * 100)}.`,
       );
-      const donations = Math.round(input.form6111.donations);
-      if (
-        donations !== 0 &&
-        input.form6111.taxableIncome - shownOf('taxableIncome') === donations
-      ) {
-        form6111Problems.push(
-          `The difference is the year's donations of ${exactText(donations * 100)}, which form 6111 adds back on line 183 and this page does not print.`,
-        );
-      }
     }
   } else {
     form6111Problems.push(
       'Form 6111 could not be computed for the year, so the figures printed here were not compared with it.',
     );
   }
+  // The tax report's taxable income leaves the donations out; in a year that has any, the check
+  // says that they were added to it
+  const withDonations = !isNothing(amounts.donations * 100);
   const totalProblems: string[] = [];
   if (!isNothing(found.exactDifference * 100)) {
     totalProblems.push(
-      `The profit with the adjustments printed here differs from the tax report's taxable income by ${exactText(found.exactDifference * 100)}: the tax report has an adjustment this document does not print.`,
+      withDonations
+        ? `The profit with the adjustments printed here differs from the tax report's taxable income with the donations added back by ${exactText(found.exactDifference * 100)}: the tax report has an adjustment this document does not print.`
+        : `The profit with the adjustments printed here differs from the tax report's taxable income by ${exactText(found.exactDifference * 100)}: the tax report has an adjustment this document does not print.`,
     );
   }
   // Each sentence is written whole next to its `message`, where the client's Hebrew test reads it
@@ -781,11 +786,17 @@ function checksOf(
     check(
       'adds-up',
       totalProblems,
-      said(
-        totalProblems.length > 0
-          ? 'The rows of the table do not add up to the tax report’s taxable income.'
-          : 'The profit with the adjustments comes to the tax report’s taxable income.',
-      ),
+      withDonations
+        ? said(
+            totalProblems.length > 0
+              ? 'The rows of the table do not add up to the tax report’s taxable income with the donations added back.'
+              : 'The profit with the adjustments comes to the tax report’s taxable income with the donations added back.',
+          )
+        : said(
+            totalProblems.length > 0
+              ? 'The rows of the table do not add up to the tax report’s taxable income.'
+              : 'The profit with the adjustments comes to the tax report’s taxable income.',
+          ),
     ),
     check(
       'shown-sums',
