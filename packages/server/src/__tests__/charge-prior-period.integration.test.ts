@@ -361,10 +361,38 @@ describe('setChargePriorPeriodYear', () => {
     const chargeId = await seedCharge();
     await seedExpense(chargeId, '2025-02-01');
     expect((await setYear(chargeId, 2025)).errors?.[0].message).toContain(
-      'has no ledger records after 2025',
+      'books no income or expense after 2025',
     );
     expect((await setYear(chargeId, 202)).errors?.[0].message).toContain('from 2000 to 2100');
     expect(await storedYear(chargeId)).toBeNull();
+  });
+
+  it('allows a change of year that leaves what is counted in a locked year as it was', async () => {
+    const chargeId = await seedCharge();
+    await seedExpense(chargeId, '2024-06-01');
+    await query(
+      `INSERT INTO ${qualifyTable('charge_prior_period_adjustments')}
+         (charge_id, owner_id, belongs_to_year) VALUES ($1, $2, 2023)`,
+      [chargeId, OWNER_ID],
+    );
+    expect((await setYear(chargeId, 2022)).errors).toBeUndefined();
+    expect(await storedYear(chargeId)).toBe(2022);
+  });
+
+  it('refuses a charge that only pays, after the year, what it booked in it', async () => {
+    const chargeId = await seedCharge();
+    await seedExpense(chargeId, '2024-12-01');
+    // a balance-sheet record: the business itself stands in for a bank and a supplier
+    await query(
+      `INSERT INTO ${qualifyTable('ledger_records')}
+         (owner_id, charge_id, currency, invoice_date, value_date, description, debit_entity1,
+          debit_local_amount1)
+       VALUES ($1, $2, 'ILS', '2025-02-01', '2025-02-01', 'charge-prior-period', $1, 100)`,
+      [OWNER_ID, chargeId],
+    );
+    expect((await setYear(chargeId, 2024)).errors?.[0].message).toContain(
+      'books no income or expense after 2024',
+    );
   });
 
   it("refuses another business's charge", async () => {

@@ -34,6 +34,7 @@ import { splitPriorPeriodRecords } from './prior-period.helper.js';
 import {
   DecoratedLedgerRecord,
   getProfitLossReportAmounts,
+  isResearchAndDevelopmentSortCode,
   PROFIT_LOSS_SORT_CODES,
 } from './profit-and-loss.helper.js';
 
@@ -451,6 +452,23 @@ export async function calculateTaxAmounts(
     [{ rule: (_, sortCode) => PROFIT_LOSS_SORT_CODES.includes(sortCode), negate: true }],
   );
 
+  // What is taken out whole gets no relief of its own either; the reports warn of it
+  // (`priorPeriodReliefWarnings`)
+  const withholdingTaxCategoryIds = [
+    securitiesTaxCategories.FOREIGN_DIVIDEND_WITHHOLDING_TAX,
+    securitiesTaxCategories.FOREIGN_BOND_WITHHOLDING_TAX,
+  ].filter(id => !!id);
+  const [priorPeriodForeignTax, priorPeriodDonations, priorPeriodResearchAndDevelopment] =
+    amountByFinancialEntityIdAndSortCodeValidations(priorPeriodRecords, [
+      { rule: id => withholdingTaxCategoryIds.includes(id), negate: true },
+      donationsFilter,
+      {
+        rule: (_, sortCode) =>
+          isResearchAndDevelopmentSortCode(sortCode) && !reservesSortCodes.has(sortCode),
+        negate: true,
+      },
+    ]);
+
   let businessTripsExcessExpensesAmount = 0;
   // A trip whose summary reports errors (no tax variables for its dates, a flight without a
   // class, ...) has no total row, or one that lacks a part. A trip without attendee dates that has
@@ -616,6 +634,12 @@ export async function calculateTaxAmounts(
     untaxableGifts,
     donations,
     priorPeriodAdjustments,
+    /** The parts of the prior-period adjustments that would have given a relief */
+    priorPeriodReliefs: {
+      foreignTax: priorPeriodForeignTax,
+      donations: priorPeriodDonations,
+      researchAndDevelopment: priorPeriodResearchAndDevelopment,
+    },
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
     yearEndBusinessTripsLeftOut: yearEnd.leftOut,
@@ -777,6 +801,37 @@ export function businessTripsExcessExpensesWarnings(
     unsummarisedBusinessTripsWarning(year, taxAmounts?.unsummarisedBusinessTrips),
     yearEndBusinessTripsLeftOutWarning(year, taxAmounts?.yearEndBusinessTripsLeftOut),
   ].filter(warning => warning !== null);
+}
+
+/**
+ * The warnings about reliefs that marking a charge as a prior-period adjustment gives up: its
+ * amounts are taken out of the year whole, so no credit or spread is computed on them, and nothing
+ * is computed for the year they belong to.
+ */
+export function priorPeriodReliefWarnings(
+  year: number,
+  reliefs: { foreignTax: number; donations: number; researchAndDevelopment: number },
+): string[] {
+  const foreignTax = Math.round(reliefs.foreignTax);
+  const donations = Math.round(reliefs.donations);
+  const researchAndDevelopment = Math.round(reliefs.researchAndDevelopment);
+  const warnings: string[] = [];
+  if (foreignTax > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${foreignTax} of foreign tax withheld, which is credited in no year: decide with the accountant whether to amend the year it belongs to`,
+    );
+  }
+  if (donations > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${donations} of donations, which earn no tax credit in any year: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  if (researchAndDevelopment > 0) {
+    warnings.push(
+      `The prior-period adjustments of ${year} include ${researchAndDevelopment} of research and development expenses, which are in no three-year spread: decide with the accountant whether to amend the year they belong to`,
+    );
+  }
+  return warnings;
 }
 
 /**

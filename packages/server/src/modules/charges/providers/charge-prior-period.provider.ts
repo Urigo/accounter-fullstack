@@ -10,8 +10,12 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
+import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { isLedgerRecordFrozen } from '../../ledger/helpers/ledger-lock-reconcile.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
+import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
+import { PROFIT_LOSS_SORT_CODES } from '../../reports/helpers/profit-and-loss.helper.js';
 import type {
   IDeletePriorPeriodAdjustmentQuery,
   IGetPriorPeriodAdjustmentsByChargeIdsQuery,
@@ -44,6 +48,11 @@ const deletePriorPeriodAdjustment = sql<IDeletePriorPeriodAdjustmentQuery>`
   WHERE charge_id = $chargeId! AND owner_id = $ownerId!
   RETURNING charge_id;`;
 
+type LedgerRecordAccounts = Pick<
+  IGetLedgerRecordsByDatesResult,
+  'invoice_date' | 'debit_entity1' | 'debit_entity2' | 'credit_entity1' | 'credit_entity2'
+>;
+
 /**
  * The charges whose income or expense belongs to an earlier tax year than the one it is booked in
  * (`charge_prior_period_adjustments`). The tax computation (`calculateYearTax`) takes what such a
@@ -60,6 +69,8 @@ export class ChargePriorPeriodProvider {
     private ledgerProvider: LedgerProvider,
     private authContextProvider: AuthContextProvider,
     private auditLogsProvider: AuditLogsProvider,
+    private financialEntitiesProvider: FinancialEntitiesProvider,
+    private classificationHistoryProvider: ClassificationHistoryProvider,
   ) {}
 
   private async batchYearsByChargeIds(chargeIds: readonly string[]) {
@@ -91,9 +102,12 @@ export class ChargePriorPeriodProvider {
    * Marks a charge of the request's business as belonging to an earlier tax year, or with null
    * takes the mark off. Whether anything changed.
    *
-   * Refused (`LedgerLockError`) when a ledger record the mark counts, or counted, is locked: the
-   * tax of its year was reported. A record is counted when it is dated (invoice date) in a later
-   * year than the mark's, so locked records of the earlier year itself are no obstacle.
+   * Refused (`LedgerLockError`) when the change starts or stops counting a locked ledger record:
+   * the tax of its year was reported. A record is counted when it is dated (invoice date) in a
+   * later year than the mark's, so locked records of the earlier year itself are no obstacle.
+   *
+   * Refused too when the charge has a ledger but books no income or expense after the year: the
+   * mark would do nothing. A payment alone, in a later year than its invoice, is no reason for one.
    */
   public async setPriorPeriodYear(
     chargeId: string,
@@ -106,6 +120,8 @@ export class ChargePriorPeriodProvider {
       throw new GraphQLError('The tax year must be a year from 2000 to 2100.');
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+
+    const booksProfitOrLoss = await this.profitOrLossRecordTest();
 
     try {
       return await this.db.transaction(async client => {
@@ -128,7 +144,7 @@ export class ChargePriorPeriodProvider {
         const ledgerLock = await this.adminContextProvider.getLedgerLockForWrite(client);
         const locked = records.find(
           record =>
-            (isCounted(before)(record) || isCounted(belongsToYear)(record)) &&
+            isCounted(before)(record) !== isCounted(belongsToYear)(record) &&
             isLedgerRecordFrozen(record, ledgerLock),
         );
         if (locked) {
@@ -139,10 +155,10 @@ export class ChargePriorPeriodProvider {
         if (
           belongsToYear !== null &&
           records.length > 0 &&
-          !records.some(isCounted(belongsToYear))
+          !records.some(record => isCounted(belongsToYear)(record) && booksProfitOrLoss(record))
         ) {
           throw new GraphQLError(
-            `Charge ID="${chargeId}" has no ledger records after ${belongsToYear}. A prior period is an earlier year than the one the charge is booked in.`,
+            `Charge ID="${chargeId}" books no income or expense after ${belongsToYear}. A prior period is an earlier year than the one the charge is booked in.`,
           );
         }
 
@@ -161,6 +177,30 @@ export class ChargePriorPeriodProvider {
       this.getYearByChargeIdLoader.clear(chargeId);
       this.getYearsByOwnerIdLoader.clearAll();
     }
+  }
+
+  /** Whether a ledger record has an account that was in the profit and loss in the record's year */
+  private async profitOrLossRecordTest() {
+    const [entities, timeline] = await Promise.all([
+      this.financialEntitiesProvider.getAllFinancialEntities(),
+      this.classificationHistoryProvider.getTimeline(),
+    ]);
+    const entitiesById = new Map(entities.map(entity => [entity.id, entity]));
+    return (record: LedgerRecordAccounts) => {
+      const entitiesOfYear = timeline.entitiesByIdAt(
+        entitiesById,
+        getTimelessDateYear(record.invoice_date),
+      );
+      return [
+        record.debit_entity1,
+        record.debit_entity2,
+        record.credit_entity1,
+        record.credit_entity2,
+      ].some(id => {
+        const sortCode = id ? entitiesOfYear.get(id)?.sort_code : undefined;
+        return sortCode != null && PROFIT_LOSS_SORT_CODES.includes(sortCode);
+      });
+    };
   }
 
   /**

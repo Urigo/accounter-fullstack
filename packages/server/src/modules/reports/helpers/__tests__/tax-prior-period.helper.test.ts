@@ -16,7 +16,7 @@ import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/t
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { getProfitLossReportAmounts } from '../profit-and-loss.helper.js';
-import { calculateTaxAmounts, calculateYearTax } from '../tax.helper.js';
+import { calculateTaxAmounts, calculateYearTax, priorPeriodReliefWarnings } from '../tax.helper.js';
 
 /*
  * Charges marked as belonging to an earlier tax year: what they book later is taken out of the
@@ -26,6 +26,7 @@ import { calculateTaxAmounts, calculateYearTax } from '../tax.helper.js';
 const BANK = 'bank';
 const FINES = 'fines';
 const DONATIONS = 'donations';
+const WITHHOLDING = 'withholding';
 const SORT_CODES: Record<string, number> = {
   [BANK]: 100,
   income: 800,
@@ -34,13 +35,15 @@ const SORT_CODES: Record<string, number> = {
   [FINES]: 947,
   [DONATIONS]: 948,
   reserve: 931,
+  // on a balance-sheet sort code, as the credit is read on any
+  [WITHHOLDING]: 200,
   'capital-gain': 991,
 };
 
 const ADMIN_CONTEXT = {
   ownerId: 'owner',
   general: { taxCategories: { fineTaxCategoryId: FINES, donationsTaxCategoryId: DONATIONS } },
-  foreignSecurities: { taxCategories: {} },
+  foreignSecurities: { taxCategories: { FOREIGN_DIVIDEND_WITHHOLDING_TAX: WITHHOLDING } },
 } as unknown as AdminContext;
 
 function mockInjector(
@@ -388,5 +391,35 @@ describe('a marked charge of a business trip', () => {
     expect(
       (await computeTrip({ meals: 2024, taxi: 2024 }, { crossing: true })).excess,
     ).toBeCloseTo(0, 6);
+  });
+});
+
+describe('reliefs a marked charge gives up', () => {
+  const warningsOf = async (marks: Record<string, number>) => {
+    const books = ledger();
+    books.get(2025)!.push(record('late-dividend', WITHHOLDING, 'income', 150));
+    const { priorPeriodReliefs } = await compute(marks, 2025, books);
+    return priorPeriodReliefWarnings(2025, priorPeriodReliefs);
+  };
+
+  it('are warned of: foreign tax withheld, donations and R&D', async () => {
+    expect(
+      await warningsOf({
+        'late-dividend': 2024,
+        'late-donation': 2024,
+        'rnd-2025': 2024,
+        'late-reserve': 2024,
+      }),
+    ).toEqual([
+      expect.stringContaining('include 150 of foreign tax withheld'),
+      expect.stringContaining('include 50 of donations'),
+      // without the reserve of 20, which is in no spread anyway
+      expect.stringContaining('include 900 of research and development expenses'),
+    ]);
+  });
+
+  it('are none for an ordinary expense, or with no mark', async () => {
+    expect(await warningsOf({ 'late-rent': 2024 })).toEqual([]);
+    expect(await warningsOf({})).toEqual([]);
   });
 });

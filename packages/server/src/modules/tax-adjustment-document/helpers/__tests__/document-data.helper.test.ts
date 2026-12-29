@@ -28,6 +28,7 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
         securitiesFairValue: line,
         donations: { amount: 150, records: [] },
         priorPeriodAdjustments: { amount: 40, records: [] },
+        priorPeriodReliefs: { foreignTax: 40, donations: 0, researchAndDevelopment: 0 },
         specialTaxableIncome: line,
         securitiesCapitalResult: line,
         unsummarisedBusinessTrips: ['Example trip'],
@@ -59,6 +60,7 @@ describe('loadDocumentInput', () => {
     expect(warnings).toEqual([
       expect.stringContaining('Example trip'),
       DONATIONS_WARNING,
+      expect.stringContaining('40 of foreign tax withheld'),
       FOREIGN_TAX_WARNING,
     ]);
   });

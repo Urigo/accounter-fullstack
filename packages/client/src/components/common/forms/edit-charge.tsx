@@ -319,7 +319,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
       <FormSection
         title={t('Prior-period adjustment')}
         description={t(
-          'For an expense or income of an earlier tax year that was booked later, because that year was closed. The tax report takes it out of the taxable income of the year it is booked in. The ledger does not change.',
+          'For an expense or income of an earlier tax year that was booked later, because that year was closed. The tax report takes it out of the taxable income of the year it is booked in. The ledger does not change. Nothing is added to the earlier year: amend its tax report by hand if needed. Foreign tax withheld, donations and R&D in the charge get no tax credit or three-year spread.',
         )}
       >
         <FormField

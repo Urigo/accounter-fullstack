@@ -84,7 +84,7 @@
   "Charge ID": "מזהה חיוב",
   "Charge ID:": "מזהה חיוב:",
   "Prior-period adjustment": "התאמה בגין שנה קודמת",
-  "For an expense or income of an earlier tax year that was booked later, because that year was closed. The tax report takes it out of the taxable income of the year it is booked in. The ledger does not change.": "להוצאה או הכנסה של שנת מס קודמת שנרשמה מאוחר יותר, משום שאותה שנה נסגרה. דוח המס מוציא אותה מההכנסה החייבת של השנה שבה נרשמה. פקודות היומן אינן משתנות.",
+  "For an expense or income of an earlier tax year that was booked later, because that year was closed. The tax report takes it out of the taxable income of the year it is booked in. The ledger does not change. Nothing is added to the earlier year: amend its tax report by hand if needed. Foreign tax withheld, donations and R&D in the charge get no tax credit or three-year spread.": "להוצאה או הכנסה של שנת מס קודמת שנרשמה מאוחר יותר, משום שאותה שנה נסגרה. דוח המס מוציא אותה מההכנסה החייבת של השנה שבה נרשמה. פקודות היומן אינן משתנות. דבר אינו מתווסף לשנה המוקדמת: יש לתקן את דוח המס שלה ידנית במידת הצורך. מס זר שנוכה, תרומות ומו\"פ שבחיוב אינם מקנים זיכוי ממס או פריסה לשלוש שנים.",
   "Enter a year, such as 2024": "יש להזין שנה, למשל 2024",
   "Belongs to tax year": "שייך לשנת המס",
   "Charge Spread": "פריסת חיוב",

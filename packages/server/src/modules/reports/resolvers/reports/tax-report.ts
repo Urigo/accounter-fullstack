@@ -23,7 +23,11 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
-import { businessTripsExcessExpensesWarnings, calculateYearTax } from '../../helpers/tax.helper.js';
+import {
+  businessTripsExcessExpensesWarnings,
+  calculateYearTax,
+  priorPeriodReliefWarnings,
+} from '../../helpers/tax.helper.js';
 
 export const taxReport: ResolverFn<
   ResolversTypes['TaxReport'],
@@ -87,6 +91,7 @@ export const taxReport: ResolverFn<
       nontaxableLinkage,
       donations,
       priorPeriodAdjustments,
+      priorPeriodReliefs,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -129,6 +134,7 @@ export const taxReport: ResolverFn<
           yearEndBusinessTripsLeftOut,
         }),
         ...donationsTaxCredit.warnings,
+        ...priorPeriodReliefWarnings(year, priorPeriodReliefs),
         ...foreignTaxCreditWarnings,
         ...foreignTaxCreditNotes,
       ],
