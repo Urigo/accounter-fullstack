@@ -22,7 +22,8 @@ const db = pgPromise()({
   database: 'postgres',
   user: POSTGRES_USER,
   password: POSTGRES_PASSWORD,
-  ssl: useSsl ? { rejectUnauthorized: false } : false,
+  // `true` also verifies the server's certificate, as the migrations themselves do.
+  ssl: useSsl,
 });
 
 const log = console.log;
