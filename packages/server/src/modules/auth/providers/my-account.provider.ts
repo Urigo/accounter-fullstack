@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Scope } from 'graphql-modules';
-import type { CreateAccessTokenInput } from '../../../__generated__/types.js';
+import type { CreateAccessTokenInput, SignInMethodKind } from '../../../__generated__/types.js';
 import { clientInfoOf, type ClientInfo } from '../../../auth/client-info.js';
 import { SignInError } from '../../../auth/sign-in-error.js';
 import { describeUserAgent } from '../../../auth/user-agent.js';
@@ -13,7 +13,6 @@ import { UserAccountsProvider, type LoginProvider } from './user-accounts.provid
 import {
   isRecentSignIn,
   UserSessionsProvider,
-  type SignInMethod,
   type UserSession,
 } from './user-sessions.provider.js';
 
@@ -74,7 +73,7 @@ export class MyAccountProvider {
     ]);
     return sessions.map(session => ({
       id: session.id,
-      method: session.method as SignInMethod,
+      method: session.method as SignInMethodKind,
       ...describeUserAgent(session.user_agent),
       ipAddress: session.ip_address,
       signedInAt: session.created_at,
@@ -88,7 +87,7 @@ export class MyAccountProvider {
     const signIns = await this.accounts.listSignIns(userId);
     return signIns.map(signIn => ({
       id: signIn.id,
-      method: signIn.method as SignInMethod,
+      method: signIn.method as SignInMethodKind,
       ...describeUserAgent(signIn.user_agent),
       ipAddress: signIn.ip_address,
       signedInAt: signIn.created_at,
@@ -171,8 +170,7 @@ export class MyAccountProvider {
 
   private async requireUserId(): Promise<string> {
     const caller = await this.authContext.getCallerIdentity();
-    // Someone signed in with Auth0 has no account here before they join a business.
-    if (!caller?.userId) {
+    if (!caller) {
       throw new SignInError('REAUTH_REQUIRED');
     }
     return caller.userId;

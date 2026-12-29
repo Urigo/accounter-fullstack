@@ -37,7 +37,7 @@ export default defineConfig({
     // What search engines and link previews read about the landing page, in the HTML of each
     // language's address, with `robots.txt` and `sitemap.xml`.
     landingHeadPlugin(),
-    // The API and Auth0 are other hosts: their connections open while the app's code downloads.
+    // The API is another host: the connection to it opens while the app's code downloads.
     preconnectHints(),
     // All Charges is where the app opens: its chunks download with the page, not after it. The
     // business and tax category pages also wait for their chunks (and the Relay code in them)
@@ -90,13 +90,6 @@ export default defineConfig({
     // no longer weigh on the entry chunk: `splitGraphqlDocuments` above gives each its own module.
     // The limit is kept low enough to still flag a genuine regression.
     chunkSizeWarningLimit: 900,
-    rolldownOptions: {
-      treeshake: {
-        // Auth0's packages do not say that loading them does nothing by itself, so without this
-        // the first chunk would carry them in a build that signs people in without Auth0.
-        moduleSideEffects: [{ test: /node_modules[\\/]@auth0[\\/]/, sideEffects: false }],
-      },
-    },
   },
   optimizeDeps: {
     include: ['react-hook-form'],

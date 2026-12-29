@@ -5,13 +5,14 @@ import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migratio
 import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import type { CallerIdentity } from '../../../auth/helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../../../auth/providers/accept-invitations.provider.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
-import type { Auth0ManagementProvider } from '../../../auth/providers/auth0-management.provider.js';
 import { PendingInvitationsProvider } from '../../../auth/providers/pending-invitations.provider.js';
 import { SuperAdminProvider } from '../../../auth/providers/super-admin.provider.js';
-import { UserAccountsProvider } from '../../../auth/providers/user-accounts.provider.js';
+import {
+  UserAccountsProvider,
+  type LoginProvider,
+} from '../../../auth/providers/user-accounts.provider.js';
 import type { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { AdminWorkspaceRequestsProvider } from '../admin-workspace-requests.provider.js';
 import { WorkspaceRequestsProvider } from '../workspace-requests.provider.js';
@@ -27,28 +28,16 @@ const ADMIN_TENANT = '00000000-0000-0000-0000-000000006100';
 const NEW_TENANT = '00000000-0000-0000-0000-000000006101';
 
 const SUPER_ADMIN_USER = '00000000-0000-4000-8000-000000006100';
-const SUPER_ADMIN_AUTH0 = 'auth0|workspace-requests-test-super-admin';
 const MEMBER_USER = '00000000-0000-4000-8000-000000006101';
-const MEMBER_AUTH0 = 'auth0|workspace-requests-test-member';
 const INVITED_USER = '00000000-0000-4000-8000-000000006102';
 
-type Person = CallerIdentity & { userId: null; email: string };
+type Person = { email: string };
 
-/** Someone who signed in with Auth0 and was never here. */
-const person = (name: string): Person => ({
-  userId: null,
-  auth0UserId: `auth0|workspace-requests-test-${name}`,
-  email: `workspace-requests-test-${name}@example.com`,
-  emailVerified: true,
-});
+/** Someone who signs in with a link sent to their address. */
+const person = (name: string): Person => ({ email: `workspace-requests-test-${name}@example.com` });
 const ALICE = person('alice');
 const BOB = person('bob');
-/** Her mailbox is one Google runs, so signing in with Google shows that it is hers. */
-const CAROL: Person = {
-  ...person('carol'),
-  auth0UserId: 'google-oauth2|workspace-requests-test-carol',
-  email: 'workspace-requests-test-carol@gmail.com',
-};
+const CAROL = person('carol');
 
 const DETAILS = {
   companyName: 'Workspace Requests Test Ltd.',
@@ -60,48 +49,38 @@ let pool: Pool;
 let accounts: UserAccountsProvider;
 const dbClients: TenantAwareDBClient[] = [];
 
-const auth0 = {
-  getUserEmailById: vi.fn(),
-  deleteInvitationUser: vi.fn(),
-} as unknown as Auth0ManagementProvider;
-
-/** The same person as the API knows them: with their account, once they have one. */
-async function known(somebody: Person): Promise<CallerIdentity> {
-  const account = await accounts.find({
-    provider: 'AUTH0',
-    subject: somebody.auth0UserId,
-    email: null,
-    emailProof: 'NONE',
-  });
-  return account ? { ...somebody, userId: account.userId } : somebody;
+/** Signs the person in, and returns their account. */
+async function userIdOf({ email }: Person, provider: LoginProvider = 'EMAIL'): Promise<string> {
+  const account = await accounts.open(
+    {
+      provider,
+      subject: provider === 'EMAIL' ? email : `sub of ${email}`,
+      email,
+      emailProof: 'CURRENT',
+    },
+    { ipAddress: null, userAgent: null },
+  );
+  return account!.userId;
 }
 
 /** The requester's side, for one signed-in person who belongs to no business. */
-function requestsOf(somebody: Person | null): WorkspaceRequestsProvider {
-  return new WorkspaceRequestsProvider(
-    new DBProvider(pool),
-    {
-      getCallerIdentity: async () => somebody && (await known(somebody)),
-    } as unknown as AuthContextProvider,
-    auth0,
-    accounts,
-  );
+function requestsOf(somebody: Person | null, provider?: LoginProvider): WorkspaceRequestsProvider {
+  return new WorkspaceRequestsProvider(new DBProvider(pool), {
+    getCallerIdentity: async () =>
+      somebody && { userId: await userIdOf(somebody, provider), email: somebody.email },
+  } as unknown as AuthContextProvider);
 }
 
 /** The super-admin side, for one request by a member of the admin tenant. */
 function adminRequestsOf(caller: 'super-admin' | 'member') {
-  const user =
-    caller === 'super-admin'
-      ? { userId: SUPER_ADMIN_USER, auth0UserId: SUPER_ADMIN_AUTH0 }
-      : { userId: MEMBER_USER, auth0UserId: MEMBER_AUTH0 };
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
-        authType: 'jwt' as const,
+        authType: 'session' as const,
         token: 'test-token',
         tenant: { businessId: ADMIN_TENANT },
         user: {
-          ...user,
+          userId: caller === 'super-admin' ? SUPER_ADMIN_USER : MEMBER_USER,
           email: '',
           roleId: 'business_owner',
           permissions: [],
@@ -155,15 +134,14 @@ async function cleanup() {
   );
   await removeTenant(NEW_TENANT);
   await removeTenant(ADMIN_TENANT);
-  await pool.query('DELETE FROM accounter_schema.super_admins WHERE auth0_user_id = $1', [
-    SUPER_ADMIN_AUTH0,
+  await pool.query('DELETE FROM accounter_schema.super_admins WHERE user_id = $1', [
+    SUPER_ADMIN_USER,
   ]);
   // An account outlives its memberships, so a second run would find these linked already.
   const { rows } = await pool.query<{ id: string }>(
     `SELECT id FROM accounter_schema.user_accounts
      WHERE id = ANY($1)
-        OR email LIKE 'workspace-requests-test-%'
-        OR auth0_user_id LIKE '%|workspace-requests-test-%'`,
+        OR email LIKE 'workspace-requests-test-%'`,
     [[SUPER_ADMIN_USER, MEMBER_USER, INVITED_USER]],
   );
   const ids = rows.map(({ id }) => id);
@@ -194,18 +172,18 @@ beforeAll(async () => {
   await cleanup();
 
   await seedTenant(ADMIN_TENANT, 'workspace-requests-test-admin-tenant');
-  await ensureUserAccount(pool, SUPER_ADMIN_USER, SUPER_ADMIN_AUTH0);
-  await ensureUserAccount(pool, MEMBER_USER, MEMBER_AUTH0);
+  await ensureUserAccount(pool, SUPER_ADMIN_USER);
+  await ensureUserAccount(pool, MEMBER_USER);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
      VALUES ($1, $3, 'business_owner'), ($2, $3, 'business_owner')`,
     [SUPER_ADMIN_USER, MEMBER_USER, ADMIN_TENANT],
   );
   await pool.query(
-    `INSERT INTO accounter_schema.super_admins (auth0_user_id, note)
+    `INSERT INTO accounter_schema.super_admins (user_id, note)
      VALUES ($1, 'workspace requests integration test')
-     ON CONFLICT (auth0_user_id) DO NOTHING`,
-    [SUPER_ADMIN_AUTH0],
+     ON CONFLICT DO NOTHING`,
+    [SUPER_ADMIN_USER],
   );
 });
 
@@ -252,22 +230,10 @@ describe('requestWorkspace against the database', () => {
   });
 
   it('is the same person, and the same request, whichever way they sign in', async () => {
-    const byAuth0 = await requestsOf(CAROL).requestWorkspace(DETAILS);
-    const byEmail = await accounts.open(
-      { provider: 'EMAIL', subject: CAROL.email, email: CAROL.email, emailProof: 'CURRENT' },
-      { ipAddress: null, userAgent: null },
-    );
-    const { userId } = await known(CAROL);
-    expect(byEmail).toEqual({ userId, connected: false });
-    const again = await new WorkspaceRequestsProvider(
-      new DBProvider(pool),
-      {
-        getCallerIdentity: async () => ({ ...CAROL, userId, auth0UserId: null }),
-      } as unknown as AuthContextProvider,
-      auth0,
-      accounts,
-    ).requestWorkspace(DETAILS);
-    expect(again.id).toBe(byAuth0.id);
+    const byLink = await requestsOf(CAROL, 'EMAIL').requestWorkspace(DETAILS);
+    const byGoogle = await requestsOf(CAROL, 'GOOGLE').requestWorkspace(DETAILS);
+    expect(byGoogle.id).toBe(byLink.id);
+    expect(await rowsOf(CAROL)).toHaveLength(1);
   });
 
   it("gives a person their own request and nobody else's", async () => {
@@ -429,20 +395,19 @@ describe('an approved request, to the end', () => {
     ]);
 
     // Claimed with the account that asked, which takes the place of the invited placeholder.
-    const bob = await known(BOB);
+    const userId = await userIdOf(BOB);
     const accepted = await new AcceptInvitationsProvider(
       new DBProvider(pool),
-      auth0,
       { log: vi.fn() } as unknown as AuditLogsProvider,
       accounts,
-    ).claimInvitation(invitationId, bob);
+    ).claimInvitation(invitationId, { userId, email: BOB.email });
 
     expect(accepted).toEqual({ success: true, businessId: NEW_TENANT, roleId: 'business_owner' });
     const { rows: members } = await pool.query<{ user_id: string }>(
       'SELECT user_id FROM accounter_schema.business_users WHERE business_id = $1',
       [NEW_TENANT],
     );
-    expect(members).toEqual([{ user_id: bob.userId }]);
+    expect(members).toEqual([{ user_id: userId }]);
     expect(await accounts.get(INVITED_USER)).toBeNull();
   });
 
@@ -455,7 +420,7 @@ describe('an approved request, to the end', () => {
   });
 
   it('refuses a row the API would never write: a decision without its status', async () => {
-    const { userId } = await known(ALICE);
+    const userId = await userIdOf(ALICE);
     const insert = (columns: string, values: string, parameters: unknown[]) =>
       pool.query(
         `INSERT INTO accounter_schema.workspace_requests

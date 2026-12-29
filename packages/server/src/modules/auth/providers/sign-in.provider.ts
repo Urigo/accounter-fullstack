@@ -1,7 +1,6 @@
 import { Inject, Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { auth0AppOf, isBadTokenError, verifyAuth0Token } from '../../../auth/auth0-token.js';
 import { placeOf, type ClientInfo } from '../../../auth/client-info.js';
 import {
   addEmailAddressEmail,
@@ -15,15 +14,12 @@ import { getLogger, serializeError } from '../../../observability/log.js';
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
-import { normalizeEmail, resolveCallerEmail } from '../helpers/caller-email.helper.js';
 import { AuthFlowsProvider, type AuthFlowData } from './auth-flows.provider.js';
 import { AuthRateLimitsProvider } from './auth-rate-limits.provider.js';
-import { Auth0ManagementProvider } from './auth0-management.provider.js';
 import { EmailProvider } from './email.provider.js';
 import { GoogleSignInProvider } from './google-sign-in.provider.js';
 import { PasskeysProvider } from './passkeys.provider.js';
 import {
-  fromAuth0Id,
   UserAccountsProvider,
   type LoginProvider,
   type ProvenLogin,
@@ -40,8 +36,6 @@ const { log } = getLogger(import.meta.url);
 
 const LINK_TTL_MINUTES = 15;
 const GOOGLE_TTL_SECONDS = 10 * 60;
-/** The page that gets a token from Auth0 trades it at once, so an older one was taken from it. */
-const AUTH0_TOKEN_MAX_AGE_SECONDS = 5 * 60;
 
 /** The browser a request came from. */
 export type Browser = {
@@ -67,7 +61,6 @@ const METHOD_NAMES: Record<
 > = {
   GOOGLE: label => ({ en: `the Google account ${label}`, he: `חשבון ה-Google ${label}` }),
   EMAIL: label => ({ en: `a link sent to ${label}`, he: `קישור שנשלח אל ${label}` }),
-  AUTH0: label => ({ en: `the earlier login ${label}`, he: `הכניסה הקודמת ${label}` }),
   PASSKEY: label => ({ en: `the passkey “${label}”`, he: `מפתח הכניסה “${label}”` }),
 };
 
@@ -87,16 +80,14 @@ export class SignInProvider {
     private google: GoogleSignInProvider,
     private passkeys: PasskeysProvider,
     private email: EmailProvider,
-    private auth0Management: Auth0ManagementProvider,
   ) {}
 
   /** What the sign-in page can offer. */
-  public methods(): Record<'google' | 'email' | 'passkey' | 'auth0', boolean> {
+  public methods(): Record<'google' | 'email' | 'passkey', boolean> {
     return {
       google: this.google.isConfigured,
       email: this.email.isConfigured,
       passkey: !!this.env.signIn,
-      auth0: !!this.env.auth0?.webClientId,
     };
   }
 
@@ -264,65 +255,6 @@ export class SignInProvider {
     this.announce({ userId, change: 'added', way: { kind: 'PASSKEY', label: name } });
   }
 
-  /**
-   * Trades an Auth0 access token for a session here, while people still have logins there. Only one
-   * of the web app: an AI assistant has a token of its owner too, and must not become them.
-   */
-  public async exchangeAuth0Token(params: {
-    token: string;
-    returnTo: string;
-    browser: Browser;
-  }): Promise<SignInOutcome> {
-    const { auth0 } = this.env;
-    if (!auth0?.webClientId) {
-      throw new SignInError('METHOD_UNAVAILABLE');
-    }
-    let claims;
-    try {
-      claims = await verifyAuth0Token(params.token, auth0, {
-        maxAgeSeconds: AUTH0_TOKEN_MAX_AGE_SECONDS,
-      });
-    } catch (error) {
-      if (isBadTokenError(error)) {
-        throw new SignInError('UNAUTHENTICATED');
-      }
-      throw error;
-    }
-    const auth0UserId = claims.sub;
-    if (!auth0UserId || auth0AppOf(claims) !== auth0.webClientId) {
-      throw new SignInError('UNAUTHENTICATED');
-    }
-    const profile = await resolveCallerEmail(this.auth0Management, {
-      auth0UserId,
-      email: typeof claims['email'] === 'string' ? claims['email'] : null,
-      emailVerified: claims['email_verified'] === true,
-    });
-    const email = normalizeEmail(profile.email);
-    const login = {
-      provider: 'AUTH0',
-      subject: auth0UserId,
-      email,
-      emailProof: profile.emailVerified ? 'EARLIER' : 'NONE',
-    } satisfies ProvenLogin;
-    const { returnTo, browser } = params;
-    const outcome = await this.finish({ login, forUserId: null, returnTo, browser });
-    if (outcome) {
-      return outcome;
-    }
-    if (!email || !profile.emailVerified) {
-      throw new SignInError('EMAIL_UNVERIFIED');
-    }
-    // Nobody used this login here before. One with Google can go on being used, so the link adds it.
-    const { provider, subject } = fromAuth0Id(auth0UserId);
-    return this.confirmAddress({
-      email,
-      google: provider === 'GOOGLE' ? { subject, displayName: null } : null,
-      userId: null,
-      returnTo,
-      from: browser.client,
-    });
-  }
-
   public async signOut(browser: Browser): Promise<void> {
     const { session, client } = browser;
     if (session && (await this.sessions.end(session.userId, session.id))) {
@@ -343,7 +275,6 @@ export class SignInProvider {
     const offered: LoginProvider[] = [
       ...(methods.google ? (['GOOGLE'] as const) : []),
       ...(methods.email ? (['EMAIL'] as const) : []),
-      ...(methods.auth0 ? (['AUTH0'] as const) : []),
     ];
     const from = params.browser.client;
     const { removed, addresses } = await this.db.transaction(async client => {
@@ -376,7 +307,7 @@ export class SignInProvider {
     browser: Browser;
   }): Promise<SignInOutcome | null> {
     const { login, forUserId, returnTo, browser } = params;
-    const way: WayIn = { kind: login.provider, label: login.email ?? '' };
+    const way: WayIn = { kind: login.provider, label: login.email };
     if (forUserId) {
       if (browser.session?.userId !== forUserId) {
         throw new SignInError('UNAUTHENTICATED');
@@ -436,7 +367,7 @@ export class SignInProvider {
   private async confirmAddress(params: {
     email: string;
     /** The Google account they came with, which the link also adds. */
-    google: { subject: string; displayName: string | null } | null;
+    google: { subject: string; displayName: string | null };
     userId: string | null;
     returnTo: string;
     from: ClientInfo;
@@ -447,11 +378,7 @@ export class SignInProvider {
     const { email, google, userId, returnTo, from } = params;
     const secret = newSecret();
     await this.sendLink({
-      data: {
-        email,
-        returnTo,
-        ...(google ? { google: { ...google, browserHash: hashSecret(secret) } } : {}),
-      },
+      data: { email, returnTo, google: { ...google, browserHash: hashSecret(secret) } },
       userId,
       from,
     });

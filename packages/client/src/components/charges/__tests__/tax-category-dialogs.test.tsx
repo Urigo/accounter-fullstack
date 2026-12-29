@@ -80,7 +80,6 @@ vi.mock('../../common/inputs/combo-box.js', () => ({
 }));
 
 const userInfo = {
-  username: 'user',
   context: {
     memberships: [{ businessId: 'owner', role: 'business_owner' }],
     activeReadScope: ['owner'],

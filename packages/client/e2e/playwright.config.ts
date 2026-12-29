@@ -41,12 +41,6 @@ const isCI = !!process.env.CI;
  */
 const isolatedEnv = {
   TEST_ENV_FILE: '/dev/null',
-  AUTH0_DOMAIN: '',
-  AUTH0_AUDIENCE: '',
-  AUTH0_CLIENT_ID: '',
-  AUTH0_CLIENT_SECRET: '',
-  AUTH0_MANAGEMENT_AUDIENCE: '',
-  AUTH0_FRONTEND_CLIENT_ID: '',
   HIVE_TOKEN: '',
   OTEL_ENABLED: '0',
 };
@@ -117,7 +111,7 @@ export default defineConfig({
         POSTGRES_MONITOR_INTERVAL_MS: '0',
         SERVER_LOG_LEVEL: 'warn',
         NODE_ENV: 'production',
-        // Accounter's own sign-in, beside dev auth: each build of the client uses one of them.
+        // Signing in, beside dev auth: each build of the client uses one of them.
         AUTH_PUBLIC_URL: SERVER_URL,
         FRONTEND_URL: SESSION_CLIENT_URL,
         EMAIL_PROVIDER: 'console',
@@ -129,11 +123,9 @@ export default defineConfig({
     client('client', CLIENT_BUILD_DIR, CLIENT_PORT, {
       ALLOW_DEV_AUTH: '1',
       DEV_AUTH_USER_ID: E2E_USER_ID,
-      AUTH_SESSIONS: '',
     }),
-    client('client with sessions', SESSION_CLIENT_BUILD_DIR, SESSION_CLIENT_PORT, {
+    client('client that signs in', SESSION_CLIENT_BUILD_DIR, SESSION_CLIENT_PORT, {
       ALLOW_DEV_AUTH: '',
-      AUTH_SESSIONS: '1',
     }),
   ],
 });

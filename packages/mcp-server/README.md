@@ -10,7 +10,7 @@ the server itself.
 - [Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) — the
   guide for users: every assistant, step by step
 - [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: how clients
-  sign in at Accounter, how to move over from Auth0, and the record of the Auth0 apps
+  sign in at Accounter, and what to do when one cannot
 - [`docs/operations-runbook.md`](./docs/operations-runbook.md) — incident handling, metrics, log
   queries, rollback
 - [`docs/local-development.md`](./docs/local-development.md) — a local server behind a tunnel, as a
@@ -101,9 +101,9 @@ own words to fix it. Every request carries the correlation id, the caller's `Aut
 token, the resolved business scope as `x-business-scope`, and `X-Agent-Client`, which is what makes
 the GraphQL server hold the request to its rules for agents.
 
-Both ways also send `X-MCP-Server-Secret` (`src/upstream/fetch.ts`) when `MCP_SERVER_SECRET` is set.
-The GraphQL server takes a token of an assistant only together with it, so a token that leaks from
-an assistant opens nothing when it is sent to the API directly.
+Both ways also send `X-MCP-Server-Secret` (`src/upstream/fetch.ts`). The GraphQL server takes a
+token of an assistant only together with it, so a token that leaks from an assistant opens nothing
+when it is sent to the API directly.
 
 - A **query** is retried (twice at most) on a network failure or a 5xx, never on a 4xx or a
   GraphQL-level error. A **mutation** is never retried.
@@ -155,16 +155,14 @@ Two deliberate exceptions:
 
 ## Signing in
 
-This server issues no tokens; it checks them (`src/auth/verifier.ts`). It accepts three kinds:
+This server issues no tokens; it checks them (`src/auth/verifier.ts`). It accepts two kinds:
 
-| Token                                                                       | Accepted when             | Checked                                                                                         |
-| --------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------- |
-| Issued by Accounter's own authorization server (part of the GraphQL server) | `AUTH_PUBLIC_URL` is set  | Here: signature, issuer, expiry, and that it is for `<MCP_PUBLIC_BASE_URL>/mcp`. Then upstream. |
-| A personal access token (`acct_pat_…`) from the user's account page         | always                    | Upstream only: the membership lookup that starts every request fails for one that is not good.  |
-| Issued by Auth0                                                             | `AUTH0_ISSUER_URL` is set | Here: signature, issuer, expiry and `AUTH0_AUDIENCE`. Then upstream.                            |
+| Token                                                               | Checked                                                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Issued by the GraphQL server, which is the authorization server     | Here: signature, issuer, expiry, and that it is for `<MCP_PUBLIC_BASE_URL>/mcp`. Then upstream. |
+| A personal access token (`acct_pat_…`) from the user's account page | Upstream only: the membership lookup that starts every request fails for one that is not good.  |
 
-With both `AUTH_PUBLIC_URL` and `AUTH0_ISSUER_URL` set, new connections sign in at Accounter and
-those made with Auth0 keep working. How clients register and what users see is in
+How clients register and what users see is in
 [`docs/connecting-clients.md`](./docs/connecting-clients.md); how the authorization server works,
 and its threat model, in
 [`docs/architecture/authentication.md`](../../docs/architecture/authentication.md).
@@ -185,9 +183,6 @@ the path-suffixed URL.
   "bearer_methods_supported": ["header"]
 }
 ```
-
-It names one authorization server: Accounter's when it is configured, otherwise Auth0's
-(`AUTH0_ISSUER_URL`, and then without `scopes_supported`).
 
 The document is fully config-driven (no hardcoded URLs). `bearer_methods_supported: ["header"]`
 signals that tokens are accepted only via the `Authorization` header, never query params.
@@ -404,8 +399,8 @@ curl -sX POST http://127.0.0.1:3100/mcp -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"accounter_query","arguments":{"query":"query { allTags { id name } }"}}}'
 ```
 
-The configuration still requires one of the two ways to sign in, but this mode uses neither, so any
-well-formed values do.
+The configuration still requires the two values for signing in, but this mode uses neither, so any
+well-formed ones do.
 
 ### MCP endpoint
 
@@ -437,15 +432,12 @@ startup. The template documents every variable; the table below is the summary.
 | ---------------------------------- | -------- | ------------------------ | ------------------------------------------------------------------ |
 | `MCP_PUBLIC_BASE_URL`              | yes      | —                        | Public HTTPS origin of this MCP server (used in OAuth metadata)    |
 | `GRAPHQL_UPSTREAM_URL`             | yes      | —                        | Base URL of the Accounter GraphQL server the tools call            |
-| `AUTH_PUBLIC_URL`                  | one pair | —                        | The GraphQL server's public address, to sign in at Accounter       |
-| `MCP_SERVER_SECRET`                | one pair | —                        | Secret shared with the GraphQL server, at least 32 characters      |
-| `AUTH0_ISSUER_URL`                 | one pair | —                        | Auth0 issuer/tenant URL, to accept tokens of Auth0                 |
-| `AUTH0_AUDIENCE`                   | one pair | —                        | Expected `aud` claim of the tokens of Auth0                        |
+| `AUTH_PUBLIC_URL`                  | yes      | —                        | The GraphQL server's public address, where people sign in          |
+| `MCP_SERVER_SECRET`                | yes      | —                        | Secret shared with the GraphQL server, at least 32 characters      |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Offer `accounter_mutate`, the tool that changes data (`1` / `0`)   |
-| `AUTH0_JWKS_URL`                   | no       | derived from issuer      | JWKS endpoint; defaults to `<issuer>/.well-known/jwks.json`        |
 | `MCP_LOCAL_DEV_AUTH_USER_ID`       | no       | — (off)                  | Local only: act as this user, send `X-Dev-Auth` upstream (below)   |
 | `GRAPHQL_UPSTREAM_TIMEOUT_MS`      | no       | `10000`                  | Budget (ms) for the membership lookup, schema search, the catalog  |
 | `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` | no       | `300000`                 | Budget (ms) for an operation a model runs (a query or a mutation)  |
@@ -534,7 +526,7 @@ tested in `packages/server/src/__tests__/mcp-connector.integration.test.ts`.
 
 | Symptom                                                                         | Likely cause / fix                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Process exits at startup with `[env] Invalid environment …`                     | A required env var is missing/malformed. The printed report lists each offending key; fix and restart. Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, and one of the pairs `AUTH_PUBLIC_URL` + `MCP_SERVER_SECRET` and `AUTH0_ISSUER_URL` + `AUTH0_AUDIENCE`.                                                                                                                               |
+| Process exits at startup with `[env] Invalid environment …`                     | A required env var is missing/malformed. The printed report lists each offending key; fix and restart. Required: `MCP_PUBLIC_BASE_URL`, `GRAPHQL_UPSTREAM_URL`, `AUTH_PUBLIC_URL` and `MCP_SERVER_SECRET`.                                                                                                                                                                                            |
 | `POST /mcp` returns `401` with no `error`                                       | No bearer token. The `WWW-Authenticate` header points at the metadata document.                                                                                                                                                                                                                                                                                                                       |
 | `POST /mcp` returns `401` with `error="invalid_token"`                          | The token failed verification (signature, `iss`, `aud`, expiry), or the user disconnected the assistant or revoked the token. If every token fails, compare the settings: `AUTH_PUBLIC_URL` has to be the same here and on the GraphQL server, whose `MCP_RESOURCE_URL` has to be `<MCP_PUBLIC_BASE_URL>/mcp`.                                                                                        |
 | `POST /mcp` returns `500`, and the log says `Authentication required`           | The GraphQL server took the token for nobody's: `MCP_SERVER_SECRET` differs between the two servers.                                                                                                                                                                                                                                                                                                  |

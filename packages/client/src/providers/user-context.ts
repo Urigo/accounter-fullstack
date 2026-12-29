@@ -41,7 +41,7 @@ export interface BusinessMembershipInfo {
   businessName?: string | null;
 }
 
-export interface UserInfo extends User {
+export interface UserInfo {
   context: {
     memberships: BusinessMembershipInfo[];
     activeReadScope: string[];
@@ -78,10 +78,6 @@ export function toUserInfoContext(
     locality: userContext.locality ?? '',
   };
 }
-
-export type User = {
-  username: string;
-};
 
 export const UserContext = createContext<ContextType>({
   userContext: null,

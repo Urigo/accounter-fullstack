@@ -3,19 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   alreadyAcceptedError,
   emailMismatchError,
-  emailNotVerifiedError,
   expiredTokenError,
+  noEmailAddressError,
 } from '../helpers/invitations.helper.js';
 import { AcceptInvitationsProvider } from '../providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { invitationsResolvers } from '../resolvers/invitations.resolver.js';
 
-const CALLER = {
-  userId: null,
-  auth0UserId: 'auth0|caller',
-  email: 'invitee@example.com',
-  emailVerified: true,
-};
+const CALLER = { userId: 'user-1', email: 'invitee@example.com' };
 const ACCEPTED = { success: true, businessId: 'business-1', roleId: 'employee' };
 
 const authContext = { getCallerIdentity: vi.fn() };
@@ -86,7 +81,7 @@ describe('acceptInvitation and claimInvitation', () => {
     ],
     ['TOKEN_EXPIRED', expiredTokenError(), /expired/],
     ['TOKEN_ALREADY_USED', alreadyAcceptedError(), /already been used/],
-    ['EMAIL_NOT_VERIFIED', emailNotVerifiedError('alias@example.com'), /not verified/],
+    ['EMAIL_NOT_VERIFIED', noEmailAddressError(), /Sign in with the address it was sent to/],
   ])('pass %s on with a message that says what to do', async (code, error, message) => {
     invitations.acceptInvitation.mockRejectedValue(error);
     await expect(accept('token-1')).rejects.toMatchObject({

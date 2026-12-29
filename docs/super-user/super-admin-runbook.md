@@ -24,15 +24,25 @@ Super-admin rows must be inserted directly by a DBA (the app DB user has no INSE
 SUPER_ADMIN_EMAIL='ops@example.com' yarn workspace @accounter/server seed:super-admin
 ```
 
-They must have signed in once with that address. For someone who has not, and who will sign in with
-Auth0, pass their Auth0 user ID instead (Auth0 dashboard → **User Management → Users**); the row
-then finds their account when they come:
+They must have signed in once with that address. `NOTE='<why>'` is kept with the row. Running the
+script again changes nothing.
 
-```bash
-AUTH0_USER_ID='auth0|<id>' yarn workspace @accounter/server seed:super-admin
+If several accounts have the address, the script lists them and adds nobody. The one they use is the
+one they last signed in to:
+
+```sql
+SELECT user_id, MAX(created_at) AS last_sign_in
+FROM accounter_schema.audit_logs
+WHERE action = 'USER_LOGIN' AND user_id IN ('<user id>', '<other user id>')
+GROUP BY user_id;
 ```
 
-`NOTE='<why>'` is kept with the row. Running the script again changes nothing.
+Register that one directly:
+
+```sql
+INSERT INTO accounter_schema.super_admins (user_id, note)
+VALUES ('<user id>', '<why>');
+```
 
 ---
 
@@ -105,14 +115,14 @@ address and accepts.
 
 ## Workspace Requests
 
-Someone who signs in and has no workspace lands on `/welcome`. With a verified email and no
-invitation waiting, that screen has a form that asks for a workspace: the company's name and number,
-the banks and cards it uses, and optionally its accountant and a note. Submitting it calls
-`requestWorkspace`, which stores the request in `accounter_schema.workspace_requests`.
+Someone who signs in and has no workspace lands on `/welcome`. With an address that is known to be
+theirs and no invitation waiting, that screen has a form that asks for a workspace: the company's
+name and number, the banks and cards it uses, and optionally its accountant and a note. Submitting
+it calls `requestWorkspace`, which stores the request in `accounter_schema.workspace_requests`.
 
-- **Who asked is never typed.** The request is stored under the account of the caller and their
-  verified email address. An unverified address is refused, with a message that says to verify it
-  first.
+- **Who asked is never typed.** The request is stored under the account of the caller and its
+  address. An account without one, as when only a passkey is left on it, is refused, with a message
+  that says to sign in with an address first.
 - **One open request per person.** Sending the form again replaces the details of the open request.
   The requester sees "Request received" with what they sent, and can edit it until it is answered.
 - **Nobody is emailed about a new request.** It shows as a count on the **Requests** tab of

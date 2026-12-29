@@ -21,9 +21,8 @@ other design docs that describe them are kept as history and say so at their top
   `render.ts` (errors, previews, confirmations).
 - `src/tools/` — what runs around every tool: `execute.ts` (validation → business → policy → rate
   limit → audit → handler, and the usage log), `policy.ts`, `registry.ts`, `allowlist.ts`.
-- `src/auth/verifier.ts` — which tokens are taken: those of Accounter's own authorization server,
-  access tokens that a person made, and those of Auth0 while it is configured. The GraphQL server
-  checks each one again.
+- `src/auth/verifier.ts` — which tokens are taken: those that the GraphQL server's authorization
+  server issues, and access tokens that a person made. The GraphQL server checks each one again.
 - `src/upstream/` — the membership lookup every authenticated request starts with
   (`memberships.ts`), through a small read-only client (`graphql-client.ts`). `fetch.ts` adds the
   secret that proves to the GraphQL server that a request comes from here: every call to it goes

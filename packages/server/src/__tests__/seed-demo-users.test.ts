@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import {
   seedDemoUsers,
@@ -7,21 +7,16 @@ import {
 
 describe('seedDemoUsers', () => {
   const businessId = makeUUID('business', 'admin-business');
-  const adminUserId = makeUUID('user', 'demo-admin');
+  const ownerEmail = 'demo@example.com';
+  const adminUserId = makeUUID('user', ownerEmail);
   const accountantUserId = makeUUID('user', 'demo-accountant');
 
-  const originalDemoAuth0UserId = process.env.DEMO_AUTH0_USER_ID;
-
   beforeEach(() => {
-    process.env.DEMO_AUTH0_USER_ID = 'auth0|demo-admin';
+    vi.stubEnv('DEMO_OWNER_EMAIL', ' Demo@Example.com');
   });
 
   afterEach(() => {
-    if (originalDemoAuth0UserId === undefined) {
-      delete process.env.DEMO_AUTH0_USER_ID;
-    } else {
-      process.env.DEMO_AUTH0_USER_ID = originalDemoAuth0UserId;
-    }
+    vi.unstubAllEnvs();
   });
 
   it('inserts deterministic admin and accountant users with idempotent SQL', async () => {
@@ -38,13 +33,13 @@ describe('seedDemoUsers', () => {
     expect(query).toHaveBeenCalledTimes(3);
     expect(query).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining('FROM accounter_schema.user_accounts WHERE auth0_user_id = $1'),
-      ['auth0|demo-admin'],
+      expect.stringContaining('FROM accounter_schema.user_accounts WHERE email = $1'),
+      [ownerEmail],
     );
     expect(query).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining('INSERT INTO accounter_schema.user_accounts'),
-      [adminUserId, 'auth0|demo-admin', accountantUserId],
+      [adminUserId, ownerEmail, accountantUserId],
     );
     expect(query).toHaveBeenNthCalledWith(
       3,
@@ -62,7 +57,7 @@ describe('seedDemoUsers', () => {
     expect(sql).toContain('ON CONFLICT (user_id, business_id) DO NOTHING');
   });
 
-  it("joins the demo Auth0 user's existing account instead of minting a second id", async () => {
+  it('joins the account that has the address instead of minting a second id', async () => {
     const existingUserId = '00000000-0000-4000-8000-000000000042';
     const query = vi
       .fn()
@@ -80,23 +75,24 @@ describe('seedDemoUsers', () => {
     ]);
   });
 
-  it('leaves the admin account unlinked when DEMO_AUTH0_USER_ID is not set', async () => {
-    delete process.env.DEMO_AUTH0_USER_ID;
+  it('gives the admin account no address when DEMO_OWNER_EMAIL is not set', async () => {
+    vi.stubEnv('DEMO_OWNER_EMAIL', undefined);
 
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 2 });
     const dbConnection: SeedDemoUsersDBConnection = { query };
 
-    await seedDemoUsers(dbConnection, businessId);
+    const { adminUserId: unnamedAdminUserId } = await seedDemoUsers(dbConnection, businessId);
 
-    // No Auth0 user to look up.
+    expect(unnamedAdminUserId).toBe(makeUUID('user', 'demo-admin'));
+    // No address to look up.
     expect(query).toHaveBeenCalledTimes(2);
     expect(query).toHaveBeenNthCalledWith(1, expect.any(String), [
-      adminUserId,
+      unnamedAdminUserId,
       null,
       accountantUserId,
     ]);
     expect(query).toHaveBeenNthCalledWith(2, expect.any(String), [
-      adminUserId,
+      unnamedAdminUserId,
       businessId,
       accountantUserId,
     ]);

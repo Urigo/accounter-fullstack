@@ -34,7 +34,6 @@ function createProvider(): TaxCategoriesProvider {
         tenant: { businessId: OWNER_ID },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

@@ -38,7 +38,7 @@ describe('Storing a charge’s first ledger', () => {
         `SELECT
           set_config('app.current_business_id', $1, true),
           set_config('app.current_user_id', $1, true),
-          set_config('app.auth_type', 'jwt', true)`,
+          set_config('app.auth_type', 'session', true)`,
         [ownerId],
       );
       const result = await fn(client);

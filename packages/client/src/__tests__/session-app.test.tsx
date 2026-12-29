@@ -22,7 +22,6 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
   vi.stubGlobal('open', openTab);
   vi.spyOn(window.location, 'assign').mockImplementation(address => assign(String(address)));
   vi.spyOn(window.location, 'reload').mockImplementation(reload);
@@ -37,7 +36,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -47,14 +45,14 @@ async function openApp(person: { email: string } | null) {
     localStorage.setItem(NOTE_KEY, JSON.stringify(person));
   }
   vi.resetModules();
-  const { OwnSessionApp } = await import('../own-session-app.js');
+  const { SessionApp } = await import('../session-app.js');
   const session = await import('../lib/cookie-session.js');
   const { requestInteractiveReauth } = await import('../lib/reauth-coordinator.js');
   if (person) {
     session.confirmSession(person);
   }
   const router = createMemoryRouter([{ path: '/', element: <p>Charges</p> }]);
-  await act(async () => root.render(<OwnSessionApp router={router} />));
+  await act(async () => root.render(<SessionApp router={router} />));
   return { ...session, requestInteractiveReauth };
 }
 

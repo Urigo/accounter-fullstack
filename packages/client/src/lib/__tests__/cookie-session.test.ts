@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../helpers/remembered-user-context.js';
 
-/** What this browser keeps about Accounter's own session, page by page and tab by tab. */
+/** What this browser keeps about somebody's session, page by page and tab by tab. */
 
 const DANA = { email: 'dana@example.com' };
 const OMER = { email: 'omer@example.com' };
@@ -27,7 +27,6 @@ function writeInAnotherTab(note: unknown): void {
 }
 
 beforeEach(() => {
-  vi.stubEnv('VITE_AUTH_SESSIONS', '1');
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -65,11 +64,11 @@ describe('how a page opens', () => {
     expect((await openPage('/charges')).opensSignedIn).toBe(false);
   });
 
-  it('as nobody in a build that signs people in another way', async () => {
-    (await openPage()).confirmSession(DANA);
-    vi.stubEnv('VITE_AUTH_SESSIONS', '');
+  it('always as somebody under dev auth, where a header names the user', async () => {
+    vi.stubEnv('VITE_DEV_AUTH', '1');
 
-    expect((await openPage()).opensSignedIn).toBe(false);
+    expect((await openPage()).opensSignedIn).toBe(true);
+    expect((await openPage('/login')).opensSignedIn).toBe(true);
   });
 
   it('as nobody when what is stored is not a note', async () => {

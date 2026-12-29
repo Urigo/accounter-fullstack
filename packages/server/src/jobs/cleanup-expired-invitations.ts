@@ -1,5 +1,4 @@
 import { DBProvider } from '../modules/app-providers/db.provider.js';
-import { Auth0ManagementProvider } from '../modules/auth/providers/auth0-management.provider.js';
 import { deletePlaceholder } from '../modules/auth/providers/placeholder-accounts.provider.js';
 import { insertAuditLog } from '../modules/common/providers/insert-audit-log.provider.js';
 
@@ -28,7 +27,6 @@ function deleteExpired(db: DBProvider, invitationId: string): Promise<boolean> {
       {
         ownerId: businessId,
         userId: null,
-        auth0UserId: null,
         action: 'INVITATION_EXPIRED_CLEANUP',
         entity: 'Invitation',
         entityId: invitationId,
@@ -43,14 +41,13 @@ function deleteExpired(db: DBProvider, invitationId: string): Promise<boolean> {
 
 export async function cleanupExpiredInvitations(
   db: DBProvider,
-  auth0: Pick<Auth0ManagementProvider, 'deleteInvitationUser'>,
   logger: Logger,
 ): Promise<{ deleted: number; errors: number }> {
   let deleted = 0;
   let errors = 0;
 
-  const { rows: expired } = await db.query<{ id: string; auth0_user_id: string | null }>(
-    `SELECT id, auth0_user_id
+  const { rows: expired } = await db.query<{ id: string }>(
+    `SELECT id
      FROM accounter_schema.invitations
      WHERE accepted_at IS NULL
        AND expires_at < NOW()`,
@@ -59,10 +56,6 @@ export async function cleanupExpiredInvitations(
     try {
       if (await deleteExpired(db, invitation.id)) {
         deleted++;
-      }
-      // Only invitations from before Accounter sent its own emails have a user in Auth0.
-      if (invitation.auth0_user_id) {
-        await auth0.deleteInvitationUser(invitation.auth0_user_id);
       }
     } catch (err) {
       logger.error('Failed to cleanup invitation', { invitationId: invitation.id, err });

@@ -11,10 +11,6 @@ const SIGN_IN_ERRORS = {
     message:
       'The email address of this login has to be confirmed first, and this server sends no email.',
   },
-  EMAIL_UNVERIFIED: {
-    status: 403,
-    message: 'The email address of this login is not verified, so it cannot be used here.',
-  },
   EMAIL_NOT_SENT: { status: 502, message: 'The email could not be sent. Try again in a minute.' },
   GOOGLE_CANCELLED: { status: 400, message: 'Signing in with Google was cancelled.' },
   GOOGLE_FAILED: { status: 502, message: 'Google did not confirm who you are. Try again.' },

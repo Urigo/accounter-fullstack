@@ -29,13 +29,12 @@ describe('API key management', () => {
   beforeEach(() => {
     mockAuthProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         token: 'owner-token',
         user: {
           userId: 'owner-user-id',
           roleId: 'business_owner',
           email: 'owner@example.com',
-          auth0UserId: 'auth0|owner-user-id',
           permissions: [],
           emailVerified: true,
           permissionsVersion: 1,

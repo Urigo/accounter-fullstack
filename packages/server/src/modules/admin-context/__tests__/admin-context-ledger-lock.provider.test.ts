@@ -41,7 +41,7 @@ describe('AdminContextProvider.moveLedgerLock', () => {
 
     const authContextProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         tenant: { businessId: OWNER_ID },
       } as AuthContext),
     } as unknown as AuthContextProvider;

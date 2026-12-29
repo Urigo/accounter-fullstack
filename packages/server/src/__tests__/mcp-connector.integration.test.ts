@@ -68,8 +68,6 @@ beforeAll(async () => {
     GRAPHQL_UPSTREAM_URL: `${app.publicUrl}/graphql`,
     AUTH_PUBLIC_URL: app.publicUrl,
     MCP_SERVER_SECRET: mcp.serverSecret,
-    AUTH0_ISSUER_URL: '',
-    AUTH0_AUDIENCE: '',
     MCP_ENABLED: '1',
     MCP_ENABLE_WRITE_TOOLS: '1',
     MCP_TOOL_ALLOWLIST: '',

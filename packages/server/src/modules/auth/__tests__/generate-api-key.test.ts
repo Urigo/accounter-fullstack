@@ -27,13 +27,12 @@ describe('generateApiKey mutation', () => {
   beforeEach(() => {
     mockAuthProvider = {
       getAuthContext: vi.fn().mockResolvedValue({
-        authType: 'jwt',
+        authType: 'session',
         token: 'token',
         user: {
           userId: 'owner-user-id',
           roleId: 'business_owner',
           email: 'owner@example.com',
-          auth0UserId: 'auth0|owner-user-id',
           permissions: [],
           emailVerified: true,
           permissionsVersion: 1,
@@ -231,7 +230,6 @@ describe('generateApiKey mutation', () => {
         entityId: 'api-key-id-1',
         ownerId: 'business-123',
         userId: 'owner-user-id',
-        auth0UserId: 'auth0|owner-user-id',
       }),
     );
   });

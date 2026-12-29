@@ -1,7 +1,6 @@
 import { Inject, Injectable, Scope } from 'graphql-modules';
-import { createLocalJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { createLocalJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { sql } from '@pgtyped/runtime';
-import { isBadTokenError } from '../../../auth/auth0-token.js';
 import { GRANT_CLAIM, WRITE_SCOPE } from '../../../auth/oauth/scopes.js';
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment } from '../../../shared/types/index.js';
@@ -19,6 +18,18 @@ const getGrantOwner = sql<IGetGrantOwnerQuery>`
     AND g.user_id = $userId!
     AND g.expires_at > NOW();
 `;
+
+/** What `jose` reports about the token itself. Any other failure says nothing about it. */
+const BAD_TOKEN_CODES = new Set<string>([
+  errors.JWTExpired.code,
+  errors.JWTClaimValidationFailed.code,
+  errors.JWTInvalid.code,
+  errors.JWSSignatureVerificationFailed.code,
+  errors.JWSInvalid.code,
+  errors.JOSEAlgNotAllowed.code,
+  errors.JOSENotSupported.code,
+  errors.JWKSNoMatchingKey.code,
+]);
 
 /** Checks the access tokens our OAuth server gave to AI assistants. */
 @Injectable({
@@ -54,7 +65,7 @@ export class McpTokensProvider {
       });
       claims = payload;
     } catch (error) {
-      if (isBadTokenError(error)) {
+      if (error instanceof errors.JOSEError && BAD_TOKEN_CODES.has(error.code)) {
         return null;
       }
       throw error;

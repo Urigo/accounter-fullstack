@@ -168,7 +168,7 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         const item = validateDiscussionItem(input.item);
         const text = validateDiscussionContent(input.content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Looked up before the transaction opens: they may call Auth0. The item must belong to the
+        // Looked up before the transaction opens, which keeps it short. The item must belong to the
         // write target, so that is the business the author is named in and the mentions are of.
         const authorName = await authorNameOf(injector, authorId, writeTargetId);
         const { content, mentions } = await resolveMessageMentions(injector, text, writeTargetId);
@@ -194,7 +194,7 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         const authorId = await requireDiscussionAuthor(injector);
         const text = validateDiscussionContent(input.content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Looked up before the transaction opens: they may call Auth0. The discussion must belong
+        // Looked up before the transaction opens, which keeps it short. The discussion must belong
         // to the write target, so that is the business the author is named in and the mentions
         // are of.
         const authorName = await authorNameOf(injector, authorId, writeTargetId);
@@ -218,7 +218,7 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
       try {
         const resolverId = await requireDiscussionAuthor(injector);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Looked up before the transaction opens: it may call Auth0. The discussion must belong
+        // Looked up before the transaction opens, which keeps it short. The discussion must belong
         // to the write target, so that is the business the resolver is named in.
         const resolverName = await authorNameOf(injector, resolverId, writeTargetId);
 
@@ -266,7 +266,7 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         const actorId = await requireDiscussionAuthor(injector);
         const text = validateDiscussionContent(content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Checked before the transaction opens: it may call Auth0. The message must belong to the
+        // Checked before the transaction opens, which keeps it short. The message must belong to the
         // write target, so that is the business the mentions are of. The provider compares the
         // rewritten text with the stored one, so a new name alone is no edit.
         const withMentions = await resolveMessageMentions(injector, text, writeTargetId);
