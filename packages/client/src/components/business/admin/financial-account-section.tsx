@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
 import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
 import { PrivateOrBusinessType } from '@/gql/schema-types.js';
 import { t } from '../../../i18n/index.js';
@@ -120,7 +121,7 @@ export function prefetchFinancialAccountsSection(adminId: string): Promise<void>
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
 
-  const [{ data, fetching }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
+  const [{ data, fetching, error }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
     financialAccountSectionQuery,
     {
       adminId,
@@ -185,11 +186,18 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
         </Button>
       </div>
 
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>{t('Failed to load the financial accounts')}</AlertTitle>
+          <AlertDescription>{error.message}</AlertDescription>
+        </Alert>
+      )}
+
       {fetching ? (
         <p>{t('Loading...')}</p>
       ) : (
         <div className="grid gap-4">
-          {accounts.length === 0 && (
+          {ownerAccounts?.length === 0 && (
             <p className="text-sm text-muted-foreground">{t('No financial accounts added yet.')}</p>
           )}
           {accounts.map(account => (

@@ -194,7 +194,7 @@ function WaitingForServer(): ReactElement {
       <p aria-live="polite" className="text-balance text-sm text-muted-foreground">
         {isSlow
           ? t(
-              'The server has not answered yet. It may be starting up, which can take up to a minute.',
+              'The server has not answered yet. It may be starting up, which can take a minute or two.',
             )
           : null}
       </p>

@@ -66,6 +66,7 @@
   "New Account": "חשבון חדש",
   "Loading...": "טוען…",
   "No financial accounts added yet.": "עדיין לא נוספו חשבונות פיננסיים.",
+  "Failed to load the financial accounts": "טעינת החשבונות הפיננסיים נכשלה",
   "Business name is required": "יש להזין שם עסק",
   "Locality is required": "יש לבחור מדינה",
   "Invalid URL": "כתובת אתר לא תקינה",
