@@ -77,6 +77,12 @@ import {
   regimeAmountDefaults,
 } from './report-1214-regime-defaults.helper.js';
 import {
+  loadReport1214SecuritiesTurnover,
+  REPORT_1214_SECURITIES_TURNOVER_RULES,
+  securitiesTurnoverIssues,
+  type Report1214SecuritiesTurnover,
+} from './report-1214-securities-turnover.helper.js';
+import {
   resolveShareholderPayrollSalaries,
   type ShareholderPayrollData,
   type ShareholderPayrollSalary,
@@ -105,6 +111,7 @@ export const REPORT_1214_MAPPING_RULES = {
   /** warning: a stored amount override of a code the report derives was left out. */
   derivedOverrideDropped: 'accounter.amounts.derivedOverrideDropped',
   ...REPORT_1214_AMOUNT_RULES,
+  ...REPORT_1214_SECURITIES_TURNOVER_RULES,
   /** warning: the stored bank account lacks a member, so no bank account is reported. */
   bankAccountIncomplete: 'accounter.bankAccount.incomplete',
   /** error: payroll gives a shareholder a negative salary for a blank salary cell; left out. */
@@ -417,6 +424,8 @@ export interface AssembleReport1214InputParams {
    * raised while loading them. Absent: only the amounts that need no books are computed.
    */
   taxData?: Report1214TaxDataResult;
+  /** The year's turnover of traded securities (code 029), with what went wrong reading it. */
+  securitiesTurnover?: Report1214SecuritiesTurnover;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
   /**
@@ -708,6 +717,7 @@ export function assembleReport1214Input({
   shareholders,
   payroll,
   taxData,
+  securitiesTurnover,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
   bookAnswers = NO_BOOK_ANSWERS,
@@ -728,7 +738,10 @@ export function assembleReport1214Input({
     };
   }
 
-  const mappingIssues: Report1214IssueProto[] = [...(taxData?.issues ?? [])];
+  const mappingIssues: Report1214IssueProto[] = [
+    ...(taxData?.issues ?? []),
+    ...(securitiesTurnover?.issues ?? []),
+  ];
   const identity = resolveCompanyIdentity({
     business,
     adminBusiness,
@@ -750,7 +763,12 @@ export function assembleReport1214Input({
     year,
   );
   const computed = computeMainFormAmounts(
-    { year, tax: taxData?.tax ?? null, profile },
+    {
+      year,
+      tax: taxData?.tax ?? null,
+      securitiesTurnover: securitiesTurnover?.turnover ?? null,
+      profile,
+    },
     codeSources,
   );
   mappingIssues.push(...computed.issues);
@@ -770,6 +788,7 @@ export function assembleReport1214Input({
   // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
+    ...securitiesTurnoverIssues(year, securitiesTurnover?.turnover ?? null, rows),
     ...defaultAmountIssues(rows),
     ...applyForm6111ObligationDefault(
       declarations,
@@ -892,6 +911,7 @@ export async function buildReport1214Input(
     regimeRows,
     adminContext,
     form6111Settings,
+    securitiesTurnover,
   ] = await Promise.all([
     injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
     injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
@@ -905,6 +925,7 @@ export async function buildReport1214Input(
     injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
     injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
     injector.get(Shaam6111SettingsProvider).getSettings(ownerId, year),
+    loadReport1214SecuritiesTurnover(injector, ownerId, year),
   ]);
   return assembleReport1214Input({
     year,
@@ -914,6 +935,7 @@ export async function buildReport1214Input(
     shareholders: shareholderRows.map(mapShareholderRow),
     payroll,
     taxData,
+    securitiesTurnover,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
     bookAnswers: report1214BookAnswers({
       tax: taxData.tax,

@@ -156,7 +156,12 @@ const isDataError = (error: unknown): error is Error =>
  */
 export async function collectHalfDisposals(
   injector: Injector,
-  params: { ownerId: string; period: SemiAnnualPeriod; localCurrency: Currency },
+  params: {
+    ownerId: string;
+    // the annual turnover passes a whole year
+    period: Pick<SemiAnnualPeriod, 'fromDate' | 'toDate'>;
+    localCurrency: Currency;
+  },
 ): Promise<{ sales: SemiAnnualSale[]; issues: SemiAnnualIssue[] }> {
   const { ownerId, period, localCurrency } = params;
   const issues: SemiAnnualIssue[] = [];

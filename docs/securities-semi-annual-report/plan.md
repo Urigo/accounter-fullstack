@@ -300,6 +300,20 @@ ledger-reading report there would create an import cycle.
 - **The advance always shows an amount, 0 included.** A capital loss is noted under it with its full
   amount, what it offset, and that there is no tax liability.
 
+## Follow-up: the year's turnover
+
+The annual return asks for the year's sales turnover (סכום המכירות מניירות ערך סחירים, form 1214
+code 029). `securitiesAnnualTurnover` gives it, and the screen shows it above the letter, on screen
+only.
+
+- It reads the sales with `collectHalfDisposals`, over the whole year, so it stands on the same
+  basis as the two halves. It can differ from the halves as filed only when a sale of the first half
+  is cancelled more than 10 days into the second: the year drops that sale.
+- It is before commissions, like the half-year turnover. The commissions of the same sales are shown
+  next to it, because form 1325 states each sale's consideration after them. The accountant is still
+  to confirm which one code 029 takes, and that money-market fund redemptions count.
+- Form 1214 uses it as the computed amount of code 029; an amount set by hand wins.
+
 ## 4. Verification
 
 ```sh

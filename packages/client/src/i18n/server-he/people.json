@@ -174,6 +174,7 @@
   "The disposal of {0} on {1} has no capital gain to work out": "למימוש של {0} בתאריך {1} אין רווח הון לחישוב",
   "The Israeli tax withheld on {0} on {1} could not be converted to {2}, so it is not credited": "לא ניתן היה להמיר ל-{2} את המס הישראלי שנוכה על {0} בתאריך {1}, ולכן לא ניתן עליו זיכוי",
   "The consideration of {0} on {1} could not be worked out, so the turnover leaves it out": "לא ניתן היה לחשב את התמורה של {0} בתאריך {1}, ולכן היא אינה נכללת במחזור",
+  "The commission on the sale of {0} on {1} could not be worked out, so the year's sale commissions leave it out": "לא ניתן היה לחשב את העמלה על המכירה של {0} בתאריך {1}, ולכן היא אינה נכללת בעמלות המכירה של השנה",
   "The half has more than {0} dividend and interest ledger records; only the first {1} are counted": "במחצית יש יותר מ-{0} פקודות יומן של דיבידנד וריבית; רק {1} הראשונות נספרות",
   "The tax withheld on the {0} booked on {1} could not be traced to its execution, so it is taken as Israeli tax": "לא ניתן היה לאתר את הביצוע שממנו נוכה המס על תשלום {0} שנרשם בתאריך {1}, ולכן המס נחשב למס ישראלי",
   "The tax withheld on the {0} booked on {1} could not be traced to its execution, so it is taken as foreign tax": "לא ניתן היה לאתר את הביצוע שממנו נוכה המס על תשלום {0} שנרשם בתאריך {1}, ולכן המס נחשב למס זר",

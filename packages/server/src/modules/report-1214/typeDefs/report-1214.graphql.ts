@@ -32,7 +32,7 @@ export default gql`
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
-    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
+    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue, code 029 its securities sales turnover), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
     amounts: [Report1214Amount!]!
     " Issues found while building the report from the books and the profile, and the form's validation rules "
     validation: Report1214Validation!
