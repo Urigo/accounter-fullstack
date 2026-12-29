@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
@@ -16,7 +15,7 @@ import {
   type DocumentRowKind,
 } from '../helpers/document-builder.helper.js';
 import { loadDocumentInput } from '../helpers/document-data.helper.js';
-import { differsFromFinal, documentId } from '../helpers/final-model.helper.js';
+import { differsFromFinal, documentId, finalizeConflict } from '../helpers/final-model.helper.js';
 import {
   DEFAULT_LABELS,
   DEFAULT_TABLE_TITLE,
@@ -339,14 +338,18 @@ export const taxAdjustmentDocumentResolvers: TaxAdjustmentDocumentModule.Resolve
           if (!locked) {
             throw noSettings();
           }
-          // What was computed above is the document of the settings read above.
-          if (!isDeepStrictEqual(locked.settings, saved.settings)) {
+          // What was computed above is the document of the year as it was read above.
+          const replaced = await provider.getFinal(ownerId, year, client);
+          const conflict = finalizeConflict(
+            { settings: saved.settings, finalId: finalBefore?.id ?? null },
+            { settings: locked.settings, finalId: replaced?.id ?? null },
+          );
+          if (conflict === 'settings') {
             throw new GraphQLError(
               `The settings of the tax adjustment document of ${year} were changed while the year was being finalized; finalize it again.`,
             );
           }
-          const replaced = await provider.getFinal(ownerId, year, client);
-          if ((replaced?.id ?? null) !== (finalBefore?.id ?? null)) {
+          if (conflict === 'finalized') {
             throw new GraphQLError(
               `The tax adjustment document of ${year} was finalized by another request while the year was being finalized; read it and finalize it again if needed.`,
             );

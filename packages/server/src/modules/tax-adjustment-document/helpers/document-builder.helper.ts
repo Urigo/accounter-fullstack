@@ -120,6 +120,11 @@ export type DocumentInput = {
   amounts: DocumentAmounts;
   /** what the tax report says makes the year's figures unreliable; whole sentences */
   warnings: readonly string[];
+  /**
+   * The same two figures as form 6111 reports them for the year: line 100 (the profit) and line
+   * 500 (the taxable income); null when the form could not be computed
+   */
+  form6111: { profit: number; taxableIncome: number } | null;
 };
 
 /** The adjustment rows in print order, each with the amount of the tax report it prints. */
@@ -185,10 +190,11 @@ export type PrintedRows = {
  * of the printed figures that make it up. This is the one place the document rounds, so a shared
  * rule for printed documents can replace it.
  *
- * - The profit and the taxable income are each rounded on their own with `Math.round`, as form
- *   6111 rounds its adjustment lines (`shaam6111-computation.helper.ts`), so the two documents
- *   show the same whole shekels side by side: a half goes up, also below zero (-100.50 is -100).
- *   They never move to make the rows add up.
+ * - The profit and the taxable income are each rounded on their own with `Math.round`, the
+ *   rounding form 6111 uses: a half goes up, also below zero (-100.50 is -100). They never move
+ *   to make the rows add up. Form 6111 can still show another shekel: its line 100 is the sum of
+ *   its rounded profit and loss lines, and some of its adjustment lines are rounded apart. The
+ *   `form-6111` check compares the two.
  * - The totals of the amounts added and deducted are whole shekels whose difference is exactly
  *   the printed taxable income less the printed profit. Each is its exact total rounded down or
  *   up; of the pairs that fit, the one nearest the exact totals is taken, and of two equally
@@ -640,8 +646,9 @@ function checksOf(
   // income it cannot be set off against: the page nets them, the tax computation does not.
   const lossProblems: string[] = [];
   const { amounts } = input;
-  const loss = (amount: number) => amount < 0 && !isNothing(amount * 100);
-  const income = (amount: number) => amount > 0 && !isNothing(amount * 100);
+  // in whole shekels, as the page prints: thirty agorot below zero is not a loss anyone reads
+  const loss = (amount: number) => Math.round(amount) < 0;
+  const income = (amount: number) => Math.round(amount) > 0;
   if (loss(amounts.capitalResult)) {
     lossProblems.push(
       `The year has a capital loss of ${exactText(-amounts.capitalResult * 100)}, which is set off against capital gains and securities income only.`,
@@ -654,6 +661,28 @@ function checksOf(
   ) {
     lossProblems.push(
       `The income at one tax rate is a loss (${exactText(Math.min(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}) while the income at the other is a profit (${exactText(Math.max(amounts.taxableIncome, amounts.specialTaxableIncome) * 100)}).`,
+    );
+  }
+  // Form 6111 is filed beside this page. It rounds its lines its own way (line 100 is the sum of
+  // its rounded profit and loss lines, some adjustments have lines of their own), so the two can
+  // differ by a shekel or more, and only a comparison says so.
+  const form6111Problems: string[] = [];
+  const shownOf = (key: string) =>
+    model.table.rows.find(row => row.key === key)?.figure?.shown ?? 0;
+  if (input.form6111) {
+    if (shownOf('profit') !== input.form6111.profit) {
+      form6111Problems.push(
+        `The profit printed here is ${exactText(shownOf('profit') * 100)} and line 100 of form 6111 is ${exactText(input.form6111.profit * 100)}.`,
+      );
+    }
+    if (shownOf('taxableIncome') !== input.form6111.taxableIncome) {
+      form6111Problems.push(
+        `The taxable income printed here is ${exactText(shownOf('taxableIncome') * 100)} and line 500 of form 6111 is ${exactText(input.form6111.taxableIncome * 100)}.`,
+      );
+    }
+  } else {
+    form6111Problems.push(
+      'Form 6111 could not be computed for the year, so the figures printed here were not compared with it.',
     );
   }
   const totalProblems: string[] = [];
@@ -727,6 +756,15 @@ function checksOf(
         lossProblems.length > 0
           ? 'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.'
           : 'No loss stands beside income it cannot be set off against.',
+      ),
+    ),
+    check(
+      'form-6111',
+      form6111Problems,
+      said(
+        form6111Problems.length > 0
+          ? 'The profit or the taxable income printed here is not what form 6111 reports for the year.'
+          : 'The profit and the taxable income printed here are the ones form 6111 reports.',
       ),
     ),
     check(
