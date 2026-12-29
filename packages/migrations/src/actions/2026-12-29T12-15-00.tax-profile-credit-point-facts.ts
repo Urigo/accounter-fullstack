@@ -21,7 +21,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * ```
  */
 export default {
-  name: '2026-12-29T10-15-00.tax-profile-credit-point-facts.sql',
+  name: '2026-12-29T12-15-00.tax-profile-credit-point-facts.sql',
   run: ({ sql }) => sql`
     ALTER TABLE accounter_schema.employee_tax_profiles
       ADD COLUMN IF NOT EXISTS sole_parent boolean NOT NULL DEFAULT false,

@@ -18,6 +18,7 @@ import {
   type ModelRow,
   type StatementsModel,
 } from './statements-model.helper.js';
+import { isRoundingOf, roundColumn } from './statements-rounding.helper.js';
 import {
   figureOf,
   fillVariables,
@@ -217,9 +218,30 @@ export function presentStatements(computation: StatementsComputation): Statement
    * The prior-year figure of a row: the override of the settings, else what the finalized
    * statements of the prior year printed for the same key, else the books.
    */
+  // The prior column, when it comes from the books, is rounded as the year's own column is, with
+  // the overrides as they were typed. A prior year that was finalized prints what it printed then.
+  const overridesShown = new Map<string, number>();
+  if (hasComparatives) {
+    for (const [key, override] of Object.entries(settings.priorOverrides)) {
+      const typed = wholeShekels(override.amount * 100);
+      // the dividend is rounded as the amount that was distributed, whichever way it prints
+      overridesShown.set(
+        key,
+        key === RETAINED_EARNINGS_ROW_KEYS.dividend ? Math.abs(typed) : typed,
+      );
+    }
+  }
+  const priorRounded = computation.priorFinal
+    ? null
+    : roundColumn(settings, computation.prior, overridesShown);
+  const priorShown = (key: string, books: number): number =>
+    priorRounded?.get(key) ?? wholeShekels(books);
+
   const priorOf = (
     key: string,
     books: number,
+    /** the whole shekels the figure prints when it comes from the books */
+    booksShown: number,
     /** what a figure the finalized statements printed is here, when they printed it otherwise */
     asPrintedHere: (figureThen: Figure) => Figure = figureThen => figureThen,
     /** the amount an override prints, in shekels, when the row does not print it as typed */
@@ -243,13 +265,34 @@ export function presentStatements(computation: StatementsComputation): Statement
     if (figureThen) {
       return { figure: { ...asPrintedHere(figureThen) }, source: 'final', remark: '' };
     }
-    return { figure: figureOf(books), source: 'books', remark: '' };
+    return { figure: figureOf(books, '-', booksShown), source: 'books', remark: '' };
   };
   const booksPrior = (statement: StatementKey, key: string): number =>
     amountsOf(computation.prior, statement)?.amounts.get(key) ?? 0;
   /** A statement with no template has no figures, in either year. */
   const statementPrior = (statement: StatementKey, key: string) =>
-    amountsOf(current, statement) ? priorOf(key, booksPrior(statement, key)) : null;
+    amountsOf(current, statement)
+      ? priorOf(key, booksPrior(statement, key), priorShown(key, booksPrior(statement, key)))
+      : null;
+
+  // The retained earnings open the year at the figure the prior year closed with in print: the
+  // one its column shows here, or the one its own statements printed. A figure the opening
+  // balance of the books cannot round to is not taken: the checks name that difference.
+  const openingShown = new Map<string, number>();
+  const openingExact = current.roll?.opening ?? null;
+  if (retainedEarnings && openingExact !== null) {
+    const closedAt = hasComparatives
+      ? statementPrior('balanceSheet', retainedEarnings.balanceSheetKey)?.figure.shown
+      : computation.priorFinal
+        ? printedCurrentFigures(computation.priorFinal).get(retainedEarnings.balanceSheetKey)?.shown
+        : priorRounded?.get(retainedEarnings.balanceSheetKey);
+    if (closedAt !== undefined && isRoundingOf(closedAt, openingExact)) {
+      openingShown.set(RETAINED_EARNINGS_ROW_KEYS.opening, closedAt);
+    }
+  }
+  const currentRounded = roundColumn(settings, current, openingShown);
+  const currentShown = (key: string, amount: number): number =>
+    currentRounded.get(key) ?? wholeShekels(amount);
 
   const priorRows = new Map<string, PrintedPrior>();
   const printedPrior = (
@@ -274,7 +317,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       statements[statement],
       amounts,
       key =>
-        wholeShekels(amounts?.amounts.get(key) ?? 0) !== 0 ||
+        currentShown(key, amounts?.amounts.get(key) ?? 0) !== 0 ||
         (statementPrior(statement, key)?.figure.shown ?? 0) !== 0,
     );
   }
@@ -306,7 +349,13 @@ export function presentStatements(computation: StatementsComputation): Statement
     notes: settings.zeroText?.notes ?? '-',
   } as const;
   const figure = (amounts: StatementAmounts | null, key: string, zero: ZeroText): Figure | null =>
-    amounts ? figureOf(amounts.amounts.get(key) ?? 0, zero) : null;
+    amounts
+      ? figureOf(
+          amounts.amounts.get(key) ?? 0,
+          zero,
+          currentShown(key, amounts.amounts.get(key) ?? 0),
+        )
+      : null;
   const zeroed = (shown: Figure | null, zero: ZeroText): Figure | null =>
     shown && withZero(shown, zero);
 
@@ -485,21 +534,39 @@ export function presentStatements(computation: StatementsComputation): Statement
       amountOf: (column: YearColumn) => number | null,
       asPrintedHere?: (figureThen: Figure) => Figure,
       asOverridden?: (amount: number) => number,
+      /** the figure the row prints for the whole shekels its amount was rounded to */
+      asShownHere: (rounded: number) => number = rounded => rounded,
     ): ModelRow => {
       const amount = amountOf(current);
       const books = amountOf(computation.prior) ?? 0;
+      const shownOf = (rounded: number | undefined, exact: number): number =>
+        rounded === undefined ? wholeShekels(exact) : asShownHere(rounded);
       return {
         key,
         kind,
         label,
         noteNumber: null,
-        current: amount === null ? null : figureOf(amount, zeroText.statements),
+        current:
+          amount === null
+            ? null
+            : figureOf(amount, zeroText.statements, shownOf(currentRounded.get(key), amount)),
         // A movement with no figures this year has none in the prior year either.
         prior:
           amount === null
             ? null
             : zeroed(
-                printedPrior(key, label, books, priorOf(key, books, asPrintedHere, asOverridden)),
+                printedPrior(
+                  key,
+                  label,
+                  books,
+                  priorOf(
+                    key,
+                    books,
+                    shownOf(priorRounded?.get(key), books),
+                    asPrintedHere,
+                    asOverridden,
+                  ),
+                ),
                 zeroText.statements,
               ),
         footnote: null,
@@ -534,6 +601,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       // does: in brackets, or plain. Validation refuses a negative one; one stored before that
       // rule was typed with the sign it printed with, and is read as the amount.
       amount => (amount === 0 ? 0 : dividendInBrackets ? -Math.abs(amount) : Math.abs(amount)),
+      rounded => (rounded === 0 || !dividendInBrackets ? rounded : -rounded),
     );
     // Left out when nothing was distributed in a year that prints, as an item that is zero is.
     const dividendPrints =
@@ -617,7 +685,7 @@ export function presentStatements(computation: StatementsComputation): Statement
       year,
       shown: (statement, key) => {
         const amounts = amountsOf(current, statement);
-        return amounts ? wholeShekels(amounts.amounts.get(key) ?? 0) : null;
+        return amounts ? currentShown(key, amounts.amounts.get(key) ?? 0) : null;
       },
       roll: shownOf(movementRows, 'current'),
     },

@@ -18,7 +18,11 @@ import {
   computeCurrentTax,
   computeDeferredTax,
   researchAndDevelopmentForTax,
+  businessTripDaysShareInYear,
+  businessTripsExcessExpensesWarnings,
   unsummarisedBusinessTripsWarning,
+  yearEndBusinessTripParts,
+  yearEndBusinessTripsLeftOutWarning,
 } from '../tax.helper.js';
 import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
 import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
@@ -106,7 +110,7 @@ function fakeInjector(
       BusinessTripsProvider,
       {
         getBusinessTripsByDates: async () => businessTrips,
-        getUndatedBusinessTripsWithLedgerByDates: async () => undatedBusinessTrips,
+        getUndatedBusinessTripsWithLedgerByDates: async () => undatedBusinessTrips, getBusinessTripsCrossingDates: async () => [],
       },
     ],
     // the summary of every trip the fake gives fails, for lack of attendees. The real query gives
@@ -240,6 +244,85 @@ describe('reserves (sort code 931 in the standard chart) in the tax computation'
     expect(reserves.amount).toBe(900);
     // 100 profit + 900 reserves − 300 (a third of the 2023 and 2024 reserves)
     expect(taxableIncomeAmount).toBe(700);
+  });
+});
+
+describe('a business trip that crosses the year end', () => {
+  // 28 December to 3 January: 4 days in the first year and 3 in the second
+  const stay = { arrival: '2024-12-28', departure: '2025-01-03' } as const;
+  const trip = { name: 'London 12/2024', excessExpenses: 700, hasErrors: false, attendees: [stay] };
+
+  it('is shared between its years by the days in each, counted per attendee', () => {
+    expect(businessTripDaysShareInYear([stay], 2024)).toBeCloseTo(4 / 7);
+    expect(businessTripDaysShareInYear([stay], 2025)).toBeCloseTo(3 / 7);
+    expect(businessTripDaysShareInYear([stay], 2026)).toBe(0);
+    // a second attendee who left on 31 December: 8 of the 11 days are in the first year
+    const two = [stay, { arrival: '2024-12-28', departure: '2024-12-31' } as const];
+    expect(businessTripDaysShareInYear(two, 2024)).toBeCloseTo(8 / 11);
+    expect(businessTripDaysShareInYear(two, 2025)).toBeCloseTo(3 / 11);
+    // an attendee without both dates has no days, as in the trip summary
+    expect(
+      businessTripDaysShareInYear([stay, { arrival: '2024-12-01', departure: null }], 2024),
+    ).toBeCloseTo(4 / 7);
+    expect(businessTripDaysShareInYear([{ arrival: null, departure: null }], 2024)).toBe(0);
+  });
+
+  it('gives each year its part of the excess, and the parts add up to the whole', () => {
+    const first = yearEndBusinessTripParts([trip], 2024, false);
+    const second = yearEndBusinessTripParts([trip], 2025, false);
+    expect(first).toEqual({ amount: 400, leftOut: [], unsummarised: [] });
+    expect(second.amount).toBeCloseTo(300);
+    expect(first.amount + second.amount).toBeCloseTo(700);
+  });
+
+  it('leaves a locked year as it was reported, and says what it leaves out', () => {
+    const { amount, leftOut } = yearEndBusinessTripParts([trip], 2024, true);
+    expect(amount).toBe(0);
+    expect(leftOut).toEqual([{ name: 'London 12/2024', amount: 400 }]);
+    expect(yearEndBusinessTripsLeftOutWarning(2024, leftOut)).toBe(
+      "The excess expenses of 2024 leave out 400 of business trips that cross the year end: London 12/2024. This is the trips' excess expenses for their days in 2024. The ledger of 2024 is locked, so the year stays as it was reported: decide with the accountant whether to amend it",
+    );
+    // the open year still gets its own part only
+    expect(yearEndBusinessTripParts([trip], 2025, false).amount).toBeCloseTo(300);
+    // a trip within its ceilings leaves nothing out
+    expect(yearEndBusinessTripParts([{ ...trip, excessExpenses: 0 }], 2024, true).leftOut).toEqual(
+      [],
+    );
+    expect(yearEndBusinessTripsLeftOutWarning(2024, [])).toBeNull();
+  });
+
+  it('names a trip whose summary reported a problem in each of its years', () => {
+    const broken = { ...trip, hasErrors: true };
+    expect(yearEndBusinessTripParts([broken], 2024, false).unsummarised).toEqual([
+      'London 12/2024',
+    ]);
+    expect(yearEndBusinessTripParts([broken], 2026, false).unsummarised).toEqual([]);
+    expect(
+      businessTripsExcessExpensesWarnings(2024, {
+        unsummarisedBusinessTrips: ['London 12/2024'],
+        yearEndBusinessTripsLeftOut: [{ name: 'Paris 12/2024', amount: 120.4 }],
+      }),
+    ).toHaveLength(2);
+    expect(businessTripsExcessExpensesWarnings(2024, undefined)).toEqual([]);
+  });
+
+  it('reaches the tax computation: the trips the provider gives for the year are summarised', async () => {
+    const injector = fakeInjector([], STANDARD_SORT_CODES);
+    const provider = injector.get(BusinessTripsProvider) as unknown as {
+      getBusinessTripsCrossingDates: (params: unknown) => Promise<unknown[]>;
+    };
+    const asked: unknown[] = [];
+    provider.getBusinessTripsCrossingDates = async params => {
+      asked.push(params);
+      return [{ id: 'trip-9', name: 'London 12/2025' }];
+    };
+    const result = await calculateYearTax(injector, YEAR, new Map([[YEAR, [revenue(1000)]]]));
+    expect(asked).toEqual([
+      { fromDate: `${YEAR}-01-01`, toDate: `${YEAR}-12-31`, ownerId: expect.any(String) },
+    ]);
+    // the fake has no attendees: no days in the year, so the trip adds and names nothing
+    expect(result.businessTripsExcessExpensesAmount).toBe(0);
+    expect(result.yearEndBusinessTripsLeftOut).toEqual([]);
   });
 });
 

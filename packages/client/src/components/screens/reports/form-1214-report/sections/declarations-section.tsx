@@ -8,6 +8,7 @@ import { Section } from './section-layout.js';
 const reportFragment = graphql`
   fragment DeclarationsSection_report on Report1214 {
     id
+    form6111TurnoverThreshold
     declarationDefaults {
       claimsCapitalInvestmentLawBenefits
       preferredEnterprise
@@ -87,6 +88,7 @@ export function Form1214DeclarationsSection({ data }: Props): ReactElement {
         declarations={declarations}
         qualifyingCompany={qualifyingCompany}
         regimeDefaults={report.declarationDefaults}
+        turnoverThreshold={report.form6111TurnoverThreshold}
       />
     </Section>
   );

@@ -1,3 +1,4 @@
+import { depreciationCategoryRow } from '../../../../test-utils/depreciation-category-row.js';
 import type { Injector } from 'graphql-modules';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { currentTenantYear } from '../../../../shared/helpers/index.js';
@@ -184,7 +185,7 @@ describe('roundDepreciationReport', () => {
       disposals: [disposal],
       costRefunds: [],
     };
-    const category = { id: 'category', name: 'Computers', percentage: '33' };
+    const category = depreciationCategoryRow({ id: 'category', name: 'Computers', percentage: '33' });
     const data: DepreciationReportData = {
       id: 'entity-2023',
       ownerId: 'entity',
@@ -237,11 +238,11 @@ describe('roundDepreciationReport', () => {
 const OWNER_ID = 'owner-business';
 
 const categories: IGetAllDepreciationCategoriesResult[] = [
-  { id: 'category-furniture', name: 'Furniture', percentage: '12.5' },
-  { id: 'category-trademarks', name: 'Trademarks', percentage: '0' },
-  { id: 'category-computers', name: 'Computers', percentage: '33' },
+  depreciationCategoryRow({ id: 'category-furniture', name: 'Furniture', percentage: '12.5' }),
+  depreciationCategoryRow({ id: 'category-trademarks', name: 'Trademarks', percentage: '0' }),
+  depreciationCategoryRow({ id: 'category-computers', name: 'Computers', percentage: '33' }),
   // same rate as furniture: ordered by name, so before it
-  { id: 'category-appliances', name: 'Appliances', percentage: '12.5' },
+  depreciationCategoryRow({ id: 'category-appliances', name: 'Appliances', percentage: '12.5' }),
 ];
 
 function asset(
@@ -360,6 +361,36 @@ describe('getDepreciationReport ordering', () => {
     expect(report.summary.reportYearDelta).toBe(
       report.categories.reduce((sum, group) => sum + group.summary.reportYearDelta, 0),
     );
+  });
+});
+
+describe('getDepreciationReport with rates stored at four decimals', () => {
+  it('computes the same report as with the two-decimal values the column held before', async () => {
+    const stored = (decimals: number) =>
+      categories.map(category => ({
+        ...category,
+        percentage: Number(category.percentage).toFixed(decimals),
+      }));
+    expect(stored(4).map(category => category.percentage)).toEqual([
+      '12.5000',
+      '0.0000',
+      '33.0000',
+      '12.5000',
+    ]);
+
+    const before = await getDepreciationReport(makeInjector(records, stored(2)), FILTERS);
+    const after = await getDepreciationReport(makeInjector(records, stored(4)), FILTERS);
+
+    const withoutStoredRate = (report: typeof before) => ({
+      ...report,
+      categories: report.categories.map(group => ({
+        ...group,
+        category: { ...group.category, percentage: Number(group.category.percentage) },
+      })),
+    });
+    expect(withoutStoredRate(after)).toEqual(withoutStoredRate(before));
+    // the 0% category is still left off as not depreciated
+    expect(after.categories.map(group => group.category.id)).not.toContain('category-trademarks');
   });
 });
 

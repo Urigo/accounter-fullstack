@@ -75,7 +75,7 @@ import {
   type Shaam6111TaxAdjustmentInputs,
 } from './shaam6111-computation.helper.js';
 import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
-import { unsummarisedBusinessTripsWarning } from './tax.helper.js';
+import { businessTripsExcessExpensesWarnings } from './tax.helper.js';
 
 /** The SHAAM 6111 file name, per the software-houses specification (IKSP/DKASPI.DAT). */
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
@@ -1221,12 +1221,8 @@ export async function getShaam6111Data(
     });
   }
   issues.push(...taxAdjustmentIssues(taxAdjustment, settings.taxAdjustmentOverrides));
-  const unsummarisedTrips = unsummarisedBusinessTripsWarning(
-    year,
-    taxAmounts.unsummarisedBusinessTrips,
-  );
-  if (unsummarisedTrips) {
-    issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
+  for (const message of businessTripsExcessExpensesWarnings(year, taxAmounts)) {
+    issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message });
   }
   issues.push(
     ...bookDepreciationIssues(

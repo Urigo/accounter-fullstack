@@ -1,4 +1,6 @@
 import type { Plugin } from 'vite';
+import { isAppPath, redirectsFile } from './app-paths.js';
+import { renderLanding } from './prerender-landing.js';
 import {
   LANDING_PATHS,
   LANDING_SEO,
@@ -10,16 +12,18 @@ import {
 /**
  * What a search engine and a link preview learn about Accounter, written into the HTML itself.
  *
- * The client is a single-page app: every address is answered with the same `index.html`, and the
- * page a visitor sees is drawn by scripts. A link preview never runs them, and a crawler may not,
- * so the title, the description, the address of each language and the structured data have to be
- * in the file as it is served.
+ * The client is a single-page app: the page a visitor sees is drawn by scripts. A link preview never
+ * runs them, and a crawler may not, so the title, the description, the address of each language, the
+ * structured data and the page's own text have to be in the file as it is served.
  *
- * The landing page has two addresses, Hebrew at `/` and English at `/en`, and each gets a file:
- * `index.html` carries the Hebrew head, and the build writes `en.html` beside it with the English
- * one. Cloudflare Pages serves `en.html` at `/en`, and `index.html` at every address that has no
- * file of its own, which is every screen of the app. Those are not pages for a search engine, so a
- * script in the head takes the landing page's claims back there: see {@link APP_PATH_SCRIPT}.
+ * A build writes four pages, all loading the same app:
+ *
+ * - `index.html`, the landing page in Hebrew, at `/`.
+ * - `en.html`, the landing page in English, at `/en`.
+ * - `app.html`, an empty page that asks not to be indexed, at every address of the app
+ *   (`_redirects`, from `app-paths.ts`).
+ * - `404.html`, the same empty page. Cloudflare Pages answers any other address with it, and with
+ *   the status 404. It still loads the app, so a screen missing from the list would work.
  *
  * Only the production site is offered to search engines. Any other build (staging, a preview)
  * says `noindex` and its `robots.txt` turns crawlers away.
@@ -97,63 +101,69 @@ export function landingStructuredData(lang: LandingLang): Record<string, unknown
 }
 
 /**
- * Runs before anything else on a page that is not the landing page, which was served the landing
- * page's head all the same. It takes back what is true of the landing page only (`data-landing`:
- * the canonical address, the other language, the structured data), sets the app's own title,
- * language and direction until the app does, and asks not to be indexed: the screens behind it
- * need a login. The preview tags (`og:*`) stay, so a shared link to the app still shows Accounter.
+ * Someone with a session is sent on from the landing page into the app, so the page written into the
+ * HTML stays hidden for them: it would only flash. A session is noted where Accounter's own sign-in
+ * keeps its note (`lib/cookie-session.ts`; `"ended"` is one the server refused), or where the Auth0
+ * SDK keeps its own (`lib/auth0-session.ts`).
  */
-const APP_PATH_SCRIPT = `(() => {
-  const path = location.pathname.replace(/\\/+$/, '') || '/';
-  if (${JSON.stringify(Object.values(LANDING_PATHS))}.includes(path)) {
-    return;
-  }
-  for (const tag of document.querySelectorAll('[data-landing]')) {
-    tag.remove();
-  }
-  document.title = 'Accounter';
-  document.documentElement.lang = 'en';
-  document.documentElement.dir = 'ltr';
-  if (!document.querySelector('meta[name="robots"]')) {
-    const robots = document.createElement('meta');
-    robots.name = 'robots';
-    robots.content = 'noindex';
-    document.head.append(robots);
-  }
-})();`;
+const SESSION_SCRIPT = `try {
+      const note = localStorage.getItem('accounter:session') ?? 'null';
+      if (
+        !['null', '"ended"'].includes(note) ||
+        Object.keys(localStorage).some(key => key.startsWith('@@auth0spajs@@'))
+      ) {
+        document.documentElement.dataset.session = '';
+      }
+    } catch {
+      // Storage is blocked, so there is no session either.
+    }`;
+
+/** The tags of a link preview, which the app's pages carry too: a shared link shows Accounter. */
+function previewTags(lang: LandingLang): string[] {
+  const seo = LANDING_SEO[lang];
+  return [
+    '<meta property="og:type" content="website" />',
+    '<meta property="og:site_name" content="Accounter" />',
+    `<meta property="og:title" content="${attribute(seo.title)}" />`,
+    `<meta property="og:description" content="${attribute(seo.description)}" />`,
+    `<meta property="og:locale" content="${seo.locale}" />`,
+    ...LANGS.filter(other => other !== lang).map(
+      other => `<meta property="og:locale:alternate" content="${LANDING_SEO[other].locale}" />`,
+    ),
+    `<meta property="og:image" content="${SITE_URL}${seo.image}" />`,
+    '<meta property="og:image:width" content="1200" />',
+    '<meta property="og:image:height" content="630" />',
+    `<meta property="og:image:alt" content="${attribute(seo.imageAlt)}" />`,
+    '<meta name="twitter:card" content="summary_large_image" />',
+  ];
+}
+
+/** The head tags of the app's own pages, which need a login and are not for a search engine. */
+export function appHead(): string {
+  return [
+    '<title>Accounter</title>',
+    '<meta name="robots" content="noindex" />',
+    ...previewTags('he'),
+  ].join('\n    ');
+}
 
 /** The head tags of one language's landing page. `indexable` is false outside production. */
 export function landingHead(lang: LandingLang, indexable: boolean): string {
   const seo = LANDING_SEO[lang];
   const url = pageUrl(lang);
-  const otherLocales = LANGS.filter(other => other !== lang).map(
-    other => `<meta property="og:locale:alternate" content="${LANDING_SEO[other].locale}" />`,
-  );
   // `<` cannot end the script early inside JSON when it is written as an escape.
   const structuredData = JSON.stringify(landingStructuredData(lang)).replaceAll('<', '\\u003c');
   const tags = [
     `<title>${attribute(seo.title)}</title>`,
     `<meta name="description" content="${attribute(seo.description)}" />`,
     ...(indexable ? [] : ['<meta name="robots" content="noindex, nofollow" />']),
-    `<link rel="canonical" href="${url}" data-landing />`,
-    ...LANGS.map(
-      other => `<link rel="alternate" hreflang="${other}" href="${pageUrl(other)}" data-landing />`,
-    ),
-    `<link rel="alternate" hreflang="x-default" href="${pageUrl(DEFAULT_LANG)}" data-landing />`,
-    '<meta property="og:type" content="website" />',
-    '<meta property="og:site_name" content="Accounter" />',
-    `<meta property="og:url" content="${url}" data-landing />`,
-    `<meta property="og:title" content="${attribute(seo.title)}" />`,
-    `<meta property="og:description" content="${attribute(seo.description)}" />`,
-    `<meta property="og:locale" content="${seo.locale}" />`,
-    ...otherLocales,
-    `<meta property="og:image" content="${SITE_URL}${seo.image}" />`,
-    '<meta property="og:image:width" content="1200" />',
-    '<meta property="og:image:height" content="630" />',
-    `<meta property="og:image:alt" content="${attribute(seo.imageAlt)}" />`,
-    '<meta name="twitter:card" content="summary_large_image" />',
-    `<script type="application/ld+json" data-landing>${structuredData}</script>`,
-    `<script>${APP_PATH_SCRIPT}</script>`,
+    `<link rel="canonical" href="${url}" />`,
+    ...LANGS.map(other => `<link rel="alternate" hreflang="${other}" href="${pageUrl(other)}" />`),
+    `<link rel="alternate" hreflang="x-default" href="${pageUrl(DEFAULT_LANG)}" />`,
+    `<meta property="og:url" content="${url}" />`,
+    ...previewTags(lang),
+    `<script type="application/ld+json">${structuredData}</script>`,
+    `<script>${SESSION_SCRIPT}</script>`,
   ];
   return tags.join('\n    ');
 }
@@ -162,18 +172,43 @@ function htmlTag(lang: LandingLang): string {
   return `<html lang="${lang}" dir="${LANDING_SEO[lang].dir}">`;
 }
 
-/** `index.html` with the head of one language's page in its slot, and `<html>` in that language. */
-export function withLandingHead(html: string, lang: LandingLang, indexable: boolean): string {
+/** `<html>` on the app's pages, until the app sets its own language. */
+const APP_HTML_TAG = '<html lang="en" dir="ltr">';
+
+function withHead(html: string, htmlOpening: string, head: string): string {
   if (!html.includes(LANDING_HEAD_SLOT)) {
-    throw new Error(`index.html has no ${LANDING_HEAD_SLOT} for the landing page's head`);
+    throw new Error(`index.html has no ${LANDING_HEAD_SLOT} for the page's head`);
   }
   const opening = /<html\b[^>]*>/;
   if (!opening.test(html)) {
     throw new Error('index.html has no <html> tag to set the language on');
   }
-  return html
-    .replace(opening, () => htmlTag(lang))
-    .replace(LANDING_HEAD_SLOT, () => landingHead(lang, indexable));
+  return html.replace(opening, () => htmlOpening).replace(LANDING_HEAD_SLOT, () => head);
+}
+
+/** `index.html` with the head of one language's page in its slot, and `<html>` in that language. */
+export function withLandingHead(html: string, lang: LandingLang, indexable: boolean): string {
+  return withHead(html, htmlTag(lang), landingHead(lang, indexable));
+}
+
+/** `index.html` as a page of the app. */
+export function withAppHead(html: string): string {
+  return withHead(html, APP_HTML_TAG, appHead());
+}
+
+/** Exchanges the head and the `<html>` tag of a built landing page. */
+function exchangeHead(
+  html: string,
+  from: LandingLang,
+  htmlOpening: string,
+  head: string,
+  indexable: boolean,
+): string {
+  const current = landingHead(from, indexable);
+  if (!html.includes(current) || !html.includes(htmlTag(from))) {
+    throw new Error(`The built index.html does not carry the ${from} landing head as written`);
+  }
+  return html.replace(htmlTag(from), () => htmlOpening).replace(current, () => head);
 }
 
 /**
@@ -187,13 +222,28 @@ export function inLanguage(
   to: LandingLang,
   indexable: boolean,
 ): string {
-  const head = landingHead(from, indexable);
-  if (!html.includes(head) || !html.includes(htmlTag(from))) {
-    throw new Error(`The built index.html does not carry the ${from} landing head as written`);
+  return exchangeHead(html, from, htmlTag(to), landingHead(to, indexable), indexable);
+}
+
+/** The app's page, made from a built landing page. */
+export function asAppPage(html: string, from: LandingLang, indexable: boolean): string {
+  return exchangeHead(html, from, APP_HTML_TAG, appHead(), indexable);
+}
+
+const EMPTY_ROOT = '<div id="root"></div>';
+
+// Beside the page and not in the head, where Vite would rewrite it: see `exchangeHead`.
+const HIDE_WITH_A_SESSION = '<style>[data-session] [data-prerendered]{display:none}</style>';
+
+/** A page with the landing page's HTML where the app will draw it. */
+export function withLandingBody(html: string, body: string): string {
+  if (!html.includes(EMPTY_ROOT)) {
+    throw new Error(`index.html has no ${EMPTY_ROOT} for the landing page's text`);
   }
-  return html
-    .replace(htmlTag(from), () => htmlTag(to))
-    .replace(head, () => landingHead(to, indexable));
+  return html.replace(
+    EMPTY_ROOT,
+    () => `<div id="root">${HIDE_WITH_A_SESSION}<div data-prerendered>${body}</div></div>`,
+  );
 }
 
 /** Crawlers are welcome on the production site and turned away everywhere else. */
@@ -235,13 +285,15 @@ function fileOf(lang: LandingLang): string | null {
 type BundleAsset = { type: string; source?: string | Uint8Array };
 
 /**
- * Fills the head of `index.html` (see the top of this file), and in a build also writes the page of
- * every other language, `robots.txt` and `sitemap.xml`.
+ * Writes the pages described at the top of this file, with `robots.txt`, `sitemap.xml` and
+ * `_redirects`. The dev server only gets the head of the address that was asked for.
  *
- * `enforce: 'post'`: the other pages are made from the finished `index.html`, which Vite adds to
- * the bundle after the hooks of ordinary plugins have run.
+ * `enforce: 'post'`: the pages are made from the finished `index.html`, which Vite adds to the bundle
+ * after the hooks of ordinary plugins have run.
  */
-export function landingHeadPlugin(): Plugin {
+export function landingHeadPlugin(
+  render: () => Promise<Record<LandingLang, string>> = renderLanding,
+): Plugin {
   let indexable = false;
   // The language of the file at `/`: the one whose path is the root.
   const rootLang = LANGS.find(lang => fileOf(lang) === null) ?? 'he';
@@ -254,35 +306,49 @@ export function landingHeadPlugin(): Plugin {
     transformIndexHtml: {
       order: 'pre',
       handler(html, context) {
-        // The dev server answers every address from this one file, so it can give `/en` its own
-        // head, as the built `en.html` does. A build makes the root's page here.
-        const requested = context.originalUrl
-          ? landingLangOfPath(new URL(context.originalUrl, 'http://localhost').pathname)
-          : null;
-        return withLandingHead(html, requested ?? rootLang, indexable);
+        // The dev server answers every address from this one file. A build makes the root's page
+        // here, and the others from it below.
+        if (!context.originalUrl) {
+          return withLandingHead(html, rootLang, indexable);
+        }
+        const lang = landingLangOfPath(new URL(context.originalUrl, 'http://localhost').pathname);
+        return lang ? withLandingHead(html, lang, indexable) : withAppHead(html);
       },
     },
-    generateBundle(_options, bundle) {
+    configurePreviewServer(server) {
+      // What `_redirects` does on the host.
+      server.middlewares.use((request, _response, next) => {
+        const { pathname, search } = new URL(request.url ?? '/', 'http://localhost');
+        if (isAppPath(pathname)) {
+          request.url = `/app.html${search}`;
+        }
+        next();
+      });
+    },
+    async generateBundle(_options, bundle) {
       const index = (bundle as Record<string, BundleAsset>)['index.html'];
       const html =
         typeof index?.source === 'string'
           ? index.source
           : index?.source && new TextDecoder().decode(index.source);
-      if (!html) {
-        throw new Error('index.html is not in the bundle yet: the other landing pages need it');
+      if (!index || !html) {
+        throw new Error('index.html is not in the bundle yet: the other pages need it');
       }
+      const bodies = await render();
       for (const lang of LANGS) {
         const fileName = fileOf(lang);
         if (fileName) {
-          this.emitFile({
-            type: 'asset',
-            fileName,
-            source: inLanguage(html, rootLang, lang, indexable),
-          });
+          const page = inLanguage(html, rootLang, lang, indexable);
+          this.emitFile({ type: 'asset', fileName, source: withLandingBody(page, bodies[lang]) });
         }
       }
+      const appPage = asAppPage(html, rootLang, indexable);
+      this.emitFile({ type: 'asset', fileName: 'app.html', source: appPage });
+      this.emitFile({ type: 'asset', fileName: '404.html', source: appPage });
+      this.emitFile({ type: 'asset', fileName: '_redirects', source: redirectsFile() });
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt(indexable) });
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml() });
+      index.source = withLandingBody(html, bodies[rootLang]);
     },
   };
 }
