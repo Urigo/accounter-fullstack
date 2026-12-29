@@ -460,9 +460,29 @@ function MessageItem({
       </div>
 
       {isDeleted ? (
-        <p className="text-sm italic text-muted-foreground" data-marker="deleted">
-          {t('Message deleted')}
-        </p>
+        <>
+          <p className="text-sm italic text-muted-foreground" data-marker="deleted">
+            {t('Message deleted')}
+          </p>
+          {/* Deleted in another window while it was being edited here: the edit cannot be saved,
+              but it was typed, so it goes only when the person says so */}
+          {edit && edit.text.trim() !== edit.original.trim() && (
+            <div className="flex flex-col gap-2" data-orphan-edit>
+              <p className="text-xs text-muted-foreground">
+                {t('Your unsaved edit of this message:')}
+              </p>
+              <p className="text-sm wrap-break-word whitespace-pre-wrap">{edit.text}</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-end"
+                onClick={() => onEditChange(null)}
+              >
+                {t('Discard')}
+              </Button>
+            </div>
+          )}
+        </>
       ) : isEditing ? (
         <div className="flex flex-col gap-2">
           <Label htmlFor={editId} className="sr-only">

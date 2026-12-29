@@ -336,6 +336,20 @@ describe('ThreadView own-message actions', () => {
     expect(theirs?.querySelector('[aria-label="Delete message"]')).toBeNull();
   });
 
+  it('shows an unsaved edit of a message that was deleted elsewhere, until it is discarded', () => {
+    renderThread({
+      thread: thread('a', [
+        message('m1', { content: null, deletedAt: '2026-09-03T00:00:00.000Z', isMine: true }),
+      ]),
+      edits: new Map([['m1', { text: 'What I was typing', original: 'Before' }]]),
+    });
+    expect(container.querySelector('[data-orphan-edit]')?.textContent).toContain(
+      'What I was typing',
+    );
+    act(() => buttonNamed('Discard')?.click());
+    expect(container.querySelector('[data-orphan-edit]')).toBeNull();
+  });
+
   it('edits inline and saves the new text', async () => {
     const props = renderThread({
       thread: thread('a', [message('mine', { isMine: true, content: 'first' })]),

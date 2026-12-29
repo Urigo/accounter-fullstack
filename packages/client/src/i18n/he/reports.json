@@ -226,6 +226,8 @@
   "Continue": "המשך",
   "Discard unsaved review statuses?": "לבטל סטטוסי בדיקה שלא נשמרו?",
   "The review statuses you have not saved belong to the current period, owner and baseline. Changing them will discard those statuses. Other unsaved changes are kept.": "סטטוסי הבדיקה שלא נשמרו שייכים לתקופה, לבעלים ולבסיס ההשוואה הנוכחיים. שינוי שלהם יבטל את הסטטוסים. שינויים אחרים שלא נשמרו יישמרו.",
+  "Discard": "ביטול שינויים",
+  "Your unsaved edit of this message:": "העריכה שלך להודעה זו, שלא נשמרה:",
   "Discard and continue": "ביטול והמשך",
   "Add New Branch": "הוספת ענף חדש",
   "Create a new branch in the Bank panel.": "יצירת ענף חדש בחלונית הבנק.",
