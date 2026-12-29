@@ -209,6 +209,11 @@ const Form1214Report = lazyScreen(() =>
     default: m.Form1214Report,
   })),
 );
+const Form1344Report = lazyScreen(() =>
+  import('../components/screens/reports/form-1344-report/index.js').then(m => ({
+    default: m.Form1344Report,
+  })),
+);
 const Form901aReport = lazyScreen(() =>
   import('../components/screens/reports/form-901a-report/index.js').then(m => ({
     default: m.Form901aReport,
@@ -795,6 +800,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: t('Form 1214 Report'),
                       breadcrumb: t('Form 1214'),
+                    },
+                  },
+                  {
+                    path: '1344',
+                    element: withSuspense(Form1344Report, <ReportSkeleton />),
+                    handle: {
+                      title: t('Form 1344'),
+                      breadcrumb: t('Form 1344'),
                     },
                   },
                   {

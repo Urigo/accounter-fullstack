@@ -1,0 +1,327 @@
+/**
+ * Form 1344, the statement of losses carried forward ("הפסדים מועברים"), an appendix to the annual
+ * return of a company (form 1214). The form has seven columns, one per kind of loss, and five rows:
+ *
+ * 1. losses carried from earlier years
+ * 2. losses of the tax year
+ * 3. losses that can be offset (1 + 2)
+ * 4. losses offset in the tax year, in the tax adjustment report
+ * 5. losses carried to the next year (3 - 4), which go to a field of form 1214 per column
+ *
+ * This file is pure: plain data in, the filled form and its issues out. What the books can say is
+ * computed; what they cannot is typed, and a typed cell always wins over a computed one. Amounts
+ * are whole shekels.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT (each cell can be typed over meanwhile):
+ *
+ * TODO(form 1344, Q1): the business loss of a year goes to the technology column (field 164) when a
+ * technology regime is in force that year, and to the business column (086) otherwise.
+ * TODO(form 1344, Q2): under two tax rates, the loss of the income taxed at the regular rate has no
+ * column of its own, so it is reported as an issue and placed nowhere.
+ * TODO(form 1344, Q3): the capital column (225) shows the year's whole loss on securities in row 2
+ * and the part offset against the year's dividends and interest in row 4.
+ * TODO(form 1344, Q4): in a year with a profit, row 4 is proposed as the carried loss up to the
+ * income: a capital loss first, against the capital gain, then the business losses, each against
+ * the income it is kept with in the tax computation.
+ */
+
+/** The form's columns, in its order (right to left on the paper). */
+export const FORM_1344_COLUMNS = [
+  'BUSINESS',
+  'CAPITAL',
+  'SECURITIES_UNTIL_2005',
+  'REAL_SECURITIES',
+  'BUILDING_RENTAL',
+  'TECHNOLOGY_ENTERPRISE',
+  'OTHER',
+] as const;
+export type Form1344Column = (typeof FORM_1344_COLUMNS)[number];
+
+/** The rows a person can type (1, 2 and 4); rows 3 and 5 are always computed. */
+export const FORM_1344_INPUT_ROWS = ['OPENING', 'CURRENT_YEAR', 'UTILIZED'] as const;
+export type Form1344InputRow = (typeof FORM_1344_INPUT_ROWS)[number];
+
+export type Form1344CellKey = `${Form1344Column}.${Form1344InputRow}`;
+
+/** The typed cells: whole shekels, not negative. */
+export type Form1344Amounts = Partial<Record<Form1344CellKey, number>>;
+
+/** The form 1214 field row 5 of each column is copied to. */
+export const FORM_1344_FIELDS_1214: Readonly<Record<Form1344Column, string>> = {
+  BUSINESS: '086',
+  CAPITAL: '225',
+  SECURITIES_UNTIL_2005: '160',
+  REAL_SECURITIES: '096',
+  BUILDING_RENTAL: '126',
+  TECHNOLOGY_ENTERPRISE: '164',
+  OTHER: '065',
+};
+
+/** What the year's tax computation says that the form needs. */
+export type Form1344Books = {
+  /** A technology regime is in force in the tax year. */
+  technologyEnterprise: boolean;
+  /**
+   * The taxable income of the year, negative in a loss. `ALL` when the year has one tax rate, else
+   * the income at the preferred rate and the income at the regular rate, apart. Neither includes
+   * the capital loss the year could not offset.
+   */
+  income: { all: number } | { preferredRate: number; regularRate: number };
+  /** The year's realized result on securities: a gain, or a loss as a negative amount. */
+  capitalResult: number;
+  /** The part of the year's capital loss offset against its dividends and interest. */
+  capitalLossOffset: number;
+  /** The books carry a deferred tax asset into the year: an earlier year had a loss. */
+  deferredTaxAssetCarriedIn: boolean;
+  /**
+   * The amounts typed on last year's form 1214, by field: what it carried to this year. They are
+   * offered for row 1, never filled in on their own.
+   */
+  lastYear1214Amounts: Readonly<Partial<Record<string, number>>>;
+};
+
+export type Form1344CellSource = 'COMPUTED' | 'MANUAL' | 'EMPTY';
+
+export type Form1344Cell = {
+  /** What the form shows; `null` is an empty cell. */
+  amount: number | null;
+  /** What the books say, also when a typed amount replaces it; `null` when they say nothing. */
+  computedAmount: number | null;
+  /** An amount found elsewhere that a person may want to type; not on the form. */
+  suggestedAmount: number | null;
+  source: Form1344CellSource;
+};
+
+export type Form1344ColumnResult = {
+  column: Form1344Column;
+  field1214: string;
+  /** Row 1 */
+  opening: Form1344Cell;
+  /** Row 2 */
+  currentYear: Form1344Cell;
+  /** Row 3 = 1 + 2 */
+  total: number | null;
+  /** Row 4 */
+  utilized: Form1344Cell;
+  /** Row 5 = 3 - 4 */
+  carriedForward: number | null;
+};
+
+export type Form1344IssueCode =
+  | 'UTILIZED_ABOVE_TOTAL'
+  | 'OTHER_LOSS_DETAILS_MISSING'
+  | 'REGULAR_RATE_LOSS_NOT_PLACED'
+  | 'OPENING_MISSING'
+  | 'UTILIZATION_PROPOSED';
+
+export type Form1344Issue = {
+  code: Form1344IssueCode;
+  severity: 'ERROR' | 'WARNING' | 'INFO';
+  message: string;
+  column: Form1344Column | null;
+};
+
+export type Form1344Result = {
+  /** The year has a current or a carried loss, so the form has to be filed. */
+  required: boolean;
+  columns: Form1344ColumnResult[];
+  issues: Form1344Issue[];
+};
+
+/** Whole shekels, never `-0`. */
+function shekels(amount: number): number {
+  return Math.round(amount) || 0;
+}
+
+/** A positive whole amount, or `null`: the form leaves a cell with nothing to say empty. */
+function positiveOrNull(amount: number): number | null {
+  return shekels(amount) > 0 ? shekels(amount) : null;
+}
+
+function cellOf(
+  typed: number | undefined,
+  computedAmount: number | null,
+  suggestedAmount: number | null = null,
+): Form1344Cell {
+  if (typed !== undefined) {
+    return { amount: typed, computedAmount, suggestedAmount, source: 'MANUAL' };
+  }
+  return {
+    amount: computedAmount,
+    computedAmount,
+    suggestedAmount,
+    source: computedAmount === null ? 'EMPTY' : 'COMPUTED',
+  };
+}
+
+/** Row 2 of each column the books know about. */
+function currentYearLosses(books: Form1344Books): Partial<Record<Form1344Column, number>> {
+  const { income } = books;
+  const businessIncome = 'all' in income ? income.all : income.preferredRate;
+  return {
+    [books.technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS']: -businessIncome,
+    CAPITAL: -books.capitalResult,
+  };
+}
+
+/**
+ * Row 4 of the columns the books know about, from the losses each could use (row 3). The order
+ * follows the deferred tax asset (`computeDeferredTax`): a capital loss against the capital gain,
+ * then each business loss against the income it is kept with. What one loss used is not there for
+ * the next one. A typed row 4 counts as used.
+ */
+function utilizedLosses(
+  books: Form1344Books,
+  totals: Readonly<Record<Form1344Column, number | null>>,
+  typed: Form1344Amounts,
+): Partial<Record<Form1344Column, number>> {
+  const { income, technologyEnterprise } = books;
+  const separate = 'all' in income ? null : income;
+  // the capital gain is part of the regular-rate income, or of the single one
+  const left = {
+    gainPool: Math.max(0, shekels('all' in income ? income.all : income.regularRate)),
+    preferred: Math.max(0, shekels(separate?.preferredRate ?? 0)),
+  };
+  const result: Partial<Record<Form1344Column, number>> = {};
+  const use = (column: Form1344Column, pool: keyof typeof left, upTo = Infinity) => {
+    const total = totals[column];
+    if (total === null) {
+      return;
+    }
+    const proposed = Math.min(total, left[pool], upTo);
+    result[column] = proposed;
+    left[pool] = Math.max(0, left[pool] - (typed[`${column}.UTILIZED`] ?? proposed));
+  };
+
+  if (books.capitalResult < 0) {
+    if (totals.CAPITAL !== null) {
+      result.CAPITAL = shekels(books.capitalLossOffset);
+    }
+  } else {
+    use('CAPITAL', 'gainPool', shekels(books.capitalResult));
+  }
+
+  const main = technologyEnterprise ? 'TECHNOLOGY_ENTERPRISE' : 'BUSINESS';
+  if (separate) {
+    use(main, 'preferred');
+    if (technologyEnterprise) {
+      use('BUSINESS', 'gainPool');
+    }
+  } else {
+    use(main, 'gainPool');
+    use(technologyEnterprise ? 'BUSINESS' : 'TECHNOLOGY_ENTERPRISE', 'gainPool');
+  }
+  return result;
+}
+
+/** Fills the form from the books and the typed cells. */
+export function computeForm1344(
+  books: Form1344Books,
+  typed: Form1344Amounts,
+  otherLossDetails: string | null,
+): Form1344Result {
+  const losses = currentYearLosses(books);
+  const upper = FORM_1344_COLUMNS.map(column => {
+    const opening = cellOf(
+      typed[`${column}.OPENING`],
+      null,
+      positiveOrNull(books.lastYear1214Amounts[FORM_1344_FIELDS_1214[column]] ?? 0),
+    );
+    const currentYear = cellOf(
+      typed[`${column}.CURRENT_YEAR`],
+      positiveOrNull(losses[column] ?? 0),
+    );
+    const total =
+      opening.amount === null && currentYear.amount === null
+        ? null
+        : (opening.amount ?? 0) + (currentYear.amount ?? 0);
+    return { column, opening, currentYear, total };
+  });
+
+  const totals = Object.fromEntries(upper.map(({ column, total }) => [column, total])) as Record<
+    Form1344Column,
+    number | null
+  >;
+  const utilizedByColumn = utilizedLosses(books, totals, typed);
+  const columns = upper.map(({ column, opening, currentYear, total }): Form1344ColumnResult => {
+    const utilized = cellOf(typed[`${column}.UTILIZED`], utilizedByColumn[column] ?? null);
+    return {
+      column,
+      field1214: FORM_1344_FIELDS_1214[column],
+      opening,
+      currentYear,
+      total,
+      utilized,
+      carriedForward:
+        total === null && utilized.amount === null ? null : (total ?? 0) - (utilized.amount ?? 0),
+    };
+  });
+
+  return {
+    required: columns.some(({ total }) => total !== null && total > 0),
+    columns,
+    issues: form1344Issues(books, columns, otherLossDetails),
+  };
+}
+
+function form1344Issues(
+  books: Form1344Books,
+  columns: readonly Form1344ColumnResult[],
+  otherLossDetails: string | null,
+): Form1344Issue[] {
+  const issues: Form1344Issue[] = [];
+
+  for (const { column, field1214, total, utilized } of columns) {
+    if ((utilized.amount ?? 0) > (total ?? 0)) {
+      issues.push({
+        code: 'UTILIZED_ABOVE_TOTAL',
+        severity: 'ERROR',
+        message: `Column ${field1214}: the losses offset this year (row 4) are more than the losses that can be offset (row 3)`,
+        column,
+      });
+    }
+  }
+
+  const other = columns.find(({ column }) => column === 'OTHER');
+  if ((other?.total ?? 0) > 0 && !otherLossDetails) {
+    issues.push({
+      code: 'OTHER_LOSS_DETAILS_MISSING',
+      severity: 'ERROR',
+      message: 'Column 065: the form asks to specify what the other loss is',
+      column: 'OTHER',
+    });
+  }
+
+  const regularRateLoss = 'all' in books.income ? null : positiveOrNull(-books.income.regularRate);
+  if (regularRateLoss !== null) {
+    issues.push({
+      code: 'REGULAR_RATE_LOSS_NOT_PLACED',
+      severity: 'WARNING',
+      message: `The income taxed at the regular rate has a loss of ${regularRateLoss} shekels, which no column of the form is meant for: ask the accountant where it goes and type it there`,
+      column: null,
+    });
+  }
+
+  const openingTyped = columns.some(({ opening }) => opening.source === 'MANUAL');
+  if (books.deferredTaxAssetCarriedIn && !openingTyped) {
+    issues.push({
+      code: 'OPENING_MISSING',
+      severity: 'WARNING',
+      message:
+        'The books carry a deferred tax asset from earlier loss years, but no losses of earlier years are entered (row 1)',
+      column: null,
+    });
+  }
+
+  for (const { column, field1214, utilized, opening } of columns) {
+    if (utilized.source === 'COMPUTED' && (utilized.amount ?? 0) > 0 && (opening.amount ?? 0) > 0) {
+      issues.push({
+        code: 'UTILIZATION_PROPOSED',
+        severity: 'WARNING',
+        message: `Column ${field1214}: the losses offset this year (row 4) are proposed from the year's income, so confirm them with the accountant`,
+        column,
+      });
+    }
+  }
+  return issues;
+}

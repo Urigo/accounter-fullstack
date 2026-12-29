@@ -606,5 +606,18 @@
   "The donations of {0}, {1}, earn no tax credit: section 46 credits only donations of more than {2} in the year": "התרומות של {0}, בסך {1}, אינן מזכות בזיכוי ממס: סעיף 46 מזכה רק בעד תרומות של יותר מ־{2} בשנה",
   "Donations of {0} in {1} are above the ceiling of the section 46 tax credit, {2}, and earn no credit this year. The law lets them be credited in the next three tax years, but the system does not carry them forward: keep the amount for the accountant": "תרומות בסך {0} בשנת {1} הן מעל התקרה לזיכוי ממס לפי סעיף 46, {2}, ואינן מזכות בזיכוי השנה. החוק מאפשר לקבל עליהן זיכוי בשלוש שנות המס הבאות, אך המערכת אינה מעבירה אותן קדימה: יש לשמור את הסכום עבור רואה החשבון",
   "The tax report of {0} shows a tax credit of {1} for donations, and {2} of it is booked: a loss carried from earlier years is used first, and leaves less income and tax to credit": "בדוח המס של {0} מוצג זיכוי ממס של {1} בעד תרומות, ומתוכו נרשמו {2}: הפסד שהועבר משנים קודמות מנוצל קודם, ולכן נותרים פחות הכנסה ומס לזיכוי",
-  "The tax credit for the donations of {0} is limited to the tax due: {1} of it is unused and is not carried forward. Check with the accountant whether it can be used in another year": "הזיכוי ממס בעד התרומות של {0} מוגבל למס המגיע: {1} ממנו לא נוצל ואינו מועבר קדימה. יש לבדוק עם רואה החשבון אם ניתן לנצל אותו בשנה אחרת"
+  "The tax credit for the donations of {0} is limited to the tax due: {1} of it is unused and is not carried forward. Check with the accountant whether it can be used in another year": "הזיכוי ממס בעד התרומות של {0} מוגבל למס המגיע: {1} ממנו לא נוצל ואינו מועבר קדימה. יש לבדוק עם רואה החשבון אם ניתן לנצל אותו בשנה אחרת",
+  "Column {0}: the losses offset this year (row 4) are more than the losses that can be offset (row 3)": "עמודה {0}: ההפסדים שקוזזו השנה (שורה 4) גבוהים מההפסדים הניתנים לקיזוז (שורה 3)",
+  "Column 065: the form asks to specify what the other loss is": "עמודה 065: בטופס יש לפרט מהו ההפסד האחר",
+  "The income taxed at the regular rate has a loss of {0} shekels, which no column of the form is meant for: ask the accountant where it goes and type it there": "בהכנסה החייבת בשיעור המס הרגיל יש הפסד של {0} ש\"ח, ואין בטופס עמודה שמיועדת לו: בררו עם רואה החשבון היכן לרשום אותו והקלידו אותו שם",
+  "The books carry a deferred tax asset from earlier loss years, but no losses of earlier years are entered (row 1)": "בספרים יש נכס מס נדחה משנות הפסד קודמות, אבל לא הוזנו הפסדים משנים קודמות (שורה 1)",
+  "Column {0}: the losses offset this year (row 4) are proposed from the year's income, so confirm them with the accountant": "עמודה {0}: ההפסדים שקוזזו השנה (שורה 4) הם הצעה לפי ההכנסה של השנה, ויש לאשר אותם עם רואה החשבון",
+  "The tax year of form 1344 must be between {0} and {1} (got {2})": "שנת המס של טופס 1344 חייבת להיות בין {0} ל-{1} (התקבל {2})",
+  "The cell {0}.{1} is given more than once": "התא {0}.{1} נמסר יותר מפעם אחת",
+  "The amount of a form 1344 cell must be between 0 and {0}: losses are entered as positive amounts": "הסכום בתא של טופס 1344 חייב להיות בין 0 ל-{0}: הפסדים מוזנים כסכומים חיוביים",
+  "The details of the other loss must be at most {0} characters": "פירוט ההפסד האחר יכול להכיל עד {0} תווים",
+  "A value of form 1344 is out of range": "ערך בטופס 1344 מחוץ לטווח",
+  "Not authorized to change form 1344 of {0} for this business": "אין הרשאה לשנות את טופס 1344 לשנת {0} עבור העסק הזה",
+  "Failed to get form 1344 of {0}": "טעינת טופס 1344 לשנת {0} נכשלה",
+  "Failed to save form 1344 of {0}": "שמירת טופס 1344 לשנת {0} נכשלה"
 }
