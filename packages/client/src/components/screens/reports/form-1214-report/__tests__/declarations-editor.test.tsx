@@ -339,6 +339,79 @@ describe('Form1214DeclarationsEditor', () => {
     });
   });
 
+  describe('item 9 from the tax incentive regimes', () => {
+    const HINT = "Marked from the business's tax incentive regimes for the year";
+    const PREFERRED = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: true };
+
+    function renderWithRegimes(
+      declarations: DeclarationsValue | null,
+      regimeDefaults: typeof PREFERRED | null,
+    ): void {
+      act(() =>
+        root.render(
+          <Form1214ReportProvider year={YEAR} refresh={refresh} setDirty={setDirty}>
+            <Form1214DeclarationsEditor
+              declarations={declarations}
+              regimeDefaults={regimeDefaults}
+            />
+          </Form1214ReportProvider>,
+        ),
+      );
+    }
+
+    /** The checkbox of a flag item, found by the printed form's wording. */
+    function flag(wordingStart: string): HTMLButtonElement {
+      const found = [...container.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find(
+        candidate => candidate.parentElement?.textContent?.includes(wordingStart),
+      );
+      if (!found) {
+        throw new Error(`no "${wordingStart}" checkbox`);
+      }
+      return found;
+    }
+    const checked = (box: HTMLButtonElement) => box.getAttribute('aria-checked') === 'true';
+    const hints = () => container.textContent?.split(HINT).length ?? 1;
+
+    it('marks 849 and 850 with a hint while unset, and stays clean', () => {
+      renderWithRegimes(null, PREFERRED);
+      expect(checked(flag('נתבעות הטבות לפי חוק לעידוד השקעות הון'))).toBe(true);
+      expect(checked(flag('במפעל מועדף/טכנולוגי'))).toBe(true);
+      expect(hints() - 1).toBe(2);
+      expect(button('Save').disabled).toBe(true);
+    });
+
+    it('saves a no when the marked default is unmarked', async () => {
+      renderWithRegimes(null, PREFERRED);
+      act(() => flag('במפעל מועדף/טכנולוגי').click());
+      expect(hints() - 1).toBe(1);
+      updateMock.mockResolvedValue(true);
+      await act(async () => button('Save').click());
+      expect(updateMock.mock.calls[0]?.[0].input.declarations).toEqual({
+        preferredEnterprise: false,
+      });
+    });
+
+    it('shows a stored no unmarked, without a hint', () => {
+      renderWithRegimes(
+        { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: false },
+        PREFERRED,
+      );
+      expect(checked(flag('נתבעות הטבות לפי חוק לעידוד השקעות הון'))).toBe(true);
+      expect(checked(flag('במפעל מועדף/טכנולוגי'))).toBe(false);
+      expect(hasText(HINT)).toBe(false);
+    });
+
+    it('marks nothing when no regime is recorded', () => {
+      renderWithRegimes(null, {
+        claimsCapitalInvestmentLawBenefits: false,
+        preferredEnterprise: false,
+      });
+      expect(checked(flag('נתבעות הטבות לפי חוק לעידוד השקעות הון'))).toBe(false);
+      expect(checked(flag('במפעל מועדף/טכנולוגי'))).toBe(false);
+      expect(hasText(HINT)).toBe(false);
+    });
+  });
+
   it('clears its dirty mark when it unmounts', () => {
     render(null);
     answer(TAX_PLANNING, 'Yes');

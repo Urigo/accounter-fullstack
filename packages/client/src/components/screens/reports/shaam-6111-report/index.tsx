@@ -25,9 +25,9 @@ const shaam6111ReportQuery = graphql`
         id
         ...Shaam6111ReportContent_data
       }
+      companyName
       business {
         id
-        ...HeaderTab_business
       }
       validation {
         ...ValidationIssues_validation
@@ -248,7 +248,7 @@ function Content({
       <Shaam6111ReportContent
         data={reportData}
         referenceData={referenceData?.shaam6111.data}
-        businessInfo={data.shaam6111.business}
+        companyName={data.shaam6111.companyName}
         validation={data.shaam6111.validation}
         selectedBusiness={selectedBusiness}
         selectedYear={selectedYear}

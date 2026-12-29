@@ -118,8 +118,9 @@ async function seedTenant(id: string) {
     [id],
   );
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
-     VALUES (gen_random_uuid(), $1, 'business_owner')`,
+    `WITH account AS (INSERT INTO accounter_schema.user_accounts DEFAULT VALUES RETURNING id)
+     INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     SELECT id, $1, 'business_owner' FROM account`,
     [id],
   );
 }

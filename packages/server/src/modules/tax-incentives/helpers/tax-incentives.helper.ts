@@ -8,7 +8,7 @@ import type {
 } from '../types.js';
 import { statutoryTaxRatesOf } from './tax-incentive-rates.js';
 
-/** The regimes of the "preferred enterprise" family of the 2011 amendment (form 1214 field 850). */
+/** The regimes of the "preferred enterprise" family of the 2011 amendment. */
 const PREFERRED_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
   'PREFERRED_ENTERPRISE',
   'SPECIAL_PREFERRED_ENTERPRISE',
@@ -28,7 +28,8 @@ const FORM_901A_REGIMES = PREFERRED_REGIMES;
 
 /**
  * The regimes whose enterprise files annual form 973 (footnote (1) of the form): the preferred
- * family of the 2011 amendment and the technology family of the 2017 one.
+ * family of the 2011 amendment and the technology family of the 2017 one. They are also the
+ * regimes of form 1214 field 850, which the form words "במפעל מועדף/טכנולוגי" and ties to form 973.
  *
  * TO CONFIRM WITH THE ACCOUNTANT: footnote (1) covers a preferred enterprise only when its
  * preferred income follows the post-Amendment 73 definition. Every active preferred enterprise
@@ -255,7 +256,8 @@ function deriveApproval(
  *   active), `firstBenefitYear` (the earliest `fromYear` of those four regimes among all rows that
  *   started by `year`, active or not: the Part E baseline) and `approval` (see `deriveApproval`).
  * - Form 1214 defaults (see the fields of `TaxIncentivesDerivation`): 849 any regime active; 850 a
- *   preferred or special preferred regime active; 851/852 the `noticeDate` of an active
+ *   preferred, special preferred, preferred technology or special preferred technology regime
+ *   active (the regimes of form 973); 851/852 the `noticeDate` of an active
  *   `BENEFITED_ENTERPRISE`, only when the row has one and it is not before the start of the tax
  *   year (the bound the generator enforces, `earliestNoticeDate`); code 018 as in
  *   `deriveCompanyTypeCode018`; code 102 as in `deriveBenefitTypeCode102`. Everything is `false` / `null`
@@ -316,7 +318,7 @@ export function taxIncentivesForYear(
     areaAShare: areaRegime?.areaAShare ?? null,
     approval: deriveApproval(activeRegimes),
     claimsCapitalInvestmentLawBenefits: activeRegimes.length > 0,
-    preferredEnterprise: activeRegimes.some(r => PREFERRED_REGIMES.has(r.regime)),
+    preferredEnterprise: activeRegimes.some(isForm973Regime),
     beneficiaryEnterpriseNoticeDate,
     companyTypeCode018: deriveCompanyTypeCode018(activeRegimes, year),
     benefitTypeCode102: deriveBenefitTypeCode102(activeRegimes, year),

@@ -42,6 +42,26 @@ describe('staleDatesIn', () => {
     ]);
   });
 
+  it('reads the civil year after a Hebrew date as the year of that date', () => {
+    expect(staleDatesIn('ביום כ"ט בטבת התשפ"ה - 2024', 2025)).toEqual(['2024']);
+    expect(staleDatesIn('ביום א\' באדר ב\' התשפ"ד, 2024', 2025)).toEqual(['2024']);
+  });
+
+  it('leaves a law year in parentheses or after a comma alone', () => {
+    expect(staleDatesIn('חוק לדוגמה, התשפ"א (2021), ותקנות לדוגמה, התשפ"ג, 2023', 2025)).toEqual(
+      [],
+    );
+  });
+
+  it('reads a short date of a year next to the report year', () => {
+    expect(staleDatesIn('ליום 1.1.24', 2025)).toEqual(['1.1.24']);
+    expect(staleDatesIn('ליום 1.1.25', 2025)).toEqual([]);
+  });
+
+  it('leaves the number after a word such as section or standard alone', () => {
+    expect(staleDatesIn('סעיף 10.01.12, תקן 1.1.24 וגרסה 31.12.2024', 2025)).toEqual([]);
+  });
+
   it('skips variables, amounts and longer numbers', () => {
     expect(staleDatesIn('{{year}} {{ periodEnd }} 2,024 20245 2024.50 12024', 2025)).toEqual([]);
   });

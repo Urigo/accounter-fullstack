@@ -11,6 +11,7 @@ import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -199,6 +200,7 @@ beforeAll(async () => {
       [OWNER_USER, 'business_owner'],
       [ACCOUNTANT_USER, 'accountant'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,

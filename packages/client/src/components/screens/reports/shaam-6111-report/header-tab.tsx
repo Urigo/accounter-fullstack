@@ -10,7 +10,6 @@ import {
   ReportingMethod,
 } from '../../../../gql/schema-types.js';
 import { direction, t } from '../../../../i18n/index.js';
-import type { HeaderTab_business$key } from '../../../../relay/__generated__/HeaderTab_business.graphql.js';
 import type { HeaderTab_data$key } from '../../../../relay/__generated__/HeaderTab_data.graphql.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -63,16 +62,11 @@ const dataFragment = graphql`
     }
   }
 `;
-const businessFragment = graphql`
-  fragment HeaderTab_business on Business {
-    id
-    name
-  }
-`;
 
 type HeaderTabProps = {
   data: HeaderTab_data$key;
-  businessInfo: HeaderTab_business$key;
+  /** The company's registered name, as the annual forms print it */
+  companyName: string;
   businessId: string;
   year: number;
   /** Header warnings (unset fields), from the report validation */
@@ -82,14 +76,13 @@ type HeaderTabProps = {
 
 export function HeaderTab({
   data,
-  businessInfo,
+  companyName,
   businessId,
   year,
   warnings,
   onSettingsSaved,
 }: HeaderTabProps): ReactElement {
   const { header } = useFragment(dataFragment, data);
-  const business = useFragment(businessFragment, businessInfo);
   const canEdit = useCanEditShaam6111Settings(businessId);
   const dollarRegulations = header.reportingMethod === ReportingMethod.DollarRegulations;
   const softwareRegistrationNumber = softwareRegistrationNumberOf(
@@ -142,7 +135,7 @@ export function HeaderTab({
 
         <section className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="grid grid-cols-1 md:grid-cols-2">
-            <FormBox label="השם הרשום" value={business.name} />
+            <FormBox label="השם הרשום" value={companyName} />
             <FormBox
               label="תיאור העיסוק המדווח"
               value={header.businessDescription}

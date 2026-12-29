@@ -93,7 +93,10 @@ export interface TaxIncentivesDerivation {
   approval: TaxIncentiveApprovalProto | null;
   /** Form 1214 field 849: any regime is active. */
   claimsCapitalInvestmentLawBenefits: boolean;
-  /** Form 1214 field 850: a preferred or special preferred enterprise is active. */
+  /**
+   * Form 1214 field 850 ("במפעל מועדף/טכנולוגי"): a preferred, special preferred, preferred
+   * technology or special preferred technology enterprise is active.
+   */
   preferredEnterprise: boolean;
   /** Form 1214 field 852: the notice date of the active benefited enterprise, when it has one and it is not before the start of the tax year. */
   beneficiaryEnterpriseNoticeDate: TimelessDateString | null;

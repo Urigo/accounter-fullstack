@@ -556,17 +556,57 @@ function isIsoDate(value: string): value is TimelessDateString {
   return /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
 }
 
+/**
+ * What the business's tax incentive regimes of the year say about item 9 (`declarationDefaults`
+ * of the report): the report answers "yes" where the profile leaves the declaration unset.
+ */
+export type RegimeDeclarationDefaults = {
+  readonly claimsCapitalInvestmentLawBenefits: boolean;
+  readonly preferredEnterprise: boolean;
+};
+
+/**
+ * The flags of item 9 the report marks from the tax incentive regimes: the profile stores no
+ * answer and the regimes say yes. As in the report, a stored "no" to 849 leaves 850 unanswered.
+ */
+export function regimeDefaultedFlags(
+  declarations: DeclarationsValue | null | undefined,
+  regimeDefaults: RegimeDeclarationDefaults | null | undefined,
+): ReadonlySet<FlagDeclarationKey> {
+  const defaulted = new Set<FlagDeclarationKey>();
+  if (!regimeDefaults) {
+    return defaulted;
+  }
+  const unset = (key: FlagDeclarationKey): boolean => typeof declarations?.[key] !== 'boolean';
+  if (
+    regimeDefaults.claimsCapitalInvestmentLawBenefits &&
+    unset('claimsCapitalInvestmentLawBenefits')
+  ) {
+    defaulted.add('claimsCapitalInvestmentLawBenefits');
+  }
+  if (
+    regimeDefaults.preferredEnterprise &&
+    unset('preferredEnterprise') &&
+    declarations?.claimsCapitalInvestmentLawBenefits !== false
+  ) {
+    defaulted.add('preferredEnterprise');
+  }
+  return defaulted;
+}
+
 export function declarationsToForm(
   declarations: DeclarationsValue | null | undefined,
+  /** Flags the report marks from the tax incentive regimes show as marked while unset. */
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): DeclarationsFormState {
+  const defaulted = regimeDefaultedFlags(declarations, regimeDefaults);
   return {
     answers: Object.fromEntries(
       TRI_STATE_KEYS.map(key => [key, booleanToTriState(declarations?.[key])]),
     ) as Record<TriStateKey, TriState>,
-    flags: Object.fromEntries(FLAG_KEYS.map(key => [key, declarations?.[key] === true])) as Record<
-      FlagDeclarationKey,
-      boolean
-    >,
+    flags: Object.fromEntries(
+      FLAG_KEYS.map(key => [key, declarations?.[key] === true || defaulted.has(key)]),
+    ) as Record<FlagDeclarationKey, boolean>,
     form6111Obligation: declarations?.form6111Obligation ?? '',
     consolidatedReport: declarations?.consolidatedReport ?? '',
     isFamilyCompany: !!declarations?.familyCompany,
@@ -596,6 +636,10 @@ export function reportablePositionsFromForm(
  * not marked and an unanswered yes/no are left out; a nested object is sent only while its toggle
  * is on. The reportable positions are sent only while 1030 (`tookReportablePosition`) is answered
  * yes; otherwise they are left out, which clears any stored ones.
+ *
+ * A flag the report marks from the tax incentive regimes (`regimeDefaults`) is left out while it
+ * stays marked, so it keeps following the regimes; unmarked, it is saved as an explicit `false`,
+ * the only answer that stops the report from marking it again.
  */
 export function declarationsFormToInput(
   form: DeclarationsFormState,
@@ -604,7 +648,9 @@ export function declarationsFormToInput(
    * marked stays `false`: left out, the report could fill it in again from a default.
    */
   stored?: DeclarationsValue | null,
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): Report1214DeclarationsInput | null {
+  const defaulted = regimeDefaultedFlags(stored, regimeDefaults);
   const input: Report1214DeclarationsInput = {};
   for (const key of TRI_STATE_KEYS) {
     const value = triStateToBoolean(form.answers[key] ?? '');
@@ -614,8 +660,10 @@ export function declarationsFormToInput(
   }
   for (const key of FLAG_KEYS) {
     if (form.flags[key]) {
-      input[key] = true;
-    } else if (stored?.[key] === false) {
+      if (!defaulted.has(key)) {
+        input[key] = true;
+      }
+    } else if (stored?.[key] === false || defaulted.has(key)) {
       input[key] = false;
     }
   }

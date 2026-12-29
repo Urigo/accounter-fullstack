@@ -100,6 +100,9 @@ test('tax adjustment document: started, computed from the ledger, and printed on
   await expect(checks).toContainText('A person has not reviewed the texts of the document');
   await expect(checks).toContainText('The printed figures add up to their printed totals.');
   await expect(checks).toContainText(
+    'The profit and the taxable income printed here are the ones form 6111 reports.',
+  );
+  await expect(checks).toContainText(
     'The profit with the adjustments comes to the tax report’s taxable income.',
   );
 
