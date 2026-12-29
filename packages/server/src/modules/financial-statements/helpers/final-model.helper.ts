@@ -191,8 +191,10 @@ export function finalizeConflict(
 }
 
 /**
- * Whether the whole shekels of a figure can be the rounding of its amount: under a shekel away, or
- * under two for the retained earnings, which may carry a shekel (`isCarriedRoundingOf`).
+ * Whether the whole shekels of a figure can be the rounding of its amount. The retained earnings,
+ * and the equity that counts them, may carry a shekel and print up to two away
+ * (`isCarriedRoundingOf`). A stored copy does not say which rows those are, so the same limit
+ * holds for every figure; the caller also asks for the same exact amount.
  */
 const isRoundingOf = (figure: Figure): boolean => Math.abs(figure.shown - figure.exact) < 2;
 
@@ -205,8 +207,92 @@ const isRoundingOf = (figure: Figure): boolean => Math.abs(figure.shown - figure
  * (`statements-rounding.helper.ts`), so a copy that was finalized by a version that rounded each
  * figure on its own can print 1,350 where the same books now print 1,351. Nothing in the books or
  * the settings changed there, and finalizing again is not asked for.
+ *
+ * Near zero the other whole shekel can also be the difference between printing and not: a row that
+ * prints 1 in one copy and nothing, so no row, in the other (`comparableRows`), or a result that
+ * prints 0 in one and (1) in the other, under the caption of a profit and of a loss. Neither is a
+ * change. A note that is left out with its only row still is: the notes after it are renumbered.
  */
 export function differsFromFinal(live: StatementsModel, final: StatementsModel): boolean {
+  const [liveRows, finalRows] = [comparableRows(live, final), comparableRows(final, live)];
+  return printsDifferently(liveRows, finalRows);
+}
+
+/** The figures of a row that prints any. */
+const figuresOfRow = (shown: ModelRow): Figure[] =>
+  [shown.current, shown.prior].filter(figure => figure !== null);
+
+/** A copy without the rows that only the rounding printed in it, and not in the other copy. */
+function comparableRows(model: StatementsModel, other: StatementsModel): StatementsModel {
+  const rows = (own: readonly ModelRow[], others: readonly ModelRow[]): ModelRow[] =>
+    withoutRoundedRows(own, others, figuresOfRow);
+  const breakdowns = new Map(
+    other.notes.flatMap(note =>
+      note.blocks.flatMap((noteBlock, index) =>
+        noteBlock.type === 'breakdown' ? [[`${note.key}/${index}`, noteBlock.rows] as const] : [],
+      ),
+    ),
+  );
+  return {
+    ...model,
+    balanceSheet: {
+      ...model.balanceSheet,
+      rows: rows(model.balanceSheet.rows, other.balanceSheet.rows),
+    },
+    profitAndLoss: {
+      ...model.profitAndLoss,
+      rows: rows(model.profitAndLoss.rows, other.profitAndLoss.rows),
+    },
+    retainedEarnings: model.retainedEarnings && {
+      ...model.retainedEarnings,
+      rows: rows(model.retainedEarnings.rows, other.retainedEarnings?.rows ?? []),
+    },
+    notes: model.notes.map(note => ({
+      ...note,
+      blocks: note.blocks.map((noteBlock, index) => {
+        const others = breakdowns.get(`${note.key}/${index}`);
+        return noteBlock.type === 'breakdown' && others
+          ? { ...noteBlock, rows: rows(noteBlock.rows, others) }
+          : noteBlock;
+      }),
+    })),
+  };
+}
+
+/**
+ * The rows of a table without those the other copy of it lacks only because of the rounding: every
+ * amount of the row is under a shekel and prints a shekel at most, so in the other copy the row
+ * printed nothing and was left out. A heading the other copy lacks goes with the last row under it.
+ */
+export function withoutRoundedRows<Row extends { key: string; kind: string }>(
+  rows: readonly Row[],
+  others: readonly Row[],
+  figuresOf: (row: Row) => readonly Figure[],
+): Row[] {
+  const there = new Set(others.map(({ key }) => key));
+  const isSum = ({ kind }: Row) => kind === 'subtotal' || kind === 'total';
+  const left = rows.filter(row => {
+    const figures = figuresOf(row);
+    return !(
+      !there.has(row.key) &&
+      figures.length > 0 &&
+      figures.every(({ exact, shown }) => Math.abs(exact) < 1 && Math.abs(shown) <= 1) &&
+      // a row that prints zero on its own account is not there because of the rounding
+      (isSum(row) || figures.some(({ shown }) => shown !== 0))
+    );
+  });
+  return left.filter((row, index) => {
+    const next = left[index + 1];
+    const isOverNothing = !next || next.kind === 'heading' || isSum(next);
+    return row.kind !== 'heading' || there.has(row.key) || !isOverNothing;
+  });
+}
+
+/** Whether a figure is the same amount in two copies, each at a whole shekel it may print. */
+export const isSameAmount = (one: Figure, other: Figure): boolean =>
+  one.exact === other.exact && isRoundingOf(one) && isRoundingOf(other);
+
+function printsDifferently(live: StatementsModel, final: StatementsModel): boolean {
   const printedThen = new Map<string, Figure>();
   const then = printedContentOf(final, (slot, figure) => {
     printedThen.set(slot, figure);
@@ -214,13 +300,30 @@ export function differsFromFinal(live: StatementsModel, final: StatementsModel):
   });
   const now = printedContentOf(live, (slot, figure) => {
     const figureThen = printedThen.get(slot);
-    return figureThen &&
-      figureThen.exact === figure.exact &&
-      isRoundingOf(figureThen) &&
-      isRoundingOf(figure)
-      ? figureThen.text
-      : figure.text;
+    return figureThen && isSameAmount(figureThen, figure) ? figureThen.text : figure.text;
   });
+  // The year's own figure decides the caption of a row: a profit or a loss.
+  const relabel = (
+    printed: { label: string }[] | undefined,
+    rows: readonly ModelRow[] = [],
+    others: readonly ModelRow[] = [],
+  ): void => {
+    const rowsThen = new Map(others.map(row => [row.key, row]));
+    for (const [index, { key, current }] of rows.entries()) {
+      const rowThen = rowsThen.get(key);
+      if (
+        current &&
+        rowThen?.current &&
+        isSameAmount(current, rowThen.current) &&
+        current.shown < 0 !== rowThen.current.shown < 0
+      ) {
+        printed![index]!.label = rowThen.label;
+      }
+    }
+  };
+  relabel(now.balanceSheet, live.balanceSheet.rows, final.balanceSheet.rows);
+  relabel(now.profitAndLoss, live.profitAndLoss.rows, final.profitAndLoss.rows);
+  relabel(now.retainedEarnings?.rows, live.retainedEarnings?.rows, final.retainedEarnings?.rows);
   return !isDeepStrictEqual(now, then);
 }
 

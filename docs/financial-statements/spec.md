@@ -491,8 +491,11 @@ so that they no longer cross.
 own, or a result that took the difference, and the draft of the same books now prints some figures
 another whole shekel. That is not a change of the books or the settings: `differsFromFinal` does not
 count a figure whose exact amount is the same and whose two printed figures are both roundings of
-it. The final copy keeps printing as it was finalized; finalizing the year again prints it by this
-rule.
+it. Nor does it count a row under a shekel that one of the two prints as 1 and the other leaves out,
+or the caption of a result that prints 0 in one and (1) in the other. A note that is left out with
+its only row does count, because the notes after it are renumbered. The final copy keeps printing as
+it was finalized; finalizing the year again prints it by this rule. The tax adjustment document
+compares its own final copy the same way.
 
 ## Prior year
 
@@ -518,7 +521,9 @@ statements that were signed.
 
 A row the finalized statements did not print (it had nothing to show then, or it is new this year)
 falls to the third source; an amount of under a shekel is then nothing, as it was when that year was
-rounded. When the books give it a figure that prints, the `prior-year` check fails and names it.
+rounded. So is one of under two shekels in the retained earnings or the equity that counts them,
+which may have carried a shekel to nothing. When the books give it a figure that prints, the
+`prior-year` check fails and names it.
 
 The document says where its prior year came from (`priorSource`): `finalized` when the prior year
 has a finalized copy, else `books`, else `none`. It is `none`, and no row has a prior figure, when

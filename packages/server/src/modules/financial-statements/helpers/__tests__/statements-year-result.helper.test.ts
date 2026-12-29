@@ -389,6 +389,54 @@ describe('the shekel the retained earnings carry into the next year', () => {
     });
   });
 
+  it('opens the next year at nothing when the balance was carried to nothing', () => {
+    // two losses of 0.50 print 0, so the 1.00 they come to prints 0 and its row is left out
+    const entries = [
+      extra(2023, 'bank', 'supplierA', 100.3),
+      extra(2023, 'expense', 'supplierA', 0.5),
+      extra(2024, 'expense', 'supplierA', 0.5),
+      extra(2025, 'bank', 'revenue', 40.2),
+    ];
+    const [, second, third] = chainOf(entries, 2023, 2025);
+    expect(figureOfRow(second!, `${MOVEMENT}.closing`)).toMatchObject({ exact: -1, shown: 0 });
+    expect(second!.balanceSheet.rows.map(row => row.key)).not.toContain('retained');
+    const withoutPrior = buildStatements(
+      input({
+        settings: { ...settings(), comparatives: 'none' },
+        sums: sumsOf(entries),
+        priorFinal: second,
+      }),
+    );
+    for (const model of [third!, withoutPrior]) {
+      expect(shownOf(model, `${MOVEMENT}.opening`)).toBe(0);
+      expectExactResult(model);
+      expectToAddUp(model);
+      for (const key of ['opening-retained-earnings', 'prior-year']) {
+        expect(checkOf(model, key).status, key).not.toBe('FAIL');
+      }
+    }
+    expect(third!.balanceSheet.rows.find(row => row.key === 'retained')?.prior?.shown).toBe(0);
+  });
+
+  it('leaves a dividend that printed nothing at nothing in the next year', () => {
+    // 10.40 less 0.59 is 9.81, which prints 10 beside a result of 10
+    const [first, second] = chainOf(
+      [
+        extra(2024, 'bank', 'revenue', 10.4),
+        extra(2024, 'dividend', 'bank', 0.59),
+        extra(2025, 'bank', 'revenue', 50),
+        extra(2025, 'dividend', 'bank', 20),
+      ],
+      2024,
+      2025,
+    );
+    const dividendOf = (model: StatementsModel) =>
+      model.retainedEarnings!.rows.find(row => row.key === `${MOVEMENT}.dividend`);
+    expect(dividendOf(first!)).toBeUndefined();
+    expect(dividendOf(second!)?.prior?.shown).toBe(0);
+    expect(checkOf(second!, 'prior-year').status).not.toBe('FAIL');
+  });
+
   it('does not grow from year to year, and fails no check, on invented books', () => {
     let seed = 7;
     const next = (): number => {
@@ -453,6 +501,51 @@ describe('a year that was finalized when the result took the difference', () => 
     const live = buildStatements(input());
     expect(shownOf(live, 'netProfit')).toBe(1350);
     expect(differsFromFinal(live, finalizedBefore())).toBe(false);
+  });
+
+  describe('with amounts of about a shekel', () => {
+    /** A year with a loss of 0.51, and income tax of 0.59 that prints 1 or is left out. */
+    const live = buildStatements(
+      input({
+        sums: sumsOf([
+          extra(2025, 'bank', 'revenue', 0.08),
+          extra(2025, 'tax', 'vat', 0.59),
+          extra(2025, 'bank', 'supplierA', 100.3),
+        ]),
+      }),
+    );
+    const print = (row: ModelRow, shown: number): void => {
+      row.current = { ...row.current!, shown, text: shown === 0 ? '-' : String(shown) };
+    };
+
+    it('does not take the caption of a loss that printed 0 for a change', () => {
+      const final = structuredClone(live);
+      const result = final.profitAndLoss.rows.find(row => row.key === 'netProfit')!;
+      expect(result.current).toMatchObject({ exact: -0.51, shown: -1 });
+      print(result, 0);
+      result.label = 'The caption of a profit';
+      expect(differsFromFinal(live, final)).toBe(false);
+      // the same caption beside another amount is a change
+      result.current!.exact = 0.4;
+      expect(differsFromFinal(live, final)).toBe(true);
+    });
+
+    it('does not take a row that rounded to nothing for a change, either way', () => {
+      const without = structuredClone(live);
+      without.profitAndLoss.rows = without.profitAndLoss.rows.filter(
+        row => row.key !== 'incomeTax',
+      );
+      expect(without.profitAndLoss.rows).toHaveLength(live.profitAndLoss.rows.length - 1);
+      expect(differsFromFinal(live, without)).toBe(false);
+      expect(differsFromFinal(without, live)).toBe(false);
+    });
+
+    it('still reports a row of a shekel or more that came or went', () => {
+      const without = structuredClone(live);
+      without.balanceSheet.rows = without.balanceSheet.rows.filter(row => row.key !== 'suppliers');
+      expect(differsFromFinal(live, without)).toBe(true);
+      expect(differsFromFinal(without, live)).toBe(true);
+    });
   });
 
   it('prints as it was in the next year, which opens at its closing balance', () => {

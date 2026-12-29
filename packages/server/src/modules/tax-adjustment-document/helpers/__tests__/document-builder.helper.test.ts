@@ -704,6 +704,22 @@ describe('buildDocument: the checks', () => {
       expect(check(model, 'shown-sums').status).toBe('PASS');
     });
 
+    it.each([
+      // a half that floating point left a hair short
+      [2000.6 - 1000.4 + 0.3, 1001],
+      [-100.500_000_000_1, -100],
+      [-0.500_000_000_1, 0],
+    ])('prints one figure for a profit of %d that is also the taxable income', (amount, shown) => {
+      const model = buildDocument(
+        documentInput({
+          amounts: { ...NO_AMOUNTS, profitBeforeTax: amount, taxableIncome: amount },
+        }),
+      );
+      const figures = model.table.rows.filter(row => row.figure).map(row => row.figure!.shown);
+      expect(new Set(figures)).toEqual(new Set([shown]));
+      expect(model.checks.find(check => check.key === 'shown-sums')?.status).toBe('PASS');
+    });
+
     it('adds up when the profit and the taxable income have opposite signs', () => {
       const model = rowsOf({
         profitBeforeTax: 100.5,

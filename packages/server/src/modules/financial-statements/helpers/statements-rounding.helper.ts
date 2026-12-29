@@ -570,7 +570,7 @@ function heldFigures(
  * the balance sheet, and the sums that count it, up to the total its side closes with. That total
  * is not one of them: it prints what the other side prints.
  */
-function carryingKeys(settings: StatementsSettings): Set<string> {
+export function carryingKeys(settings: StatementsSettings): Set<string> {
   const { retainedEarnings } = settings;
   if (!retainedEarnings) {
     return new Set();

@@ -18,7 +18,12 @@ import {
   type ModelRow,
   type StatementsModel,
 } from './statements-model.helper.js';
-import { isCarriedRoundingOf, isRoundingOf, roundColumn } from './statements-rounding.helper.js';
+import {
+  carryingKeys,
+  isCarriedRoundingOf,
+  isRoundingOf,
+  roundColumn,
+} from './statements-rounding.helper.js';
 import {
   agorotOf,
   figureOf,
@@ -211,6 +216,15 @@ function printedRows(
   return printed;
 }
 
+/**
+ * The figure a finalized year closed its retained earnings with in print: the item of its balance
+ * sheet or, when that was left out because it printed nothing, the closing balance of its movement.
+ */
+function closedInPrint(final: StatementsModel, balanceSheetKey: string): Figure | undefined {
+  const figures = printedCurrentFigures(final);
+  return figures.get(balanceSheetKey) ?? figures.get(RETAINED_EARNINGS_ROW_KEYS.closing);
+}
+
 export function presentStatements(computation: StatementsComputation): StatementsPresentation {
   const { input, current } = computation;
   const { settings, year } = input;
@@ -243,10 +257,14 @@ export function presentStatements(computation: StatementsComputation): Statement
     ? null
     : roundColumn(settings, computation.prior, { fixed: overridesShown }).shown;
   // Asked of a finalized prior year only for a row it did not print. An amount under a shekel was
-  // left out there because it rounded to nothing, beside the figures it was rounded with.
+  // left out there because it rounded to nothing, beside the figures it was rounded with. The
+  // retained earnings, and the equity that counts them, may have carried a shekel more to nothing.
+  const carrying = carryingKeys(settings);
   const priorShown = (key: string, books: number): number =>
     priorRounded?.get(key) ??
-    (computation.priorFinal && Math.abs(books) < 100 ? 0 : wholeShekels(books));
+    (computation.priorFinal && Math.abs(books) < (carrying.has(key) ? 200 : 100)
+      ? 0
+      : wholeShekels(books));
 
   const priorOf = (
     key: string,
@@ -298,7 +316,7 @@ export function presentStatements(computation: StatementsComputation): Statement
     const closed = hasComparatives
       ? statementPrior('balanceSheet', balanceSheetKey)?.figure
       : computation.priorFinal
-        ? printedCurrentFigures(computation.priorFinal).get(balanceSheetKey)
+        ? closedInPrint(computation.priorFinal, balanceSheetKey)
         : figureOf(openingExact, '-', priorShown(balanceSheetKey, openingExact));
     if (
       closed &&
@@ -581,7 +599,7 @@ export function presentStatements(computation: StatementsComputation): Statement
                   priorOf(
                     key,
                     books,
-                    shownOf(priorRounded?.get(key), books),
+                    priorRounded ? shownOf(priorRounded.get(key), books) : priorShown(key, books),
                     asPrintedHere,
                     asOverridden,
                   ),
