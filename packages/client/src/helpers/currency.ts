@@ -24,7 +24,8 @@ export function getCurrencyFormatter(
   // to decimal formatting and prepend the currency symbol for those.
   if (!FIAT_CURRENCIES.includes(currency)) {
     const decimalFormatter = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2,
+      // `Intl.NumberFormat` throws when the minimum is above the caller's maximum.
+      minimumFractionDigits: (options?.maximumFractionDigits ?? 2) < 2 ? 0 : 2,
       maximumFractionDigits: 2,
       ...options,
       style: 'decimal',
