@@ -129,6 +129,13 @@ of them all; and a month that was finalized without one of its workers takes no 
 the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
 those payslips.
 
+The payroll run page tells the owner and the accountant before that, while the month can still be
+recalculated: which earlier months of the year are missing and for whom, and which finalized
+payslips the amounts continue from although they leave one out (`PayrollPreview.missingMonths` and
+`incompletePayslips`). The preview is calculated when the page opens, for a stored run too, so a
+month entered after the run was calculated is in the preview and not in the run. The page compares
+the two and asks to recalculate the run.
+
 ### Expenses refunded with the salary
 
 An employee who paid an expense for the business out of pocket (a taxi on a business trip, say) is

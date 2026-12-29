@@ -42,6 +42,7 @@ import {
   taxProfileInMonth,
   toEngineTaxProfile,
   workerName,
+  workersByMonth,
 } from '../helpers/payroll-calculation.helper.js';
 import {
   auditHistory,
@@ -340,6 +341,11 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         })),
         totals: calculation.totals,
         skippedWorkers: calculation.skipped,
+        missingMonths: workersByMonth(calculation.missingMonths, calculation.workerMonths),
+        incompletePayslips: workersByMonth(
+          calculation.incompletePayslips,
+          calculation.workerMonths,
+        ),
         unapprovedInputs: calculation.unapprovedInputs,
         previousMonthDiff: calculation.previousMonthDiff,
       };
@@ -942,6 +948,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   },
   PayrollSkippedWorker: {
     worker: (skipped, _, { injector }) => requireWorker(injector, skipped.workerId),
+  },
+  PayrollEarlierMonth: {
+    workers: ({ workerIds }, _, { injector }) =>
+      Promise.all(workerIds.map(workerId => requireWorker(injector, workerId))),
   },
   PayrollWorkerDiff: {
     worker: (diff, _, { injector }) => requireWorker(injector, diff.workerId),

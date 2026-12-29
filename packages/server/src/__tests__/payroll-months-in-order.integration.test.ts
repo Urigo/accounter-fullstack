@@ -185,6 +185,41 @@ async function calculatedPayrollOfJuly(reader: Reader = OWNER): Promise<Calculat
   return charge.calculatedPayroll;
 }
 
+type EarlierMonth = { month: string; allWorkers: boolean; workers: Array<{ name: string }> };
+type Preview = {
+  missingMonths: EarlierMonth[];
+  incompletePayslips: EarlierMonth[];
+  payslips: Array<{ ytd: { months: number } }>;
+};
+
+/** What the payroll run page warns with, before a month is approved or finalized. */
+async function previewOf(month: string, reader: Reader = OWNER): Promise<Preview> {
+  const { payrollPreview } = await execute<{ payrollPreview: Preview }>(
+    reader,
+    /* GraphQL */ `
+      {
+        payrollPreview(month: "${month}") {
+          missingMonths { month allWorkers workers { name } }
+          incompletePayslips { month allWorkers workers { name } }
+          payslips { ytd { months } }
+        }
+      }
+    `,
+  );
+  return payrollPreview;
+}
+
+const ofEveryone = (month: string): EarlierMonth => ({
+  month,
+  allWorkers: true,
+  workers: [{ name: 'Alpha Example' }, { name: 'Bravo Example' }],
+});
+const ofBravo = (month: string): EarlierMonth => ({
+  month,
+  allWorkers: false,
+  workers: [{ name: 'Bravo Example' }],
+});
+
 /** A month's payroll run, calculated and approved by a person. */
 const approveRun = (month: string) =>
   execute(
@@ -509,5 +544,80 @@ describe('July without all of June', () => {
       [JULY, [2, 1]],
       [AUGUST, [3, 2]],
     ]);
+  });
+
+  describe('on the payroll run page', () => {
+    const everyonesJune: Array<[string, number]> = [
+      [WORKER_A, 5_000],
+      [WORKER_B, 5_500],
+    ];
+
+    it('is said to leave June out, before the run is made and until it is finalized', async () => {
+      const withoutJune = {
+        missingMonths: [ofEveryone(JUNE)],
+        incompletePayslips: [],
+        payslips: [{ ytd: { months: 1 } }, { ytd: { months: 1 } }],
+      };
+      for (const reader of [OWNER, ACCOUNTANT, ASSISTANT]) {
+        expect(await previewOf(JULY, reader)).toEqual(withoutJune);
+      }
+      await approveRun(JULY);
+      for (const reader of [OWNER, ACCOUNTANT, ASSISTANT]) {
+        expect(await previewOf(JULY, reader)).toEqual(withoutJune);
+      }
+    });
+
+    it('names the worker whose June is missing when the other has it', async () => {
+      await enterJuneRecords([[WORKER_A, 5_000]]);
+      expect(await previewOf(JULY)).toMatchObject({
+        missingMonths: [ofBravo(JUNE)],
+        incompletePayslips: [],
+      });
+    });
+
+    it('is complete with all of June, and starts the year in June', async () => {
+      await enterJuneRecords(everyonesJune);
+      for (const month of [JUNE, JULY]) {
+        expect(await previewOf(month)).toMatchObject({ missingMonths: [], incompletePayslips: [] });
+      }
+    });
+
+    it('counts a June entered late, which the approved run does not', async () => {
+      const monthsOfRun = async () => {
+        const { payrollRun } = await execute<{ payrollRun: Pick<Preview, 'payslips'> }>(
+          ACCOUNTANT,
+          `{ payrollRun(month: "${JULY}") { payslips { ytd { months } } } }`,
+        );
+        return payrollRun.payslips.map(({ ytd }) => ytd.months);
+      };
+      await approveRun(JULY);
+      await enterJuneRecords(everyonesJune);
+      expect(await previewOf(JULY, ACCOUNTANT)).toEqual({
+        missingMonths: [],
+        incompletePayslips: [],
+        payslips: [{ ytd: { months: 2 } }, { ytd: { months: 2 } }],
+      });
+      expect(await monthsOfRun()).toEqual([1, 1]);
+
+      await approveRun(JULY);
+      expect(await monthsOfRun()).toEqual([2, 2]);
+    });
+
+    it('goes on from payslips of July that leave June out, whether June is entered or not', async () => {
+      await enterJuneRecords([[WORKER_A, 5_000]]);
+      await finalizeByHand(JULY, JULY_CHARGE);
+      expect(await previewOf(AUGUST)).toEqual({
+        missingMonths: [ofBravo(JUNE)],
+        incompletePayslips: [ofBravo(JULY)],
+        payslips: [{ ytd: { months: 3 } }, { ytd: { months: 2 } }],
+      });
+
+      await enterJuneRecords([[WORKER_B, 5_500]]);
+      expect(await previewOf(AUGUST)).toEqual({
+        missingMonths: [],
+        incompletePayslips: [ofBravo(JULY)],
+        payslips: [{ ytd: { months: 3 } }, { ytd: { months: 2 } }],
+      });
+    });
   });
 });
