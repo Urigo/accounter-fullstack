@@ -3,7 +3,6 @@ import {
   BENEFIT_TYPE_CODE_102,
   COMPANY_TYPE_CODE_018,
   COMPANY_TYPE_CODE_018_REGIME_VALUES,
-  isTechnologyRegime,
   onlyLegacyRegimes,
 } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
@@ -58,9 +57,9 @@ function issue(
  * - set in the profile and different from the regime: the stored value is kept as an override and
  *   a `declarationConflict` warning is raised. A stored `true` with no supporting regime is a
  *   conflict too: the regime is probably missing from the business's tax incentive regimes.
- *   Exception: a stored 850 of "yes" is accepted when a technology regime is active. A (special)
- *   preferred technology enterprise is a kind of preferred enterprise, so the profile may mark 850
- *   for it; the regimes do not default 850 to "yes" for it, and a stored "no" is accepted as well.
+ *   850 is the form's item 9א, "במפעל מועדף/טכנולוגי": a (special) preferred technology enterprise
+ *   counts for it like a (special) preferred one, so it is defaulted to "yes" for either and a
+ *   stored "no" is a conflict for either.
  * - a stored 849 of "no" leaves the Capital Investment Law section unanswered: 850 and 851-852 get
  *   no default then (a stored value of their own is still compared), and the 849 conflict is kept.
  * - a stored notice date with no derived one is a conflict only when no benefited enterprise with
@@ -92,18 +91,16 @@ export function applyRegimeDeclarationDefaults(
       field: '849',
       derived: incentives.claimsCapitalInvestmentLawBenefits,
       supports: 'a tax incentive regime is active',
-      acceptsYes: false,
     },
     {
       key: 'preferredEnterprise',
       field: '850',
       derived: incentives.preferredEnterprise,
-      supports: 'a preferred or special preferred enterprise regime is active',
-      acceptsYes: incentives.activeRegimes.some(isTechnologyRegime),
+      supports: 'a preferred or technological enterprise regime is active',
     },
   ] as const;
   const lawSectionDeclined = stored.claimsCapitalInvestmentLawBenefits === false;
-  for (const { key, field, derived, supports, acceptsYes } of booleans) {
+  for (const { key, field, derived, supports } of booleans) {
     const value = stored[key];
     if (typeof value !== 'boolean') {
       delete declarations[key];
@@ -119,7 +116,7 @@ export function applyRegimeDeclarationDefaults(
           ),
         );
       }
-    } else if (value !== derived && !(value && acceptsYes)) {
+    } else if (value !== derived) {
       issues.push(
         issue(
           REPORT_1214_REGIME_RULES.declarationConflict,

@@ -11,6 +11,7 @@ import {
   declarationsFormSchema,
   declarationsFormToInput,
   declarationsToForm,
+  regimeDefaultedFlags,
   emptyToNull,
   OPTIONAL_FLAG_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
@@ -146,6 +147,64 @@ describe('declarations form', () => {
     expect(form.isFamilyCompany).toBe(false);
     expect(form.reportablePositions).toEqual([]);
     expect(declarationsFormToInput(form)).toBeNull();
+  });
+
+  describe('item 9 from the tax incentive regimes', () => {
+    const preferred = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: true };
+    const noRegime = { claimsCapitalInvestmentLawBenefits: false, preferredEnterprise: false };
+
+    it('marks 849 and 850 while the profile leaves them unset, and saves nothing for them', () => {
+      for (const stored of [null, { claimsCapitalInvestmentLawBenefits: null, preferredEnterprise: null }]) {
+        expect([...regimeDefaultedFlags(stored, preferred)]).toEqual([
+          'claimsCapitalInvestmentLawBenefits',
+          'preferredEnterprise',
+        ]);
+        const form = declarationsToForm(stored, preferred);
+        expect(form.flags.claimsCapitalInvestmentLawBenefits).toBe(true);
+        expect(form.flags.preferredEnterprise).toBe(true);
+        // left out, so the report keeps following the regimes
+        expect(declarationsFormToInput(form, stored, preferred)).toBeNull();
+      }
+    });
+
+    it('saves an explicit no when a marked default is unmarked', () => {
+      const form = declarationsToForm(null, preferred);
+      form.flags.preferredEnterprise = false;
+      expect(declarationsFormToInput(form, null, preferred)).toEqual({ preferredEnterprise: false });
+    });
+
+    it('lets a stored answer win', () => {
+      const stored = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: false };
+      expect(regimeDefaultedFlags(stored, preferred).size).toBe(0);
+      const form = declarationsToForm(stored, preferred);
+      expect(form.flags.claimsCapitalInvestmentLawBenefits).toBe(true);
+      expect(form.flags.preferredEnterprise).toBe(false);
+      expect(declarationsFormToInput(form, stored, preferred)).toEqual(stored);
+    });
+
+    it('does not mark 850 while 849 is stored as no', () => {
+      const stored = { claimsCapitalInvestmentLawBenefits: false };
+      expect(regimeDefaultedFlags(stored, preferred).size).toBe(0);
+      expect(declarationsToForm(stored, preferred).flags.preferredEnterprise).toBe(false);
+    });
+
+    it('marks nothing without a regime, and saves a marked flag as yes', () => {
+      for (const defaults of [noRegime, null, undefined]) {
+        const form = declarationsToForm(null, defaults);
+        expect(form.flags.claimsCapitalInvestmentLawBenefits).toBe(false);
+        expect(form.flags.preferredEnterprise).toBe(false);
+        expect(declarationsFormToInput(form, null, defaults)).toBeNull();
+        form.flags.preferredEnterprise = true;
+        expect(declarationsFormToInput(form, null, defaults)).toEqual({ preferredEnterprise: true });
+      }
+    });
+
+    it('marks 849 alone for a regime that is not a preferred or technological enterprise', () => {
+      const benefited = { claimsCapitalInvestmentLawBenefits: true, preferredEnterprise: false };
+      expect([...regimeDefaultedFlags(null, benefited)]).toEqual([
+        'claimsCapitalInvestmentLawBenefits',
+      ]);
+    });
   });
 
   it('round-trips a full block', () => {
