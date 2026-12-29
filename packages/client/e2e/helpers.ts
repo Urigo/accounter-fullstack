@@ -232,8 +232,10 @@ const QUIET_MS = 500;
 
 /**
  * Waits until no GraphQL request is open and none has started or ended for `QUIET_MS`, so a test
- * can assert that a request was *not* sent: anything the page was going to send has been sent by
- * then. Needs `trackChargesList` on the page.
+ * can assert that a request was *not* sent. That time starts at this call, however long the page
+ * was quiet before it: what the test did last may send its request a moment later, after loading a
+ * tab's code, for example. A request that takes longer than `QUIET_MS` to leave is still missed.
+ * Needs `trackChargesList` on the page.
  *
  * Not `waitForLoadState('networkidle')`: that state is per document and is reached once, so after a
  * page's first quiet spell it returns at once, and scrolling, filtering and history moves here all
@@ -244,8 +246,10 @@ export async function settle(page: Page): Promise<void> {
   if (!activity) {
     throw new Error('settle() needs trackChargesList(page) to have been called first.');
   }
+  const calledAt = Date.now();
+  const quietSince = () => Math.max(calledAt, activity.lastChange);
   await expect
-    .poll(() => activity.open.size === 0 && Date.now() - activity.lastChange >= QUIET_MS, {
+    .poll(() => activity.open.size === 0 && Date.now() - quietSince() >= QUIET_MS, {
       intervals: [100],
       timeout: 15_000,
       message: 'GraphQL traffic did not go quiet',
