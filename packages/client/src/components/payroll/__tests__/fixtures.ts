@@ -8,6 +8,8 @@ export function payslipFixture(overrides: {
   month?: string;
   reimbursements?: number;
   voluntaryDeductions?: number;
+  /** how many months of the tax year the year-to-date amounts count */
+  monthsCounted?: number;
 }): Record<string, unknown> {
   const gross = overrides.gross ?? 20_000;
   const reimbursements = overrides.reimbursements ?? 0;
@@ -45,7 +47,7 @@ export function payslipFixture(overrides: {
     employerContributions: [],
     ytd: {
       taxYear: 2026,
-      months: 11,
+      months: overrides.monthsCounted ?? 11,
       gross: gross * 11,
       taxableIncome: 0,
       incomeTax: 0,

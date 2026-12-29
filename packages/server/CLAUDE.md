@@ -116,6 +116,10 @@ sessions, tokens and keys are the `auth` module. What that means for server code
 - **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side
   asks `isReadOnlyAccess` first and answers without storing it. Their queries run in a `READ ONLY`
   transaction, so a write that does not ask fails, unless it runs on `DBProvider`'s own pool.
+- **`demo_viewer` only reads too, by its role**, and reads as an accountant. `read-only-role.ts` is
+  the only place that names it. All its mutations are refused before they run (`useReadOnlyRoles`).
+  A role check in code takes `roleForReading` where it gates a read, and stays strict before a write
+  or an outside call. See "Step 1 as built" in `docs/demo/public-demo.md`.
 - **Secrets come from `src/auth/secrets.ts`**: `newSecret` makes one, `hashSecret` is what is
   stored. Give a new kind of token a prefix there.
 

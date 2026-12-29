@@ -49,6 +49,7 @@ import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptionsFor } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
+import { useReadOnlyRoles } from './plugins/read-only-role-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -111,7 +112,8 @@ async function main() {
     host: env.postgres.host,
     port: Number(env.postgres.port),
     database: env.postgres.db,
-    ssl: env.postgres.ssl && { rejectUnauthorized: false },
+    // `true` also verifies the server's certificate, against the CAs Node trusts.
+    ssl: env.postgres.ssl,
     max: env.postgres.max, // maximum number of clients in the pool
     // Names this app's connections in pg_stat_activity, so a session can be
     // attributed without guessing from client_addr.
@@ -377,6 +379,9 @@ async function main() {
       useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
       ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
+      // Refuses every mutation of a read-only member. After the agent plugins and before
+      // useGraphQLModules: see there.
+      useReadOnlyRoles(),
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),

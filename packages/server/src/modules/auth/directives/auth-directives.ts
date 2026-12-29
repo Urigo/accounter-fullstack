@@ -2,6 +2,7 @@ import { defaultFieldResolver, GraphQLError, type GraphQLSchema } from 'graphql'
 import { getDirective, MapperKind, mapSchema } from '@graphql-tools/utils';
 import { operationInjectorOf } from '../../../agent/operation-injector.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
+import { roleForReading } from '../../../shared/helpers/read-only-role.js';
 import { readOnlyAccessError } from '../helpers/read-only-access.helper.js';
 import { AuthContextProvider } from '../providers/auth-context.provider.js';
 
@@ -17,6 +18,13 @@ type Requirements = {
   member: boolean;
   /** `@requiresRole` and `@requiresAnyRole`: each list has a role the caller must hold. */
   roles: string[][];
+  /**
+   * A field of `Query` or of any other type but `Mutation`. There a read-only member is checked as
+   * the role it reads as (`roleForReading`). A mutation is checked against the member's own role,
+   * which no directive names, so it stays closed here as well as in the plugin that refuses the
+   * whole operation (`useReadOnlyRoles`).
+   */
+  reads: boolean;
 };
 
 /**
@@ -37,9 +45,9 @@ function requirementsOf(
   const roles = [...(role ? [[role]] : []), ...(anyRole ? [anyRole] : [])];
   const signIn = !!argsOf('requiresSignIn');
   const member = !!argsOf('requiresAuth') || roles.length > 0;
-  const write =
-    typeName === schema.getMutationType()?.name && !OPEN_TO_READ_ONLY_ACCESS.has(fieldName);
-  return write || signIn || member ? { write, signIn, member, roles } : null;
+  const reads = typeName !== schema.getMutationType()?.name;
+  const write = !reads && !OPEN_TO_READ_ONLY_ACCESS.has(fieldName);
+  return write || signIn || member ? { write, signIn, member, roles, reads } : null;
 }
 
 function authProviderOf(context: unknown): AuthContextProvider {
@@ -81,7 +89,8 @@ async function assertMeets(requirements: Requirements, auth: AuthContextProvider
         })
       : new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
   }
-  const { roleId } = context.user;
+  const { roleId: ownRole } = context.user;
+  const roleId = requirements.reads ? roleForReading(ownRole) : ownRole;
   for (const allowed of requirements.roles) {
     if (!allowed.includes(roleId)) {
       throw new GraphQLError(

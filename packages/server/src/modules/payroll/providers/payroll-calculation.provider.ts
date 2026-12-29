@@ -8,6 +8,7 @@ import {
   buildEngineWorkerMonth,
   diffAgainstPrevious,
   sumPayslips,
+  type MonthOfWorker,
   type PayrollTotalsValue,
   type WorkerDiff,
 } from '../helpers/payroll-calculation.helper.js';
@@ -32,12 +33,6 @@ import { EmployeeFactsProvider } from './employee-facts.provider.js';
 import { MonthInputsProvider, type MonthInputsRow } from './month-inputs.provider.js';
 import { PayrollRunsProvider, payslipOfRow, ytdOfRow } from './payroll-runs.provider.js';
 import { PayrollWorkersProvider, type WorkerRow } from './workers.provider.js';
-
-/** A month of a worker. */
-export interface MonthOfWorker {
-  workerId: string;
-  month: YearMonth;
-}
 
 export interface MonthCalculation {
   month: YearMonth;

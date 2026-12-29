@@ -20,7 +20,13 @@ function filesNamingAnImage(): string[] {
   const workflows = readdirSync(join(repoRoot, '.github/workflows'))
     .filter(name => /\.ya?ml$/.test(name))
     .map(name => `.github/workflows/${name}`);
-  return ['docker/docker-compose.dev.yml', 'scripts/fetch-prod-db.sh', ...workflows];
+  return [
+    'docker/docker-compose.dev.yml',
+    'docker/Dockerfile',
+    'docker/smoke-test.sh',
+    'scripts/fetch-prod-db.sh',
+    ...workflows,
+  ];
 }
 
 /** Every `postgres:<major>` image reference in a file, with its line. */

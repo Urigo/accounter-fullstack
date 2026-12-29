@@ -5,6 +5,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { Currency } from '../../../shared/enums.js';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { isReadOnlyAuth } from '../../../shared/helpers/read-only-role.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CoinMarketCapProvider } from '../../app-providers/coinmarketcap.js';
@@ -184,8 +185,11 @@ export class CryptoExchangeProvider {
             if (res.length > 0) {
               return res[0];
             }
-            // If not found in DB, fetch from API
-            const rate = await this.getCryptoExchangeRatesFromAPI(cryptoCurrency, date);
+            // If not found in DB, fetch from API. Not for a read-only member, whose reads call no
+            // outside service: a rate that is not stored is missing.
+            const rate = isReadOnlyAuth(await this.authContextProvider.getAuthContext())
+              ? null
+              : await this.getCryptoExchangeRatesFromAPI(cryptoCurrency, date);
             if (rate == null) {
               return new GraphQLError(
                 `No data found for ${cryptoCurrency} on ${format(date, 'dd-MM-yyyy')}`,

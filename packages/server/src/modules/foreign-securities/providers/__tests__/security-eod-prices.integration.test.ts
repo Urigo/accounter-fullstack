@@ -83,7 +83,12 @@ function fakeEodhd(
  */
 function createProvider(
   eodhd: EodhdClient,
-  { securities = 1, maxOnDemandRequestsPerDay = 20, readOnly = false } = {},
+  {
+    securities = 1,
+    maxOnDemandRequestsPerDay = 20,
+    readOnly = false,
+    roleId = 'accountant',
+  } = {},
 ) {
   const ids = Array.from({ length: securities }, (_, index) => `security-${index + 1}`);
   const numberOf = (id: string) => Number(id.split('-')[1]);
@@ -111,7 +116,7 @@ function createProvider(
     securityBusinesses as never,
     foreignSecurities as never,
     sync,
-    { getAuthContext: async () => ({ readOnly }) } as never,
+    { getAuthContext: async () => ({ readOnly, user: { roleId } }) } as never,
     {
       eodhd: {
         apiToken: 'test',
@@ -257,11 +262,14 @@ describe('SecurityEodPricesProvider.eodPriceLoader', () => {
     expect(calls).toEqual([]);
   });
 
-  it('serves a caller who may only read what is stored, and stores nothing for them', async () => {
+  it.each([
+    ['whose credentials only read', { readOnly: true }],
+    ['who is a read-only member', { roleId: 'demo_viewer' }],
+  ])('serves a caller %s what is stored, and stores nothing for them', async (_, caller) => {
     const { client, calls } = fakeEodhd();
     const key = { securityBusinessId: 'security-1', date: '2026-01-10' } as const;
-    const read = (readOnly: boolean) =>
-      createProvider(client, { readOnly }).provider.eodPriceLoader.load(key);
+    const read = (mayOnlyRead: boolean) =>
+      createProvider(client, mayOnlyRead ? caller : {}).provider.eodPriceLoader.load(key);
 
     expect(await read(true)).toBeNull();
     expect(calls).toEqual([]);

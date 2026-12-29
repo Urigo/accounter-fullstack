@@ -247,7 +247,7 @@ describe('BusinessUsersProvider: changing who belongs to the business', () => {
 
   it('gives only roles that people can have', async () => {
     const { provider, db } = setup();
-    for (const role of ['king', 'scraper', 'gateway_control_plane']) {
+    for (const role of ['king', 'scraper', 'gateway_control_plane', 'demo_viewer']) {
       await expect(provider.changeBusinessUserRole('user-1', role)).rejects.toMatchObject({
         extensions: { code: 'BAD_USER_INPUT' },
       });
@@ -347,5 +347,24 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
       }),
     ).resolves.toBeNull();
     expect(mockDb.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('BusinessUsersProvider.insertBusinessUser', () => {
+  it('refuses a role the application never grants, before the database is reached', async () => {
+    const db = { query: vi.fn() };
+    const provider = new BusinessUsersProvider(db as never, {} as never, {} as never);
+
+    await expect(
+      provider.insertBusinessUser({
+        userId: 'user-1',
+        ownerId: 'business-1',
+        roleId: 'demo_viewer',
+      }),
+    ).rejects.toMatchObject({
+      message: 'The role demo_viewer cannot be granted through the application',
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    expect(db.query).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ import type { AuthContextProvider } from '../../../auth/providers/auth-context.p
 import { CryptoExchangeProvider } from '../crypto-exchange.provider.js';
 
 /** A coin with no stored rate, and a price service that knows one. */
-function setUp({ readOnly }: { readOnly: boolean }) {
+function setUp({ readOnly = false, roleId = 'accountant' }) {
   const date = new Date('2024-03-10T12:00:00Z');
   const statements: string[] = [];
   const db = {
@@ -20,17 +20,20 @@ function setUp({ readOnly }: { readOnly: boolean }) {
       return { rows, rowCount: rows.length };
     },
   } as unknown as TenantAwareDBClient;
+  const getExchangeRates = vi.fn(async () => ({
+    [date.getTime() / 1000 - 60]: { c: [3900.5] },
+  }));
   const provider = new CryptoExchangeProvider(
     db,
     {
       getVerifiedAdminContext: async () => ({ defaultCryptoConversionFiatCurrency: 'USD' }),
     } as unknown as AdminContextProvider,
+    { getExchangeRates } as unknown as CoinMarketCapProvider,
     {
-      getExchangeRates: vi.fn(async () => ({ [date.getTime() / 1000 - 60]: { c: [3900.5] } })),
-    } as unknown as CoinMarketCapProvider,
-    { getAuthContext: async () => ({ readOnly }) } as unknown as AuthContextProvider,
+      getAuthContext: async () => ({ readOnly, user: { roleId } }),
+    } as unknown as AuthContextProvider,
   );
-  return { provider, date, statements };
+  return { provider, date, statements, getExchangeRates };
 }
 
 describe('CryptoExchangeProvider', () => {
@@ -42,5 +45,14 @@ describe('CryptoExchangeProvider', () => {
     const rate = await provider.getCryptoExchangeRateLoader.load({ cryptoCurrency: 'ETH', date });
     expect(rate).toMatchObject({ coin_symbol: 'ETH', value: '3900.5', against: 'USD' });
     expect(statements.some(text => text.startsWith('INSERT'))).toBe(!readOnly);
+  });
+
+  it('answers a read-only member that the rate is missing, without fetching or storing', async () => {
+    const { provider, date, statements, getExchangeRates } = setUp({ roleId: 'demo_viewer' });
+    await expect(
+      provider.getCryptoExchangeRateLoader.load({ cryptoCurrency: 'ETH', date }),
+    ).rejects.toThrow('No data found for ETH on 10-03-2024');
+    expect(getExchangeRates).not.toHaveBeenCalled();
+    expect(statements.some(text => text.startsWith('INSERT'))).toBe(false);
   });
 });

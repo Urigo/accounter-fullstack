@@ -1,10 +1,8 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, serializeError } from '../../../observability/log.js';
-import {
-  isReadOnlyAccess,
-  readOnlyAccessError,
-} from '../../auth/helpers/read-only-access.helper.js';
+import { isReadOnlyAuth } from '../../../shared/helpers/read-only-role.js';
+import { readOnlyAccessError } from '../../auth/helpers/read-only-access.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { getChargeLedgerContext } from '../helpers/charge-business.helper.js';
@@ -42,6 +40,10 @@ function refuseAgentLedgerGeneration(
  * The generation runs once per charge per request, however many fields ask (the charge view reads
  * `ledger` under two aliases), and the provider stores it under the charge's lock, so requests that
  * run at once store it once.
+ *
+ * Credentials that only read are refused the argument. A read-only member (`demo_viewer`) is not:
+ * the web app sends it on every charge it opens, so for that caller it is ignored and the answer is
+ * the stored records, which may be none.
  */
 async function loadChargeLedgerRecords(
   charge: IGetChargesByIdsResult,
@@ -49,15 +51,18 @@ async function loadChargeLedgerRecords(
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
 ) {
+  let mayStore = false;
   if (generateIfMissing) {
     refuseAgentLedgerGeneration(context, charge.id);
-    if (await isReadOnlyAccess(context.injector.get(AuthContextProvider))) {
+    const auth = await context.injector.get(AuthContextProvider).getAuthContext();
+    if (auth?.readOnly) {
       throw readOnlyAccessError();
     }
+    mayStore = !isReadOnlyAuth(auth);
   }
   const ledgerProvider = context.injector.get(LedgerProvider);
   const stored = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(charge.id);
-  if (!generateIfMissing || stored.length > 0) {
+  if (!mayStore || stored.length > 0) {
     return stored;
   }
 
