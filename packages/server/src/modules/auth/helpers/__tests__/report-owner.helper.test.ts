@@ -337,3 +337,44 @@ describe('resolveReportOwner', () => {
     });
   });
 });
+
+describe('a read-only member of the owner business', () => {
+  const viewer = () =>
+    injectorWith(
+      authContext(OWNER_ID, { memberships: [{ businessId: OWNER_ID, roleId: 'demo_viewer' }] }),
+    );
+  /** No accountant in the list: the member reads as one, and gets no more than one would. */
+  const OWNER_ONLY: ReportOwnerOptions = { allowedRoles: ['business_owner'], subject: 'test data' };
+
+  it('reads what an accountant reads', async () => {
+    expect(await hasReportOwnerRole(viewer(), OWNER_ID, OPTIONS, 'read')).toBe(true);
+    await expect(assertReportOwnerRole(viewer(), OWNER_ID, OPTIONS, 'read')).resolves.toBeUndefined();
+    expect(await resolveReportOwner(viewer(), OWNER_ID, 'read', OPTIONS)).toBe(OWNER_ID);
+    expect(await resolveReportOwner(viewer(), undefined, 'read', OPTIONS)).toBe(OWNER_ID);
+  });
+
+  it('does not read what an accountant does not', async () => {
+    expect(await hasReportOwnerRole(viewer(), OWNER_ID, OWNER_ONLY, 'read')).toBe(false);
+    const error = await graphQLError(resolveReportOwner(viewer(), OWNER_ID, 'read', OWNER_ONLY));
+    expect(error.extensions['code']).toBe('FORBIDDEN');
+  });
+
+  it('is not an accountant for a write, which is also the default', async () => {
+    expect(await hasReportOwnerRole(viewer(), OWNER_ID, OPTIONS, 'write')).toBe(false);
+    expect(await hasReportOwnerRole(viewer(), OWNER_ID, OPTIONS)).toBe(false);
+    for (const attempt of [
+      assertReportOwnerRole(viewer(), OWNER_ID, OPTIONS),
+      resolveReportOwner(viewer(), OWNER_ID, 'write', OPTIONS),
+      resolveReportOwner(viewer(), undefined, 'write', OPTIONS),
+    ]) {
+      expect((await graphQLError(attempt)).extensions['code']).toBe('FORBIDDEN');
+    }
+  });
+
+  it('has no access to a business it is not a member of', async () => {
+    const injector = injectorWith(
+      authContext(OWNER_ID, { memberships: [{ businessId: OTHER_ID, roleId: 'demo_viewer' }] }),
+    );
+    expect(await hasReportOwnerRole(injector, OWNER_ID, OPTIONS, 'read')).toBe(false);
+  });
+});

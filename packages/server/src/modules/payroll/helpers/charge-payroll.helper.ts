@@ -28,7 +28,7 @@ import {
   type SalaryRecordFromPayslip,
 } from './finalize-mapping.helper.js';
 import { pickEffective, previousMonth, type YearMonth } from './month.helper.js';
-import { canAttachPayroll, canReviewPayroll, type PayrollCaller } from './payroll-access.helper.js';
+import { canAttachPayroll, canReadPayroll, type PayrollCaller } from './payroll-access.helper.js';
 import {
   fundAccountInMonth,
   workerName,
@@ -788,7 +788,7 @@ export async function payrollForLedger(
     return stored;
   }
   const caller = await callerOfChargeBusiness(injector, charge);
-  if (!caller || !canReviewPayroll(caller)) {
+  if (!caller || !canReadPayroll(caller)) {
     return stored;
   }
   const { payroll, missing } = await attachablePayroll(injector, charge);

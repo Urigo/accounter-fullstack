@@ -1,6 +1,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { hashSecret } from '../../../auth/secrets.js';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { normalizeEmail, type CallerIdentity } from '../helpers/caller-email.helper.js';
@@ -197,6 +198,9 @@ export class AcceptInvitationsProvider {
       }
 
       const { id, business_id: businessId, role_id: roleId } = open;
+      // An invitation cannot be created with such a role. One written straight into the database
+      // is not accepted either: this throws inside the transaction, which rolls back.
+      assertRoleCanBeGranted(roleId);
       const [membership] = await insertAcceptedBusinessUser.run(
         { userId, businessId, roleId },
         client,

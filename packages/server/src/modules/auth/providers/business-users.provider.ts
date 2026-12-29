@@ -5,6 +5,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { assertRoleCanBeGranted } from '../../../shared/helpers/read-only-role.js';
 import type { AuthContext, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -302,7 +303,13 @@ export class BusinessUsersProvider {
     { cacheKeyFn: businessUserKey },
   );
 
+  /**
+   * Every membership the application creates goes through here or through accepting an
+   * invitation, so this is where a role the application never grants is refused: an invitation,
+   * a tenant bootstrap, whoever asks. `changeBusinessUserRole` has its own list of roles.
+   */
   public async insertBusinessUser(params: IInsertBusinessUserParams, client?: PoolClient) {
+    assertRoleCanBeGranted(params.roleId);
     return insertBusinessUser.run(params, client ?? this.db);
   }
 

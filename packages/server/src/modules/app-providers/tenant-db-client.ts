@@ -5,6 +5,11 @@ import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { RequestAbandonedError } from '../../observability/abandoned-request.js';
 import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
+import {
+  isReadOnlyAuth,
+  isReadOnlyTransactionError,
+  readOnlyWriteError,
+} from '../../shared/helpers/read-only-role.js';
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
@@ -333,6 +338,16 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  * - A query sent with credentials that only read runs in `READ ONLY` transactions: Postgres
  *   refuses a write with 25006.
  *
+ * Read-only members:
+ * - When the caller's role is read-only (`demo_viewer`, see `read-only-role.ts`), every
+ *   transaction this client opens is `READ ONLY`. Postgres then refuses whatever writes: a
+ *   statement, a function that writes, a row lock. This is the second layer under the plugin
+ *   that refuses mutations, and the one that covers a query that stores something on the way.
+ * - Such a refusal reaches the caller as a `READ_ONLY_ROLE` error ({@link readOnlyWriteError}),
+ *   with the database's own error as its cause.
+ * - It covers only what goes through this client. A provider that takes the pool itself
+ *   (`DBProvider`) is not covered.
+ *
  * Transaction Management:
  * - Supports nested transactions via SAVEPOINTs
  * - Automatically rolls back on error, together with the scopes still open inside
@@ -427,8 +442,13 @@ export class TenantAwareDBClient {
    * Credentials that only read (an access token, an assistant) get read-only transactions, so a
    * query that also stores something cannot change the books with them. Their mutations are refused
    * by the auth directives, except the few that such credentials may run, which do write.
+   *
+   * A read-only member gets them for everything: no mutation of theirs runs at all.
    */
   private get mayWrite(): boolean {
+    if (isReadOnlyAuth(this.authContext)) {
+      return false;
+    }
     return !this.authContext?.readOnly || this.request?.operationType === 'mutation';
   }
 
@@ -605,7 +625,7 @@ export class TenantAwareDBClient {
         // The failed statement aborted the transaction; roll back so the next
         // query gets a fresh session instead of 25P02 errors.
         await this.endSession('ROLLBACK');
-        throw error;
+        throw this.asRefusedWrite(error);
       } finally {
         if (this.autoRelease) {
           this.releaseClient();
@@ -673,7 +693,8 @@ export class TenantAwareDBClient {
       });
       return this.readOnSession<T>(text, params, retries + 1);
     }
-    throw failure;
+    // A statement that reads by its text can still write: a function, a row lock.
+    throw this.asRefusedWrite(failure);
   }
 
   /**
@@ -817,7 +838,7 @@ export class TenantAwareDBClient {
         scope.root.ended = true;
         await this.endSession('ROLLBACK');
       }
-      throw error;
+      throw this.asRefusedWrite(error);
     } finally {
       if (!parent) {
         if (this.autoRelease) {
@@ -896,6 +917,7 @@ export class TenantAwareDBClient {
     if (!this.sessionOpen) {
       const client = this.activeClient;
       try {
+        // Setting the RLS variables below is not a write: `set_config` is allowed in both.
         await client.query(this.mayWrite ? 'BEGIN' : 'BEGIN READ ONLY');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
@@ -973,6 +995,16 @@ export class TenantAwareDBClient {
       }
       this.activeClient = null;
     }
+  }
+
+  /**
+   * A write that Postgres refused in a read-only member's transaction, as the error the caller is
+   * meant to see; any other error as it is.
+   */
+  private asRefusedWrite(error: unknown): unknown {
+    return isReadOnlyAuth(this.authContext) && isReadOnlyTransactionError(error)
+      ? readOnlyWriteError(error)
+      : error;
   }
 
   /**
