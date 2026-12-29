@@ -715,10 +715,46 @@ describe('saving over settings that someone else changed', () => {
     company: { nameOverride: name },
   });
 
+  it('refuses a first save when another one comes in while it runs', async () => {
+    expect((await read(year)).data?.financialStatementsSettings.settings).toBeNull();
+    // Another first save has written its row and not committed: the year still looks empty
+    const other = await db.getPool().connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("SELECT set_config('app.current_business_id', $1, true)", [OWNER_ID]);
+      await other.query(
+        `INSERT INTO ${qualifyTable('financial_statements')} (owner_id, year, settings)
+         VALUES ($1, $2, $3)`,
+        [OWNER_ID, year, JSON.stringify(named('Example One Ltd'))],
+      );
+      const { rows } = await other.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const late = saveExpecting(year, named('Example Zero Ltd'), null);
+      await vi.waitFor(
+        async () => {
+          const waiting = await db
+            .getPool()
+            .query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [
+              rows[0]!.pid,
+            ]);
+          expect(waiting.rowCount).toBe(1);
+        },
+        { timeout: 5000 },
+      );
+      await other.query('COMMIT');
+      const { errors } = await late;
+      expect(errors?.[0]?.message).toContain(
+        `The financial statements of ${year} already have settings`,
+      );
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    const stored = (await read(year)).data!.financialStatementsSettings;
+    expect(settingsOf(stored).company.nameOverride).toBe('Example One Ltd');
+  });
+
   it('refuses the second of two saves that start from the same settings', async () => {
-    // the year has no settings yet, so its first save has none to name
-    const started = (await saveExpecting(year, named('Example One Ltd'), null)).data!
-      .saveFinancialStatementsSettings;
+    const started = (await read(year)).data!.financialStatementsSettings;
     expect(started.updatedAt).not.toBeNull();
 
     const first = await saveExpecting(year, named('Example Two Ltd'), started.updatedAt);
