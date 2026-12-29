@@ -82,7 +82,7 @@ export class GoogleSignInProvider {
       );
       claims = tokens.claims();
     } catch (error) {
-      throw new SignInError('GOOGLE_FAILED', { cause: error });
+      throw new SignInError('GOOGLE_FAILED', { cause: withReason(error) });
     }
 
     const email = typeof claims?.['email'] === 'string' ? claims['email'].toLowerCase() : null;
@@ -120,4 +120,21 @@ export class GoogleSignInProvider {
       });
     return this.configuration;
   }
+}
+
+const reasonOf = (error: oidc.ResponseBodyError | oidc.AuthorizationResponseError) =>
+  [error.error, error.error_description].filter(Boolean).join(': ');
+
+/**
+ * Puts Google's reason into the message, and nothing else of its answer. The library keeps it beside
+ * the message, where the log does not look: a wrong client secret would read like a code that ran out.
+ */
+function withReason(error: unknown): unknown {
+  if (error instanceof oidc.ResponseBodyError) {
+    return new Error(`Google answered with status ${error.status}, ${reasonOf(error)}`);
+  }
+  if (error instanceof oidc.AuthorizationResponseError) {
+    return new Error(`Google sent the browser back with ${reasonOf(error)}`);
+  }
+  return error;
 }

@@ -9,8 +9,8 @@ describe('graphqlUrlFor', () => {
   });
 
   it.each([
-    ['production', 'https://accounter.onrender.com/graphql'],
-    ['staging', 'https://accounter-staging.onrender.com/graphql'],
+    ['production', 'https://api.accounter.tax/graphql'],
+    ['staging', 'https://api-staging.accounter.tax/graphql'],
     ['development', 'http://localhost:4000/graphql'],
   ])('falls back to the %s default when nothing is configured', (mode, url) => {
     expect(graphqlUrlFor(undefined, mode)).toBe(url);

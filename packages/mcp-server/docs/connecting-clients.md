@@ -11,7 +11,9 @@ People sign in to the connector in one of two ways:
 - [At Accounter](#signing-in-at-accounter): the GraphQL server is the authorization server. Any
   assistant can connect, with nothing to set up for each one.
 - [With Auth0](#with-auth0): each assistant needs an Auth0 application that an operator creates.
-  `https://mcp.accounter.tax/mcp` works this way until it is [moved over](#moving-over-from-auth0).
+
+`https://mcp.accounter.tax/mcp` was [moved over](#moving-over-from-auth0) from Auth0 to Accounter on
+2026-12-29. Connections made before that keep working while the server still accepts Auth0's tokens.
 
 For running the server locally see [`local-development.md`](./local-development.md); for incidents
 see [`operations-runbook.md`](./operations-runbook.md).
@@ -109,6 +111,10 @@ that signed in at Accounter then have to connect again.
 | Accounter asks to sign in again before it shows the app's question                       | Connecting an app needs a sign-in in the last 15 minutes.                                                                                          | Sign in. The question comes next.                                                                                                                                                                           |
 
 ## With Auth0
+
+For a server whose assistants sign in with Auth0. New connections to `https://mcp.accounter.tax/mcp`
+have not been made this way since 2026-12-29. Its address and client IDs below are the record of the
+Auth0 applications that earlier connections still use.
 
 ### How it works
 

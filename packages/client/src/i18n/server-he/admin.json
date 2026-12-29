@@ -136,6 +136,8 @@
   "This access is only for reading. To make changes, the person it belongs to has to create an access token that allows them, or connect the app again and allow changes.": "הגישה הזו מיועדת לקריאה בלבד. כדי לבצע שינויים, בעל הגישה צריך ליצור אסימון גישה שמאפשר אותם, או לחבר את האפליקציה מחדש ולאפשר שינויים.",
   "The name of a passkey must have 1 to {0} characters": "שם של מפתח כניסה חייב להכיל 1 עד {0} תווים",
   "An Auth0 login opened no account": "כניסה דרך Auth0 לא פתחה חשבון",
+  "Google answered with status {0}, {1}": "Google השיב בסטטוס {0}, {1}",
+  "Google sent the browser back with {0}": "Google החזיר את הדפדפן עם {0}",
   "EMAIL_PROVIDER is not configured": "המשתנה EMAIL_PROVIDER אינו מוגדר",
   "The email provider {0} could not be reached": "אי אפשר היה להגיע לספק הדואר {0}",
   "The email provider {0} answered with status {1}": "ספק הדואר {0} השיב בסטטוס {1}",
