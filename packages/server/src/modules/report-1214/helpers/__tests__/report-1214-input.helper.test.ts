@@ -815,12 +815,24 @@ describe('assembleReport1214Input', () => {
           code: '081',
         }),
         defaultsNote('122 = 2, 162 = 9, 263 = 9'),
+        // an amount in 072, typed or computed, asks to compare it with form 6111
+        {
+          ruleId: REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+          severity: 'warning',
+          path: 'amounts["072"]',
+          code: '072',
+          message:
+            'Code 072 reports excess expenses of 5. Check that line 110 of form 6111 (the tax adjustment) reports the same amount',
+        },
       ]);
     });
 
     it('computes 072 from the excess expenses of the tax adjustment report, under an override', () => {
       const computed = assemble({ taxData: books(1_000_000, 1500.4), profile: fromBooks() });
       expect(computed.input!.amounts['072']).toBe(1500);
+      expect(computed.mappingIssues.map(issue => issue.ruleId)).toContain(
+        REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+      );
       expect(computed.amounts.find(row => row.code === '072')).toEqual({
         code: '072',
         amount: 1500,
@@ -833,6 +845,9 @@ describe('assembleReport1214Input', () => {
 
       // no excess expenses: the required code is reported as 0, as a computed amount
       const none = assemble({ taxData: books(1_000_000), profile: fromBooks() });
+      expect(none.mappingIssues.map(issue => issue.ruleId)).not.toContain(
+        REPORT_1214_DEFAULT_RULES.excessExpensesOnForm6111,
+      );
       expect(none.amounts.find(row => row.code === '072')).toMatchObject({
         amount: 0,
         source: 'COMPUTED',

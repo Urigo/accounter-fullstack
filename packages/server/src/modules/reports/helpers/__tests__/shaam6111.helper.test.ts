@@ -405,24 +405,26 @@ describe('manual tax-adjustment amounts', () => {
       ['ERROR', 'taxAdjustment.400'],
       ['ERROR', 'taxAdjustment.500'],
       ['WARNING', 'taxAdjustment.190'],
+      // the reminder to compare line 110 with form 1214, which every amount on 110 gets
+      ['WARNING', 'taxAdjustment.110'],
     ]);
     expect(issues[2].message).toBe(
       'Line 190 has a manual amount, and the excess expenses of 1,500 are now reported on line 110 instead of inside line 190. If the manual amount of line 190 includes them, they are counted twice: enter line 190 again without the excess expenses.',
     );
 
+    const pathsOf = (given: Record<string, number>) =>
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, given), given).map(
+        issue => issue.path,
+      );
     // re-entered without the excess: taxable income is back on the tax computation, so nothing
     // is counted twice and the warning goes
-    const reentered = { '190': 1800, '160': 200 };
-    expect(
-      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, reentered), reentered),
-    ).toEqual([]);
+    expect(pathsOf({ '190': 1800, '160': 200 })).toEqual(['taxAdjustment.110']);
 
     // no excess expenses, or a manual 110 of its own: nothing to warn about
     expect(
       taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, { '190': 0 }), { '190': 0 }),
     ).toEqual([]);
-    const both = { '190': 2000, '110': 1500 };
-    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, both), both)).toEqual([]);
+    expect(pathsOf({ '190': 2000, '110': 1500 })).toEqual(['taxAdjustment.110']);
   });
 
   it('accepts manual amounts that leave taxable income where the tax computation has it', () => {
@@ -430,6 +432,24 @@ describe('manual tax-adjustment amounts', () => {
     const overrides = { '181': 40, '200': 40 };
     const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
     expect(issues).toEqual([]);
+  });
+
+  it('asks to compare excess expenses on line 110 with form 1214, computed or typed', () => {
+    const warning = (amount: string) => ({
+      severity: 'WARNING',
+      path: 'taxAdjustment.110',
+      message: `Line 110 reports excess expenses of ${amount}. Check that code 072 of form 1214 reports the same amount, and code 122 of form 1214 (form 1227).`,
+    });
+    const withExcess = { ...inputs, businessTripsExcessExpenses: 1500.4 };
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, {}), {})).toEqual([
+      warning('1,500'),
+    ]);
+    // typed on a year whose books have none: 190 is lowered with it so that 500 stays put
+    const overrides = { '110': 200, '190': -200 };
+    expect(
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides),
+    ).toContainEqual(warning('200'));
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, {}), {})).toEqual([]);
   });
 
   it('notes that tax depreciation follows book depreciation unless 130 is set by hand', () => {
