@@ -2,11 +2,7 @@ import { type ReactElement } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/schema-types.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
-import {
-  formatIrsCode,
-  shouldClearIrsCodeOnSortCodeChange,
-  toOwnIrsCode,
-} from '../../../helpers/irs-codes.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import { t } from '../../../i18n/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -81,13 +77,12 @@ export function ModifyTaxCategoryFields({
               <SortCodeSelect
                 ownerId={ownerId}
                 value={field.value}
-                onChange={(value, sortCode) => {
+                onChange={value => {
                   // `selectedSortCode` is still the sort code being replaced
                   if (
                     shouldClearIrsCodeOnSortCodeChange({
                       irsCode,
                       previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
-                      nextDefaultIrsCode: sortCode?.defaultIrsCode,
                     })
                   ) {
                     setValue('irsCode', null, { shouldDirty: true });
@@ -113,9 +108,7 @@ export function ModifyTaxCategoryFields({
             <FormControl>
               <IrsCodeSelect
                 value={field.value}
-                onChange={value =>
-                  field.onChange(toOwnIrsCode(value, selectedSortCode?.defaultIrsCode))
-                }
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 ref={field.ref}
                 formPart

@@ -39,6 +39,11 @@ export type ClassifyResult = {
   /** The ids whose write did not go through. */
   failedIds: string[];
   /**
+   * The ids written without an IRS code of their own, because the code is their sort code's
+   * default: they follow it (`updateFinancialEntity` on the server). Left out when there are none.
+   */
+  inheritingIds?: string[];
+  /**
    * Why: the first error message, when something failed. When the ledger lock refused entities in
    * more than one call, it also says how many more were refused and the one date to reopen to.
    */
@@ -124,6 +129,10 @@ export function useClassifyEntities(): UseClassifyEntities {
       fromYear,
     }: ClassifyArgs): Promise<ClassifyResult> => {
       const failedIds: string[] = [];
+      const inheritingIds: string[] = [];
+      const noteStored = (id: string, irsCode: number | null | undefined): void => {
+        if (field === 'irsCode' && irsCode === null) inheritingIds.push(id);
+      };
       let error: string | undefined;
       const fail = (ids: string[], message: string): void => {
         failedIds.push(...ids);
@@ -160,7 +169,12 @@ export function useClassifyEntities(): UseClassifyEntities {
           while (chunk.length > 0) {
             try {
               const res = await batchUpdateBusinesses({ businessIds: chunk, fields });
-              if (!res.error && res.data) break;
+              if (!res.error && res.data) {
+                for (const business of res.data.batchUpdateBusinesses) {
+                  noteStored(business.id, business.irsCode);
+                }
+                break;
+              }
               const refusal = lockRefusalOf(res.error);
               const refused = new Set(refusal?.entityIds);
               const allowed = chunk.filter(id => !refused.has(id));
@@ -195,6 +209,8 @@ export function useClassifyEntities(): UseClassifyEntities {
                 fail([id], messageOf(res.error, t('No data')));
               } else if (res.data.updateTaxCategory.__typename === 'CommonError') {
                 fail([id], serverText(res.data.updateTaxCategory.message));
+              } else if (res.data.updateTaxCategory.__typename === 'TaxCategory') {
+                noteStored(id, res.data.updateTaxCategory.irsCode);
               }
             } catch (e) {
               fail([id], e instanceof Error ? e.message : t('Unknown error'));
@@ -242,8 +258,9 @@ export function useClassifyEntities(): UseClassifyEntities {
       };
 
       await Promise.all([businesses(), taxCategories(), sortCodeWrites()]);
-      if (error === undefined) return { failedIds };
-      if (lockRefusals.length === 0) return { failedIds, error };
+      const written = { failedIds, ...(inheritingIds.length > 0 ? { inheritingIds } : {}) };
+      if (error === undefined) return written;
+      if (lockRefusals.length === 0) return { ...written, error };
 
       // Each refusal names its own entities and its own date. One message is shown, so when there
       // are several it must still give the one date that lets all of them through: the earliest.
@@ -262,7 +279,7 @@ export function useClassifyEntities(): UseClassifyEntities {
       // One year lets them all through: the latest of the years the refusals name.
       const years = lockRefusals.flatMap(refusal => refusal.earliestFromYear ?? []);
       return {
-        failedIds,
+        ...written,
         error,
         lockRefused: true,
         ...(years.length === lockRefusals.length ? { earliestFromYear: Math.max(...years) } : {}),

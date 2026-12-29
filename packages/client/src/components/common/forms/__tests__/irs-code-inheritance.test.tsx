@@ -13,14 +13,15 @@ import { TaxCategoryForm } from '../tax-category-form.js';
 
 /**
  * Every form that creates or edits a tax category or a business with an IRS code treats the code
- * of the sort code the same way: it is shown as inherited and never saved as the entity's own.
+ * of the sort code the same way: it is shown as inherited and not sent. A code the user picks is
+ * sent as it is, the default included: the default may have been another code in earlier years, so
+ * the server decides whether to store it.
  */
 
 const { saveMock, sortCodes } = vi.hoisted(() => ({
-  saveMock: vi.fn(async (_variables: { fields: Record<string, unknown> }) => ({
-    id: 'saved',
-    name: 'Example',
-  })),
+  saveMock: vi.fn(async (
+    _variables: { fields: Record<string, unknown> },
+  ): Promise<{ id: string; name: string; irsCode?: number | null }> => ({ id: 'saved', name: 'Example' })),
   sortCodes: [
     { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
     { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 },
@@ -313,19 +314,31 @@ describe.each(FORMS)('IRS code in the form: $name', ({ element, openWith, tab })
     expect(await save()).toMatchObject({ sortCode: 900, irsCode: 2300 });
   });
 
-  it("does not save the sort code's default when the user picks it", async () => {
+  it("sends the sort code's default when the user picks it, and says it repeats it", async () => {
     pick('sort-code', '880');
     pick('irs-code', '2400');
 
-    expect(field('irs-code').value).toBe('');
-    expect(field('irs-code').placeholder).toContain('2400');
-    expect((await save()).irsCode ?? null).toBeNull();
+    expect(field('irs-code').value).toBe('2400');
+    expect(
+      document.body.querySelector<HTMLElement>('[data-testid="irs-code-source"]')?.dataset.source,
+    ).toBe('redundant');
+    expect((await save()).irsCode).toBe(2400);
   });
 
-  it('drops a picked code that the new sort code has as its default', async () => {
+  it('sends a picked code that the new sort code has as its default', async () => {
     pick('irs-code', '2500');
     pick('sort-code', '900');
 
+    expect(field('irs-code').value).toBe('2500');
+    expect(await save()).toMatchObject({ sortCode: 900, irsCode: 2500 });
+  });
+
+  it('follows the new sort code when the picked code was the default of the old one', async () => {
+    pick('sort-code', '880');
+    pick('irs-code', '2400');
+    pick('sort-code', '900');
+
+    expect(field('irs-code').value).toBe('');
     expect(field('irs-code').placeholder).toContain('2500');
     expect((await save()).irsCode ?? null).toBeNull();
   });
@@ -339,3 +352,40 @@ describe.each(FORMS)('IRS code in the form: $name', ({ element, openWith, tab })
     expect((await save()).irsCode ?? null).toBeNull();
   });
 });
+
+describe.each(FORMS.filter(form => /edit form|configuration/.test(form.name)))(
+  'after saving the $name',
+  ({ element }) => {
+    it('shows a code the server did not store as inherited', async () => {
+      saveMock.mockClear();
+      saveMock.mockResolvedValueOnce({ id: 'saved', name: 'Example', irsCode: null });
+      const container = document.createElement('div');
+      document.body.append(container);
+      const root = createRoot(container);
+      act(() =>
+        root.render(
+          <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+            {element}
+          </UserContext.Provider>,
+        ),
+      );
+      const input = container.querySelector<HTMLInputElement>('[data-testid="irs-code"]')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          '2400',
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(input.value).toBe('2400');
+      await act(async () => {
+        input
+          .closest('form')!
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      await vi.waitFor(() => expect(input.value).toBe(''));
+      act(() => root.unmount());
+      container.remove();
+    });
+  },
+);

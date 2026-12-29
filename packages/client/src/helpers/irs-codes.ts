@@ -90,33 +90,21 @@ export function getIrsCodeSource(
 }
 
 /**
- * The IRS code to keep as an entity's own when the user picks one: none when it is the sort code's
- * default. The field then shows it as inherited, and the entity stays linked to its sort code.
- */
-export function toOwnIrsCode(
-  picked: number | null,
-  defaultIrsCode: number | null | undefined,
-): number | null {
-  return picked === (defaultIrsCode ?? null) ? null : picked;
-}
-
-/**
  * Whether picking a new sort code should drop the entity's own IRS code, so it follows the new
- * sort code's default: when the code is the default of the previous sort code or of the new one.
- * Either way it is a copy of a default, not an override. Any other code is one the user chose, and
- * a new sort code does not overwrite it.
+ * sort code's default: when the code is the default of the sort code being replaced, which makes it
+ * a copy of a default, not an override. Any other code is one the user chose, and a new sort code
+ * does not overwrite it, not even one with that code as its default: the default may have been
+ * another code in earlier years, so the server decides whether the entity needs its own.
  */
 export function shouldClearIrsCodeOnSortCodeChange({
   irsCode,
   previousDefaultIrsCode,
-  nextDefaultIrsCode,
 }: {
   irsCode: number | string | null | undefined;
   previousDefaultIrsCode: number | null | undefined;
-  nextDefaultIrsCode: number | null | undefined;
 }): boolean {
   if (irsCode === null || irsCode === undefined || irsCode === '') {
     return false;
   }
-  return [previousDefaultIrsCode, nextDefaultIrsCode].includes(Number(irsCode));
+  return previousDefaultIrsCode != null && Number(irsCode) === previousDefaultIrsCode;
 }

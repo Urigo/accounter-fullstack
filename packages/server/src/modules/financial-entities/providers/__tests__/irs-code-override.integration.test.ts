@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
@@ -215,6 +215,75 @@ describe("an IRS code that repeats the sort code's default", () => {
 
     await store(DATED, 2300);
     expect((await update({ irsCode: 2600, fromYear: 2024 }))?.irs_code).toBeNull();
+  });
+
+  describe('and codes the entity had in earlier years', () => {
+    const pastCode = async (untilYear: number, irsCode: number) => {
+      await pool.query(
+        'DELETE FROM accounter_schema.financial_entity_classification_history WHERE financial_entity_id = $1',
+        [ENTITY],
+      );
+      await pool.query(
+        `INSERT INTO accounter_schema.financial_entity_classification_history
+           (owner_id, financial_entity_id, field, until_year, int_value)
+         VALUES ($1, $2, 'IRS_CODE', $3, $4)`,
+        [OWNER, ENTITY, untilYear, irsCode],
+      );
+    };
+    const past = async () => {
+      const { rows } = await pool.query(
+        `SELECT until_year, int_value FROM accounter_schema.financial_entity_classification_history
+         WHERE financial_entity_id = $1 AND field = 'IRS_CODE' ORDER BY until_year`,
+        [ENTITY],
+      );
+      return rows.map(row => [row.until_year, row.int_value]);
+    };
+    afterEach(() =>
+      pool.query(
+        'DELETE FROM accounter_schema.financial_entity_classification_history WHERE financial_entity_id = $1',
+        [ENTITY],
+      ),
+    );
+
+    it('keeps them when the current code is sent again with a sort code that has it as default', async () => {
+      await store(SUPPLIES, 2500);
+      await pastCode(2023, 2300);
+
+      expect(await update({ sortCode: TRAVEL, irsCode: 2500 })).toMatchObject({
+        sort_code: TRAVEL,
+        irs_code: null,
+      });
+      expect(await past()).toEqual([[2023, 2300]]);
+    });
+
+    it('keeps the ones before the year a change starts from', async () => {
+      await store(SUPPLIES, 2350);
+      await pastCode(2022, 2300);
+
+      const updated = await update({ sortCode: TRAVEL, irsCode: 2500, fromYear: 2024 });
+      expect(updated?.irs_code).toBeNull();
+      expect(await past()).toEqual([
+        [2022, 2300],
+        [2023, 2350],
+      ]);
+    });
+
+    it('stores the code again when the default was another one after the last of them', async () => {
+      await store(SUPPLIES, 2600);
+      await pastCode(2021, 2300);
+
+      // DATED had the default 2700 in 2022 and 2023, where the entity reports 2600
+      expect((await update({ sortCode: DATED, irsCode: 2600 }))?.irs_code).toBe(2600);
+      expect(await past()).toEqual([[2021, 2300]]);
+    });
+
+    it('replaces them, as any other code does, when a new code is sent for every year', async () => {
+      await store(SUPPLIES, 2350);
+      await pastCode(2023, 2300);
+
+      expect((await update({ irsCode: 2400 }))?.irs_code).toBeNull();
+      expect(await past()).toEqual([]);
+    });
   });
 
   it('is not stored on an insert', async () => {

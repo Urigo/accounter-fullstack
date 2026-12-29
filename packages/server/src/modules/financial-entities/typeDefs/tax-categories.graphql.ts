@@ -125,7 +125,7 @@ export default gql`
     sortCode: Int
     " tax year the sort code, IRS code or taxExcluded change in this call starts from: the tax category keeps its earlier classification in the reports of the years before it. Use it for a tax category that really changed (under sort code 100 through 2024, under 200 from 2025 on): with 2025 here the 2024 reports stay as they were, and the ledger lock refuses the change only when a locked ledger record of the tax category has its invoice date in 2025 or later. Omit it for a correction that should apply to every year, which is refused when any locked record uses the tax category. Its balance at the end of the year before moves to the new line with it; no ledger entry is made "
     classificationFromYear: Int
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default: a new code equal to that default is not stored, and the category follows its sort code instead (irsCode reads null). Null clears it, so the category follows its sort code's default; omitted keeps it. A change that moves the category to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default: a new code equal to that default is not stored, and the category follows its sort code instead (irsCode reads null), unless the default was another code in some tax year the change covers: then the code is stored, so that year reports it too. Null clears it, so the category follows its sort code's default; omitted keeps it. A change that moves the category to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " false marks the tax category as no longer in use "
     isActive: Boolean
@@ -143,7 +143,7 @@ export default gql`
     name: String!
     " key of the sort code (chart-of-accounts group) the tax category is reported under "
     sortCode: Int
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the category follows the default IRS code of its sortCode. A code equal to that default is not stored: the category follows its sort code and irsCode reads null "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the category follows the default IRS code of its sortCode. A code equal to that default is not stored: the category follows its sort code and irsCode reads null, unless the default was another code in some earlier tax year: then the code is stored "
     irsCode: Int
     " name of this account in the Hashavshevet accounting software. Stored only: no field returns it "
     hashavshevetName: String

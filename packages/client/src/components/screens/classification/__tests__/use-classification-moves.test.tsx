@@ -7,7 +7,7 @@ import type { ClassificationEntity, ClassificationTab } from '../utils/types.js'
 
 const { classifyMock, toastMock } = vi.hoisted(() => ({
   classifyMock: vi.fn(),
-  toastMock: { success: vi.fn(), error: vi.fn() },
+  toastMock: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 vi.mock('../../../../hooks/use-classify-entities.js', () => ({
@@ -375,6 +375,56 @@ describe('useClassificationMoves', () => {
 
       expect(toastMock.success).toHaveBeenCalledTimes(1);
       expect(successOptions().action).toBeUndefined();
+    });
+  });
+
+  describe("a code the server does not store, because it is the sort code's default", () => {
+    it('says that nothing changed for an entity that already followed it', async () => {
+      const entities = [entity('b1', 'business', null, 300)];
+      await render({ entities, tab: 'irs' });
+      classifyMock.mockResolvedValue({ failedIds: [], inheritingIds: ['b1'] });
+
+      let answer: { movedIds: string[] } | undefined;
+      await act(async () => {
+        answer = await result.move(['b1'], 7110);
+      });
+
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(toastMock.info.mock.calls[0]?.[0]).toBe(
+        `Nothing to change for 1 entity: ${formatIrsCode(7110)} is already the sort code's default`,
+      );
+      expect(answer).toEqual({ movedIds: ['b1'] });
+      // nothing waits for the loaded entity to get a code it never will
+      expect(result.overrides.size).toBe(0);
+    });
+
+    it('says that an entity with a code of its own now follows, and offers Undo for it alone', async () => {
+      const entities = [entity('b1', 'business', 1100, 300), entity('b2', 'business', null, 300)];
+      await render({ entities, tab: 'irs' });
+      classifyMock.mockResolvedValue({ failedIds: [], inheritingIds: ['b1', 'b2'] });
+
+      await act(async () => result.move(['b1', 'b2'], 7110));
+
+      const [title, options] = toastMock.success.mock.calls[0] as [
+        string,
+        { description?: string; action?: { onClick: () => void } },
+      ];
+      expect(title).toBe(`Moved 1 entity to ${formatIrsCode(7110)}`);
+      expect(options.description).toMatch(/follows its sort code/);
+      expect(toastMock.info).toHaveBeenCalledTimes(1);
+
+      // shown at the target until the entity is loaded without its old code
+      expect(result.overrides.get('b1')).toEqual({ irsCode: 7110 });
+      await render({ entities: [entity('b1', 'business', null, 300)], tab: 'irs' });
+      expect(result.overrides.size).toBe(0);
+
+      classifyMock.mockClear();
+      classifyMock.mockResolvedValue({ failedIds: [] });
+      await act(async () => options.action!.onClick());
+      expect(classifyMock).toHaveBeenCalledTimes(1);
+      expect(classifyMock).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 1100, businessIds: ['b1'] }),
+      );
     });
   });
 

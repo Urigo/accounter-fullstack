@@ -176,7 +176,11 @@ const replaceFinancialEntities = sql<IReplaceFinancialEntitiesQuery>`
 type ClassificationParams = Pick<
   IUpdateFinancialEntityParams,
   'sortCode' | 'irsCode' | 'clearIrsCode'
-> & { fromYear?: number | null };
+> & {
+  fromYear?: number | null;
+  /** The year the IRS code change starts from, when it is not `fromYear` */
+  irsCodeFromYear?: number | null;
+};
 
 type NewFinancialEntity = IInsertFinancialEntitiesParams['financialEntities'][number];
 
@@ -226,6 +230,7 @@ function planClassificationChange(
   defaultIrsCodes: ReadonlyMap<string, number | null>,
 ): EntityClassificationPlan | null {
   const fromYear = params.fromYear ?? null;
+  const irsCodeFromYear = params.irsCodeFromYear ?? fromYear;
   const pastSortCodes = timeline.pastSortCodes(entity.id);
   const pastIrsCodes = timeline.pastIrsCodes(entity.id);
   const nextIrsCode = params.clearIrsCode === true ? null : (params.irsCode ?? undefined);
@@ -236,7 +241,7 @@ function planClassificationChange(
   const irsCode =
     nextIrsCode === undefined
       ? null
-      : planFieldChange(pastIrsCodes, entity.irs_code, nextIrsCode, fromYear);
+      : planFieldChange(pastIrsCodes, entity.irs_code, nextIrsCode, irsCodeFromYear);
   if (!sortCode && !irsCode) {
     return null;
   }
@@ -285,7 +290,7 @@ function planClassificationChange(
     const sortCodeBefore = valueAt(pastSortCodes, entity.sort_code, year);
     const sortCodeAfter = sortCode ? params.sortCode! : sortCodeBefore;
     const irsCodeBefore = valueAt(pastIrsCodes, entity.irs_code, year);
-    const irsCodeAfter = irsCode ? nextIrsCode! : irsCodeBefore;
+    const irsCodeAfter = irsCode && year >= (irsCodeFromYear ?? 0) ? nextIrsCode! : irsCodeBefore;
     const sortCodeMoves = sortCodeBefore !== sortCodeAfter;
     const irsCodeMoves =
       (irsCodeBefore ?? defaultAt(sortCodeBefore, year)) !==
@@ -311,10 +316,15 @@ function planClassificationChange(
 }
 
 /**
- * Whether an update gives the entity an IRS code it would follow its sort code to anyway: the code
- * is the default of the sort code it has after the update, in every year the update reaches. Such a
- * code is not stored, because a copy of the default would stay behind when the default, or the sort
- * code, changes. As the reports resolve the same code either way, leaving it out changes none.
+ * How an update leaves out an IRS code that the entity would follow its sort code to anyway: the
+ * code is the default of the sort code it has after the update, in every year the code would
+ * apply to. Such a code is not stored, because a copy of the default would stay behind when the
+ * default, or the sort code, changes. Null when the update stores its code, or keeps the stored one.
+ *
+ * It leaves out no more than the update's own code: `clearFromYear` is the first year from which
+ * the entity has none of its own, null for every year. When the update sends the current code
+ * again with another sort code, that is the year after the last past code, so the codes of earlier
+ * years stay. The reports of every year resolve the code they would have if it was stored.
  *
  * Only a real change counts. Sending the values an entity already has again leaves them as they
  * are, a copy that was stored in the past included.
@@ -324,23 +334,26 @@ function repeatsSortCodeDefault(
   params: ClassificationParams,
   timeline: ClassificationTimeline,
   defaultIrsCodes: ReadonlyMap<string, number | null>,
-): boolean {
+): { clearFromYear: number | null } | null {
   const { irsCode } = params;
   const ownerId = entity.owner_id;
   if (irsCode == null || params.clearIrsCode === true || !ownerId) {
-    return false;
+    return null;
   }
   const fromYear = params.fromYear ?? null;
   const pastSortCodes = timeline.pastSortCodes(entity.id);
+  const pastIrsCodes = timeline.pastIrsCodes(entity.id);
   const movesSortCode =
     params.sortCode != null &&
     planFieldChange(pastSortCodes, entity.sort_code, params.sortCode, fromYear) != null;
-  if (
-    !movesSortCode &&
-    !planFieldChange(timeline.pastIrsCodes(entity.id), entity.irs_code, irsCode, fromYear)
-  ) {
-    return false;
+  const changesIrsCode = planFieldChange(pastIrsCodes, entity.irs_code, irsCode, fromYear) != null;
+  if (!movesSortCode && !changesIrsCode) {
+    return null;
   }
+  const clearFromYear =
+    changesIrsCode || fromYear != null || pastIrsCodes.length === 0
+      ? fromYear
+      : Math.max(...pastIrsCodes.map(past => past.untilYear)) + 1;
 
   const keys = new Set(
     (movesSortCode
@@ -348,12 +361,12 @@ function repeatsSortCodeDefault(
       : [entity.sort_code, ...pastSortCodes.map(past => past.value)]
     ).filter((key): key is number => key != null),
   );
-  const firstYear = fromYear ?? 0;
+  const firstYear = clearFromYear ?? 0;
   const starts = timeline.periodStarts(
     entity.id,
     [...keys].map(key => ({ ownerId, key })),
   );
-  return [firstYear, ...starts.filter(year => year > firstYear)].every(year => {
+  const repeats = [firstYear, ...starts.filter(year => year > firstYear)].every(year => {
     const key = movesSortCode ? params.sortCode! : valueAt(pastSortCodes, entity.sort_code, year);
     return (
       key != null &&
@@ -364,6 +377,7 @@ function repeatsSortCodeDefault(
       ) === irsCode
     );
   });
+  return repeats ? { clearFromYear } : null;
 }
 
 /**
@@ -524,7 +538,14 @@ export class FinancialEntitiesProvider {
       }
       const plan = planClassificationChange(
         entity,
-        follows ? { ...params, irsCode: null, clearIrsCode: true } : params,
+        follows
+          ? {
+              ...params,
+              irsCode: null,
+              clearIrsCode: true,
+              irsCodeFromYear: follows.clearFromYear,
+            }
+          : params,
         timeline,
         defaultIrsCodes,
       );
@@ -613,8 +634,8 @@ export class FinancialEntitiesProvider {
    * (`LockedPeriodClassificationError`) when a ledger record on or before the owner's ledger lock
    * date posts to it. Every change of either is written to the audit log when it goes through.
    * A new IRS code that only repeats the default of the sort code is not stored (see
-   * `repeatsSortCodeDefault`). The check, the update and the log entry share one transaction that holds the admin-context
-   * row lock, so the ledger lock cannot move in between.
+   * `repeatsSortCodeDefault`). The check, the update and the log entry share one transaction that
+   * holds the admin-context row lock, so the ledger lock cannot move in between.
    */
   public async updateFinancialEntity(
     params: IUpdateFinancialEntityParams & { fromYear?: number | null },
