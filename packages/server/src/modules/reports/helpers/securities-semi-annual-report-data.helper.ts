@@ -540,7 +540,7 @@ export async function collectHalfSecuritiesExpenses(
 }
 
 /** The execution behind an income ledger record, or null when it cannot be traced */
-async function findRecordExecution(
+export async function findRecordExecution(
   injector: Injector,
   record: { charge_id: string; reference1: string | null },
   ownerId: string,

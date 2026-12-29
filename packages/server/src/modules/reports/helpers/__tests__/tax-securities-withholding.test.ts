@@ -34,7 +34,7 @@ import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.prov
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
 import { decorateLedgerRecords } from '../profit-and-loss.helper.js';
-import { calculateYearTax } from '../tax.helper.js';
+import { calculateYearTax, FOREIGN_TAX_CREDIT_REFERENCE } from '../tax.helper.js';
 
 vi.mock('../../../charges/helpers/common.helper.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../charges/helpers/common.helper.js')>()),
@@ -73,6 +73,7 @@ const CATEGORIES = {
   FOREIGN_SECURITIES_SALE_GAIN: 'tax-category-sale-gain',
   FOREIGN_SECURITIES_SALE_LOSS: 'tax-category-sale-loss',
 } as const satisfies Partial<Record<SecuritiesTaxCategoryKey, string>>;
+const BOND_WITHHOLDING = CATEGORIES.FOREIGN_BOND_WITHHOLDING_TAX;
 const DIVIDEND_WITHHOLDING = CATEGORIES.FOREIGN_DIVIDEND_WITHHOLDING_TAX;
 
 /** The regular-rate income of the standard chart */
@@ -202,8 +203,9 @@ type Books = {
   /** Business income in shekels, outside the securities */
   revenue?: number;
   rates?: typeof ONE_RATE;
-  /** Records booked by hand, as [debit, credit, shekels] */
-  manual?: [debit: string, credit: string, amount: number][];
+  /** Records booked by hand, as [debit, credit, shekels, reference] */
+  manual?: [debit: string, credit: string, amount: number, reference?: string][];
+  taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   ledgerLock?: TimelessDateString;
   /** The executions are no longer matched to the bank's rows when the tax is computed */
   untraceable?: boolean;
@@ -216,12 +218,13 @@ function handBooked(
   credit: string,
   amount: number,
   index: number,
+  reference: string | null = null,
 ): IGetLedgerRecordsByDatesResult {
   return {
     id: `manual-${index}`,
     charge_id: 'charge-manual',
     owner_id: OWNER,
-    reference1: null,
+    reference1: reference,
     invoice_date: DAY,
     value_date: DAY,
     debit_entity1: debit,
@@ -252,7 +255,7 @@ function booksInjector(books: Books, ledger: IGetLedgerRecordsByDatesResult[]): 
       deferredTaxExpensesTaxCategoryId: DEFERRED_EXPENSES,
     },
     general: { taxCategories: { exchangeRateTaxCategoryId: 'tax-category-exchange-rate' } },
-    foreignSecurities: { taxCategories: CATEGORIES },
+    foreignSecurities: { taxCategories: books.taxCategories ?? CATEGORIES },
     financialAccounts: { internalWalletsIds: ['business-security'], swiftBusinessId: null },
   };
   const executionOf = new Map(payments.map(row => [row.transaction.id, row.execution]));
@@ -392,7 +395,8 @@ async function bookLedger(books: Books): Promise<IGetLedgerRecordsByDatesResult[
   const result = await generateLedgerRecordsForForeignSecurities(
     { id: CHARGE, owner_id: OWNER, type: 'FOREIGN_SECURITIES', tax_category_id: null } as never,
     { insertLedgerRecordsIfNotExists: false },
-    { injector: booksInjector(books, []) } as never,
+    // booked before the year was locked
+    { injector: booksInjector({ ...books, ledgerLock: undefined }, []) } as never,
     {} as never,
   );
   const { records, errors } = expectGeneratedRecords(result as LedgerRecordsProto);
@@ -403,7 +407,9 @@ async function bookLedger(books: Books): Promise<IGetLedgerRecordsByDatesResult[
       id: `generated-${index}`,
       charge_id: CHARGE,
     })),
-    ...(books.manual ?? []).map((row, index) => handBooked(...row, index)),
+    ...(books.manual ?? []).map(([debit, credit, amount, reference], index) =>
+      handBooked(debit, credit, amount, index, reference),
+    ),
     ...(books.revenue ? [handBooked(BANK, REVENUE, books.revenue, -1)] : []),
   ];
 }
@@ -574,5 +580,203 @@ describe('the year-end tax expenses charge', () => {
         payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('a year with no tax to tell apart', () => {
+  // the figures main computed before Israeli tax was told apart: they must not move
+  const figures = (result: Awaited<ReturnType<typeof yearTax>>) => ({
+    tax: result.currentTaxExpense,
+    credit: result.foreignTaxCredit,
+    byCategory: result.foreignTaxCreditByTaxCategory,
+    offset: result.capitalLossOffset,
+    capitalLoss: result.capitalLoss,
+    taxableLoss: result.taxableLoss,
+    baskets: result.taxBaskets.map(({ basket, tax, loss }) => [basket, tax, loss]),
+    warnings: result.foreignTaxCreditWarnings,
+  });
+
+  it('keeps every figure when all the withheld tax is foreign tax on income', async () => {
+    const result = await yearTax({
+      payments: [
+        payment('dividend', 1000, { foreign: 150 }),
+        // above the 23% that can be credited
+        payment('interest', 400, { foreign: 120 }),
+        disposal('sale', 1000, 1300),
+        disposal('redemption', 1100, 1000),
+      ],
+      revenue: 10_000,
+      rates: PREFERRED_RATE,
+    });
+
+    expect(figures(result)).toEqual({
+      tax: 1716,
+      credit: 847,
+      byCategory: [
+        { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 525 },
+        { taxCategoryId: BOND_WITHHOLDING, amount: 322 },
+      ],
+      offset: 700,
+      capitalLoss: 0,
+      taxableLoss: 0,
+      baskets: [
+        ['PREFERRED_RATE', 750, 0],
+        ['REGULAR_RATE', 966, 0],
+      ],
+      warnings: [],
+    });
+  });
+
+  it('keeps every figure when nothing was withheld', async () => {
+    const result = await yearTax({ payments: [payment('dividend', 1000)], revenue: 10_000 });
+
+    expect(figures(result)).toEqual({
+      tax: 3105,
+      credit: 0,
+      byCategory: [],
+      offset: 0,
+      capitalLoss: 0,
+      taxableLoss: 0,
+      baskets: [['ALL', 3105, 0]],
+      warnings: [],
+    });
+  });
+
+  it('nets a refund of foreign tax booked by hand', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { foreign: 150 })],
+      manual: [[BANK, DIVIDEND_WITHHOLDING, 105]],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(420, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([]);
+  });
+});
+
+describe('records that take a part of the withheld tax back', () => {
+  it('nets a cancelled dividend, its foreign and its Israeli tax', async () => {
+    const paid = payment('dividend', 1000, { foreign: 150, israeli: 80 });
+    const cancelled: Payment = {
+      execution: buildExecution({
+        ...paid.execution,
+        id: 'execution-cancellation',
+        net_value_trade_currency: '-770',
+        net_value_settlement_currency: '-770',
+        foreign_tax_value_settlement_currency: '-150',
+        israel_tax_value_by_payments_settlement_currency: '-80',
+        is_cancel_transaction: 'כן',
+      }),
+      transaction: { ...paid.transaction, id: 'transaction-cancellation', amount: '-770' },
+    };
+    cancelled.transaction.origin_key = 'origin-cancellation';
+
+    const result = await yearTax({
+      payments: [paid, cancelled, payment('dividend', 500, { foreign: 75, israeli: 40 })],
+    });
+
+    expect(result.currentTaxExpense).toBeCloseTo(402.5, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(262.5, 6);
+  });
+
+  it('does not take Israeli tax already moved by hand to the tax authority off the credit', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { foreign: 150, israeli: 80 })],
+      manual: [[TAX_BUSINESS, DIVIDEND_WITHHOLDING, 280]],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+  });
+
+  it('keeps the credit once the year-end charge has settled it', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { foreign: 150, israeli: 80 })],
+      manual: [[TAX_BUSINESS, DIVIDEND_WITHHOLDING, 525, FOREIGN_TAX_CREDIT_REFERENCE]],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+  });
+});
+
+describe('one withholding category for dividends and interest', () => {
+  it('credits each foreign tax against the income it was withheld on, once', async () => {
+    const result = await yearTax({
+      payments: [
+        payment('dividend', 1000, { foreign: 150, israeli: 80 }),
+        payment('interest', 1000, { foreign: 50 }),
+      ],
+      taxCategories: { ...CATEGORIES, FOREIGN_BOND_WITHHOLDING_TAX: DIVIDEND_WITHHOLDING },
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(700, 6);
+  });
+});
+
+describe('the warnings about tax withheld on foreign securities', () => {
+  it('names the Israeli tax and the foreign tax on redemptions that are not credited', async () => {
+    const { foreignTaxCreditWarnings } = await yearTax({
+      payments: [
+        payment('dividend', 1000, { foreign: 150, israeli: 80 }),
+        disposal('redemption', 1500, 1000, { foreign: 100 }),
+      ],
+    });
+
+    expect(foreignTaxCreditWarnings).toEqual([
+      "The bank withheld 280.00 of Israeli tax on foreign securities in 2025. It is a payment on account of the year's tax (code 010 of form 1214), so it is not part of the foreign tax credit",
+      'Foreign tax of 350.00 was withheld on bond redemptions in 2025. It is not credited: decide with the accountant whether it can be credited against the tax on the gain',
+    ]);
+  });
+
+  it('takes tax it cannot trace as foreign tax, as it is booked, and says so', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { foreign: 150, israeli: 80 })],
+      untraceable: true,
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      expect.stringContaining('Tax of 805.00 on the withholding tax categories'),
+    ]);
+  });
+
+  it('does not credit an untraced redemption against the interest', async () => {
+    const result = await yearTax({
+      payments: [payment('interest', 1000), disposal('redemption', 1500, 1000, { israeli: 100 })],
+      untraceable: true,
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(0, 6);
+  });
+});
+
+describe('a year whose ledger is locked', () => {
+  const books: Books = {
+    payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
+  };
+
+  it('stays as it was reported, and says what it would be', async () => {
+    const result = await yearTax({ ...books, ledgerLock: '2025-12-31' });
+
+    expect(result.currentTaxExpense).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(805, 6);
+    expect(result.capitalLoss).toBeCloseTo(3500, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([
+      'The foreign tax credit of 2025, 805.00, counts Israeli tax or tax withheld on bond redemptions. Without them the credit is 0.00, and the annual tax before it is 0.00 instead of 805.00. The ledger of 2025 is locked, so the year stays as it was reported: decide with the accountant whether to amend it',
+    ]);
+  });
+
+  it('is computed anew when only an earlier year is locked', async () => {
+    const result = await yearTax({ ...books, ledgerLock: '2024-12-31' });
+
+    expect(result.currentTaxExpense).toBeCloseTo(0, 6);
+  });
+
+  it('says nothing when all the withheld tax is foreign tax on income', async () => {
+    const result = await yearTax({
+      payments: [payment('dividend', 1000, { foreign: 150 })],
+      ledgerLock: '2025-12-31',
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+    expect(result.foreignTaxCreditWarnings).toEqual([]);
   });
 });

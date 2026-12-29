@@ -18,6 +18,12 @@ import {
 } from '../../sort-codes/helpers/tax-treatment.helper.js';
 import type { CommentaryProto } from '../types.js';
 import {
+  collectForeignTaxWithheld,
+  foreignTaxCreditWarnings,
+  type ForeignTaxWithheld,
+  type LockedForeignTaxCredit,
+} from './foreign-tax-withheld.helper.js';
+import {
   amountByFinancialEntityIdAndSortCodeValidations,
   FilteringOptions,
   recordsByFinancialEntityIdAndSortCodeValidations,
@@ -426,13 +432,13 @@ export async function calculateTaxAmounts(
     }
   }
 
+  // A year whose ledger is locked stays as it was reported
+  const yearLocked =
+    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`;
+
   // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
   // is locked was reported without it and stays so: the part is only named.
-  const yearEnd = yearEndBusinessTripParts(
-    yearEndBusinessTrips,
-    year,
-    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`,
-  );
+  const yearEnd = yearEndBusinessTripParts(yearEndBusinessTrips, year, yearLocked);
   businessTripsExcessExpensesAmount += yearEnd.amount;
   unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
 
@@ -471,35 +477,25 @@ export async function calculateTaxAmounts(
 
   // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
   // credited against the Israeli tax on that kind of income only. The withheld tax is what the
-  // year's ledger debited on the withholding tax category, on any sort code. The record by which
-  // the tax expenses charge settles the credit against the tax authority is not a refund of
-  // withheld tax: it is left out, so that booking the credit does not undo it
-  const withheldTaxLedgerRecords = decoratedLedgerRecords.filter(
-    record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
-  );
-  const securitiesIncomeForeignTax = (
-    [
-      ['FOREIGN_DIVIDEND_INCOME', 'FOREIGN_DIVIDEND_WITHHOLDING_TAX'],
-      ['FOREIGN_BOND_INTEREST_INCOME', 'FOREIGN_BOND_WITHHOLDING_TAX'],
-    ] as const
-  ).flatMap(([incomeKey, withholdingKey]) => {
-    const incomeId = securitiesTaxCategories[incomeKey];
-    const withholdingId = securitiesTaxCategories[withholdingKey];
-    if (!incomeId || !withholdingId) {
-      return [];
-    }
-    const [income] = amountByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
-      {
-        rule: (taxCategoryId, sortCode) =>
-          taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
-        negate: false,
-      },
-    ]);
-    const [foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(withheldTaxLedgerRecords, [
-      { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
-    ]);
-    return [{ income, foreignTax, withholdingTaxCategoryId: withholdingId }];
+  // year's ledger debited on the withholding tax category, on any sort code, without the Israeli
+  // tax and the tax on redemptions that are booked on it too (`collectForeignTaxWithheld`). The
+  // record by which the tax expenses charge settles the credit against the tax authority is not a
+  // refund of withheld tax: it is left out, so that booking the credit does not undo it
+  const foreignTaxWithheld = await collectForeignTaxWithheld(injector, {
+    ownerId,
+    taxCategories: securitiesTaxCategories,
+    records: decoratedLedgerRecords.filter(
+      record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
+    ),
   });
+  const securitiesIncomeAmounts = amountByFinancialEntityIdAndSortCodeValidations(
+    decoratedLedgerRecords,
+    foreignTaxWithheld.map(({ incomeTaxCategoryId }) => ({
+      rule: (taxCategoryId: string, sortCode: number) =>
+        taxCategoryId === incomeTaxCategoryId && regularRateIncomeSortCodes.has(sortCode),
+      negate: false,
+    })),
+  );
 
   const researchAndDevelopmentExpensesForTax =
     threeYearsResearchAndDevelopmentExpensesForTax + yearlyRndExcludedRnd;
@@ -527,15 +523,32 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const currentTax = computeCurrentTax({
-    taxableIncomeAmount,
-    taxRate,
-    specialTaxableIncomeAmount: specialTaxableIncome.amount,
-    specialTaxRate: regularTaxRate,
-    capitalResultAmount: securitiesCapitalResult.amount,
-    capitalLossOffsetRoom: securitiesIncome.amount,
-    securitiesIncomeForeignTax,
-  });
+  const currentTaxWith = (foreignTaxOf: (kind: ForeignTaxWithheld) => number) =>
+    computeCurrentTax({
+      taxableIncomeAmount,
+      taxRate,
+      specialTaxableIncomeAmount: specialTaxableIncome.amount,
+      specialTaxRate: regularTaxRate,
+      capitalResultAmount: securitiesCapitalResult.amount,
+      capitalLossOffsetRoom: securitiesIncome.amount,
+      securitiesIncomeForeignTax: foreignTaxWithheld.map((kind, index) => ({
+        income: securitiesIncomeAmounts[index],
+        foreignTax: foreignTaxOf(kind),
+        withholdingTaxCategoryId: kind.withholdingTaxCategoryId,
+      })),
+    });
+  const correctTax = currentTaxWith(kind => kind.foreignTax);
+  // A locked year was reported with everything on the withholding categories credited as foreign
+  // tax, and stays so: what it would be is only named
+  const currentTax = yearLocked ? currentTaxWith(kind => kind.balance) : correctTax;
+  const lockedForeignTaxCredit: LockedForeignTaxCredit | null = yearLocked
+    ? {
+        foreignTaxCredit: correctTax.foreignTaxCredit,
+        currentTaxExpense: correctTax.currentTaxExpense,
+        reportedForeignTaxCredit: currentTax.foreignTaxCredit,
+        reportedCurrentTaxExpense: currentTax.currentTaxExpense,
+      }
+    : null;
 
   const donationsTaxCredit = computeDonationsTaxCredit({
     year,
@@ -573,6 +586,11 @@ export async function calculateTaxAmounts(
     /** The year's tax after the credit for donations; before the foreign tax credit */
     currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
     donationsTaxCredit,
+    foreignTaxCreditWarnings: foreignTaxCreditWarnings(
+      year,
+      foreignTaxWithheld,
+      lockedForeignTaxCredit,
+    ),
   };
 }
 
@@ -773,9 +791,10 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
  *
  * Foreign tax withheld on securities income (`securitiesIncomeForeignTax`) is credited against the
- * Israeli tax on that kind of income, up to that tax. The income whose tax the credit covers
- * (the credit ÷ the rate) is not offset by the capital loss: the offset would save no tax there,
- * and would use up loss that can be carried forward.
+ * Israeli tax on that kind of income, up to that tax. Israeli tax withheld on it is no part of it:
+ * that is a payment on account, and changes neither the credit nor the loss offset. The income
+ * whose tax the credit covers (the credit ÷ the rate) is not offset by the capital loss: the offset
+ * would save no tax there, and would use up loss that can be carried forward.
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
