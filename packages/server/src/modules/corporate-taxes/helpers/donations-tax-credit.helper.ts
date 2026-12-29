@@ -13,11 +13,10 @@
  * - The credit is taken off the tax due for the year, so it is never more than that tax. The section
  *   says nothing of carrying forward a credit that is under the ceiling and over the tax.
  *
- * TO CONFIRM WITH THE ACCOUNTANT: that a loss year has a ceiling of 0; that the foreign tax credit
- * is used before this one; that the 30% is of the income at every rate, without setting a loss at
- * one rate against income at another. The joint ceiling with R&D participation (section 46A) is not
- * checked. Whether an institution is approved under section 46 is not in the books: every donation
- * booked is taken to be to an approved one.
+ * The text of the Ordinance was read in a consolidation that is not official (Hebrew Wikisource).
+ *
+ * Open assumptions are marked `TODO(section 46)` next to the logic they govern, here and at the
+ * callers: check them with the accountant when a real case comes up.
  */
 export interface DonationsCreditYearAmounts {
   /** Only donations of more than this in the year earn the credit */
@@ -33,6 +32,8 @@ export interface DonationsCreditYearAmounts {
  *
  * A year that is not here gets no credit and a warning: add it from the year's booklet, never by
  * extending the last one.
+ *
+ * TODO(section 46): add 2027 when the Tax Authority publishes its amounts.
  */
 export const DONATIONS_CREDIT_AMOUNTS_BY_YEAR: Readonly<
   Partial<Record<number, DonationsCreditYearAmounts>>
@@ -99,9 +100,14 @@ export function computeDonationsTaxCredit({
     return { credit: 0, uncreditedDonations: total, amountsMissing: false, warnings };
   }
 
+  // TODO(section 46): assumed that a loss year has a ceiling of 0, so all its donations are above it
+  // TODO(section 46): the joint 50% ceiling with R&D participation (section 46A) is not checked
   const ceiling = toCents(Math.min(Math.max(0, taxableIncome) * TAXABLE_INCOME_SHARE, amounts.cap));
   const underCeiling = Math.min(total, ceiling);
   const aboveCeiling = toCents(total - underCeiling);
+  // TODO(section 46): what is above the ceiling may be credited in the next three tax years. That is
+  // not implemented, and neither are fields 070 (donations) and 069 (earlier years' excess) of
+  // form 1214
   if (aboveCeiling > 0) {
     warnings.push(
       `Donations of ${aboveCeiling} in ${year} are above the ceiling of the section 46 tax credit, ${ceiling}, and earn no credit this year. The law lets them be credited in the next three tax years, but the system does not carry them forward: keep the amount for the accountant`,

@@ -536,13 +536,18 @@ export async function calculateTaxAmounts(
     securitiesIncomeForeignTax,
   });
 
-  // at the regular rate also for a preferred enterprise: section 46 names the rate of section
-  // 126(a), whatever rate the income is taxed at
   const donationsTaxCredit = computeDonationsTaxCredit({
     year,
+    // TODO(section 46): every booked donation is taken to be to an approved institution, as the books
+    // do not say
     donations: donations.amount,
+    // TODO(section 46): assumed that the 30% ceiling is of the income at both rates, without netting
+    // a loss at one rate against income at the other
     taxableIncome: totalTaxableIncome(currentTax.taxBaskets),
+    // TODO(section 46): assumed that the foreign tax credit is used before this one
     taxDue: currentTax.currentTaxExpense - currentTax.foreignTaxCredit,
+    // TODO(section 46): assumed for a preferred enterprise too, as the section names the rate of
+    // section 126(a), whatever rate the income is taxed at
     corporateTaxRate: regularTaxRate,
   });
 

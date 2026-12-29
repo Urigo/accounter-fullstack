@@ -267,7 +267,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
 
     // The credit for donations lowers the tax itself, so the tax is booked after it. It is computed
     // here again, as a carried loss leaves less income for its ceiling and less tax to credit than
-    // the tax report shows
+    // the tax report shows. The `TODO(section 46)` assumptions in `calculateTaxAmounts` hold here too
     const donationsTaxCredit = computeDonationsTaxCredit({
       year,
       donations: donations.amount,
