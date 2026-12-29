@@ -12,6 +12,9 @@ REPLAY_POSTGRES_PORT=5432 yarn ledger:replay --source accounter_prod_20261209_09
 It runs each version of the code over every charge of the source and compares what they make of
 them. The report opens in a browser: `report.html` in the output folder.
 
+For what a change does to the tax reports built on those ledgers, see
+[tax reports replay](taxes-replay.md).
+
 > **A replay of a production copy holds real data.** Its output folder is outside the repo, and
 > nothing in it (ids, amounts, names) goes into code, tests, PRs, issues or chat. See
 > [Handling the data](prod-db-local-copy.md#handling-the-data). The one exception is `shapes.json`,
