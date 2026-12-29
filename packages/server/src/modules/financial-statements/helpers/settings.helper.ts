@@ -79,6 +79,8 @@ const subtotalRow = z
     labelWhenNegative: label.optional(),
     side,
     terms,
+    /** print the subtotal only when more than one of the rows it adds up prints */
+    onlyWithSeveralRows: z.boolean().optional(),
   })
   .strict();
 

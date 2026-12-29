@@ -491,8 +491,8 @@ export function roundColumn(
  * and the other subtotals. The items between them take the difference.
  *
  * The result always holds. The others hold in this order, as long as the rows can still add up:
- * first the subtotals the result is made of (the profit before tax), then the rest, from the last
- * one up. One does not hold where a subtotal adds up other subtotals and no item between them has
+ * first the subtotals the result is made of, in the order of the rows (the profit before tax, then
+ * a subtotal of the taxes), then the rest, from the last one up. One does not hold where a subtotal adds up other subtotals and no item between them has
  * agorot to take the difference. An override of the result is left to decide what its other place
  * prints.
  */
@@ -543,12 +543,11 @@ function heldFigures(
     );
   const resultRow = sumRows.find(row => row.key === resultKey);
   const ofResult = new Set(resultRow?.terms.map(term => term.key));
-  const others = sumRows
-    .filter(row => row.key !== resultKey && !held.has(row.key))
-    .toReversed()
-    .toSorted(
-      (first, second) => Number(ofResult.has(second.key)) - Number(ofResult.has(first.key)),
-    );
+  const free = sumRows.filter(row => row.key !== resultKey && !held.has(row.key));
+  const others = [
+    ...free.filter(row => ofResult.has(row.key)),
+    ...free.filter(row => !ofResult.has(row.key)).toReversed(),
+  ];
   const all = new Map([...held, ...others.map(({ key }) => [key, ownOf(key)] as const)]);
   if (unmetWith(all) === 0) {
     return all;

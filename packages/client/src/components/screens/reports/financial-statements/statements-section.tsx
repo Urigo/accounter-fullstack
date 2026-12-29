@@ -23,6 +23,7 @@ import {
   setLabelWhenNegative,
   setLinks,
   setNoteKey,
+  setOnlyWithSeveralRows,
   setRowLabel,
   setSplitBy,
   setSplitBySignTo,
@@ -422,6 +423,7 @@ type SumRowProps = {
   row: StatementSumRow;
   labels: ReadonlyMap<string, string>;
   onLabelChange: (label: string) => void;
+  onOnlyWithSeveralRowsChange: (only: boolean) => void;
 };
 
 /**
@@ -429,7 +431,12 @@ type SumRowProps = {
  * structure dialog. A subtotal may have no caption, and then prints as a figure alone under the
  * rows it adds up; a total needs one.
  */
-function SumRow({ row, labels, onLabelChange }: SumRowProps): ReactElement {
+function SumRow({
+  row,
+  labels,
+  onLabelChange,
+  onOnlyWithSeveralRowsChange,
+}: SumRowProps): ReactElement {
   const captionNeeded = row.kind === 'total' && row.label.trim() === '';
   return (
     <li
@@ -469,6 +476,15 @@ function SumRow({ row, labels, onLabelChange }: SumRowProps): ReactElement {
           </li>
         ))}
       </ul>
+      {row.kind === 'subtotal' && (
+        <Label className="mt-2">
+          <Checkbox
+            checked={row.onlyWithSeveralRows === true}
+            onCheckedChange={checked => onOnlyWithSeveralRowsChange(checked === true)}
+          />
+          {t('Print only when more than one of its rows prints')}
+        </Label>
+      )}
     </li>
   );
 }
@@ -530,6 +546,9 @@ export function StatementsSection({
             labels={labels}
             onLabelChange={label =>
               onChange(current => setRowLabel(current, statement, row.key, label))
+            }
+            onOnlyWithSeveralRowsChange={only =>
+              onChange(current => setOnlyWithSeveralRows(current, statement, row.key, only))
             }
           />
         );

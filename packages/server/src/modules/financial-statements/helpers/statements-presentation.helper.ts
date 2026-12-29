@@ -54,7 +54,7 @@ export type TextFinding = {
 };
 
 /** Where the prior-year figure of a row comes from (`spec.md`, "Prior year"). */
-export type PriorFigureSource = 'override' | 'final' | 'books';
+export type PriorFigureSource = 'override' | 'final' | 'books' | 'terms';
 
 /** The prior-year figure of a row that prints, and what the books give for it. */
 export type PrintedPrior = {
@@ -144,10 +144,14 @@ const negated = (figure: Figure): Figure => {
 const isSum = (row: StatementRow): row is StatementSumRow =>
   row.kind === 'subtotal' || row.kind === 'total';
 
+const printsOnlyWithSeveralRows = (row: StatementSumRow): boolean =>
+  row.kind === 'subtotal' && row.onlyWithSeveralRows === true;
+
 /**
  * The rows of a statement that print. An item or note row prints when it shows a figure in a year
  * that prints (or is marked `alwaysShow`); a subtotal when a row it adds up prints, or it shows a
- * figure itself; a total always; a heading when an item prints under it, before the next heading
+ * figure itself, and one marked `onlyWithSeveralRows` when more than one row it adds up prints; a
+ * total always; a heading when an item prints under it, before the next heading
  * or sum. A statement with no template has no figures, and prints every row.
  */
 function printedRows(
@@ -183,14 +187,13 @@ function printedRows(
       return false;
     }
     deciding.add(row.key);
-    const prints =
-      row.kind === 'total' ||
-      !current ||
-      showsFigure(row.key) ||
-      row.terms.some(term => {
-        const termRow = byKey.get(term.key);
-        return !!termRow && (isSum(termRow) ? sumPrints(termRow) : printed.has(termRow.key));
-      });
+    const termPrints = (term: { key: string }): boolean => {
+      const termRow = byKey.get(term.key);
+      return !!termRow && (isSum(termRow) ? sumPrints(termRow) : printed.has(termRow.key));
+    };
+    const prints = printsOnlyWithSeveralRows(row)
+      ? row.terms.filter(termPrints).length > 1
+      : row.kind === 'total' || !current || showsFigure(row.key) || row.terms.some(termPrints);
     deciding.delete(row.key);
     if (prints) {
       printed.add(row.key);
@@ -298,11 +301,48 @@ export function presentStatements(computation: StatementsComputation): Statement
   };
   const booksPrior = (statement: StatementKey, key: string): number =>
     amountsOf(computation.prior, statement)?.amounts.get(key) ?? 0;
-  /** A statement with no template has no figures, in either year. */
-  const statementPrior = (statement: StatementKey, key: string) =>
-    amountsOf(current, statement)
-      ? priorOf(key, booksPrior(statement, key), priorShown(key, booksPrior(statement, key)))
-      : null;
+  /**
+   * The prior-year figure of a row of a statement. A statement with no template has no figures, in
+   * either year.
+   *
+   * A subtotal that prints only over several rows may have been left out of the finalized
+   * statements, or stand unseen under a row that is overridden: it then adds up the prior figures
+   * of its rows as they print, not the books.
+   */
+  const statementPrior = (
+    statement: StatementKey,
+    key: string,
+    /** the subtotals being added up: validation refuses one that adds itself up */
+    within: readonly string[] = [],
+  ): ReturnType<typeof priorOf> => {
+    if (!amountsOf(current, statement)) {
+      return null;
+    }
+    const books = booksPrior(statement, key);
+    const prior = priorOf(key, books, priorShown(key, books));
+    const row = statements[statement].find(candidate => candidate.key === key);
+    if (
+      prior?.source !== 'books' ||
+      !row ||
+      !isSum(row) ||
+      !printsOnlyWithSeveralRows(row) ||
+      within.includes(key)
+    ) {
+      return prior;
+    }
+    let exact = 0;
+    let shown = 0;
+    let onlyBooks = true;
+    for (const term of row.terms) {
+      const termPrior = statementPrior(statement, term.key, [...within, key]);
+      if (termPrior) {
+        exact += term.sign * agorotOf(termPrior.figure.exact);
+        shown += term.sign * termPrior.figure.shown;
+        onlyBooks &&= termPrior.source === 'books';
+      }
+    }
+    return onlyBooks ? prior : { figure: figureOf(exact, '-', shown), source: 'terms', remark: '' };
+  };
 
   // The retained earnings open the year at the figure the prior year closed with in print: the
   // one its column shows here, or the one its own statements printed. A figure the opening

@@ -110,6 +110,8 @@ type Row =
       labelWhenNegative?: string
       side: 'debit' | 'credit'
       terms: { key: string; sign: 1 | -1 }[]
+      /** a subtotal only: print it when more than one of its terms prints */
+      onlyWithSeveralRows?: boolean
     }
 
 type NoteRow = {
@@ -226,13 +228,15 @@ A starter preset gives the usual layout of a small Israeli company (the standard
 links and empty texts). Its non-current assets are such lines of their own, under no heading and in
 no subtotal. Its suppliers row is not split by sign: suppliers that were paid ahead are netted with
 those that are owed. The debtors note keeps a row for advances to suppliers, which prints only once
-the suppliers row is given `splitBySignTo: 'debtors.supplierAdvances'`. The income tax row points at
-the income tax note. A year's settings are started once, by `initializeFinancialStatementsSettings`:
-from the latest earlier year that has settings, or the year the caller names (`fromYear`, earlier or
-later), with every note to be reviewed again and the prior-year overrides, the two dates and the
-template choice cleared; from the preset when there is no such year, and when the caller asks for it
-(`fromStandardLayout: true`) although an earlier year has settings. `fromYear` and
-`fromStandardLayout` together are refused.
+the suppliers row is given `splitBySignTo: 'debtors.supplierAdvances'`. The income tax row and the
+deferred taxes row after it point at the income tax note. A subtotal adds the two up, and the year's
+result is the profit before tax less that subtotal; it has `onlyWithSeveralRows`, so with no
+deferred taxes the statement prints one tax line. A year's settings are started once, by
+`initializeFinancialStatementsSettings`: from the latest earlier year that has settings, or the year
+the caller names (`fromYear`, earlier or later), with every note to be reviewed again and the
+prior-year overrides, the two dates and the template choice cleared; from the preset when there is
+no such year, and when the caller asks for it (`fromStandardLayout: true`) although an earlier year
+has settings. `fromYear` and `fromStandardLayout` together are refused.
 
 Initializing then links each item and note row that has no nodes yet to the template heading with
 the same label (the heading's Hebrew text, else its text; white space is trimmed and collapsed),
@@ -243,9 +247,9 @@ rest.
 
 A preset row that was renamed is also found by the caption it had before, when no heading has its
 label: the finance row, now "הכנסות (הוצאות) מימון, נטו", still links to a heading named "הכנסות
-מימון, נטו". These other names belong to the preset (`STARTER_LINK_NAMES`), are used for linking
-only, and are not stored in the settings. Only items and note rows are linked, so a renamed subtotal
-or total has none.
+מימון, נטו". The deferred taxes row, "מיסים נדחים", is also found as "מסים נדחים". These other names
+belong to the preset (`STARTER_LINK_NAMES`), are used for linking only, and are not stored in the
+settings. Only items and note rows are linked, so a renamed subtotal or total has none.
 
 ## How an amount is computed
 
@@ -334,8 +338,8 @@ the template is missing.
   written the way this year's settings say. An item or note row that is zero in every printed year
   is left out, unless `alwaysShow`.
 - **Headings and sums.** A heading prints when an item prints under it, before the next heading,
-  subtotal or total. A subtotal prints when one of its terms prints or it shows a figure itself. A
-  total always prints.
+  subtotal or total. A subtotal prints when one of its terms prints or it shows a figure itself; one
+  with `onlyWithSeveralRows`, only when more than one of its terms prints. A total always prints.
 - **Notes.** A note whose blocks are all breakdowns of items that are left out is left out too; in a
   note that prints, the breakdown of such an item is skipped. Notes are numbered in the order of the
   settings, counting only the notes that print, and the statements' note column takes its numbers
@@ -445,7 +449,8 @@ the note rows takes the shekel. Text and tables that were typed into a note prin
   between them can print.
 - The one place a subtotal can print the other whole shekel is where a profit adds up subtotals
   only, with no item between them that has agorot. The profit before tax and the result hold there,
-  and the subtotals above give way.
+  and the other subtotals give way: a subtotal of the taxes under the profit before tax, or the
+  subtotals above it.
 - Line 100 of form 6111 is the profit before tax as the sum of lines that the form rounds one by
   one, so it can still differ. The form rounds each amount as the statements round a profit.
 
@@ -527,6 +532,11 @@ falls to the third source; an amount of under a shekel is then nothing, as it wa
 rounded. So is one of under two shekels in the retained earnings or the equity that counts them,
 which may have carried a shekel to nothing. When the books give it a figure that prints, the
 `prior-year` check fails and names it.
+
+A subtotal with `onlyWithSeveralRows` is left out of a year that printed one of its rows. When the
+finalized statements did not print it, or one of its rows is overridden, its prior figure is the sum
+of the prior figures of its rows, and no check names it. An override of its own, or a figure the
+finalized statements printed for it, comes first.
 
 The document says where its prior year came from (`priorSource`): `finalized` when the prior year
 has a finalized copy, else `books`, else `none`. It is `none`, and no row has a prior figure, when
@@ -821,12 +831,12 @@ captions over the columns. The auditor's signature line is the same line the sig
 that has settings, each of the nearest six later years that has them (a year started after the ones
 that follow it), and the standard layout, always. The business's own layout is the first choice.
 
-**Settings.** The forms cover the links, the labels (a subtotal's may be empty), the split by sign
-and how it is decided, the notes and their blocks (a table's total row and upper header level
-included), the retained earnings movement and whether its dividend is in brackets, the prior-year
-amounts with their optional remarks, the wording (the captions, the line under each statement, the
-zero) and who signs, with the auditor's signature line. Rows are added and removed, and the terms of
-a sum changed, in the whole settings as JSON.
+**Settings.** The forms cover the links, the labels (a subtotal's may be empty), whether a subtotal
+prints only over several rows, the split by sign and how it is decided, the notes and their blocks
+(a table's total row and upper header level included), the retained earnings movement and whether
+its dividend is in brackets, the prior-year amounts with their optional remarks, the wording (the
+captions, the line under each statement, the zero) and who signs, with the auditor's signature line.
+Rows are added and removed, and the terms of a sum changed, in the whole settings as JSON.
 
 **While editing.** The settings are a draft in the browser until they are saved. Leaving the screen
 with unsaved changes asks first, and what is typed while a save is on its way stays as unsaved

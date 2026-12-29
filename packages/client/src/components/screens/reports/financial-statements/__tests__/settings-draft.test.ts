@@ -42,6 +42,7 @@ import {
   setLabelWhenNegative,
   setLinks,
   setNoteKey,
+  setOnlyWithSeveralRows,
   setPriorOverrideAmount,
   setPriorOverrideRemark,
   setRowLabel,
@@ -152,6 +153,16 @@ describe('rows of a statement', () => {
     expect('alwaysShow' in item(setAlwaysShow(shown, 'balanceSheet', 'cash', false), 'cash')).toBe(
       false,
     );
+
+    const sumOf = (from: StatementsSettings) =>
+      from.statements.balanceSheet.find(row => row.key === 'currentAssets')!;
+    const several = setOnlyWithSeveralRows(settings, 'balanceSheet', 'currentAssets', true);
+    expect(sumOf(several)).toMatchObject({ onlyWithSeveralRows: true });
+    expect(sumOf(setOnlyWithSeveralRows(several, 'balanceSheet', 'currentAssets', false))).toEqual(
+      sumOf(settings),
+    );
+    // a total always prints, so the setting is not for it
+    expect(setOnlyWithSeveralRows(settings, 'profitAndLoss', 'netProfit', true)).toEqual(settings);
 
     const unsplit = setSplitBySignTo(settings, 'balanceSheet', 'suppliers', null);
     expect('splitBySignTo' in item(unsplit, 'suppliers')).toBe(false);
