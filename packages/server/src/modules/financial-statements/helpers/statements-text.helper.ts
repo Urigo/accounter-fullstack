@@ -69,13 +69,17 @@ export function shownText(whole: number, zero: ZeroText = '-'): string {
 }
 
 /**
- * The printed figure of an amount in agorot. The amount is rounded on its own, half away from
- * zero, once for each of the two: to whole agorot for `exact`, and to whole shekels for `shown`.
- * `shown` is not rounded from `exact`.
+ * The printed figure of an amount in agorot: to whole agorot for `exact`, and the whole shekels it
+ * prints for `shown`. `shown` is never rounded from `exact`. It is given by the rounding of the
+ * column the figure is in (`statements-rounding.helper.ts`), which makes the printed figures add
+ * up; without one, the amount is rounded on its own, half away from zero.
  */
-export function figureOf(agorot: number, zero: ZeroText = '-'): Figure {
+export function figureOf(
+  agorot: number,
+  zero: ZeroText = '-',
+  shown: number = wholeShekels(agorot),
+): Figure {
   const exact = wholeAgorot(agorot);
-  const shown = wholeShekels(agorot);
   return { exact: exact / 100, shown, text: shownText(shown, zero) };
 }
 

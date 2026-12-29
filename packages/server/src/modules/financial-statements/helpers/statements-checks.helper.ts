@@ -22,6 +22,7 @@ import {
   LEDGER_DIFFERENCE_LIMIT,
   sameAmount,
   wholeAgorot,
+  wholeShekels,
   wholeText,
 } from './statements-text.helper.js';
 
@@ -534,6 +535,106 @@ function checkRetainedEarnings({ computation, presentation }: Context): ModelChe
   };
 }
 
+/**
+ * The retained earnings at 1 January against the retained earnings at 31 December of the year
+ * before: the closing balance the finalized statements of that year printed, or, when it is not
+ * finalized, the closing balance of its movement as the books give it. The amounts are compared,
+ * and so are the figures as they print. (`retained-earnings` is another thing: that the movement
+ * of a year ends at the balance sheet of the same year.)
+ */
+function checkOpeningRetainedEarnings({ computation, presentation }: Context): ModelCheck {
+  const key = 'opening-retained-earnings';
+  const { year, settings } = computation.input;
+  const priorYear = year - 1;
+  const { retainedEarnings } = settings;
+  if (!retainedEarnings) {
+    return {
+      key,
+      status: 'INFO',
+      message:
+        'The settings have no retained earnings movement, so its opening balance is not checked against the prior year.',
+      details: [],
+    };
+  }
+  const opening = computation.current.roll?.opening ?? null;
+  if (!computation.claims.balanceSheet || !computation.claims.profitAndLoss || opening === null) {
+    return notChecked(key);
+  }
+  const movement = presentation.retainedEarnings?.rows ?? [];
+  const rowOf = (rowKey: string) => movement.find(row => row.key === rowKey);
+  const openingShown =
+    rowOf(RETAINED_EARNINGS_ROW_KEYS.opening)?.current?.shown ?? wholeShekels(opening);
+
+  const final = computation.priorFinal;
+  /** the closing balance of the prior year: agorot, and the whole shekels it prints */
+  let closing: { exact: number; shown: number };
+  if (final) {
+    const closedAt =
+      final.retainedEarnings?.rows.find(row => row.key === RETAINED_EARNINGS_ROW_KEYS.closing)
+        ?.current ?? printedCurrentRows(final).get(retainedEarnings.balanceSheetKey)?.figure;
+    if (!closedAt) {
+      return {
+        key,
+        status: 'INFO',
+        message: `The finalized statements of ${priorYear} print no retained earnings, so the opening balance of ${year} is not compared with them.`,
+        details: [],
+      };
+    }
+    closing = { exact: agorotOf(closedAt.exact), shown: closedAt.shown };
+  } else if (computation.priorHasFigures) {
+    const closedAt = computation.prior.roll?.closing ?? null;
+    if (closedAt === null) {
+      return notChecked(key);
+    }
+    closing = {
+      exact: closedAt,
+      // as the prior column prints it, when it prints
+      shown: rowOf(RETAINED_EARNINGS_ROW_KEYS.closing)?.prior?.shown ?? wholeShekels(closedAt),
+    };
+  } else {
+    return {
+      key,
+      status: 'PASS',
+      message: `There is no prior year to open from: the books have no figures up to the end of ${priorYear}.`,
+      details: [],
+    };
+  }
+
+  // The finalized copy printed whole agorot, so the books are compared as they would print.
+  const amountsDiffer = final
+    ? wholeAgorot(opening) !== closing.exact
+    : !sameAmount(opening, closing.exact);
+  const difference = exactText(Math.abs(opening - closing.exact));
+  const shownDifference = wholeText(Math.abs(openingShown - closing.shown));
+  const problems: string[] = [];
+  if (amountsDiffer) {
+    problems.push(
+      final
+        ? `The retained earnings open ${year} at ${exactText(opening)} and closed ${priorYear} at ${exactText(closing.exact)}, a difference of ${difference}; the closing balance is the one the finalized statements of ${priorYear} printed.`
+        : `The retained earnings open ${year} at ${exactText(opening)} and closed ${priorYear} at ${exactText(closing.exact)}, a difference of ${difference}; the closing balance is computed from the books of ${priorYear}, which is not finalized.`,
+    );
+  }
+  if (openingShown !== closing.shown) {
+    problems.push(
+      final
+        ? `The opening balance of the retained earnings prints ${wholeText(openingShown)} for ${year} and the closing balance printed ${wholeText(closing.shown)} for ${priorYear}, a difference of ${shownDifference}; the closing balance is the one the finalized statements of ${priorYear} printed.`
+        : `The opening balance of the retained earnings prints ${wholeText(openingShown)} for ${year} and the closing balance prints ${wholeText(closing.shown)} for ${priorYear}, a difference of ${shownDifference}; the closing balance is computed from the books of ${priorYear}, which is not finalized.`,
+    );
+  }
+  if (problems.length > 0) {
+    const [message, ...details] = problems;
+    return { key, status: 'FAIL', message: message!, details };
+  }
+  return {
+    key,
+    status: 'PASS',
+    message: final
+      ? `The retained earnings open ${year} at ${exactText(opening)}, the closing balance the finalized statements of ${priorYear} printed.`
+      : `The retained earnings open ${year} at ${exactText(opening)}, the closing balance of ${priorYear} as computed from the books; ${priorYear} is not finalized.`,
+    details: [],
+  };
+}
+
 function checkProfitEqualsLedger({ computation }: Context): ModelCheck {
   const { settings, accounts, year } = computation.input;
   const rows = settings.statements.profitAndLoss;
@@ -692,16 +793,27 @@ function checkNotesReviewed({ computation, presentation }: Context): ModelCheck 
 }
 
 function checkShownSums({ computation, presentation }: Context): ModelCheck {
-  const { settings } = computation.input;
-  const problems: string[] = [];
-  /** @param terms how many figures were added up: each can be half a shekel off, as the sum can */
+  const { settings, year: currentYear } = computation.input;
+  // What this document rounds must add up. A prior column that prints the figures of the
+  // finalized statements, or overrides, prints them as they are, and is listed for information.
+  const failures: string[] = [];
+  const priorWarnings: string[] = [];
+  const isAsPresented = (year: number): boolean =>
+    year !== currentYear && presentation.priorIsPresented;
+  /** @param terms how many figures were added up */
   const compare = (label: string, year: number, parts: number, figure: number, terms: number) => {
-    // A larger gap is not rounding. The books cannot produce one; the prior-year check names it.
-    if (parts !== figure && Math.abs(parts - figure) <= terms) {
-      problems.push(
-        `"${label}" in ${year}: the printed rows add up to ${wholeText(parts)} and the printed figure is ${wholeText(figure)}, a difference of ${wholeText(Math.abs(parts - figure))}.`,
-      );
+    if (parts === figure) {
+      return;
     }
+    // A larger gap in a column that is printed as it is, is not rounding: the prior-year check
+    // names it.
+    if (isAsPresented(year) && Math.abs(parts - figure) > terms) {
+      return;
+    }
+    const problems = isAsPresented(year) ? priorWarnings : failures;
+    problems.push(
+      `"${label}" in ${year}: the printed rows add up to ${wholeText(parts)} and the printed figure is ${wholeText(figure)}, a difference of ${wholeText(Math.abs(parts - figure))}.`,
+    );
   };
 
   for (const column of presentation.printedColumns) {
@@ -738,6 +850,44 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
     }
   }
 
+  // A figure that prints in two places prints the same in both: the retained earnings in the
+  // balance sheet and at the end of the movement, the result in the profit and loss and in the
+  // movement. Compared where the exact amounts are the same; the other checks name them otherwise.
+  const { retainedEarnings } = settings;
+  if (retainedEarnings && computation.claims.balanceSheet && computation.claims.profitAndLoss) {
+    const rowLabel = (statement: StatementKey, key: string): string =>
+      settings.statements[statement].find(row => row.key === key)?.label ?? key;
+    for (const exact of presentation.columns) {
+      const column = presentation.printedColumns.find(({ year }) => year === exact.year);
+      if (!column?.roll || !exact.roll) {
+        continue;
+      }
+      const problems = isAsPresented(exact.year) ? priorWarnings : failures;
+      const balance = column.shown('balanceSheet', retainedEarnings.balanceSheetKey);
+      const balanceExact = exact.balanceSheet?.amounts.get(retainedEarnings.balanceSheetKey) ?? 0;
+      if (
+        balance !== null &&
+        exact.roll.closing !== null &&
+        sameAmount(exact.roll.closing, balanceExact) &&
+        balance !== column.roll.closing
+      ) {
+        problems.push(
+          `In ${exact.year} the retained earnings movement prints a closing balance of ${wholeText(column.roll.closing)}, and the balance sheet prints ${wholeText(balance)} for "${rowLabel('balanceSheet', retainedEarnings.balanceSheetKey)}".`,
+        );
+      }
+      const result = column.shown('profitAndLoss', retainedEarnings.profitKey);
+      const resultAsCredit =
+        result === null
+          ? null
+          : asCredit(settings.statements.profitAndLoss, retainedEarnings.profitKey, result);
+      if (resultAsCredit !== null && resultAsCredit !== column.roll.profit) {
+        problems.push(
+          `In ${exact.year} the retained earnings movement prints a result of ${wholeText(column.roll.profit)}, and the profit and loss statement prints ${wholeText(resultAsCredit)} for "${rowLabel('profitAndLoss', retainedEarnings.profitKey)}".`,
+        );
+      }
+    }
+  }
+
   const items = itemsOf(computation);
   for (const note of presentation.printedNotes) {
     for (const block of note.blocks) {
@@ -761,14 +911,29 @@ function checkShownSums({ computation, presentation }: Context): ModelCheck {
     }
   }
 
+  if (failures.length > 0) {
+    return {
+      key: 'shown-sums',
+      status: 'FAIL',
+      message:
+        'Some printed figures do not add up to their printed total, and rounding could not make them: the amounts themselves do not add up, or a figure that is fixed stands in the way.',
+      details: [...failures, ...priorWarnings],
+    };
+  }
+  if (priorWarnings.length > 0) {
+    return {
+      key: 'shown-sums',
+      status: 'INFO',
+      message:
+        'Some prior-year figures do not add up to their printed total: they are printed as the finalized statements or the overrides have them, and are not rounded again.',
+      details: priorWarnings,
+    };
+  }
   return {
     key: 'shown-sums',
-    status: problems.length > 0 ? 'INFO' : 'PASS',
-    message:
-      problems.length > 0
-        ? 'Some printed figures do not add up to their printed total, because each figure is rounded on its own.'
-        : 'Every printed total equals the sum of its printed rows.',
-    details: problems,
+    status: 'PASS',
+    message: 'Every printed total equals the sum of its printed rows.',
+    details: [],
   };
 }
 
@@ -914,7 +1079,7 @@ function priorColumnProblems({ computation, presentation }: Context): string[] {
 }
 
 function checkPriorYear({ computation, presentation }: Context): ModelCheck {
-  const { year, settings } = computation.input;
+  const { year } = computation.input;
   const priorYear = year - 1;
   const final = computation.priorFinal;
   const key = 'prior-year';
@@ -951,19 +1116,6 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
   }
 
   const problems: string[] = [];
-  const opening = computation.current.roll?.opening ?? null;
-  const closingThen = final.retainedEarnings?.rows.find(
-    row => row.key === RETAINED_EARNINGS_ROW_KEYS.closing,
-  )?.current;
-  if (settings.retainedEarnings && opening !== null && closingThen) {
-    const closing = agorotOf(closingThen.exact);
-    // The copy printed whole agorot, so the books are compared as they would print.
-    if (wholeAgorot(opening) !== closing) {
-      problems.push(
-        `The retained earnings of ${year} open at ${exactText(opening)} in the books, and the finalized statements of ${priorYear} closed at ${exactText(closing)}, a difference of ${exactText(Math.abs(opening - closing))}.`,
-      );
-    }
-  }
   // A row the finalized statements printed and this year's do not: deleted, or given another key.
   if (presentation.hasComparatives) {
     for (const [rowKey, { label, figure }] of printedCurrentRows(final)) {
@@ -1010,7 +1162,7 @@ function checkPriorYear({ computation, presentation }: Context): ModelCheck {
   return {
     key,
     status: overrideWarnings.length > 0 ? 'INFO' : 'PASS',
-    message: `The prior-year figures are those the finalized statements of ${priorYear} printed, and the year opens at their closing retained earnings.`,
+    message: `The prior-year figures are those the finalized statements of ${priorYear} printed.`,
     details: overrideWarnings,
   };
 }
@@ -1025,6 +1177,7 @@ export function checkStatements(
     checkAllPlaced(context),
     checkBalanceSheetEqual(context),
     checkRetainedEarnings(context),
+    checkOpeningRetainedEarnings(context),
     checkProfitEqualsLedger(context),
     checkNoteTotals(context),
     checkPriorYear(context),

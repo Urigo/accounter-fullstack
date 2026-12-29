@@ -13,6 +13,7 @@ import { createBusiness, createFinancialAccount, createTaxCategory } from '../fa
 import { copyAdminContext } from './admin-context-builder.js';
 import { TestDatabase } from './db-setup.js';
 import { insertFixture } from './fixture-loader.js';
+import { ensureUserAccount } from './seed-helpers.js';
 import { qualifyTable } from './test-db-config.js';
 
 /** Who sends a request. */
@@ -241,6 +242,7 @@ export function payrollBusiness(suite: string) {
       [ACCOUNTANT_USER, 'accountant'],
       [EMPLOYEE_USER, 'employee'],
     ]) {
+      await ensureUserAccount(client, userId);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3)`,

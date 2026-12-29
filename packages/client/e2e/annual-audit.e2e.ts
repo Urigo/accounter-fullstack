@@ -24,6 +24,9 @@ const YEAR = 2021;
 const AUDIT = `/workflows/annual-audit/${YEAR}`;
 /** A later year, with a ledger record on an account that has no sort code; the seeded books start after it. */
 const LEDGER_YEAR = 2023;
+/** A year whose only charge is the one the step 4 test generates. */
+const CHARGES_YEAR = 2019;
+const generatedCharge = `Revaluation charge for ${CHARGES_YEAR}-12-31`;
 const unsorted = `unsorted ${run}`;
 const sortCode = { key: 100_000 + (Date.now() % 800_000), name: `expenses ${run}` };
 
@@ -52,6 +55,19 @@ const completed = async (page: Page): Promise<number> =>
         .innerText()
     ).split(' ')[0],
   );
+
+/** The charge the step 4 test generates, with all that hangs on it. */
+async function removeGeneratedCharge(): Promise<void> {
+  const generated = `SELECT id FROM accounter_schema.charges WHERE user_description = $1`;
+  for (const table of ['year_end_financial_charges', 'charge_tags', 'ledger_records']) {
+    await inDatabase(`DELETE FROM accounter_schema.${table} WHERE charge_id IN (${generated})`, [
+      generatedCharge,
+    ]);
+  }
+  await inDatabase(`DELETE FROM accounter_schema.charges WHERE user_description = $1`, [
+    generatedCharge,
+  ]);
+}
 
 let sent: ReturnType<typeof trackUrqlOperations>;
 let operations: string[];
@@ -98,9 +114,22 @@ test.beforeAll(async () => {
      ON CONFLICT (owner_id, year) DO UPDATE SET balances = EXCLUDED.balances`,
     [LEDGER_YEAR, unsorted],
   );
+  await removeGeneratedCharge();
+  // Every generated year-end charge carries this tag.
+  await inDatabase(
+    `INSERT INTO accounter_schema.tags (name, owner_id)
+     SELECT 'financial', owner_id
+     FROM (SELECT owner_id FROM accounter_schema.charges WHERE user_description = $1 LIMIT 1) c
+     WHERE NOT EXISTS (
+       SELECT FROM accounter_schema.tags t WHERE t.name = 'financial' AND t.owner_id = c.owner_id
+     )`,
+    [TAGGABLE.descriptions[0]],
+  );
 });
 
 test.afterAll(async () => {
+  await removeGeneratedCharge();
+  await inDatabase(`DELETE FROM accounter_schema.tags WHERE name = $1`, ['financial']);
   // The other tests' charges have no ledger.
   await inDatabase(`DELETE FROM accounter_schema.ledger_records WHERE description = $1`, [
     unsorted,
@@ -262,4 +291,23 @@ test('step 3 is approved once each opening balance difference is explained', asy
 
   await page.reload();
   await expect(opening).toContainText('Completed');
+});
+
+test('step 4 checks the ledger of a charge as soon as it is generated', async ({ page }) => {
+  await page.goto(`/workflows/annual-audit/${CHARGES_YEAR}`);
+  const charges = step(page, '4. Generate Financial Charges');
+  await charges.getByRole('button').first().click();
+  const row = charges.locator('div.rounded-lg').filter({ hasText: /^Revaluation Charge/ });
+  await expect(row).toContainText('Missing');
+
+  await row.getByRole('button', { name: 'Generate', exact: true }).click();
+  // Nothing to revalue: its empty ledger is what a fresh generation gives.
+  await expect(row).toContainText('Up to date');
+  await expect(row.getByRole('link', { name: 'View' })).toBeVisible();
+  // The other required charge is still missing.
+  await expect(charges).toContainText('In Progress');
+
+  await page.reload();
+  await charges.getByRole('button').first().click();
+  await expect(row).toContainText('Up to date');
 });

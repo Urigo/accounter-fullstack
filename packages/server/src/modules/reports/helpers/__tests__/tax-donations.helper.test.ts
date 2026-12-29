@@ -46,7 +46,7 @@ function mockInjector(sessionContext: AdminContext): Injector {
       BusinessTripsProvider,
       {
         getBusinessTripsByDates: async () => [],
-        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [],
       },
     ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],

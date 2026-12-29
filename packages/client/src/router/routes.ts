@@ -179,10 +179,10 @@ export const BUSINESS_TABS = [
   'documents',
   'ledger',
   'balance',
+  'charts',
   'security',
   'contracts',
   'integrations',
-  'charts',
   'accounts',
   'admin',
   'admin-config',
@@ -201,10 +201,10 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   documents: t('Documents'),
   ledger: t('Ledger'),
   balance: t('Balance'),
+  charts: t('Charts'),
   security: t('Security'),
   contracts: t('Contracts'),
   integrations: t('Integrations'),
-  charts: t('Charts'),
   accounts: t('Accounts'),
   admin: t('Admin'),
   'admin-config': t('Admin Config'),
@@ -349,6 +349,9 @@ export const ROUTES = {
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/tax', year, referenceYears),
+    /** The tax adjustment report as the document that is signed: covering letter and table */
+    TAX_DOCUMENT: (year?: number) =>
+      year ? `/reports/tax/document?year=${year}` : '/reports/tax/document',
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',

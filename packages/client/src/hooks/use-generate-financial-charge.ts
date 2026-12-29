@@ -11,6 +11,7 @@ import {
 } from '../helpers/mutation-dedupe.js';
 import type { ResponseError } from '../helpers/response-error.js';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 import type { UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateBankDepositsRevaluationChargeMutation.graphql.js';
 import type { UseGenerateFinancialChargeGenerateDepreciationChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateDepreciationChargeMutation.graphql.js';
 import type { UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation } from '../relay/__generated__/UseGenerateFinancialChargeGenerateRecoveryReserveChargeMutation.graphql.js';
@@ -27,6 +28,12 @@ const generateRevaluationChargeMutation: MutationNode<UseGenerateFinancialCharge
   ) {
     generateRevaluationCharge(ownerId: $ownerId, date: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -38,6 +45,12 @@ const generateBankDepositsRevaluationChargeMutation: MutationNode<UseGenerateFin
   ) {
     generateBankDepositsRevaluationCharge(ownerId: $ownerId, date: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -49,6 +62,12 @@ const generateTaxExpensesChargeMutation: MutationNode<UseGenerateFinancialCharge
   ) {
     generateTaxExpensesCharge(ownerId: $ownerId, year: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -60,6 +79,12 @@ const generateDepreciationChargeMutation: MutationNode<UseGenerateFinancialCharg
   ) {
     generateDepreciationCharge(ownerId: $ownerId, year: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -71,6 +96,12 @@ const generateRecoveryReserveChargeMutation: MutationNode<UseGenerateFinancialCh
   ) {
     generateRecoveryReserveCharge(ownerId: $ownerId, year: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -82,6 +113,12 @@ const generateVacationReserveChargeMutation: MutationNode<UseGenerateFinancialCh
   ) {
     generateVacationReserveCharge(ownerId: $ownerId, year: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -93,6 +130,12 @@ const generateSecuritiesFairValueChargeMutation: MutationNode<UseGenerateFinanci
   ) {
     generateSecuritiesFairValueCharge(ownerId: $ownerId, year: $date) {
       id
+      yearEndSlot {
+        id
+        status
+        generatedWithErrors
+        failureReasons
+      }
     }
   }
 `;
@@ -125,11 +168,22 @@ type Variables<T extends FinancialChargeEnum> = {
               ? UseGenerateFinancialChargeGenerateSecuritiesFairValueChargeMutation['variables']
               : never);
 
+/** The new charge, with where its year-end slot stands: FAILED when its ledger was not generated */
+type GeneratedCharge = {
+  id: string;
+  yearEndSlot?: {
+    status: string;
+    generatedWithErrors: boolean;
+    failureReasons: readonly string[];
+  } | null;
+};
+
 type UseGenerateFinancialCharge = {
   fetching: boolean;
   /**
    * Resolves `true` when the charge exists once the call is over, so the caller should refresh:
-   * it was created, or the server refused it because the business already had it for the period.
+   * it was created (also when generating its ledger failed, which is said in a warning), or the
+   * server refused it because the business already had it for the period.
    */
   generateFinancialCharge: (variables: Variables<FinancialChargeEnum>) => Promise<boolean>;
 };
@@ -248,7 +302,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
         id: notificationId,
       });
 
-      let charge: { id: string } | undefined;
+      let charge: GeneratedCharge | undefined;
       let keepDedupeWindow = true;
 
       /**
@@ -370,6 +424,39 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
           }
           default:
             throw new Error(`Unknown financial charge type: ${type}`);
+        }
+        if (charge?.id && charge.yearEndSlot?.status === 'FAILED') {
+          // the charge was created, but its ledger is missing or incomplete: say which, and why
+          toast.warning(
+            charge.yearEndSlot.generatedWithErrors
+              ? t('Charge created, but its ledger was generated with errors')
+              : t('Charge created, but its ledger was not generated'),
+            {
+              id: notificationId,
+              description: ChargeLink({
+                chargeId: charge.id,
+                label:
+                  charge.yearEndSlot.failureReasons.map(reason => serverText(reason)).join(' ') ||
+                  t('Open the charge to see why'),
+              }),
+              duration: 100_000,
+              closeButton: true,
+            },
+          );
+          return true;
+        }
+        if (charge?.id && charge.yearEndSlot?.status === 'STALE') {
+          // generated, but what is stored is not what was generated: the store did not go through
+          toast.warning(t('Charge created, but its ledger was not stored'), {
+            id: notificationId,
+            description: ChargeLink({
+              chargeId: charge.id,
+              label: t('Open the charge and regenerate its ledger'),
+            }),
+            duration: 100_000,
+            closeButton: true,
+          });
+          return true;
         }
         if (charge?.id) {
           toast.success(t('Success'), {

@@ -4,7 +4,7 @@ import { preconnectHints, preconnectOrigins } from '../../preconnect-hints.js';
 describe('preconnectOrigins', () => {
   it('connects to the API and Auth0 in production', () => {
     expect(preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example' }, 'production')).toEqual([
-      'https://accounter.onrender.com',
+      'https://api.accounter.tax',
       'https://tenant.auth0.example',
     ]);
   });
@@ -24,13 +24,13 @@ describe('preconnectOrigins', () => {
   it('leaves Auth0 out under dev auth, which never asks it for a token', () => {
     expect(
       preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example', ALLOW_DEV_AUTH: '1' }, 'production'),
-    ).toEqual(['https://accounter.onrender.com']);
+    ).toEqual(['https://api.accounter.tax']);
   });
 
   it("leaves Auth0 out with Accounter's own sessions, where few still need it", () => {
     expect(
       preconnectOrigins({ AUTH0_DOMAIN: 'tenant.auth0.example', AUTH_SESSIONS: '1' }, 'production'),
-    ).toEqual(['https://accounter.onrender.com']);
+    ).toEqual(['https://api.accounter.tax']);
   });
 
   it('skips a relative API URL, which needs no connection of its own', () => {
@@ -47,7 +47,7 @@ describe('preconnectHints', () => {
     expect(tags).toEqual([
       {
         tag: 'link',
-        attrs: { rel: 'preconnect', href: 'https://accounter-staging.onrender.com', crossorigin: '' },
+        attrs: { rel: 'preconnect', href: 'https://api-staging.accounter.tax', crossorigin: '' },
         injectTo: 'head-prepend',
       },
       {
@@ -66,7 +66,7 @@ describe('preconnectHints', () => {
         tag: 'link',
         attrs: {
           rel: 'preconnect',
-          href: 'https://accounter.onrender.com',
+          href: 'https://api.accounter.tax',
           crossorigin: 'use-credentials',
         },
         injectTo: 'head-prepend',

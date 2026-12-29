@@ -9,7 +9,6 @@ import type {
   IGetDepreciationRecordsByIdsResult,
 } from '../../types.js';
 import { remainingAssetCost } from '../asset-depreciation.helper.js';
-import { validateDepreciationPercentage } from '../depreciation-categories.helper.js';
 import {
   checkDisposal,
   loadDisposalInputs,
@@ -178,21 +177,6 @@ describe('toDisposalInput', () => {
         proceeds: '3000',
       }),
     ).toMatchObject({ kind: 'SALE', refundMode: null, proceeds: 3000 });
-  });
-});
-
-describe('validateDepreciationPercentage', () => {
-  it('accepts 0 (not depreciated) to 100', () => {
-    expect(validateDepreciationPercentage(0)).toBeNull();
-    expect(validateDepreciationPercentage(12.5)).toBeNull();
-    expect(validateDepreciationPercentage(100)).toBeNull();
-    expect(validateDepreciationPercentage(null)).toBeNull();
-  });
-
-  it('rejects a negative rate or one above 100', () => {
-    expect(validateDepreciationPercentage(-1)).toMatch(/between 0 and 100/);
-    expect(validateDepreciationPercentage(100.5)).toMatch(/between 0 and 100/);
-    expect(validateDepreciationPercentage(Number.NaN)).toMatch(/between 0 and 100/);
   });
 });
 

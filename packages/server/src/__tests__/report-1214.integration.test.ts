@@ -826,7 +826,11 @@ describe('report1214', () => {
         label: 'הוצאות עודפות לפי סעיף 181ב',
       });
       // the trip is named on 072, in the tax report and on line 110 of form 6111
-      expect(computed.notes).toEqual(['accounter.amounts.excessExpensesIncomplete']);
+      expect(computed.notes).toEqual([
+        'accounter.amounts.excessExpensesIncomplete',
+        // an amount in 072 asks to compare it with line 110 of form 6111
+        'accounter.amounts.excessExpensesOnForm6111',
+      ]);
       expect(computed.report.validation.errors).toEqual([]);
       const { taxReport } = await execute<{ taxReport: { report: { warnings: string[] } } }>(
         /* GraphQL */ `
@@ -867,6 +871,13 @@ describe('report1214', () => {
         severity: 'WARNING',
         path: 'taxAdjustment.110',
         message: taxReport.report.warnings[0],
+      });
+      // and form 6111 asks to compare its line 110 with form 1214
+      expect(shaam6111.validation.issues).toContainEqual({
+        severity: 'WARNING',
+        path: 'taxAdjustment.110',
+        message:
+          'Line 110 reports excess expenses of 1,500. Check that code 072 of form 1214 reports the same amount, and code 122 of form 1214 (form 1227).',
       });
       const parsed = parse1214(
         new Uint8Array(Buffer.from(computed.report.file!.encodedContent, 'base64')),

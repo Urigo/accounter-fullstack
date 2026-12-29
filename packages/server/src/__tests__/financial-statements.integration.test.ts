@@ -1109,6 +1109,31 @@ function documentOf(sums: Sums, year: number, hasPrior: boolean) {
   };
 }
 
+/**
+ * A part of the document with every figure rounded on its own, to compare with what is worked out
+ * here amount by amount. The statements round the figures of a column together, so that every
+ * printed total is the sum of its printed rows (`docs/financial-statements/spec.md`, "Rounding"),
+ * and that can print the other whole shekel beside an amount. Each figure is first held to its
+ * amount, less than a shekel away from it; that the printed figures add up is the `shown-sums`
+ * check, which `expectChecksPass` holds to PASS.
+ */
+function eachOnItsOwn<T>(part: T): T {
+  if (Array.isArray(part)) {
+    return part.map(eachOnItsOwn) as T;
+  }
+  if (part === null || typeof part !== 'object') {
+    return part;
+  }
+  const { exact, shown, text } = part as Partial<Figure>;
+  if (typeof exact === 'number' && typeof shown === 'number' && typeof text === 'string') {
+    expect(Math.abs(shown - exact)).toBeLessThan(1);
+    return figure(Math.round(exact * 100)) as T;
+  }
+  return Object.fromEntries(
+    Object.entries(part).map(([key, value]) => [key, eachOnItsOwn(value)]),
+  ) as T;
+}
+
 const printed = (rows: Row[]): [string, string | null, string | null][] =>
   rows.map(row => [row.label, row.current?.text ?? null, row.prior?.text ?? null]);
 
@@ -1127,8 +1152,8 @@ const checkOf = (statements: Statements, key: string) =>
   statements.checks.find(check => check.key === key)!;
 
 /**
- * Every check of the year's own books passes, and the one about rounding only informs. The check
- * of the prior year fails for as long as that year has figures and is not finalized.
+ * Every check of the year's own books passes, the one that adds up the printed figures included.
+ * The check of the prior year fails for as long as that year has figures and is not finalized.
  */
 function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
   const { 'shown-sums': shownSums, ...others } = statuses(statements);
@@ -1137,12 +1162,13 @@ function expectChecksPass(statements: Statements, priorYear: 'PASS' | 'FAIL') {
     'all-placed': 'PASS',
     'balance-sheet-equal': 'PASS',
     'retained-earnings': 'PASS',
+    'opening-retained-earnings': 'PASS',
     'profit-equals-ledger': 'PASS',
     'note-totals': 'PASS',
     'prior-year': priorYear,
     'notes-reviewed': 'PASS',
   });
-  expect(['PASS', 'INFO']).toContain(shownSums);
+  expect(shownSums).toBe('PASS');
   for (const check of statements.checks.filter(({ key }) => key !== 'shown-sums')) {
     expect(check.details).toEqual([]);
   }
@@ -1398,16 +1424,17 @@ describe('financial statements', () => {
     });
 
     const expected = documentOf(BOOKS, YEAR, true);
-    expect(balanceSheet).toEqual(expected.balanceSheet);
-    expect(profitAndLoss).toEqual(expected.profitAndLoss);
-    expect(retainedEarnings).toEqual(expected.retainedEarnings);
-    expect(notes).toEqual(expected.notes);
+    expect(eachOnItsOwn(balanceSheet)).toEqual(expected.balanceSheet);
+    expect(eachOnItsOwn(profitAndLoss)).toEqual(expected.profitAndLoss);
+    expect(eachOnItsOwn(retainedEarnings)).toEqual(expected.retainedEarnings);
+    expect(eachOnItsOwn(notes)).toEqual(expected.notes);
 
     expect(checks.map(check => check.key)).toEqual([
       'links',
       'all-placed',
       'balance-sheet-equal',
       'retained-earnings',
+      'opening-retained-earnings',
       'profit-equals-ledger',
       'note-totals',
       'prior-year',
@@ -1425,7 +1452,9 @@ describe('financial statements', () => {
     const { balanceSheet, profitAndLoss, retainedEarnings, notes } = await statementsOf(YEAR);
 
     // The headline figures, written out: they follow from the fixture's story.
-    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח נקי השנה', '441,082', '220,009']);
+    // The year's result is the figure that takes the retained earnings from their opening
+    // balance to the 126,877 of the balance sheet: (124,204) + 441,081 - 190,000.
+    expect(printed(profitAndLoss.rows).at(-1)).toEqual(['רווח נקי השנה', '441,081', '220,009']);
     expect(printed([rowOf(profitAndLoss.rows, 'incomeTax')])).toEqual([
       // the profit of 2024 was covered by the loss of 2023: no tax that year
       ['מיסים על הכנסה', '94,652', '-'],
@@ -1443,7 +1472,7 @@ describe('financial statements', () => {
     ]);
     expect(printed(retainedEarnings!.rows)).toEqual([
       ['יתרת עודפים ליום 1 בינואר', '(124,204)', '(344,213)'],
-      ['רווח נקי לשנה', '441,082', '220,009'],
+      ['רווח נקי לשנה', '441,081', '220,009'],
       ['דיבידנד שחולק בשנה', '(190,000)', '-'],
       ['יתרת עודפים ליום 31 בדצמבר', '126,877', '(124,204)'],
     ]);
@@ -1519,10 +1548,10 @@ describe('financial statements', () => {
     // and the statements are those sums, line by line, in both columns
     const statements = await statementsOf(YEAR);
     const expected = documentOf(screen, YEAR, true);
-    expect(statements.balanceSheet).toEqual(expected.balanceSheet);
-    expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
-    expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
-    expect(statements.notes).toEqual(expected.notes);
+    expect(eachOnItsOwn(statements.balanceSheet)).toEqual(expected.balanceSheet);
+    expect(eachOnItsOwn(statements.profitAndLoss)).toEqual(expected.profitAndLoss);
+    expect(eachOnItsOwn(statements.retainedEarnings)).toEqual(expected.retainedEarnings);
+    expect(eachOnItsOwn(statements.notes)).toEqual(expected.notes);
   });
 
   it('names an account that no row holds, and the balance sheet stops balancing', async () => {
@@ -1925,16 +1954,16 @@ describe('financial statements', () => {
       approval: { date: '2025-03-31' },
     });
     const expected = documentOf(BOOKS, year, true);
-    expect(statements.balanceSheet).toEqual(expected.balanceSheet);
-    expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
-    expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
-    expect(statements.notes).toEqual(expected.notes);
+    expect(eachOnItsOwn(statements.balanceSheet)).toEqual(expected.balanceSheet);
+    expect(eachOnItsOwn(statements.profitAndLoss)).toEqual(expected.profitAndLoss);
+    expect(eachOnItsOwn(statements.retainedEarnings)).toEqual(expected.retainedEarnings);
+    expect(eachOnItsOwn(statements.notes)).toEqual(expected.notes);
     expectChecksPass(statements, 'FAIL');
 
     // A profit after a loss: the year's own figure names each line.
     expect(printed(statements.profitAndLoss.rows)).toEqual(
       expect.arrayContaining([
-        ['רווח הפעלה', '220,058', '(344,602)'],
+        ['רווח הפעלה', '220,059', '(344,602)'],
         ['רווח נקי השנה', '220,009', '(344,213)'],
       ]),
     );
@@ -1968,10 +1997,10 @@ describe('financial statements', () => {
     });
 
     const expected = documentOf(BOOKS, year, false);
-    expect(statements.balanceSheet).toEqual(expected.balanceSheet);
-    expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
-    expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
-    expect(statements.notes).toEqual(expected.notes);
+    expect(eachOnItsOwn(statements.balanceSheet)).toEqual(expected.balanceSheet);
+    expect(eachOnItsOwn(statements.profitAndLoss)).toEqual(expected.profitAndLoss);
+    expect(eachOnItsOwn(statements.retainedEarnings)).toEqual(expected.retainedEarnings);
+    expect(eachOnItsOwn(statements.notes)).toEqual(expected.notes);
     // nothing was booked before the first year, so there is no prior year to finalize
     expectChecksPass(statements, 'PASS');
 
@@ -2200,7 +2229,10 @@ describe('finalizing the financial statements', () => {
     expect(statements).toMatchObject({ hasComparatives: true, priorSource: 'FINALIZED' });
     expectChecksPass(statements, 'PASS');
     expect(checkOf(statements, 'prior-year').message).toBe(
-      'The prior-year figures are those the finalized statements of 2024 printed, and the year opens at their closing retained earnings.',
+      'The prior-year figures are those the finalized statements of 2024 printed.',
+    );
+    expect(checkOf(statements, 'opening-retained-earnings').message).toMatch(
+      /^The retained earnings open 2025 at .*, the closing balance the finalized statements of 2024 printed\.$/,
     );
 
     const printedThen = new Map<string, Figure>();
@@ -2231,10 +2263,10 @@ describe('finalizing the financial statements', () => {
     expect(printed([advances])).toEqual([['מקדמות לספקים', '28,444', '35,100']]);
     // the books have not moved since, so it is also what they give
     const expected = documentOf(BOOKS, YEAR, true);
-    expect(statements.balanceSheet).toEqual(expected.balanceSheet);
-    expect(statements.profitAndLoss).toEqual(expected.profitAndLoss);
-    expect(statements.retainedEarnings).toEqual(expected.retainedEarnings);
-    expect(statements.notes).toEqual(expected.notes);
+    expect(eachOnItsOwn(statements.balanceSheet)).toEqual(expected.balanceSheet);
+    expect(eachOnItsOwn(statements.profitAndLoss)).toEqual(expected.profitAndLoss);
+    expect(eachOnItsOwn(statements.retainedEarnings)).toEqual(expected.retainedEarnings);
+    expect(eachOnItsOwn(statements.notes)).toEqual(expected.notes);
     // rounded each on its own in 2024, the figures still do not add up to every printed total
     expect(checkOf(final2024, 'shown-sums').details.filter(detail => detail.includes('in 2024')))
       .toEqual(

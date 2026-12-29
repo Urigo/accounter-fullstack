@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { graphql } from 'react-relay';
 import {
@@ -30,6 +30,11 @@ import { getAllColumns, getInitialColumnVisibility } from './business-extended-i
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
 import { withRunningBalances } from './running-balances.js';
+
+// The chart library is large, and most of the tables that use this card have no chart.
+const BusinessBalanceChart = lazy(() =>
+  import('./balance-chart.js').then(module => ({ default: module.BusinessBalanceChart })),
+);
 
 const businessExtendedInfoQuery = graphql`
   query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter, $withOpening: Boolean!) {
@@ -95,6 +100,11 @@ interface Props {
   showOpeningBalance?: boolean;
   /** A line above the table, for what the caller has to say about the card's numbers. */
   note?: string;
+  /**
+   * Draws the movements over time above the table. For the card of a business: the chart says what
+   * is owed, which means nothing for a tax category.
+   */
+  showChart?: boolean;
 }
 
 /** The table's query variables. Its prefetch builds the same ones. */
@@ -134,6 +144,7 @@ export function BusinessExtendedInfo({
   filter,
   showOpeningBalance = true,
   note,
+  showChart = false,
 }: Props): ReactElement {
   // Load initial state from localStorage
   const [sorting, setSorting] = useState<SortingState>(() => {
@@ -306,6 +317,18 @@ export function BusinessExtendedInfo({
 
   return (
     <div className="flex flex-col gap-4 max-w-[90vw] m-2">
+      {showChart && (ledgerRecords.length > 0 || !!openingBalance?.raw) && (
+        // As tall as the chart with its caption, so the table does not jump when it arrives
+        <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+          <BusinessBalanceChart
+            movements={ledgerRecords}
+            // From the first record on, an account starts at zero. Later, only the server knows.
+            openingBalance={filter?.fromDate ? (openingBalance?.raw ?? null) : 0}
+            fromDate={filter?.fromDate}
+            toDate={filter?.toDate}
+          />
+        </Suspense>
+      )}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">

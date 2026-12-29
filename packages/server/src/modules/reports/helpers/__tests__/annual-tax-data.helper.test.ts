@@ -104,7 +104,7 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
       BusinessTripsProvider,
       {
         getBusinessTripsByDates: async () => [],
-        getUndatedBusinessTripsWithLedgerByDates: async () => [],
+        getUndatedBusinessTripsWithLedgerByDates: async () => [], getBusinessTripsCrossingDates: async () => [],
       },
     ],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],

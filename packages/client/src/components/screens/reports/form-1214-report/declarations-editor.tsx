@@ -55,10 +55,12 @@ import {
   FORM_6111_OBLIGATION_UNSET_LABEL,
   OPTIONAL_FLAG_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
+  regimeDefaultedFlags,
   reportablePositionsFromForm,
   REQUIRED_DECLARATIONS,
   type DeclarationsValue,
   type FlagDeclarationKey,
+  type RegimeDeclarationDefaults,
   type TriState,
   type TriStateKey,
 } from './profile-forms.js';
@@ -96,9 +98,6 @@ const DECLARATIONS: Record<string, DeclarationText> = Object.fromEntries(
 );
 
 const REQUIRED_KEYS: ReadonlySet<string> = new Set(REQUIRED_DECLARATIONS.map(item => item.key));
-
-/** The turnover above which form 6111 is due, as the form of each tax year prints it. */
-const FORM_6111_TURNOVER_THRESHOLD: Record<number, string> = { 2025: '256,410' };
 
 const FORM_6111_LABELS: Record<Report1214Form6111Obligation, string> = {
   [Report1214Form6111Obligation.Obliged]: 'חייב בטופס 6111',
@@ -203,10 +202,13 @@ function Flag({
   control,
   name,
   he,
+  fromRegimes = false,
 }: {
   control: Control<PartAFormState>;
   name: FlagDeclarationKey;
   he?: string;
+  /** The profile stores no answer and the report marks the item from the tax incentive regimes. */
+  fromRegimes?: boolean;
 }): ReactElement {
   return (
     <FormField
@@ -220,9 +222,18 @@ function Flag({
               onCheckedChange={checked => field.onChange(checked === true)}
             />
           </FormControl>
-          <FormLabel className="font-normal">
-            <ItemText text={DECLARATIONS[name]} he={he} />
-          </FormLabel>
+          <div className="space-y-1">
+            <FormLabel className="font-normal">
+              <ItemText text={DECLARATIONS[name]} he={he} />
+            </FormLabel>
+            {fromRegimes && field.value && (
+              <p dir="auto" className="text-xs text-muted-foreground">
+                {t(
+                  "Marked from the business's tax incentive regimes for the year, as no answer is saved. Unmark it and save to answer no.",
+                )}
+              </p>
+            )}
+          </div>
         </FormItem>
       )}
     />
@@ -430,17 +441,30 @@ const CONSOLIDATED_REPORT: DeclarationText = {
 export function Form1214DeclarationsEditor({
   declarations,
   qualifyingCompany,
+  regimeDefaults,
+  turnoverThreshold,
 }: {
   declarations: DeclarationsValue | null | undefined;
   qualifyingCompany?: object | null;
+  /** What the tax incentive regimes say about item 9; the report uses it where no answer is saved. */
+  regimeDefaults?: RegimeDeclarationDefaults | null;
+  /**
+   * The turnover above which form 6111 is due in the report's tax year, as the year's form prints
+   * it. Absent for a year whose form is not supported yet.
+   */
+  turnoverThreshold?: number | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
   const defaults = useMemo<PartAFormState>(
     () => ({
-      ...declarationsToForm(declarations),
+      ...declarationsToForm(declarations, regimeDefaults),
       qualifyingCompany: otherDetailsFormFromBlock(QUALIFYING_COMPANY, qualifyingCompany).values,
     }),
-    [declarations, qualifyingCompany],
+    [declarations, qualifyingCompany, regimeDefaults],
+  );
+  const fromRegimes = useMemo(
+    () => regimeDefaultedFlags(declarations, regimeDefaults),
+    [declarations, regimeDefaults],
   );
   const form = useForm<PartAFormState>({
     // Field errors show once a field is left (or on Save); Cancel and Save clear them
@@ -475,7 +499,7 @@ export function Form1214DeclarationsEditor({
         // Only the blocks that were edited: one that is sent is replaced whole
         input: {
           ...(hasDirtyField(declarationsDirty) && {
-            declarations: declarationsFormToInput(values, declarations),
+            declarations: declarationsFormToInput(values, declarations, regimeDefaults),
           }),
           ...(hasDirtyField(qualifyingDirty) && { qualifyingCompany: qualifying }),
         },
@@ -488,7 +512,8 @@ export function Form1214DeclarationsEditor({
     }
   };
 
-  const threshold = FORM_6111_TURNOVER_THRESHOLD[year];
+  // as the form prints it: 256,410
+  const threshold = turnoverThreshold?.toLocaleString('en-US');
   const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
     <BlockField
       control={control}
@@ -569,11 +594,16 @@ export function Form1214DeclarationsEditor({
               />
             </Item>
             <Item n="9">
-              <Flag control={control} name="claimsCapitalInvestmentLawBenefits" />
+              <Flag
+                control={control}
+                name="claimsCapitalInvestmentLawBenefits"
+                fromRegimes={fromRegimes.has('claimsCapitalInvestmentLawBenefits')}
+              />
               <div className="space-y-2 ps-7">
                 <Flag
                   control={control}
                   name="preferredEnterprise"
+                  fromRegimes={fromRegimes.has('preferredEnterprise')}
                   he="א. במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה"
                 />
                 <Toggle

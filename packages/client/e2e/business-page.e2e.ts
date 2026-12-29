@@ -27,7 +27,14 @@ import {
  */
 
 /** The tabs a plain business shows that load data of their own. */
-const PREFETCHED_TABS = ['Charges', 'Transactions', 'Documents', 'Ledger', 'Balance'] as const;
+const PREFETCHED_TABS = [
+  'Charges',
+  'Transactions',
+  'Documents',
+  'Ledger',
+  'Balance',
+  'Charts',
+] as const;
 
 let businessId: string;
 

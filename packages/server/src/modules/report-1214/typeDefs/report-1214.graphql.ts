@@ -24,6 +24,10 @@ export default gql`
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
+    " The answers the report gives to the declarations of item 9 (Capital Investment Law) that the profile leaves unset, from the business's tax incentive regimes of the year "
+    declarationDefaults: Report1214DeclarationDefaults!
+    " The turnover, in shekels without VAT, above which a company must attach form 6111 in this tax year, as the tax authority prints it on form 1214 next to 834. It is the same for every company. The report answers 834 (declarations.form6111Obligation) from the turnover (code 094) against it while the profile leaves 834 unset. Null for a tax year whose form 1214 is not supported yet "
+    form6111TurnoverThreshold: Int
     " The company details the DB gives for the year (business and admin business), which the report uses where the profile saves no company override "
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
@@ -34,6 +38,14 @@ export default gql`
     validation: Report1214Validation!
     " The file to upload to SHAAM. Null (with a REPORT_1214_VALIDATION_FAILED error) while validation has errors, so the other fields still resolve "
     file: Report1214File
+  }
+
+  " What the business's tax incentive regimes of the tax year say about the form 1214 declarations of item 9. The report uses a value of true where the profile leaves the declaration unset; a stored answer wins "
+  type Report1214DeclarationDefaults {
+    " Field 849 (item 9, benefits under the Capital Investment Law are claimed): a tax incentive regime is active in the year "
+    claimsCapitalInvestmentLawBenefits: Boolean!
+    " Field 850 (item 9א, preferred or technological enterprise): a preferred, special preferred, preferred technology or special preferred technology regime is active in the year. Not used while the profile answers field 849 with no "
+    preferredEnterprise: Boolean!
   }
 
   " Form 1214 company details as the DB gives them for a tax year; null where the DB has no value "

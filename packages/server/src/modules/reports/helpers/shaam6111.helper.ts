@@ -45,7 +45,7 @@ import {
   type Shaam6111HeaderSettings,
 } from '../providers/shaam6111-settings.provider.js';
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
-import { loadCompanyIdentity } from './company-identity.helper.js';
+import { loadCompanyIdentity, type CompanyIdentity } from './company-identity.helper.js';
 import { calculateDepreciationAmount } from './depreciation-report.helper.js';
 import { splitReportBySign } from './dynamic-report-sign-split.helper.js';
 import type { DynamicReportNodeType } from './dynamic-report.helper.js';
@@ -75,7 +75,7 @@ import {
   type Shaam6111TaxAdjustmentInputs,
 } from './shaam6111-computation.helper.js';
 import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
-import { unsummarisedBusinessTripsWarning } from './tax.helper.js';
+import { businessTripsExcessExpensesWarnings } from './tax.helper.js';
 
 /** The SHAAM 6111 file name, per the software-houses specification (IKSP/DKASPI.DAT). */
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
@@ -174,25 +174,45 @@ export function reportPlacementProblem(irsCode: number | undefined): ReportPlace
   return isLeaf ? null : 'NOT_A_REPORT_LINE';
 }
 
+/** An entity the report cannot place, with the balances of it the report would leave out */
+export interface UnplacedReportBalance {
+  /** credit − debit up to year end: what the balance sheet (and retained earnings) leaves out */
+  amount: number;
+  /** credit − debit of the report year: what the year's profit and loss leaves out */
+  yearAmount: number;
+  problem: ReportPlacementProblem;
+}
+
 /**
- * The entities whose balance the report leaves out: a balance up to year end (credit − debit,
- * `cumulativeNetByEntity`) that `reportPlacementProblem` cannot place under its code of the report
- * year. Without a usable code an entity's section is unknown, and either way the balance is
- * missing from the balance sheet, on its own line or through retained earnings. Anything that
- * checks the books before the report (the annual audit) must use this.
+ * The entities whose balance the report leaves out: those that `reportPlacementProblem` cannot
+ * place under their code of the report year and that have a balance the report would file, either
+ * up to year end (`cumulativeNetByEntity`) or in the year (`yearNetByEntity`), both credit − debit.
+ * Without a usable code an entity's section is unknown: a balance up to year end is missing from
+ * the balance sheet, on its own line or through retained earnings, and a balance of the year is
+ * missing from the year's profit and loss even when the year's postings bring the entity back to
+ * zero (an opening balance of -1,000 and +1,000 in the year). The 6111 report's mapping warnings
+ * and the annual audit's sort code step (5a) both use this, so they always agree.
  */
 export function unplacedReportBalances(
-  cumulativeNetByEntity: ReadonlyMap<string, number>,
+  {
+    yearNetByEntity,
+    cumulativeNetByEntity,
+  }: {
+    yearNetByEntity: ReadonlyMap<string, number>;
+    cumulativeNetByEntity: ReadonlyMap<string, number>;
+  },
   irsCodeByEntity: ReadonlyMap<string, number>,
-): Map<string, { amount: number; problem: ReportPlacementProblem }> {
-  const unplaced = new Map<string, { amount: number; problem: ReportPlacementProblem }>();
-  for (const [entityId, amount] of cumulativeNetByEntity) {
-    if (!hasReportBalance(amount)) {
+): Map<string, UnplacedReportBalance> {
+  const unplaced = new Map<string, UnplacedReportBalance>();
+  for (const entityId of new Set([...cumulativeNetByEntity.keys(), ...yearNetByEntity.keys()])) {
+    const amount = cumulativeNetByEntity.get(entityId) ?? 0;
+    const yearAmount = yearNetByEntity.get(entityId) ?? 0;
+    if (!hasReportBalance(amount) && !hasReportBalance(yearAmount)) {
       continue;
     }
     const problem = reportPlacementProblem(irsCodeByEntity.get(entityId));
     if (problem) {
-      unplaced.set(entityId, { amount, problem });
+      unplaced.set(entityId, { amount, yearAmount, problem });
     }
   }
   return unplaced;
@@ -538,38 +558,75 @@ const formatAmount = (amount: number) =>
   Math.round(amount).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
 /**
- * Flags entities whose balance can't reach the report: no IRS code at all, or an IRS code that
- * is not a P&L / balance sheet line (a typo, a tax-adjustment code, or a summary code, which is
- * always computed from its lines). Groups them per sort code so a large client list stays short.
+ * Flags entities whose balance can't reach the report (`unplacedReportBalances`): no IRS code at
+ * all, or an IRS code that is not a P&L / balance sheet line (a typo, a tax-adjustment code, or a
+ * summary code, which is always computed from its lines). An entity with a balance up to year end
+ * is reported by that balance; one whose year's postings net to zero by year end, by its amount in
+ * the year, which the year's profit and loss leaves out. Groups the entities without an IRS code
+ * per sort code so a large client list stays short.
  */
-function mappingIssues(
-  cumulativeNetByEntity: ReadonlyMap<string, number>,
-  financialEntitiesById: ReadonlyMap<string, IGetAllFinancialEntitiesResult>,
+export function shaam6111MappingIssues(
+  {
+    yearNetByEntity,
+    cumulativeNetByEntity,
+  }: {
+    yearNetByEntity: ReadonlyMap<string, number>;
+    cumulativeNetByEntity: ReadonlyMap<string, number>;
+  },
+  financialEntitiesById: ReadonlyMap<
+    string,
+    Pick<IGetAllFinancialEntitiesResult, 'name' | 'sort_code'>
+  >,
   irsCodeByEntity: ReadonlyMap<string, number>,
   sortCodeNames: ReadonlyMap<number, string>,
 ): Shaam6111Issue[] {
-  const unmappedBySortCode = new Map<number | null, { total: number; names: string[] }>();
+  type Group = { total: number; names: string[] };
+  const unmappedBySortCode = new Map<number | null, Group>();
+  const yearOnlyUnmappedBySortCode = new Map<number | null, Group>();
   const invalidCodes: string[] = [];
-  for (const [entityId, { amount, problem }] of unplacedReportBalances(
-    cumulativeNetByEntity,
+  const yearOnlyInvalidCodes: string[] = [];
+  for (const [entityId, { amount, yearAmount, problem }] of unplacedReportBalances(
+    { yearNetByEntity, cumulativeNetByEntity },
     irsCodeByEntity,
   )) {
     const entity = financialEntitiesById.get(entityId);
+    const name = entity?.name ?? entityId;
+    // A balance up to year end keeps its existing message; a year that nets back to zero gets its own
+    const yearOnly = !hasReportBalance(amount);
     if (problem === 'NOT_A_REPORT_LINE') {
-      invalidCodes.push(`${entity?.name ?? entityId} (${irsCodeByEntity.get(entityId)})`);
+      const label = `${name} (${irsCodeByEntity.get(entityId)})`;
+      if (yearOnly) {
+        yearOnlyInvalidCodes.push(`${label}: ${formatAmount(yearAmount)}`);
+      } else {
+        invalidCodes.push(label);
+      }
       continue;
     }
+    const bySortCode = yearOnly ? yearOnlyUnmappedBySortCode : unmappedBySortCode;
     const sortCode = entity?.sort_code ?? null;
-    const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
-    group.total += amount;
-    group.names.push(entity?.name ?? entityId);
-    unmappedBySortCode.set(sortCode, group);
+    const group = bySortCode.get(sortCode) ?? { total: 0, names: [] };
+    group.total += yearOnly ? yearAmount : amount;
+    group.names.push(name);
+    bySortCode.set(sortCode, group);
   }
 
+  // Each message is one template with its words inline, so the client's Hebrew test can read it
   const issues: Shaam6111Issue[] = [];
-  for (const [sortCode, { total, names }] of [...unmappedBySortCode.entries()].sort(
-    ([a], [b]) => (a ?? 0) - (b ?? 0),
-  )) {
+  const groups = [
+    ...[...unmappedBySortCode].map(([sortCode, group]) => ({ sortCode, group, yearOnly: false })),
+    ...[...yearOnlyUnmappedBySortCode].map(([sortCode, group]) => ({
+      sortCode,
+      group,
+      yearOnly: true,
+    })),
+  ].sort(
+    (a, b) => Number(a.yearOnly) - Number(b.yearOnly) || (a.sortCode ?? 0) - (b.sortCode ?? 0),
+  );
+  for (const {
+    sortCode,
+    group: { total, names },
+    yearOnly,
+  } of groups) {
     const sortCodeLabel =
       sortCode == null
         ? 'without a sort code'
@@ -578,7 +635,9 @@ function mappingIssues(
     issues.push({
       severity: 'WARNING',
       path: 'mapping',
-      message: `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with a balance of ${formatAmount(total)} (credit − debit, up to year end) have no IRS code and are left out of the report: ${examples}`,
+      message: yearOnly
+        ? `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with ${formatAmount(total)} in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: ${examples}`
+        : `${names.length} ${names.length === 1 ? 'entity' : 'entities'} ${sortCodeLabel} with a balance of ${formatAmount(total)} (credit − debit, up to year end) have no IRS code and are left out of the report: ${examples}`,
     });
   }
   if (invalidCodes.length) {
@@ -586,6 +645,13 @@ function mappingIssues(
       severity: 'WARNING',
       path: 'mapping',
       message: `Entities mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed) are left out of the report: ${invalidCodes.slice(0, 10).join(', ')}${invalidCodes.length > 10 ? ', …' : ''}`,
+    });
+  }
+  if (yearOnlyInvalidCodes.length) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'mapping',
+      message: `Entities with amounts in the year (credit − debit) and no balance at year end, mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed), are left out of the year's profit and loss: ${yearOnlyInvalidCodes.slice(0, 10).join(', ')}${yearOnlyInvalidCodes.length > 10 ? ', …' : ''}`,
     });
   }
   return issues;
@@ -892,6 +958,7 @@ export function bookDepreciationIssues(
  * - tax depreciation (130) is taken as equal to book depreciation (120), a manual 120 included,
  *   unless 130 has a manual amount of its own: then the two no longer cancel, and a warning says by
  *   how much taxable income moved
+ * - excess expenses on line 110: a reminder to compare them with form 1214 (codes 072 and 122)
  */
 export function taxAdjustmentIssues(
   taxAdjustment: ReadonlyArray<Shaam6111Entry & { computedAmount?: number }>,
@@ -938,11 +1005,34 @@ export function taxAdjustmentIssues(
         "Tax depreciation (130) is taken as equal to book depreciation (120). If the tax rates differ from the book rates, the file is not right for this year: a manual amount on 130 can't correct it yet, because it would move taxable income away from the tax computation and block the file.",
     });
   }
+  // Form 1214 reports the same excess expenses in code 072, and says in code 122 whether form
+  // 1227 comes with it. Nothing ties the two forms once either has a manual amount, so whoever
+  // files them is asked to compare.
+  const excessExpensesOnForm = taxAdjustment.find(line => line.code === 110)?.amount ?? 0;
+  if (excessExpensesOnForm !== 0) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'taxAdjustment.110',
+      message: `Line 110 reports excess expenses of ${formatAmount(excessExpensesOnForm)}. Check that code 072 of form 1214 reports the same amount, and code 122 of form 1214 (form 1227).`,
+    });
+  }
   return issues;
+}
+
+/**
+ * Whether the registered name fell back to the name of the books: no Hebrew name on the business
+ * and no registered name in the year's form 1214 profile.
+ */
+export function isMissingHebrewCompanyName(
+  identity: Pick<CompanyIdentity, 'companyName' | 'hebrewName' | 'name'>,
+): boolean {
+  return !identity.hebrewName && (identity.companyName ?? '') === (identity.name?.trim() ?? '');
 }
 
 export type Shaam6111ComputedReport = {
   reportData: SchemaTypes.Shaam6111Data;
+  /** The registered name the form shows: the company identity's name, as on the other annual forms */
+  companyName: string;
   issues: Shaam6111Issue[];
   taxAdjustmentOverrides: Record<string, number>;
 };
@@ -1105,7 +1195,12 @@ export async function getShaam6111Data(
   );
 
   issues.push(
-    ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
+    ...shaam6111MappingIssues(
+      { yearNetByEntity, cumulativeNetByEntity },
+      financialEntitiesById,
+      irsCodeByEntity,
+      sortCodeNames,
+    ),
   );
   issues.push(
     ...placementIssues(placements, entityName),
@@ -1126,12 +1221,8 @@ export async function getShaam6111Data(
     });
   }
   issues.push(...taxAdjustmentIssues(taxAdjustment, settings.taxAdjustmentOverrides));
-  const unsummarisedTrips = unsummarisedBusinessTripsWarning(
-    year,
-    taxAmounts.unsummarisedBusinessTrips,
-  );
-  if (unsummarisedTrips) {
-    issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message: unsummarisedTrips });
+  for (const message of businessTripsExcessExpensesWarnings(year, taxAmounts)) {
+    issues.push({ severity: 'WARNING', path: 'taxAdjustment.110', message });
   }
   issues.push(
     ...bookDepreciationIssues(
@@ -1209,6 +1300,16 @@ export async function getShaam6111Data(
       message: `No business description (תאור העסק) for ${year}: it is taken from the occupation description of the year's form 1214 profile. Set it there.`,
     });
   }
+  // The registered name is the company identity's, like the financial statements and form 1214. It
+  // is shown on the form only: the 6111 file has no name field.
+  const companyName = companyIdentity.companyName ?? business.name;
+  if (isMissingHebrewCompanyName(companyIdentity)) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.companyName',
+      message: `No Hebrew name is set for the company, so the registered name (השם הרשום) shows "${companyName}". Set it in the business details (Contact Information → Local Name), or set the registered name in the form 1214 profile of ${year}.`,
+    });
+  }
   // the file numbers come from the company identity, like forms 1214, 1342, 901א and 973
   const fileNumber = companyIdentity.fileNumber ?? business.vat_number;
   const header: SchemaTypes.Shaam6111Header = {
@@ -1235,7 +1336,12 @@ export async function getShaam6111Data(
     balanceSheet,
     individualOrCompany: isCompany ? 'COMPANY' : 'INDIVIDUAL',
   };
-  return { reportData, issues, taxAdjustmentOverrides: settings.taxAdjustmentOverrides };
+  return {
+    reportData,
+    companyName,
+    issues,
+    taxAdjustmentOverrides: settings.taxAdjustmentOverrides,
+  };
 }
 
 /**

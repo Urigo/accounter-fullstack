@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
+import { FileSignature } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { Navigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { parseYearListSearchParam, parseYearSearchParam } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import { serverText } from '../../../i18n/server-text.js';
@@ -17,6 +18,7 @@ import {
 import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportCommentaryRow } from '../shared/report-commentary-row.js';
 import { TaxReportXlsxButton } from '../shared/report-xlsx-button.js';
@@ -314,6 +316,12 @@ const TaxReportScreen = (): ReactElement => {
       title={t('Tax Report')}
       headerActions={
         <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={ROUTES.REPORTS.TAX_DOCUMENT(year)} data-testid="tax-document-link">
+              <FileSignature className="size-4" />
+              {t('Document to sign')}
+            </Link>
+          </Button>
           <TaxReportXlsxButton year={year} referenceYears={referenceYears} />
           <PrintToPdfButton filename={`tax_report_${year}`} />
         </div>

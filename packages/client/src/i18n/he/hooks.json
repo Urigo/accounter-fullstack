@@ -713,5 +713,10 @@
   "Error creating the contract": "שגיאה ביצירת החוזה",
   "Contract created for {name}": "נוצר חוזה עבור {name}",
   "{issued} of {count} documents issued": "הופקו {issued} מתוך {count} מסמכים",
-  "No document was issued": "לא הופק אף מסמך"
+  "No document was issued": "לא הופק אף מסמך",
+  "Charge created, but its ledger was not generated": "החיוב נוצר, אך הנהלת החשבונות שלו לא נוצרה",
+  "Charge created, but its ledger was generated with errors": "החיוב נוצר, אך הנהלת החשבונות שלו נוצרה עם שגיאות",
+  "Charge created, but its ledger was not stored": "החיוב נוצר, אך הנהלת החשבונות שלו לא נשמרה",
+  "Open the charge and regenerate its ledger": "פתחו את החיוב וצרו מחדש את הנהלת החשבונות שלו",
+  "Open the charge to see why": "פתחו את החיוב כדי לראות מדוע"
 }

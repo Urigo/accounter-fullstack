@@ -58,29 +58,32 @@ export const generateLedgerRecordsForRecoveryReserveExpenses: LedgerGenerator = 
 
     const { recoveryReserveAmount } = await calculateRecoveryReserveAmount(injector, year);
 
-    const isCreditorCounterparty = recoveryReserveAmount < 0;
+    const ledgerEntries: LedgerProto[] = [];
 
-    const ledgerEntry: LedgerProto = {
-      id: EMPTY_UUID,
-      invoiceDate: endOfTimelessYear(year),
-      valueDate: endOfTimelessYear(year),
-      currency: defaultLocalCurrency,
-      isCreditorCounterparty,
-      creditAccountID1: isCreditorCounterparty
-        ? recoveryReserveExpensesTaxCategoryId
-        : recoveryReserveTaxCategoryId,
-      debitAccountID1: isCreditorCounterparty
-        ? recoveryReserveTaxCategoryId
-        : recoveryReserveExpensesTaxCategoryId,
-      localCurrencyCreditAmount1: Math.abs(recoveryReserveAmount),
-      localCurrencyDebitAmount1: Math.abs(recoveryReserveAmount),
-      description: `Recovery reserve for ${year}`,
-      ownerId: charge.owner_id,
-      chargeId: charge.id,
-      currencyRate: 1,
-    };
-
-    const ledgerEntries = [ledgerEntry];
+    // No reserve to book (no employees, or the reserve already stands at its amount) means no
+    // entry: a record of zero is not one the ledger stores
+    if (Math.abs(recoveryReserveAmount) >= 0.005) {
+      const isCreditorCounterparty = recoveryReserveAmount < 0;
+      ledgerEntries.push({
+        id: EMPTY_UUID,
+        invoiceDate: endOfTimelessYear(year),
+        valueDate: endOfTimelessYear(year),
+        currency: defaultLocalCurrency,
+        isCreditorCounterparty,
+        creditAccountID1: isCreditorCounterparty
+          ? recoveryReserveExpensesTaxCategoryId
+          : recoveryReserveTaxCategoryId,
+        debitAccountID1: isCreditorCounterparty
+          ? recoveryReserveTaxCategoryId
+          : recoveryReserveExpensesTaxCategoryId,
+        localCurrencyCreditAmount1: Math.abs(recoveryReserveAmount),
+        localCurrencyDebitAmount1: Math.abs(recoveryReserveAmount),
+        description: `Recovery reserve for ${year}`,
+        ownerId: charge.owner_id,
+        chargeId: charge.id,
+        currencyRate: 1,
+      });
+    }
 
     // generate ledger from misc expenses
     await generateMiscExpensesLedger(charge, injector).then(entries => {
