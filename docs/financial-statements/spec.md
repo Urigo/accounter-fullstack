@@ -473,17 +473,18 @@ sentence that says what was found, and details that name each account, row or no
 amount. The sentences are English, as every message of the server is, and the web app shows them in
 Hebrew.
 
-| Key                    | Check                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `links`                | Every linked node exists in its template; no account is claimed twice             |
-| `all-placed`           | Every account with a balance or a movement sits under some row of its statement   |
-| `balance-sheet-equal`  | The two sides are equal, and the two totals are their sides and print one figure  |
-| `retained-earnings`    | Opening plus profit less dividend equals the balance sheet's retained earnings    |
-| `profit-equals-ledger` | The year's result equals the year's sum of all profit and loss accounts           |
-| `note-totals`          | Each breakdown's rows add up to their item                                        |
-| `prior-year`           | The prior year comes from finalized statements, whole, and agrees with itself     |
-| `notes-reviewed`       | No note is left unreviewed; every variable resolves                               |
-| `shown-sums`           | Information: where the printed figures do not add up to the printed total, and by |
+| Key                         | Check                                                                             |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `links`                     | Every linked node exists in its template; no account is claimed twice             |
+| `all-placed`                | Every account with a balance or a movement sits under some row of its statement   |
+| `balance-sheet-equal`       | The two sides are equal, and the two totals are their sides and print one figure  |
+| `retained-earnings`         | Opening plus profit less dividend equals the balance sheet's retained earnings    |
+| `opening-retained-earnings` | The retained earnings open the year at the balance the prior year closed with     |
+| `profit-equals-ledger`      | The year's result equals the year's sum of all profit and loss accounts           |
+| `note-totals`               | Each breakdown's rows add up to their item                                        |
+| `prior-year`                | The prior year comes from finalized statements, whole, and agrees with itself     |
+| `notes-reviewed`            | No note is left unreviewed; every variable resolves                               |
+| `shown-sums`                | Information: where the printed figures do not add up to the printed total, and by |
 
 What each one looks at:
 
@@ -530,6 +531,16 @@ What each one looks at:
   accounts into a retained earnings account leaves a result of zero, which `profit-equals-ledger`
   finds equal to the ledger, and the movement then no longer leads from the opening balance to the
   balance sheet. Settings with no movement have no check that catches it.
+- `opening-retained-earnings` compares the retained earnings at 1 January with the retained earnings
+  at 31 December of the year before. With finalized statements of the prior year, that is the
+  closing balance they printed (of their movement, or of the retained earnings item when they
+  printed no movement), whatever `comparatives` says. Without them it is the closing balance of the
+  prior year's movement as the books give it. The amounts are compared, and so are the figures as
+  they print in whole shekels. It is `FAIL` when either differs, with both amounts, the difference,
+  and where the closing balance came from; `PASS` with a note when the books have no figures up to
+  the end of the prior year; `INFO` when the settings have no movement, or the finalized statements
+  print no retained earnings. `retained-earnings` is another thing: that the movement of a year ends
+  at the balance sheet of the same year.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
   there is no movement, and is `INFO` when there is neither. Its details name the accounts that
   explain a difference: a profit and loss account under no row, and an account of another kind under
@@ -546,15 +557,14 @@ What each one looks at:
   balance or a movement in the books, whatever `comparatives` says (finalize that year first, or
   finalize this one with a reason and accept figures computed from the books); `PASS` when there is
   no prior year at all.
-- `prior-year`, with them: `FAIL` when this year's opening retained earnings in the books differ
-  from the closing balance the finalized statements printed, and for each row that prints a prior
-  figure computed from the books because the finalized statements have no row with its key (a figure
-  that rounds to zero is not counted: that row was left out for having nothing to show). `FAIL` also
-  for each statement row, note row and movement row that the finalized statements printed with a
-  figure and that has no row with the same key in this year's document, naming the label it had: its
-  figure would drop out of the comparatives. `INFO` listing the rows where the books now give
-  another figure than the one that was printed: the books of that year changed after it was
-  finalized, and the comparatives did not. `PASS` otherwise.
+- `prior-year`, with them: `FAIL` for each row that prints a prior figure computed from the books
+  because the finalized statements have no row with its key (a figure that rounds to zero is not
+  counted: that row was left out for having nothing to show). `FAIL` also for each statement row,
+  note row and movement row that the finalized statements printed with a figure and that has no row
+  with the same key in this year's document, naming the label it had: its figure would drop out of
+  the comparatives. `INFO` listing the rows where the books now give another figure than the one
+  that was printed: the books of that year changed after it was finalized, and the comparatives did
+  not. `PASS` otherwise.
 - `prior-year` also checks the prior column against itself whenever it is not computed from the
   books alone, that is with finalized statements of the prior year or with an override: `FAIL` when
   a printed subtotal, total or breakdown total differs from the sum of its printed rows by more than

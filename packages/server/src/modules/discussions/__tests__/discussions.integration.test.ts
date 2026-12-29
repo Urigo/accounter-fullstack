@@ -4,6 +4,7 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -381,6 +382,9 @@ beforeAll(async () => {
       `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)`,
       [OWNER_B],
     );
+    for (const userId of [MEMBER, NAMELESS_MEMBER, EMPLOYEE, MEMBER_OF_B]) {
+      await ensureUserAccount(client, userId);
+    }
     // The most recently updated membership is the primary one: A.
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
@@ -1059,6 +1063,7 @@ async function addFormerMemberToA() {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       FORMER_MEMBER,
     ]);
+    await ensureUserAccount(client, FORMER_MEMBER);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'accountant')`,

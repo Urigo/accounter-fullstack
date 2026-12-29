@@ -155,6 +155,7 @@ describe('buildDocument: the checks', () => {
       ['company', 'PASS'],
       ['report-warnings', 'PASS'],
       ['loss-presentation', 'PASS'],
+      ['form-6111', 'PASS'],
       ['adds-up', 'PASS'],
       ['shown-sums', 'PASS'],
     ]);
@@ -310,6 +311,71 @@ describe('buildDocument: the checks', () => {
         }).status,
       ).toBe('PASS');
     });
+  });
+
+  describe('the same figures as form 6111', () => {
+    const amounts = { ...NO_AMOUNTS, profitBeforeTax: 1000.4, fines: 0.4, taxableIncome: 1000.8 };
+
+    it('fails with both amounts when form 6111 reports another shekel', () => {
+      const model = buildDocument(
+        documentInput({ amounts, form6111: { profit: 1002, taxableIncome: 1000, donations: 0 } }),
+      );
+      expect(check(model, 'form-6111')).toEqual({
+        key: 'form-6111',
+        status: 'FAIL',
+        message:
+          'The profit or the taxable income printed here is not what form 6111 reports for the year.',
+        details: [
+          'The profit printed here is 1,000.00 and line 100 of form 6111 is 1,002.00.',
+          'The taxable income printed here is 1,001.00 and line 500 of form 6111 is 1,000.00.',
+        ],
+      });
+    });
+
+    it('passes when the two agree', () => {
+      const model = buildDocument(
+        documentInput({ amounts, form6111: { profit: 1000, taxableIncome: 1001, donations: 0 } }),
+      );
+      expect(check(model, 'form-6111').status).toBe('PASS');
+    });
+
+    it('names the donations when they are the difference', () => {
+      const model = buildDocument(
+        documentInput({
+          amounts,
+          form6111: { profit: 1000, taxableIncome: 1501, donations: 500 },
+        }),
+      );
+      expect(check(model, 'form-6111').details).toEqual([
+        'The taxable income printed here is 1,001.00 and line 500 of form 6111 is 1,501.00.',
+        "The difference is the year's donations of 500.00, which form 6111 adds back on line 183 and this page does not print.",
+      ]);
+    });
+
+    it('fails when form 6111 could not be computed', () => {
+      const model = buildDocument(documentInput({ amounts, form6111: null }));
+      expect(check(model, 'form-6111')).toMatchObject({
+        status: 'FAIL',
+        details: [
+          'Form 6111 could not be computed for the year, so the figures printed here were not compared with it.',
+        ],
+      });
+    });
+  });
+
+  it('decides a loss on whole shekels', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: {
+          ...NO_AMOUNTS,
+          profitBeforeTax: 1000,
+          taxableIncome: -0.3,
+          taxRate: 0.075,
+          specialTaxableIncome: 1000.3,
+        },
+      }),
+    );
+    expect(check(model, 'loss-presentation').status).toBe('PASS');
   });
 
   it('fails when the tax report has an adjustment the table does not print', () => {

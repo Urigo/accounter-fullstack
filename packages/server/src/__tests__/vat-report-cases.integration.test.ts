@@ -27,6 +27,7 @@ import { clientQuery, fewestStatements } from './helpers/statement-count.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture, FixtureDepreciationRecords } from './helpers/fixture-types.js';
 import { withReadOnlyAccess } from './helpers/read-only-access.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -930,6 +931,7 @@ async function seed() {
     // VAT report leaves out)
     await copyAdminContext(client, ADMIN_ID, OWNER_ID, { vat_business_id: VAT_AUTHORITY_ID });
     // its user, who owns it (the membership needs the `businesses_admin` row the copy created)
+    await ensureUserAccount(client, OWNER_USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,

@@ -10,6 +10,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { currentTenantYear } from '../shared/helpers/index.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -248,6 +249,7 @@ async function ensureOwner(client: PoolClient, ownerId: string, name: string) {
 }
 
 async function addMember(client: PoolClient, userId: string, businessId: string, role: string) {
+  await ensureUserAccount(client, userId);
   await client.query(
     `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
      VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,

@@ -15,25 +15,44 @@ const VARIABLE = /\{\{[^{}]*\}\}/g;
 const NUMERIC_DATE = /(?<![\d.])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?![\d]|\.\d)/g;
 /** A year on its own: not a part of a longer number, of an amount (1,999) or of a decimal */
 const YEAR = /(?<![\d.,])(?:19|20)\d{2}(?![\d]|[.,]\d)/g;
+/** The Hebrew months, after which a Hebrew year is the year of a date and not of a law. */
+const HEBREW_MONTH =
+  "תשרי|מרחשוון|חשוון|חשון|כסלו|טבת|שבט|אדר|אדר א['׳]|אדר ב['׳]|ניסן|אייר|סיוון|סיון|תמוז|אב|אלול";
 /**
- * The civil year a law is cited with, after its Hebrew year: `התשמ"ה - 1985`, `התשפ"א-2021`. The
- * year of a law is not a date of the books, however near the report's year it is.
+ * The civil year a law is cited with, after its Hebrew year: `התשמ"ה - 1985`, `התשפ"א-2021`,
+ * `התשפ"א (2021)`, `התשפ"א, 2021`. The year of a law is not a date of the books, however near the
+ * report's year it is. A Hebrew year that follows a month (`כ"ט בטבת התשפ"ה - 2024`) is the year
+ * of a date, and the civil year after it is read like any other.
  */
-const LAW_YEAR = /(ה?תש[א-ת]{0,2}["״'׳][א-ת]\s*[-–־]\s*)(?:19|20)\d{2}(?!\d)/g;
+const LAW_YEAR = new RegExp(
+  `(?<![א-ת])(?<!(?:${HEBREW_MONTH}),?\\s+)(ה?תש[א-ת]{0,2}["״'׳][א-ת]\\s*(?:[-–־,]\\s*|\\(\\s*))(?:19|20)\\d{2}(?!\\d)`,
+  'g',
+);
+/** A numbered part of a text: what follows such a word is its number, whatever it looks like. */
+const NUMBERED_PART = /(?:סעיף|סעיפים|תקן|תקנה|פרק|גרסה|מספר|מס['׳])\s*$/;
 
 /**
- * Whether three numbers read as a date. A year of four digits needs only a day and a month that
- * exist. A year of two digits is how sections and standards are numbered as well ("סעיף 3.2.10",
- * "תקן 1.1.19"), so it is a date only as dates are written in full: with slashes, or with a day
- * and a month of two digits each (31.12.24).
+ * Whether three numbers read as a date of `year`'s books. A year of four digits needs only a day
+ * and a month that exist. A year of two digits is how sections and standards are numbered as well
+ * ("3.2.10"), so it is a date as dates are written in full, with slashes or with a day and a
+ * month of two digits each (31.12.24), or when it is of the report's year or one next to it
+ * (1.1.24 in the document of 2025: the date a copied text most often carries).
  */
-function readsAsDate(day: string, separator: string, month: string, year: string): boolean {
+function readsAsDate(
+  [day, separator, month, yearPart]: [string, string, string, string],
+  year: number,
+): boolean {
   const plausible =
     Number(day) >= 1 && Number(day) <= 31 && Number(month) >= 1 && Number(month) <= 12;
   if (!plausible) {
     return false;
   }
-  return year.length === 4 || separator === '/' || (day.length === 2 && month.length === 2);
+  return (
+    yearPart.length === 4 ||
+    separator === '/' ||
+    (day.length === 2 && month.length === 2) ||
+    Math.abs(2000 + Number(yearPart) - year) <= 1
+  );
 }
 
 /**
@@ -63,8 +82,19 @@ export function staleDatesIn(
   const typed = text.replace(VARIABLE, ' ').replace(LAW_YEAR, '$1 ');
   const withoutDates = typed.replace(
     NUMERIC_DATE,
-    (written: string, day: string, separator: string, month: string, yearPart: string) => {
-      if (!readsAsDate(day, separator, month, yearPart)) {
+    (
+      written: string,
+      day: string,
+      separator: string,
+      month: string,
+      yearPart: string,
+      offset: number,
+    ) => {
+      // the number of a section or a standard, which the year scan below must not read either
+      if (NUMBERED_PART.test(typed.slice(0, offset))) {
+        return ' ';
+      }
+      if (!readsAsDate([day, separator, month, yearPart], year)) {
         return written;
       }
       const dateYear = yearPart.length === 2 ? 2000 + Number(yearPart) : Number(yearPart);

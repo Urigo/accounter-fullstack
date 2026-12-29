@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { dropRlsRole, ensureRlsRole, RLS_TEST_ROLE } from '../../../../__tests__/helpers/rls-role.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { PendingInvitationsProvider } from '../pending-invitations.provider.js';
 
@@ -50,9 +51,10 @@ async function seedInvitation(
   businessId: string,
   { email = INVITEE_EMAIL, expiresIn = '1 day', accepted = false } = {},
 ) {
+  await ensureUserAccount(pool, userId);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, NULL, $2, 'accountant')`,
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'accountant')`,
     [userId, businessId],
   );
   await pool.query(

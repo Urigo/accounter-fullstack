@@ -33,6 +33,7 @@ import {
   reportPlacementProblem,
   RETAINED_EARNINGS_CODE,
   reportIrsCodesAt,
+  shaam6111MappingIssues,
   taxAdjustmentIssues,
   taxAdjustmentWithOverrides,
   unplacedReportBalances,
@@ -404,24 +405,26 @@ describe('manual tax-adjustment amounts', () => {
       ['ERROR', 'taxAdjustment.400'],
       ['ERROR', 'taxAdjustment.500'],
       ['WARNING', 'taxAdjustment.190'],
+      // the reminder to compare line 110 with form 1214, which every amount on 110 gets
+      ['WARNING', 'taxAdjustment.110'],
     ]);
     expect(issues[2].message).toBe(
       'Line 190 has a manual amount, and the excess expenses of 1,500 are now reported on line 110 instead of inside line 190. If the manual amount of line 190 includes them, they are counted twice: enter line 190 again without the excess expenses.',
     );
 
+    const pathsOf = (given: Record<string, number>) =>
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, given), given).map(
+        issue => issue.path,
+      );
     // re-entered without the excess: taxable income is back on the tax computation, so nothing
     // is counted twice and the warning goes
-    const reentered = { '190': 1800, '160': 200 };
-    expect(
-      taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, reentered), reentered),
-    ).toEqual([]);
+    expect(pathsOf({ '190': 1800, '160': 200 })).toEqual(['taxAdjustment.110']);
 
     // no excess expenses, or a manual 110 of its own: nothing to warn about
     expect(
       taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, { '190': 0 }), { '190': 0 }),
     ).toEqual([]);
-    const both = { '190': 2000, '110': 1500 };
-    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, both), both)).toEqual([]);
+    expect(pathsOf({ '190': 2000, '110': 1500 })).toEqual(['taxAdjustment.110']);
   });
 
   it('accepts manual amounts that leave taxable income where the tax computation has it', () => {
@@ -429,6 +432,24 @@ describe('manual tax-adjustment amounts', () => {
     const overrides = { '181': 40, '200': 40 };
     const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
     expect(issues).toEqual([]);
+  });
+
+  it('asks to compare excess expenses on line 110 with form 1214, computed or typed', () => {
+    const warning = (amount: string) => ({
+      severity: 'WARNING',
+      path: 'taxAdjustment.110',
+      message: `Line 110 reports excess expenses of ${amount}. Check that code 072 of form 1214 reports the same amount, and code 122 of form 1214 (form 1227).`,
+    });
+    const withExcess = { ...inputs, businessTripsExcessExpenses: 1500.4 };
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(withExcess, {}), {})).toEqual([
+      warning('1,500'),
+    ]);
+    // typed on a year whose books have none: 190 is lowered with it so that 500 stays put
+    const overrides = { '110': 200, '190': -200 };
+    expect(
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides),
+    ).toContainEqual(warning('200'));
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, {}), {})).toEqual([]);
   });
 
   it('notes that tax depreciation follows book depreciation unless 130 is set by hand', () => {
@@ -570,13 +591,160 @@ describe('unplacedReportBalances', () => {
       ['summary-code', 1000],
       ['not-a-code', 100],
     ]);
-    expect(unplacedReportBalances(cumulative, irsCodes)).toEqual(
+    expect(
+      unplacedReportBalances(
+        { yearNetByEntity: new Map(), cumulativeNetByEntity: cumulative },
+        irsCodes,
+      ),
+    ).toEqual(
       new Map([
-        ['no-code', { amount: -300, problem: 'NO_IRS_CODE' }],
-        ['summary-code', { amount: 40, problem: 'NOT_A_REPORT_LINE' }],
-        ['not-a-code', { amount: 10, problem: 'NOT_A_REPORT_LINE' }],
+        ['no-code', { amount: -300, yearAmount: 0, problem: 'NO_IRS_CODE' }],
+        ['summary-code', { amount: 40, yearAmount: 0, problem: 'NOT_A_REPORT_LINE' }],
+        ['not-a-code', { amount: 10, yearAmount: 0, problem: 'NOT_A_REPORT_LINE' }],
       ]),
     );
+  });
+
+  it('also returns an entity whose year postings bring it back to zero by year end', () => {
+    // opening balance -1,000, +1,000 in the year: nothing at year end, 1,000 in the year
+    const yearNetByEntity = new Map([
+      ['year-only', 1000],
+      ['year-only-bad-code', -250],
+      ['year-only-placed', 700],
+      ['year-rounds-to-zero', 0.3],
+    ]);
+    const cumulativeNetByEntity = new Map([
+      ['year-only', 0],
+      ['year-only-bad-code', 0.1],
+      ['year-only-placed', 0],
+      ['year-rounds-to-zero', 0],
+    ]);
+    const irsCodes = new Map([
+      ['year-only-bad-code', 6666],
+      ['year-only-placed', 1010],
+    ]);
+    expect(unplacedReportBalances({ yearNetByEntity, cumulativeNetByEntity }, irsCodes)).toEqual(
+      new Map([
+        ['year-only', { amount: 0, yearAmount: 1000, problem: 'NO_IRS_CODE' }],
+        ['year-only-bad-code', { amount: 0.1, yearAmount: -250, problem: 'NOT_A_REPORT_LINE' }],
+      ]),
+    );
+  });
+});
+
+describe('shaam6111MappingIssues', () => {
+  const entities = new Map([
+    ['acme', { name: 'Acme Widgets', sort_code: 900 }],
+    ['globex', { name: 'Globex Supplies', sort_code: 900 }],
+    ['initech', { name: 'Initech Services', sort_code: null }],
+    ['umbrella', { name: 'Umbrella Rentals', sort_code: 700 }],
+    ['hooli', { name: 'Hooli Hosting', sort_code: 700 }],
+  ]);
+  const sortCodeNames = new Map([[900, 'Suppliers']]);
+
+  it('keeps the year end message when every unplaced entity has a closing balance', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([['acme', 200]]),
+        cumulativeNetByEntity: new Map([['acme', -1500]]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues).toEqual([
+      {
+        severity: 'WARNING',
+        path: 'mapping',
+        message:
+          '1 entity in sort code 900 (Suppliers) with a balance of -1,500 (credit − debit, up to year end) have no IRS code and are left out of the report: Acme Widgets',
+      },
+    ]);
+  });
+
+  it("warns on an entity without an IRS code whose year nets an opening balance to zero", () => {
+    // Globex opened the year at -1,000 and had +1,000 in it: zero at year end
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([['globex', 1000]]),
+        cumulativeNetByEntity: new Map([['globex', 0]]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues).toEqual([
+      {
+        severity: 'WARNING',
+        path: 'mapping',
+        message:
+          "1 entity in sort code 900 (Suppliers) with 1,000 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Globex Supplies",
+      },
+    ]);
+  });
+
+  it('warns on an entity with a non-line IRS code whose year nets to zero', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([
+          ['umbrella', -400],
+          ['hooli', 30],
+        ]),
+        cumulativeNetByEntity: new Map([
+          ['umbrella', 0],
+          ['hooli', 30],
+        ]),
+      },
+      entities,
+      new Map([
+        ['umbrella', 6666],
+        ['hooli', 100],
+      ]),
+      sortCodeNames,
+    );
+    expect(issues.map(issue => issue.message)).toEqual([
+      'Entities mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed) are left out of the report: Hooli Hosting (100)',
+      "Entities with amounts in the year (credit − debit) and no balance at year end, mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed), are left out of the year's profit and loss: Umbrella Rentals (6666): -400",
+    ]);
+  });
+
+  it('reports year-only and year end balances separately, per sort code', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([
+          ['acme', 100],
+          ['globex', 1000],
+          ['initech', -50],
+        ]),
+        cumulativeNetByEntity: new Map([
+          ['acme', 600],
+          ['globex', 0],
+          ['initech', 0],
+        ]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues.map(issue => issue.message)).toEqual([
+      '1 entity in sort code 900 (Suppliers) with a balance of 600 (credit − debit, up to year end) have no IRS code and are left out of the report: Acme Widgets',
+      "1 entity without a sort code with -50 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Initech Services",
+      "1 entity in sort code 900 (Suppliers) with 1,000 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Globex Supplies",
+    ]);
+  });
+
+  it('raises nothing when the year and the year end both round to zero', () => {
+    expect(
+      shaam6111MappingIssues(
+        {
+          yearNetByEntity: new Map([['acme', 0.4]]),
+          cumulativeNetByEntity: new Map([['acme', -0.2]]),
+        },
+        entities,
+        new Map(),
+        sortCodeNames,
+      ),
+    ).toEqual([]);
   });
 });
 

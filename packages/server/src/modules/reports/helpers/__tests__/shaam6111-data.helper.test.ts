@@ -107,6 +107,7 @@ describe('getShaam6111Data', () => {
       yearRecords: ReturnType<typeof record>[],
       depreciationCategories: unknown,
       manualAmounts: Record<string, number> = {},
+      companyIdentity: object = {},
     ) {
       const ledger = [record('bank', 'revenue', 5000), ...yearRecords];
       const expenses = yearRecords.reduce((sum, r) => sum + Number(r.debit_local_amount1), 0);
@@ -144,7 +145,7 @@ describe('getShaam6111Data', () => {
           specialTaxRate: 0.23,
         },
       } as never);
-      vi.mocked(loadCompanyIdentity).mockResolvedValue({} as never);
+      vi.mocked(loadCompanyIdentity).mockResolvedValue(companyIdentity as never);
       // the depreciation report knows the year's own depreciation only
       vi.mocked(calculateDepreciationAmount).mockResolvedValue({
         rndDepreciationYearlyAmount: 300,
@@ -153,7 +154,7 @@ describe('getShaam6111Data', () => {
         totalDepreciationYearlyAmount: 420,
       } as never);
 
-      const { reportData, issues } = await getShaam6111Data(
+      const { reportData, issues, companyName } = await getShaam6111Data(
         injectorWith({
           ownerId: REPORTED_BUSINESS,
           defaultLocalCurrency: 'ILS',
@@ -171,6 +172,8 @@ describe('getShaam6111Data', () => {
         ),
         rndDepreciationLine: reportData.profitAndLoss.find(entry => entry.code === 2550)?.amount,
         note: issues.find(issue => issue.path === 'taxAdjustment.120'),
+        companyName,
+        companyNameWarning: issues.find(issue => issue.path === 'header.companyName'),
         errors: issues.filter(issue => issue.severity === 'ERROR').map(issue => issue.path),
       };
     }
@@ -247,6 +250,45 @@ describe('getShaam6111Data', () => {
       expect(lines[130]).toBe(0);
       expect(note).toMatchObject({ severity: 'WARNING' });
       expect(note?.message).toContain('is negative (-50)');
+    });
+
+    it('shows the Hebrew name of the company identity, like the other annual forms', async () => {
+      const { companyName, companyNameWarning } = await report(
+        YEAR_DEPRECIATION,
+        DEPRECIATION_CATEGORIES,
+        {},
+        { companyName: 'דוגמה תוכנה בע"מ', hebrewName: 'דוגמה תוכנה בע"מ', name: 'Example Software Ltd' },
+      );
+
+      expect(companyName).toBe('דוגמה תוכנה בע"מ');
+      expect(companyNameWarning).toBeUndefined();
+    });
+
+    it('keeps the name of the books when no Hebrew name is stored, and says where to set one', async () => {
+      const { companyName, companyNameWarning, errors } = await report(
+        YEAR_DEPRECIATION,
+        DEPRECIATION_CATEGORIES,
+        {},
+        { companyName: 'Example Software Ltd', name: 'Example Software Ltd' },
+      );
+
+      expect(companyName).toBe('Example Software Ltd');
+      expect(companyNameWarning?.severity).toBe('WARNING');
+      expect(companyNameWarning?.message).toContain('"Example Software Ltd"');
+      expect(companyNameWarning?.message).toContain('Hebrew name');
+      expect(errors).not.toContain('header.companyName');
+    });
+
+    it('takes a registered name of the form 1214 profile without asking for a Hebrew name', async () => {
+      const { companyName, companyNameWarning } = await report(
+        YEAR_DEPRECIATION,
+        DEPRECIATION_CATEGORIES,
+        {},
+        { companyName: 'דוגמה רשומה בע"מ', name: 'Example Software Ltd' },
+      );
+
+      expect(companyName).toBe('דוגמה רשומה בע"מ');
+      expect(companyNameWarning).toBeUndefined();
     });
 
     it('keeps the depreciation report figure for a business with no depreciation expense category', async () => {

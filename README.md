@@ -281,6 +281,16 @@ what the head would change: ledgers that generate or fail, records and account t
 missing-info reasons, and where the charge page and the All Charges filter disagree. See
 [docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
 
+### Replaying a change over the tax reports
+
+`yarn taxes:replay --source <local database> --base origin/main --head <branch>` produces every tax
+report under two versions of the code, on throwaway read-only clones of a local database, and lists
+the figures the head would change, per business, report and period: the VAT report and PCN874 file
+of each month, and each year's tax adjustment report, forms 6111, 1214 and 1342, financial
+statements, trial balance and uniform format export. Ledgers are read as stored;
+`yarn ledger:replay` is the one that regenerates them. See
+[docs/operations/taxes-replay.md](docs/operations/taxes-replay.md).
+
 ### Running Tests
 
 ```bash
