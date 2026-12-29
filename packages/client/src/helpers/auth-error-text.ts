@@ -10,9 +10,6 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   EMAIL_UNCONFIRMED: t(
     'We could not check that the email address of this login is yours: Accounter cannot send email here. Sign in another way.',
   ),
-  EMAIL_UNVERIFIED: t(
-    'The email address of this login is not verified, so it cannot be used here. Sign in another way.',
-  ),
   EMAIL_NOT_SENT: t('The email could not be sent. Check the address and try again in a minute.'),
   GOOGLE_CANCELLED: t('Signing in with Google was cancelled.'),
   GOOGLE_FAILED: t('Google did not confirm who you are. Try again, or sign in another way.'),
@@ -35,7 +32,6 @@ const AUTH_ERROR_TEXT: Record<string, string> = {
   UNAUTHENTICATED: t('You are not signed in in this browser.'),
   UNAVAILABLE: t('Signing in is not possible right now. Try again in a minute.'),
 
-  AUTH0_FAILED: t('The login you used before did not work. Try again, or sign in another way.'),
   PASSKEY_CANCELLED: t('No passkey was used.'),
   PASSKEY_EXISTS: t('This device already has a passkey for your account.'),
   SESSION_NOT_KEPT: t(

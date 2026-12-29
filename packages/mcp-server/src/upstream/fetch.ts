@@ -14,18 +14,15 @@ export const MCP_SERVER_SECRET_HEADER = 'X-MCP-Server-Secret';
  * here; each call passes it on.
  */
 export function upstreamFetch(
-  { accounterAuth, localDevAuth }: Pick<AppConfig, 'accounterAuth' | 'localDevAuth'>,
+  { auth, localDevAuth }: Pick<AppConfig, 'auth' | 'localDevAuth'>,
   fetchImpl: typeof fetch,
 ): typeof fetch {
   if (localDevAuth) {
     return withDevAuthHeader(localDevAuth.userId, fetchImpl);
   }
-  if (!accounterAuth) {
-    return fetchImpl;
-  }
   return (input, init) => {
     const headers = new Headers(init?.headers);
-    headers.set(MCP_SERVER_SECRET_HEADER, accounterAuth.serverSecret);
+    headers.set(MCP_SERVER_SECRET_HEADER, auth.serverSecret);
     // Following a redirect would hand the secret to wherever it leads.
     return fetchImpl(input, { ...init, headers, redirect: 'error' });
   };

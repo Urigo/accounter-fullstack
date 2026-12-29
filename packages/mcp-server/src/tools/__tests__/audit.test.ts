@@ -19,7 +19,7 @@ const B1 = 'aa000000-0000-4000-8000-000000000001';
 function authContext(): McpAuthContext {
   const principal: AuthPrincipal = {
     subject: 'user-1',
-    issuer: 'https://tenant.auth0.com/',
+    issuer: 'https://api.example.com',
     audience: 'aud',
     scopes: [],
     email: null,

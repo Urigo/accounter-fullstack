@@ -68,7 +68,6 @@ const OPERATOR_ID = makeUUID('user', 'agent-feedback-operator');
 const OUTSIDE_USER_ID = makeUUID('user', 'agent-feedback-outside-user');
 const USER_IDS = [USER_ID, COLLEAGUE_ID, OPERATOR_ID, OUTSIDE_USER_ID];
 
-const OPERATOR_AUTH0_ID = 'auth0|agent-feedback-operator';
 /** An API key of OWNER, as the caller sends it. Only its hash is stored. */
 const API_KEY = 'agent-feedback-integration-test-key';
 const API_KEY_HASH = createHash('sha256').update(API_KEY).digest('hex');
@@ -245,9 +244,7 @@ const removeFeedback = () =>
 async function removeFixtures() {
   const pool = db.getPool();
   await removeFeedback();
-  await pool.query(`DELETE FROM ${qualifyTable('super_admins')} WHERE auth0_user_id = $1`, [
-    OPERATOR_AUTH0_ID,
-  ]);
+  await pool.query(`DELETE FROM ${qualifyTable('super_admins')} WHERE user_id = $1`, [OPERATOR_ID]);
   await pool.query(`DELETE FROM ${qualifyTable('api_keys')} WHERE key_hash = $1`, [API_KEY_HASH]);
   await pool.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
     USER_IDS,
@@ -299,15 +296,15 @@ beforeAll(async () => {
   await ensureBusiness(OUTSIDE_OWNER_ID, 'Agent feedback outside owner');
 
   // A user's primary business is the membership updated last: OWNER for the operator.
-  const memberships: Array<[string, string, string, string | null, string]> = [
-    [USER_ID, OWNER_ID, 'business_owner', null, '0 seconds'],
-    [COLLEAGUE_ID, OWNER_ID, 'employee', null, '0 seconds'],
-    [OPERATOR_ID, OWNER_ID, 'business_owner', OPERATOR_AUTH0_ID, '0 seconds'],
-    [OPERATOR_ID, SECOND_OWNER_ID, 'business_owner', OPERATOR_AUTH0_ID, '1 day'],
-    [OUTSIDE_USER_ID, OUTSIDE_OWNER_ID, 'business_owner', null, '0 seconds'],
+  const memberships: Array<[string, string, string, string]> = [
+    [USER_ID, OWNER_ID, 'business_owner', '0 seconds'],
+    [COLLEAGUE_ID, OWNER_ID, 'employee', '0 seconds'],
+    [OPERATOR_ID, OWNER_ID, 'business_owner', '0 seconds'],
+    [OPERATOR_ID, SECOND_OWNER_ID, 'business_owner', '1 day'],
+    [OUTSIDE_USER_ID, OUTSIDE_OWNER_ID, 'business_owner', '0 seconds'],
   ];
-  for (const [userId, businessId, roleId, auth0UserId, age] of memberships) {
-    await ensureUserAccount(pool, userId, auth0UserId);
+  for (const [userId, businessId, roleId, age] of memberships) {
+    await ensureUserAccount(pool, userId);
     await pool.query(
       `INSERT INTO ${qualifyTable('business_users')}
          (user_id, business_id, role_id, updated_at)
@@ -316,9 +313,9 @@ beforeAll(async () => {
     );
   }
   await pool.query(
-    `INSERT INTO ${qualifyTable('super_admins')} (auth0_user_id, note)
+    `INSERT INTO ${qualifyTable('super_admins')} (user_id, note)
      VALUES ($1, 'agent feedback integration test')`,
-    [OPERATOR_AUTH0_ID],
+    [OPERATOR_ID],
   );
   await pool.query(
     `INSERT INTO ${qualifyTable('api_keys')} (business_id, role_id, key_hash, name)
@@ -777,7 +774,7 @@ describe('row-level security (non-superuser connections)', () => {
    */
   function sessionOf(businessIds: string[], userId = USER_ID): AgentFeedbackProvider {
     const authContext: AuthContext = {
-      authType: 'jwt',
+      authType: 'session',
       user: {
         userId,
         email: '',

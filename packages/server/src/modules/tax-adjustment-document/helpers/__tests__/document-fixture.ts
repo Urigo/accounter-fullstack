@@ -14,6 +14,7 @@ export const NO_AMOUNTS: DocumentAmounts = {
   reserves: 0,
   nontaxableLinkage: 0,
   securitiesFairValue: 0,
+  donations: 0,
   taxableIncome: 0,
   taxRate: 0.23,
   specialTaxableIncome: 0,
@@ -73,7 +74,6 @@ export function documentInput(overrides: Partial<DocumentInput> = {}): DocumentI
     form6111: {
       profit: Math.round(amounts.profitBeforeTax) || 0,
       taxableIncome: Math.round(amounts.taxableIncome + amounts.specialTaxableIncome) || 0,
-      donations: 0,
     },
     ...overrides,
   };

@@ -29,13 +29,13 @@ for a client ID or a client secret empty.
 
 If you run your own Accounter, the address is your deployment's own. The operator guide,
 [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md), says how to set up
-the sign-in, and what is different where assistants still sign in with Auth0.
+the sign-in.
 
 ### If you connected with a client ID before
 
-Until 2026-12-29 each assistant needed a client ID from this guide. A connector added that way works
-until your assistant has to sign in again. Then Accounter says that it does not know the app. Remove
-the connector and add it again without a client ID. You can do that at any time.
+Until 2026-12-29 each assistant needed a client ID from this guide. A connector added that way has
+stopped working: Accounter says that it does not know the app. Remove the connector and add it again
+without a client ID.
 
 ## What happens when you connect
 
@@ -60,7 +60,10 @@ desktop app; once added, it is available on your phone too.
 2. Select **Add**, then **Add custom connector**.
 3. Enter `https://mcp.accounter.tax/mcp` and select **Continue**.
 4. Check the name (`Accounter`) and that the sign-in method is **OAuth**.
-5. Under **OAuth client**, keep the option that Claude preselects.
+5. Under **OAuth client**, choose **Automatic registration (DCR)**, if it is not selected already.
+   Claude sometimes calls it **Register automatically**. Do not choose **Claude's OAuth client
+   (CIMD)**, also called **Use Claude's published identity**, even where it is recommended:
+   Accounter does not support it, and says that it does not know the app.
 6. Select **Add**, then **Connect**, and [sign in to Accounter](#what-happens-when-you-connect).
 7. In a chat, turn the connector on and ask: _Which businesses can I work in on Accounter?_
 
@@ -69,8 +72,8 @@ Good to know:
 - **You cannot change the sign-in settings of a connector you already added.** Remove it and add it
   again.
 - **Plans.** Every plan can add a custom connector; the Free plan allows one. On Team and Enterprise
-  an owner adds it under **Organization settings → Connectors**, and each member then selects
-  **Connect**.
+  an owner adds it under **Organization settings → Connectors**, with the same choices as above, and
+  each member then selects **Connect**.
 - **Approvals.** Claude asks before it uses a tool. You can set each tool to **Always allow**,
   **Needs approval** or **Blocked**. Keep `accounter_mutate`, the tool that changes data, on **Needs
   approval**.
@@ -246,4 +249,4 @@ again. That is expected.
 | It asks you to confirm a delete or a merge     | This is the preview step.                                                                                                 | Read what it will do. Agree only if it is what you meant.                            |
 
 For anything else, operators have a longer table in
-[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#troubleshooting).
+[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#when-a-client-cannot-connect).

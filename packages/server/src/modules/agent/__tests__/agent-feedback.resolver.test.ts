@@ -12,7 +12,6 @@ import agentTypeDefs from '../typeDefs/agent.graphql.js';
 const BUSINESS_A = '00000000-0000-0000-0000-0000000005a1';
 const BUSINESS_B = '00000000-0000-0000-0000-0000000005b2';
 const USER = '00000000-0000-4000-8000-0000000007b1';
-const AUTH0_ID = 'auth0|agent-feedback-user';
 const FEEDBACK_ID = '01900000-0000-7000-8000-000000000001';
 
 type AnyResolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
@@ -40,10 +39,9 @@ function feedbackRow(overrides: Record<string, unknown> = {}) {
 /** A signed-in member of business A (and of B, when `businessIds` says so). */
 function userAuth(overrides: Partial<AuthContext> = {}, businessIds = [BUSINESS_A]): AuthContext {
   return {
-    authType: 'jwt',
+    authType: 'session',
     user: {
       userId: USER,
-      auth0UserId: AUTH0_ID,
       email: 'user@example.com',
       roleId: 'business_owner',
       permissions: [],
@@ -57,13 +55,12 @@ function userAuth(overrides: Partial<AuthContext> = {}, businessIds = [BUSINESS_
   };
 }
 
-/** An API key of business A: a synthetic user id and no Auth0 identity. */
+/** An API key of business A: a synthetic user id, and nobody signed in. */
 function apiKeyAuth(): AuthContext {
   return {
     authType: 'apiKey',
     user: {
       userId: 'api-key:abc',
-      auth0UserId: null,
       email: '',
       roleId: 'scraper',
       permissions: [],

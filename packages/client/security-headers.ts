@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { apiOrigin, auth0Origin, usesOwnSessions, type BuildEnv } from './outside-origins.js';
+import { apiOrigin, type BuildEnv } from './outside-origins.js';
 
 /**
  * The security headers of the built site. They are written to `dist/_headers`, which Cloudflare
@@ -19,14 +19,6 @@ const MAX_LINE = 2000;
  * browser upgrades; a source written with `http:` stands for both.
  */
 const DOCUMENT_IMAGES = 'http://res.cloudinary.com';
-
-/** The profile pictures Auth0 hands over: Google's, or Gravatar's with initials to fall back on. */
-const AUTH0_PICTURES = [
-  'https://lh3.googleusercontent.com',
-  'https://s.gravatar.com',
-  'https://*.wp.com',
-  'https://cdn.auth0.com',
-];
 
 /**
  * The hash of each script written into a page, as the policy names it. A policy that allowed inline
@@ -48,19 +40,15 @@ export function contentSecurityPolicy(
   mode: string,
   scriptHashes: readonly string[],
 ): string {
-  const api = apiOrigin(env, mode);
-  // Also with Accounter's own sessions, for as long as the login people had before is still taken.
-  const auth0 = auth0Origin(env);
-  const pictures = auth0 && !usesOwnSessions(env) ? AUTH0_PICTURES : [];
   const directives: Record<string, readonly (string | null)[]> = {
     'default-src': ["'self'"],
     'script-src': ["'self'", ...scriptHashes],
     // Charts, dialogs and notifications bring styles of their own.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', DOCUMENT_IMAGES, ...pictures],
+    'img-src': ["'self'", 'data:', 'blob:', DOCUMENT_IMAGES],
     'font-src': ["'self'", 'data:'],
-    'connect-src': ["'self'", api, auth0],
-    'frame-src': [auth0 ?? "'none'"],
+    'connect-src': ["'self'", apiOrigin(env, mode)],
+    'frame-src': ["'none'"],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
     'form-action': ["'self'"],

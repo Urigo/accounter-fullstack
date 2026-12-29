@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'graphql';
-import {
-  getUrqlClient,
-  operationContextForBusiness,
-  resetUrqlClient,
-  setUrqlAccessTokenProvider,
-} from '../urql.js';
+import { getUrqlClient, operationContextForBusiness, resetUrqlClient } from '../urql.js';
 
 /**
  * The header as it leaves the real urql client, after urql merges its own `accept`, the client's
@@ -25,13 +20,11 @@ describe('the accept header of urql requests', () => {
         new Response('{"data":{"a":1}}', { headers: { 'content-type': 'application/json' } }),
     );
     vi.stubGlobal('fetch', send);
-    setUrqlAccessTokenProvider(async () => 'token-1');
     resetUrqlClient();
   });
 
   afterEach(() => {
     resetUrqlClient();
-    setUrqlAccessTokenProvider(null);
     vi.unstubAllGlobals();
     send.mockReset();
   });
@@ -43,7 +36,6 @@ describe('the accept header of urql requests', () => {
 
     expect(result.data).toEqual({ a: 1 });
     expect(sentHeaders().get('accept')).toBe('application/json, text/event-stream, multipart/mixed');
-    expect(sentHeaders().get('authorization')).toBe('Bearer token-1');
   });
 
   it('keeps it on an operation sent to a single business', async () => {

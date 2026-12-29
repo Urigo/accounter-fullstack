@@ -52,7 +52,7 @@ const adminContext = {
 } as unknown as AdminContextFixture;
 
 const authContext = {
-  authType: 'jwt',
+  authType: 'session',
   tenant: { businessId: 'b-1' },
   memberships: [
     { businessId: 'b-1', roleId: 'business_owner', businessName: 'Acme' },

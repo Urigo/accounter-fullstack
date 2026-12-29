@@ -108,6 +108,7 @@ describe('getShaam6111Data', () => {
       depreciationCategories: unknown,
       manualAmounts: Record<string, number> = {},
       companyIdentity: object = {},
+      { donations = 0, taxRate = 0.23 }: { donations?: number; taxRate?: number } = {},
     ) {
       const ledger = [record('bank', 'revenue', 5000), ...yearRecords];
       const expenses = yearRecords.reduce((sum, r) => sum + Number(r.debit_local_amount1), 0);
@@ -139,9 +140,9 @@ describe('getShaam6111Data', () => {
           reserves: { amount: 0 },
           nontaxableLinkage: { amount: 0 },
           securitiesFairValue: { amount: 0 },
-          donations: { amount: 0 },
-          taxableIncomeAmount: 5000 - expenses + rndBooked - rndBooked / 3,
-          taxRate: 0.23,
+          donations: { amount: donations },
+          taxableIncomeAmount: 5000 - expenses + rndBooked - rndBooked / 3 + donations,
+          taxRate,
           specialTaxRate: 0.23,
         },
       } as never);
@@ -167,6 +168,7 @@ describe('getShaam6111Data', () => {
       const line = (code: number) =>
         reportData.taxAdjustment.find(entry => entry.code === code)?.amount;
       return {
+        line,
         lines: Object.fromEntries(
           [100, 120, 130, 190, 200, 370, 400, 500].map(code => [code, line(code)]),
         ),
@@ -192,6 +194,14 @@ describe('getShaam6111Data', () => {
         500: 4780,
       });
       expect(note).toBeUndefined();
+    });
+
+    it('counts the donations once: on 183, in 500, and in 510 at a preferred rate', async () => {
+      const { line } = await report(YEAR_DEPRECIATION, DEPRECIATION_CATEGORIES, {}, {}, {
+        donations: 700,
+        taxRate: 0.075,
+      });
+      expect([line(183), line(500), line(510)]).toEqual([700, 5480, 5480]);
     });
 
     it('follows the books when a catch-up of an earlier year is booked in the year', async () => {

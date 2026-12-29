@@ -107,11 +107,12 @@ sessions, tokens and keys are the `auth` module. What that means for server code
   invitations, API keys, access tokens. Only a person who is signed in passes it. An access token or
   an assistant would otherwise make itself a way in that outlives it. Add the mutation to the list
   in `src/__tests__/access-tokens.integration.test.ts`.
-- **A person is a `user_accounts` row, and `user_id` its id.** Their logins at Google and Auth0 are
-  in `user_identities`. `UserAccountsProvider` alone decides whose account a login opens.
+- **A person is a `user_accounts` row, and `user_id` its id.** Their logins (a Google account, an
+  email address) are in `user_identities`. `UserAccountsProvider` alone decides whose account a
+  login opens.
 - **Audit what changes access** with `AuditLogsProvider`, in the transaction that makes the change.
-- **"Not signed in" and "cannot tell" are two answers.** When the database or a key server is down,
-  throw `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
+- **"Not signed in" and "cannot tell" are two answers.** When the database is down, throw
+  `AUTH_UNAVAILABLE`; never treat it as a caller without credentials, which signs people out.
 - **Some credentials only read** (`authContext.readOnly`). A query that stores something on the side
   asks `isReadOnlyAccess` first and answers without storing it. Their queries run in a `READ ONLY`
   transaction, so a write that does not ask fails, unless it runs on `DBProvider`'s own pool.

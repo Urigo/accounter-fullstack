@@ -39,7 +39,7 @@ describe('TenantAwareDBClient', () => {
 
     // Mock AuthContext
     mockAuthContext = {
-      authType: 'jwt',
+      authType: 'session',
       token: 'token',
       user: {
         userId: 'user-123',
@@ -977,7 +977,7 @@ describe('TenantAwareDBClient', () => {
       const expectedVars = [
         'business-456',
         'user-123',
-        'jwt',
+        'session',
         '{"business-456"}',
       ];
 

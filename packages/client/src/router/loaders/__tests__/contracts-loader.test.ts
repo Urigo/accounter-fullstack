@@ -3,7 +3,7 @@ import query from '../../../relay/__generated__/ContractsQuery.graphql.js';
 import { contractsLoader } from '../contracts-loader.js';
 
 const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
@@ -17,7 +17,7 @@ vi.mock('../root-loader.js', () => ({
 vi.mock('../../../providers/urql.js', () => ({ canSendAuthenticatedRequests: canSendMock }));
 
 beforeEach(() => {
-  canSendMock.mockReset().mockResolvedValue(true);
+  canSendMock.mockReset().mockReturnValue(true);
   prefetchMock.mockReset();
   readContextMock.mockReset().mockResolvedValue({ adminBusinessId: 'read' });
   rememberedMock.mockReset().mockReturnValue(null);

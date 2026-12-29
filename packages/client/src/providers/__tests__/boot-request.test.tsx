@@ -19,14 +19,16 @@ import { UserProvider } from '../user-provider.js';
  * travel together, and for a provisioned user the guard sends nothing of its own. A not-active
  * answer is the one the guard reads again before acting on it, since it can be stale by then.
  *
- * The answer is also read again whenever it can have changed: for a new business scope or
- * identity behind the loader, and in the background once the guard learns it is out of date.
+ * The answer is also read again whenever it can have changed: for a new business scope behind the
+ * loader, and in the background once the guard learns it is out of date.
  */
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useAuth0Mock } = vi.hoisted(() => ({ useAuth0Mock: vi.fn() }));
-vi.mock('@auth0/auth0-react', () => ({ useAuth0: useAuth0Mock }));
+// Whether a page opens as somebody's is settled as its code loads.
+vi.hoisted(() => {
+  localStorage.setItem('accounter:session', '{"email":"member@example.com"}');
+});
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
 vi.mock('../../relay/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -227,8 +229,6 @@ async function openApp(
   await settle();
   return {
     router,
-    /** Renders again with the same clients, as when something above the app changes. */
-    rerender: render,
     /**
      * What applying a business scope does (`setBusinessScope`): the app is handed a new urql
      * client and a new Relay store, and from then on the server answers for the new scope.
@@ -249,11 +249,6 @@ beforeEach(() => {
   root = null;
   container = document.createElement('div');
   document.body.append(container);
-  useAuth0Mock.mockReturnValue({
-    isAuthenticated: true,
-    isLoading: false,
-    user: { email: 'member@example.com' },
-  });
 });
 
 afterEach(async () => {
@@ -395,33 +390,6 @@ describe('a boot answer that went out of date', () => {
     // its filters empty.
     expect(new Set(contextsSeen)).toEqual(new Set(['business-2/USD']));
     expect(screenMounts).toBe(2);
-  });
-
-  it('reads it again, behind the loader, for another identity signed in without a reload', async () => {
-    let identity = 'member@example.com';
-    const app = await openApp(() =>
-      activeBoot(identity === 'member@example.com' ? USER_CONTEXT : OTHER_SCOPE_USER_CONTEXT),
-    );
-    expect(shown('context')).toBe('business-1/ILS');
-
-    // Re-authentication in place can sign in as someone else.
-    identity = 'other@example.com';
-    useAuth0Mock.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      user: { email: identity },
-    });
-    holdAnswers();
-    await app.rerender();
-    expect(container.textContent).not.toContain('Charges Page');
-    contextsSeen = [];
-    releaseAnswers();
-    await settle();
-
-    expect(operations).toEqual(['SignedInUserProviderQuery', 'SignedInUserProviderQuery']);
-    expect(shown('context')).toBe('business-2/USD');
-    // The app comes back on the new identity's context, from its first render.
-    expect(new Set(contextsSeen)).toEqual(new Set(['business-2/USD']));
   });
 
   it('re-reads in place when a screen asks for it, keeping the app mounted', async () => {

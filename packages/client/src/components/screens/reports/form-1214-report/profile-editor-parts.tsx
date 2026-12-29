@@ -206,6 +206,7 @@ function fromToggleValue(value: string): TriState | undefined {
 /**
  * כן / לא / Not answered, as a single-choice toggle group (arrow keys move between the options).
  * `yesLabel` is the form's wording of "yes" where it names a form to attach ("כן, מצ"ב טופס 1213").
+ * `unsetLabel` replaces "Not answered" where leaving the item open means something.
  * Other props (`id`, `aria-invalid`, `aria-describedby` from `FormControl`) reach the group.
  */
 export function TriStateControl({
@@ -213,6 +214,7 @@ export function TriStateControl({
   onChange,
   label,
   yesLabel,
+  unsetLabel,
   ...props
 }: Omit<
   ComponentProps<typeof ToggleGroup.Root>,
@@ -222,7 +224,9 @@ export function TriStateControl({
   onChange: (value: TriState) => void;
   label: string;
   yesLabel?: string;
+  unsetLabel?: string;
 }): ReactElement {
+  const labels: Partial<Record<string, string>> = { yes: yesLabel, unanswered: unsetLabel };
   return (
     <ToggleGroup.Root
       {...props}
@@ -247,7 +251,7 @@ export function TriStateControl({
             'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 ',
           )}
         >
-          {option.value === 'yes' && yesLabel ? yesLabel : option.label}
+          {labels[option.value] || option.label}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>

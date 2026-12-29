@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as jose from 'jose';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
@@ -11,35 +10,26 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { ApiKeysProvider } from '../api-keys.provider.js';
 import { AuthContextProvider } from '../auth-context.provider.js';
-
-vi.mock('jose', async importOriginal => ({
-  // Keep the real error classes: the provider tells them apart with `instanceof`.
-  errors: (await importOriginal<typeof import('jose')>()).errors,
-  createRemoteJWKSet: vi.fn(),
-  jwtVerify: vi.fn(),
-}));
+import { UserSessionsProvider } from '../user-sessions.provider.js';
 
 let pool: Pool;
+/** The session the owner is signed in with. */
+let ownerSession: string;
 
 const BUSINESS_A = '00000000-0000-0000-0000-0000000a9c10';
 const BUSINESS_B = '00000000-0000-0000-0000-0000000a9c11';
 const OWNER_USER_ID = '00000000-0000-4000-8000-0000000a9c20';
-const OWNER_AUTH0_ID = 'auth0|api-keys-integration-owner';
 
-const env = { auth0: { domain: 'test.auth0.com', audience: 'aud' } } as unknown as Environment;
+const env = {} as Environment;
 
-function createProvider(auth0UserId: string, scopeBusinessIds?: string[]) {
-  vi.mocked(jose.createRemoteJWKSet).mockReturnValue({} as never);
-  vi.mocked(jose.jwtVerify).mockResolvedValue({
-    payload: { sub: auth0UserId, exp: 1, email: null, email_verified: false, permissions: [] },
-  } as never);
-
+/** One request of the owner. */
+function createProvider(scopeBusinessIds?: string[]) {
   const dbProvider = new DBProvider(pool);
   const authContextProvider = new AuthContextProvider(
     env,
     {
-      authType: 'jwt',
-      token: 'valid-token',
+      authType: 'session',
+      token: ownerSession,
       ...(scopeBusinessIds
         ? { requestedBusinessScope: { kind: 'valid', businessIds: scopeBusinessIds } }
         : {}),
@@ -71,13 +61,8 @@ async function seedBusiness(id: string, name: string) {
   );
 }
 
-async function seedMembership(
-  userId: string,
-  auth0UserId: string,
-  businessId: string,
-  updatedAt: string,
-) {
-  await ensureUserAccount(pool, userId, auth0UserId);
+async function seedMembership(userId: string, businessId: string, updatedAt: string) {
+  await ensureUserAccount(pool, userId);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id, updated_at)
      VALUES ($1, $2, 'business_owner', $3)
@@ -101,8 +86,15 @@ beforeAll(async () => {
   await seedBusiness(BUSINESS_A, 'api-keys-integration-a');
   await seedBusiness(BUSINESS_B, 'api-keys-integration-b');
   // Business A is the most recently updated row, so it is the owner's primary membership.
-  await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
-  await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
+  await seedMembership(OWNER_USER_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
+  await seedMembership(OWNER_USER_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
+  ownerSession = (
+    await new UserSessionsProvider(new DBProvider(pool)).start({
+      userId: OWNER_USER_ID,
+      method: 'GOOGLE',
+      from: { ipAddress: null, userAgent: null },
+    })
+  ).secret;
 });
 
 beforeEach(cleanup);
@@ -142,7 +134,7 @@ async function businessOf(apiKey: string) {
 
 describe('ApiKeysProvider (real database)', () => {
   it('stores the hashed key and audits its creation', async () => {
-    const { apiKey, record } = await createProvider(OWNER_AUTH0_ID).generateApiKey(
+    const { apiKey, record } = await createProvider().generateApiKey(
       'nightly scraper',
       'scraper',
       30,
@@ -167,17 +159,17 @@ describe('ApiKeysProvider (real database)', () => {
   });
 
   it('lists and revokes a key, auditing the revocation', async () => {
-    const { record } = await createProvider(OWNER_AUTH0_ID).generateApiKey(
+    const { record } = await createProvider().generateApiKey(
       'to revoke',
       'scraper',
       null,
     );
 
-    await expect(createProvider(OWNER_AUTH0_ID).listApiKeys()).resolves.toEqual([
+    await expect(createProvider().listApiKeys()).resolves.toEqual([
       expect.objectContaining({ id: record.id, name: 'to revoke' }),
     ]);
-    await expect(createProvider(OWNER_AUTH0_ID).revokeApiKey(record.id)).resolves.toBe(true);
-    await expect(createProvider(OWNER_AUTH0_ID).listApiKeys()).resolves.toEqual([]);
+    await expect(createProvider().revokeApiKey(record.id)).resolves.toBe(true);
+    await expect(createProvider().listApiKeys()).resolves.toEqual([]);
     await expect(auditActions(BUSINESS_A)).resolves.toEqual([
       { action: 'API_KEY_CREATED', user_id: OWNER_USER_ID },
       { action: 'API_KEY_REVOKED', user_id: OWNER_USER_ID },
@@ -185,7 +177,7 @@ describe('ApiKeysProvider (real database)', () => {
   });
 
   it('gives keys that work until they expire or are revoked', async () => {
-    const provider = createProvider(OWNER_AUTH0_ID);
+    const provider = createProvider();
     const [expiring, revoked, old] = await Promise.all(
       ['expiring', 'revoked', 'old'].map(name => provider.generateApiKey(name, 'scraper', 30)),
     );
@@ -208,7 +200,7 @@ describe('ApiKeysProvider (real database)', () => {
   });
 
   it('generates a key for a scoped business other than the primary one', async () => {
-    const { record } = await createProvider(OWNER_AUTH0_ID, [BUSINESS_B]).generateApiKey(
+    const { record } = await createProvider([BUSINESS_B]).generateApiKey(
       'scoped key',
       'scraper',
       null,

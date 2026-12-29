@@ -48,7 +48,7 @@ function setup(caller: Caller, rows: unknown[] = [ROW]) {
     getAuthContext: async () =>
       caller === 'nobody'
         ? null
-        : { authType: 'session', user: { userId: SUPER_ADMIN_USER, auth0UserId: null } },
+        : { authType: 'session', user: { userId: SUPER_ADMIN_USER } },
   } as unknown as AuthContextProvider;
   const provider = new AdminWorkspaceRequestsProvider(
     db as never,

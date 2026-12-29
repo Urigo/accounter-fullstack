@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMutationDedupe } from '../../../../helpers/mutation-dedupe.js';
+import { shouldBlockUnsavedChanges } from '../../../../hooks/use-unsaved-changes-guard.js';
 import dynamicReportTemplateQuery from '../../../../relay/__generated__/DynamicReportTemplateQuery.graphql.js';
 import { useSectionQuery } from '../../../../relay/section-query.js';
 import { createTestEnvironment } from '../../../../relay/testing-environment.js';
@@ -217,6 +218,12 @@ function renderLayer(server: MockServer, log: Recorded[]) {
   };
   return { result, render };
 }
+
+const asksBeforeLeaving = (): boolean =>
+  shouldBlockUnsavedChanges({
+    currentLocation: { pathname: '/reports/dynamic-report', search: '' },
+    nextLocation: { pathname: '/charges', search: '' },
+  } as Parameters<typeof shouldBlockUnsavedChanges>[0]);
 
 const templateRuns = (log: Recorded[]): number =>
   log.filter(entry => entry.name === 'DynamicReportTemplateQuery').length;
@@ -467,7 +474,7 @@ describe('useCommentsLayer: drafts and the sheet', () => {
     expect(result.current.draft).toBe('about a1');
   });
 
-  it('clears drafts, the sheet and the reveal on a template switch', async () => {
+  it('closes the sheet and the reveal on a template switch, and keeps each template’s drafts', async () => {
     const { result, render } = renderLayer({ threads: { T: [thread('a1')], U: [] } }, []);
     await render();
     act(() => result.current.selectThread('a1'));
@@ -483,10 +490,70 @@ describe('useCommentsLayer: drafts and the sheet', () => {
     act(() => result.current.openThread('a1'));
     expect(result.current.draft).toBe('');
 
-    // Coming back doesn't bring the old draft back either.
+    // Coming back to the template finds what was written on it.
     await render({ templateName: 'T' });
     act(() => result.current.openThread('a1'));
+    expect(result.current.draft).toBe('unsent');
+  });
+
+  it('keeps what was not sent through a rename, and drops it with a deleted template', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')], U: [thread('a1')] } }, []);
+    await render();
+    act(() => result.current.openThread('a1'));
+    act(() => result.current.setDraft('unsent'));
+    act(() => result.current.renameUnsent('T', 'U'));
+    await render({ templateName: 'U' });
+    act(() => result.current.openThread('a1'));
+    expect(result.current.draft).toBe('unsent');
+    expect(asksBeforeLeaving()).toBe(true);
+
+    act(() => result.current.dropUnsent('U'));
     expect(result.current.draft).toBe('');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('marks the row of an unsent comment and the branches above it, and asks before leaving', async () => {
+    const { result, render } = renderLayer({ threads: {} }, []);
+    await render();
+    const marks = () =>
+      reportTree.map(node => [node.id, result.current.rowComments(node, false)?.unsent]);
+    act(() => result.current.openThread('a1'));
+    act(() => result.current.setDraft('   '));
+    expect(marks().filter(([, mark]) => mark)).toEqual([]);
+    expect(asksBeforeLeaving()).toBe(false);
+
+    act(() => result.current.setDraft('unsent'));
+    act(() => result.current.closeSheet());
+    expect(marks().filter(([, mark]) => mark)).toEqual([
+      ['A', 'below'],
+      ['A1', 'below'],
+      ['a1', 'here'],
+    ]);
+    expect(asksBeforeLeaving()).toBe(true);
+
+    act(() => result.current.openThread('a1'));
+    await act(async () => void (await result.current.postComment()));
+    await answers();
+    expect(marks().filter(([, mark]) => mark)).toEqual([]);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('keeps an unsaved edit of a message when the sheet closes', async () => {
+    const { result, render } = renderLayer({ threads: { T: [thread('a1')] } }, []);
+    await render();
+    act(() => result.current.openThread('a1'));
+    act(() => result.current.setEdit('m-a1', { nodeId: 'a1', text: 'Hello', original: 'Hello' }));
+    expect(asksBeforeLeaving()).toBe(false);
+    act(() =>
+      result.current.setEdit('m-a1', { nodeId: 'a1', text: 'Hello there', original: 'Hello' }),
+    );
+    act(() => result.current.closeSheet());
+    act(() => result.current.openThread('a1'));
+    expect(result.current.edits.get('m-a1')?.text).toBe('Hello there');
+    expect(result.current.rowComments(reportTree[2]!, false)?.unsent).toBe('here');
+    expect(asksBeforeLeaving()).toBe(true);
+    act(() => result.current.setEdit('m-a1', null));
+    expect(asksBeforeLeaving()).toBe(false);
   });
 
   it('switches between one node’s thread and every discussion', async () => {
@@ -568,6 +635,9 @@ describe('useCommentsLayer: review fixes', () => {
     expect(result.current.draft).toBe('Draft on U');
     expect(result.current.sendError).toBeNull();
     expect(result.current.isSending).toBe(false);
+    // What was sent from the old template is not kept as unsent on it.
+    act(() => result.current.setDraft(''));
+    expect(asksBeforeLeaving()).toBe(false);
     // Only the mutation's own response landed: no refetch, of the old template or the new one.
     expect(after.filter(entry => entry.name === 'UseCommentsLayerQuery')).toEqual([]);
   });

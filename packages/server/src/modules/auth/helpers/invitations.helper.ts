@@ -17,9 +17,9 @@ export function invalidTokenError(): GraphQLError {
 /**
  * The claim path's rejection: no token is involved there, so the message must not
  * mention one. It deliberately keeps the TOKEN_INVALID code and stays vague about
- * which precondition failed — an unverified email, a wrong recipient, an expired
- * or already-accepted invitation, or an id that never existed all report the same
- * thing, so the mutation cannot be used to probe for invitation ids.
+ * which precondition failed — a wrong recipient, an expired or already-accepted
+ * invitation, or an id that never existed all report the same thing, so the
+ * mutation cannot be used to probe for invitation ids.
  */
 export function unavailableInvitationError(): GraphQLError {
   return new GraphQLError('This invitation is not available for your account', {
@@ -83,14 +83,12 @@ export function emailMismatchError(invitedEmail: string, signedInEmail: string):
 }
 
 /**
- * The signed-in account has no verified email, so it cannot be matched to the invitation.
+ * The signed-in account has no address, as when only a passkey is left on it, so it cannot be
+ * matched to the invitation.
  */
-export function emailNotVerifiedError(signedInEmail: string | null): GraphQLError {
-  const who = signedInEmail
-    ? `The email address you signed in with (${signedInEmail})`
-    : 'Your sign-in email address';
+export function noEmailAddressError(): GraphQLError {
   return new GraphQLError(
-    `${who} is not verified, so it cannot be matched to this invitation. Sign in with a method that verifies your email (for example Google, for a Google account), or verify the address and try again.`,
-    { extensions: { code: 'EMAIL_NOT_VERIFIED', signedInEmail } },
+    'Your account has no email address, so it cannot be matched to this invitation. Sign in with the address it was sent to, or add that address on your account page, then open the invitation link again.',
+    { extensions: { code: 'EMAIL_NOT_VERIFIED' } },
   );
 }

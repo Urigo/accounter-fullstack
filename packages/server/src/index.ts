@@ -22,7 +22,6 @@ import { DBProvider } from './modules/app-providers/db.provider.js';
 import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { listenToConnections } from './modules/app-providers/hold-connection.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
-import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
 import { OAuthRecordsProvider } from './modules/auth/providers/oauth-records.provider.js';
 import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { SecurityEodPricesSyncProvider } from './modules/foreign-securities/providers/security-eod-prices-sync.provider.js';
@@ -137,17 +136,6 @@ async function main() {
   });
   listenToConnections(pool);
 
-  if (env.auth0) {
-    log('info', 'auth0-configured', { domain: env.auth0.domain });
-    if (!env.auth0.webClientId) {
-      log('warn', 'auth0-web-app-not-named', {
-        detail:
-          'a token that Auth0 gave an AI assistant counts as its owner in person, until AUTH0_FRONTEND_CLIENT_ID says which app is the web app',
-      });
-    }
-  } else {
-    log('info', 'auth0-not-configured');
-  }
   if (env.signIn) {
     const { publicUrl, frontendUrl, google, mcp } = env.signIn;
     log('info', 'sign-in-configured', {
@@ -165,7 +153,9 @@ async function main() {
       });
     }
   } else {
-    log('info', 'sign-in-not-configured');
+    log(env.devAuth.enabled ? 'info' : 'warn', 'sign-in-not-configured', {
+      detail: 'nobody can sign in until AUTH_PUBLIC_URL is set; programs with an API key still can',
+    });
   }
 
   const dbProvider = new DBProvider(pool);
@@ -227,7 +217,6 @@ async function main() {
           max: env.postgres.max,
         })
       : null;
-  const auth0Provider = new Auth0ManagementProvider(env);
   // A plain-object `meta` becomes the record's fields; anything else (an array of results) goes
   // under `meta`.
   const metaFields = (meta: unknown) =>
@@ -336,7 +325,7 @@ async function main() {
     DAY_IN_MS,
     async () => {
       try {
-        const result = await cleanupExpiredInvitations(dbProvider, auth0Provider, logger);
+        const result = await cleanupExpiredInvitations(dbProvider, logger);
         logger.info('Invitation cleanup complete', result);
       } catch (error) {
         logger.error('Scheduled invitation cleanup run failed', { error });
@@ -383,7 +372,7 @@ async function main() {
       ...(env.signIn ? [signInPlugin(env.signIn, application.injector)] : []),
       ...(oauthServer ? [oauthServer.plugin] : []),
       dbCleanupPlugin(),
-      authPlugin({ allowDevAuth: env.devAuth.enabled, auth0: env.auth0, signIn: env.signIn }),
+      authPlugin({ allowDevAuth: env.devAuth.enabled, signIn: env.signIn }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
       useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.

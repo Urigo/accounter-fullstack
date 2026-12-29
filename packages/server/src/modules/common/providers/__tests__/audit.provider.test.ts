@@ -9,7 +9,6 @@ describe('AuditLogsProvider.log', () => {
     await provider.log({
       ownerId: 'business-1',
       userId: 'user-1',
-      auth0UserId: 'auth0|user-1',
       action: 'INVITATION_CREATED',
       entity: 'Invitation',
       entityId: 'inv-1',
@@ -23,7 +22,6 @@ describe('AuditLogsProvider.log', () => {
     expect(values).toEqual([
       'business-1',
       'user-1',
-      'auth0|user-1',
       'INVITATION_CREATED',
       'Invitation',
       'inv-1',
@@ -41,7 +39,7 @@ describe('AuditLogsProvider.log', () => {
     });
 
     const [, values] = query.mock.calls[0];
-    expect(values).toEqual([null, null, null, 'USER_LOGIN', null, null, null, null]);
+    expect(values).toEqual([null, null, 'USER_LOGIN', null, null, null, null]);
   });
 
   it('serializes details for JSONB storage', async () => {
@@ -54,7 +52,7 @@ describe('AuditLogsProvider.log', () => {
     });
 
     const [, values] = query.mock.calls[0];
-    expect(values[6]).toBe(JSON.stringify({ from: 'employee', to: 'accountant' }));
+    expect(values[5]).toBe(JSON.stringify({ from: 'employee', to: 'accountant' }));
   });
 
   it('uses explicit executor when provided', async () => {

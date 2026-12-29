@@ -11,6 +11,7 @@ import {
 } from '../../../ui/select.js';
 import { DEFAULT_INTEGRAL_NOTES_LINE, DEFAULT_TITLES } from './document-captions.js';
 import { TextField, type ChangeSettings } from './fields.js';
+import { TEXT_VARIABLES } from './notes-section.js';
 import {
   printsIntegralNotesLine,
   setIntegralNotesLine,
@@ -68,6 +69,11 @@ export function WordingSection({ settings, onChange }: Props): ReactElement {
         <h3 className="font-semibold">{t('Captions')}</h3>
         <p className="text-sm text-gray-500">
           {t('A caption left empty prints the standard one, shown in its field.')}
+          <br />
+          {t(
+            'Captions, row names, note titles and remarks can name these too, so that they follow the year:',
+          )}{' '}
+          <span dir="ltr">{TEXT_VARIABLES.join(' ')}</span>
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           {TITLE_KEYS.map(key => (

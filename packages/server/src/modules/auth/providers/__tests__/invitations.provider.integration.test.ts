@@ -13,7 +13,6 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import type { AuthContextProvider } from '../auth-context.provider.js';
 import { AuthRateLimitsProvider } from '../auth-rate-limits.provider.js';
-import type { Auth0ManagementProvider } from '../auth0-management.provider.js';
 import { BusinessUsersProvider } from '../business-users.provider.js';
 import type { EmailProvider } from '../email.provider.js';
 import { InvitationDeliveryProvider } from '../invitation-delivery.provider.js';
@@ -27,44 +26,30 @@ const EMAIL = 'invitee@example.com';
 let pool: Pool;
 let db: TenantAwareDBClient;
 
-const auth0 = {
-  deleteInvitationUser: vi.fn(async (_auth0UserId: string) => undefined),
-  deleteInvitationUsersByEmail: vi.fn(async (_email: string) => undefined),
-  getUserProfileById: vi.fn(async (_auth0UserId: string) => null),
-};
 const outbox = { isConfigured: true, send: vi.fn(async (_message: EmailMessage) => undefined) };
 
 const authContext = {
   getAuthContext: async () => ({
     authType: 'session',
-    user: { userId: OWNER_ID, roleId: 'business_owner', auth0UserId: null },
+    user: { userId: OWNER_ID, roleId: 'business_owner' },
     tenant: { businessId: BUSINESS_ID, roleId: 'business_owner' },
     memberships: [{ businessId: BUSINESS_ID, roleId: 'business_owner' }],
   }),
 } as unknown as AuthContextProvider;
 
 function createProviders() {
-  const auth0Management = auth0 as unknown as Auth0ManagementProvider;
   const auditLogs = new AuditLogsProvider(db);
-  const businessUsers = new BusinessUsersProvider(db, authContext, auth0Management, auditLogs);
+  const businessUsers = new BusinessUsersProvider(db, authContext, auditLogs);
   const dbProvider = new DBProvider(pool);
   return {
     businessUsers,
-    invitations: new InvitationsProvider(
-      db,
-      {} as never,
-      businessUsers,
-      auditLogs,
-      authContext,
-      auth0Management,
-    ),
+    invitations: new InvitationsProvider(db, {} as never, businessUsers, auditLogs, authContext),
     delivery: new InvitationDeliveryProvider(
       { general: { frontendUrl: 'https://app.example' } } as Environment,
       dbProvider,
       outbox as unknown as EmailProvider,
       new AuthRateLimitsProvider(dbProvider),
       new PendingInvitationsProvider(dbProvider),
-      auth0Management,
     ),
   };
 }
@@ -196,14 +181,20 @@ describe('an address of somebody who was removed', () => {
 
   /** A member whose account is as `account` says, with one login for each address in `logins`. */
   async function addMember(
-    account: { email?: string; auth0UserId?: string; opened?: boolean },
+    account: { email?: string; opened?: boolean },
     logins: { email: string; confirmed: boolean }[] = [],
   ): Promise<string> {
     const userId = randomUUID();
     await pool.query(
       `INSERT INTO accounter_schema.user_accounts (id, email, auth0_user_id, opened_at)
        VALUES ($1, $2, $3, CASE WHEN $4 THEN NOW() END)`,
-      [userId, account.email ?? null, account.auth0UserId ?? null, account.opened ?? true],
+      // An account nobody opened since logins are kept here still has the id Auth0 gave them.
+      [
+        userId,
+        account.email ?? null,
+        account.opened === false ? `auth0|${randomUUID()}` : null,
+        account.opened ?? true,
+      ],
     );
     await join(userId);
     for (const { email, confirmed } of logins) {
@@ -266,13 +257,13 @@ describe('an address of somebody who was removed', () => {
     expect(await isRemovedMember('private@example.com')).toBe(false);
   });
 
-  it('is what Auth0 may say, when the account has no address of its own', async () => {
+  it('is that of a login which may not be theirs, when the account has no address of its own', async () => {
     await remove(await addMember({}, [{ email: EMAIL, confirmed: false }]));
     expect(await isRemovedMember(EMAIL)).toBe(true);
   });
 
   it('is the one they were invited at, while nobody signed in to the account here', async () => {
-    const userId = await addMember({ auth0UserId: `auth0|${randomUUID()}`, opened: false });
+    const userId = await addMember({ opened: false });
     await pool.query(
       `INSERT INTO accounter_schema.invitations
          (user_id, business_id, email, role_id, token_hash, expires_at, accepted_at)
@@ -318,14 +309,12 @@ describe('delivering an invitation', () => {
       }),
     );
     expect(await openInvitations()).toMatchObject([{ email_sent_at: expect.any(Date) }]);
-    expect(auth0.deleteInvitationUsersByEmail).toHaveBeenCalledExactlyOnceWith(EMAIL);
   });
 
   it('says so when the email could not be sent, and never throws', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     try {
       outbox.send.mockRejectedValueOnce(new Error('the provider is down'));
-      auth0.deleteInvitationUsersByEmail.mockRejectedValueOnce(new Error('Auth0 is down'));
       const invitation = await invite();
       await expect(createProviders().delivery.deliver(invitation)).resolves.toBe(false);
       expect(await openInvitations()).toMatchObject([{ email_sent_at: null }]);
@@ -343,19 +332,10 @@ describe('the daily clean-up', () => {
   it('deletes expired invitations with their placeholders, and only those', async () => {
     const [expired, open] = [await invite(), await invite('other@example.com')];
     await expire(expired.id);
-    await pool.query(
-      `UPDATE accounter_schema.invitations SET auth0_user_id = 'auth0|invited' WHERE id = $1`,
-      [expired.id],
-    );
     // Other suites run on this database at the same time: look at our own business only.
-    await cleanupExpiredInvitations(
-      new DBProvider(pool),
-      auth0 as unknown as Auth0ManagementProvider,
-      { info: vi.fn(), error: vi.fn() },
-    );
+    await cleanupExpiredInvitations(new DBProvider(pool), { info: vi.fn(), error: vi.fn() });
     expect(await openInvitations()).toMatchObject([{ id: open.id }]);
     expect(await memberIds()).toHaveLength(2);
-    expect(auth0.deleteInvitationUser).toHaveBeenCalledWith('auth0|invited');
     const { rows } = await pool.query(
       `SELECT entity_id FROM accounter_schema.audit_logs
        WHERE business_id = $1 AND action = 'INVITATION_EXPIRED_CLEANUP'`,

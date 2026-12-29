@@ -21,7 +21,7 @@ class FakePoolClient extends EventEmitter {
 }
 
 const authContext: AuthContext = {
-  authType: 'jwt',
+  authType: 'session',
   token: 'token',
   user: {
     userId: 'user-123',

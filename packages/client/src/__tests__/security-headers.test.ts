@@ -13,8 +13,7 @@ import {
   securityHeaders,
 } from '../../security-headers.js';
 
-const SESSIONS = { GRAPHQL_URL: 'https://api.example.test/graphql', AUTH_SESSIONS: '1' };
-const AUTH0 = { GRAPHQL_URL: SESSIONS.GRAPHQL_URL, AUTH0_DOMAIN: 'tenant.auth0.example' };
+const ENV = { GRAPHQL_URL: 'https://api.example.test/graphql' };
 
 /** The app's page, with the scripts that the build's plugins write into it. */
 function appPage(): string {
@@ -100,38 +99,18 @@ describe('inlineScriptHashes', () => {
 
 describe('contentSecurityPolicy', () => {
   it('runs only the scripts of this site and the ones named by their hash', () => {
-    const policy = contentSecurityPolicy(SESSIONS, 'production', ["'sha256-abc'"]);
+    const policy = contentSecurityPolicy(ENV, 'production', ["'sha256-abc'"]);
 
     expect(sourcesOf(policy, 'script-src')).toEqual(["'self'", "'sha256-abc'"]);
     expect(sourcesOf(policy, 'object-src')).toEqual(["'none'"]);
     expect(sourcesOf(policy, 'frame-ancestors')).toEqual(["'none'"]);
   });
 
-  it("talks to the API alone with Accounter's own sessions", () => {
-    const policy = contentSecurityPolicy(SESSIONS, 'production', []);
+  it('talks to the API alone, and shows no page of another site', () => {
+    const policy = contentSecurityPolicy(ENV, 'production', []);
 
     expect(sourcesOf(policy, 'connect-src')).toEqual(["'self'", 'https://api.example.test']);
     expect(sourcesOf(policy, 'frame-src')).toEqual(["'none'"]);
-  });
-
-  it('also talks to Auth0 while a build with sessions still takes its logins', () => {
-    const policy = contentSecurityPolicy({ ...SESSIONS, ...AUTH0 }, 'production', []);
-
-    expect(sourcesOf(policy, 'connect-src')).toContain('https://tenant.auth0.example');
-    expect(sourcesOf(policy, 'frame-src')).toEqual(['https://tenant.auth0.example']);
-    // Its profile pictures are shown only by a build that signs in with it.
-    expect(sourcesOf(policy, 'img-src')).not.toContain('https://s.gravatar.com');
-  });
-
-  it('shows the pictures of Auth0 profiles in a build that signs in there', () => {
-    const policy = contentSecurityPolicy(AUTH0, 'production', []);
-
-    expect(sourcesOf(policy, 'connect-src')).toEqual([
-      "'self'",
-      'https://api.example.test',
-      'https://tenant.auth0.example',
-    ]);
-    expect(sourcesOf(policy, 'img-src')).toContain('https://s.gravatar.com');
   });
 
   it("takes the API's address for the build's mode when none is given", () => {
@@ -155,7 +134,7 @@ describe('headersFile', () => {
 describe('the build', () => {
   it('writes headers that let every built page run', () => {
     const pages = { 'index.html': appPage(), 'en.html': '<script>english()</script>' };
-    const { write, outDir } = build(pages, SESSIONS);
+    const { write, outDir } = build(pages, ENV);
 
     write();
 
@@ -174,7 +153,7 @@ describe('the build', () => {
   });
 
   it('is served by `vite preview` with the same headers', () => {
-    const { plugin, write } = build({ 'index.html': appPage() }, SESSIONS);
+    const { plugin, write } = build({ 'index.html': appPage() }, ENV);
     write();
     const use = vi.fn<(middleware: Middleware) => void>();
     (plugin.configurePreviewServer as (server: PreviewServer) => void)({

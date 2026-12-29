@@ -187,8 +187,6 @@ describe('child settings', () => {
       ALLOW_DEV_AUTH: '1',
       TEST_ENV_FILE: '/dev/null',
       OTEL_ENABLED: '0',
-      AUTH0_DOMAIN: '',
-      AUTH0_CLIENT_SECRET: '',
       HIVE_TOKEN: '',
     });
   });
@@ -198,7 +196,6 @@ describe('child settings', () => {
       GRAPHQL_URL: 'http://localhost:4020/graphql',
       ALLOW_DEV_AUTH: '1',
       DEV_AUTH_USER_ID: state.ownerUserId,
-      AUTH0_FRONTEND_CLIENT_ID: '',
     });
   });
 });

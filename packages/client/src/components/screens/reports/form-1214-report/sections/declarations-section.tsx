@@ -12,6 +12,8 @@ const reportFragment = graphql`
     declarationDefaults {
       claimsCapitalInvestmentLawBenefits
       preferredEnterprise
+      dividendDistributed
+      form1344Attached
     }
     profile {
       id
@@ -88,6 +90,7 @@ export function Form1214DeclarationsSection({ data }: Props): ReactElement {
         declarations={declarations}
         qualifyingCompany={qualifyingCompany}
         regimeDefaults={report.declarationDefaults}
+        bookAnswers={report.declarationDefaults}
         turnoverThreshold={report.form6111TurnoverThreshold}
       />
     </Section>

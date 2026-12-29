@@ -79,7 +79,6 @@ vi.mock('../../inputs/sort-code-select.js', () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const userContext = {
-  username: 'user',
   context: { adminBusinessId: 'admin-business' },
 } as unknown as UserInfo;
 

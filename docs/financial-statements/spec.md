@@ -364,9 +364,12 @@ the template is missing.
   one line (`**1. Heading**`) prints bold, and a paragraph that is all bold is a sub-heading that
   stays with the paragraph under it. The asterisks arrive in `paragraphs` as they were typed.
   Variables: `{{company}}`, `{{year}}`, `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`,
-  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in the texts of the
-  notes, in the cells of typed tables and in the auditor's report. A variable with no value, or one
-  that does not exist, stays as it was written and fails the `notes-reviewed` check.
+  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in every text that
+  prints: the texts and titles of the notes, the cells of typed tables, the auditor's report, the
+  labels of the rows, the captions, the line under each statement, the names and titles of who signs
+  and the remarks of the overrides. The company's own name (`company.nameOverride`) is what
+  `{{company}}` stands for, and is printed as typed. A variable with no value, or one that does not
+  exist, stays as it was written and fails the `notes-reviewed` check.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
 
@@ -638,13 +641,19 @@ What each one looks at:
   print no retained earnings. `retained-earnings` is another thing: that the movement of a year ends
   at the balance sheet of the same year.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
-  there is no movement, and is `INFO` when there is neither. Its details name the accounts that
-  explain a difference: a profit and loss account under no row, and an account of another kind under
-  a profit and loss row.
+  there is no movement, and is `INFO` when there is neither. Its details name what explains a
+  difference: a row with a figure that no sum leading to the result counts, a profit and loss
+  account under no row, and an account of another kind under a profit and loss row.
 - `note-totals` names each account that an item counts and none of its note rows does, or the
   difference when those accounts hold less than half an agora each.
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the
-  signatories. It fails for a note whose typed table has no rows, naming the note.
+  signatories. It fails for a note whose typed table has no rows, naming the note. It also lists the
+  years and dates typed by hand into the texts that print, other than the year of the statements
+  (`staleDatesIn`): settings copied to the next year keep them, where `{{year}}` or `{{priorYear}}`
+  would have moved on. The prior year is listed for that reason too. A typed year may be right (the
+  year a company was founded), so by itself it is `INFO` and does not stand in the way of
+  finalizing; no typed year is ever replaced. Years more than ten away, and years of laws, are not
+  listed.
 - `shown-sums` adds up the figures as they print, in whole shekels, in every column: each total and
   subtotal against its terms, each breakdown against its item, the retained earnings movement from
   its opening to its closing balance, and the two places the retained earnings and the year's result
@@ -764,10 +773,12 @@ checks, and the finalize action.
 its own. A long section runs over as many pages as it needs: every page but the cover has the
 company's name on top and its page number at the bottom, a table repeats its headings on each page
 and never splits a row, and a short table stays whole. A heading stays with what is under it, and a
-sum with the row above it. The line under each statement prints small under the balance sheet, above
-who approved it, and under the retained earnings movement. A typed table's `totalRow` prints bold
-under a rule, and its `headerGroups` as a row of captions over the columns. The auditor's signature
-line is the same line the signatories sign on.
+sum with the row above it. In a note, a sub-heading, a line that ends with a colon and the paragraph
+over a table count as headings. The document is set in Times New Roman, or in David where that is
+not installed, and prints on white paper whatever the app's theme is. The line under each statement
+prints small under the balance sheet, above who approved it, and under the retained earnings
+movement. A typed table's `totalRow` prints bold under a rule, and its `headerGroups` as a row of
+captions over the columns. The auditor's signature line is the same line the signatories sign on.
 
 **Starting a year.** A year with no settings offers where to start from: the latest earlier year
 that has settings, each of the nearest six later years that has them (a year started after the ones

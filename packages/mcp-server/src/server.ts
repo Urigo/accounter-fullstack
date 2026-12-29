@@ -10,7 +10,6 @@ import { createRequestContext, elapsedMs, setRequestContext } from './context.js
 import { completionFields, createRequestLogger, log } from './logger.js';
 import { mcpHttpHandler } from './mcp/handler.js';
 import {
-  ACCOUNTER_SCOPES,
   buildProtectedResourceMetadata,
   MCP_RESOURCE_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
@@ -62,16 +61,10 @@ export function normalizeRoutePath(route: string): string {
   return route.length > 1 ? route.replace(/\/+$/, '') || '/' : route;
 }
 
-/** Who issues the tokens this server accepts: Accounter first, then Auth0. */
-const issuers = (): string[] =>
-  [env.accounterAuth, env.auth0].flatMap(auth => auth?.issuerUrl ?? []);
-
 const protectedResourceMetadataHandler: RouteHandler = (_req, res) => {
   const body = buildProtectedResourceMetadata({
     resource: protectedResourceUrl(env.server.publicBaseUrl, MCP_ROUTE_PATH),
-    // One of them, so that no client has to choose. With both set, Auth0's tokens still work.
-    authorizationServers: issuers().slice(0, 1),
-    scopes: env.accounterAuth ? ACCOUNTER_SCOPES : undefined,
+    authorizationServer: env.auth.issuerUrl,
   });
   sendJson(res, 200, body);
 };
@@ -306,7 +299,7 @@ export function start(): Server {
       port: env.server.port,
       enabled: env.server.enabled,
       localDevAuth: localDevAuth !== null,
-      issuers: issuers(),
+      issuer: env.auth.issuerUrl,
       pid: process.pid,
     });
   });

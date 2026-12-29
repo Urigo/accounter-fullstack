@@ -543,7 +543,6 @@ function createProvider(): ChargesProvider {
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],

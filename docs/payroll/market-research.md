@@ -629,7 +629,7 @@ Ordered by value:
     capital-gains track **(verify)**. Relevant to almost every Israeli startup, and no SMB payroll
     product mentions it.
 22. **Multi-company and a role split (owner / payroll accountant / employee)**, reusing Accounter's
-    tenancy and Auth0. The external payroll accountant (₪300–1,200 a month supervision, per Bizmo)
+    tenancy and sign-in. The external payroll accountant (₪300–1,200 a month supervision, per Bizmo)
     remains part of the workflow and needs their own role.
 23. **GraphQL API and MCP tools for every operation** (create employee, monthly inputs, run, read
     payslip as JSON or PDF), on the pattern of Maskoreshet's JSON API. It fits Accounter's

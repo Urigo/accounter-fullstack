@@ -1,9 +1,5 @@
 export type AuthType =
-  /** Someone signed in with Auth0, by its access token. */
-  | 'jwt'
-  /** An AI assistant someone connected with Auth0, by its access token. */
-  | 'auth0App'
-  /** Someone signed in here, by the session cookie of their browser. */
+  /** Someone signed in, by the session cookie of their browser. */
   | 'session'
   /** A program of someone's, by an access token they made for it. */
   | 'accessToken'
@@ -21,7 +17,6 @@ export interface AuthUser {
   permissions: string[];
   emailVerified: boolean;
   permissionsVersion: number;
-  auth0UserId?: string | null;
 }
 
 export interface TenantContext {
