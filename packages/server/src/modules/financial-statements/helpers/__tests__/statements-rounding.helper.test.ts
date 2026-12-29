@@ -494,15 +494,17 @@ const CARRYING = new Set([
 
 /**
  * The figures that are a shekel or more away from their exact amount: two or more for those that
- * carry the difference, and any that is not its own rounding for the year's result.
+ * carry the difference, and any that is not its own rounding for the profits.
  */
+const PROFITS = new Set(['beforeTax', 'netProfit', 'retainedEarningsMovement.profit']);
 const farFigures = (model: StatementsModel): string[] =>
   rowsOf(model).flatMap(row =>
     [row.current, row.prior]
       .filter((figure): figure is Figure => figure !== null)
       .filter(({ shown, exact }) =>
-        row.key === 'netProfit' || row.key === 'retainedEarningsMovement.profit'
-          ? shown !== Math.sign(exact) * Math.round(Math.abs(exact)) + 0
+        PROFITS.has(row.key)
+          ? // `exact` is to the agora: the amount itself may lie on either side of a half
+            Math.abs(shown - exact) > 0.5
           : Math.abs(shown - exact) >= (CARRYING.has(row.key) ? 2 : 1),
       )
       .map(figure => `${row.key}: ${figure.exact} prints ${figure.shown}`),

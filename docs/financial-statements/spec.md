@@ -415,9 +415,9 @@ The sums of a column are one chain, met in this order:
 5. The result of the movement is the result row of the profit and loss, which is spread over the
    rows above it in the same way.
 
-**The year's result is never moved.** It prints its exact amount rounded to the nearest shekel, half
-away from zero, in the profit and loss and in the movement, in the year and in a prior column that
-is computed from the books. (Without a movement in the settings, the result is the last total of the
+**The profits are never moved.** The year's result prints its exact amount rounded to the nearest
+shekel in the profit and loss and in the movement, in the year and in a prior column that is
+computed from the books. (Without a movement in the settings, the result is the last total of the
 profit and loss.) The retained earnings carry the difference:
 
 - The closing balance is the opening balance plus the result less the dividend, as they print. With
@@ -431,9 +431,20 @@ profit and loss.) The retained earnings carry the difference:
   another figure than the prior year closed with. `opening-retained-earnings` says so, as `INFO`.
   This keeps what is carried from growing from year to year.
 
-Only the result has this rule. The profit before tax above it is a row like any other, and can print
-the other whole shekel when the taxes on income have agorot. Line 100 of form 6111 is the profit
-before tax as the sum of lines that the form rounds one by one, so it can differ from both.
+The profit before tax and the other subtotals of the profit and loss print their own rounding too,
+and the items between them take the difference: with a profit before tax of 1,000.50 and a result of
+800.20, income tax of 200.30 prints 201. The item prints that figure in its note as well, and one of
+the note rows takes the shekel. Text and tables that were typed into a note print as typed.
+
+- Here a half goes up, also below zero: a loss of 100.50 prints (100). This is how the tax
+  adjustment document rounds the profit it opens with (both use `wholeProfit`), so the two print one
+  figure for one amount. It also keeps the difference of two rounded profits within what the items
+  between them can print.
+- The one place a subtotal can print the other whole shekel is where a profit adds up subtotals
+  only, with no item between them that has agorot. The profit before tax and the result hold there,
+  and the subtotals above give way.
+- Line 100 of form 6111 is the profit before tax as the sum of lines that the form rounds one by
+  one, so it can still differ.
 
 Before a figure is chosen, what the rows under it can add up to is worked out all the way down, with
 the figures that are already fixed as they are. The figure is chosen within that. So the chain is
@@ -506,8 +517,8 @@ year a business uses this, the prior year is set up and finalized first, after c
 statements that were signed.
 
 A row the finalized statements did not print (it had nothing to show then, or it is new this year)
-falls to the third source. When the books give it a figure that prints, the `prior-year` check fails
-and names it.
+falls to the third source; an amount of under a shekel is then nothing, as it was when that year was
+rounded. When the books give it a figure that prints, the `prior-year` check fails and names it.
 
 The document says where its prior year came from (`priorSource`): `finalized` when the prior year
 has a finalized copy, else `books`, else `none`. It is `none`, and no row has a prior figure, when

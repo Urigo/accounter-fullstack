@@ -242,8 +242,11 @@ export function presentStatements(computation: StatementsComputation): Statement
   const priorRounded = computation.priorFinal
     ? null
     : roundColumn(settings, computation.prior, { fixed: overridesShown }).shown;
+  // Asked of a finalized prior year only for a row it did not print. An amount under a shekel was
+  // left out there because it rounded to nothing, beside the figures it was rounded with.
   const priorShown = (key: string, books: number): number =>
-    priorRounded?.get(key) ?? wholeShekels(books);
+    priorRounded?.get(key) ??
+    (computation.priorFinal && Math.abs(books) < 100 ? 0 : wholeShekels(books));
 
   const priorOf = (
     key: string,

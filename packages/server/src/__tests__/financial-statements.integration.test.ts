@@ -1461,8 +1461,9 @@ describe('financial statements', () => {
       ['מיסים על הכנסה', '94,651', '-'],
     ]);
     expect(printed([rowOf(profitAndLoss.rows, 'financeIncome')])).toEqual([
-      // the dollar fell during 2025
-      ['הכנסות (הוצאות) מימון, נטו', '(6,463)', '(50)'],
+      // the dollar fell during 2025; (49.77) in 2024, between two profits that print their own
+      // rounding: 220,058 and 220,009
+      ['הכנסות (הוצאות) מימון, נטו', '(6,463)', '(49)'],
     ]);
     expect(printed([rowOf(balanceSheet.rows, 'cash')])).toEqual([
       ['מזומנים ושווי מזומנים', '568,464', '274,135'],
@@ -1964,7 +1965,7 @@ describe('financial statements', () => {
     // A profit after a loss: the year's own figure names each line.
     expect(printed(statements.profitAndLoss.rows)).toEqual(
       expect.arrayContaining([
-        ['רווח הפעלה', '220,059', '(344,602)'],
+        ['רווח הפעלה', '220,058', '(344,602)'],
         ['רווח נקי השנה', '220,009', '(344,213)'],
       ]),
     );

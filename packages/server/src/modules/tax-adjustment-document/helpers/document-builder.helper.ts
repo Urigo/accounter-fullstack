@@ -7,6 +7,7 @@ import {
   paragraphsOf,
   shownText,
   textVariables,
+  wholeProfit,
   wholeText,
   type TextVariables,
   type ZeroText,
@@ -193,8 +194,9 @@ export type PrintedRows = {
  * of the printed figures that make it up. This is the one place the document rounds, so a shared
  * rule for printed documents can replace it.
  *
- * - The profit and the taxable income are each rounded on their own with `Math.round`, the
- *   rounding form 6111 uses: a half goes up, also below zero (-100.50 is -100). They never move
+ * - The profit and the taxable income are each rounded on their own, the profit as the financial
+ *   statements print it (`wholeProfit`) and the taxable income with `Math.round`, both as form 6111
+ *   rounds: a half goes up, also below zero (-100.50 is -100). They never move
  *   to make the rows add up. Form 6111 can still show another shekel: its line 100 is the sum of
  *   its rounded profit and loss lines, and some of its adjustment lines are rounded apart. The
  *   `form-6111` check compares the two.
@@ -242,7 +244,8 @@ export function printedRows(exact: readonly ExactRow[]): PrintedRows {
 
   // `|| 0`: Math.round gives -0 for -0.4, which would print as a negative
   const asForm6111 = (amount: number): number => Math.round(amount) || 0;
-  const profit = opening ? asForm6111(amountOf(opening)) : 0;
+  // the rounding the financial statements print the same profit with
+  const profit = opening ? wholeProfit(amountOf(opening) * 100) : 0;
   const taxable = total ? asForm6111(amountOf(total)) : 0;
   if (opening) {
     shown.set(opening.key, profit);

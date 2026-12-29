@@ -1,7 +1,13 @@
 import { STATEMENT_KEYS, type StatementsSettings } from './settings.helper.js';
 import type { YearColumn } from './statements-computation.helper.js';
 import { RETAINED_EARNINGS_ROW_KEYS } from './statements-model.helper.js';
-import { isNothing, sameAmount, wholeAgorot, wholeShekels } from './statements-text.helper.js';
+import {
+  isNothing,
+  sameAmount,
+  wholeAgorot,
+  wholeProfit,
+  wholeShekels,
+} from './statements-text.helper.js';
 
 /**
  * How the figures of one column are rounded to whole shekels so that every printed total is the
@@ -402,7 +408,9 @@ export function roundTogether(
  * 5. The result of the movement is the result row of the profit and loss.
  *
  * The year's result is never moved to make the others add up: it prints its own amount, rounded to
- * the nearest shekel, in every place. The retained earnings carry the difference:
+ * the nearest shekel, in every place. So do the profit before tax and the other subtotals of the
+ * profit and loss: the items between them take the difference (`heldFigures`). In the balance sheet
+ * and the movement the retained earnings carry it:
  *
  * - The year opens at the figure the prior year closed with in print, and closes at what that, the
  *   result and the dividend add up to. The rest of the balance sheet is rounded around it.
@@ -430,11 +438,11 @@ export function roundColumn(
   openingMoved: boolean;
 } {
   const { openedAt } = options;
-  const fixed = new Map([
-    ...resultShown(settings, column, options.fixed),
-    ...(options.fixed ?? []),
-  ]);
-  const { amounts, sums } = figuresOf(settings, column, fixed);
+  const { amounts, sums } = figuresOf(
+    settings,
+    column,
+    heldFigures(settings, column, options.fixed),
+  );
   const openingKey = RETAINED_EARNINGS_ROW_KEYS.opening;
   const carrying = carryingKeys(settings);
 
@@ -478,34 +486,83 @@ export function roundColumn(
 }
 
 /**
- * The year's result in whole shekels, by the row of the profit and loss and by the row of the
- * movement: its own amount rounded to the nearest shekel. An override of either is left to decide
- * what the other prints.
+ * The figures of the profit and loss that print their own rounding whatever the rows around them
+ * do, in whole shekels: the year's result (in its row and in the movement), the profit before tax
+ * and the other subtotals. The items between them take the difference.
+ *
+ * The result always holds. The others hold in this order, as long as the rows can still add up:
+ * first the subtotals the result is made of (the profit before tax), then the rest, from the last
+ * one up. One does not hold where a subtotal adds up other subtotals and no item between them has
+ * agorot to take the difference. An override of the result is left to decide what its other place
+ * prints.
  */
-function resultShown(
+function heldFigures(
   settings: StatementsSettings,
   column: YearColumn,
   overridden: ReadonlyMap<string, number> = new Map(),
 ): Map<string, number> {
-  const result = new Map<string, number>();
   const { profitAndLoss, roll } = column;
+  if (!profitAndLoss) {
+    return new Map(overridden);
+  }
+  const rows = settings.statements.profitAndLoss;
+  const sumRows = rows.filter(row => row.kind === 'subtotal' || row.kind === 'total');
   const movementKey = RETAINED_EARNINGS_ROW_KEYS.profit;
-  const rowKey =
-    settings.retainedEarnings?.profitKey ??
-    settings.statements.profitAndLoss.findLast(row => row.kind === 'total')?.key;
-  if (
-    !profitAndLoss ||
-    rowKey === undefined ||
-    overridden.has(rowKey) ||
-    overridden.has(movementKey)
-  ) {
-    return result;
+  const resultKey =
+    settings.retainedEarnings?.profitKey ?? sumRows.findLast(row => row.kind === 'total')?.key;
+  /** A row's own rounding, on its own side. */
+  const ownOf = (key: string): number => {
+    const amount = profitAndLoss.amounts.get(key) ?? 0;
+    const row = rows.find(candidate => candidate.key === key);
+    return row && row.kind !== 'heading' && row.side === 'debit'
+      ? -wholeProfit(-amount) || 0
+      : wholeProfit(amount);
+  };
+
+  let held = new Map(overridden);
+  if (resultKey !== undefined && !held.has(resultKey) && !held.has(movementKey)) {
+    held.set(resultKey, ownOf(resultKey));
+    if (roll && roll.profit !== null) {
+      held.set(movementKey, wholeProfit(roll.profit));
+    }
   }
-  result.set(rowKey, wholeShekels(profitAndLoss.amounts.get(rowKey) ?? 0));
-  if (roll && roll.profit !== null) {
-    result.set(movementKey, wholeShekels(roll.profit));
+
+  // The profit and loss alone: the result is the only figure the rest of the column shares.
+  const { amounts, sums } = figuresOf(settings, { ...column, balanceSheet: null, roll: null });
+  const relations = relationsOf(amounts, sums);
+  const unmetWith = (figures: ReadonlyMap<string, number>): number =>
+    countUnmet(
+      relations,
+      roundTogether(
+        amounts.map(amount => {
+          const fixed = figures.get(amount.id);
+          return fixed === undefined ? amount : { ...amount, fixed };
+        }),
+        sums,
+      ),
+    );
+  const resultRow = sumRows.find(row => row.key === resultKey);
+  const ofResult = new Set(resultRow?.terms.map(term => term.key));
+  const others = sumRows
+    .filter(row => row.key !== resultKey && !held.has(row.key))
+    .toReversed()
+    .toSorted(
+      (first, second) => Number(ofResult.has(second.key)) - Number(ofResult.has(first.key)),
+    );
+  const all = new Map([...held, ...others.map(({ key }) => [key, ownOf(key)] as const)]);
+  if (unmetWith(all) === 0) {
+    return all;
   }
-  return result;
+  let unmet = unmetWith(held);
+  for (const { key } of others) {
+    const next = new Map(held).set(key, ownOf(key));
+    const unmetNext = unmetWith(next);
+    if (unmetNext <= unmet) {
+      held = next;
+      unmet = unmetNext;
+    }
+  }
+  return held;
 }
 
 /**
@@ -558,7 +615,7 @@ function closingTotals(rows: StatementsSettings['statements']['balanceSheet']): 
 function figuresOf(
   settings: StatementsSettings,
   column: YearColumn,
-  fixed: ReadonlyMap<string, number>,
+  fixed: ReadonlyMap<string, number> = new Map(),
 ): { amounts: RoundedAmount[]; sums: RoundedSum[] } {
   const amounts: RoundedAmount[] = [];
   const sums: RoundedSum[] = [];

@@ -3,13 +3,32 @@ import {
   buildProfitAndLossEntries,
   buildTaxAdjustmentEntries,
 } from '../../../reports/helpers/shaam6111-computation.helper.js';
+import { buildDocument } from '../../../tax-adjustment-document/helpers/document-builder.helper.js';
+import {
+  documentInput,
+  NO_AMOUNTS,
+} from '../../../tax-adjustment-document/helpers/__tests__/document-fixture.js';
 import { differsFromFinal } from '../final-model.helper.js';
 import { buildStatements } from '../statements-builder.helper.js';
 import type { Figure, ModelRow, StatementsModel } from '../statements-model.helper.js';
-import { ENTRIES, input, settings, sumsOf, YEAR, type Entry } from './statements-fixture.js';
+import {
+  account,
+  ACCOUNTS,
+  BALANCE_SHEET_NODES,
+  ENTRIES,
+  heading,
+  input,
+  itemOf,
+  PROFIT_AND_LOSS_NODES,
+  settings,
+  sumsOf,
+  YEAR,
+  type Entry,
+} from './statements-fixture.js';
 
 /*
- * The year's result prints its own amount rounded to the nearest shekel, and the retained earnings
+ * The year's result and the profit before tax print their own amounts rounded to the nearest
+ * shekel. The income tax row takes the difference between the two, and the retained earnings
  * carry what is needed for the printed figures to add up (`docs/financial-statements/spec.md`,
  * "Rounding"). Invented amounts throughout.
  */
@@ -43,7 +62,8 @@ const shownOf = (model: StatementsModel, key: string): number =>
 const checkOf = (model: StatementsModel, key: string) =>
   model.checks.find(check => check.key === key)!;
 
-const nearest = (exact: number): number => Math.sign(exact) * Math.round(Math.abs(exact)) + 0;
+/** A half goes up, also below zero. */
+const nearest = (exact: number): number => Math.round(exact) + 0;
 
 /** Every printed total against its printed rows, worked out here from the settings. */
 function expectToAddUp(model: StatementsModel, where = ''): void {
@@ -67,10 +87,23 @@ function expectToAddUp(model: StatementsModel, where = ''): void {
 }
 
 function expectExactResult(model: StatementsModel, where = ''): void {
-  for (const key of ['netProfit', `${MOVEMENT}.profit`]) {
+  for (const key of ['beforeTax', 'netProfit', `${MOVEMENT}.profit`]) {
     const { exact, shown } = figureOfRow(model, key);
     expect(shown, `${where} ${key}`).toBe(nearest(exact));
   }
+  expect(shownOf(model, 'beforeTax'), where).toBe(
+    profitOfTaxDocument(figureOfRow(model, 'beforeTax').exact),
+  );
+}
+
+/** The profit the tax adjustment document of the year opens with. */
+function profitOfTaxDocument(profitBeforeTax: number): number {
+  const document = buildDocument(
+    documentInput({
+      amounts: { ...NO_AMOUNTS, profitBeforeTax, taxableIncome: profitBeforeTax },
+    }),
+  );
+  return document.table.rows.find(row => row.key === 'profit')?.figure?.shown ?? 0;
 }
 
 /** The statements of a year, each year before it finalized, from `from` on. */
@@ -135,6 +168,183 @@ describe("the year's result prints its exact amount, rounded", () => {
     expect(model.profitAndLoss.rows.find(row => row.key === 'netProfit')?.prior?.shown).toBe(201);
     expectExactResult(model);
     expectToAddUp(model);
+  });
+});
+
+describe('the income tax between the two profits', () => {
+  /** A year with this profit before tax and this income tax. */
+  const taxed = (profit: number, tax: number): StatementsModel =>
+    buildStatements(
+      input({
+        sums: sumsOf([extra(2025, 'bank', 'revenue', profit), extra(2025, 'tax', 'vat', tax)]),
+      }),
+    );
+
+  it.each([
+    // 1,000.50 and 800.20: 1,001 less 800
+    { difference: 1, profit: 1000.5, tax: 200.3, prints: [1001, 201, 800] },
+    // 1,000.40 and 799.60: 1,000 less 800
+    { difference: -1, profit: 1000.4, tax: 200.8, prints: [1000, 200, 800] },
+    { difference: 0, profit: 1000.2, tax: 200.1, prints: [1000, 200, 800] },
+  ])('takes a difference of $difference', ({ difference, profit, tax, prints }) => {
+    const model = taxed(profit, tax);
+    expect(['beforeTax', 'incomeTax', 'netProfit'].map(key => shownOf(model, key))).toEqual(prints);
+    expect(shownOf(model, 'incomeTax') - nearest(tax)).toBe(difference);
+    expectExactResult(model);
+    expectToAddUp(model);
+  });
+
+  it.each([
+    [100.5, -100],
+    [100.49, -100],
+    [100.51, -101],
+    [0.5, 0],
+  ])('rounds a loss of %d as the tax adjustment document does', (loss, shown) => {
+    const model = buildStatements(
+      input({ sums: sumsOf([extra(2025, 'expense', 'supplierA', loss)]) }),
+    );
+    expect(shownOf(model, 'beforeTax')).toBe(shown);
+    expect(profitOfTaxDocument(-loss)).toBe(shown);
+    expect(shownOf(model, 'netProfit')).toBe(shown);
+    expectToAddUp(model);
+  });
+
+  it('stays nothing in the next year when it printed nothing', () => {
+    // -10.90 and -11.49 both print (11), so income tax of 0.59 is left out of 2024
+    const [first, second] = chainOf(
+      [
+        extra(2024, 'expense', 'supplierA', 10.9),
+        extra(2024, 'tax', 'vat', 0.59),
+        extra(2025, 'bank', 'revenue', 1000),
+        extra(2025, 'tax', 'vat', 230),
+      ],
+      2024,
+      2025,
+    );
+    expect(first!.profitAndLoss.rows.map(row => row.key)).not.toContain('incomeTax');
+    expect(second!.profitAndLoss.rows.find(row => row.key === 'incomeTax')?.prior?.shown).toBe(0);
+    expect(checkOf(second!, 'shown-sums').status).toBe('PASS');
+    expect(checkOf(second!, 'prior-year').status).not.toBe('FAIL');
+  });
+
+  it('prints one figure in the tax note, whose lines add up to it', () => {
+    const changed = settings();
+    const incomeTax = itemOf(changed, 'profitAndLoss', 'incomeTax');
+    incomeTax.nodeIds = [];
+    incomeTax.noteRows = [
+      { key: 'incomeTax.current', label: 'מיסים שוטפים', nodeIds: ['pl-tax'] },
+      { key: 'incomeTax.previous', label: 'מיסים בגין שנים קודמות', nodeIds: ['pl-tax-previous'] },
+    ];
+    changed.notes
+      .find(note => note.key === 'incomeTax')!
+      .blocks.push({ type: 'breakdown', itemKey: 'incomeTax' });
+    const model = buildStatements(
+      input({
+        settings: changed,
+        templates: {
+          balanceSheet: {
+            name: 'Balance sheet',
+            nodes: [...BALANCE_SHEET_NODES, account('taxPrevious', 'bs-results')],
+          },
+          profitAndLoss: {
+            name: 'Profit and loss',
+            nodes: [
+              ...PROFIT_AND_LOSS_NODES,
+              heading('pl-tax-previous', 'pl-net'),
+              account('taxPrevious', 'pl-tax-previous'),
+            ],
+          },
+        },
+        accounts: new Map([
+          ...ACCOUNTS,
+          ['taxPrevious', { name: 'Account taxPrevious', sortCode: 999 }],
+        ]),
+        sums: sumsOf([
+          extra(2025, 'bank', 'revenue', 1000.5),
+          extra(2025, 'tax', 'vat', 120.1),
+          extra(2025, 'taxPrevious', 'vat', 80.2),
+        ]),
+      }),
+    );
+    const breakdown = model.notes
+      .find(note => note.key === 'incomeTax')!
+      .blocks.find(block => block.type === 'breakdown');
+    // 200.30 in all, which on its own would print 200
+    expect(shownOf(model, 'incomeTax')).toBe(201);
+    expect(breakdown).toMatchObject({
+      rows: [{ current: { text: '120' } }, { current: { text: '81' } }],
+      total: { current: { text: '201' } },
+    });
+    expectExactResult(model);
+    expectToAddUp(model);
+  });
+});
+
+describe('the subtotals above the profit before tax', () => {
+  const subtotal = (key: string, side: 'credit' | 'debit', terms: [string, 1 | -1][]) => ({
+    kind: 'subtotal' as const,
+    key,
+    label: key,
+    side,
+    terms: terms.map(([term, sign]) => ({ key: term, sign })),
+  });
+  /** The profit and loss with these subtotals above the profit before tax, which adds up `terms`. */
+  const withSubtotals = (
+    subtotals: ReturnType<typeof subtotal>[],
+    terms: [string, 1 | -1][],
+    revenue: number,
+    expense: number,
+  ): StatementsModel => {
+    const changed = settings();
+    const rows = changed.statements.profitAndLoss;
+    const at = rows.findIndex(row => row.key === 'beforeTax');
+    rows.splice(at, 1, ...subtotals, subtotal('beforeTax', 'credit', terms));
+    return buildStatements(
+      input({
+        settings: changed,
+        sums: sumsOf([
+          extra(2025, 'bank', 'revenue', revenue),
+          extra(2025, 'expense', 'supplierA', expense),
+        ]),
+      }),
+    );
+  };
+
+  it('print their own rounding, and the detail line below them takes the difference', () => {
+    // 1,000.60 less 400.20 is 600.40: 1,001 less 401
+    const model = withSubtotals(
+      [subtotal('income', 'credit', [['revenues', 1]])],
+      [
+        ['income', 1],
+        ['expenses', -1],
+      ],
+      1000.6,
+      400.2,
+    );
+    expect(['income', 'expenses', 'beforeTax'].map(key => shownOf(model, key))).toEqual([
+      1001, 401, 600,
+    ]);
+    expect(checkOf(model, 'shown-sums').status).toBe('PASS');
+  });
+
+  it('give way only where a profit adds up subtotals and no detail line', () => {
+    // 1,001 less 400 is not the 600 of 600.40, and the profit before tax holds
+    const model = withSubtotals(
+      [
+        subtotal('income', 'credit', [['revenues', 1]]),
+        subtotal('costs', 'debit', [['expenses', 1]]),
+      ],
+      [
+        ['income', 1],
+        ['costs', -1],
+      ],
+      1000.6,
+      400.2,
+    );
+    expect(['income', 'costs', 'beforeTax'].map(key => shownOf(model, key))).toEqual([
+      1000, 400, 600,
+    ]);
+    expect(checkOf(model, 'shown-sums').status).toBe('PASS');
   });
 });
 
