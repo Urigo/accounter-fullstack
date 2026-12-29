@@ -70,7 +70,7 @@ export default gql`
     DOCUMENTS
     " the charge has no tags "
     TAGS
-    " the charge has no transaction, or one of its transactions has no counterparty or no debit date. Not required for FINANCIAL charges "
+    " the charge has no transaction, or one of its transactions has no counterparty or no debit date. For a FINANCIAL charge the reverse: it is accounting-only, so it is reported when it does have transactions (it should be another type, COMMON for bank fees) "
     TRANSACTIONS
     " the charge's documents carry no VAT amount, or a zero VAT for a local counterparty that is not VAT exempt. Skipped when documents are not required or the charge is marked optionalVAT "
     VAT
