@@ -77,6 +77,11 @@ export interface LedgerRecordsProto {
   charge: IGetChargesByIdsResult;
   balance: LedgerBalanceInfoType;
   errors: string[];
+  /**
+   * What a person should know about the generated ledger although nothing is wrong with it. Unlike
+   * an error, a warning does not make the charge's ledger invalid or stop locking it.
+   */
+  warnings?: string[];
   /** Securities tax categories the tenant has yet to configure for this charge's ledger */
   missingSecuritiesTaxCategories?: SecuritiesTaxCategoryKey[];
   /** Admin context tax categories the tenant has yet to configure, or must change, for this ledger */
