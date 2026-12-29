@@ -21,6 +21,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 export default {
   name: '2026-12-29T10-00-00.drop-business-users-auth0-user-id.sql',
   run: ({ sql }) => sql`
+    -- migration-conflict-allow: accounter_schema.business_users_ensure_account because the function is dropped for good, with the column it served
     -- The trigger goes first: it depends on both the function and the column.
     DROP TRIGGER IF EXISTS business_users_ensure_account ON accounter_schema.business_users;
     DROP FUNCTION IF EXISTS accounter_schema.business_users_ensure_account();
