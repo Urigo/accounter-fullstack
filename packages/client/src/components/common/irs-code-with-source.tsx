@@ -16,7 +16,7 @@ type IrsCodeWithSourceProps = {
 /**
  * The IRS code a tax category or business reports under, for a table cell: its own, or else its
  * sort code's default. A code derived from the sort code (the common case) is muted, and an own
- * code that repeats the sort code's default is marked as not in use.
+ * code that repeats the sort code's default is marked as a redundant override.
  */
 export function IrsCodeWithSource({
   irsCode,
@@ -45,7 +45,7 @@ export function IrsCodeWithSource({
             className="border-amber-500 text-amber-700"
             title={t('The sort code already defaults to this IRS code: the override is redundant')}
           >
-            {t('Not in use')}
+            {t('Redundant')}
           </Badge>
         </span>
       );

@@ -31,7 +31,7 @@
   "This is the only time the link is shown. To get a new one, revoke the invitation in the settings, under Invitations, and invite again.": "זו הפעם היחידה שהקישור מוצג. כדי לקבל קישור חדש, בטלו את ההזמנה בהגדרות, תחת הזמנות, והזמינו שוב.",
   "Sort code default": "ברירת מחדל מקוד המיון",
   "The sort code already defaults to this IRS code: the override is redundant": "קוד המיון כבר מוביל לקוד 6111 הזה כברירת מחדל: העקיפה מיותרת",
-  "Not in use": "לא בשימוש",
+  "Redundant": "מיותר",
   "Unknown": "לא ידוע",
   "Add Accommodations Expense": "הוספת הוצאת לינה",
   "Add Accommodation Expense": "הוספת הוצאת לינה",
