@@ -944,6 +944,7 @@ describe('buildTaxAdjustmentEntries', () => {
   it('rounds a sum of half a shekel up, also when floating point left it a hair short', () => {
     // the adjustments sum to 51.5 less a floating-point hair, which is 52, as the financial
     // statements and the tax adjustment document print it, whatever order the terms are added in
+    // (it was 51 while the form rounded with `Math.round`, which parted from those two)
     const entries = buildTaxAdjustmentEntries({
       ...baseInputs,
       profitBeforeTax: 0.12,

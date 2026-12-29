@@ -9,5 +9,6 @@ balance and to the income tax row, and every printed total still equals the sum 
 parts. A profit ending in exactly .50 rounds up, also below zero, so the statements and the tax
 adjustment document print the same figure.
 A year or a tax adjustment document that was finalized before this change is not reported as changed
-because of the rounding. Form 6111 rounds each amount the same way, so an amount of exactly half a
-shekel is the same figure in all three.
+because of the rounding.
+Form 6111 rounds each amount the same way: where a sum lands exactly on half a shekel, its lines,
+and code 072 of form 1214, can move by a shekel.
