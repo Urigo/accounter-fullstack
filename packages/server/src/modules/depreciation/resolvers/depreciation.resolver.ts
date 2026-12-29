@@ -9,10 +9,20 @@ import {
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { resolveAssetLocalCost } from '../helpers/asset-cost.helper.js';
-import { validateDepreciationPercentage } from '../helpers/depreciation-categories.helper.js';
+import { form6111CodesOfAssetClass } from '../helpers/depreciation-asset-class.helper.js';
 import { DepreciationCategoriesProvider } from '../providers/depreciation-categories.provider.js';
 import { DepreciationProvider } from '../providers/depreciation.provider.js';
 import type { DepreciationModule } from '../types.js';
+
+/*
+ * The depreciation categories are the statutory rate list, and every business depreciates by the
+ * same rows: depreciation is computed from a category's current rate, for every year, so a rate
+ * one business changed would change the reports of all the others, past years included, and a row
+ * one business added or deleted would appear or vanish for all. The list changes only through a
+ * migration (packages/migrations/src/data/official-depreciation-rates.ts).
+ */
+const DEPRECIATION_CATEGORIES_ARE_FIXED =
+  'Depreciation categories cannot be added, changed or deleted here: they are one list of rates shared by all businesses. Ask for a missing category to be added to the list.';
 
 export const depreciationResolvers: DepreciationModule.Resolvers &
   Pick<
@@ -114,74 +124,18 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
         };
       }
     },
-    updateDepreciationCategory: (_, { input }, { injector }) => {
-      const percentageError = validateDepreciationPercentage(input.percentage);
-      if (percentageError) {
-        return { __typename: 'CommonError', message: percentageError };
-      }
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .updateDepreciationCategory({
-            // the query filters on depreciationCategoryId: passing the input as it is (its field
-            // is `id`) matched no row
-            depreciationCategoryId: input.id,
-            name: input.name,
-            percentage: input.percentage,
-          })
-          .then(depreciationCategories => {
-            if (!depreciationCategories || depreciationCategories.length === 0) {
-              return {
-                __typename: 'CommonError',
-                message: 'Error updating depreciation category',
-              };
-            }
-            return depreciationCategories[0];
-          });
-      } catch (e) {
-        console.error(e);
-        return {
-          __typename: 'CommonError',
-          message: 'Error updating depreciation category',
-        };
-      }
-    },
-    insertDepreciationCategory: (_, { input }, { injector }) => {
-      const percentageError = validateDepreciationPercentage(input.percentage);
-      if (percentageError) {
-        return { __typename: 'CommonError', message: percentageError };
-      }
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .insertDepreciationCategory(input)
-          .then(depreciationCategories => {
-            if (!depreciationCategories || depreciationCategories.length === 0) {
-              return {
-                __typename: 'CommonError',
-                message: 'Error inserting depreciation category',
-              };
-            }
-            return depreciationCategories[0];
-          });
-      } catch (e) {
-        console.error(e);
-        return {
-          __typename: 'CommonError',
-          message: 'Error inserting depreciation category',
-        };
-      }
-    },
-    deleteDepreciationCategory: (_, { depreciationCategoryId }, { injector }) => {
-      try {
-        return injector
-          .get(DepreciationCategoriesProvider)
-          .deleteDepreciationCategory({ depreciationCategoryId })
-          .then(() => true);
-      } catch (e) {
-        console.error(e);
-        return false;
-      }
+    // The categories are one list shared by all businesses, so no business changes it: see
+    // DEPRECIATION_CATEGORIES_ARE_FIXED.
+    updateDepreciationCategory: () => ({
+      __typename: 'CommonError',
+      message: DEPRECIATION_CATEGORIES_ARE_FIXED,
+    }),
+    insertDepreciationCategory: () => ({
+      __typename: 'CommonError',
+      message: DEPRECIATION_CATEGORIES_ARE_FIXED,
+    }),
+    deleteDepreciationCategory: () => {
+      throw new GraphQLError(DEPRECIATION_CATEGORIES_ARE_FIXED);
     },
   },
   InsertDepreciationRecordResult: {
@@ -312,5 +266,17 @@ export const depreciationResolvers: DepreciationModule.Resolvers &
     id: dbCategory => dbCategory.id,
     name: dbCategory => dbCategory.name,
     percentage: dbCategory => Number(dbCategory.percentage),
+    nameHe: dbCategory => dbCategory.name_he,
+    isSystem: dbCategory => dbCategory.is_system,
+    legalReference: dbCategory => dbCategory.legal_reference,
+    notes: dbCategory => dbCategory.notes,
+    assetClass: dbCategory => dbCategory.asset_class,
+    form6111CostCode: dbCategory => form6111CodesOfAssetClass(dbCategory.asset_class).cost,
+    form6111AccumulatedDepreciationCode: dbCategory =>
+      form6111CodesOfAssetClass(dbCategory.asset_class).accumulatedDepreciation,
+    inUse: async (dbCategory, _, { injector }) => {
+      const used = await injector.get(DepreciationProvider).getUsedCategoryIds();
+      return used.has(dbCategory.id);
+    },
   },
 };
