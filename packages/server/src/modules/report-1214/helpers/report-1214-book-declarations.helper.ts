@@ -145,8 +145,27 @@ export function bookDeclarationDefaults({
   };
 }
 
+// The messages: one whole sentence per case, in functions named as messages, so the test of the
+// client's translations finds them.
+
+type MessageCase = 'fromBooks' | 'storedNo' | 'storedYes';
+
+function dividendMessage(
+  messageCase: MessageCase,
+  { dividendsDistributed }: Report1214BookAnswers,
+  year: number,
+): string {
+  switch (messageCase) {
+    case 'fromBooks':
+      return `Dividend distributed (862) is set to yes from the books: dividends of ${dividendsDistributed} were booked in ${year}. Answer it in the 1214 profile to override`;
+    case 'storedNo':
+      return `The 1214 profile says no dividend was distributed (862), but dividends of ${dividendsDistributed} were booked in ${year}. The profile's answer is used`;
+    case 'storedYes':
+      return `The 1214 profile says a dividend was distributed (862), but the books of ${year} have no dividend. The profile's answer is used`;
+  }
+}
+
 function carriedLossMessage({ source, amount }: CarriedTaxLoss, year: number): string {
-  // one whole sentence per case, for the translations of the client
   switch (source) {
     case 'OPENING_DEFERRED_TAX_ASSET':
       return `Form 1344 attached (848) is set to yes from the books: ${year} opens with a deferred tax asset of ${amount} for losses of earlier years. Answer it in the 1214 profile to override`;
@@ -154,6 +173,22 @@ function carriedLossMessage({ source, amount }: CarriedTaxLoss, year: number): s
       return `Form 1344 attached (848) is set to yes from form 6111 of ${year}, which reports losses of ${amount} from earlier years on line 480. Answer it in the 1214 profile to override`;
     case 'LOSS_OF_THE_YEAR':
       return `Form 1344 attached (848) is set to yes from the books: the tax report of ${year} shows a loss of ${amount} to carry forward. Answer it in the 1214 profile to override`;
+  }
+}
+
+function form1344Message(
+  messageCase: MessageCase,
+  { carriedLoss }: Report1214BookAnswers,
+  year: number,
+): string {
+  switch (messageCase) {
+    case 'fromBooks':
+      // the books say yes only with a loss to name
+      return carriedLossMessage(carriedLoss as CarriedTaxLoss, year);
+    case 'storedNo':
+      return `The 1214 profile says form 1344 is not attached (848), but the books show a loss carried into ${year} or a loss of the year to carry forward. The profile's answer is used`;
+    case 'storedYes':
+      return `The 1214 profile says form 1344 is attached (848), but the books show no loss carried into ${year} and no loss of the year. The profile's answer is used`;
   }
 }
 
@@ -173,27 +208,11 @@ export function applyBookDeclarationDefaults(
 ): Report1214IssueProto[] {
   const issues: Report1214IssueProto[] = [];
   const defaults = bookDeclarationDefaults(answers);
-  const { dividendsDistributed, carriedLoss } = answers;
   const checks = [
-    {
-      key: 'dividendDistributed',
-      fromBooks: () =>
-        `Dividend distributed (862) is set to yes from the books: dividends of ${dividendsDistributed} were booked in ${year}. Answer it in the 1214 profile to override`,
-      storedNo: () =>
-        `The 1214 profile says no dividend was distributed (862), but dividends of ${dividendsDistributed} were booked in ${year}. The profile's answer is used`,
-      storedYes: () =>
-        `The 1214 profile says a dividend was distributed (862), but the books of ${year} have no dividend. The profile's answer is used`,
-    },
-    {
-      key: 'form1344Attached',
-      fromBooks: () => carriedLossMessage(carriedLoss as CarriedTaxLoss, year),
-      storedNo: () =>
-        `The 1214 profile says form 1344 is not attached (848), but the books show a loss carried into ${year} or a loss of the year to carry forward. The profile's answer is used`,
-      storedYes: () =>
-        `The 1214 profile says form 1344 is attached (848), but the books show no loss carried into ${year} and no loss of the year. The profile's answer is used`,
-    },
+    { key: 'dividendDistributed', messageOf: dividendMessage },
+    { key: 'form1344Attached', messageOf: form1344Message },
   ] as const;
-  for (const { key, fromBooks, storedNo, storedYes } of checks) {
+  for (const { key, messageOf } of checks) {
     const value = stored[key];
     const fromTheBooks = defaults[key];
     const path = `declarations.${key}`;
@@ -205,7 +224,7 @@ export function applyBookDeclarationDefaults(
           ruleId: REPORT_1214_BOOK_DECLARATION_RULES.fromBooks,
           severity: 'info',
           path,
-          message: fromBooks(),
+          message: messageOf('fromBooks', answers, year),
         });
       }
     } else if (fromTheBooks !== null && value !== fromTheBooks) {
@@ -213,7 +232,7 @@ export function applyBookDeclarationDefaults(
         ruleId: REPORT_1214_BOOK_DECLARATION_RULES.conflict,
         severity: 'warning',
         path,
-        message: value ? storedYes() : storedNo(),
+        message: messageOf(value ? 'storedYes' : 'storedNo', answers, year),
       });
     }
   }
