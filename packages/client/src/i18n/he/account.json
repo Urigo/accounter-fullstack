@@ -47,7 +47,7 @@
   "For your protection, this needs a recent sign-in. Sign in again first.": "להגנתכם, הפעולה הזו דורשת התחברות מהזמן האחרון. התחברו קודם מחדש.",
   "You are not signed in in this browser.": "אינכם מחוברים בדפדפן הזה.",
   "Signing in is not possible right now. Try again in a minute.": "לא ניתן להתחבר כרגע. נסו שוב בעוד דקה.",
-  "The server has not answered yet. It may be starting up, which can take up to a minute.": "השרת עוד לא ענה. ייתכן שהוא בתהליך הפעלה, שיכול להימשך עד דקה.",
+  "The server has not answered yet. It may be starting up, which can take a minute or two.": "השרת עוד לא ענה. ייתכן שהוא בתהליך הפעלה, שיכול להימשך דקה או שתיים.",
   "No passkey was used.": "לא נעשה שימוש במפתח כניסה.",
   "This device already has a passkey for your account.": "במכשיר הזה כבר יש מפתח כניסה לחשבון שלכם.",
   "You signed in, but this browser did not keep it. Allow cookies for Accounter and try again.": "התחברתם, אבל הדפדפן הזה לא שמר זאת. אפשרו עוגיות (cookies) עבור Accounter ונסו שוב.",
