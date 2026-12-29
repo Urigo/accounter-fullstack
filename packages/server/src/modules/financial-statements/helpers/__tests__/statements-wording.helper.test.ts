@@ -46,6 +46,39 @@ describe('the variables of the short texts', () => {
     expect(typed).toEqual(withVariables());
   });
 
+  it('are filled in the names and titles of who signs', () => {
+    const changed = settings();
+    changed.approval.signatories = [{ name: 'Dana Example', title: 'דירקטור {{year}}' }];
+    changed.auditorReport.signerName = 'Example & Co {{year}}';
+    changed.auditorReport.signerTitle = 'רואי חשבון {{oops}}';
+    const model = buildStatements(input({ settings: changed }));
+    expect(model.approval.signatories).toEqual([{ name: 'Dana Example', title: 'דירקטור 2025' }]);
+    expect(model.auditorReport!.signerName).toBe('Example & Co 2025');
+    expect(notesCheck(changed)).toMatchObject({
+      status: 'FAIL',
+      details: ['The text "רואי חשבון {{oops}}" uses {{oops}}, which has no value.'],
+    });
+  });
+
+  it('are not asked about in the captions of the notes when no note prints', () => {
+    const changed = settings();
+    changed.titles = { notes: 'ביאורים {{oops}} 2024', document: 'דוחות {{year}}' };
+    changed.texts = { integralNotesLine: 'הביאורים {{oops}} 2024' };
+    expect(notesCheck(changed).status).toBe('FAIL');
+    changed.notes = [];
+    for (const row of changed.statements.balanceSheet.concat(changed.statements.profitAndLoss)) {
+      if (row.kind === 'item') {
+        delete row.noteKey;
+      }
+    }
+    expect(notesCheck(changed)).toMatchObject({ status: 'PASS', details: [] });
+    // the caption of the note column prints without notes as well
+    changed.titles.note = 'ביאור {{oops}}';
+    expect(notesCheck(changed).details).toEqual([
+      'The text "ביאור {{oops}}" uses {{oops}}, which has no value.',
+    ]);
+  });
+
   it('follow the year when the same settings are used for the next one', () => {
     const model = buildStatements(input({ settings: withVariables(), year: 2026 }));
     expect(model.titles.balanceSheet).toBe('מאזן ליום 31 בדצמבר 2026');
@@ -111,6 +144,23 @@ describe('years typed by hand', () => {
     expect(notesCheck(changed, 2026)).toMatchObject({
       status: 'INFO',
       details: ['The text "מאזן לשנת 2025" names 2025, typed by hand.'],
+    });
+  });
+
+  it('are listed in a remark that prints, and in the title of who signs', () => {
+    const changed = settings();
+    changed.approval.signatories[0]!.title = 'דירקטור משנת 2024';
+    changed.priorOverrides = {
+      cash: { amount: 5, remark: 'סווג מחדש בשנת 2024' },
+      // left out of the document, and its remark with it
+      fixedAssets: { amount: 0, remark: 'נמכר בשנת 2023' },
+    };
+    expect(notesCheck(changed)).toMatchObject({
+      status: 'INFO',
+      details: [
+        'The text "דירקטור משנת 2024" names 2024, typed by hand.',
+        'The text "סווג מחדש בשנת 2024" names 2024, typed by hand.',
+      ],
     });
   });
 

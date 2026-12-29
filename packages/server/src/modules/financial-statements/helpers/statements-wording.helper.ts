@@ -49,8 +49,16 @@ export function fillWording(
     row.kind === 'item' && row.noteRows
       ? { ...fillLabels(row), noteRows: row.noteRows.map(fillLabels) }
       : fillLabels(row);
-  const { statements, retainedEarnings, notes, auditorReport, priorOverrides, titles, texts } =
-    settings;
+  const {
+    statements,
+    retainedEarnings,
+    notes,
+    auditorReport,
+    approval,
+    priorOverrides,
+    titles,
+    texts,
+  } = settings;
   return {
     ...settings,
     statements: {
@@ -63,7 +71,19 @@ export function fillWording(
       labels: filledValues(retainedEarnings.labels, fill),
     },
     notes: notes.map(note => ({ ...note, title: fill(note.title) })),
-    auditorReport: { ...auditorReport, title: fill(auditorReport.title) },
+    auditorReport: {
+      ...auditorReport,
+      title: fill(auditorReport.title),
+      signerName: fill(auditorReport.signerName),
+      signerTitle: fill(auditorReport.signerTitle),
+    },
+    approval: {
+      ...approval,
+      signatories: approval.signatories.map(({ name, title }) => ({
+        name: fill(name),
+        title: fill(title),
+      })),
+    },
     priorOverrides: Object.fromEntries(
       Object.entries(priorOverrides).map(([key, override]) => [
         key,
@@ -76,6 +96,27 @@ export function fillWording(
 }
 
 const VARIABLE = /\{\{[^{}]*\}\}/g;
+
+/**
+ * The captions of the settings that print. The title of the notes section and the line that names
+ * the notes print only when a note does; `note` also heads the note column of the statements,
+ * which prints either way.
+ */
+function printedCaptions(settings: StatementsSettings, hasNotes: boolean): string[] {
+  const { notes, ...others } = settings.titles ?? {};
+  return [
+    ...Object.values(others),
+    ...(hasNotes ? [notes, settings.texts?.integralNotesLine] : []),
+  ].filter(caption => caption !== undefined);
+}
+
+/** The names and titles of who signs the statements and, when it prints, the auditor's report. */
+const signers = (settings: StatementsSettings, hasAuditorReport: boolean): string[] => [
+  ...settings.approval.signatories.flatMap(({ name, title }) => [name, title]),
+  ...(hasAuditorReport
+    ? [settings.auditorReport.signerName, settings.auditorReport.signerTitle]
+    : []),
+];
 
 const distinct = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
@@ -92,8 +133,7 @@ export function unresolvedInWording(
   const { balanceSheet, profitAndLoss, retainedEarnings, notes, auditorReport, footnotes } =
     presentation;
   const printed = [
-    ...Object.values(filled.titles ?? {}),
-    ...(notes.length > 0 ? [filled.texts?.integralNotesLine ?? ''] : []),
+    ...printedCaptions(filled, notes.length > 0),
     ...[...balanceSheet.rows, ...profitAndLoss.rows].map(row => row.label),
     ...(retainedEarnings
       ? [retainedEarnings.title, ...retainedEarnings.rows.map(row => row.label)]
@@ -105,6 +145,7 @@ export function unresolvedInWording(
       ),
     ]),
     ...(auditorReport ? [auditorReport.title] : []),
+    ...signers(filled, auditorReport !== null),
     ...footnotes.map(footnote => footnote.text),
   ];
   return distinct(printed).flatMap(text =>
@@ -138,12 +179,16 @@ export function typedYearsIn(
     .flatMap(row => [row.label, ('labelWhenNegative' in row && row.labelWhenNegative) || '']);
   const { retainedEarnings } = typed;
   const texts = distinct([
-    ...Object.values(typed.titles ?? {}),
-    ...(printedNotes.length > 0 ? [typed.texts?.integralNotesLine ?? ''] : []),
+    ...printedCaptions(typed, printedNotes.length > 0),
     ...labels,
     ...(retainedEarnings
       ? [retainedEarnings.title, ...Object.values(retainedEarnings.labels)]
       : []),
+    ...signers(typed, presentation.auditorReport !== null),
+    // the remarks that print as footnotes
+    ...presentation.priorRows
+      .filter(row => row.source === 'override' && printedKeys.has(row.key))
+      .map(row => typed.priorOverrides[row.key]?.remark ?? ''),
   ]);
 
   const typedNotes = new Map(typed.notes.map(note => [note.key, note]));

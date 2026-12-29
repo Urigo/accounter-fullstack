@@ -366,9 +366,10 @@ the template is missing.
   Variables: `{{company}}`, `{{year}}`, `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`,
   `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in every text that
   prints: the texts and titles of the notes, the cells of typed tables, the auditor's report, the
-  labels of the rows, the captions, the line under each statement and the remarks of the overrides.
-  A variable with no value, or one that does not exist, stays as it was written and fails the
-  `notes-reviewed` check.
+  labels of the rows, the captions, the line under each statement, the names and titles of who signs
+  and the remarks of the overrides. The company's own name (`company.nameOverride`) is what
+  `{{company}}` stands for, and is printed as typed. A variable with no value, or one that does not
+  exist, stays as it was written and fails the `notes-reviewed` check.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
 
