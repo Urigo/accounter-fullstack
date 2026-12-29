@@ -9,16 +9,23 @@ import { roleForReading } from '../../../shared/helpers/read-only-role.js';
  *
  * - `business_owner`: everything.
  * - `accountant` (the payroll provider who reviews): reads everything, comments on and approves
- *   runs. Changes nothing else.
+ *   runs, and attaches a month's payroll to the salary charge that paid it. Changes nothing else.
  * - a read-only member (`demo_viewer`): reads what the accountant reads (`canReadPayroll`), and is
- *   not a reviewer (`canReviewPayroll`): it comments on nothing and approves nothing.
+ *   not a reviewer (`canReviewPayroll`): it comments on nothing, approves nothing, attaches nothing.
  * - `employee` (and any other member): only their own worker record, through self-service.
+ *
+ * An AI agent has the role of the user it works for, but never moves a payroll run: those
+ * mutations are not marked `@agent`, and `canAttachPayroll` refuses it.
  */
 export interface PayrollCaller {
   /** the caller's local user id in this business; null for an API key */
   userId: string | null;
   roleId: string;
   businessId: string;
+  /** an AI agent sent the request on the user's behalf (it carries `X-Agent-Client`) */
+  isAgent?: boolean;
+  /** the caller may only read, by credentials or role: what a read would store is left out */
+  readOnly?: boolean;
 }
 
 export type PayrollFormKind = 'FORM_101' | 'FORM_106' | 'FORM_102' | 'FORM_126' | 'PAYSLIP';
@@ -55,6 +62,16 @@ export function canReviewPayroll(caller: PayrollCaller): boolean {
  */
 export function canReadPayroll(caller: PayrollCaller): boolean {
   return canReviewPayroll({ ...caller, roleId: roleForReading(caller.roleId) });
+}
+
+/**
+ * Whether the caller may attach a month's payroll to the salary charge that paid it, by generating
+ * the ledger of that charge (`attachPayrollToCharge`): the business owner or its accountant, in
+ * person. It finalizes the month, so an agent may not, and neither may credentials that only read.
+ * `finalizePayrollRun`, which finalizes a run onto a charge that someone chooses, stays the owner's.
+ */
+export function canAttachPayroll(caller: PayrollCaller): boolean {
+  return canReviewPayroll(caller) && !caller.isAgent && !caller.readOnly;
 }
 
 export function assertCanManagePayroll(caller: PayrollCaller): void {

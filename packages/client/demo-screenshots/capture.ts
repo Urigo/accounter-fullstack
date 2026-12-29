@@ -75,11 +75,6 @@ const NOW = new Date(`${DEMO_AS_OF}T08:30:00Z`);
 /** As in `e2e/playwright.config.ts`: nothing falls back to the repo's `.env`. */
 const isolatedEnv = {
   TEST_ENV_FILE: '/dev/null',
-  AUTH0_DOMAIN: '',
-  AUTH0_AUDIENCE: '',
-  AUTH0_CLIENT_ID: '',
-  AUTH0_CLIENT_SECRET: '',
-  AUTH0_MANAGEMENT_AUDIENCE: '',
   HIVE_TOKEN: '',
   OTEL_ENABLED: '0',
 };
@@ -89,7 +84,6 @@ const clientEnv = {
   ALLOW_DEV_AUTH: '1',
   DEV_AUTH_USER_ID: E2E_USER_ID,
   GRAPHQL_URL,
-  AUTH0_FRONTEND_CLIENT_ID: '',
 };
 
 const serverEnv = {

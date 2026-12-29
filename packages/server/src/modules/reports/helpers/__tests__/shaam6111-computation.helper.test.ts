@@ -4,6 +4,9 @@ import {
   PROFIT_LOSS_CODE_NAMES,
 } from '@accounter/shaam6111-generator';
 import {
+  bookDepreciationOfYear,
+  balanceSheetLine,
+  balanceSheetPlacements,
   buildBalanceSheetEntries,
   buildProfitAndLoss,
   buildProfitAndLossEntries,
@@ -22,6 +25,7 @@ import {
   retainedProfitFromProfitAndLoss,
   roundingTolerance,
   selectWithholdingTaxFileNumber,
+  type Shaam6111Counterparty,
   type Shaam6111Entry,
   type Shaam6111TaxAdjustmentInputs,
 } from '../shaam6111-computation.helper.js';
@@ -724,6 +728,42 @@ describe('buildBalanceSheetEntries', () => {
   });
 });
 
+describe('bookDepreciationOfYear', () => {
+  // the year's depreciation charge on three expense accounts, and a correction of the year before
+  const net = netAmountsByFinancialEntity([
+    entry('rnd-depreciation', 'accumulated-depreciation', 300),
+    entry('gnm-depreciation', 'accumulated-depreciation', 120),
+    entry('marketing-depreciation', 'accumulated-depreciation', 80),
+    entry('rnd-depreciation', 'accumulated-depreciation', 45),
+    entry('salaries', 'bank', 1000),
+  ]);
+
+  it('is the ledger total of the depreciation expense categories, a prior-year correction included', () => {
+    expect(
+      bookDepreciationOfYear(net, ['rnd-depreciation', 'gnm-depreciation', 'marketing-depreciation']),
+    ).toBe(545);
+  });
+
+  it('skips categories that are not set, and counts one named twice once', () => {
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', null, undefined])).toBe(120);
+    expect(bookDepreciationOfYear(net, ['gnm-depreciation', 'gnm-depreciation'])).toBe(120);
+  });
+
+  it('is 0 for a year with nothing booked, and a reversal lowers it', () => {
+    expect(bookDepreciationOfYear(new Map(), ['rnd-depreciation'])).toBe(0);
+    const reversed = netAmountsByFinancialEntity([
+      entry('rnd-depreciation', 'accumulated-depreciation', 300),
+      entry('accumulated-depreciation', 'rnd-depreciation', 100),
+    ]);
+    expect(bookDepreciationOfYear(reversed, ['rnd-depreciation'])).toBe(200);
+  });
+
+  it('is unknown when the business has no depreciation expense category', () => {
+    expect(bookDepreciationOfYear(net, [null, null, null])).toBeNull();
+    expect(bookDepreciationOfYear(net, [])).toBeNull();
+  });
+});
+
 describe('buildTaxAdjustmentEntries', () => {
   const baseInputs: Shaam6111TaxAdjustmentInputs = {
     profitBeforeTax: 400,
@@ -928,6 +968,46 @@ describe('buildTaxAdjustmentEntries', () => {
     const entries = buildTaxAdjustmentEntries({ ...baseInputs, overrides: new Map([[110, 40]]) });
     expect(amountOf(entries, 110)).toBe(40);
     expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs) + 30);
+  });
+
+  it('reports a negative depreciation total as 0 on both lines', () => {
+    const entries = buildTaxAdjustmentEntries({ ...baseInputs, depreciation: -50 });
+    expect(amountOf(entries, 120)).toBe(0);
+    expect(amountOf(entries, 130)).toBe(0);
+    expect(amountOf(entries, 500)).toBe(taxReportTaxableIncome(baseInputs));
+  });
+
+  it('carries 130 with a manual 120, so a manual amount on 120 alone moves no total', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+    const manual = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[120, 420]]) });
+
+    expect(amountOf(manual, 120)).toBe(420);
+    expect(amountOf(manual, 130)).toBe(420);
+    for (const code of [370, 400, 500]) {
+      expect(amountOf(manual, code)).toBe(amountOf(computed, code));
+    }
+  });
+
+  it('lets a manual 130 stand on its own, with or without a manual 120', () => {
+    const inputs = { ...baseInputs, depreciation: 465 };
+    const computed = buildTaxAdjustmentEntries(inputs);
+
+    const only130 = buildTaxAdjustmentEntries({ ...inputs, overrides: new Map([[130, 400]]) });
+    expect(amountOf(only130, 120)).toBe(465);
+    expect(amountOf(only130, 130)).toBe(400);
+    expect(amountOf(only130, 400)).toBe(amountOf(computed, 400)! + 65);
+
+    const both = buildTaxAdjustmentEntries({
+      ...inputs,
+      overrides: new Map([
+        [120, 420],
+        [130, 400],
+      ]),
+    });
+    expect(amountOf(both, 120)).toBe(420);
+    expect(amountOf(both, 130)).toBe(400);
+    expect(amountOf(both, 400)).toBe(amountOf(computed, 400)! + 20);
   });
 
   it('reports book and tax depreciation (120 / 130) as equal, leaving 370 unchanged', () => {
@@ -1200,5 +1280,244 @@ describe('selectWithholdingTaxFileNumber', () => {
   it('is undefined without an admin business', () => {
     expect(selectWithholdingTaxFileNumber(null, COMPANY_NUMBER)).toBeUndefined();
     expect(selectWithholdingTaxFileNumber(undefined, COMPANY_NUMBER)).toBeUndefined();
+  });
+});
+
+describe('suppliers and customers by who they are', () => {
+  const LOCAL_SUPPLIER: Shaam6111Counterparty = { isLocal: true, isClient: false };
+  const FOREIGN_SUPPLIER: Shaam6111Counterparty = { isLocal: false, isClient: false };
+  const LOCAL_CUSTOMER: Shaam6111Counterparty = { isLocal: true, isClient: true };
+  const FOREIGN_CUSTOMER: Shaam6111Counterparty = { isLocal: false, isClient: true };
+
+  describe('balanceSheetLine', () => {
+    it('reports a supplier the company owes by where it is, whichever line it is mapped to', () => {
+      expect(balanceSheetLine(9220, false, LOCAL_SUPPLIER).line).toBe(9210);
+      expect(balanceSheetLine(9210, false, LOCAL_SUPPLIER).line).toBe(9210);
+      expect(balanceSheetLine(9210, false, FOREIGN_SUPPLIER).line).toBe(9220);
+      expect(balanceSheetLine(9220, false, FOREIGN_SUPPLIER).line).toBe(9220);
+    });
+
+    it('keeps other suppliers (9290) and every other line where they are mapped', () => {
+      expect(balanceSheetLine(9290, false, LOCAL_SUPPLIER).line).toBe(9290);
+      expect(balanceSheetLine(7320, false, LOCAL_CUSTOMER).line).toBe(7320);
+      expect(balanceSheetLine(9490, false, LOCAL_SUPPLIER).line).toBe(9490);
+    });
+
+    it('reports a supplier with a debit balance as an advance to suppliers', () => {
+      for (const code of [9210, 9220, 9290]) {
+        expect(balanceSheetLine(code, true, LOCAL_SUPPLIER)).toEqual({
+          line: 7410,
+          isAssumed: false,
+        });
+        expect(balanceSheetLine(code, true, FOREIGN_SUPPLIER).line).toBe(7410);
+      }
+    });
+
+    it('sends an account mapped to advances to suppliers that the company owes back to suppliers', () => {
+      expect(balanceSheetLine(7410, true, LOCAL_SUPPLIER).line).toBe(9210);
+      expect(balanceSheetLine(7410, true, FOREIGN_SUPPLIER).line).toBe(9220);
+      expect(balanceSheetLine(7410, false, FOREIGN_SUPPLIER).line).toBe(7410);
+    });
+
+    it('reports a debit balance on advances from customers by who the counterparty is', () => {
+      expect(balanceSheetLine(9370, true, LOCAL_CUSTOMER).line).toBe(7310);
+      expect(balanceSheetLine(9370, true, FOREIGN_CUSTOMER).line).toBe(7320);
+      expect(balanceSheetLine(9370, true, LOCAL_SUPPLIER).line).toBe(7410);
+      expect(balanceSheetLine(9370, true, FOREIGN_SUPPLIER).line).toBe(7410);
+      expect(balanceSheetLine(9370, false, FOREIGN_SUPPLIER).line).toBe(9370);
+    });
+
+    it('without the counterparty keeps a supplier where it is mapped, and assumes a local customer on 9370', () => {
+      expect(balanceSheetLine(9220, false).line).toBe(9220);
+      expect(balanceSheetLine(9210, true)).toEqual({ line: 7410, isAssumed: false });
+      expect(balanceSheetLine(7410, true)).toEqual({ line: 7410, isAssumed: false });
+      expect(balanceSheetLine(9370, true)).toEqual({ line: 7310, isAssumed: true });
+    });
+
+    it('leaves the other lines to their opposite line', () => {
+      expect(balanceSheetLine(7310, true, FOREIGN_CUSTOMER).line).toBe(9370);
+      expect(balanceSheetLine(9110, true).line).toBe(7110);
+      expect(balanceSheetLine(9910, true).line).toBe(9910);
+    });
+  });
+
+  // credit − debit: a positive amount is owed by the company
+  const net = new Map<string, number>([
+    ['bank', -1000],
+    ['share-capital', 780],
+    ['local-supplier-owed', 300],
+    ['foreign-supplier-owed', 200],
+    ['local-supplier-paid-ahead', -150],
+    ['customer-refund-due', -40],
+    ['foreign-customer-refund-due', -60],
+    ['supplier-on-advances', -70],
+    ['advances-category', -80],
+    ['customer-paid-ahead', 120],
+  ]);
+  const codes = new Map<string, number>([
+    ['bank', 7110],
+    ['share-capital', 9910],
+    // every supplier is mapped to suppliers abroad
+    ['local-supplier-owed', 9220],
+    ['foreign-supplier-owed', 9220],
+    ['local-supplier-paid-ahead', 9220],
+    ['customer-refund-due', 9370],
+    ['foreign-customer-refund-due', 9370],
+    ['supplier-on-advances', 9370],
+    ['advances-category', 9370],
+    ['customer-paid-ahead', 9370],
+  ]);
+  const counterparties = new Map<string, Shaam6111Counterparty>([
+    ['local-supplier-owed', LOCAL_SUPPLIER],
+    ['foreign-supplier-owed', FOREIGN_SUPPLIER],
+    ['local-supplier-paid-ahead', LOCAL_SUPPLIER],
+    ['customer-refund-due', LOCAL_CUSTOMER],
+    ['foreign-customer-refund-due', FOREIGN_CUSTOMER],
+    ['supplier-on-advances', FOREIGN_SUPPLIER],
+    ['customer-paid-ahead', LOCAL_CUSTOMER],
+  ]);
+  const counterpartyOf = (entityKey: string) => counterparties.get(entityKey.split(':')[0]);
+  const entries = buildBalanceSheetEntries(net, codes, 0, 0, counterpartyOf);
+
+  it('puts each supplier the company owes on the line of its country', () => {
+    expect(amountOf(entries, 9210)).toBe(300);
+    expect(amountOf(entries, 9220)).toBe(200);
+  });
+
+  it('puts suppliers with a debit balance on 7410 and nowhere in the liabilities', () => {
+    // the supplier paid ahead (150) and the supplier mapped to 9370 (70)
+    expect(amountOf(entries, 7410)).toBe(220);
+    expect(amountOf(entries, 9200)).toBe(500);
+  });
+
+  it('puts customers with a debit balance on 9370 on the customers line of their country', () => {
+    // the local customer (40) and the account nothing is known about (80)
+    expect(amountOf(entries, 7310)).toBe(120);
+    expect(amountOf(entries, 7320)).toBe(60);
+    expect(amountOf(entries, 9370)).toBe(120);
+  });
+
+  it('carries no negative amount and keeps the two sides equal', () => {
+    expect(entries.filter(entry => entry.amount < 0)).toEqual([]);
+    expect(amountOf(entries, 8888)).toBe(amountOf(entries, 9999));
+  });
+
+  it('reads the entity of a key that is an entity and a code', () => {
+    const keyed = buildBalanceSheetEntries(
+      new Map([['local-supplier-owed:9220', 300]]),
+      new Map([['local-supplier-owed:9220', 9220]]),
+      0,
+      0,
+      counterpartyOf,
+    );
+    expect(amountOf(keyed, 9210)).toBe(300);
+    expect(amountOf(keyed, 9220)).toBe(0);
+  });
+
+  it('gives the same report as before in a year with no affected balance', () => {
+    // suppliers owed on the line of their country, a supplier paid ahead, customers on their own
+    // side and one who paid ahead: nothing here is placed by who the counterparty is
+    const unaffectedNet = new Map<string, number>([
+      ['bank', -1000],
+      ['share-capital', 510],
+      ['local-supplier-owed', 300],
+      ['foreign-supplier-owed', 200],
+      ['foreign-supplier-paid-ahead', -150],
+      ['local-customer', -90],
+      ['foreign-customer', -60],
+      ['customer-paid-ahead', 120],
+      ['other-suppliers', 170],
+    ]);
+    const unaffectedCodes = new Map<string, number>([
+      ['bank', 7110],
+      ['share-capital', 9910],
+      ['local-supplier-owed', 9210],
+      ['foreign-supplier-owed', 9220],
+      ['foreign-supplier-paid-ahead', 9220],
+      ['local-customer', 7310],
+      ['foreign-customer', 7320],
+      ['customer-paid-ahead', 7310],
+      ['other-suppliers', 9290],
+    ]);
+    const facts = new Map<string, Shaam6111Counterparty>([
+      ['local-supplier-owed', LOCAL_SUPPLIER],
+      ['foreign-supplier-owed', FOREIGN_SUPPLIER],
+      ['foreign-supplier-paid-ahead', FOREIGN_SUPPLIER],
+      ['local-customer', LOCAL_CUSTOMER],
+      ['foreign-customer', FOREIGN_CUSTOMER],
+      ['customer-paid-ahead', LOCAL_CUSTOMER],
+      ['other-suppliers', LOCAL_SUPPLIER],
+    ]);
+    const before = buildBalanceSheetEntries(unaffectedNet, unaffectedCodes, 0);
+    const after = buildBalanceSheetEntries(unaffectedNet, unaffectedCodes, 0, 0, key =>
+      facts.get(key),
+    );
+    expect(after).toEqual(before);
+    expect(amountOf(after, 8888)).toBe(amountOf(after, 9999));
+    expect(amountOf(after, 7410)).toBe(150);
+    expect(amountOf(after, 9370)).toBe(120);
+  });
+
+  it('without counterparties reports suppliers where they are mapped, as before', () => {
+    const plain = buildBalanceSheetEntries(net, codes, 0);
+    expect(amountOf(plain, 9210)).toBe(0);
+    expect(amountOf(plain, 9220)).toBe(500);
+    expect(amountOf(plain, 7410)).toBe(150);
+  });
+
+  describe('balanceSheetPlacements', () => {
+    const placements = balanceSheetPlacements(net, codes, counterpartyOf);
+    const of = (entityKey: string) => placements.find(p => p.entityKey === entityKey);
+
+    it('says the line of each account and whether it changed sides', () => {
+      expect(of('local-supplier-owed')).toEqual({
+        entityKey: 'local-supplier-owed',
+        code: 9220,
+        line: 9210,
+        isOnOtherSide: false,
+        isAssumed: false,
+        isNegative: false,
+      });
+      expect(of('local-supplier-paid-ahead')).toMatchObject({ line: 7410, isOnOtherSide: true });
+      expect(of('customer-paid-ahead')).toMatchObject({ line: 9370, isOnOtherSide: false });
+    });
+
+    it('marks the line chosen without knowing the counterparty', () => {
+      expect(placements.filter(p => p.isAssumed).map(p => p.entityKey)).toEqual([
+        'advances-category',
+      ]);
+    });
+
+    it('agrees with the entries line by line', () => {
+      const byLine = new Map<number, number>();
+      for (const { entityKey, line } of placements) {
+        byLine.set(line, (byLine.get(line) ?? 0) + Math.abs(net.get(entityKey)!));
+      }
+      for (const [line, amount] of byLine) {
+        expect(amountOf(entries, line)).toBe(amount);
+      }
+    });
+
+    it('marks a balance that stays on a line as a negative amount', () => {
+      // an account that is not a business, mapped to advances to suppliers, that the company owes
+      const [owed] = balanceSheetPlacements(new Map([['advances', 90]]), new Map([['advances', 7410]]));
+      expect(owed).toMatchObject({ line: 7410, isOnOtherSide: false, isNegative: true });
+      expect(placements.filter(p => p.isNegative)).toEqual([]);
+    });
+
+    it('leaves out balances of under half a shekel, accounts with no line, and profit and loss', () => {
+      const few = balanceSheetPlacements(
+        new Map([
+          ['residue', 0.4],
+          ['unmapped', 50],
+          ['revenue', 500],
+        ]),
+        new Map([
+          ['residue', 9220],
+          ['revenue', 1030],
+        ]),
+      );
+      expect(few).toEqual([]);
+    });
   });
 });

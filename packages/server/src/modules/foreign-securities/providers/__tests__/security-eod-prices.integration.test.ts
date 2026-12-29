@@ -86,8 +86,9 @@ function createProvider(
   {
     securities = 1,
     maxOnDemandRequestsPerDay = 20,
+    readOnly = false,
     roleId = 'accountant',
-  }: { securities?: number; maxOnDemandRequestsPerDay?: number; roleId?: string } = {},
+  } = {},
 ) {
   const ids = Array.from({ length: securities }, (_, index) => `security-${index + 1}`);
   const numberOf = (id: string) => Number(id.split('-')[1]);
@@ -115,6 +116,7 @@ function createProvider(
     securityBusinesses as never,
     foreignSecurities as never,
     sync,
+    { getAuthContext: async () => ({ readOnly, user: { roleId } }) } as never,
     {
       eodhd: {
         apiToken: 'test',
@@ -123,7 +125,6 @@ function createProvider(
         maxOnDemandRequestsPerDay,
       },
     },
-    { getAuthContext: async () => ({ user: { roleId } }) } as never,
   );
   return { provider, sync, ids };
 }
@@ -198,28 +199,6 @@ describe('SecurityEodPricesProvider.eodPriceLoader', () => {
     expect(calls).toEqual([]);
   });
 
-  it('serves a read-only member from the store only: no request, nothing stored', async () => {
-    const { client, calls } = fakeEodhd();
-    const asViewer = () => createProvider(client, { roleId: 'demo_viewer' }).provider;
-
-    // A held date with nothing stored: any other member's read would fetch it and store it.
-    expect(
-      await asViewer().eodPriceLoader.load({ securityBusinessId: 'security-1', date: '2026-01-10' }),
-    ).toBeNull();
-    expect(calls).toEqual([]);
-
-    // What an accountant's read stored is served to the member like to anyone.
-    await createProvider(client).provider.eodPriceLoader.load({
-      securityBusinessId: 'security-1',
-      date: '2026-01-10',
-    });
-    calls.length = 0;
-    expect(
-      await asViewer().eodPriceLoader.load({ securityBusinessId: 'security-1', date: '2026-01-10' }),
-    ).toMatchObject({ date: '2026-01-09', close: 109 });
-    expect(calls).toEqual([]);
-  });
-
   it('serves the stored price when the provider fails, and logs why it stopped', async () => {
     const working = fakeEodhd();
     await createProvider(working.client).provider.eodPriceLoader.load({
@@ -280,6 +259,29 @@ describe('SecurityEodPricesProvider.eodPriceLoader', () => {
         second.provider.eodPriceLoader.load({ securityBusinessId: id, date: '2026-01-20' }),
       ),
     );
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['whose credentials only read', { readOnly: true }],
+    ['who is a read-only member', { roleId: 'demo_viewer' }],
+  ])('serves a caller %s what is stored, and stores nothing for them', async (_, caller) => {
+    const { client, calls } = fakeEodhd();
+    const key = { securityBusinessId: 'security-1', date: '2026-01-10' } as const;
+    const read = (mayOnlyRead: boolean) =>
+      createProvider(client, mayOnlyRead ? caller : {}).provider.eodPriceLoader.load(key);
+
+    expect(await read(true)).toBeNull();
+    expect(calls).toEqual([]);
+    const { rows } = await pool.query(
+      'SELECT isin FROM accounter_schema.security_eod_listings WHERE isin = $1',
+      [isinOf(1)],
+    );
+    expect(rows).toEqual([]);
+
+    expect(await read(false)).toMatchObject({ date: '2026-01-09', close: 109 });
+    calls.length = 0;
+    expect(await read(true)).toMatchObject({ date: '2026-01-09', close: 109 });
     expect(calls).toEqual([]);
   });
 

@@ -79,7 +79,6 @@ const memberships = [
 
 function contextWith(list: typeof memberships): UserInfo {
   return {
-    username: 'john@example.com',
     context: {
       adminBusinessId: 'business-1',
       defaultLocalCurrency: 'ILS',

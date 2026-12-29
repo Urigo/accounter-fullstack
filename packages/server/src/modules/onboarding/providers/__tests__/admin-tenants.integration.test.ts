@@ -8,6 +8,7 @@ import {
   ensureRlsRole,
   RLS_TEST_ROLE,
 } from '../../../../__tests__/helpers/rls-role.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import { testDbConfig } from '../../../../__tests__/helpers/test-db-config.js';
 import { pgTypeParsers } from '../../../../shared/helpers/pg-type-parsers.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
@@ -24,9 +25,7 @@ const OWN_NAME = 'admin-tenants-test-own';
 const OTHER_NAME = 'admin-tenants-test-other';
 
 const SUPER_ADMIN_USER = '00000000-0000-4000-8000-000000005350';
-const SUPER_ADMIN_AUTH0 = 'auth0|admin-tenants-super-admin';
 const OTHER_OWNER_USER = '00000000-0000-4000-8000-000000005351';
-const OTHER_OWNER_AUTH0 = 'auth0|admin-tenants-other-owner';
 const INVITEE_USER = '00000000-0000-4000-8000-000000005352';
 const INVITEE_EMAIL = 'admin-tenants-invitee@example.com';
 
@@ -40,12 +39,11 @@ function createDbClient(): TenantAwareDBClient {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
-        authType: 'jwt' as const,
+        authType: 'session' as const,
         token: 'test-token',
         tenant: { businessId: OWN_TENANT },
         user: {
           userId: SUPER_ADMIN_USER,
-          auth0UserId: SUPER_ADMIN_AUTH0,
           email: '',
           roleId: 'business_owner',
           permissions: [],
@@ -67,7 +65,7 @@ function createProvider(db: TenantAwareDBClient, isSuperAdmin = true) {
           extensions: { code: 'FORBIDDEN' },
         });
       }
-      return { userId: SUPER_ADMIN_USER, auth0UserId: SUPER_ADMIN_AUTH0 };
+      return { userId: SUPER_ADMIN_USER };
     },
   } as unknown as SuperAdminProvider;
   return new AdminTenantsProvider(db, superAdmin);
@@ -123,21 +121,21 @@ beforeAll(async () => {
 
   await seedTenant(OWN_TENANT, OWN_NAME, '2024-01-01');
   await seedTenant(OTHER_TENANT, OTHER_NAME, '2025-03-01');
+  await ensureUserAccount(pool, SUPER_ADMIN_USER);
+  await ensureUserAccount(pool, OTHER_OWNER_USER);
+  await ensureUserAccount(pool, INVITEE_USER);
+  // The two signed in, unlike the invitee.
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
+    'UPDATE accounter_schema.user_accounts SET opened_at = NOW() WHERE id = ANY($1)',
+    [[SUPER_ADMIN_USER, OTHER_OWNER_USER]],
+  );
+  await pool.query(
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
      VALUES
-       ($1, $2, $3, 'business_owner'),
-       ($4, $5, $6, 'business_owner'),
-       ($7, NULL, $6, 'accountant')`,
-    [
-      SUPER_ADMIN_USER,
-      SUPER_ADMIN_AUTH0,
-      OWN_TENANT,
-      OTHER_OWNER_USER,
-      OTHER_OWNER_AUTH0,
-      OTHER_TENANT,
-      INVITEE_USER,
-    ],
+       ($1, $2, 'business_owner'),
+       ($3, $4, 'business_owner'),
+       ($5, $4, 'accountant')`,
+    [SUPER_ADMIN_USER, OWN_TENANT, OTHER_OWNER_USER, OTHER_TENANT, INVITEE_USER],
   );
   await pool.query(
     `INSERT INTO accounter_schema.invitations
@@ -149,6 +147,7 @@ beforeAll(async () => {
   await ensureRlsRole(pool, {
     grants: [
       'business_users',
+      'user_accounts',
       'invitations',
       'businesses_admin',
       'financial_entities',
@@ -200,7 +199,7 @@ describe('AdminTenantsProvider.listTenants under row-level security', () => {
     expect(byId.get(OTHER_TENANT)).toMatchObject({
       name: OTHER_NAME,
       registration_date: '2025-03-01',
-      // The invitee's placeholder membership has no Auth0 id yet, so it is not counted.
+      // Nobody signed in to the invitee's account yet, so its membership is not counted.
       member_count: 1,
       pending_invitation_count: 1,
       viewer_is_member: false,

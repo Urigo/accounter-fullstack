@@ -13,7 +13,7 @@ import {
 import { vatMonthlyReportLoader } from '../vat-monthly-report-loader.js';
 
 const { canSendMock, prefetchMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
@@ -46,7 +46,7 @@ const filterParam = (filter: object) =>
 describe('vatMonthlyReportLoader', () => {
   beforeEach(() => {
     canSendMock.mockReset();
-    canSendMock.mockResolvedValue(true);
+    canSendMock.mockReturnValue(true);
     prefetchMock.mockReset();
     readContextMock.mockReset();
     readContextMock.mockResolvedValue({ adminBusinessId: 'owner-1' });
@@ -103,7 +103,7 @@ describe('vatMonthlyReportLoader', () => {
   });
 
   it('starts nothing without a session, also for a business named in the URL', async () => {
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     runLoader('/2025-10?business=business-2', '2025-10');
     await settle();
     await settle();

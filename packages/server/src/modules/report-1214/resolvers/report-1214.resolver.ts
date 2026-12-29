@@ -8,7 +8,12 @@ import {
 import { errorSimplifier } from '../../../shared/errors.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
+import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
+import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
+import { bookDeclarationDefaults } from '../helpers/report-1214-book-declarations.helper.js';
+import { form6111TurnoverThreshold } from '../helpers/report-1214-defaults.helper.js';
 import {
   buildReport1214Input,
   resolveReport1214CompanyDbValues,
@@ -74,6 +79,29 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         .get(Report1214ProfileProvider)
         .getProfileByOwnerAndYearLoader.load({ ownerId: report.ownerId, year: report.year });
       return mapReport1214ProfileRow(row, report.ownerId, report.year);
+    },
+    form6111TurnoverThreshold: report => form6111TurnoverThreshold(report.year) ?? null,
+    declarationDefaults: async (report, _, { injector }) => {
+      try {
+        const [regimeRows, { bookAnswers }] = await Promise.all([
+          injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(report.ownerId),
+          report.build(),
+        ]);
+        const { claimsCapitalInvestmentLawBenefits, preferredEnterprise } = taxIncentivesForYear(
+          regimeRows.map(mapTaxIncentiveRegimeRow),
+          report.year,
+        );
+        return {
+          claimsCapitalInvestmentLawBenefits,
+          preferredEnterprise,
+          ...bookDeclarationDefaults(bookAnswers),
+        };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to load the form 1214 declaration defaults of ${report.year}`,
+          error,
+        );
+      }
     },
     companyDbValues: async (report, _, { injector }) => {
       try {

@@ -17,7 +17,13 @@ const BUSINESS = randomUUID();
 const TABLE = `pipeline_test_${randomUUID().replaceAll('-', '_')}`;
 
 /** A request-scoped client, as a GraphQL operation gets one. Dispose it when done. */
-function requestClient(): TenantAwareDBClient {
+function requestClient({
+  readOnly = false,
+  operationType = 'query',
+}: {
+  readOnly?: boolean;
+  operationType?: 'query' | 'mutation';
+} = {}): TenantAwareDBClient {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
@@ -25,6 +31,7 @@ function requestClient(): TenantAwareDBClient {
         token: 'test-token',
         tenant: { businessId: BUSINESS },
         user: { userId: 'api-key:test', roleId: 'admin', permissions: [] },
+        readOnly,
       }),
   } as unknown as AuthContextProvider;
   const context = {
@@ -34,6 +41,7 @@ function requestClient(): TenantAwareDBClient {
       disposed: false,
       requestId: 'pipeline-test',
       operationName: null,
+      operationType,
     },
   } as unknown as GraphQLModules.GlobalContext;
   return new TenantAwareDBClient(new DBProvider(pool), authContextProvider, context);
@@ -174,5 +182,46 @@ describe('TenantAwareDBClient read pipelining against Postgres', () => {
     const idle = (pool as unknown as { _idle: Array<{ client: { pipeline: boolean } }> })._idle;
     expect(idle.length).toBeGreaterThan(0);
     expect(idle.map(item => item.client.pipeline)).not.toContain(true);
+  });
+});
+
+describe('TenantAwareDBClient for credentials that only read, against Postgres', () => {
+  const newId = () => Math.floor(Math.random() * 1_000_000);
+  const INSERT = `INSERT INTO public.${TABLE} (id) VALUES ($1)`;
+  const isStored = async (id: number) =>
+    (await pool.query(`SELECT id FROM public.${TABLE} WHERE id = $1`, [id])).rowCount === 1;
+
+  it('refuses what a query would write, alone or in a transaction, and goes on reading', async () => {
+    const client = requestClient({ readOnly: true });
+    const id = newId();
+    try {
+      // 25006: cannot execute INSERT in a read-only transaction
+      await expect(client.query(INSERT, [id])).rejects.toMatchObject({ code: '25006' });
+      await expect(client.transaction(tx => tx.query(INSERT, [id]))).rejects.toMatchObject({
+        code: '25006',
+      });
+      await expect(
+        client.query<{ business: string }>(
+          `SELECT current_setting('app.current_business_id', true) AS business`,
+        ),
+      ).resolves.toMatchObject({ rows: [{ business: BUSINESS }] });
+      expect(await isStored(id)).toBe(false);
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it.each([
+    ['a mutation, which the auth directives let through or refuse', true, 'mutation'],
+    ['credentials that may change things', false, 'query'],
+  ] as const)('stores the write of %s', async (_, readOnly, operationType) => {
+    const client = requestClient({ readOnly, operationType });
+    const id = newId();
+    try {
+      await client.query(INSERT, [id]);
+      expect(await isStored(id)).toBe(true);
+    } finally {
+      await client.dispose();
+    }
   });
 });

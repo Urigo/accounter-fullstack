@@ -444,7 +444,12 @@ export function TreeNodeRow({
           className="bg-muted/30 border-b border-border/50 py-2 overflow-x-auto contain-inline-size"
           style={{ paddingInlineStart: `${indentPx + 32}px`, paddingInlineEnd: '8px' }}
         >
-          <BusinessExtendedInfo businessID={node.id} filter={ledgerFilter} />
+          {/* The node's amount is the period's movements, so the card has no opening balance. */}
+          <BusinessExtendedInfo
+            businessID={node.id}
+            filter={ledgerFilter}
+            showOpeningBalance={false}
+          />
         </div>
       )}
     </div>

@@ -136,10 +136,21 @@ export function keepAbbreviationStops(text: string): string {
   return text.replace(/\b(Ltd|Inc|Corp|Co|LLC|LLP|PLC|GmbH|Pty)\.(?!\u200E)/g, `$1.${LRM}`);
 }
 
-/** Whether the whole text is bold: a sub-heading, which stays with the text under it in print */
+/**
+ * Whether the whole text is bold: a sub-heading. A colon after the bold (`**Heading**:`) is still
+ * a part of it.
+ */
 export function isBoldLine(text: string): boolean {
-  const runs = boldRuns(text.trim());
+  const runs = boldRuns(text.trim().replace(/\s*:$/, ''));
   return runs.length === 1 && runs[0]!.bold;
+}
+
+/**
+ * Whether a paragraph leads into what is under it, and so is not left at the foot of a printed
+ * page without it: a sub-heading, or a line that ends with a colon.
+ */
+export function leadsIntoNext(text: string): boolean {
+  return isBoldLine(text) || text.trim().endsWith(':');
 }
 
 /**

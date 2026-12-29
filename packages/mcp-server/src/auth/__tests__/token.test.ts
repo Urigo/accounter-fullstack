@@ -11,8 +11,10 @@ import {
   type AuthPrincipal,
 } from '../token.js';
 
-const ISSUER = 'https://tenant.auth0.com/';
-const AUDIENCE = 'https://api.accounter.example';
+const ISSUER = 'https://api.example.com';
+const AUDIENCE = 'https://mcp.example.com/mcp';
+const TYP = 'at+jwt';
+const OPTIONS = { issuer: ISSUER, audience: AUDIENCE, typ: TYP };
 
 function req(headers: Record<string, string> = {}): IncomingMessage {
   return { headers } as unknown as IncomingMessage;
@@ -32,20 +34,19 @@ describe('extractBearerToken', () => {
 });
 
 describe('toPrincipal', () => {
-  it('parses subject, email, and scopes from scope + permissions', () => {
+  it('parses subject, email, and scopes', () => {
     const principal = toPrincipal({
       sub: 'user-1',
       iss: ISSUER,
       aud: AUDIENCE,
       email: 'a@b.com',
-      scope: 'read:charges read:tags',
-      permissions: ['read:reports', 'read:charges'],
+      scope: 'accounter:read  accounter:write accounter:read',
       exp: 123,
     });
     expect(principal.subject).toBe('user-1');
     expect(principal.email).toBe('a@b.com');
     expect(principal.expiresAt).toBe(123);
-    expect([...principal.scopes].sort()).toEqual(['read:charges', 'read:reports', 'read:tags']);
+    expect(principal.scopes).toEqual(['accounter:read', 'accounter:write']);
   });
 
   it('throws when the subject claim is missing', () => {
@@ -69,9 +70,10 @@ describe('verifyAccessTokenWithKey', () => {
     audience?: string;
     expiresIn?: string | number;
     subject?: string;
+    typ?: string;
   }): Promise<string> {
     return new SignJWT({ scope: 'read:charges', email: 'a@b.com' })
-      .setProtectedHeader({ alg: 'RS256' })
+      .setProtectedHeader({ alg: 'RS256', typ: overrides.typ ?? TYP })
       .setIssuer(overrides.issuer ?? ISSUER)
       .setAudience(overrides.audience ?? AUDIENCE)
       .setSubject(overrides.subject ?? 'user-1')
@@ -82,10 +84,7 @@ describe('verifyAccessTokenWithKey', () => {
 
   it('accepts a valid token and returns a principal', async () => {
     const token = await sign({});
-    const principal = await verifyAccessTokenWithKey(token, publicKey, {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    });
+    const principal = await verifyAccessTokenWithKey(token, publicKey, OPTIONS);
     expect(principal.subject).toBe('user-1');
     expect(principal.scopes).toContain('read:charges');
   });
@@ -93,23 +92,27 @@ describe('verifyAccessTokenWithKey', () => {
   it('rejects a token with the wrong issuer', async () => {
     const token = await sign({ issuer: 'https://evil.example/' });
     await expect(
-      verifyAccessTokenWithKey(token, publicKey, { issuer: ISSUER, audience: AUDIENCE }),
+      verifyAccessTokenWithKey(token, publicKey, OPTIONS),
     ).rejects.toBeInstanceOf(TokenVerificationError);
   });
 
   it('rejects a token with the wrong audience', async () => {
     const token = await sign({ audience: 'https://other.audience' });
     await expect(
-      verifyAccessTokenWithKey(token, publicKey, { issuer: ISSUER, audience: AUDIENCE }),
+      verifyAccessTokenWithKey(token, publicKey, OPTIONS),
     ).rejects.toBeInstanceOf(TokenVerificationError);
+  });
+
+  it('rejects a token of another type, such as an ID token', async () => {
+    const token = await sign({ typ: 'JWT' });
+    await expect(verifyAccessTokenWithKey(token, publicKey, OPTIONS)).rejects.toBeInstanceOf(
+      TokenVerificationError,
+    );
   });
 
   it('rejects an expired token and flags it as expired', async () => {
     const token = await sign({ expiresIn: Math.floor(Date.now() / 1000) - 60 });
-    const error = await verifyAccessTokenWithKey(token, publicKey, {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    }).catch((e: unknown) => e);
+    const error = await verifyAccessTokenWithKey(token, publicKey, OPTIONS).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TokenVerificationError);
     // Expiry is distinguishable from other invalid-token failures so the auth
     // layer can meter it separately.
@@ -118,10 +121,7 @@ describe('verifyAccessTokenWithKey', () => {
 
   it('does not flag a non-expiry failure (wrong issuer) as expired', async () => {
     const token = await sign({ issuer: 'https://evil.example/' });
-    const error = await verifyAccessTokenWithKey(token, publicKey, {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    }).catch((e: unknown) => e);
+    const error = await verifyAccessTokenWithKey(token, publicKey, OPTIONS).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TokenVerificationError);
     expect((error as TokenVerificationError).expired).toBe(false);
   });
@@ -129,14 +129,14 @@ describe('verifyAccessTokenWithKey', () => {
   it('rejects a token signed by a different key', async () => {
     const other = (await generateKeyPair('RS256')) as { privateKey: KeyObject };
     const token = await new SignJWT({})
-      .setProtectedHeader({ alg: 'RS256' })
+      .setProtectedHeader({ alg: 'RS256', typ: TYP })
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
       .setSubject('user-1')
       .setExpirationTime('2h')
       .sign(other.privateKey);
     await expect(
-      verifyAccessTokenWithKey(token, publicKey, { issuer: ISSUER, audience: AUDIENCE }),
+      verifyAccessTokenWithKey(token, publicKey, OPTIONS),
     ).rejects.toBeInstanceOf(TokenVerificationError);
   });
 
@@ -147,17 +147,14 @@ describe('verifyAccessTokenWithKey', () => {
       throw infra;
     };
     await expect(
-      verifyAccessTokenWithKey(token, getKey, { issuer: ISSUER, audience: AUDIENCE }),
+      verifyAccessTokenWithKey(token, getKey, OPTIONS),
     ).rejects.toBe(infra);
   });
 
   it('accepts a valid token verified through a key-resolver function', async () => {
     const token = await sign({});
     const getKey: JWTVerifyGetKey = async () => publicKey;
-    const principal = await verifyAccessTokenWithKey(token, getKey, {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    });
+    const principal = await verifyAccessTokenWithKey(token, getKey, OPTIONS);
     expect(principal.subject).toBe('user-1');
   });
 
@@ -165,13 +162,13 @@ describe('verifyAccessTokenWithKey', () => {
     // Signed correctly (so jwtVerify passes) but carries no `sub` — toPrincipal
     // must reject it, and the error surfaces as a TokenVerificationError.
     const token = await new SignJWT({ scope: 'read:charges' })
-      .setProtectedHeader({ alg: 'RS256' })
+      .setProtectedHeader({ alg: 'RS256', typ: TYP })
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
       .setExpirationTime('2h')
       .sign(privateKey);
     await expect(
-      verifyAccessTokenWithKey(token, publicKey, { issuer: ISSUER, audience: AUDIENCE }),
+      verifyAccessTokenWithKey(token, publicKey, OPTIONS),
     ).rejects.toBeInstanceOf(TokenVerificationError);
   });
 });

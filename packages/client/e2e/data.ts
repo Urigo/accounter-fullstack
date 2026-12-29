@@ -52,6 +52,18 @@ export type SeededDiscussion = {
 const numbered = (prefix: string, count: number, width: number): string[] =>
   Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(width, '0')}`);
 
+/**
+ * People of the seeded business who sign in by email, for `sign-in.e2e.ts`. Each test has its own:
+ * the server limits how many links it sends to one address.
+ */
+export const MEMBERS = {
+  link: 'link@e2e.example',
+  passkey: 'passkey@e2e.example',
+  tabs: 'tabs@e2e.example',
+  expiry: 'expiry@e2e.example',
+  assistant: 'assistant@e2e.example',
+} as const;
+
 /** Five windows of the list: 150 charges. */
 export const ACME: ChargeGroup = {
   search: 'acme',
@@ -276,6 +288,41 @@ export const STATEMENTS = {
       templateAccount(expenses.id, 'pl-operating', expenses.name),
     ],
   },
+} as const;
+
+/**
+ * For the tax adjustment document test: a year of invented books after the statements' years, on
+ * accounts of its own, so that it changes none of their figures. The sort codes are ones the tax
+ * report's profit and loss counts: 810 is revenue, 935 marketing, 940 general expenses. Revenues
+ * of 50,000.40, expenses of 10,000, fines of 1,500.60 and a credit of 400.20 on the untaxable
+ * gifts account make a profit of 38,900. The tax report adds the fines and takes off the gifts
+ * credit, for a taxable income of 40,000.40. `fines` and `gifts` are the admin context's own tax
+ * categories, given `adjustedSortCode`; `bank` is the statements' bank account.
+ */
+export const TAX_DOCUMENT = {
+  year: 2026,
+  taxRate: 23,
+  adjustedSortCode: 940,
+  accounts: {
+    taxRevenues: {
+      id: '00000000-0000-4000-8000-0000000e2eb1',
+      name: 'E2E tax document revenues',
+      sortCode: 810,
+    },
+    taxExpenses: {
+      id: '00000000-0000-4000-8000-0000000e2eb2',
+      name: 'E2E tax document expenses',
+      sortCode: 935,
+    },
+  },
+  ledger: [
+    { date: '2026-03-31', debit: 'bank', credit: 'taxRevenues', amount: 50_000.4 },
+    { date: '2026-06-30', debit: 'taxExpenses', credit: 'bank', amount: 10_000 },
+    { date: '2026-07-31', debit: 'fines', credit: 'bank', amount: 1500.6 },
+    { date: '2026-08-31', debit: 'bank', credit: 'gifts', amount: 400.2 },
+  ],
+  /** What the document prints of these books, in whole shekels that add up */
+  figures: { profit: 38_900, fines: 1500, untaxableGifts: 400, taxableIncome: 40_000 },
 } as const;
 
 export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;

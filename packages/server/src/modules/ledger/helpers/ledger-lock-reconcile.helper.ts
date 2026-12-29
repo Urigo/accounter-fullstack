@@ -7,6 +7,12 @@ import {
   isExactMatch,
   ledgerRecordsGenerationFullMatchComparison,
 } from './ledgrer-storage.helper.js';
+import {
+  STORNO_CORRECTION_DESCRIPTION_PREFIX,
+  STORNO_REVERSAL_DESCRIPTION_PREFIX,
+  stripStornoMark,
+  withStornoMark,
+} from './storno-description.helper.js';
 
 type LedgerRecord = IGetLedgerRecordsByChargesIdsResult;
 
@@ -24,6 +30,28 @@ export function isLedgerRecordFrozen(
   lockDate: TimelessDateString | null | undefined,
 ): boolean {
   return !!record.locked || isLedgerDateLocked(lockDate, record.invoice_date, record.value_date);
+}
+
+/**
+ * The last day of the period that is, or was, closed for this charge: the lock date, or, after the
+ * period was reopened, the latest day a record that kept its `locked` flag proves was locked.
+ */
+function closedThrough(
+  frozenRecords: readonly LedgerRecord[],
+  lockDate: TimelessDateString | null | undefined,
+): TimelessDateString | null {
+  let latest = lockDate ?? null;
+  for (const record of frozenRecords) {
+    if (!record.locked) {
+      continue;
+    }
+    const lockedDate =
+      record.invoice_date < record.value_date ? record.invoice_date : record.value_date;
+    if (!latest || lockedDate > latest) {
+      latest = lockedDate;
+    }
+  }
+  return latest;
 }
 
 /** The record with any date in the locked period moved to the first open day. */
@@ -93,6 +121,12 @@ function dropReversalPairs(records: LedgerRecord[]): LedgerRecord[] {
  * - A generated record no frozen record books is posted as is, with a date in the locked period
  *   moved to the first open day.
  *
+ * Both kinds of new record say so in their description, so a reader of an account card can tell
+ * them from the period's own entries: a reversal starts with "Storno", and a record generated for
+ * a closed period (dated on or before the lock date, or, after a reopening, on or before the
+ * latest frozen record of the charge) starts with "Storno correction". The mark is not part of the
+ * comparison with frozen records: a correction that is frozen later still books what was generated.
+ *
  * Frozen records that cancel each other (an earlier correction and what it corrected) are left out
  * of the comparison, so the result is the same after the lock date moves past earlier corrections.
  *
@@ -112,20 +146,42 @@ export function reconcileLedgerWithLock(
   const frozenRecords = storedRecords.filter(record => isLedgerRecordFrozen(record, lockDate));
   const openRecords = storedRecords.filter(record => !isLedgerRecordFrozen(record, lockDate));
 
+  const closedDate = closedThrough(frozenRecords, lockDate);
+  // The generated records that belong to a closed period. They are compared as generated, and
+  // marked afterwards, so that a frozen record still books the generated one it was stored for.
+  const forClosedPeriod = new Set<LedgerRecord>();
   const matching = ledgerRecordsGenerationFullMatchComparison(
-    frozenRecords.map(record => moveToOpenPeriod(record, lockDate)),
-    generatedRecords.map(record => moveToOpenPeriod(record, lockDate)),
+    frozenRecords.map(record => ({
+      ...moveToOpenPeriod(record, lockDate),
+      description: stripStornoMark(record.description),
+    })),
+    generatedRecords.map(record => {
+      const moved = moveToOpenPeriod(record, lockDate);
+      if (isLedgerDateLocked(closedDate, record.invoice_date, record.value_date)) {
+        forClosedPeriod.add(moved);
+      }
+      return moved;
+    }),
   );
 
   const reversals = dropReversalPairs(matching.unmatchedStorageRecords).map(record => ({
     ...reverseLedgerRecord(record),
+    description: withStornoMark(record.description, STORNO_REVERSAL_DESCRIPTION_PREFIX),
     id: EMPTY_UUID,
     locked: false,
   }));
+  const postings = matching.unmatchedNewRecords.map(record =>
+    forClosedPeriod.has(record)
+      ? {
+          ...record,
+          description: withStornoMark(record.description, STORNO_CORRECTION_DESCRIPTION_PREFIX),
+        }
+      : record,
+  );
 
   return {
     frozenRecords,
     openRecords,
-    target: [...reversals, ...matching.unmatchedNewRecords],
+    target: [...reversals, ...postings],
   };
 }

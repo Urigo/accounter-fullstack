@@ -19,17 +19,13 @@ import {
 } from '../landing-screens.js';
 import { LANDING_SEO, landingLangOfPath, type LandingLang } from '../landing-seo.js';
 
-const { loginWithRedirectMock, setThemeMock, themeMock } = vi.hoisted(() => ({
-  loginWithRedirectMock: vi.fn((_options?: { authorizationParams?: { screen_hint?: string } }) =>
-    Promise.resolve(),
-  ),
+const { loginMock, setThemeMock, themeMock } = vi.hoisted(() => ({
+  loginMock: vi.fn(),
   setThemeMock: vi.fn(),
   themeMock: { resolvedTheme: 'light' },
 }));
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: () => ({ loginWithRedirect: loginWithRedirectMock }),
-}));
+vi.mock('../../../hooks/use-login.js', () => ({ useLogin: () => loginMock }));
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: themeMock.resolvedTheme, setTheme: setThemeMock }),
@@ -125,23 +121,16 @@ describe.each(['he', 'en'] as const)('LandingPage in %s', lang => {
     expect(access.textContent).toContain(CONTENT[lang].access.invited.title);
     expect(access.textContent).toContain(CONTENT[lang].access.selfHost.title);
 
-    // A company's request is sent from the app, so its way in starts with a login of their own.
-    const createLogin = [...access.querySelectorAll('button')].find(
-      button => button.textContent === CONTENT[lang].access.company.action,
-    );
-    act(() => createLogin?.click());
-    expect(loginWithRedirectMock).toHaveBeenCalledTimes(1);
-    expect(loginWithRedirectMock.mock.calls[0][0]?.authorizationParams?.screen_hint).toBe('signup');
-
-    // Someone invited already has a login, or makes one on the way: no sign-up form for them.
-    const login = [...access.querySelectorAll('button')].find(
-      button => button.textContent === CONTENT[lang].access.invited.action,
-    );
-    act(() => login?.click());
-    expect(loginWithRedirectMock).toHaveBeenCalledTimes(2);
-    expect(
-      loginWithRedirectMock.mock.calls[1][0]?.authorizationParams?.screen_hint,
-    ).toBeUndefined();
+    // A company's request is sent from the app, so both ways in start at the sign-in screen, which
+    // makes a login for somebody who has none.
+    for (const { action } of [CONTENT[lang].access.company, CONTENT[lang].access.invited]) {
+      loginMock.mockClear();
+      const button = [...access.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === action,
+      );
+      act(() => button?.click());
+      expect(loginMock, action).toHaveBeenCalledOnce();
+    }
   });
 
   it('keeps the request by email for a visitor who has not signed in', () => {

@@ -430,3 +430,59 @@ export const discussionViewFields = graphql`
     }
   }
 `;
+
+export const tableSalariesFields = graphql`
+  fragment sharedFragments_TableSalariesFields on Charge {
+    id
+    __typename
+    ... on SalaryCharge {
+      salaryRecords {
+        directAmount {
+          formatted
+        }
+        baseAmount {
+          formatted
+        }
+        employee {
+          id
+          name
+        }
+        pensionFund {
+          id
+          name
+        }
+        pensionEmployeeAmount {
+          formatted
+        }
+        pensionEmployerAmount {
+          formatted
+        }
+        compensationsAmount {
+          formatted
+        }
+        trainingFund {
+          id
+          name
+        }
+        trainingFundEmployeeAmount {
+          formatted
+        }
+        trainingFundEmployerAmount {
+          formatted
+        }
+        socialSecurityEmployeeAmount {
+          formatted
+        }
+        socialSecurityEmployerAmount {
+          formatted
+        }
+        incomeTaxAmount {
+          formatted
+        }
+        healthInsuranceAmount {
+          formatted
+        }
+      }
+    }
+  }
+`;

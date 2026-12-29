@@ -100,11 +100,11 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     (ids: readonly string[]) => this.batchBusinessTripsTravelAndSubsistenceExpensesByIds(ids),
   );
 
-  public updateBusinessTripTravelAndSubsistenceExpense(
+  public async updateBusinessTripTravelAndSubsistenceExpense(
     params: IUpdateBusinessTripTravelAndSubsistenceExpenseParams,
   ) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return updateBusinessTripTravelAndSubsistenceExpense.run(params, this.db);
   }

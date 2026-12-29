@@ -5,10 +5,6 @@ import { renderWithRouter } from '../../../test-utils/render-with-router.js';
 import { LandingPage } from '../index.js';
 import { LANDING_ACCESS_ANCHOR } from '../landing-anchors.js';
 
-vi.mock('@auth0/auth0-react', () => ({
-  useAuth0: () => ({ loginWithRedirect: vi.fn(() => Promise.resolve()) }),
-}));
-
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'light', setTheme: vi.fn() }),
 }));

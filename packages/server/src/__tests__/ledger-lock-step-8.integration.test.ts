@@ -26,6 +26,7 @@ import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * The ledger lock locks ledger records, not charges (#5742, gap 1). A charge with dates on both sides
@@ -375,6 +376,7 @@ beforeAll(async () => {
       [OWNER_ID],
     );
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,

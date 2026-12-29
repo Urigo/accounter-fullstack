@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountCounts,
   addBlock,
   addHeaderGroup,
   addNote,
@@ -9,6 +10,7 @@ import {
   blockHasContent,
   breakdownItems,
   countFlags,
+  emptyHeadings,
   findFlags,
   formatSettings,
   headerGroupsSpan,
@@ -54,7 +56,12 @@ import {
   unusedKey,
   updateRetainedEarnings,
 } from '../settings-draft.js';
-import type { StatementItemRow, StatementsSettings, StatementTableBlock } from '../settings-types.js';
+import type {
+  StatementItemRow,
+  StatementsSettings,
+  StatementTableBlock,
+  TemplateNode,
+} from '../settings-types.js';
 import { BALANCE_SHEET_NODES, PROFIT_AND_LOSS_NODES, settingsFixture } from './fixtures.js';
 
 const item = (settings: StatementsSettings, key: string): StatementItemRow => {
@@ -453,11 +460,15 @@ describe('template nodes and flags', () => {
       id: 'bs-customers',
       path: 'נכסים שוטפים > לקוחות',
       isHeading: true,
+      accountCount: 1,
+      isEmpty: false,
     });
     expect(options.find(option => option.id === 'acc-globex')).toEqual({
       id: 'acc-globex',
       path: 'נכסים שוטפים > לקוחות > גלובקס מדיה',
       isHeading: false,
+      accountCount: null,
+      isEmpty: false,
     });
   });
 
@@ -478,8 +489,83 @@ describe('template nodes and flags', () => {
     // debtors has note rows, so its rows are flagged and not the item
     expect([...flags.unlinked]).toEqual(['cash', 'debtors.supplierAdvances']);
     expect([...flags.missing]).toEqual([['suppliers', ['bs-gone']]]);
+    expect(flags.empty.size).toBe(0);
     expect(flags.missingDividendNodes).toEqual([]);
     expect(countFlags(flags)).toEqual({ unlinked: 2, missing: 1 });
+  });
+
+  /*
+   * A heading with sort-code headings under it, beside an empty heading that carries the same
+   * Hebrew label and another name in the dynamic report.
+   */
+  const FIXED_ASSET_NODES: TemplateNode[] = [
+    { id: 'fixed-net', parent: '0', label: 'רכוש קבוע, נטו', isHeading: true },
+    {
+      id: 'fixed-empty',
+      parent: 'fixed-net',
+      label: 'רכוש קבוע, נטו',
+      name: 'Fixed Assets, Net',
+      isHeading: true,
+    },
+    { id: '200', parent: 'fixed-net', label: '200 — רכוש', isHeading: true },
+    { id: 'computers', parent: '200', label: 'מחשבים', isHeading: false },
+    { id: 'equipment', parent: '200', label: 'ציוד', isHeading: false },
+    { id: '210', parent: 'fixed-net', label: '210 — פחת נצבר', isHeading: true },
+    { id: 'depreciation', parent: '210', label: 'Accumulated Depreciation', isHeading: false },
+  ];
+
+  it('counts the accounts under a heading at any depth, and none under an empty one', () => {
+    expect(Object.fromEntries(accountCounts(FIXED_ASSET_NODES))).toEqual({
+      'fixed-net': 3,
+      'fixed-empty': 0,
+      '200': 2,
+      '210': 1,
+    });
+    const options = nodeOptions(FIXED_ASSET_NODES);
+    expect(options.find(option => option.id === 'fixed-net')).toEqual({
+      id: 'fixed-net',
+      path: 'רכוש קבוע, נטו',
+      isHeading: true,
+      accountCount: 3,
+      isEmpty: false,
+    });
+    // the look-alike: told apart by its name in the dynamic report and by holding no accounts
+    expect(options.find(option => option.id === 'fixed-empty')).toEqual({
+      id: 'fixed-empty',
+      path: 'רכוש קבוע, נטו > רכוש קבוע, נטו',
+      isHeading: true,
+      name: 'Fixed Assets, Net',
+      accountCount: 0,
+      isEmpty: true,
+    });
+  });
+
+  it('flags a row linked to a heading that has no accounts under it', () => {
+    const linkedTo = (nodeIds: string[]) =>
+      findFlags(setLinks(settingsFixture(), 'balanceSheet', 'cash', nodeIds), {
+        balanceSheet: FIXED_ASSET_NODES,
+        profitAndLoss: null,
+      }).empty.get('cash');
+    expect(linkedTo(['fixed-empty'])).toEqual(['fixed-empty']);
+    expect(linkedTo(['fixed-net'])).toBeUndefined();
+    expect(linkedTo(['computers', 'equipment', 'depreciation'])).toBeUndefined();
+    // a link the template no longer has is missing, not empty
+    expect(linkedTo(['gone'])).toBeUndefined();
+  });
+
+  it('does not call a heading empty when a rule sends accounts to it or to one under it', () => {
+    const nodes: TemplateNode[] = [
+      { id: 'advances', parent: '0', label: 'מקדמות', isHeading: true },
+      { id: 'advances-suppliers', parent: 'advances', label: 'מקדמות לספקים', isHeading: true },
+      { id: 'unused', parent: '0', label: 'אחר', isHeading: true },
+      { id: 'suppliers', parent: '0', label: 'ספקים', isHeading: true, sendsTo: 'advances-suppliers' },
+      { id: 'supplier', parent: 'suppliers', label: 'ספק', isHeading: false },
+    ];
+    expect([...emptyHeadings(nodes)]).toEqual(['unused']);
+    expect(nodeOptions(nodes).find(option => option.id === 'advances')).toMatchObject({
+      accountCount: 0,
+      isEmpty: false,
+    });
   });
 
   it('cannot call a link missing without the template, and still flags the unlinked', () => {

@@ -481,7 +481,7 @@ export class SecurityExecutionChargesProvider {
         } catch (e) {
           // the charge was rolled back, but `generateCharge` had already cached it
           if (createdChargeId) {
-            await this.chargesProvider.invalidateCharge(createdChargeId);
+            this.chargesProvider.invalidateCharge(createdChargeId);
           }
           // one failed execution must not keep the others from their charges; the next upload
           // retries it

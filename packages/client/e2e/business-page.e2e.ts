@@ -19,15 +19,22 @@ import {
 /**
  * The business page (`/businesses/:id`) against the real server and database.
  *
- * Each tab that loads data of its own fetches it before it opens: when the pointer rests on its
- * trigger, or, for the tab named in the URL, alongside the page query. The click that opens it
- * then sends nothing. Lookup lists (the business's years, all businesses, tags) are kept for a few
- * minutes, and a tab opened again shortly after reads what it already has. These tests count the
- * requests that leave the page to keep it that way.
+ * Each tab that loads data of its own fetches it before it opens: when the pointer heads for its
+ * trigger or rests on it, or, for the tab named in the URL, alongside the page query. The click
+ * that opens it then sends nothing. Lookup lists (the business's years, all businesses, tags) are
+ * kept for a few minutes, and a tab opened again shortly after reads what it already has. These
+ * tests count the requests that leave the page to keep it that way.
  */
 
-/** The tabs a plain business shows that load data of their own. */
-const PREFETCHED_TABS = ['Charges', 'Transactions', 'Documents', 'Ledger', 'Balance'] as const;
+/** The tabs a plain business shows that load data of their own, each with the query it reads. */
+const PREFETCHED_TABS = [
+  { label: 'Charges', query: 'FilteredChargesQuery' },
+  { label: 'Transactions', query: 'TransactionsSectionQuery' },
+  { label: 'Documents', query: 'RecentBusinessDocsQuery' },
+  { label: 'Ledger', query: 'LedgerSectionQuery' },
+  { label: 'Balance', query: 'BusinessExtendedInfoQuery' },
+  { label: 'Charts', query: 'ChartsSectionLedgerQuery' },
+] as const;
 
 let businessId: string;
 
@@ -76,18 +83,18 @@ async function openBusinessPage(page: Page): Promise<string[]> {
 test('a tab the pointer rested on opens without a request', async ({ page }) => {
   const operations = await openBusinessPage(page);
 
-  for (const label of PREFETCHED_TABS) {
+  for (const { label, query } of PREFETCHED_TABS) {
     const trigger = tabTrigger(page, label);
 
-    const beforeHover = operations.length;
     await trigger.hover();
     // The prefetch may load the tab's code before its query, and `settle` sees only GraphQL
-    // traffic, so wait for the query itself to leave.
+    // traffic, so wait for the query itself to leave. It may also have left already: on its way to
+    // the tab before this one, the pointer can seem to be heading here.
     await expect
-      .poll(() => operations.length, {
+      .poll(() => operations, {
         message: `resting on ${label} should fetch the tab's data before it opens`,
       })
-      .toBeGreaterThan(beforeHover);
+      .toContain(query);
     await settle(page);
 
     const beforeClick = operations.length;
@@ -137,9 +144,10 @@ test('a tab opened again shortly after sends nothing', async ({ page }) => {
   }
 
   // Back to each tab within the window in which its data counts as fresh: Relay's store holds the
-  // tab's query and its lists.
+  // tab's query and its lists. Never straight to a neighbour: on that short way the pointer can
+  // seem to be heading one tab further, and the page would load a tab that was not opened yet.
   const before = operations.length;
-  for (const label of ['Contact', 'Ledger', 'Balance', 'Transactions'] as const) {
+  for (const label of ['Ledger', 'Contact', 'Balance', 'Transactions'] as const) {
     await tabTrigger(page, label).click();
     await expect(tabTrigger(page, label)).toHaveAttribute('aria-selected', 'true');
   }

@@ -9,7 +9,7 @@ import { allChargesLoader } from '../all-charges-loader.js';
 
 const { preloadAllCharges, canSendAuthenticatedRequests } = vi.hoisted(() => ({
   preloadAllCharges: vi.fn<(filter: Record<string, unknown>) => void>(),
-  canSendAuthenticatedRequests: vi.fn<() => Promise<boolean>>(),
+  canSendAuthenticatedRequests: vi.fn<() => boolean>(),
 }));
 
 vi.mock('../../../relay/all-charges/all-charges-screen.js', () => ({ preloadAllCharges }));
@@ -31,7 +31,7 @@ function withFilter(filter: Record<string, unknown>): string {
   return `?${params}`;
 }
 
-/** Lets the loader's chunk import and session check resolve. */
+/** Lets the loader's chunk import resolve. */
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
 // The loader imports the filter schema when it runs. Loaded once up front, that import resolves
@@ -42,7 +42,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   preloadAllCharges.mockReset();
-  canSendAuthenticatedRequests.mockReset().mockResolvedValue(true);
+  canSendAuthenticatedRequests.mockReset().mockReturnValue(true);
 });
 
 describe('allChargesLoader', () => {
@@ -63,7 +63,7 @@ describe('allChargesLoader', () => {
   });
 
   it('starts nothing without a session', async () => {
-    canSendAuthenticatedRequests.mockResolvedValue(false);
+    canSendAuthenticatedRequests.mockReturnValue(false);
 
     load(withFilter(FILTER));
     await flush();

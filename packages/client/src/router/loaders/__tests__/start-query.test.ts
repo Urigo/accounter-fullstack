@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { startQuery, startQueryForUser } from '../start-query.js';
 
 const { canSendMock, readContextMock, rememberedMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   readContextMock: vi.fn<() => Promise<unknown>>(),
   rememberedMock: vi.fn<() => unknown>(),
 }));
@@ -20,7 +20,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const never = () => new Promise<never>(() => undefined);
 
 beforeEach(() => {
-  canSendMock.mockReset().mockResolvedValue(true);
+  canSendMock.mockReset().mockReturnValue(true);
   readContextMock.mockReset().mockResolvedValue(FRESH);
   rememberedMock.mockReset().mockReturnValue(null);
 });
@@ -32,8 +32,6 @@ describe('startQuery', () => {
 
     expect(startQuery(code.promise, start)).toBeNull();
     await settle();
-    // The session is checked while the code downloads, not after it.
-    expect(canSendMock).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
 
     code.resolve('code');
@@ -42,7 +40,7 @@ describe('startQuery', () => {
   });
 
   it('starts nothing without a session', async () => {
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     const start = vi.fn();
     startQuery(Promise.resolve('code'), start);
     await settle();
@@ -74,7 +72,7 @@ describe('startQueryForUser', () => {
 
   it('starts nothing from a remembered context without a session', async () => {
     rememberedMock.mockReturnValue(REMEMBERED);
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     const start = vi.fn();
     startQueryForUser(Promise.resolve('code'), start);
     await settle();
@@ -112,25 +110,16 @@ describe.each([
     expect(start).not.toHaveBeenCalled();
   });
 
-  it('of the session check, thrown or rejected', async () => {
-    rememberedMock.mockReturnValue(REMEMBERED);
-    const start = vi.fn();
-    canSendMock.mockRejectedValueOnce(new Error('session'));
-    expect(run(Promise.resolve('code'), start)).toBeNull();
-    canSendMock.mockImplementationOnce(() => {
-      throw new Error('session');
-    });
-    expect(run(Promise.resolve('code'), start)).toBeNull();
-    await settle();
-    expect(start).not.toHaveBeenCalled();
-  });
-
   it('of the query, thrown or rejected', async () => {
-    run(Promise.resolve('code'), () => {
-      throw new Error('query');
-    });
-    run(Promise.resolve('code'), () => Promise.reject(new Error('query')));
+    const start = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('query');
+      })
+      .mockRejectedValueOnce(new Error('query'));
+    run(Promise.resolve('code'), start);
+    run(Promise.resolve('code'), start);
     await settle();
-    expect(canSendMock.mock.calls.length + readContextMock.mock.calls.length).toBe(2);
+    expect(start).toHaveBeenCalledTimes(2);
   });
 });

@@ -31,7 +31,7 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         businessId = ownerId;
       }
-      const { reportData, issues, taxAdjustmentOverrides } = await getShaam6111Data(
+      const { reportData, companyName, issues, taxAdjustmentOverrides } = await getShaam6111Data(
         injector,
         businessId,
         year,
@@ -40,6 +40,7 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
       return {
         businessId,
         reportData,
+        companyName,
         issues,
         taxAdjustmentOverrides,
       };

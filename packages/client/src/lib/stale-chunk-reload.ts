@@ -3,12 +3,12 @@
  *
  * Each build names its chunks by content hash, and the host serves only the latest build. A tab
  * opened before a deploy still asks for the old chunk names when it first opens a screen, and gets
- * the app's `index.html` back (Cloudflare Pages answers an unknown path with it), so the dynamic
+ * an HTML page back (Cloudflare Pages answers an unknown path with `404.html`), so the dynamic
  * import fails. Loading the page again picks up the new build, so that is what we do, once.
  *
  * The reload alone is not always enough. While a deploy spreads through the host, a page can get
- * the new `index.html` before one of its chunks is there. The `index.html` it gets for that chunk
- * is cacheable for hours, and a reload reads it from the browser's cache again. So the files that
+ * the new `index.html` before one of its chunks is there. The HTML it gets for that chunk may be
+ * cacheable for hours, and a reload reads it from the browser's cache again. So the files that
  * were saved that way are downloaded again before the page reloads.
  */
 

@@ -1,7 +1,6 @@
 import DataLoader from 'dataloader';
-import { Inject, Injectable, Optional, Scope } from 'graphql-modules';
+import { Inject, Injectable, Scope } from 'graphql-modules';
 import { TENANT_TIMEZONE } from '../../../shared/constants.js';
-import { isReadOnlyAuth } from '../../../shared/helpers/read-only-role.js';
 import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.js';
 import {
   addDaysToTimelessDate,
@@ -10,6 +9,7 @@ import {
 import { ENVIRONMENT } from '../../../shared/tokens.js';
 import type { Environment, TimelessDateString } from '../../../shared/types/index.js';
 import { EodhdAuthError } from '../../app-providers/eodhd-client.js';
+import { isReadOnlyAccess } from '../../auth/helpers/read-only-access.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { heldPeriods, type DateRange } from '../helpers/security-eod-prices.helper.js';
 import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
@@ -84,9 +84,8 @@ export class SecurityEodPricesProvider {
     private securityBusinesses: SecurityBusinessesProvider,
     private foreignSecurities: ForeignSecuritiesProvider,
     private sync: SecurityEodPricesSyncProvider,
+    private authContextProvider: AuthContextProvider,
     @Inject(ENVIRONMENT) private env: Pick<Environment, 'eodhd'>,
-    // Optional: absent when the provider is built directly (tests).
-    @Optional() private authContextProvider?: AuthContextProvider,
   ) {}
 
   public eodPriceLoader = new DataLoader<SecurityEodPriceKey, LoadedEodPrice | null, string>(
@@ -137,11 +136,8 @@ export class SecurityEodPricesProvider {
     }
 
     // Fetch what is missing for the held dates, then read everything from the store
-    // A read-only member is answered from what is stored. The fetch calls the price service and
-    // stores what it answers through the shared pool, which the member's read-only transaction
-    // does not cover, so it is skipped here.
     const toFetch = [...securities.values()].filter(target => target.held.length > 0);
-    if (toFetch.length > 0 && !(await this.callerIsReadOnly())) {
+    if (toFetch.length > 0) {
       await this.fetchMissing(toFetch, today);
     }
 
@@ -191,14 +187,11 @@ export class SecurityEodPricesProvider {
   /**
    * Asks the provider for the missing held dates, within this operation's share of the day's
    * request-time budget and its deadline. Never throws: a provider failure leaves the stored
-   * prices to be served, and is logged.
+   * prices to be served, and is logged. For a caller who may only read it asks for nothing, since
+   * what it gets is stored.
    */
-  private async callerIsReadOnly(): Promise<boolean> {
-    return isReadOnlyAuth(await this.authContextProvider?.getAuthContext());
-  }
-
   private async fetchMissing(targets: EodTarget[], today: TimelessDateString): Promise<void> {
-    if (!this.sync.isConfigured) {
+    if (!this.sync.isConfigured || (await isReadOnlyAccess(this.authContextProvider))) {
       return;
     }
     const maxRequests = Math.min(

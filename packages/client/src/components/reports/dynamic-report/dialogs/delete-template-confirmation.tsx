@@ -40,11 +40,18 @@ type Props = {
   refetchAllTemplates: () => void;
   currentTemplate: Template | null;
   setCurrentTemplate: (template: Template | null) => void;
+  onDeleted?: (name: string) => void;
 };
 
 export const DeleteTemplateConfirmation = forwardRef<DeleteTemplateConfirmationRef, Props>(
   function DeleteTemplateConfirmation(
-    { setSelectedTemplateName, refetchAllTemplates, currentTemplate, setCurrentTemplate }: Props,
+    {
+      setSelectedTemplateName,
+      refetchAllTemplates,
+      currentTemplate,
+      setCurrentTemplate,
+      onDeleted,
+    }: Props,
     ref,
   ) {
     const [deleteTemplateDialogOpen, setDeleteTemplateDialogOpen] = useState(false);
@@ -83,6 +90,7 @@ export const DeleteTemplateConfirmation = forwardRef<DeleteTemplateConfirmationR
     const handleDeleteTemplateConfirm = async () => {
       if (!templateToDelete) return;
       const result = await deleteDynamicReportTemplate({ name: templateToDelete.name });
+      if (result) onDeleted?.(templateToDelete.name);
       if (result && templateToDelete.id === currentTemplate?.id) {
         setCurrentTemplate(null);
         setSelectedTemplateName(null);

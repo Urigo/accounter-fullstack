@@ -3,14 +3,24 @@ import { PayrollAccessProvider } from '../payroll-access.provider.js';
 
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 const USER = '00000000-0000-4000-8000-000000000101';
+const WORKER = { business_id: 'worker-1' };
 
-function setup(roleId: string, linked: unknown = null) {
+/** A caller who accepted the invitation of a worker that is not linked to them yet. */
+function setup(roleId: string, { readOnly }: { readOnly?: boolean } = {}) {
+  let linked: typeof WORKER | null = null;
   const workers = {
     getWorkerByUserId: vi.fn(async () => linked),
-    linkWorkerFromAcceptedInvitation: vi.fn(async () => ({ business_id: 'worker-1' })),
+    getWorkerByAcceptedInvitation: vi.fn(async () => WORKER),
+    linkWorkerToUser: vi.fn(async () => {
+      linked = WORKER;
+    }),
   };
   const auth = {
-    getAuthContext: async () => ({ user: { userId: USER, roleId }, tenant: { businessId: BUSINESS } }),
+    getAuthContext: async () => ({
+      user: { userId: USER, roleId },
+      tenant: { businessId: BUSINESS },
+      readOnly,
+    }),
   };
   const provider = new PayrollAccessProvider(auth as never, workers as never);
   return { provider, workers };
@@ -20,15 +30,27 @@ describe('PayrollAccessProvider.getCallerWorker', () => {
   it('links the worker an employee was invited as, on first read', async () => {
     const { provider, workers } = setup('employee');
 
-    expect(await provider.getCallerWorker()).toEqual({ business_id: 'worker-1' });
-    expect(workers.linkWorkerFromAcceptedInvitation).toHaveBeenCalledWith(BUSINESS, USER);
+    expect(await provider.getCallerWorker()).toEqual(WORKER);
+    expect(workers.linkWorkerToUser).toHaveBeenCalledWith(BUSINESS, 'worker-1', USER);
   });
 
-  it('links nothing for a read-only member: the link is a write', async () => {
-    const { provider, workers } = setup('demo_viewer');
+  it.each([
+    ['credentials that only read', 'employee', { readOnly: true }],
+    ['a read-only member', 'demo_viewer', {}],
+  ])('links nothing for %s: the link is a write', async (_, roleId, credentials) => {
+    const { provider, workers } = setup(roleId, credentials);
 
-    expect(await provider.getCallerWorker()).toBeNull();
-    expect(workers.getWorkerByUserId).toHaveBeenCalledWith(BUSINESS, USER);
-    expect(workers.linkWorkerFromAcceptedInvitation).not.toHaveBeenCalled();
+    expect(await provider.getCallerWorker()).toEqual(WORKER);
+    expect(workers.linkWorkerToUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('PayrollAccessProvider.getCaller', () => {
+  it.each([
+    ['an accountant', 'accountant', {}, false],
+    ['credentials that only read', 'accountant', { readOnly: true }, true],
+    ['a read-only member', 'demo_viewer', {}, true],
+  ])('says whether %s may only read', async (_, roleId, credentials, readOnly) => {
+    expect(await setup(roleId, credentials).provider.getCaller()).toMatchObject({ readOnly });
   });
 });

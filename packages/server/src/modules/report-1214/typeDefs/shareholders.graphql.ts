@@ -26,7 +26,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). The saved salaries are not copied (they are left null, so the target year's payroll fills them); everything else is. Returns the new rows of the target year, an empty list when the source year has none "
+    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). The amounts of the year are not copied: the saved salaries are left null, so the target year's payroll fills them, and so are the other payments, which have to be entered for each year. Everything else is copied. Returns the new rows of the target year, an empty list when the source year has none "
     copyShareholdersFromYear(
       " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
       ownerId: UUID

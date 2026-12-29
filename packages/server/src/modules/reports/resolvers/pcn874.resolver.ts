@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import { Repeater } from 'graphql-yoga';
 import { validatePcn874 } from '@accounter/pcn874-generator';
 import type { ResolversTypes } from '../../../__generated__/types.js';
@@ -9,10 +10,31 @@ import {
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isReadOnlyAccess } from '../../auth/helpers/read-only-access.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { getPcn874String, isSamePcn874Content } from '../helpers/pcn.helper.js';
 import { VatReportProvider } from '../providers/vat-report.provider.js';
 import type { ReportsModule } from '../types.js';
+
+/**
+ * Keeps the first report of a month, which later ones are compared with. A report with no records
+ * is not kept, and nothing is for a caller who may only read.
+ */
+async function storeFirstReport(
+  injector: Injector,
+  report: { businessId: string; monthDate: TimelessDateString; content: string },
+): Promise<void> {
+  if (report.content.split('\n').length <= 2) {
+    return;
+  }
+  if (!validatePcn874(report.content)) {
+    throw new GraphQLError('Invalid PCN874 content');
+  }
+  if (await isReadOnlyAccess(injector.get(AuthContextProvider))) {
+    return;
+  }
+  await injector.get(VatReportProvider).insertReport(report);
+}
 
 export const pcn874Resolvers: ReportsModule.Resolvers = {
   Query: {
@@ -23,21 +45,13 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
         rawMonthDate,
       );
 
-      // if not exists, insert the report. A read-only member stores nothing: the file is generated
-      // and returned all the same.
+      // if not exists, insert the report
       try {
-        const storesMissingReport = !(await injector.get(TenantAwareDBClient).isReadOnly());
-        const existingContent = storesMissingReport
-          ? await injector
-              .get(VatReportProvider)
-              .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate])
-          : null;
-        if (storesMissingReport && !existingContent && reportContent.split('\n').length > 2) {
-          if (!validatePcn874(reportContent)) {
-            throw new GraphQLError('Invalid PCN874 content');
-          }
-          // insert the report
-          await injector.get(VatReportProvider).insertReport({
+        const existingContent = await injector
+          .get(VatReportProvider)
+          .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate]);
+        if (!existingContent) {
+          await storeFirstReport(injector, {
             businessId: financialEntityId,
             monthDate,
             content: reportContent,
@@ -55,8 +69,6 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
     pcnByDate: async (_, { businessId, fromMonthDate, toMonthDate }, { injector }, __) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const financialEntityId = businessId || ownerId;
-      // A read-only member stores nothing: a month with no saved report is shown as generated.
-      const storesMissingReports = !(await injector.get(TenantAwareDBClient).isReadOnly());
       const months: TimelessDateString[] = [];
       const lastDay = endOfTimelessMonth(toMonthDate);
       for (
@@ -90,17 +102,11 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
                     : savedReport,
                 });
               } else {
-                if (storesMissingReports && generatedReport.split('\n').length > 2) {
-                  if (!validatePcn874(generatedReport)) {
-                    throw new GraphQLError('Invalid PCN874 content');
-                  }
-                  // insert the report
-                  await injector.get(VatReportProvider).insertReport({
-                    businessId: financialEntityId,
-                    monthDate,
-                    content: generatedReport,
-                  });
-                }
+                await storeFirstReport(injector, {
+                  businessId: financialEntityId,
+                  monthDate,
+                  content: generatedReport,
+                });
                 push({
                   id: `${monthDate}-${financialEntityId}`,
                   date: monthDate,

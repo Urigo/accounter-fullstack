@@ -178,7 +178,7 @@ down    Stop a stack's server and client, drop its database (--keep-db keeps it)
 logs    Follow a stack's server log, client log, or both.
 
 Nothing reads the repo .env: the server and the client get every setting on their command line,
-with Auth0 off and dev auth on. The data is a fresh local tenant, never a production copy.
+with dev auth on. The data is a fresh local tenant, never a production copy.
 State and logs: ~/.accounter-stacks (ACCOUNTER_STACKS_DIR overrides).`;
 
 export type StackCommand =
@@ -306,12 +306,6 @@ function refuseExtra(args: readonly string[], allowed: number, command: string):
  */
 export const ISOLATED_ENV: Readonly<Record<string, string>> = {
   TEST_ENV_FILE: '/dev/null',
-  AUTH0_DOMAIN: '',
-  AUTH0_AUDIENCE: '',
-  AUTH0_CLIENT_ID: '',
-  AUTH0_CLIENT_SECRET: '',
-  AUTH0_MANAGEMENT_AUDIENCE: '',
-  AUTH0_FRONTEND_CLIENT_ID: '',
   HIVE_TOKEN: '',
   OTEL_ENABLED: '0',
 };

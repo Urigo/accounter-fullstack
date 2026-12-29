@@ -10,6 +10,7 @@ import {
   type Shareholder,
   type SupportedTaxYear,
 } from '@accounter/opcn1214-generator';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
@@ -24,6 +25,7 @@ import {
   type CompanyIdentityBusiness,
 } from '../../reports/helpers/company-identity.helper.js';
 import { selectWithholdingTaxFileNumber } from '../../reports/helpers/shaam6111-computation.helper.js';
+import { Shaam6111SettingsProvider } from '../../reports/providers/shaam6111-settings.provider.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
@@ -47,10 +49,17 @@ import {
   type Report1214CodeSources,
 } from './report-1214-amounts.helper.js';
 import {
+  applyBookDeclarationDefaults,
+  NO_BOOK_ANSWERS,
+  report1214BookAnswers,
+  type Report1214BookAnswers,
+} from './report-1214-book-declarations.helper.js';
+import {
   amountDefaultsFor,
   applyForm6111ObligationDefault,
   checkAmountOverridesAgainstDefaults,
   defaultAmountIssues,
+  excessExpensesOnForm6111Issues,
   TURNOVER_CODE,
 } from './report-1214-defaults.helper.js';
 import {
@@ -102,6 +111,8 @@ export const REPORT_1214_MAPPING_RULES = {
   payrollSalaryNegative: 'accounter.shareholders.payrollSalary.negative',
   /** warning: a blank salary is the sum of several workers that share the shareholder's ID. */
   payrollWorkersSummed: 'accounter.shareholders.payrollSalary.workersSummed',
+  /** warning: the row's link and its ID number name different workers; both were added up. */
+  payrollLinkAndIdNumberDiffer: 'accounter.shareholders.payrollSalary.linkAndIdNumberDiffer',
   /** warning: the shareholder's worker is counted for another row, so its salary stays blank. */
   payrollWorkerCountedElsewhere: 'accounter.shareholders.payrollSalary.workerCountedElsewhere',
 } as const;
@@ -253,24 +264,35 @@ export function shareholderPayrollSalariesForReport(
     const match = matches[index];
     const row = index + 1;
     const name = shareholder.fullName;
-    if (match.workerCountedForRow !== undefined) {
+    if (match.countedElsewhere) {
+      const otherRow = match.countedElsewhere.row + 1;
       issues.push(
         mappingIssue(
           REPORT_1214_MAPPING_RULES.payrollWorkerCountedElsewhere,
           'warning',
           `shareholders[${index}]`,
-          `Shareholder row ${row} (${name}): a worker with this ID number or linked business is already counted for shareholder row ${match.workerCountedForRow + 1}, so that worker's payroll salary is not reported here. If this shareholder was paid a salary, type it in the row's salary cells`,
+          match.countedElsewhere.by === 'link'
+            ? `Shareholder row ${row} (${name}): the worker this row is linked to is already counted for shareholder row ${otherRow}, so that worker's payroll salary is not part of this row's salary. If it belongs here, type the salary in the row's salary cells`
+            : `Shareholder row ${row} (${name}): a worker with this row's ID number is linked to shareholder row ${otherRow} and counted there, so that worker's payroll salary is not part of this row's salary. If it belongs here, type the salary in the row's salary cells`,
         ),
       );
     }
     if (match.paidWorkerIds.length > 1) {
+      const linkedId = match.linkedWorker?.nationalId;
       issues.push(
-        mappingIssue(
-          REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
-          'warning',
-          `shareholders[${index}]`,
-          `Shareholder row ${row} (${name}): ${match.paidWorkerIds.length} workers with a salary in ${shareholder.year} have this ID number or linked business, and their payroll salaries were added up. Check that they are the same person, or type the salary in the row's salary cells`,
-        ),
+        match.linkedWorker && linkedId !== shareholder.idNumber
+          ? mappingIssue(
+              REPORT_1214_MAPPING_RULES.payrollLinkAndIdNumberDiffer,
+              'warning',
+              `shareholders[${index}]`,
+              `Shareholder row ${row} (${name}): the row is linked to a worker whose ID number is ${linkedId ?? 'not set'}, and another worker has the row's ID number ${shareholder.idNumber}. The payroll salaries of both were added up, which is most likely not meant: fix the link or the ID number, or type the salary in the row's salary cells`,
+            )
+          : mappingIssue(
+              REPORT_1214_MAPPING_RULES.payrollWorkersSummed,
+              'warning',
+              `shareholders[${index}]`,
+              `Shareholder row ${row} (${name}): ${match.paidWorkerIds.length} workers with a salary in ${shareholder.year} have this row's ID number, and their payroll salaries were added up. Check that they are the same person, or type the salary in the row's salary cells`,
+            ),
       );
     }
     if (!match.salary) {
@@ -403,6 +425,11 @@ export interface AssembleReport1214InputParams {
    * regime information, the profile alone decides.
    */
   taxIncentives?: TaxIncentivesDerivation | null;
+  /**
+   * What the books say about declarations 862 and 848 (`report1214BookAnswers`). Absent: the
+   * profile alone decides.
+   */
+  bookAnswers?: Report1214BookAnswers;
 }
 
 /**
@@ -510,17 +537,21 @@ function assembleCompany(
  *
  * The members the business's tax incentive regimes decide (849, 850, 851-852) take the regime's
  * value while the profile leaves them unset; a stored value that differs from the regimes is kept
- * and raises a warning (`applyRegimeDeclarationDefaults`). Stored profiles are never rewritten.
+ * and raises a warning (`applyRegimeDeclarationDefaults`). The dividend and form 1344 declarations
+ * (862, 848) follow the books in the same way (`applyBookDeclarationDefaults`). Stored profiles are
+ * never rewritten.
  */
 function assembleDeclarations(
   stored: Report1214ProfileProto['declarations'],
   issues: Report1214IssueProto[],
   taxIncentives: TaxIncentivesDerivation | null,
+  bookAnswers: Report1214BookAnswers,
   year: number,
 ): Declarations {
   const regime = applyRegimeDeclarationDefaults(stored, taxIncentives, year);
   issues.push(...regime.issues);
   const filled: Partial<Declarations> = regime.declarations;
+  issues.push(...applyBookDeclarationDefaults(filled, stored, bookAnswers, year));
   for (const key of REQUIRED_DECLARATION_KEYS) {
     if (typeof stored[key] !== 'boolean') {
       issues.push(
@@ -679,6 +710,7 @@ export function assembleReport1214Input({
   taxData,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
+  bookAnswers = NO_BOOK_ANSWERS,
 }: AssembleReport1214InputParams): Report1214BuildResult {
   if (!supportedTaxYears().includes(year)) {
     return {
@@ -692,6 +724,7 @@ export function assembleReport1214Input({
         ),
       ],
       amounts: [],
+      bookAnswers,
     };
   }
 
@@ -713,6 +746,7 @@ export function assembleReport1214Input({
     profile.declarations,
     mappingIssues,
     taxIncentives,
+    bookAnswers,
     year,
   );
   const computed = computeMainFormAmounts(
@@ -755,6 +789,9 @@ export function assembleReport1214Input({
       ),
     );
   }
+  mappingIssues.push(
+    ...excessExpensesOnForm6111Issues((amounts as Record<string, number | undefined>)['072']),
+  );
   const payrollSalaries = payroll
     ? shareholderPayrollSalariesForReport(shareholders, payroll)
     : undefined;
@@ -776,7 +813,7 @@ export function assembleReport1214Input({
     ),
     rdInvestments: nonEmptyList(profile.rdInvestments),
   });
-  return { input, mappingIssues, amounts: rows };
+  return { input, mappingIssues, amounts: rows, bookAnswers };
 }
 
 /** The books of a tax year for the computed amounts, or `null` with the reason as an issue. */
@@ -845,23 +882,30 @@ export async function buildReport1214Input(
   ownerId: string,
   year: number,
 ): Promise<Report1214BuildResult> {
-  const [business, adminBusiness, profileRow, shareholderRows, payroll, taxData, regimeRows] =
-    await Promise.all([
-      injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-      injector
-        .get(Report1214ProfileProvider)
-        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-      injector
-        .get(ShareholdersProvider)
-        .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
-      injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
-      resolveReport1214TaxData({
-        year,
-        load: () => loadAnnualTaxData(injector, ownerId, year),
-      }),
-      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-    ]);
+  const [
+    business,
+    adminBusiness,
+    profileRow,
+    shareholderRows,
+    payroll,
+    taxData,
+    regimeRows,
+    adminContext,
+    form6111Settings,
+  ] = await Promise.all([
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+    injector.get(Report1214ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
+    resolveReport1214TaxData({
+      year,
+      load: () => loadAnnualTaxData(injector, ownerId, year),
+    }),
+    injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+    injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
+    injector.get(Shaam6111SettingsProvider).getSettings(ownerId, year),
+  ]);
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -871,5 +915,10 @@ export async function buildReport1214Input(
     payroll,
     taxData,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
+    bookAnswers: report1214BookAnswers({
+      tax: taxData.tax,
+      adminContext: adminContext ?? null,
+      form6111Overrides: form6111Settings.taxAdjustmentOverrides,
+    }),
   });
 }

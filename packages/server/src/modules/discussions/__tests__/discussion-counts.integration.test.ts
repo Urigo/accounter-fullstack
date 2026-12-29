@@ -5,6 +5,7 @@ import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { copyAdminContext } from '../../../__tests__/helpers/admin-context-builder.js';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
+import { ensureUserAccount } from '../../../__tests__/helpers/seed-helpers.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
@@ -383,6 +384,9 @@ beforeAll(async () => {
         [id],
       );
       await copyAdminContext(client, SEEDED_ADMIN_ID, id);
+    }
+    for (const userId of [MEMBER, OTHER_MEMBER, MEMBER_OF_C]) {
+      await ensureUserAccount(client, userId);
     }
     // The most recently updated membership is the primary one: A for the member.
     await client.query(

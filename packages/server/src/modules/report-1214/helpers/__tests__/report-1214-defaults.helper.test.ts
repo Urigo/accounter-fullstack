@@ -6,7 +6,7 @@ import {
   applyForm6111ObligationDefault,
   checkAmountOverridesAgainstDefaults,
   defaultAmountIssues,
-  FORM_6111_TURNOVER_THRESHOLDS,
+  form6111TurnoverThreshold,
   form6111ObligationFromTurnover,
   REPORT_1214_DEFAULT_RULES,
 } from '../report-1214-defaults.helper.js';
@@ -69,17 +69,19 @@ describe('checkAmountOverridesAgainstDefaults', () => {
   });
 });
 
-describe('FORM_6111_TURNOVER_THRESHOLDS', () => {
-  it('has a threshold for every supported tax year, equal to the one the layout prints at 834', () => {
+describe('form6111TurnoverThreshold', () => {
+  it('is the threshold of the year form layout, for every supported tax year', () => {
     for (const year of supportedTaxYears()) {
-      const threshold = FORM_6111_TURNOVER_THRESHOLDS[year];
-      expect(threshold, `${year}`).toBeDefined();
-      const printed = JSON.stringify(getLayout(year)).match(
-        /המחזור מכלל העסקים הוא מעל ([\d,]+)/,
+      expect(form6111TurnoverThreshold(year), `${year}`).toBe(
+        getLayout(year).form6111TurnoverThreshold,
       );
-      expect(printed, `${year}: the 834 text`).not.toBeNull();
-      expect(Number(printed![1].replaceAll(',', ''))).toBe(threshold);
     }
+    expect(form6111TurnoverThreshold(2025)).toBe(256_410);
+  });
+
+  it('has none for a year without a form layout', () => {
+    expect(form6111TurnoverThreshold(1999)).toBeUndefined();
+    expect(form6111TurnoverThreshold(Math.max(...supportedTaxYears()) + 1)).toBeUndefined();
   });
 });
 

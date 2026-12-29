@@ -23,7 +23,7 @@ export function authFor(
 ): McpAuthContext {
   const principal: AuthPrincipal = {
     subject: 'user-1',
-    issuer: 'https://tenant.auth0.com/',
+    issuer: 'https://api.example.com',
     audience: 'aud',
     scopes: [],
     email: null,

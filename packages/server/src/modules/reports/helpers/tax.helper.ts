@@ -1,11 +1,14 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { differenceInTimelessDays } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
+import { BusinessTripAttendeesProvider } from '../../business-trips/providers/business-trips-attendees.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
+import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
@@ -236,11 +239,40 @@ export async function calculateTaxAmounts(
       toDate: `${year}-12-31` as TimelessDateString,
       ownerId,
     });
-  const [taxRateVariables, businessTrips, undatedBusinessTrips] = await Promise.all([
-    taxRateVariablesPromise,
-    businessTripsPromise,
-    undatedBusinessTripsPromise,
-  ]);
+  // trips that cross the start or the end of the year: the year gets the part of its days
+  const yearEndBusinessTripsPromise = injector
+    .get(BusinessTripsProvider)
+    .getBusinessTripsCrossingDates({
+      fromDate: `${year}-01-01` as TimelessDateString,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    })
+    .then(trips =>
+      Promise.all(
+        trips.map(async (trip): Promise<YearEndBusinessTrip> => {
+          const [summary, attendees] = await Promise.all([
+            businessTripSummary(injector, trip as BusinessTripProto),
+            injector
+              .get(BusinessTripAttendeesProvider)
+              .getBusinessTripsAttendeesByBusinessTripIdLoader.load(trip.id),
+          ]);
+          return {
+            name: trip.name ?? trip.id,
+            excessExpenses:
+              summary.rows.find(row => row.type === 'TOTAL')?.excessExpenditure?.raw ?? 0,
+            hasErrors: !!summary.errors?.length,
+            attendees: attendees ?? [],
+          };
+        }),
+      ),
+    );
+  const [taxRateVariables, businessTrips, undatedBusinessTrips, yearEndBusinessTrips] =
+    await Promise.all([
+      taxRateVariablesPromise,
+      businessTripsPromise,
+      undatedBusinessTripsPromise,
+      yearEndBusinessTripsPromise,
+    ]);
 
   if (!taxRateVariables) {
     throw new GraphQLError('No tax rate for year');
@@ -263,25 +295,34 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
-  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
-  // Until that credit is computed they stay out of taxable income, which taxes them as if
-  // deducted; adding them back without the credit would overstate the tax by about rate × amount
-  const donationsFilter: FilteringOptions = {
-    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
-    negate: true,
-  };
+  // Donations (6111 line 183): not a deductible expense, so they are added back. They earn a
+  // section 46 credit instead (`computeDonationsTaxCredit`), which the year's tax is after.
+  // A category that is already added back in another role is not added back again as donations, and
+  // earns no credit
+  const donationsAddedBackApart =
+    !!donationsTaxCategoryId &&
+    donationsTaxCategoryId !== fineTaxCategoryId &&
+    donationsTaxCategoryId !== untaxableGiftsTaxCategoryId &&
+    donationsTaxCategoryId !== salaryExcessExpensesTaxCategoryId;
+  const isDonations = (financialEntityId: string) =>
+    donationsAddedBackApart && financialEntityId === donationsTaxCategoryId;
+  const donationsFilter: FilteringOptions = { rule: isDonations, negate: true };
   // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
-  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too. The
+  // same goes for the donations, here and in the filters below that go by sort code
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
       reservesSortCodes.has(sortCode) &&
       !excludedTaxCategories.includes(financialEntityId) &&
-      financialEntityId !== salaryExcessExpensesTaxCategoryId,
+      financialEntityId !== salaryExcessExpensesTaxCategoryId &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
+      nontaxableLinkageSortCodes.has(sortCode) &&
+      excludedTaxCategories.includes(financialEntityId) &&
+      !isDonations(financialEntityId),
     negate: true,
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
@@ -326,10 +367,11 @@ export async function calculateTaxAmounts(
   // reduced `tax_rate` the rest of the income gets, and so is the result of securities sales. The
   // unrealized securities amounts above are not income of either rate, so they are left out here:
   // `securitiesFairValue` takes them out of the profit, and counting them here too would move
-  // them into the income taxed at `tax_rate`
+  // them into the income taxed at `tax_rate`. Donations on such a sort code are left out too: they
+  // are not deductible from either income, and the add-back takes them out of the profit
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      (regularRateIncomeSortCodes.has(sortCode) ||
+      ((regularRateIncomeSortCodes.has(sortCode) && !isDonations(taxCategoryId)) ||
         securitiesCapitalTaxCategoryIds.has(taxCategoryId)) &&
       !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
     negate: false,
@@ -384,10 +426,22 @@ export async function calculateTaxAmounts(
     }
   }
 
+  // A trip that crosses the year end adds the part of its days in this year. A year whose ledger
+  // is locked was reported without it and stays so: the part is only named.
+  const yearEnd = yearEndBusinessTripParts(
+    yearEndBusinessTrips,
+    year,
+    !!ownerAdminContext.ledgerLock && ownerAdminContext.ledgerLock >= `${year}-12-31`,
+  );
+  businessTripsExcessExpensesAmount += yearEnd.amount;
+  unsummarisedBusinessTrips.push(...yearEnd.unsummarised);
+
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        businessTripsSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        businessTripsSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -399,7 +453,9 @@ export async function calculateTaxAmounts(
   const yearlyRndExcludedRndFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
       return (
-        nonDeductibleRndSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+        nonDeductibleRndSortCodes.has(sortCode) &&
+        excludedTaxCategories.includes(financialEntityId) &&
+        !isDonations(financialEntityId)
       );
     },
     negate: true,
@@ -457,6 +513,7 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount +
     reserves.amount +
     nontaxableLinkage.amount +
+    donations.amount +
     securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
@@ -480,6 +537,21 @@ export async function calculateTaxAmounts(
     securitiesIncomeForeignTax,
   });
 
+  const donationsTaxCredit = computeDonationsTaxCredit({
+    year,
+    // TODO(section 46): every booked donation is taken to be to an approved institution, as the books
+    // do not say
+    donations: donations.amount,
+    // TODO(section 46): assumed that the 30% ceiling is of the income at both rates, without netting
+    // a loss at one rate against income at the other
+    taxableIncome: totalTaxableIncome(currentTax.taxBaskets),
+    // TODO(section 46): assumed that the foreign tax credit is used before this one
+    taxDue: currentTax.currentTaxExpense - currentTax.foreignTaxCredit,
+    // TODO(section 46): assumed for a preferred enterprise too, as the section names the rate of
+    // section 126(a), whatever rate the income is taxed at
+    corporateTaxRate: regularTaxRate,
+  });
+
   return {
     researchAndDevelopmentExpensesForTax,
     fines,
@@ -487,6 +559,7 @@ export async function calculateTaxAmounts(
     donations,
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
+    yearEndBusinessTripsLeftOut: yearEnd.leftOut,
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
@@ -497,6 +570,9 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     securitiesCapitalResult,
     ...currentTax,
+    /** The year's tax after the credit for donations; before the foreign tax credit */
+    currentTaxExpense: currentTax.currentTaxExpense - donationsTaxCredit.credit,
+    donationsTaxCredit,
   };
 }
 
@@ -514,6 +590,124 @@ export function unsummarisedBusinessTripsWarning(
   }
   const names = tripNames.join(', ');
   return `The excess expenses of ${year} may be too low: these business trips could not be summarised in full, so their excess expenses may be missing: ${names}. Complete the trips' attendees, dates and expenses`;
+}
+
+/** A trip that has days in the tax year and days in another one. */
+export type YearEndBusinessTrip = {
+  name: string;
+  /** The excess expenses of the whole trip, as its summary computes them */
+  excessExpenses: number;
+  /** The summary reported a problem: the excess may lack a part */
+  hasErrors: boolean;
+  attendees: ReadonlyArray<{
+    arrival: TimelessDateString | null;
+    departure: TimelessDateString | null;
+  }>;
+};
+
+/**
+ * The share of a trip's days that fall in `year`, from 0 to 1. A day counts once per attendee who
+ * is on the trip that day, from arrival to departure inclusive, as the trip summary counts days
+ * for the daily ceilings. An attendee without both dates has no days.
+ */
+export function businessTripDaysShareInYear(
+  attendees: YearEndBusinessTrip['attendees'],
+  year: number,
+): number {
+  const yearStart = `${year}-01-01` as TimelessDateString;
+  const yearEnd = `${year}-12-31` as TimelessDateString;
+  let days = 0;
+  let daysInYear = 0;
+  for (const { arrival, departure } of attendees) {
+    if (!arrival || !departure || departure < arrival) {
+      continue;
+    }
+    days += differenceInTimelessDays(departure, arrival) + 1;
+    const from = arrival > yearStart ? arrival : yearStart;
+    const to = departure < yearEnd ? departure : yearEnd;
+    if (to >= from) {
+      daysInYear += differenceInTimelessDays(to, from) + 1;
+    }
+  }
+  return days === 0 ? 0 : daysInYear / days;
+}
+
+/**
+ * What the trips that cross the year end add to the excess expenses of `year`.
+ *
+ * The ceilings are applied to the whole trip, as for any trip (the trip summary), and the trip's
+ * excess is then divided between its years by its days in each (`businessTripDaysShareInYear`).
+ * Dividing the expenses themselves by their dates would compare each year's payments with that
+ * year's days, and a trip is seldom paid for on the days it is taken: flights are bought ahead and
+ * a card is debited weeks later.
+ *
+ * `locked`: the ledger of the year is locked. The year was reported without these trips, so its
+ * part is left out of the amount and listed in `leftOut` for a warning.
+ */
+export function yearEndBusinessTripParts(
+  trips: ReadonlyArray<YearEndBusinessTrip>,
+  year: number,
+  locked: boolean,
+): {
+  amount: number;
+  leftOut: Array<{ name: string; amount: number }>;
+  unsummarised: string[];
+} {
+  let amount = 0;
+  const leftOut: Array<{ name: string; amount: number }> = [];
+  const unsummarised: string[] = [];
+  for (const trip of trips) {
+    const share = businessTripDaysShareInYear(trip.attendees, year);
+    if (share === 0) {
+      continue;
+    }
+    if (trip.hasErrors) {
+      unsummarised.push(trip.name);
+    }
+    const part = trip.excessExpenses * share;
+    if (part === 0) {
+      continue;
+    }
+    if (locked) {
+      leftOut.push({ name: trip.name, amount: part });
+    } else {
+      amount += part;
+    }
+  }
+  return { amount, leftOut, unsummarised };
+}
+
+/**
+ * The warning the tax report and the annual forms show for a locked year that has trips crossing
+ * its end: their part of the excess expenses is not in the year's amount. `null` when there is
+ * none.
+ */
+export function yearEndBusinessTripsLeftOutWarning(
+  year: number,
+  leftOut: ReadonlyArray<{ name: string; amount: number }> | undefined,
+): string | null {
+  if (!leftOut?.length) {
+    return null;
+  }
+  const total = Math.round(leftOut.reduce((sum, trip) => sum + trip.amount, 0));
+  const names = leftOut.map(trip => trip.name).join(', ');
+  return `The excess expenses of ${year} leave out ${total} of business trips that cross the year end: ${names}. This is the trips' excess expenses for their days in ${year}. The ledger of ${year} is locked, so the year stays as it was reported: decide with the accountant whether to amend it`;
+}
+
+/** Every warning about the business trips behind a year's excess expenses, for the reports. */
+export function businessTripsExcessExpensesWarnings(
+  year: number,
+  taxAmounts:
+    | {
+        unsummarisedBusinessTrips?: readonly string[];
+        yearEndBusinessTripsLeftOut?: ReadonlyArray<{ name: string; amount: number }>;
+      }
+    | undefined,
+): string[] {
+  return [
+    unsummarisedBusinessTripsWarning(year, taxAmounts?.unsummarisedBusinessTrips),
+    yearEndBusinessTripsLeftOutWarning(year, taxAmounts?.yearEndBusinessTripsLeftOut),
+  ].filter(warning => warning !== null);
 }
 
 /**
@@ -539,6 +733,11 @@ export type TaxBasket = {
   /** The tax the loss will save once income of the same basket absorbs it: `loss` × `rate` */
   lossTax: number;
 };
+
+/** The taxable income of the baskets with a profit: a loss of one offsets nothing of another */
+export function totalTaxableIncome(taxBaskets: readonly Pick<TaxBasket, 'income'>[]): number {
+  return taxBaskets.reduce((total, { income }) => total + Math.max(0, income), 0);
+}
 
 function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
   const loss = Math.max(0, -income);
@@ -580,7 +779,8 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ *   `computeDeferredTax`), before the foreign tax credit and before the credit for donations;
+ *   never negative.
  * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
  *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
@@ -712,13 +912,16 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
+ *
+ * `incomeOffsetByLosses` is the year's income whose tax the used asset covers, for the baskets that
+ * name their rate.
  */
 export function computeDeferredTax({
   taxBaskets,
   openingDeferredTaxAsset,
 }: {
   taxBaskets: readonly (Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
-    Partial<Pick<TaxBasket, 'capitalGainTax'>>)[];
+    Partial<Pick<TaxBasket, 'capitalGainTax' | 'rate'>>)[];
   openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
@@ -739,7 +942,8 @@ export function computeDeferredTax({
   const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
   let tax = 0;
   let utilized = 0;
-  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0 } of taxBaskets) {
+  let incomeOffsetByLosses = 0;
+  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0, rate = 0 } of taxBaskets) {
     add(deferredTaxAssetCreated, basket, toCents(lossTax));
     tax += basketTax;
     let taxLeft = basketTax;
@@ -761,6 +965,9 @@ export function computeDeferredTax({
         use(asset, taxLeft);
       }
     }
+    if (rate > 0) {
+      incomeOffsetByLosses += (basketTax - taxLeft) / rate;
+    }
   }
 
   return {
@@ -768,6 +975,7 @@ export function computeDeferredTax({
     currentTaxExpense: utilized > 0 ? Math.max(0, toCents(tax - utilized)) : tax,
     deferredTaxAssetCreated,
     deferredTaxAssetUtilized,
+    incomeOffsetByLosses,
   };
 }
 

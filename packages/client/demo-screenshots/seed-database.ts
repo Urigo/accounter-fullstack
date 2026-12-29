@@ -59,6 +59,9 @@ export async function seedScreenshotDatabase(locale: DemoLocale): Promise<DemoCo
     await seedCountries(client as unknown as pg.PoolClient);
     await seedVATDefault(client);
     const { adminEntityId: ownerId } = await seedAdminCore(client);
+    await client.query(`INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)`, [
+      E2E_USER_ID,
+    ]);
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,

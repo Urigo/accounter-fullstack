@@ -138,7 +138,6 @@ describe('useBusinessYearRange', () => {
 
   const user = (activeReadScope: string[], role = 'business_owner'): UserInfo =>
     ({
-      username: 'user',
       context: {
         adminBusinessId: activeReadScope[0] ?? '',
         activeReadScope,

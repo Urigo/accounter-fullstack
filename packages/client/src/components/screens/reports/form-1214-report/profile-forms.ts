@@ -350,6 +350,26 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
   },
 ] as const satisfies readonly DeclarationField[];
 
+/**
+ * Declarations the form only marks, whose answer the report takes from the books while the profile
+ * saves none (`declarationDefaults` of the report). They are asked as yes, no or "follow the
+ * books", because an unmarked checkbox could not tell a "no" from no answer.
+ */
+export const BOOK_ANSWERED_DECLARATIONS = [
+  {
+    key: 'form1344Attached',
+    field: '848',
+    label: t('Form 1344 attached'),
+    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
+  },
+  {
+    key: 'dividendDistributed',
+    field: '862',
+    label: t('Dividend distributed'),
+    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
+  },
+] as const satisfies readonly DeclarationField[];
+
 /** Optional declarations the form only marks (checked = marked, unchecked = left blank). */
 export const OPTIONAL_FLAG_DECLARATIONS = [
   {
@@ -371,12 +391,6 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     labelHe: 'הוגש טופס 1343 - ניכוי נוסף בשל פחת, בהתאם להוראות ממשיכות לחוק התיאומים',
   },
   {
-    key: 'form1344Attached',
-    field: '848',
-    label: t('Form 1344 attached'),
-    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
-  },
-  {
     key: 'claimsCapitalInvestmentLawBenefits',
     field: '849',
     label: t('Claims benefits under the Law for the Encouragement of Capital Investments'),
@@ -388,12 +402,6 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     field: '850',
     label: t('Preferred enterprise'),
     labelHe: 'במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה',
-  },
-  {
-    key: 'dividendDistributed',
-    field: '862',
-    label: t('Dividend distributed'),
-    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
   },
   {
     key: 'foreignInvestors',
@@ -446,8 +454,10 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
 
 export type RequiredDeclarationKey = (typeof REQUIRED_DECLARATIONS)[number]['key'];
 export type OptionalYesNoDeclarationKey = (typeof OPTIONAL_YES_NO_DECLARATIONS)[number]['key'];
+export type BookAnsweredDeclarationKey = (typeof BOOK_ANSWERED_DECLARATIONS)[number]['key'];
 export type FlagDeclarationKey = (typeof OPTIONAL_FLAG_DECLARATIONS)[number]['key'];
-export type TriStateKey = RequiredDeclarationKey | OptionalYesNoDeclarationKey;
+export type TriStateKey =
+  RequiredDeclarationKey | OptionalYesNoDeclarationKey | BookAnsweredDeclarationKey;
 
 /**
  * Every member of the declarations input has a control: the catalogues above, plus the selects,
@@ -470,6 +480,7 @@ export type _DeclarationsInputCovered = AssertNever<
 const TRI_STATE_KEYS = [
   ...REQUIRED_DECLARATIONS.map(item => item.key),
   ...OPTIONAL_YES_NO_DECLARATIONS.map(item => item.key),
+  ...BOOK_ANSWERED_DECLARATIONS.map(item => item.key),
 ] as [TriStateKey, ...TriStateKey[]];
 const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
   FlagDeclarationKey,
@@ -481,6 +492,14 @@ const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
  * threshold, and an answer here overrides that.
  */
 export const FORM_6111_OBLIGATION_UNSET_LABEL = t('Not answered: follow the turnover (094)');
+
+/**
+ * What the books say about each book-answered declaration (`declarationDefaults` of the report);
+ * null or absent where they cannot tell.
+ */
+export type BookDeclarationAnswers = {
+  readonly [K in BookAnsweredDeclarationKey]?: boolean | null;
+};
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
 export const FORM_1214_MAX_REPORTABLE_POSITIONS = 5;
@@ -556,17 +575,57 @@ function isIsoDate(value: string): value is TimelessDateString {
   return /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
 }
 
+/**
+ * What the business's tax incentive regimes of the year say about item 9 (`declarationDefaults`
+ * of the report): the report answers "yes" where the profile leaves the declaration unset.
+ */
+export type RegimeDeclarationDefaults = {
+  readonly claimsCapitalInvestmentLawBenefits: boolean;
+  readonly preferredEnterprise: boolean;
+};
+
+/**
+ * The flags of item 9 the report marks from the tax incentive regimes: the profile stores no
+ * answer and the regimes say yes. As in the report, a stored "no" to 849 leaves 850 unanswered.
+ */
+export function regimeDefaultedFlags(
+  declarations: DeclarationsValue | null | undefined,
+  regimeDefaults: RegimeDeclarationDefaults | null | undefined,
+): ReadonlySet<FlagDeclarationKey> {
+  const defaulted = new Set<FlagDeclarationKey>();
+  if (!regimeDefaults) {
+    return defaulted;
+  }
+  const unset = (key: FlagDeclarationKey): boolean => typeof declarations?.[key] !== 'boolean';
+  if (
+    regimeDefaults.claimsCapitalInvestmentLawBenefits &&
+    unset('claimsCapitalInvestmentLawBenefits')
+  ) {
+    defaulted.add('claimsCapitalInvestmentLawBenefits');
+  }
+  if (
+    regimeDefaults.preferredEnterprise &&
+    unset('preferredEnterprise') &&
+    declarations?.claimsCapitalInvestmentLawBenefits !== false
+  ) {
+    defaulted.add('preferredEnterprise');
+  }
+  return defaulted;
+}
+
 export function declarationsToForm(
   declarations: DeclarationsValue | null | undefined,
+  /** Flags the report marks from the tax incentive regimes show as marked while unset. */
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): DeclarationsFormState {
+  const defaulted = regimeDefaultedFlags(declarations, regimeDefaults);
   return {
     answers: Object.fromEntries(
       TRI_STATE_KEYS.map(key => [key, booleanToTriState(declarations?.[key])]),
     ) as Record<TriStateKey, TriState>,
-    flags: Object.fromEntries(FLAG_KEYS.map(key => [key, declarations?.[key] === true])) as Record<
-      FlagDeclarationKey,
-      boolean
-    >,
+    flags: Object.fromEntries(
+      FLAG_KEYS.map(key => [key, declarations?.[key] === true || defaulted.has(key)]),
+    ) as Record<FlagDeclarationKey, boolean>,
     form6111Obligation: declarations?.form6111Obligation ?? '',
     consolidatedReport: declarations?.consolidatedReport ?? '',
     isFamilyCompany: !!declarations?.familyCompany,
@@ -596,6 +655,10 @@ export function reportablePositionsFromForm(
  * not marked and an unanswered yes/no are left out; a nested object is sent only while its toggle
  * is on. The reportable positions are sent only while 1030 (`tookReportablePosition`) is answered
  * yes; otherwise they are left out, which clears any stored ones.
+ *
+ * A flag the report marks from the tax incentive regimes (`regimeDefaults`) is left out while it
+ * stays marked, so it keeps following the regimes; unmarked, it is saved as an explicit `false`,
+ * the only answer that stops the report from marking it again.
  */
 export function declarationsFormToInput(
   form: DeclarationsFormState,
@@ -604,7 +667,9 @@ export function declarationsFormToInput(
    * marked stays `false`: left out, the report could fill it in again from a default.
    */
   stored?: DeclarationsValue | null,
+  regimeDefaults?: RegimeDeclarationDefaults | null,
 ): Report1214DeclarationsInput | null {
+  const defaulted = regimeDefaultedFlags(stored, regimeDefaults);
   const input: Report1214DeclarationsInput = {};
   for (const key of TRI_STATE_KEYS) {
     const value = triStateToBoolean(form.answers[key] ?? '');
@@ -614,8 +679,10 @@ export function declarationsFormToInput(
   }
   for (const key of FLAG_KEYS) {
     if (form.flags[key]) {
-      input[key] = true;
-    } else if (stored?.[key] === false) {
+      if (!defaulted.has(key)) {
+        input[key] = true;
+      }
+    } else if (stored?.[key] === false || defaulted.has(key)) {
       input[key] = false;
     }
   }

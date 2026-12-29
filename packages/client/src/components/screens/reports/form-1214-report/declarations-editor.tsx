@@ -48,6 +48,7 @@ import {
   useResetAfterSave,
 } from './profile-editor-parts.js';
 import {
+  BOOK_ANSWERED_DECLARATIONS,
   declarationsFormSchema,
   declarationsFormToInput,
   declarationsToForm,
@@ -55,10 +56,14 @@ import {
   FORM_6111_OBLIGATION_UNSET_LABEL,
   OPTIONAL_FLAG_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
+  regimeDefaultedFlags,
   reportablePositionsFromForm,
   REQUIRED_DECLARATIONS,
+  type BookAnsweredDeclarationKey,
+  type BookDeclarationAnswers,
   type DeclarationsValue,
   type FlagDeclarationKey,
+  type RegimeDeclarationDefaults,
   type TriState,
   type TriStateKey,
 } from './profile-forms.js';
@@ -90,15 +95,15 @@ type DeclarationText = {
 };
 
 const DECLARATIONS: Record<string, DeclarationText> = Object.fromEntries(
-  [...REQUIRED_DECLARATIONS, ...OPTIONAL_YES_NO_DECLARATIONS, ...OPTIONAL_FLAG_DECLARATIONS].map(
-    item => [item.key, item],
-  ),
+  [
+    ...REQUIRED_DECLARATIONS,
+    ...OPTIONAL_YES_NO_DECLARATIONS,
+    ...BOOK_ANSWERED_DECLARATIONS,
+    ...OPTIONAL_FLAG_DECLARATIONS,
+  ].map(item => [item.key, item]),
 );
 
 const REQUIRED_KEYS: ReadonlySet<string> = new Set(REQUIRED_DECLARATIONS.map(item => item.key));
-
-/** The turnover above which form 6111 is due, as the form of each tax year prints it. */
-const FORM_6111_TURNOVER_THRESHOLD: Record<number, string> = { 2025: '256,410' };
 
 const FORM_6111_LABELS: Record<Report1214Form6111Obligation, string> = {
   [Report1214Form6111Obligation.Obliged]: 'חייב בטופס 6111',
@@ -199,14 +204,84 @@ function YesNo({
   );
 }
 
+/** Says where the answer of a book-answered item comes from, and whether it agrees with the books. */
+function bookAnswerNote(value: TriState, fromBooks: boolean | null | undefined): string {
+  if (value === '') {
+    if (fromBooks == null) {
+      return t(
+        'The books cannot answer this item. It stays unmarked until it is answered by hand.',
+      );
+    }
+    return fromBooks
+      ? t('From the books: yes. The report marks the item.')
+      : t('From the books: no. The report leaves the item unmarked.');
+  }
+  if (fromBooks == null || fromBooks === (value === 'yes')) {
+    return t('Answered by hand.');
+  }
+  return fromBooks
+    ? t('Answered by hand. The books say yes.')
+    : t('Answered by hand. The books say no.');
+}
+
+/** An item the report answers from the books while it is left open: yes, no or follow the books. */
+function BookAnswered({
+  control,
+  name,
+  fromBooks,
+}: {
+  control: Control<PartAFormState>;
+  name: BookAnsweredDeclarationKey;
+  /** The books' answer; null when they cannot tell. */
+  fromBooks: boolean | null | undefined;
+}): ReactElement {
+  const text = DECLARATIONS[name];
+  return (
+    <FormField
+      control={control}
+      name={`answers.${name}`}
+      render={({ field }): ReactElement => {
+        const value = (field.value ?? '') as TriState;
+        const differs = value !== '' && fromBooks != null && fromBooks !== (value === 'yes');
+        return (
+          <FormItem className="space-y-1">
+            <div className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <FormLabel className="font-normal">
+                <ItemText text={text} />
+              </FormLabel>
+              <FormControl>
+                <TriStateControl
+                  label={text.labelHe}
+                  unsetLabel={t('Follow the books')}
+                  value={value}
+                  onChange={field.onChange}
+                />
+              </FormControl>
+            </div>
+            <p
+              dir="auto"
+              className={differs ? 'text-xs text-amber-600' : 'text-xs text-muted-foreground'}
+            >
+              {bookAnswerNote(value, fromBooks)}
+            </p>
+          </FormItem>
+        );
+      }}
+    />
+  );
+}
+
 function Flag({
   control,
   name,
   he,
+  fromRegimes = false,
 }: {
   control: Control<PartAFormState>;
   name: FlagDeclarationKey;
   he?: string;
+  /** The profile stores no answer and the report marks the item from the tax incentive regimes. */
+  fromRegimes?: boolean;
 }): ReactElement {
   return (
     <FormField
@@ -220,9 +295,18 @@ function Flag({
               onCheckedChange={checked => field.onChange(checked === true)}
             />
           </FormControl>
-          <FormLabel className="font-normal">
-            <ItemText text={DECLARATIONS[name]} he={he} />
-          </FormLabel>
+          <div className="space-y-1">
+            <FormLabel className="font-normal">
+              <ItemText text={DECLARATIONS[name]} he={he} />
+            </FormLabel>
+            {fromRegimes && field.value && (
+              <p dir="auto" className="text-xs text-muted-foreground">
+                {t(
+                  "Marked from the business's tax incentive regimes for the year, as no answer is saved. Unmark it and save to answer no.",
+                )}
+              </p>
+            )}
+          </div>
         </FormItem>
       )}
     />
@@ -430,17 +514,33 @@ const CONSOLIDATED_REPORT: DeclarationText = {
 export function Form1214DeclarationsEditor({
   declarations,
   qualifyingCompany,
+  regimeDefaults,
+  bookAnswers,
+  turnoverThreshold,
 }: {
   declarations: DeclarationsValue | null | undefined;
   qualifyingCompany?: object | null;
+  /** What the tax incentive regimes say about item 9; the report uses it where no answer is saved. */
+  regimeDefaults?: RegimeDeclarationDefaults | null;
+  /** What the books say about items 7 and 10; the report uses it where no answer is saved. */
+  bookAnswers?: BookDeclarationAnswers | null;
+  /**
+   * The turnover above which form 6111 is due in the report's tax year, as the year's form prints
+   * it. Absent for a year whose form is not supported yet.
+   */
+  turnoverThreshold?: number | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
   const defaults = useMemo<PartAFormState>(
     () => ({
-      ...declarationsToForm(declarations),
+      ...declarationsToForm(declarations, regimeDefaults),
       qualifyingCompany: otherDetailsFormFromBlock(QUALIFYING_COMPANY, qualifyingCompany).values,
     }),
-    [declarations, qualifyingCompany],
+    [declarations, qualifyingCompany, regimeDefaults],
+  );
+  const fromRegimes = useMemo(
+    () => regimeDefaultedFlags(declarations, regimeDefaults),
+    [declarations, regimeDefaults],
   );
   const form = useForm<PartAFormState>({
     // Field errors show once a field is left (or on Save); Cancel and Save clear them
@@ -475,7 +575,7 @@ export function Form1214DeclarationsEditor({
         // Only the blocks that were edited: one that is sent is replaced whole
         input: {
           ...(hasDirtyField(declarationsDirty) && {
-            declarations: declarationsFormToInput(values, declarations),
+            declarations: declarationsFormToInput(values, declarations, regimeDefaults),
           }),
           ...(hasDirtyField(qualifyingDirty) && { qualifyingCompany: qualifying }),
         },
@@ -488,7 +588,8 @@ export function Form1214DeclarationsEditor({
     }
   };
 
-  const threshold = FORM_6111_TURNOVER_THRESHOLD[year];
+  // as the form prints it: 256,410
+  const threshold = turnoverThreshold?.toLocaleString('en-US');
   const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
     <BlockField
       control={control}
@@ -558,7 +659,11 @@ export function Form1214DeclarationsEditor({
               <Flag control={control} name="form1343Attached" />
             </Item>
             <Item n="7">
-              <Flag control={control} name="form1344Attached" />
+              <BookAnswered
+                control={control}
+                name="form1344Attached"
+                fromBooks={bookAnswers?.form1344Attached}
+              />
             </Item>
             <Item n="8">
               <Choice
@@ -569,11 +674,16 @@ export function Form1214DeclarationsEditor({
               />
             </Item>
             <Item n="9">
-              <Flag control={control} name="claimsCapitalInvestmentLawBenefits" />
+              <Flag
+                control={control}
+                name="claimsCapitalInvestmentLawBenefits"
+                fromRegimes={fromRegimes.has('claimsCapitalInvestmentLawBenefits')}
+              />
               <div className="space-y-2 ps-7">
                 <Flag
                   control={control}
                   name="preferredEnterprise"
+                  fromRegimes={fromRegimes.has('preferredEnterprise')}
                   he="א. במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה"
                 />
                 <Toggle
@@ -596,7 +706,11 @@ export function Form1214DeclarationsEditor({
               </div>
             </Item>
             <Item n="10">
-              <Flag control={control} name="dividendDistributed" />
+              <BookAnswered
+                control={control}
+                name="dividendDistributed"
+                fromBooks={bookAnswers?.dividendDistributed}
+              />
             </Item>
             <Item n="11">
               <Toggle control={control} name="isSpecialYear" text={SPECIAL_YEAR} />

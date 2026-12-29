@@ -15,6 +15,8 @@ import {
   balanceReportLoader,
   businessLoader,
   chargeLoader,
+  chartsRedirectLoader,
+  contractsLoader,
   financialStatementsLoader,
   loadAllChargesScreen,
   loadBusinessScreen,
@@ -126,16 +128,6 @@ const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
 );
 
-// Charts
-const ChartPage = lazyScreen(() =>
-  import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
-);
-const MonthlyIncomeExpenseChart = lazyScreen(() =>
-  import('../components/charts/monthly-income-expense/index.js').then(m => ({
-    default: m.MonthlyIncomeExpenseChart,
-  })),
-);
-
 // Documents
 const DocumentsReport = lazyScreen(() =>
   import('../components/screens/documents/all-documents/index.js').then(m => ({
@@ -186,6 +178,11 @@ const ProfitAndLossReportYearRedirect = lazyScreen(() =>
 );
 const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
+);
+const TaxAdjustmentDocument = lazyScreen(() =>
+  import('../components/screens/reports/tax-adjustment-document/index.js').then(m => ({
+    default: m.TaxAdjustmentDocument,
+  })),
 );
 const TaxReportYearRedirect = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({
@@ -339,12 +336,20 @@ const PageNotFound = lazyScreen(() =>
 );
 
 // Auth
-const LoginPage = lazyScreen(() =>
-  import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
+const SignInPage = lazyScreen(() =>
+  import('../components/sign-in/sign-in-page.js').then(m => ({ default: m.SignInPage })),
 );
-
-const AuthCallbackPage = lazyScreen(() =>
-  import('../components/screens/auth-callback.js').then(m => ({ default: m.AuthCallbackPage })),
+const EmailLinkPage = lazyScreen(() =>
+  import('../components/sign-in/email-link-page.js').then(m => ({ default: m.EmailLinkPage })),
+);
+const SignedInPage = lazyScreen(() =>
+  import('../components/sign-in/signed-in-page.js').then(m => ({ default: m.SignedInPage })),
+);
+const ConnectPage = lazyScreen(() =>
+  import('../components/sign-in/connect-page.js').then(m => ({ default: m.ConnectPage })),
+);
+const AccountScreen = lazyScreen(() =>
+  import('../components/screens/account/index.js').then(m => ({ default: m.AccountScreen })),
 );
 const AcceptInvitationPage = lazyScreen(() =>
   import('../components/screens/accept-invitation.js').then(m => ({
@@ -356,7 +361,8 @@ const WelcomePage = lazyScreen(() =>
 );
 
 // Public landing page
-const LandingPage = lazyScreen(() =>
+/** Exported for `index.tsx`, which loads it before it draws over the landing page in the HTML. */
+export const LandingPage = lazyScreen(() =>
   import('../components/landing/index.js').then(m => ({ default: m.LandingPage })),
 );
 
@@ -408,17 +414,25 @@ export const routes: RouteObject[] = [
       // Public routes (login, error pages)
       {
         path: ROUTES.LOGIN,
-        element: <PublicOnlyGuard>{withSuspense(LoginPage)}</PublicOnlyGuard>,
+        element: <PublicOnlyGuard>{withSuspense(SignInPage)}</PublicOnlyGuard>,
         handle: {
           title: t('Login'),
         },
       },
       {
-        path: ROUTES.AUTH_CALLBACK,
-        element: withSuspense(AuthCallbackPage),
-        handle: {
-          title: t('Processing Login...'),
-        },
+        path: ROUTES.SIGN_IN_EMAIL,
+        element: withSuspense(EmailLinkPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.SIGNED_IN,
+        element: withSuspense(SignedInPage),
+        handle: { title: t('Login') },
+      },
+      {
+        path: ROUTES.CONNECT(),
+        element: withSuspense(ConnectPage),
+        handle: { title: t('Connect an app') },
       },
       {
         path: ROUTES.ACCEPT_INVITATION(),
@@ -575,6 +589,9 @@ export const routes: RouteObject[] = [
                   {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    loader: contractsLoader,
+                    // The search string holds only filters, which the page applies itself.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
                     handle: {
                       title: t('Clients Contracts'),
                       breadcrumb: t('Contracts'),
@@ -604,26 +621,9 @@ export const routes: RouteObject[] = [
                 ],
               },
 
-              // Charts section
-              {
-                path: 'charts',
-                handle: { breadcrumb: t('Charts') },
-                children: [
-                  {
-                    index: true,
-                    element: withSuspense(ChartPage),
-                    handle: { title: t('Charts') },
-                  },
-                  {
-                    path: 'monthly-income-expense',
-                    element: withSuspense(MonthlyIncomeExpenseChart),
-                    handle: {
-                      title: t('Monthly Income/Expense'),
-                      breadcrumb: t('Income/Expense'),
-                    },
-                  },
-                ],
-              },
+              // The chart screens the balance report replaced: old links open it on their dates
+              { path: 'charts', loader: chartsRedirectLoader },
+              { path: 'charts/monthly-income-expense', loader: chartsRedirectLoader },
 
               // Documents section
               {
@@ -747,6 +747,15 @@ export const routes: RouteObject[] = [
                               parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ??
                                 new Date().getFullYear(),
                             ),
+                        },
+                      },
+                      {
+                        // the report as the document that is signed; ranks above `:year`
+                        path: 'document',
+                        element: withSuspense(TaxAdjustmentDocument, <ReportSkeleton />),
+                        handle: {
+                          title: t('Tax Adjustment Report'),
+                          breadcrumb: t('Signed document'),
                         },
                       },
                       {
@@ -1086,6 +1095,12 @@ export const routes: RouteObject[] = [
                 // The create-tenant form now opens over the dashboard; old links still land on it.
                 path: 'admin/create-tenant',
                 element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
+              },
+
+              {
+                path: ROUTES.ACCOUNT.slice(1),
+                element: withSuspense(AccountScreen),
+                handle: { title: t('Your account'), breadcrumb: t('Your account') },
               },
 
               // 404 catch-all

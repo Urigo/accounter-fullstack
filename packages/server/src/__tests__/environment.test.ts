@@ -4,12 +4,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // or picking up a real .env file that might confuse things
 vi.mock('../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
+const SIGN_IN = ['AUTH_PUBLIC_URL', 'FRONTEND_URL', 'GOOGLE_SIGN_IN_CLIENT_ID'];
+
 describe('Environment Configuration', () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
     vi.resetModules();
     process.env = { ...originalEnv };
+    for (const name of SIGN_IN) {
+      delete process.env[name];
+    }
 
     // Mock common required vars here
     process.env.POSTGRES_HOST = 'localhost';
@@ -23,49 +28,26 @@ describe('Environment Configuration', () => {
     process.env = originalEnv;
   });
 
-  it('should load Auth0 configuration when provided', async () => {
-    process.env.AUTH0_DOMAIN = 'test-domain';
-    process.env.AUTH0_AUDIENCE = 'test-audience';
-    process.env.AUTH0_CLIENT_ID = 'test-client-id';
-    process.env.AUTH0_CLIENT_SECRET = 'test-client-secret';
-    process.env.AUTH0_MANAGEMENT_AUDIENCE = 'test-management-audience';
+  it('turns signing in on with the public address of the server', async () => {
+    process.env.AUTH_PUBLIC_URL = 'https://api.example.com';
+    process.env.FRONTEND_URL = 'https://app.example.com';
 
     const { env } = await import('../environment.js');
 
-    expect(env.auth0).toEqual({
-      domain: 'test-domain',
-      audience: 'test-audience',
-      clientId: 'test-client-id',
-      clientSecret: 'test-client-secret',
-      managementAudience: 'test-management-audience',
+    expect(env.signIn).toMatchObject({
+      publicUrl: 'https://api.example.com',
+      frontendUrl: 'https://app.example.com',
     });
   });
 
-  it('should not load Auth0 configuration when variables are missing', async () => {
-    delete process.env.AUTH0_DOMAIN;
-    delete process.env.AUTH0_AUDIENCE;
-    delete process.env.AUTH0_CLIENT_ID;
-    delete process.env.AUTH0_CLIENT_SECRET;
-    delete process.env.AUTH0_MANAGEMENT_AUDIENCE;
-
+  it('starts without it, for programs with an API key', async () => {
     const { env } = await import('../environment.js');
 
-    expect(env.auth0).toBeUndefined();
+    expect(env.signIn).toBeNull();
   });
 
   it('should fail validation when partially configured', async () => {
-    // Reset modules to ensure environment.ts is re-executed
-    vi.resetModules();
-
-    // Ensure clean slate for this test
-    delete process.env.AUTH0_DOMAIN;
-    delete process.env.AUTH0_AUDIENCE;
-    delete process.env.AUTH0_CLIENT_ID;
-    delete process.env.AUTH0_CLIENT_SECRET;
-    delete process.env.AUTH0_MANAGEMENT_AUDIENCE;
-
-    process.env.AUTH0_DOMAIN = 'test-domain';
-    // Missing others
+    process.env.GOOGLE_SIGN_IN_CLIENT_ID = 'id';
 
     // Since environment.ts exits the process on failure, we need to spy on process.exit
     // and console.error
@@ -82,39 +64,15 @@ describe('Environment Configuration', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('❌ Invalid environment variables:'),
-      expect.stringContaining('AUTH0_AUDIENCE'), // Expect mention of missing field
+      expect.stringContaining('GOOGLE_SIGN_IN_CLIENT_ID'),
     );
   });
 
-  // The Auth0 SDK (v7+) throws from the `ManagementClient` constructor when `domain`
-  // is not a bare hostname, so these values have to be rejected at startup instead.
-  it.each([
-    ['a scheme', 'https://test-domain.us.auth0.com'],
-    ['a trailing slash', 'test-domain.us.auth0.com/'],
-    ['a path', 'test-domain.us.auth0.com/api/v2'],
-    ['a query string', 'test-domain.us.auth0.com?foo=bar'],
-  ])('should fail validation when AUTH0_DOMAIN includes %s', async (_label, domain) => {
-    vi.resetModules();
+  it('does not mind settings of Auth0 that a deployment still has', async () => {
+    process.env.AUTH0_DOMAIN = 'https://not-even-valid.example.com/';
 
-    process.env.AUTH0_DOMAIN = domain;
-    process.env.AUTH0_AUDIENCE = 'test-audience';
-    process.env.AUTH0_CLIENT_ID = 'test-client-id';
-    process.env.AUTH0_CLIENT_SECRET = 'test-client-secret';
-    process.env.AUTH0_MANAGEMENT_AUDIENCE = 'test-management-audience';
+    const { env } = await import('../environment.js');
 
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    try {
-      await import('../environment.js');
-    } catch {
-      // `process.exit` is mocked out, so execution continues and hits `extractConfig`
-    }
-
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('❌ Invalid environment variables:'),
-      expect.stringContaining('AUTH0_DOMAIN'),
-    );
+    expect(env).not.toHaveProperty('auth0');
   });
 });

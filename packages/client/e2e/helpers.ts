@@ -86,8 +86,20 @@ export function isChargesList(request: Request): boolean {
   return LIST_OPERATIONS.has(graphqlOperation(request)?.operationName ?? '');
 }
 
-/** GraphQL traffic on a page: how many requests are open, and when that last changed. */
-type GraphQLActivity = { inFlight: number; lastChange: number };
+/**
+ * Reports what the site's security headers (`security-headers.ts`) keep a page from doing. The
+ * browser says so in the console, and the page goes on without it.
+ */
+export function onBlocked(page: Page, report: (message: string) => void): void {
+  page.on('console', message => {
+    if (/Content Security Policy|Permissions[- ]Policy/i.test(message.text())) {
+      report(message.text());
+    }
+  });
+}
+
+/** GraphQL traffic on a page: the requests that are open, and when that last changed. */
+type GraphQLActivity = { open: Set<Request>; lastChange: number };
 
 const activityByPage = new WeakMap<Page, GraphQLActivity>();
 
@@ -98,12 +110,13 @@ const activityByPage = new WeakMap<Page, GraphQLActivity>();
  */
 export function trackChargesList(page: Page): ChargesListCall[] {
   const calls: ChargesListCall[] = [];
-  const activity: GraphQLActivity = { inFlight: 0, lastChange: Date.now() };
+  const activity: GraphQLActivity = { open: new Set(), lastChange: Date.now() };
   activityByPage.set(page, activity);
   const isGraphQL = (request: Request) => new URL(request.url()).pathname.endsWith('/graphql');
+  // Only what was seen to start counts: a page that already has requests open when this is called
+  // ends those too.
   const ended = (request: Request) => {
-    if (isGraphQL(request)) {
-      activity.inFlight -= 1;
+    if (activity.open.delete(request)) {
       activity.lastChange = Date.now();
     }
   };
@@ -112,7 +125,7 @@ export function trackChargesList(page: Page): ChargesListCall[] {
     if (!isGraphQL(request)) {
       return;
     }
-    activity.inFlight += 1;
+    activity.open.add(request);
     activity.lastChange = Date.now();
     const operation = graphqlOperation(request);
     if (operation && LIST_OPERATIONS.has(operation.operationName ?? '')) {
@@ -219,8 +232,10 @@ const QUIET_MS = 500;
 
 /**
  * Waits until no GraphQL request is open and none has started or ended for `QUIET_MS`, so a test
- * can assert that a request was *not* sent: anything the page was going to send has been sent by
- * then. Needs `trackChargesList` on the page.
+ * can assert that a request was *not* sent. That time starts at this call, however long the page
+ * was quiet before it: what the test did last may send its request a moment later, after loading a
+ * tab's code, for example. A request that takes longer than `QUIET_MS` to leave is still missed.
+ * Needs `trackChargesList` on the page.
  *
  * Not `waitForLoadState('networkidle')`: that state is per document and is reached once, so after a
  * page's first quiet spell it returns at once, and scrolling, filtering and history moves here all
@@ -231,8 +246,10 @@ export async function settle(page: Page): Promise<void> {
   if (!activity) {
     throw new Error('settle() needs trackChargesList(page) to have been called first.');
   }
+  const calledAt = Date.now();
+  const quietSince = () => Math.max(calledAt, activity.lastChange);
   await expect
-    .poll(() => activity.inFlight === 0 && Date.now() - activity.lastChange >= QUIET_MS, {
+    .poll(() => activity.open.size === 0 && Date.now() - quietSince() >= QUIET_MS, {
       intervals: [100],
       timeout: 15_000,
       message: 'GraphQL traffic did not go quiet',

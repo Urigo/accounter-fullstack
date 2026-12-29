@@ -28,8 +28,9 @@ import {
  *
  * Most other settings are read when a ledger is generated, and a locked record is not generated
  * again, so those change freely. Some settings a report reads are logged and not refused: the
- * categories the year-end charges are recognised by (tax expenses, depreciation, the reserves, the
- * revaluations), the exchange rate and fee categories form 973 part B reads, and the bank and
+ * categories the year-end charges are recognised by (tax expenses, accumulated depreciation, the
+ * reserves, the revaluations; the three depreciation expense categories are refused, since form
+ * 6111 reads its book depreciation from them), the exchange rate and fee categories form 973 part B reads, and the bank and
  * card businesses the balance report reads.
  */
 
@@ -54,6 +55,22 @@ const REPORT_READ_SETTINGS = [
   { column: 'donations_tax_category_id', input: 'donationsTaxCategoryId', label: 'donations' },
   // form 6111: the retained earnings code and the dividends distributed in the year
   { column: 'dividend_tax_category_id', input: 'dividendTaxCategoryId', label: 'dividends' },
+  // form 6111 lines 120 / 130: book depreciation is the year's ledger total of these three
+  {
+    column: 'rnd_depreciation_expenses_tax_category_id',
+    input: 'rndDepreciationExpensesTaxCategoryId',
+    label: 'R&D depreciation expenses',
+  },
+  {
+    column: 'gnm_depreciation_expenses_tax_category_id',
+    input: 'gnmDepreciationExpensesTaxCategoryId',
+    label: 'general and management depreciation expenses',
+  },
+  {
+    column: 'marketing_depreciation_expenses_tax_category_id',
+    input: 'marketingDepreciationExpensesTaxCategoryId',
+    label: 'marketing depreciation expenses',
+  },
   // form 973 part D and the corporate tax ruling compliance report
   {
     column: 'development_foreign_tax_category_id',
@@ -324,7 +341,6 @@ export async function changeAdminContextSettings<T>(
         {
           ownerId: before.id,
           userId: userId ?? undefined,
-          auth0UserId: authContext?.user?.auth0UserId ?? undefined,
           action: 'ADMIN_CONTEXT_UPDATED',
           entity: 'AdminContext',
           entityId: before.id,

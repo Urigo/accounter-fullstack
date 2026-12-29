@@ -2,7 +2,7 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { createInvitationForCurrentBusiness } from '../../auth/helpers/create-invitation.helper.js';
-import { findMemberUserIdByEmail } from '../../auth/helpers/member-by-email.helper.js';
+import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
@@ -506,13 +506,15 @@ export const workersResolvers: PayrollModule.Resolvers = {
         .setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },
-    setUpWorkerSelfService: async (_, { workerId, email }, { injector }) => {
+    setUpWorkerSelfService: async (_, { workerId, email, inviteRemovedMember }, { injector }) => {
       const { ownerId } = await ownerOnly(injector);
       await requireUnlinkedWorker(injector, workerId);
       const workers = injector.get(PayrollWorkersProvider);
       // Someone who already signs in to this business (the owner adding themself as a worker,
       // say) cannot accept an invitation to it: link their login now instead.
-      const memberUserId = await findMemberUserIdByEmail(injector, ownerId, email);
+      const memberUserId = await injector
+        .get(BusinessUsersProvider)
+        .getMemberIdByEmail(ownerId, email.trim().toLowerCase());
       if (memberUserId) {
         const linked = await workers.getWorkerByUserId(ownerId, memberUserId);
         if (linked) {
@@ -524,7 +526,12 @@ export const workersResolvers: PayrollModule.Resolvers = {
         await workers.linkWorkerToUser(ownerId, workerId, memberUserId);
         return { worker: await requireWorker(injector, workerId), invitation: null };
       }
-      const invitation = await createInvitationForCurrentBusiness(injector, email, 'employee');
+      const invitation = await createInvitationForCurrentBusiness(
+        injector,
+        email,
+        'employee',
+        inviteRemovedMember,
+      );
       await workers.setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },

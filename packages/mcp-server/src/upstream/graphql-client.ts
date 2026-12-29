@@ -29,6 +29,11 @@ export class UpstreamError extends Error {
     public readonly code: UpstreamErrorCode,
     message: string,
     public readonly retryable: boolean,
+    /**
+     * What the server's answer was, if it did answer: the status of a failure, or the
+     * `extensions.code` of its first GraphQL error.
+     */
+    public readonly answer: { status?: number; graphqlCode?: string } = {},
   ) {
     super(message);
     this.name = 'UpstreamError';
@@ -93,7 +98,7 @@ export interface UpstreamClientConfig {
 
 interface GraphQLResponseBody<TData> {
   data?: TData;
-  errors?: Array<{ message?: unknown }>;
+  errors?: Array<{ message?: unknown; extensions?: { code?: unknown } }>;
 }
 
 // Reject a `mutation`/`subscription` keyword anywhere in the document, not just
@@ -235,6 +240,7 @@ export class UpstreamGraphQLClient {
           'UPSTREAM_ERROR',
           `Upstream responded with status ${response.status}`,
           retryable,
+          { status: response.status },
         );
       }
 
@@ -259,7 +265,10 @@ export class UpstreamGraphQLClient {
       }
       if (Array.isArray(answer.errors) && answer.errors.length > 0) {
         // GraphQL-level errors are not retried (not transient).
-        throw new UpstreamError('UPSTREAM_ERROR', sanitizeGraphQLErrors(answer.errors), false);
+        const code = answer.errors[0]?.extensions?.code;
+        throw new UpstreamError('UPSTREAM_ERROR', sanitizeGraphQLErrors(answer.errors), false, {
+          graphqlCode: typeof code === 'string' ? code : undefined,
+        });
       }
       if (answer.data === undefined) {
         throw new UpstreamError('UPSTREAM_ERROR', 'Upstream returned no data', false);

@@ -23,7 +23,7 @@ import {
   decorateLedgerRecords,
   getProfitLossReportAmounts,
 } from '../../helpers/profit-and-loss.helper.js';
-import { calculateYearTax, unsummarisedBusinessTripsWarning } from '../../helpers/tax.helper.js';
+import { businessTripsExcessExpensesWarnings, calculateYearTax } from '../../helpers/tax.helper.js';
 
 export const taxReport: ResolverFn<
   ResolversTypes['TaxReport'],
@@ -81,9 +81,11 @@ export const taxReport: ResolverFn<
       untaxableGifts,
       businessTripsExcessExpensesAmount,
       unsummarisedBusinessTrips,
+      yearEndBusinessTripsLeftOut,
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -97,6 +99,7 @@ export const taxReport: ResolverFn<
       capitalLoss,
       foreignTaxCredit,
       mixedRateLoss,
+      donationsTaxCredit,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
     yearlyReports.push({
@@ -117,18 +120,25 @@ export const taxReport: ResolverFn<
       fines,
       untaxableGifts,
       businessTripsExcessExpensesAmount,
-      warnings: [unsummarisedBusinessTripsWarning(year, unsummarisedBusinessTrips)].filter(
-        warning => warning !== null,
-      ),
+      warnings: [
+        ...businessTripsExcessExpensesWarnings(year, {
+          unsummarisedBusinessTrips,
+          yearEndBusinessTripsLeftOut,
+        }),
+        ...donationsTaxCredit.warnings,
+      ],
       salaryExcessExpensesAmount,
       reserves,
       nontaxableLinkage,
+      donations,
       securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
       taxRate,
       specialTaxableIncome,
       specialTaxRate,
+      donationsTaxCredit: donationsTaxCredit.credit,
+      uncreditedDonations: donationsTaxCredit.uncreditedDonations,
       annualTaxExpense: currentTaxExpense,
       taxableLoss,
       taxableIncomeLoss,
@@ -226,6 +236,15 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       records: parent.nontaxableLinkage.records,
     };
   },
+  donations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.donations.amount, defaultLocalCurrency),
+      records: parent.donations.records,
+    };
+  },
   securitiesFairValue: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)
@@ -298,6 +317,18 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.foreignTaxCredit, defaultLocalCurrency);
+  },
+  donationsTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.donationsTaxCredit, defaultLocalCurrency);
+  },
+  uncreditedDonations: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.uncreditedDonations, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector

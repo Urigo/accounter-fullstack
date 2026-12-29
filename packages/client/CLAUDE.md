@@ -1,8 +1,8 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page, the tax category page, every report, the payroll screens, the app's header and the picker
-lists read through Relay instead of urql, and the rest is moving there: see
+page, the tax category page, the contracts page, every report, the payroll screens, the app's header
+and the picker lists read through Relay instead of urql, and the rest is moving there: see
 [Relay](#relay-all-charges-business-tax-category-report-and-payroll-pages) below.
 
 ## Directory Structure
@@ -28,6 +28,16 @@ lists read through Relay instead of urql, and the rest is moving there: see
   (`src/router/loaders/start-query.ts`) and does not wait for it: see "Starting a screen's query in
   its route loader" in `src/relay/README.md`.
 
+## Signing in
+
+- The session is a cookie only the server can read. `opensSignedIn` (`src/lib/cookie-session.ts`)
+  says whether a page opens as somebody's, `useLogin` opens the sign-in screen and `signOut` ends
+  the session. Every `fetch` of the API adds `API_FETCH_OPTIONS` (`src/lib/auth-mode.ts`).
+- Only `UNAUTHENTICATED` leads to the sign-in screen. `AUTH_UNAVAILABLE`, or no answer at all, means
+  that the server cannot tell who it is.
+- The Content Security Policy is written at build time (`security-headers.ts`). To show or call
+  something on another host, add the host there. Bundle code instead of loading it from elsewhere.
+
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
@@ -47,8 +57,8 @@ lists read through Relay instead of urql, and the rest is moving there: see
 - urql has no cache: a query on it always goes to the network, and its screen refetches after its
   own mutations. (Relay has a normalized store: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
-  Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
-  to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
+  Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }` to
+  `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
   identical variables is blocked. Leave it off for updates, toggles and deletes: they are safe to
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
@@ -176,7 +186,7 @@ lists read through Relay instead of urql, and the rest is moving there: see
   rewrite the generated files.
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
-  and ports 4000 and 4183 free. See `e2e/README.md`.
+  and ports 4000, 4183 and 4184 free. See `e2e/README.md`.
   `E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e` runs them beside a dev server on 4000.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports

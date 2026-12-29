@@ -65,8 +65,10 @@ import {
 import {
   classifyAuditedMonths,
   copiedSalaryMonthFindings,
+  incompleteYtdFindings,
   recordedPayslipOfSalaryRow,
   salaryRowAsWorkerMonth,
+  type FinalizedPayslip,
 } from '../helpers/salary-history-audit.helper.js';
 import type { SalaryHistoryRow } from '../helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
@@ -394,6 +396,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         string,
         Awaited<ReturnType<typeof salaries.getSalaryRecordsByMonthLoader.load>>
       >();
+      const finalizedPayslips: FinalizedPayslip[] = [];
       const seenWorkers = new Set<string>();
       const addMonth = async (
         month: YearMonth,
@@ -448,7 +451,17 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         if (run?.status === 'FINALIZED') {
           const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
           for (const row of rows) {
-            await addMonth(month, row.employee_id, recordedPayslipOf(payslipOfRow(row)), null);
+            const payslip = payslipOfRow(row);
+            await addMonth(month, row.employee_id, recordedPayslipOf(payslip), null);
+            const worker = await workers.load(row.employee_id);
+            if (worker) {
+              finalizedPayslips.push({
+                workerId: row.employee_id,
+                month,
+                monthsCounted: payslip.ytd.payslips,
+                startDate: worker.start_work_date,
+              });
+            }
           }
           continue;
         }
@@ -463,6 +476,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       const findings = [
         ...(history.length ? auditHistory(history) : []),
         ...copiedSalaryMonthFindings(months, recordsByMonth),
+        ...incompleteYtdFindings(finalizedPayslips),
       ];
       return {
         ownerId,

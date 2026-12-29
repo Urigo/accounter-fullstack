@@ -49,6 +49,7 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { synthesizeVariables, type KnownValues } from './helpers/operation-variables.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -354,6 +355,9 @@ async function removeOwner() {
     await byOwner('invitations', 'business_id');
     await byOwner('api_keys', 'business_id');
     await byOwner('business_users', 'business_id');
+    await client.query(`DELETE FROM ${qualifyTable('user_accounts')} WHERE id = ANY($1)`, [
+      [OWNER_USER_ID, ACCOUNTANT_USER_ID, VIEWER_USER_ID],
+    ]);
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
       OWNER_ID,
     ]);
@@ -398,13 +402,14 @@ async function seed() {
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [OWNER_ID]);
 
     await copyAdminContext(client, ADMIN_ID, OWNER_ID, { vat_business_id: VAT_AUTHORITY_ID });
-    // The three members. The read-only one is written here and nowhere else: no invitation, no
+    // The three members, each with the account a membership belongs to. The read-only one is written here and nowhere else: no invitation, no
     // mutation and no bootstrap of the application creates a membership with this role.
     for (const [userId, roleId] of [
       [OWNER_USER_ID, 'business_owner'],
       [ACCOUNTANT_USER_ID, 'accountant'],
       [VIEWER_USER_ID, DEMO_VIEWER_ROLE],
     ]) {
+      await ensureUserAccount(client, userId!);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, $3)`,
@@ -700,12 +705,11 @@ function clientAs(roleId: string): TenantAwareDBClient {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
-        authType: 'jwt' as const,
+        authType: 'session' as const,
         token: 'test-token',
         tenant: { businessId: OWNER_ID, roleId },
         user: {
           userId: VIEWER_USER_ID,
-          auth0UserId: null,
           email: '',
           roleId,
           permissions: [],
@@ -737,7 +741,6 @@ describe("a read-only member's transaction", () => {
   it('reads', async () => {
     const client = clientAs(DEMO_VIEWER_ROLE);
     try {
-      expect(await client.isReadOnly()).toBe(true);
       const { rows } = await client.query<{ id: string }>(
         `SELECT id FROM ${qualifyTable('charges')} WHERE id = $1`,
         [CHARGE_ID],
@@ -781,7 +784,6 @@ describe("a read-only member's transaction", () => {
     const before = (await storedRows())['tags'];
     const client = clientAs('accountant');
     try {
-      expect(await client.isReadOnly()).toBe(false);
       await client.query(insertTag, ['accepted', OWNER_ID]);
     } finally {
       await client.dispose();

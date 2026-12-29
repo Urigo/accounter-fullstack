@@ -5,10 +5,13 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { Currency } from '../../../shared/enums.js';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { isReadOnlyAuth } from '../../../shared/helpers/read-only-role.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CoinMarketCapProvider } from '../../app-providers/coinmarketcap.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isReadOnlyAccess } from '../../auth/helpers/read-only-access.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
   IGetCryptoCurrenciesBySymbolQuery,
   IGetCryptoCurrenciesBySymbolResult,
@@ -62,6 +65,7 @@ export class CryptoExchangeProvider {
     private db: TenantAwareDBClient,
     private adminContextProvider: AdminContextProvider,
     private coinMarketCap: CoinMarketCapProvider,
+    private authContextProvider: AuthContextProvider,
   ) {}
 
   private async getCryptoExchangeRatesFromDB(currency: string, date: Date) {
@@ -151,14 +155,16 @@ export class CryptoExchangeProvider {
     const { defaultCryptoConversionFiatCurrency } =
       await this.adminContextProvider.getVerifiedAdminContext();
 
-    // Add rate to DB
-    await this.addCryptoRateLoader.load({
-      date,
-      currency: currencySymbol,
-      value: rate,
-      against: defaultCryptoConversionFiatCurrency,
-      sampleDate,
-    });
+    // Keep the rate, unless the caller may only read
+    if (!(await isReadOnlyAccess(this.authContextProvider))) {
+      await this.addCryptoRateLoader.load({
+        date,
+        currency: currencySymbol,
+        value: rate,
+        against: defaultCryptoConversionFiatCurrency,
+        sampleDate,
+      });
+    }
 
     return rate;
   }
@@ -179,9 +185,9 @@ export class CryptoExchangeProvider {
             if (res.length > 0) {
               return res[0];
             }
-            // If not found in DB, fetch from API. Not for a read-only member, who neither calls
-            // the price service nor stores what it answers: a rate that is not stored is missing.
-            const rate = (await this.db.isReadOnly())
+            // If not found in DB, fetch from API. Not for a read-only member, whose reads call no
+            // outside service: a rate that is not stored is missing.
+            const rate = isReadOnlyAuth(await this.authContextProvider.getAuthContext())
               ? null
               : await this.getCryptoExchangeRatesFromAPI(cryptoCurrency, date);
             if (rate == null) {

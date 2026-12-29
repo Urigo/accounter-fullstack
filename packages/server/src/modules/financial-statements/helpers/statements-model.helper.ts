@@ -8,7 +8,10 @@
 export type Figure = {
   /** the amount in shekels, with agorot; positive on the row's own side */
   exact: number;
-  /** the amount in whole shekels, half away from zero: rounded from the sum itself, not from `exact` */
+  /**
+   * The amount in whole shekels: rounded from the sum itself, not from `exact`, and together with
+   * the other figures of its column so that the printed figures add up (`spec.md`, "Rounding").
+   */
   shown: number;
   /** how it prints: "1,234", "(1,234)" on the other side of its row, "-" for zero */
   text: string;

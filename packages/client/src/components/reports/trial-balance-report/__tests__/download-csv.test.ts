@@ -3,6 +3,7 @@ import { convertToCSV } from '../download-csv.js';
 import {
   groupTrialBalance,
   isYearStart,
+  retainedEarningsLines,
   trialBalanceTotals,
   unclassifiedAccountsWithOpening,
 } from '../trial-balance-groups.js';
@@ -47,17 +48,17 @@ const csvOptions = { includeZeroedAccounts: false, includeZeroBalanceWithMovemen
 
 describe('trial balance CSV', () => {
   it('writes opening and closing balances, account ids and the prior-years line', () => {
-    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), 800);
+    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), true, { priorYearsResult: 800 });
     expect(csv).toMatchSnapshot();
   });
 
   it('never prints undefined', () => {
-    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), 800);
+    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), true, { priorYearsResult: 800 });
     expect(csv).not.toContain('undefined');
   });
 
   it('closes to zero', () => {
-    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), 800);
+    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), true, { priorYearsResult: 800 });
     const totalRow = csv.trim().split('\r\n').at(-1)!.split(',');
     // Sort Code, Account ID, Account Name, Opening, Debit, Credit, Closing
     expect(totalRow[0]).toBe('Report total:');
@@ -66,7 +67,7 @@ describe('trial balance CSV', () => {
   });
 
   it('keeps a zero-balance account with movement, and drops one without', () => {
-    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), 800);
+    const csv = convertToCSV(groupTrialBalance(yearEnd, csvOptions), true, { priorYearsResult: 800 });
     expect(csv).toContain('customer-2');
     expect(csv).not.toContain('dormant');
   });
@@ -77,7 +78,7 @@ describe('trial balance CSV', () => {
       openingBalance: null,
       closingBalance: null,
     }));
-    const csv = convertToCSV(groupTrialBalance(movements, csvOptions));
+    const csv = convertToCSV(groupTrialBalance(movements, csvOptions), false);
     expect(csv).toMatchSnapshot();
     expect(csv.split('\r\n')[0]).toBe(
       'Sort Code,Account ID,Account Name,Debit,Credit,Balance (credit positive)',
@@ -115,10 +116,71 @@ describe('trial balance totals', () => {
     });
     expect(screen[100].sortCodes[110]).toBeUndefined();
 
-    const totals = trialBalanceTotals(groupTrialBalance(withSettled, csvOptions), 800);
+    const totals = trialBalanceTotals(groupTrialBalance(withSettled, csvOptions), {
+      priorYearsResult: 800,
+    });
     expect(totals.opening).toBe(0);
     expect(totals.totalDebit).toBe(totals.totalCredit);
     expect(totals.sum).toBe(0);
+  });
+});
+
+describe('after income transfer', () => {
+  const RETAINED = { key: 600, name: 'Equity' };
+  // the server's figures for the year above after the transfer: revenue closed by a debit of 550
+  const closedRevenue = account('revenue', 'Revenue', REVENUE, { debit: 550, credit: 550 }, 0);
+  const others = yearEnd.filter(record => record.business.id !== 'revenue');
+
+  it('on the retained earnings row: no lines of their own, and the report balances', () => {
+    const records = [
+      ...others,
+      closedRevenue,
+      account('retained', 'Retained earnings', RETAINED, { debit: 0, credit: 550 }, 800),
+    ];
+    const sums = {
+      retainedEarningsAccount: { id: 'retained' },
+      priorYearsResult: money(800),
+      periodResult: money(550),
+    };
+    expect(retainedEarningsLines(sums)).toEqual({});
+
+    const groups = groupTrialBalance(records, csvOptions);
+    const totals = trialBalanceTotals(groups, retainedEarningsLines(sums));
+    expect(totals.opening).toBe(0);
+    expect(totals.totalDebit).toBe(totals.totalCredit);
+    expect(totals.sum).toBe(0);
+
+    const csv = convertToCSV(groups, true, retainedEarningsLines(sums));
+    expect(csv).not.toContain('Retained earnings (prior years)');
+    expect(csv).not.toContain('Retained earnings (income transfer)');
+    expect(csv).toContain('600,retained,"Retained earnings",800,,550,1350');
+  });
+
+  it('with no retained earnings account: two lines of their own, and the report balances', () => {
+    const sums = {
+      retainedEarningsAccount: null,
+      priorYearsResult: money(800),
+      periodResult: money(550),
+    };
+    const lines = retainedEarningsLines(sums);
+    expect(lines).toEqual({ priorYearsResult: 800, periodResult: 550 });
+
+    const groups = groupTrialBalance([...others, closedRevenue], csvOptions);
+    const totals = trialBalanceTotals(groups, lines);
+    expect(totals.opening).toBe(0);
+    expect(totals.totalDebit).toBe(totals.totalCredit);
+    expect(totals.sum).toBe(0);
+
+    const csv = convertToCSV(groups, true, lines).split('\r\n');
+    expect(csv).toContain(',,Retained earnings (prior years),800,,,800');
+    expect(csv).toContain(',,Retained earnings (income transfer),,,550,550');
+  });
+
+  it('writes a loss on the debit side of the transfer line', () => {
+    const csv = convertToCSV({}, false, { periodResult: -120 }).split('\r\n');
+    expect(csv).toContain(',,Retained earnings (income transfer),120,,-120');
+    const totals = trialBalanceTotals({}, { periodResult: -120 });
+    expect(totals).toEqual({ opening: 0, totalDebit: 120, totalCredit: 0, sum: -120 });
   });
 });
 

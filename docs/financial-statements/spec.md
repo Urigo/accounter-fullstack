@@ -321,12 +321,11 @@ the template is missing.
 
 ## Presentation
 
-- **Rounding.** Rounding happens once per printed figure, on its own, half away from zero: the sum
-  is rounded to whole agorot for `exact`, and the same sum, not `exact`, to whole shekels for
-  `shown`. A sum of 100.495 is 100.50 to the agora and prints 100: rounding the 100.50 again would
-  print 101, a shekel the sum does not have. Subtotals are rounded from their own sum, not summed
-  from rounded rows, so a column can differ from its printed total by a shekel; the checks list
-  every such place. (Forcing columns to add up is a later option.)
+- **Rounding.** A figure is rounded once, from the sum as it was added up: to whole agorot for
+  `exact`, and the same sum, not `exact`, to whole shekels for `shown`. A sum of 100.495 is 100.50
+  to the agora and prints 100: rounding the 100.50 again would print 101, a shekel the sum does not
+  have. The whole shekels of a column are decided together, so that every printed total is the sum
+  of the printed figures it adds up: see [Rounding](#rounding).
 - **Brackets.** A figure on the other side of its row prints in brackets, with no minus sign, and
   the row takes `labelWhenNegative` when it has one ("רווח לתקופה" / "הפסד לתקופה").
 - **Zero.** Zero is a figure that rounds to zero. Zero beside a figure in the other year prints "-",
@@ -365,11 +364,108 @@ the template is missing.
   one line (`**1. Heading**`) prints bold, and a paragraph that is all bold is a sub-heading that
   stays with the paragraph under it. The asterisks arrive in `paragraphs` as they were typed.
   Variables: `{{company}}`, `{{year}}`, `{{priorYear}}`, `{{periodEnd}}`, `{{priorPeriodEnd}}`,
-  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in the texts of the
-  notes, in the cells of typed tables and in the auditor's report. A variable with no value, or one
-  that does not exist, stays as it was written and fails the `notes-reviewed` check.
+  `{{approvalDate}}`. Dates are written out ("31 בדצמבר 2025"). They are filled in every text that
+  prints: the texts and titles of the notes, the cells of typed tables, the auditor's report, the
+  labels of the rows, the captions, the line under each statement, the names and titles of who signs
+  and the remarks of the overrides. The company's own name (`company.nameOverride`) is what
+  `{{company}}` stands for, and is printed as typed. A variable with no value, or one that does not
+  exist, stays as it was written and fails the `notes-reviewed` check.
 - **Company.** The name is `company.nameOverride`, else the name the annual forms print. The
   registration number is the business's.
+
+## Rounding
+
+In the printed document a total always equals the sum of the printed figures that make it up.
+Rounding each figure on its own does not give that: 100.40 and 200.40 print 100 and 200 under a
+total of 300.80 that prints 301. So the figures of a column are rounded together
+(`statements-rounding.helper.ts`). Only the whole shekels a figure prints (`shown`) are decided
+here; the exact amounts are not touched, and the checks that compare amounts compare the exact ones.
+
+**The rule.** From the top down:
+
+1. A figure that nothing adds up, such as the total of the balance sheet, is rounded on its own,
+   half away from zero.
+2. The rows a sum adds up start from their own rounding. When they add up to more or less than the
+   figure the sum prints, the difference goes, one shekel a row, to the rows whose exact amount is
+   nearest to the next whole shekel in that direction, which are the rows that were nearest to
+   rounding the other way. Between rows at the same distance the larger amount takes it, and between
+   equal amounts the row that comes first.
+3. The same is then done for the rows of each of those rows, down to the last one.
+
+What follows from it:
+
+- Every figure prints one of the two whole numbers its exact amount lies between, so no figure is a
+  whole shekel or more away from its amount. Most print as they would on their own; a row that takes
+  a difference can print the other one, so 1,350.40 can print 1,351.
+- An amount of nothing (under half an agora) prints zero and an amount of whole shekels prints as it
+  is. Neither is ever given a shekel of another row. Whole shekels are judged to the agora, as the
+  exact amount prints: 100.004 is 100.00 and prints 100.
+- A section with one row prints that row and its total as one figure.
+
+**One figure in every place.** A figure is decided once, and prints the same wherever it appears.
+The sums of a column are one chain, met in this order:
+
+1. The two totals of the balance sheet print one figure when their exact amounts are equal: total
+   assets is rounded, and total liabilities and equity takes its figure.
+2. Each total is spread over its subtotals, and each subtotal over its items.
+3. An item is spread over its note rows, so a breakdown adds up to the item, and the total of the
+   note is the item's own figure. (A table block with typed numbers is the user's text and prints as
+   typed.)
+4. The retained earnings item of the balance sheet is the closing balance of the movement. The
+   opening balance is the figure the prior year closed with in print (below), and the dividend is
+   rounded as any row. What is left is the year's result.
+5. The result of the movement is the result row of the profit and loss, which is spread over the
+   rows above it in the same way.
+
+So the balance sheet is rounded first and the profit and loss last, and the year's result is what
+ties them: it is the figure that makes the retained earnings movement end at the retained earnings
+of the balance sheet.
+
+Before a figure is chosen, what the rows under it can add up to is worked out all the way down, with
+the figures that are already fixed as they are. The figure is chosen within that. So the chain is
+met as a whole and not one sum at a time: where the opening balance leaves the closing balance only
+one whole number it can print, the equity and the totals above it are chosen with that in view.
+
+**The prior year column.**
+
+- When the prior year is computed from the books, its column is rounded by the same rule, on its own
+  amounts. A prior-year override is a fixed figure there: it prints as typed and the rows around it
+  are rounded to it where the amounts allow.
+- When the prior year is finalized, every figure prints exactly as the finalized statements printed
+  it. Nothing is rounded again, also where those statements were printed by a version that rounded
+  each figure on its own and a total there is a shekel off its rows.
+- The retained earnings open the year at the figure the prior year closed with in print: the figure
+  the prior column shows for the retained earnings item, or the one the finalized statements printed
+  when the column is turned off. It is taken when it is one of the two whole numbers the opening
+  balance of the books lies between. A figure further away is not taken (the opening balance is then
+  rounded as any row) and the checks name the difference.
+- A prior column computed from the books is not tied to an opening balance of its own: the document
+  holds no figure for the year before it. So while year N-1 is not finalized, the comparatives of
+  year N can print its result a shekel away from what the draft of N-1 itself prints, where N-1
+  opens at a figure its own prior year printed. Finalizing N-1 ends that: its figures are then
+  printed as they are.
+
+**When two demands conflict.** A figure that is fixed wins over a sum: a figure of the finalized
+prior year, an override, and the opening balance are never changed to make a sum add up. A sum is
+also left alone when its exact amount is not what its rows add up to, since no rounding makes it add
+up. The rows of a sum that cannot be met print their own rounding: none of them is moved a shekel
+towards a figure they cannot add up to. `shown-sums` names the place: as a failure in a column this
+document rounds, and for information in a prior column that prints finalized figures or overrides.
+
+**Rows counted in sums that cross.** The settings may count a row in sums that are not one inside
+the other, such as a subtotal that no total counts and that shares rows with one. Going down one sum
+at a time can then leave a later sum no way to add up although figures that meet all of them exist.
+When that happens the figures are searched for: every figure stays one of the two whole numbers
+around its amount, and the search starts from the figures the rule gave, so it changes as few as it
+has to. Only sums that no whole figures can meet are left (three rows of 0.50 that add up to 1 two
+by two), and `shown-sums` fails for those; the remedy is to change one of the sums in the settings
+so that they no longer cross.
+
+**A year that was finalized before this rule.** Its final copy prints each figure rounded on its
+own, and the draft of the same books now prints some figures the other whole shekel. That is not a
+change of the books or the settings: `differsFromFinal` does not count a figure whose exact amount
+is the same and whose two printed figures are both roundings of it. The final copy keeps printing as
+it was finalized; finalizing the year again prints it by this rule.
 
 ## Prior year
 
@@ -402,7 +498,9 @@ has a finalized copy, else `books`, else `none`. It is `none`, and no row has a 
 the settings say `comparatives: 'none'`, or when the prior year is not finalized and no account has
 a balance at its end or a movement during it, as in the first year of the books. With a finalized
 prior year the column prints even if that year's books are empty. Overrides alone do not turn the
-column on. The retained earnings movement of the current year always opens from the books.
+column on. The exact opening balance of the current year's retained earnings movement always comes
+from the books; the whole shekels it prints are those the prior year closed with
+([Rounding](#rounding)).
 
 Everything that depends on the prior column uses the figures that print in it, wherever they came
 from: a row is left out when it is zero in both printed columns, zero beside a figure prints "-",
@@ -451,9 +549,10 @@ reads.
 computation; it also carries `finalizedAt` and `finalizeReason` of the final copy, and
 `differsFromFinal`: whether the draft prints differently from it (rows, labels, the text of the
 figures, notes, contents, auditor's report, approval, footnotes, the line under the statements; the
-checks, the exact amounts and `priorSource` do not count). It is null when the year is not
-finalized. `FINAL` returns the stored copy as it was stored, with its checks as they stood, or null
-when the year is not finalized.
+checks and `priorSource` do not count, and neither does a figure that only prints the other whole
+shekel beside the same exact amount, see "Rounding"). It is null when the year is not finalized.
+`FINAL` returns the stored copy as it was stored, with its checks as they stood, or null when the
+year is not finalized.
 
 The stored copy is read through a schema of the document (`final-model.helper.ts`), so it stays
 readable when the document grows: a field added later gets a default there, unknown properties are
@@ -473,22 +572,28 @@ sentence that says what was found, and details that name each account, row or no
 amount. The sentences are English, as every message of the server is, and the web app shows them in
 Hebrew.
 
-| Key                    | Check                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `links`                | Every linked node exists in its template; no account is claimed twice             |
-| `all-placed`           | Every account with a balance or a movement sits under some row of its statement   |
-| `balance-sheet-equal`  | The two sides are equal, and the two totals are their sides and print one figure  |
-| `retained-earnings`    | Opening plus profit less dividend equals the balance sheet's retained earnings    |
-| `profit-equals-ledger` | The year's result equals the year's sum of all profit and loss accounts           |
-| `note-totals`          | Each breakdown's rows add up to their item                                        |
-| `prior-year`           | The prior year comes from finalized statements, whole, and agrees with itself     |
-| `notes-reviewed`       | No note is left unreviewed; every variable resolves                               |
-| `shown-sums`           | Information: where the printed figures do not add up to the printed total, and by |
+| Key                         | Check                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| `links`                     | Every linked node exists in its template; no account is claimed twice            |
+| `all-placed`                | Every account with a balance or a movement sits under some row of its statement  |
+| `balance-sheet-equal`       | The two sides are equal, and the two totals are their sides and print one figure |
+| `retained-earnings`         | Opening plus profit less dividend equals the balance sheet's retained earnings   |
+| `opening-retained-earnings` | The retained earnings open the year at the balance the prior year closed with    |
+| `profit-equals-ledger`      | The year's result equals the year's sum of all profit and loss accounts          |
+| `note-totals`               | Each breakdown's rows add up to their item                                       |
+| `prior-year`                | The prior year comes from finalized statements, whole, and agrees with itself    |
+| `notes-reviewed`            | No note is left unreviewed; every variable resolves                              |
+| `shown-sums`                | Every printed total is the sum of the printed figures it adds up                 |
 
 What each one looks at:
 
 - `links` also fails for a statement with no template, and for a dividend node that is not in the
-  balance sheet template.
+  balance sheet template. A row linked to a heading that has no accounts anywhere under it in the
+  template is listed as information (`INFO` when nothing else is wrong): the link exists and adds
+  nothing, which is what a link to an empty heading named like a full one looks like. The detail
+  names the heading as the dynamic report shows it, with its Hebrew text when that differs. A
+  heading that a branch's `oppositeSide` rule sends balances to, or one above it, is not empty: what
+  it holds depends on the year.
 - `all-placed` covers the balance sheet accounts at the end of each printed year and the profit and
   loss accounts of each printed year. An account is listed once for each year in which it has a
   figure, with that year, ordered by its name and then the current year first; an account with less
@@ -525,31 +630,52 @@ What each one looks at:
   accounts into a retained earnings account leaves a result of zero, which `profit-equals-ledger`
   finds equal to the ledger, and the movement then no longer leads from the opening balance to the
   balance sheet. Settings with no movement have no check that catches it.
+- `opening-retained-earnings` compares the retained earnings at 1 January with the retained earnings
+  at 31 December of the year before. With finalized statements of the prior year, that is the
+  closing balance they printed (of their movement, or of the retained earnings item when they
+  printed no movement), whatever `comparatives` says. Without them it is the closing balance of the
+  prior year's movement as the books give it. The amounts are compared, and so are the figures as
+  they print in whole shekels. It is `FAIL` when either differs, with both amounts, the difference,
+  and where the closing balance came from; `PASS` with a note when the books have no figures up to
+  the end of the prior year; `INFO` when the settings have no movement, or the finalized statements
+  print no retained earnings. `retained-earnings` is another thing: that the movement of a year ends
+  at the balance sheet of the same year.
 - `profit-equals-ledger` takes the `profitKey` row, or the last total of the profit and loss when
-  there is no movement, and is `INFO` when there is neither. Its details name the accounts that
-  explain a difference: a profit and loss account under no row, and an account of another kind under
-  a profit and loss row.
+  there is no movement, and is `INFO` when there is neither. Its details name what explains a
+  difference: a row with a figure that no sum leading to the result counts, a profit and loss
+  account under no row, and an account of another kind under a profit and loss row.
 - `note-totals` names each account that an item counts and none of its note rows does, or the
   difference when those accounts hold less than half an agora each.
 - `notes-reviewed` looks at the notes that print, the auditor's report, the approval date and the
-  signatories. It fails for a note whose typed table has no rows, naming the note.
-- `shown-sums` never fails: it is `PASS` when every printed total equals its printed rows, and
-  `INFO` with the places and the differences otherwise. It lists only a difference that rounding can
-  explain: at most 1 shekel for each row that is added up. A larger one is not rounding, and
-  `prior-year` fails for it.
+  signatories. It fails for a note whose typed table has no rows, naming the note. It also lists the
+  years and dates typed by hand into the texts that print, other than the year of the statements
+  (`staleDatesIn`): settings copied to the next year keep them, where `{{year}}` or `{{priorYear}}`
+  would have moved on. The prior year is listed for that reason too. A typed year may be right (the
+  year a company was founded), so by itself it is `INFO` and does not stand in the way of
+  finalizing; no typed year is ever replaced. Years more than ten away, and years of laws, are not
+  listed.
+- `shown-sums` adds up the figures as they print, in whole shekels, in every column: each total and
+  subtotal against its terms, each breakdown against its item, the retained earnings movement from
+  its opening to its closing balance, and the two places the retained earnings and the year's result
+  print in. The rounding makes all of these add up ([Rounding](#rounding)), so it normally has
+  nothing to report. It is `FAIL`, naming each row with the two figures, where a column this
+  document rounds still does not add up: the exact amounts themselves do not (which another check
+  fails for as well), or a fixed figure stands in the way. It is `INFO` when the only places are in
+  a prior column that prints the figures of the finalized statements or overrides, which are not
+  rounded again; there it lists a difference rounding can explain (at most 1 shekel for each row
+  that is added up), and `prior-year` fails for a larger one.
 - `prior-year`, without finalized statements of the prior year: `FAIL` when the prior year has a
   balance or a movement in the books, whatever `comparatives` says (finalize that year first, or
   finalize this one with a reason and accept figures computed from the books); `PASS` when there is
   no prior year at all.
-- `prior-year`, with them: `FAIL` when this year's opening retained earnings in the books differ
-  from the closing balance the finalized statements printed, and for each row that prints a prior
-  figure computed from the books because the finalized statements have no row with its key (a figure
-  that rounds to zero is not counted: that row was left out for having nothing to show). `FAIL` also
-  for each statement row, note row and movement row that the finalized statements printed with a
-  figure and that has no row with the same key in this year's document, naming the label it had: its
-  figure would drop out of the comparatives. `INFO` listing the rows where the books now give
-  another figure than the one that was printed: the books of that year changed after it was
-  finalized, and the comparatives did not. `PASS` otherwise.
+- `prior-year`, with them: `FAIL` for each row that prints a prior figure computed from the books
+  because the finalized statements have no row with its key (a figure that rounds to zero is not
+  counted: that row was left out for having nothing to show). `FAIL` also for each statement row,
+  note row and movement row that the finalized statements printed with a figure and that has no row
+  with the same key in this year's document, naming the label it had: its figure would drop out of
+  the comparatives. `INFO` listing the rows where the books now give another figure than the one
+  that was printed: the books of that year changed after it was finalized, and the comparatives did
+  not. `PASS` otherwise.
 - `prior-year` also checks the prior column against itself whenever it is not computed from the
   books alone, that is with finalized statements of the prior year or with an override: `FAIL` when
   a printed subtotal, total or breakdown total differs from the sum of its printed rows by more than
@@ -647,10 +773,12 @@ checks, and the finalize action.
 its own. A long section runs over as many pages as it needs: every page but the cover has the
 company's name on top and its page number at the bottom, a table repeats its headings on each page
 and never splits a row, and a short table stays whole. A heading stays with what is under it, and a
-sum with the row above it. The line under each statement prints small under the balance sheet, above
-who approved it, and under the retained earnings movement. A typed table's `totalRow` prints bold
-under a rule, and its `headerGroups` as a row of captions over the columns. The auditor's signature
-line is the same line the signatories sign on.
+sum with the row above it. In a note, a sub-heading, a line that ends with a colon and the paragraph
+over a table count as headings. The document is set in Times New Roman, or in David where that is
+not installed, and prints on white paper whatever the app's theme is. The line under each statement
+prints small under the balance sheet, above who approved it, and under the retained earnings
+movement. A typed table's `totalRow` prints bold under a rule, and its `headerGroups` as a row of
+captions over the columns. The auditor's signature line is the same line the signatories sign on.
 
 **Starting a year.** A year with no settings offers where to start from: the latest earlier year
 that has settings, each of the nearest six later years that has them (a year started after the ones
@@ -687,6 +815,6 @@ screen says so beside the print button.
 - The depreciation rates table and the intangible assets table from the depreciation data
 - Reading the replaced final copies of a year in the app, reopening rules, a waiver per check
 - A PDF rendered on the server and stored with the finalized copy; a Word export
-- Starter templates and note texts for a new business; rounding that forces columns to add up
+- Starter templates and note texts for a new business
 - Restated comparatives with a generated footnote
 - A cash flow statement and a statement of changes in equity

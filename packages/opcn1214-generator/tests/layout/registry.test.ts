@@ -11,6 +11,22 @@ describe('layout registry', () => {
     expect(getLayout(2025).taxYear).toBe(2025);
   });
 
+  it('gives each year the form 6111 turnover threshold its form prints at 834', () => {
+    for (const year of supportedTaxYears()) {
+      const layout = getLayout(year);
+      const declaration = layout.records['1000'].fields.find(
+        field => field.key === 'declarations.form6111Obligation',
+      );
+      const printed = /מעל\s+([\d,]+)\s*₪/.exec(declaration?.nameHe ?? '');
+      expect(printed, `${year}: the name of 834`).not.toBeNull();
+      expect(layout.form6111TurnoverThreshold, `${year}`).toBe(
+        Number(printed![1]!.replaceAll(',', '')),
+      );
+    }
+    expect(getLayout(2024).form6111TurnoverThreshold).toBe(256_410);
+    expect(getLayout(2025).form6111TurnoverThreshold).toBe(256_410);
+  });
+
   it('gives 2025 its own layout: what the 2025 specification changed (SPEC §14)', () => {
     const main2024 = getLayout(2024).records['1000'];
     const main2025 = getLayout(2025).records['1000'];

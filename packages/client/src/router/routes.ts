@@ -179,10 +179,10 @@ export const BUSINESS_TABS = [
   'documents',
   'ledger',
   'balance',
+  'charts',
   'security',
   'contracts',
   'integrations',
-  'charts',
   'accounts',
   'admin',
   'admin-config',
@@ -201,10 +201,10 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   documents: t('Documents'),
   ledger: t('Ledger'),
   balance: t('Balance'),
+  charts: t('Charts'),
   security: t('Security'),
   contracts: t('Contracts'),
   integrations: t('Integrations'),
-  charts: t('Charts'),
   accounts: t('Accounts'),
   admin: t('Admin'),
   'admin-config': t('Admin Config'),
@@ -266,7 +266,14 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
-  AUTH_CALLBACK: '/auth/callback',
+  /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
+  SIGN_IN_EMAIL: '/sign-in/email',
+  /** The end of a sign-in made in a tab of its own, for a page that waits in another. */
+  SIGNED_IN: '/signed-in',
+  /** How the signed-in person signs in, where they are signed in, and what acts for them. */
+  ACCOUNT: '/account',
+  /** Where an assistant sends the person to let it into their books. */
+  CONNECT: (uid = ':uid') => `/connect/${uid}`,
   WELCOME: '/welcome',
   ACCEPT_INVITATION: (token = ':token') => `/accept-invitation/${token}`,
   NETWORK_ERROR: '/network-error',
@@ -318,12 +325,6 @@ export const ROUTES = {
     DETAIL: (businessTripId: string) => `/business-trips/${businessTripId}`,
   },
 
-  CHARTS: {
-    ROOT: '/charts',
-    MAIN: '/charts',
-    MONTHLY_INCOME_EXPENSE: '/charts/monthly-income-expense',
-  },
-
   DOCUMENTS: {
     ROOT: '/documents',
     ALL: '/documents',
@@ -347,6 +348,9 @@ export const ROUTES = {
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/tax', year, referenceYears),
+    /** The tax adjustment report as the document that is signed: covering letter and table */
+    TAX_DOCUMENT: (year?: number) =>
+      year ? `/reports/tax/document?year=${year}` : '/reports/tax/document',
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',

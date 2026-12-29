@@ -8,6 +8,13 @@ import { Section } from './section-layout.js';
 const reportFragment = graphql`
   fragment DeclarationsSection_report on Report1214 {
     id
+    form6111TurnoverThreshold
+    declarationDefaults {
+      claimsCapitalInvestmentLawBenefits
+      preferredEnterprise
+      dividendDistributed
+      form1344Attached
+    }
     profile {
       id
       declarations {
@@ -67,7 +74,8 @@ type Props = {
 
 /** Part א of the form: the declarations of record 1000 and the "qualifying company" purchase. */
 export function Form1214DeclarationsSection({ data }: Props): ReactElement {
-  const { declarations, qualifyingCompany } = useFragment(reportFragment, data).profile;
+  const report = useFragment(reportFragment, data);
+  const { declarations, qualifyingCompany } = report.profile;
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
@@ -81,6 +89,9 @@ export function Form1214DeclarationsSection({ data }: Props): ReactElement {
         key={year}
         declarations={declarations}
         qualifyingCompany={qualifyingCompany}
+        regimeDefaults={report.declarationDefaults}
+        bookAnswers={report.declarationDefaults}
+        turnoverThreshold={report.form6111TurnoverThreshold}
       />
     </Section>
   );

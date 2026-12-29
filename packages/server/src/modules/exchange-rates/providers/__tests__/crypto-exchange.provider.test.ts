@@ -1,62 +1,58 @@
-import { GraphQLError } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import type { CoinMarketCapProvider } from '../../../app-providers/coinmarketcap.js';
+import type { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { CryptoExchangeProvider } from '../crypto-exchange.provider.js';
 
-/**
- * A rate that is not stored is fetched from the price service and stored, by a read. A read-only
- * member's read does neither.
- */
-
-const DATE = new Date('2024-05-01T12:00:00Z');
-const CALLED = new Error('the price service was called');
-
-function setup(readOnly: boolean) {
+/** A coin with no stored rate, and a price service that knows one. */
+function setUp({ readOnly = false, roleId = 'accountant' }) {
+  const date = new Date('2024-03-10T12:00:00Z');
+  const statements: string[] = [];
   const db = {
-    isReadOnly: vi.fn(async () => readOnly),
-    query: vi.fn(async (text: string) =>
-      // No stored rate; the coin itself is known.
-      text.includes('crypto_exchange_rates')
-        ? { rows: [], rowCount: 0 }
-        : { rows: [{ symbol: 'ETH', coinmarketcap_id: 1027 }], rowCount: 1 },
-    ),
-  };
-  const adminContext = {
-    getVerifiedAdminContext: async () => ({ defaultCryptoConversionFiatCurrency: 'USD' }),
-  };
-  const coinMarketCap = {
-    getExchangeRates: vi.fn(async () => {
-      throw CALLED;
-    }),
-  };
+    query: async (text: string) => {
+      statements.push(text.trim());
+      const rows = text.includes('crypto_currencies')
+        ? [{ symbol: 'ETH', coinmarketcap_id: 1 }]
+        : text.includes('INSERT')
+          ? [{ coin_symbol: 'ETH' }]
+          : [];
+      return { rows, rowCount: rows.length };
+    },
+  } as unknown as TenantAwareDBClient;
+  const getExchangeRates = vi.fn(async () => ({
+    [date.getTime() / 1000 - 60]: { c: [3900.5] },
+  }));
   const provider = new CryptoExchangeProvider(
-    db as never,
-    adminContext as never,
-    coinMarketCap as never,
+    db,
+    {
+      getVerifiedAdminContext: async () => ({ defaultCryptoConversionFiatCurrency: 'USD' }),
+    } as unknown as AdminContextProvider,
+    { getExchangeRates } as unknown as CoinMarketCapProvider,
+    {
+      getAuthContext: async () => ({ readOnly, user: { roleId } }),
+    } as unknown as AuthContextProvider,
   );
-  const load = () =>
-    provider.getCryptoExchangeRateLoader
-      .load({ cryptoCurrency: 'ETH', date: DATE })
-      .catch((caught: unknown) => caught);
-  return { load, db, coinMarketCap };
+  return { provider, date, statements, getExchangeRates };
 }
 
-describe('CryptoExchangeProvider.getCryptoExchangeRateLoader', () => {
-  it('fetches a rate that is not stored', async () => {
-    const { load, coinMarketCap } = setup(false);
-
-    expect(await load()).toBe(CALLED);
-    expect(coinMarketCap.getExchangeRates).toHaveBeenCalledTimes(1);
+describe('CryptoExchangeProvider', () => {
+  it.each([
+    ['keeps', false],
+    ['for access that only reads, does not keep', true],
+  ])('%s a rate it had to fetch', async (_, readOnly) => {
+    const { provider, date, statements } = setUp({ readOnly });
+    const rate = await provider.getCryptoExchangeRateLoader.load({ cryptoCurrency: 'ETH', date });
+    expect(rate).toMatchObject({ coin_symbol: 'ETH', value: '3900.5', against: 'USD' });
+    expect(statements.some(text => text.startsWith('INSERT'))).toBe(!readOnly);
   });
 
   it('answers a read-only member that the rate is missing, without fetching or storing', async () => {
-    const { load, db, coinMarketCap } = setup(true);
-
-    const result = await load();
-
-    expect(result).toBeInstanceOf(GraphQLError);
-    expect((result as GraphQLError).message).toBe('No data found for ETH on 01-05-2024');
-    expect(coinMarketCap.getExchangeRates).not.toHaveBeenCalled();
-    const statements = db.query.mock.calls.map(([text]) => text);
-    expect(statements.some(text => /insert/i.test(text))).toBe(false);
+    const { provider, date, statements, getExchangeRates } = setUp({ roleId: 'demo_viewer' });
+    await expect(
+      provider.getCryptoExchangeRateLoader.load({ cryptoCurrency: 'ETH', date }),
+    ).rejects.toThrow('No data found for ETH on 10-03-2024');
+    expect(getExchangeRates).not.toHaveBeenCalled();
+    expect(statements.some(text => text.startsWith('INSERT'))).toBe(false);
   });
 });

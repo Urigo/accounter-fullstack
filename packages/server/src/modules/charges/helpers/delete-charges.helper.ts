@@ -103,7 +103,7 @@ export async function deleteCharges(chargeIds: string[], injector: Injector): Pr
     // The charges are still there: drop whatever this request cached about them while the
     // rolled-back transaction was open.
     for (const id of ids) {
-      await chargesProvider.invalidateCharge(id);
+      chargesProvider.invalidateCharge(id);
     }
     if (e instanceof GraphQLError) {
       throw e;

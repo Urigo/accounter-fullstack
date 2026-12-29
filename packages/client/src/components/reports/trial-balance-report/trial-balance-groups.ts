@@ -142,10 +142,36 @@ export interface TrialBalanceTotals {
   sum: number;
 }
 
-/** The report total: the groups plus the prior-years result, which opens and closes the same. */
+/**
+ * The amounts the server computed that are on no account's row: the business has no retained
+ * earnings account set (or the report leaves it out), so each is a line of its own.
+ */
+export interface RetainedEarningsLines {
+  /** the result of the earlier years: it opens and closes the same */
+  priorYearsResult?: number | null;
+  /** the period's result that the income transfer moved to retained earnings; profit positive */
+  periodResult?: number | null;
+}
+
+/**
+ * The lines to show under the accounts: none of them when the retained earnings account carries
+ * the amounts on its own row.
+ */
+export function retainedEarningsLines(sums: {
+  retainedEarningsAccount?: unknown;
+  priorYearsResult?: { raw: number } | null;
+  periodResult?: { raw: number } | null;
+}): RetainedEarningsLines {
+  if (sums.retainedEarningsAccount) {
+    return {};
+  }
+  return { priorYearsResult: sums.priorYearsResult?.raw, periodResult: sums.periodResult?.raw };
+}
+
+/** The report total: the groups plus the lines that are on no account's row. */
 export function trialBalanceTotals(
   groups: Record<number, SortCodeGroup>,
-  priorYearsResult?: number | null,
+  { priorYearsResult, periodResult }: RetainedEarningsLines = {},
 ): TrialBalanceTotals {
   const totals = Object.values(groups).reduce<TrialBalanceTotals>(
     (totals, group) => ({
@@ -158,5 +184,10 @@ export function trialBalanceTotals(
   );
   totals.opening += priorYearsResult ?? 0;
   totals.sum += priorYearsResult ?? 0;
+  // a profit is credited to retained earnings, a loss debited
+  const result = periodResult ?? 0;
+  totals.totalCredit += Math.max(result, 0);
+  totals.totalDebit += Math.max(-result, 0);
+  totals.sum += result;
   return totals;
 }

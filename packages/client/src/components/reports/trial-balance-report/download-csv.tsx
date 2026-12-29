@@ -1,23 +1,36 @@
 import { useCallback, type ReactElement } from 'react';
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { DownloadCSVButton } from '../../common/index.js';
-import { accountBalance, trialBalanceTotals, type SortCodeGroup } from './trial-balance-groups.js';
+import {
+  accountBalance,
+  trialBalanceTotals,
+  type RetainedEarningsLines,
+  type SortCodeGroup,
+} from './trial-balance-groups.js';
 import type { ExtendedSortCode } from './trial-balance-report-sort-code.js';
 
 interface Props {
   data: Record<number, SortCodeGroup>;
-  /** set when the report has opening and closing balances */
-  priorYearsResult?: number | null;
+  /** the report has opening and closing balances */
+  withOpening: boolean;
+  /** the computed amounts that are on no account's row */
+  lines?: RetainedEarningsLines;
   fromDate?: TimelessDateString;
   toDate?: TimelessDateString;
 }
 
-export const DownloadCSV = ({ data, priorYearsResult, fromDate, toDate }: Props): ReactElement => {
+export const DownloadCSV = ({
+  data,
+  withOpening,
+  lines,
+  fromDate,
+  toDate,
+}: Props): ReactElement => {
   const createFileVariables = useCallback(async () => {
-    const csvData = convertToCSV(data, priorYearsResult);
+    const csvData = convertToCSV(data, withOpening, lines);
     const fileName = `trial_balance_report${fromDate ? `_${fromDate}` : ''}${toDate ? `_${toDate}` : ''}`;
     return { fileContent: csvData, fileName };
-  }, [data, priorYearsResult, fromDate, toDate]);
+  }, [data, withOpening, lines, fromDate, toDate]);
 
   return <DownloadCSVButton createFileVariables={createFileVariables} />;
 };
@@ -39,14 +52,16 @@ function text(value: string | null | undefined): string {
 
 /**
  * The trial balance as CSV. Balances are credit positive (a debit balance is negative), as the
- * column names say. With `priorYearsResult` set the report has opening and closing balances, and
- * the result of the earlier years has a line of its own.
+ * column names say. `withOpening` adds the opening balances. The result of the earlier years and
+ * the income transfer have lines of their own when `lines` has them: when they are on no account's
+ * row.
  */
 export function convertToCSV(
   sortCodesGroups: Record<number, SortCodeGroup>,
-  priorYearsResult?: number | null,
+  withOpening: boolean,
+  lines: RetainedEarningsLines = {},
 ): string {
-  const withOpening = priorYearsResult != null;
+  const { priorYearsResult, periodResult } = lines;
   const row = (cells: {
     sortCode?: string | number;
     accountId?: string;
@@ -90,15 +105,23 @@ export function convertToCSV(
     });
   }
 
-  if (withOpening) {
+  if (priorYearsResult != null) {
     csvString += row({
       name: 'Retained earnings (prior years)',
       opening: amount(priorYearsResult),
       balance: amount(priorYearsResult),
     });
   }
+  if (periodResult != null) {
+    csvString += row({
+      name: 'Retained earnings (income transfer)',
+      debit: amount(Math.max(-periodResult, 0)),
+      credit: amount(Math.max(periodResult, 0)),
+      balance: amount(periodResult),
+    });
+  }
 
-  const totals = trialBalanceTotals(sortCodesGroups, priorYearsResult);
+  const totals = trialBalanceTotals(sortCodesGroups, lines);
   csvString += row({
     sortCode: 'Report total:',
     opening: amount(totals.opening),

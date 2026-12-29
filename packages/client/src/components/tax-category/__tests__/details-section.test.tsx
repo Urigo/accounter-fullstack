@@ -54,7 +54,6 @@ const storedTaxCategory = {
 
 const userWith = (memberships: { businessId: string; role: string }[]): UserInfo =>
   ({
-    username: 'user',
     context: { adminBusinessId: 'admin-business', memberships },
   }) as unknown as UserInfo;
 

@@ -286,6 +286,15 @@ export const salariesResolvers: SalariesModule.Resolvers &
       redeemed: daysOrNull(DbSalary.vacation_days_redeemed),
       balance: daysOrNull(DbSalary.vacation_days_balance),
     }),
+    jobPercentage: DbSalary => Number(DbSalary.job_percentage),
+    hours: DbSalary => (DbSalary.hours == null ? null : Number(DbSalary.hours)),
+    hourlyRate: async (DbSalary, _, { injector }) => {
+      if (DbSalary.hourly_rate == null) {
+        return null;
+      }
+      const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
+      return formatFinancialAmount(DbSalary.hourly_rate, defaultLocalCurrency);
+    },
     workDays: DbSalary => (DbSalary.work_days ? Number(DbSalary.work_days) : null),
     sicknessDays: DbSalary => ({
       accrued: daysOrNull(DbSalary.sickness_days_accrued),

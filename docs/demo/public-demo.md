@@ -2,7 +2,7 @@
 
 **Status**: proposal. Step 1 of the recommendation, the read-only role, is built (see "Step 1 as
 built"). Nothing else described here is.  
-**Written**: 2026-12-24
+**Written**: 2026-12-24. Section 3 was updated when signing in moved from Auth0 into Accounter.
 
 The landing page now shows pictures of the app holding the books of an invented company. This
 document asks what it would take to let a visitor open that company themselves, without an
@@ -26,10 +26,12 @@ a single tenant.
 opened (`ledger(generateIfMissing: true)`, a query that writes). `generateDemoLedger()` asks a
 running server to do it for every charge, as an owner.
 
-**Signing in.** A deployed server accepts an Auth0 token or an API key. A person becomes a member of
-a business through an invitation that an owner creates. API keys carry the `scraper` or
-`gmail_listener` role only. Dev auth (`X-Dev-Auth`) is for local development: it makes the caller
-whichever user the header names, so a demo must not be built on it.
+**Signing in.** People sign in with Google, a passkey or an emailed link, and the server keeps a
+session for them ([how](../architecture/authentication.md)). Programs bring an API key, or an access
+token that a person made. A person becomes a member of a business through an invitation that an
+owner creates. API keys carry the `scraper` or `gmail_listener` role only. Dev auth (`X-Dev-Auth`)
+is for local development: it makes the caller whichever user the header names, so a demo must not be
+built on it.
 
 **Roles.** `business_owner`, `accountant`, `employee`, `scraper`, `gmail_listener`. A role is
 checked by a directive on each schema field (`@requiresAuth`, `@requiresRole`, `@requiresAnyRole`),
@@ -39,14 +41,15 @@ visitor: the demo needs a role that may read and may not write.
 **Reads that write or call out.** A read-only role has to account for the queries that do more than
 read:
 
-| Query                                                | What it does besides reading                     |
-| ---------------------------------------------------- | ------------------------------------------------ |
-| `ledger(generateIfMissing: true)`                    | Writes the charge's ledger records               |
-| `pcnFile`, `pcnByDate`                               | Inserts the VAT report record when it is missing |
-| Exchange rates of a crypto currency with no rate yet | Fetches it from a price service and stores it    |
-| Green Invoice fields of a document or a business     | Call Green Invoice                               |
-| `viewer`, `listBusinessUsers`                        | Read the member's profile from Auth0             |
-| The business page's company lookup                   | Calls the Israeli Corporations Registry          |
+| Query                                                | What it does besides reading                              |
+| ---------------------------------------------------- | --------------------------------------------------------- |
+| `ledger(generateIfMissing: true)`                    | Writes the charge's ledger records                        |
+| `pcnFile`, `pcnByDate`                               | Inserts the VAT report record when it is missing          |
+| Exchange rates of a crypto currency with no rate yet | Fetches it from a price service and stores it             |
+| Validating the ledger of a salary charge             | Attaches the month's payroll when it matches the payments |
+| `myPayroll` of an invited employee                   | Links their worker record to their login                  |
+| Green Invoice fields of a document or a business     | Call Green Invoice                                        |
+| The business page's company lookup                   | Calls the Israeli Corporations Registry                   |
 
 **Agents.** The MCP server forwards the user's own token, so the same roles apply. On top of them a
 mutation is closed to an agent until its field is marked `@agent`, and the MCP server limits each
@@ -95,20 +98,22 @@ Cost: small. The risk is in the reading half: letting the viewer read what an ac
 the viewer sees everything in the tenant, which is the point of a demo and a reason to keep the
 tenant invented.
 
-**b. At the database: a read-only transaction.** When the caller is a `demo_viewer`,
-`TenantAwareDBClient` opens its transaction as `READ ONLY`. Postgres then refuses any write the
-first layer missed, including the ones inside queries. Those queries have to be taught to cope: the
-viewer's `generateIfMissing` is ignored (the reset generates the ledger beforehand), the VAT report
-record is not inserted, and a missing crypto rate is not fetched.
+**b. At the database: a read-only transaction.** `TenantAwareDBClient` already does this for access
+tokens and assistants that may only read: it opens their queries' transaction as `READ ONLY`, so
+Postgres refuses any write the first layer missed. The queries in the table above cope with it
+(`isReadOnlyAccess`): they answer without storing anything, and `generateIfMissing` is refused. A
+`demo_viewer` needs the same, decided by its role, except that `generateIfMissing` has to be ignored
+instead of refused: the app sends it with every charge it opens. The reset generates the ledger
+beforehand.
 
-Cost: small to medium. It does not cover the few writes that bypass this client, such as bookkeeping
-done while authenticating. In option A a stronger form would be wanted: a separate database role
-with `SELECT` only and its own pool.
+Cost: small. It does not cover the few writes that bypass this client, such as bookkeeping done
+while authenticating. In option A a stronger form would be wanted: a separate database role with
+`SELECT` only and its own pool.
 
 **c. Outside the database: nothing to call.** In a deployment of its own, the demo has no Green
-Invoice key, no Anthropic key, no file storage, no Auth0 management client, no scraper and no email
-gateway. The code paths that would call them fail closed. In option A each of those calls would need
-its own role check, including the ones reached from a query.
+Invoice key, no Anthropic key, no file storage, no scraper and no email gateway. The code paths that
+would call them fail closed. In option A each of those calls would need its own role check,
+including the ones reached from a query.
 
 **d. Agents.** The mutation rule in (a) is keyed on the role, not on the agent header, so it covers
 an assistant connected with a viewer's credentials. The simplest first version runs no MCP server
@@ -122,18 +127,13 @@ larger job and can follow use: start with the banner and the refusal.
 
 ### 3. How a visitor gets in without an invitation
 
-- **1. A shared Auth0 user with a published password.** No code. But anyone can lock the account
-  out, and Auth0's own protections will; every visitor shares one session history; and it depends on
-  Auth0's limits under load.
-- **2. A demo session the server issues.** The demo server signs a short-lived token for one seeded
-  `demo_viewer` user and accepts it as a credential. No account, no password, no Auth0, and it
-  expires on its own. The identity is an ordinary member row, so the rest of the server sees a
-  normal user. The cost is a third kind of credential in the authentication code, the most sensitive
-  code in the server: it must be impossible to switch on by accident.
-- **2b. The same door, with the token fetched from Auth0 by the server**, for a real demo user whose
-  password only the server holds. The server's authentication code does not change. But it needs a
-  grant type Auth0 discourages, still depends on Auth0's limits, and changes the client as much as
-  option 2 does.
+- **1. A shared account.** No code. But Accounter has no passwords, so it would mean publishing the
+  way into a mailbox. Rejected.
+- **2. A demo session the server opens.** The demo server opens a short session for one seeded
+  `demo_viewer` user, without a sign-in. The visitor needs no account, and the session ends on its
+  own. The user is an ordinary member and the session an ordinary session, so the rest of the server
+  sees nothing new. The cost is a way in that asks for nothing, in the most sensitive code of the
+  server: it must be impossible to switch on by accident.
 - **3. An API key for the viewer role, shipped in the demo's client build.** It reuses a credential
   the server already verifies. But an API key is not a user, so screens that ask who is signed in
   need work, and the key is public by design, so visitors cannot be told apart.
@@ -141,11 +141,11 @@ larger job and can follow use: start with the banner and the refusal.
   the header names, the owner included. Rejected.
 
 **Recommended: 2.** Guard it the way the seed is guarded: the server refuses to start in demo mode
-unless its database's name passes the demo-name check, the token can only ever name the one seeded
-viewer, and it lives for an hour or two. The client gets a `/demo` address that asks for a session
-and opens All Charges; the landing page gets a "Try the demo" link next to "Request access".
+unless its database's name passes the demo-name check, the session can only ever be that of the one
+seeded viewer, and it lives for an hour or two. The client gets a `/demo` address that asks for a
+session and opens All Charges; the landing page gets a "Try the demo" link next to "Request access".
 
-Cost: medium. Most of it is in the client, whose guards and providers assume Auth0.
+Cost: small to medium. The server keeps sessions already, and the client only has to ask for one.
 
 ### 4. Resetting the demo
 
@@ -212,9 +212,8 @@ Until then, the pictures on the landing page are the demo that cannot be abused.
 
 The role `demo_viewer` exists, and the server enforces it in the two places of section 2. Nothing
 signs anyone in with it: a membership with this role is written by a seed or a test, and the
-application refuses to grant it (an invitation, an API key, the bootstrap of a new tenant, and an
-invitation row that already carries it). The rules for server code are in "Read-only members" in
-`packages/server/CLAUDE.md`.
+application refuses to grant it (an invitation, a change of a member's role, an API key, the
+bootstrap of a new tenant, and an invitation row that already carries it).
 
 How it is enforced:
 
@@ -223,12 +222,16 @@ How it is enforced:
   transaction is opened. A new mutation needs nothing.
 - **Reads.** The auth directives check the member as an accountant on `Query` and type fields, and
   as itself on `Mutation` fields.
-- **The database.** `TenantAwareDBClient` opens the member's transactions `READ ONLY`. Postgres
-  refuses whatever writes (a statement, a row lock, a function that writes), and the caller gets
-  `READ_ONLY_ROLE`.
-- **Reads that store skip that step for the member**, and do not run into the refusal:
-  `ledger(generateIfMissing: true)` answers the stored records, `pcnFile` and `pcnByDate` return the
-  generated file without saving it, and a crypto rate that is not stored is reported as missing.
+- **The database.** `TenantAwareDBClient` opens the member's transactions `READ ONLY`, as it does
+  for credentials that only read. Postgres refuses whatever writes (a statement, a row lock, a
+  function that writes), and the caller gets `READ_ONLY_ROLE`.
+- **Reads that store skip that step for the member**, and do not run into the refusal, which would
+  roll back the request's read transaction. `isReadOnlyAccess` answers for the role and for the
+  credentials alike, so a query that asks it covers both. `ledger(generateIfMissing: true)` answers
+  the stored records, `pcnFile` and `pcnByDate` return the generated file without saving it, and a
+  crypto rate that is not stored is reported as missing.
+- **One predicate.** `packages/server/src/shared/helpers/read-only-role.ts` is the only place that
+  names the role. Do not compare a role with it elsewhere, and do not add it to a list of roles.
 - **Tests.** One walks the schema and sends every `Mutation` field as the member. One runs every
   query document of the web client as the member, against a tenant the test creates, and fails if
   the database had to refuse a write. One writes inside the member's transaction and expects the
@@ -244,7 +247,8 @@ What the code asked for beyond sections 2a and 2b:
   not.
 - **Two more reads that store.** A security's end-of-day price that is not stored is fetched and
   stored on a read, and a first `myPayroll` links the worker a member was invited as. The member's
-  read does neither.
+  read does neither. The ledger of a salary charge with no salary records shows the payroll that
+  would be attached to it, as it does for an accountant, and attaches nothing.
 - **The new tenant's owner role is free text** (`bootstrapNewClient`), so the refusal to grant the
   role is in the providers that write a membership or an invitation, not only in the list of roles
   an invitation accepts.
@@ -252,9 +256,10 @@ What the code asked for beyond sections 2a and 2b:
 What step 1 does not cover:
 
 - Writes that bypass `TenantAwareDBClient`. Reachable without a mutation: storing fetched end-of-day
-  prices (kept from the member by a role check, not by the database), and linking a signed-in user
-  to an accepted invitation while authenticating. An API key's last-used time is written the same
-  way, but a key cannot carry this role.
+  prices (kept from the member by a role check, not by the database), and the sign-in's own records:
+  a session's or a token's last use, signing in and out, and connecting an AI assistant. Those
+  belong to the person and not to a business's books, and an assistant connected this way acts with
+  the same role.
 - Calls to outside services from a query: the last three rows of the table in "What exists today",
   as far as an accountant can reach them (`listBusinessUsers` is the owner's). Section 2c is the
   answer to those, and it is step 2.
@@ -271,8 +276,7 @@ What step 1 does not cover:
   different and much larger project.
 - **Where it lives, and what it may cost each month**: a deployment of its own is recommended. Its
   address.
-- **Whether the authentication code may learn a third credential** (the demo session), or the door
-  should go through Auth0 instead.
+- **Whether the server may open a session for someone who has not signed in** (the demo session).
 - **Whether the demo's read-only role is a new role**, or a change to an existing one.
 - **The reset**: on each deploy or nightly, by which mechanism, and who puts the seed's opt-in
   variables in that job's command.

@@ -29,8 +29,6 @@ const SHARED_WITH_ROOT = [
   'POSTGRES_USER',
   'POSTGRES_PASSWORD',
   'POSTGRES_SSL',
-  'AUTH0_DOMAIN',
-  'AUTH0_AUDIENCE',
   'ALLOW_DEV_AUTH',
   'DEBUG',
   'NODE_ENV',
@@ -87,7 +85,7 @@ describe('.env.template', () => {
   it('finds the schema keys', () => {
     // Guards the walk over the zod models: an empty set would make the checks below pass vacuously.
     expect(schemaKeys).toContain('POSTGRES_HOST');
-    expect(schemaKeys).toContain('AUTH0_DOMAIN');
+    expect(schemaKeys).toContain('AUTH_PUBLIC_URL');
   });
 
   it('lists every schema variable in the server template', () => {
