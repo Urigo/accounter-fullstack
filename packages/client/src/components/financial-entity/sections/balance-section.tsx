@@ -62,6 +62,8 @@ interface Props {
   minYear?: number;
   /** The last year the filter offers, instead of the current year */
   maxYear?: number;
+  /** Draws the movements over time above the table; for a business, not for a tax category */
+  showChart?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export function BalanceSection({
   defaultYear,
   minYear,
   maxYear,
+  showChart,
 }: Props): ReactElement {
   const ownerIds = useOwnerScopeIds();
 
@@ -125,6 +128,7 @@ export function BalanceSection({
             businessID={entityId}
             filter={filter}
             showOpeningBalance={withOpening}
+            showChart={showChart}
           />
         </div>
       </CardContent>

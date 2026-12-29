@@ -232,6 +232,7 @@ describe('Business page', () => {
         entityId: 'business-1',
         fullscreenHref: '/businesses/business-1/ledger',
         defaultYear: 'all',
+        showChart: true,
       });
     });
 
