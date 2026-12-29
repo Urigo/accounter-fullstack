@@ -118,7 +118,7 @@ function convertUseCaseFixtureToFixture(useCaseFixtures: FixtureSpec): Fixture {
       accounts: useCaseFixtures.financialAccounts.map(fa => ({
         accountNumber: fa.accountNumber,
         type: fa.type,
-        privateBusiness: 'Private',
+        privateBusiness: 'BUSINESS',
         ownerId: fa.ownerId,
       })),
     };
