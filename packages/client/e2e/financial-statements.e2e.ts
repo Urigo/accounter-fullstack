@@ -579,10 +579,10 @@ test('financial statements print: long notes over pages, with a running header a
     ),
   ).toBe('"טיוטה"');
   expect(await page.evaluate(draftMarginBox)).toEqual({ every: true, first: 'none' });
-  // Arial, or the face of its measures where it is not installed, in the page as in its margins.
+  // Times New Roman, or the face of its measures where it is not installed, in the page as in its margins.
   expect(
     await page.getByTestId('section-notes').evaluate(sheet => getComputedStyle(sheet).fontFamily),
-  ).toMatch(/^Arial,/);
+  ).toMatch(/^["']?Times New Roman["']?, David,/);
   const pdf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
   // the cover, the contents, the two statements, and at least four pages of notes
   expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(8);

@@ -95,7 +95,7 @@ export const COMPANY_PROPERTY = '--statements-company';
  */
 export const DRAFT_PROPERTY = '--statements-draft';
 
-/** The face (Arial) and the text size of the whole document, on screen as in print */
+/** The face (Times New Roman) and the text size of the whole document, on screen as in print */
 const DOCUMENT_STYLE = 'font-statements text-sm leading-relaxed';
 
 type SectionProps = {
