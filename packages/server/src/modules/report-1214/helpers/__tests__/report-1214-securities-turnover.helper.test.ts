@@ -74,6 +74,11 @@ describe('securitiesTurnoverIssues', () => {
     ]);
   });
 
+  it('does not hold an override against a year without sales, which may be at another bank', () => {
+    const none = turnoverOf({ total: 0, firstHalf: 0, secondHalf: 0, saleCount: 0 });
+    expect(securitiesTurnoverIssues(YEAR, none, [row('OVERRIDE', 100)])).toEqual([]);
+  });
+
   it('warns about sales left out, even when no amount is left', () => {
     const issues = securitiesTurnoverIssues(
       YEAR,

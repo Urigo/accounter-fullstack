@@ -83,7 +83,8 @@ export async function loadReport1214SecuritiesTurnover(
  *
  * - warning: sales are missing from it, or a cancellation matched none of them. Raised also under
  *   an override, which the user may have typed for that reason, and when no amount is left at all.
- * - info: a stored override replaces a different computed amount.
+ * - info: a stored override replaces a different computed amount. Not when the year has no sales:
+ *   the override then stands for sales Accounter does not hold, at another bank say.
  */
 export function securitiesTurnoverIssues(
   year: number,
@@ -111,7 +112,7 @@ export function securitiesTurnoverIssues(
   }
 
   const row = rows.find(({ code }) => code === SECURITIES_TURNOVER_CODE);
-  if (row?.source === 'OVERRIDE' && turnover && turnover.total !== row.amount) {
+  if (row?.source === 'OVERRIDE' && turnover?.saleCount && turnover.total !== row.amount) {
     issues.push(
       turnoverIssue(
         REPORT_1214_SECURITIES_TURNOVER_RULES.securitiesTurnoverOverridden,
