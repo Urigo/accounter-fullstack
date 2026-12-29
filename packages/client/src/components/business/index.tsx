@@ -158,6 +158,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
           entityId={business.id}
           fullscreenHref={ROUTES.BUSINESSES.DETAIL_LEDGER(business.id)}
           defaultYear="all"
+          showChart
         />
       ),
     },

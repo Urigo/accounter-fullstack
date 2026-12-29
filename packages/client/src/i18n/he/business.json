@@ -662,5 +662,9 @@
   "{count} of them start later": "{count} מהם מתחילים בהמשך",
   "Due for renewal": "לחידוש",
   "Nothing ends in the next {days} days": "אף חוזה לא מסתיים ב-{days} הימים הקרובים",
-  "{count} need attention": "{count} דורשים טיפול"
+  "{count} need attention": "{count} דורשים טיפול",
+  "Settled: nothing is owed either way": "מאוזן: אין חוב לאף צד",
+  "{amount} owed to them": "{amount} לזכותם",
+  "{amount} owed to us": "{amount} לזכותנו",
+  "Credit is what they invoiced us or paid us. Debit is what we paid them or invoiced them.": "זכות: מה שהם חייבו אותנו או שילמו לנו. חובה: מה ששילמנו להם או חייבנו אותם."
 }
