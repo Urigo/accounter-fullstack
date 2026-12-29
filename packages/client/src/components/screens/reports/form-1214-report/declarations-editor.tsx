@@ -449,10 +449,10 @@ export function Form1214DeclarationsEditor({
   /** What the tax incentive regimes say about item 9; the report uses it where no answer is saved. */
   regimeDefaults?: RegimeDeclarationDefaults | null;
   /**
-   * The turnover threshold for form 6111 the report of the year uses: the year's own, or the
-   * latest earlier year's while the year stores none.
+   * The turnover above which form 6111 is due in the report's tax year, as the year's form prints
+   * it. Absent for a year whose form is not supported yet.
    */
-  turnoverThreshold?: { amount: number; fromYear: number } | null;
+  turnoverThreshold?: number | null;
 }): ReactElement {
   const { year, refresh } = useForm1214Report();
   const defaults = useMemo<PartAFormState>(
@@ -512,7 +512,8 @@ export function Form1214DeclarationsEditor({
     }
   };
 
-  const threshold = turnoverThreshold?.amount.toLocaleString('en-US');
+  // as the form prints it: 256,410
+  const threshold = turnoverThreshold?.toLocaleString('en-US');
   const qualifyingField = (path: string, yesLabel?: string): ReactElement => (
     <BlockField
       control={control}
@@ -547,24 +548,6 @@ export function Form1214DeclarationsEditor({
                 }
                 options={FORM_6111_LABELS}
                 unsetLabel={FORM_6111_OBLIGATION_UNSET_LABEL}
-              />
-              <TextField
-                control={control}
-                name="form6111TurnoverThreshold"
-                label={t('Turnover threshold for form 6111 in {year} (₪, without VAT)', { year })}
-                placeholder={threshold}
-                description={
-                  turnoverThreshold && turnoverThreshold.fromYear !== year
-                    ? t(
-                        'None is set for {year}: the threshold of {fromYear} is used. Check it against the {year} form and enter it here.',
-                        { year, fromYear: turnoverThreshold.fromYear },
-                      )
-                    : t(
-                        'As printed on the form of the year, next to this item. Empty: the amount shown is used.',
-                      )
-                }
-                inputMode="numeric"
-                className="max-w-xs"
               />
             </Item>
             <Item n="1">

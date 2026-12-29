@@ -1,7 +1,5 @@
 import { errorSimplifier } from '../../../shared/errors.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
-import { form6111TurnoverThresholdFor } from '../helpers/report-1214-defaults.helper.js';
-import { storedForm6111TurnoverThresholdOf } from '../helpers/report-1214-input.helper.js';
 import {
   amountOverridesToGql,
   bankAccountToGql,
@@ -63,19 +61,6 @@ export const report1214ProfileResolvers: Report_1214Module.Resolvers = {
     relatedCompanies: profile => relatedCompaniesToGql(profile.relatedCompanies),
     rdInvestments: profile => profile.rdInvestments,
     amountOverrides: profile => amountOverridesToGql(profile.amountOverrides),
-    form6111TurnoverThreshold: async (profile, _, { injector }) => {
-      const stored = await injector
-        .get(Report1214ProfileProvider)
-        .getStoredForm6111TurnoverThresholdsLoader.load(profile.ownerId);
-      // the parent's own year from the parent: a mutation returns it before the loader sees it
-      const threshold = form6111TurnoverThresholdFor(profile.year, [
-        ...stored.filter(entry => entry.year !== profile.year),
-        ...storedForm6111TurnoverThresholdOf(profile),
-      ]);
-      return threshold
-        ? { ...threshold, source: threshold.source === 'profile' ? 'PROFILE' : 'FORM' }
-        : null;
-    },
     updatedAt: profile => profile.updatedAt,
   },
 };

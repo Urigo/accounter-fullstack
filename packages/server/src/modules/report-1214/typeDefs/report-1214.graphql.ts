@@ -26,6 +26,8 @@ export default gql`
     profile: Report1214Profile!
     " The answers the report gives to the declarations of item 9 (Capital Investment Law) that the profile leaves unset, from the business's tax incentive regimes of the year "
     declarationDefaults: Report1214DeclarationDefaults!
+    " The turnover, in shekels without VAT, above which a company must attach form 6111 in this tax year, as the tax authority prints it on form 1214 next to 834. It is the same for every company. The report answers 834 (declarations.form6111Obligation) from the turnover (code 094) against it while the profile leaves 834 unset. Null for a tax year whose form 1214 is not supported yet "
+    form6111TurnoverThreshold: Int
     " The company details the DB gives for the year (business and admin business), which the report uses where the profile saves no company override "
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "

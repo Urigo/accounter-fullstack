@@ -13,7 +13,6 @@ export type * from './__generated__/shareholders.types.js';
 export type {
   IGetReport1214ProfilesByOwnerAndYearsQuery,
   IGetReport1214ProfilesByOwnerAndYearsResult,
-  IGetStoredForm6111TurnoverThresholdsQuery,
   IUpsertReport1214ProfileQuery,
 } from './__generated__/report-1214-profile.types.js';
 
@@ -58,14 +57,7 @@ export type Report1214CompanyOverridesData = Partial<
   >
 >;
 /** `declarations`: possibly partial, the report validation names missing required members. */
-/**
- * `declarations`: the form's declarations, and beside them the turnover above which form 6111 is
- * due in the profile's year (`form6111TurnoverThresholdFor`), which is not a field of the form and
- * never reaches the generator.
- */
-export type Report1214DeclarationsData = Partial<Declarations> & {
-  form6111TurnoverThreshold?: number;
-};
+export type Report1214DeclarationsData = Partial<Declarations>;
 export type Report1214PreparerData = PreparerDetails;
 export type Report1214AttachmentsData = NonNullable<Report1214Input['attachments']>;
 export type Report1214BankAccountData = NonNullable<Report1214Input['bankAccount']>;

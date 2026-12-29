@@ -52,10 +52,7 @@ import {
   checkAmountOverridesAgainstDefaults,
   defaultAmountIssues,
   excessExpensesOnForm6111Issues,
-  form6111TurnoverThresholdFor,
-  form6111TurnoverThresholdIssues,
   TURNOVER_CODE,
-  type StoredForm6111TurnoverThreshold,
 } from './report-1214-defaults.helper.js';
 import {
   amountOverrideCodes,
@@ -420,12 +417,6 @@ export interface AssembleReport1214InputParams {
    * regime information, the profile alone decides.
    */
   taxIncentives?: TaxIncentivesDerivation | null;
-  /**
-   * The form 6111 turnover thresholds stored in the business's 1214 profiles of other years
-   * (`Report1214ProfileProvider.getStoredForm6111TurnoverThresholds`): a year that stores none
-   * takes the latest earlier one. Absent: only this year's profile and the printed forms are known.
-   */
-  storedForm6111TurnoverThresholds?: ReadonlyArray<StoredForm6111TurnoverThreshold>;
 }
 
 /**
@@ -543,9 +534,7 @@ function assembleDeclarations(
 ): Declarations {
   const regime = applyRegimeDeclarationDefaults(stored, taxIncentives, year);
   issues.push(...regime.issues);
-  // the turnover threshold is kept with the declarations and is not one of the form's
   const filled: Partial<Declarations> = regime.declarations;
-  delete (filled as Report1214ProfileProto['declarations']).form6111TurnoverThreshold;
   for (const key of REQUIRED_DECLARATION_KEYS) {
     if (typeof stored[key] !== 'boolean') {
       issues.push(
@@ -704,7 +693,6 @@ export function assembleReport1214Input({
   taxData,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
-  storedForm6111TurnoverThresholds = [],
 }: AssembleReport1214InputParams): Report1214BuildResult {
   if (!supportedTaxYears().includes(year)) {
     return {
@@ -759,21 +747,14 @@ export function assembleReport1214Input({
     codeSources,
     mappingIssues,
   );
-  // 834 follows the turnover the report uses for 094 (an override of 094 included), against the
-  // year's threshold
-  const threshold = form6111TurnoverThresholdFor(year, [
-    ...storedForm6111TurnoverThresholds.filter(stored => stored.year !== year),
-    ...storedForm6111TurnoverThresholdOf(profile),
-  ]);
+  // 834 follows the turnover the report uses for 094 (an override of 094 included)
   mappingIssues.push(
     ...excessExpensesIssues(year, taxData?.tax ?? null, rows),
     ...defaultAmountIssues(rows),
-    ...form6111TurnoverThresholdIssues(year, threshold),
     ...applyForm6111ObligationDefault(
       declarations,
       (amounts as Record<string, number | undefined>)[TURNOVER_CODE],
       year,
-      threshold?.amount,
     ),
   );
 
@@ -876,41 +857,28 @@ export async function resolveReport1214TaxData({
  * admin-business identity), the stored 1214 profile and the shareholders. See
  * `assembleReport1214Input` for the mapping rules.
  */
-/** The threshold the profile stores for its own year, as a list of none or one. */
-export function storedForm6111TurnoverThresholdOf(
-  profile: Pick<Report1214ProfileProto, 'year' | 'declarations'>,
-): StoredForm6111TurnoverThreshold[] {
-  const amount = profile.declarations.form6111TurnoverThreshold;
-  return typeof amount === 'number' ? [{ year: profile.year, amount }] : [];
-}
-
 export async function buildReport1214Input(
   injector: Injector,
   ownerId: string,
   year: number,
 ): Promise<Report1214BuildResult> {
-  const [
-    business,
-    adminBusiness,
-    profileRow,
-    shareholderRows,
-    payroll,
-    taxData,
-    regimeRows,
-    storedForm6111TurnoverThresholds,
-  ] = await Promise.all([
-    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-    injector.get(Report1214ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
-    injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
-    resolveReport1214TaxData({
-      year,
-      load: () => loadAnnualTaxData(injector, ownerId, year),
-    }),
-    injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-    injector.get(Report1214ProfileProvider).getStoredForm6111TurnoverThresholdsLoader.load(ownerId),
-  ]);
+  const [business, adminBusiness, profileRow, shareholderRows, payroll, taxData, regimeRows] =
+    await Promise.all([
+      injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+      injector
+        .get(Report1214ProfileProvider)
+        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+      injector
+        .get(ShareholdersProvider)
+        .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+      injector.get(ShareholderPayrollProvider).getPayrollData(ownerId, year),
+      resolveReport1214TaxData({
+        year,
+        load: () => loadAnnualTaxData(injector, ownerId, year),
+      }),
+      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+    ]);
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -920,6 +888,5 @@ export async function buildReport1214Input(
     payroll,
     taxData,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
-    storedForm6111TurnoverThresholds,
   });
 }

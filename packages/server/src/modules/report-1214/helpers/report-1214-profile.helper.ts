@@ -320,9 +320,6 @@ export function normalizeCompanyOverrides(
   });
 }
 
-/** Far above any threshold the form will print, and within a GraphQL Int. */
-const MAX_TURNOVER_THRESHOLD = 100_000_000;
-
 export function normalizeDeclarations(
   input: Report1214DeclarationsInput,
 ): Report1214DeclarationsData {
@@ -347,15 +344,6 @@ export function normalizeDeclarations(
   }
   if (input.form6111Obligation != null) {
     declarations.form6111Obligation = form6111Obligation.toStored(input.form6111Obligation);
-  }
-  if (input.form6111TurnoverThreshold != null) {
-    const threshold = input.form6111TurnoverThreshold;
-    if (!Number.isInteger(threshold) || threshold < 1 || threshold > MAX_TURNOVER_THRESHOLD) {
-      throw badUserInput(
-        `The turnover threshold for form 6111 must be a whole amount between 1 and ${MAX_TURNOVER_THRESHOLD} (got ${threshold})`,
-      );
-    }
-    declarations.form6111TurnoverThreshold = threshold;
   }
   if (input.consolidatedReport != null) {
     declarations.consolidatedReport = consolidatedReport.toStored(input.consolidatedReport);

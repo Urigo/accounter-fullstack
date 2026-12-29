@@ -744,45 +744,6 @@ describe('assembleReport1214Input', () => {
       expect(in2025(256_410).input!.declarations.form6111Obligation).toBe('notObliged');
     });
 
-    it('uses the threshold the profile stores for the year, and keeps it out of the file', () => {
-      const answered = { ...declarationsWithout834, fewMembersCompany62A: true };
-      const { input, mappingIssues } = assemble({
-        year: 2025,
-        taxData: books(280_000),
-        profile: profile({
-          year: 2025,
-          declarations: { ...answered, form6111TurnoverThreshold: 300_000 },
-          amountOverrides: { '018': 4 },
-        }),
-        // this year's own entry in the list is not what counts: the profile is
-        storedForm6111TurnoverThresholds: [{ year: 2025, amount: 1 }],
-      });
-      expect(input!.declarations.form6111Obligation).toBe('notObliged');
-      expect(input!.declarations).not.toHaveProperty('form6111TurnoverThreshold');
-      expect(mappingIssues.map(issue => issue.message)).toContainEqual(
-        expect.stringContaining('is not above the 2025 threshold of 300000'),
-      );
-      expect(validate1214(input).errors).toEqual([]);
-    });
-
-    it('takes the latest earlier year\'s stored threshold when the year stores none, and says so', () => {
-      const answered = { ...declarationsWithout834, fewMembersCompany62A: true };
-      const { input, mappingIssues } = assemble({
-        year: 2025,
-        taxData: books(280_000),
-        profile: profile({ year: 2025, declarations: answered, amountOverrides: { '018': 4 } }),
-        storedForm6111TurnoverThresholds: [
-          { year: 2023, amount: 290_000 },
-          { year: 2026, amount: 1 },
-        ],
-      });
-      // the form of 2025 prints one, and it is the nearer year
-      expect(input!.declarations.form6111Obligation).toBe('obliged');
-      expect(mappingIssues.map(issue => issue.ruleId)).not.toContain(
-        REPORT_1214_DEFAULT_RULES.form6111TurnoverThresholdFromEarlierYear,
-      );
-    });
-
     it('is not obliged at or below the threshold', () => {
       const { input } = assemble({ taxData: books(256_410), profile: fromBooks() });
       expect(input!.declarations.form6111Obligation).toBe('notObliged');

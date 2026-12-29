@@ -460,7 +460,6 @@ export type _DeclarationsInputCovered = AssertNever<
     | FlagDeclarationKey
     | 'reportablePositions'
     | 'form6111Obligation'
-    | 'form6111TurnoverThreshold'
     | 'consolidatedReport'
     | 'familyCompany'
     | 'beneficiaryEnterprise'
@@ -492,8 +491,6 @@ export type DeclarationsValue = Partial<
 > & {
   reportablePositions?: readonly number[] | null;
   form6111Obligation?: Report1214Form6111Obligation | null;
-  /** The turnover above which form 6111 is due, as stored for the profile's year. */
-  form6111TurnoverThreshold?: number | null;
   consolidatedReport?: Report1214ConsolidatedReport | null;
   familyCompany?: { representativeFileNumber: string } | null;
   beneficiaryEnterprise?: { noticeDate: TimelessDateString } | null;
@@ -508,7 +505,6 @@ export const declarationsFormSchema = z
     answers: z.record(z.enum(TRI_STATE_KEYS), triStateSchema),
     flags: z.record(z.enum(FLAG_KEYS), z.boolean()),
     form6111Obligation: z.union([z.enum(Report1214Form6111Obligation), z.literal('')]),
-    form6111TurnoverThreshold: z.string(),
     consolidatedReport: z.union([z.enum(Report1214ConsolidatedReport), z.literal('')]),
     isFamilyCompany: z.boolean(),
     representativeFileNumber: z.string(),
@@ -524,13 +520,6 @@ export const declarationsFormSchema = z
         code: 'custom',
         path: ['representativeFileNumber'],
         message: t('1 to 9 digits'),
-      });
-    }
-    if (form.form6111TurnoverThreshold.trim() && thresholdFromForm(form) === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['form6111TurnoverThreshold'],
-        message: t('A whole amount in shekels, such as 256,410'),
       });
     }
     if (form.isBeneficiaryEnterprise && !isIsoDate(form.beneficiaryNoticeDate)) {
@@ -562,13 +551,6 @@ export const declarationsFormSchema = z
   });
 
 export type DeclarationsFormState = z.infer<typeof declarationsFormSchema>;
-
-/** The typed threshold as a number (thousands separators allowed); `undefined` when it is not one. */
-function thresholdFromForm(form: { form6111TurnoverThreshold: string }): number | undefined {
-  const digits = form.form6111TurnoverThreshold.trim().replaceAll(',', '');
-  const amount = Number(digits);
-  return /^\d{1,9}$/.test(digits) && amount >= 1 && amount <= 100_000_000 ? amount : undefined;
-}
 
 function isIsoDate(value: string): value is TimelessDateString {
   return /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
@@ -626,10 +608,6 @@ export function declarationsToForm(
       FLAG_KEYS.map(key => [key, declarations?.[key] === true || defaulted.has(key)]),
     ) as Record<FlagDeclarationKey, boolean>,
     form6111Obligation: declarations?.form6111Obligation ?? '',
-    form6111TurnoverThreshold:
-      declarations?.form6111TurnoverThreshold == null
-        ? ''
-        : String(declarations.form6111TurnoverThreshold),
     consolidatedReport: declarations?.consolidatedReport ?? '',
     isFamilyCompany: !!declarations?.familyCompany,
     representativeFileNumber: text(declarations?.familyCompany?.representativeFileNumber),
@@ -691,10 +669,6 @@ export function declarationsFormToInput(
   }
   if (form.form6111Obligation) {
     input.form6111Obligation = form.form6111Obligation;
-  }
-  const threshold = thresholdFromForm(form);
-  if (threshold !== undefined) {
-    input.form6111TurnoverThreshold = threshold;
   }
   if (form.consolidatedReport) {
     input.consolidatedReport = form.consolidatedReport;
