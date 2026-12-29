@@ -60,7 +60,7 @@ export function AnnualTurnover({ year, businessId }: Props): ReactElement {
         </h2>
         <p className="text-xs text-gray-500">
           {t(
-            'All sales and redemptions of the year, before commissions. Form 1214 reports the total in code 029, unless another amount is set there by hand.',
+            'All sales and redemptions of the year in the Bank Hapoalim accounts read into Accounter, before commissions. Add sales at other banks by hand. Form 1214 reports the total in code 029, unless another amount is set there by hand.',
           )}
         </p>
       </div>
@@ -81,7 +81,7 @@ export function AnnualTurnover({ year, businessId }: Props): ReactElement {
             <Figure label={t('Whole year (code 029)')} amount={turnover.total.raw} strong />
             <Figure
               label={t('Sale commissions (not deducted)')}
-              amount={turnover.saleCommissions.raw}
+              amount={turnover.saleCommissions?.raw ?? null}
             />
           </dl>
           {turnover.issues.length > 0 && (
@@ -106,14 +106,15 @@ function Figure({
   strong = false,
 }: {
   label: string;
-  amount: number;
+  /** null when it could not be worked out */
+  amount: number | null;
   strong?: boolean;
 }): ReactElement {
   return (
     <div>
       <dt className="text-xs text-gray-500">{label}</dt>
       <dd dir="ltr" className={cn('text-start tabular-nums', strong && 'font-semibold')}>
-        {formatWholeShekels(amount)}
+        {amount == null ? '—' : formatWholeShekels(amount)}
       </dd>
     </div>
   );

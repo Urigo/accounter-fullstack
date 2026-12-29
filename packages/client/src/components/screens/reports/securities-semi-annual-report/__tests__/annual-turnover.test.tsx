@@ -59,6 +59,12 @@ describe('AnnualTurnover', () => {
     expect(container.textContent).toContain('A mock issue');
   });
 
+  it('shows a dash for commissions that could not be worked out', () => {
+    render({ data: { securitiesAnnualTurnover: { ...TURNOVER, saleCommissions: null } } });
+
+    expect([...container.querySelectorAll('dd')].at(-1)?.textContent).toBe('—');
+  });
+
   it('shows no figure when the turnover cannot be loaded', () => {
     render({ error: new Error('mock failure') });
 

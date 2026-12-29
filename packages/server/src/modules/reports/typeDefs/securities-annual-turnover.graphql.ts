@@ -24,11 +24,11 @@ export default gql`
     secondHalf: FinancialIntAmount!
     " The year's turnover, before commissions: the two halves together. The computed amount of code 029 on form 1214 "
     total: FinancialIntAmount!
-    " The commissions the bank charged on the year's sales and redemptions, for information: the turnover is before them "
-    saleCommissions: FinancialIntAmount!
+    " The commissions the bank charged on the year's sales and redemptions, for information: the turnover is before them. Null when they could not be worked out "
+    saleCommissions: FinancialIntAmount
     " How many sales and redemptions the year has "
     saleCount: Int!
-    " What the turnover or the commissions leave out, or may have missed "
+    " What the turnover or the commissions leave out or may have missed, such as the rest of a year that has not ended or an account not read to its end, and where the year differs from the half-year reports "
     issues: [SecuritiesSemiAnnualIssue!]!
   }
 `;

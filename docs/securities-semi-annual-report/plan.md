@@ -308,7 +308,12 @@ only.
 
 - It reads the sales with `collectHalfDisposals`, over the whole year, so it stands on the same
   basis as the two halves. It can differ from the halves as filed only when a sale of the first half
-  is cancelled more than 10 days into the second: the year drops that sale.
+  is cancelled more than 10 days into the second: the year drops that sale. An issue then says which
+  half differs, and by how much.
+- It warns when the year has not ended, and when an account that was active in the year is not known
+  to have been read up to its end (`SecurityAccountCoverageProvider`: the later of the last recorded
+  scrape and the last execution). A scrape is recorded with the holdings, so it does not prove that
+  the executions of a long gap before it were read too. Sales at other banks cannot be detected.
 - It is before commissions, like the half-year turnover. The commissions of the same sales are shown
   next to it, because form 1325 states each sale's consideration after them. The accountant is still
   to confirm which one code 029 takes, and that money-market fund redemptions count.

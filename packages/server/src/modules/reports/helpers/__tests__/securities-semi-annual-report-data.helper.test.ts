@@ -248,7 +248,7 @@ describe('collectHalfDisposals', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         executionId: 'cancellation',
-        message: expect.stringContaining('matches no sale in the half'),
+        message: expect.stringContaining('matches no sale in the period'),
       }),
     ]);
   });

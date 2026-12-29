@@ -23,14 +23,13 @@ export const securitiesAnnualTurnoverResolvers: ReportsModule.Resolvers = {
       } else {
         ({ ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext());
       }
-      const adminContext = await injector
-        .get(AdminContextProvider)
-        .adminContextByOwnerIdLoader.load(ownerId);
-      if (!adminContext) {
+      const localCurrency = await injector
+        .get(ScopeProvider)
+        .getBusinessPreference(ownerId, 'defaultLocalCurrency');
+      if (!localCurrency) {
         throw new GraphQLError(`No admin context is set for business ${ownerId}`);
       }
 
-      const localCurrency = adminContext.defaultLocalCurrency;
       const turnover = await collectSecuritiesAnnualTurnover(injector, {
         ownerId,
         year,
@@ -45,7 +44,7 @@ export const securitiesAnnualTurnoverResolvers: ReportsModule.Resolvers = {
         firstHalf: int(turnover.firstHalf),
         secondHalf: int(turnover.secondHalf),
         total: int(turnover.total),
-        saleCommissions: int(turnover.saleCommissions),
+        saleCommissions: turnover.saleCommissions == null ? null : int(turnover.saleCommissions),
         saleCount: turnover.saleCount,
         issues: turnover.issues.map((issue, index) => ({
           id: `${id}:issue:${index}`,

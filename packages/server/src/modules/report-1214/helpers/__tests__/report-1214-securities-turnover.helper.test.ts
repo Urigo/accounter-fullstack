@@ -26,6 +26,8 @@ const turnoverOf = (overrides: Partial<SecuritiesAnnualTurnover> = {}): Securiti
   saleCount: 4,
   unpricedSaleCount: 0,
   unmatchedCancellationCount: 0,
+  yearEnded: true,
+  staleAccountCount: 0,
   issues: [],
   ...overrides,
 });
@@ -79,6 +81,26 @@ describe('securitiesTurnoverIssues', () => {
     expect(securitiesTurnoverIssues(YEAR, none, [row('OVERRIDE', 100)])).toEqual([]);
   });
 
+  it('warns about a computed amount of a year that has not ended', () => {
+    const running = turnoverOf({ yearEnded: false });
+    const incomplete = expect.objectContaining({
+      ruleId: 'accounter.amounts.securitiesTurnoverIncomplete',
+      severity: 'warning',
+    });
+    expect(securitiesTurnoverIssues(YEAR, running, [row('COMPUTED', 13_500)])).toEqual([
+      incomplete,
+    ]);
+    expect(securitiesTurnoverIssues(YEAR, running, [row('OVERRIDE', 13_500)])).toEqual([]);
+    expect(securitiesTurnoverIssues(YEAR, running, [])).toEqual([]);
+  });
+
+  it('warns about accounts not read to the end of the year, unless an amount is set by hand', () => {
+    const stale = turnoverOf({ staleAccountCount: 1 });
+    expect(securitiesTurnoverIssues(YEAR, stale, [row('COMPUTED', 13_500)])).toHaveLength(1);
+    expect(securitiesTurnoverIssues(YEAR, stale, [])).toHaveLength(1);
+    expect(securitiesTurnoverIssues(YEAR, stale, [row('OVERRIDE', 13_500)])).toEqual([]);
+  });
+
   it('warns about sales left out, even when no amount is left', () => {
     const issues = securitiesTurnoverIssues(
       YEAR,
@@ -93,9 +115,8 @@ describe('securitiesTurnoverIssues', () => {
 });
 
 describe('loadReport1214SecuritiesTurnover', () => {
-  const load = vi.fn(async (): Promise<unknown> => ({ defaultLocalCurrency: Currency.Ils }));
   const injector = {
-    get: () => ({ adminContextByOwnerIdLoader: { load } }),
+    get: () => ({ getBusinessPreference: async () => Currency.Ils }),
   } as unknown as Injector;
 
   beforeEach(() => {

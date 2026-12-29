@@ -1,5 +1,5 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency, SecurityTradeType } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
@@ -8,6 +8,7 @@ import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.pro
 import { securityExecutionEventDate } from '../../../foreign-securities/helpers/security-event-date.helper.js';
 import { tradeTypeToRaw } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityAccountCoverageProvider } from '../../../foreign-securities/providers/security-account-coverage.provider.js';
 import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
@@ -73,7 +74,26 @@ const buy = execution('buy', SecurityTradeType.Buy, BUY_DAY, {
 const sell = (id: string, date: TimelessDateString, overrides?: Partial<SecurityExecutionRow>) =>
   execution(id, SecurityTradeType.Sell, date, overrides);
 
-function collect(executions: SecurityExecutionRow[]) {
+const accountReadUntil = (last_read_date: TimelessDateString) => ({
+  bank_number: 12,
+  branch_number: 600,
+  account_number: 111_111,
+  last_read_date,
+});
+
+function collect(
+  executions: SecurityExecutionRow[],
+  {
+    accounts = [accountReadUntil('2026-01-20')],
+    getExchangeRates = async (_from: Currency, _to: Currency, date: TimelessDateString) => {
+      const rate = RATES[date];
+      if (rate == null) {
+        throw new ExchangeRateNotAvailableError(`No mock rate for ${date}`);
+      }
+      return rate;
+    },
+  } = {},
+) {
   const all = [buy, ...executions];
   const providers = new Map<unknown, unknown>([
     [
@@ -105,16 +125,9 @@ function collect(executions: SecurityExecutionRow[]) {
     ],
     [
       ExchangeProvider,
-      {
-        getExchangeRates: async (_from: Currency, _to: Currency, date: TimelessDateString) => {
-          const rate = RATES[date];
-          if (rate == null) {
-            throw new ExchangeRateNotAvailableError(`No mock rate for ${date}`);
-          }
-          return rate;
-        },
-      },
+      { getExchangeRates },
     ],
+    [SecurityAccountCoverageProvider, { getAccountsLastReadDates: async () => accounts }],
     [
       PriceIndexesProvider,
       {
@@ -136,6 +149,14 @@ function collect(executions: SecurityExecutionRow[]) {
 }
 
 describe('collectSecuritiesAnnualTurnover', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-02-01T12:00:00Z'), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it('adds up the sales and redemptions of the year, by the half of their trade date', async () => {
     const turnover = await collect([
       sell('before', '2024-12-31'),
@@ -154,6 +175,8 @@ describe('collectSecuritiesAnnualTurnover', () => {
       saleCount: 4,
       unpricedSaleCount: 0,
       unmatchedCancellationCount: 0,
+      yearEnded: true,
+      staleAccountCount: 0,
       issues: [],
     });
   });
@@ -183,7 +206,51 @@ describe('collectSecuritiesAnnualTurnover', () => {
       }),
     ]);
 
-    expect(turnover).toMatchObject({ total: 0, saleCount: 0, issues: [] });
+    expect(turnover).toMatchObject({ total: 0, saleCount: 0, unmatchedCancellationCount: 0 });
+    // the first half's report still counts it: 1,000 × 3.6
+    expect(turnover.issues).toEqual([
+      { message: expect.stringContaining('The turnover of the first half is 0 here but 3600 in') },
+    ]);
+  });
+
+  it('agrees with the half-year reports on a sale cancelled within its half', async () => {
+    const turnover = await collect([
+      sell('march', '2025-03-12'),
+      sell('cancellation', '2025-03-12', {
+        is_cancel_transaction: 'כן',
+        net_value_trade_currency: '-1000',
+        net_value_settlement_currency: '-1000',
+      }),
+      sell('july', '2025-07-01'),
+    ]);
+
+    expect(turnover).toMatchObject({ total: 3300, saleCount: 1, issues: [] });
+  });
+
+  it('says that the year has not ended, whatever day its accounts were read', async () => {
+    vi.setSystemTime(new Date('2025-12-31T12:00:00Z'));
+    const turnover = await collect([sell('march', '2025-03-12')], {
+      accounts: [accountReadUntil('2025-03-12')],
+    });
+
+    expect(turnover).toMatchObject({ total: 3600, yearEnded: false, staleAccountCount: 0 });
+    expect(turnover.issues).toEqual([
+      { message: '2025 has not ended yet, so the turnover is only of the sales so far' },
+    ]);
+  });
+
+  it('reports an account that was not read up to the end of the year', async () => {
+    const turnover = await collect([sell('march', '2025-03-12')], {
+      accounts: [
+        accountReadUntil('2025-08-01'),
+        { ...accountReadUntil('2025-12-31'), account_number: 222_222 },
+      ],
+    });
+
+    expect(turnover).toMatchObject({ total: 3600, yearEnded: true, staleAccountCount: 1 });
+    expect(turnover.issues).toEqual([
+      { message: expect.stringContaining('account 600-111111 was read after 2025-08-01') },
+    ]);
   });
 
   it('reports a cancellation that matches no sale of the year', async () => {
@@ -196,7 +263,9 @@ describe('collectSecuritiesAnnualTurnover', () => {
     ]);
 
     expect(turnover).toMatchObject({ total: 0, unmatchedCancellationCount: 1 });
-    expect(turnover.issues).toEqual([expect.objectContaining({ executionId: 'cancellation' })]);
+    expect(turnover.issues).toEqual([
+      { executionId: 'cancellation', message: expect.stringContaining('matches no sale in the period') },
+    ]);
   });
 
   it('reports a sale it cannot price, and keeps one the bank prices in shekels', async () => {
@@ -228,6 +297,32 @@ describe('collectSecuritiesAnnualTurnover', () => {
 
     // 20.4 + 10 × 3.30
     expect(turnover).toMatchObject({ total: 6900, saleCommissions: 53, issues: [] });
+  });
+
+  it('keeps the turnover when working out the commissions fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    // priced on its payment date, while the commission takes the rate of the trade date
+    const turnover = await collect(
+      [
+        execution('redeemed', SecurityTradeType.Redemption, '2025-06-30', {
+          payment_date: '2025-07-01',
+          commissions_currency: USD_LABEL,
+          trade_commission_value_trade_currency: '10',
+        }),
+      ],
+      {
+        getExchangeRates: async (_from, _to, date) => {
+          if (date === '2025-06-30') {
+            throw new Error('mock failure');
+          }
+          return RATES[date];
+        },
+      },
+    );
+
+    expect(turnover).toMatchObject({ total: 3300, saleCount: 1, saleCommissions: null });
+    expect(turnover.issues.at(-1)?.message).toContain('commissions on the year');
   });
 
   it('reports a commission it cannot convert or read', async () => {
