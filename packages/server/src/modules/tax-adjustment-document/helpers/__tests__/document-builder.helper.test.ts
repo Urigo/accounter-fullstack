@@ -127,6 +127,36 @@ describe('buildDocument: the table', () => {
   });
 });
 
+describe('buildDocument: prior-period adjustments', () => {
+  const rowsWith = (priorPeriodAdjustments: number) =>
+    buildDocument(
+      documentInput({
+        amounts: {
+          ...AMOUNTS,
+          priorPeriodAdjustments,
+          taxableIncome: AMOUNTS.taxableIncome + priorPeriodAdjustments,
+        },
+      }),
+    ).table.rows;
+
+  it('prints expenses of earlier years with the amounts added, and income with those deducted', () => {
+    for (const [amount, heading] of [
+      [700, 'addHeading'],
+      [-700, 'deductHeading'],
+    ] as const) {
+      const rows = rowsWith(amount);
+      const index = rows.findIndex(row => row.key === 'priorPeriodAdjustments');
+      expect(rows[index]).toMatchObject({ label: 'התאמות בגין שנים קודמות' });
+      expect(rows.slice(0, index).findLast(row => row.key.endsWith('Heading'))?.key).toBe(heading);
+    }
+  });
+
+  it('prints no row in a year without any', () => {
+    expect(rowsWith(0)).toEqual(buildDocument(documentInput({ amounts: AMOUNTS })).table.rows);
+    expect(rowsWith(0).map(row => row.key)).not.toContain('priorPeriodAdjustments');
+  });
+});
+
 describe('buildDocument: donations', () => {
   // the tax report's taxable income includes them, as line 500 of form 6111 does
   const DONATIONS = { ...AMOUNTS, donations: 700, taxableIncome: AMOUNTS.taxableIncome + 700 };

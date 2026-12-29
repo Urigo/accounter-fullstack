@@ -190,6 +190,7 @@ export const REPORTS: ReportDefinition[] = [
             reserves ${COMMENTARY}
             nontaxableLinkage ${COMMENTARY}
             donations ${COMMENTARY}
+            priorPeriodAdjustments ${COMMENTARY}
             securitiesFairValue ${COMMENTARY}
             capitalLoss ${AMOUNT}
             capitalLossOffset ${AMOUNT}

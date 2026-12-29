@@ -101,6 +101,8 @@ export type DocumentAmounts = {
   securitiesFairValue: number;
   /** the amount form 6111 adds back on line 183; a net refund is negative */
   donations: number;
+  /** expenses that belong to an earlier tax year, less income that does */
+  priorPeriodAdjustments: number;
   /** the income taxed at `taxRate` */
   taxableIncome: number;
   /** a fraction: 0.23 */
@@ -142,6 +144,7 @@ const ADJUSTMENTS: ReadonlyArray<{ key: LabelKey; amount: (amounts: DocumentAmou
     { key: 'reserves', amount: amounts => amounts.reserves },
     { key: 'nontaxableLinkage', amount: amounts => amounts.nontaxableLinkage },
     { key: 'donations', amount: amounts => amounts.donations },
+    { key: 'priorPeriodAdjustments', amount: amounts => amounts.priorPeriodAdjustments },
     { key: 'securitiesFairValue', amount: amounts => amounts.securitiesFairValue },
   ];
 

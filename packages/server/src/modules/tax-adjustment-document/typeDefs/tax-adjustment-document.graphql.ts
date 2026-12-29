@@ -198,7 +198,7 @@ export default gql`
 
   " A line of the tax adjustment table "
   type TaxAdjustmentDocumentRow {
-    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, donations, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate "
+    " the line's key, the same every year: profit, addHeading, deductHeading, an adjustment (rndByRecords, rndForTax, fines, untaxableGifts, businessTripsExcess, salaryExcess, reserves, nontaxableLinkage, donations, priorPeriodAdjustments, securitiesFairValue), addTotal, deductTotal, taxableIncome, splitHeading, incomeAtTaxRate or incomeAtSpecialTaxRate "
     key: String!
     " what kind of line it is "
     kind: TaxAdjustmentDocumentRowKind!

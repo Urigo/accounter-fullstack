@@ -56,6 +56,7 @@ export async function loadDocumentInput(
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
       // what `getShaam6111Data` gives line 183
       donations: taxAmounts.donations.amount,
+      priorPeriodAdjustments: taxAmounts.priorPeriodAdjustments.amount,
       taxableIncome: taxAmounts.taxableIncomeAmount,
       taxRate: taxAmounts.taxRate,
       specialTaxableIncome: taxAmounts.specialTaxableIncome.amount,

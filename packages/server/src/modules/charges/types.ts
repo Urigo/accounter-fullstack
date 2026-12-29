@@ -41,6 +41,7 @@ export type FinancialChargesGenerationResultProto = {
 
 export type * from './__generated__/charges.types.js';
 export type * from './__generated__/charge-spread.types.js';
+export type * from './__generated__/charge-prior-period.types.js';
 export type * from './__generated__/charge-discussions.types.js';
 // Both generated files declare it; name one so the two star re-exports don't collide.
 export type { NumberOrString } from './__generated__/charges.types.js';

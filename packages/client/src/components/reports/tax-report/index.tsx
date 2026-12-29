@@ -84,6 +84,13 @@ const taxReportQuery = graphql`
           }
           ...ReportCommentaryRow_commentary
         }
+        priorPeriodAdjustments {
+          amount {
+            raw
+            formatted
+          }
+          ...ReportCommentaryRow_commentary
+        }
         securitiesFairValue {
           amount {
             formatted
@@ -184,6 +191,12 @@ const taxReportQuery = graphql`
           }
         }
         donations {
+          amount {
+            raw
+            formatted
+          }
+        }
+        priorPeriodAdjustments {
           amount {
             raw
             formatted
@@ -340,6 +353,9 @@ const TaxReportScreen = (): ReactElement => {
   // most years have none: the line shows only when one of the years has
   const hasDonations = [...(report ? [report] : []), ...referenceYearsData].some(
     yearReport => yearReport.donations.amount.raw !== 0,
+  );
+  const hasPriorPeriodAdjustments = [...(report ? [report] : []), ...referenceYearsData].some(
+    yearReport => yearReport.priorPeriodAdjustments.amount.raw !== 0,
   );
 
   return (
@@ -567,6 +583,23 @@ const TaxReportScreen = (): ReactElement => {
                       </TableRow>
                     )}
                     commentaryData={report.donations}
+                  />
+                )}
+                {hasPriorPeriodAdjustments && (
+                  <ReportCommentaryRow
+                    dataRow={button => (
+                      <TableRow data-testid="tax-report-prior-period">
+                        <TableCell>{t('Prior-period adjustments')}</TableCell>
+                        <TableCell>{report.priorPeriodAdjustments.amount.formatted}</TableCell>
+                        <TableHead>{button}</TableHead>
+                        {referenceYearsData.map(report => (
+                          <TableCell key={report.year}>
+                            {report.priorPeriodAdjustments.amount.formatted}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    )}
+                    commentaryData={report.priorPeriodAdjustments}
                   />
                 )}
                 <ReportCommentaryRow

@@ -48,6 +48,8 @@ export default gql`
     nontaxableLinkage: ReportCommentary!
     " donations (תרומות), added back: the admin context's donations tax category, the amount form 6111 reports on line 183; a net refund is negative. They earn donationsTaxCredit instead "
     donations: ReportCommentary!
+    " prior-period adjustments: the income and expenses booked in the year by charges that belong to an earlier tax year (Charge.priorPeriodYear), taken out of taxable income: an expense as a positive amount, an income as a negative one. Their records are in no other adjustment, nor in the R&D spread of this year or the next two "
+    priorPeriodAdjustments: ReportCommentary!
     " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
     securitiesFairValue: ReportCommentary!
 

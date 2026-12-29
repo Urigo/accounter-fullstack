@@ -16,6 +16,7 @@ export const NO_AMOUNTS: DocumentAmounts = {
   nontaxableLinkage: 0,
   securitiesFairValue: 0,
   donations: 0,
+  priorPeriodAdjustments: 0,
   taxableIncome: 0,
   taxRate: 0.23,
   specialTaxableIncome: 0,

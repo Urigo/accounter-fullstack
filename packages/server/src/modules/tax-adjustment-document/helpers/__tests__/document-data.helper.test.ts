@@ -27,6 +27,7 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
         nontaxableLinkage: line,
         securitiesFairValue: line,
         donations: { amount: 150, records: [] },
+        priorPeriodAdjustments: { amount: 40, records: [] },
         specialTaxableIncome: line,
         securitiesCapitalResult: line,
         unsummarisedBusinessTrips: ['Example trip'],
@@ -40,6 +41,15 @@ vi.mock('../../../reports/helpers/annual-tax-data.helper.js', () => {
 });
 
 describe('loadDocumentInput', () => {
+  it('takes the prior-period adjustments from the tax report', async () => {
+    const { amounts } = await loadDocumentInput({} as Injector, {
+      ownerId: 'owner',
+      year: 2025,
+      settings: readySettings(2025),
+    });
+    expect(amounts.priorPeriodAdjustments).toBe(40);
+  });
+
   it("passes on the tax report's warnings, without its notes", async () => {
     const { warnings } = await loadDocumentInput({} as Injector, {
       ownerId: 'owner',

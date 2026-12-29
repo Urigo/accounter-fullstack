@@ -879,6 +879,11 @@ export type Shaam6111TaxAdjustmentInputs = {
   depreciation?: number;
   /** Donations booked as expenses (positive add-back). */
   donations?: number;
+  /**
+   * Income and expenses booked in the year that belong to an earlier tax year: an expense as a
+   * positive amount, an income as a negative one. Optional: 0 when absent.
+   */
+  priorPeriodAdjustments?: number;
   /** Manual amounts per line, which replace the computed ones; totals are recomputed. */
   overrides?: ReadonlyMap<number, number>;
   /** Taxable income at the company's own (possibly preferred) rate. */
@@ -933,9 +938,9 @@ export function excessExpensesAddBack(amounts: {
  *   taxable income (a net credit is a deduction in 200)
  * - 183 הוצאות בגין תרומות: donations (a net refund is a deduction in 200)
  * - 190 הוצאות אחרות לתיאום: every other addition: the R&D expenses of the books, fines,
- *   non-deductible gifts, an unrealized securities loss
+ *   non-deductible gifts, an unrealized securities loss, expenses of earlier tax years
  * - 200 הכנסות אחרות לתיאום: every deduction: the section 20A R&D deduction, non-taxable linkage
- *   income, an unrealized securities gain, a refund of excess expenses
+ *   income, an unrealized securities gain, a refund of excess expenses, income of earlier tax years
  * - 100 = 6666 when that only differs from the books by rounding; the difference joins 190 / 200
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
@@ -971,6 +976,7 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     inputs.nontaxableLinkage - taxDebtFinancing,
     (inputs.donations ?? 0) - donations,
     inputs.securitiesFairValue ?? 0,
+    inputs.priorPeriodAdjustments ?? 0,
     // the books' profit is what the tax is computed on: carry the rounding difference along
     inputs.profitBeforeTax - accountingProfit,
   ];

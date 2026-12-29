@@ -86,6 +86,7 @@ export const taxReport: ResolverFn<
       reserves,
       nontaxableLinkage,
       donations,
+      priorPeriodAdjustments,
       securitiesFairValue,
       taxableIncomeAmount,
       taxRate,
@@ -135,6 +136,7 @@ export const taxReport: ResolverFn<
       reserves,
       nontaxableLinkage,
       donations,
+      priorPeriodAdjustments,
       securitiesFairValue,
 
       taxableIncome: taxableIncomeAmount,
@@ -247,6 +249,15 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
     return {
       amount: formatFinancialAmount(parent.donations.amount, defaultLocalCurrency),
       records: parent.donations.records,
+    };
+  },
+  priorPeriodAdjustments: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return {
+      amount: formatFinancialAmount(parent.priorPeriodAdjustments.amount, defaultLocalCurrency),
+      records: parent.priorPeriodAdjustments.records,
     };
   },
   securitiesFairValue: async (parent, _, { injector }) => {

@@ -15,6 +15,7 @@ import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expense
 import { SalaryReimbursementsProvider } from '../../payroll/providers/salary-reimbursements.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
+import { ChargePriorPeriodProvider } from '../providers/charge-prior-period.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import { deleteCharges } from './delete-charges.helper.js';
 
@@ -78,7 +79,8 @@ async function moveChargeRecords(
  * discussions included, then deletes them.
  *
  * Refused with `LedgerLockError` when it would change a locked ledger record (see
- * `LedgerProvider.assertMergeOfChargesLeavesLockedRecords`).
+ * `LedgerProvider.assertMergeOfChargesLeavesLockedRecords`), and when the charges are not marked as
+ * belonging to the same earlier tax year.
  *
  * One transaction: if any step fails — a move, or deleting a merged charge (say, a row elsewhere
  * still references it) — nothing is moved and nothing is deleted. Called inside a caller's own
@@ -105,6 +107,9 @@ export const mergeChargesExecutor = async (
       await injector
         .get(LedgerProvider)
         .assertMergeOfChargesLeavesLockedRecords(baseChargeID, chargeIdsToMerge, client);
+      await injector
+        .get(ChargePriorPeriodProvider)
+        .assertMergeOfChargesKeepsPriorPeriod([baseChargeID, ...chargeIdsToMerge], client);
 
       for (const id of chargeIdsToMerge) {
         await moveChargeRecords(id, baseChargeID, injector, client);

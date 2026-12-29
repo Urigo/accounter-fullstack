@@ -8,6 +8,7 @@ import { BusinessTripAttendeesProvider } from '../../business-trips/providers/bu
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
+import { ChargePriorPeriodProvider } from '../../charges/providers/charge-prior-period.provider.js';
 import { computeDonationsTaxCredit } from '../../corporate-taxes/helpers/donations-tax-credit.helper.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { ClassificationHistoryProvider } from '../../financial-entities/providers/classification-history.provider.js';
@@ -28,7 +29,12 @@ import {
   FilteringOptions,
   recordsByFinancialEntityIdAndSortCodeValidations,
 } from './misc.helper.js';
-import { DecoratedLedgerRecord, getProfitLossReportAmounts } from './profit-and-loss.helper.js';
+import { splitPriorPeriodRecords } from './prior-period.helper.js';
+import {
+  DecoratedLedgerRecord,
+  getProfitLossReportAmounts,
+  PROFIT_LOSS_SORT_CODES,
+} from './profit-and-loss.helper.js';
 
 /**
  * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
@@ -141,8 +147,20 @@ export async function calculateYearTax(
     [year, sortCodeTaxTreatments.RESERVES],
   ]);
 
+  // What the marked charges book for an earlier year is no income or expense of these years for
+  // tax: it is taken out whole, and every other adjustment is of the rest only, so that nothing
+  // is added back twice. The books' profit stays the starting point.
+  const priorPeriod = splitPriorPeriodRecords(
+    [year - 2, year - 1, year],
+    decoratedLedgerByYear,
+    profitLossByYear,
+    await injector
+      .get(ChargePriorPeriodProvider)
+      .getYearsByOwnerIdLoader.load(ownerAdminContext.ownerId),
+  );
+
   const researchAndDevelopment = researchAndDevelopmentForTax(
-    profitAndLoss.researchAndDevelopmentExpenses,
+    priorPeriod.profitLossForTax(year).researchAndDevelopmentExpenses,
     year,
     sortCodeTaxTreatments.RESERVES,
   );
@@ -150,20 +168,21 @@ export async function calculateYearTax(
   const taxableCumulativeResearchAndDevelopment =
     calculateCumulativeRnDExpenses(
       year,
-      decoratedLedgerByYear,
+      priorPeriod.ledgerForTax,
       rndYear => reservesByYear.get(rndYear) ?? sortCodeTaxTreatments.RESERVES,
-      profitLossByYear,
+      priorPeriod.profitLossByYearForTax,
     ) / 3;
 
   const taxAmounts = await calculateTaxAmounts(
     injector,
     year,
-    decoratedLedgerRecords,
+    priorPeriod.ledgerForTax.get(year) ?? [],
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
     sortCodeTaxTreatments,
     ownerAdminContext,
+    priorPeriod.recordsOfPriorPeriods(year),
   );
 
   return {
@@ -192,6 +211,11 @@ export async function calculateTaxAmounts(
   sortCodeTaxTreatments?: SortCodeTaxTreatments,
   /** The reported business's admin context; defaults to the session's active business */
   adminContext?: AdminContext,
+  /**
+   * The year's records that belong to an earlier year. They are in `profitBeforeTaxAmount` but not
+   * in `decoratedLedgerRecords`: they are taken out of the profit whole, and adjusted for nothing else
+   */
+  priorPeriodRecords: DecoratedLedgerRecord[] = [],
 ) {
   const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext);
   const ownerId = ownerAdminContext.ownerId.toLowerCase();
@@ -419,6 +443,12 @@ export async function calculateTaxAmounts(
     securitiesIncomeFilter,
   ]);
 
+  // An expense of an earlier year is added back and an income of one deducted
+  const [priorPeriodAdjustments] = recordsByFinancialEntityIdAndSortCodeValidations(
+    priorPeriodRecords,
+    [{ rule: (_, sortCode) => PROFIT_LOSS_SORT_CODES.includes(sortCode), negate: true }],
+  );
+
   let businessTripsExcessExpensesAmount = 0;
   // A trip whose summary reports errors (no tax variables for its dates, a flight without a
   // class, ...) has no total row, or one that lacks a part. A trip without attendee dates that has
@@ -512,6 +542,7 @@ export async function calculateTaxAmounts(
     reserves.amount +
     nontaxableLinkage.amount +
     donations.amount +
+    priorPeriodAdjustments.amount +
     securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
@@ -583,6 +614,7 @@ export async function calculateTaxAmounts(
     fines,
     untaxableGifts,
     donations,
+    priorPeriodAdjustments,
     businessTripsExcessExpensesAmount,
     unsummarisedBusinessTrips,
     yearEndBusinessTripsLeftOut: yearEnd.leftOut,
