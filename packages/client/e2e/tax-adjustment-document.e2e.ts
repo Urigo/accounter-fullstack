@@ -97,7 +97,7 @@ test('tax adjustment document: started, computed from the ledger, and printed on
   // The checks say what a person still has to do, and that the figures add up.
   await page.getByRole('tab', { name: /^Checks/ }).click();
   const checks = page.getByTestId('document-checks');
-  await expect(checks).toContainText('A person has not reviewed the covering letter');
+  await expect(checks).toContainText('A person has not reviewed the texts of the document');
   await expect(checks).toContainText('The printed figures add up to their printed totals.');
   await expect(checks).toContainText(
     'The profit with the adjustments comes to the tax report’s taxable income.',
