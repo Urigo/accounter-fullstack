@@ -1476,57 +1476,107 @@ describe('FinancialStatements', () => {
     });
   });
 
-  it('offers to read the stored settings when they changed since they were read', async () => {
+  describe('a save refused because the settings changed since they were read', () => {
     const changed =
       'The settings of the financial statements of 2025 were changed since they were read; read them again and make your change to what they are now.';
-    answer(info());
-    saveMock.mockResolvedValue({ saved: null, refusal: [changed] });
-    window.confirm ??= () => true;
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const el = await render(<FinancialStatements />);
-    const cash = () => byTestId(el, 'label-cash') as HTMLInputElement;
-    await typeInto(cash(), 'קופה');
-    await click(byTestId(el, 'save-settings'));
+    const cash = (el: HTMLElement) => byTestId(el, 'label-cash') as HTMLInputElement;
+    const customers = (el: HTMLElement) => byTestId(el, 'label-customers') as HTMLInputElement;
+    /** What someone else saved meanwhile, from the next read on */
+    const someoneElseSaves = (change: (settings: StatementsSettings) => void) => {
+      const theirs = settingsFixture();
+      change(theirs);
+      answer(info({ settings: serializeSettings(theirs), updatedAt: '2026-05-01T08:00:00.000Z' }));
+    };
+    const acceptSaves = () =>
+      saveMock.mockImplementation(async ({ settings }: { settings: string }) => ({
+        saved: info({ settings, updatedAt: '2026-05-01T09:00:00.000Z' }),
+        refusal: null,
+      }));
 
-    // its own choice, not a list of problems; nothing was sent again, and the draft is whole
-    const conflict = byTestId(el, 'save-conflict');
-    expect(conflict.textContent).toContain(changed);
-    expect(el.querySelector('[data-testid="save-refusal"]')).toBeNull();
-    expect(saveMock).toHaveBeenCalledTimes(1);
-    expect(cash().value).toBe('קופה');
-    expect(byTestId(el, 'unsaved')).toBeTruthy();
+    /** The label of the cash row is typed, and its save refused */
+    async function refusedSave(): Promise<HTMLElement> {
+      answer(info());
+      saveMock.mockResolvedValue({ saved: null, refusal: [changed] });
+      const el = await render(<FinancialStatements />);
+      await typeInto(cash(el), 'קופה');
+      await click(byTestId(el, 'save-settings'));
+      // its own choice, not a list of problems; nothing was sent again, and the draft is whole
+      expect(byTestId(el, 'save-conflict').textContent).toContain(changed);
+      expect(el.querySelector('[data-testid="save-refusal"]')).toBeNull();
+      expect(saveMock).toHaveBeenCalledTimes(1);
+      expect(cash(el).value).toBe('קופה');
+      expect(byTestId(el, 'unsaved')).toBeTruthy();
+      return el;
+    }
 
-    // reading drops unsaved changes, so it asks; a no changes nothing
-    const theirs = settingsFixture();
-    theirs.statements.balanceSheet[1]!.label = 'מזומנים של מישהו אחר';
-    answer(info({ settings: serializeSettings(theirs), updatedAt: '2026-05-01T08:00:00.000Z' }));
-    await click(byTestId(el, 'read-stored'));
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm.mock.calls[0]![0]).toContain('your unsaved changes are lost');
-    expect(cash().value).toBe('קופה');
+    it('adds what the other person saved to the draft, and the next save holds both', async () => {
+      const el = await refusedSave();
+      someoneElseSaves(theirs => {
+        theirs.statements.balanceSheet[2]!.label = 'לקוחות של מישהו אחר';
+      });
+      await click(byTestId(el, 'merge-stored'));
+      expect(cash(el).value).toBe('קופה');
+      expect(customers(el).value).toBe('לקוחות של מישהו אחר');
+      expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+      expect(byTestId(el, 'settings-merged').textContent).toContain('nothing is saved yet');
+      expect(el.querySelector('[data-testid="merge-conflicts"]')).toBeNull();
+      // nothing is sent until the person saves
+      expect(saveMock).toHaveBeenCalledTimes(1);
+      expect(byTestId(el, 'unsaved')).toBeTruthy();
 
-    // keep editing closes the choice and keeps the draft
-    await click(byTestId(el, 'keep-editing'));
-    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
-    expect(cash().value).toBe('קופה');
+      acceptSaves();
+      await click(byTestId(el, 'save-settings'));
+      const sent = saveMock.mock.calls.at(-1)![0];
+      expect(sent.expectedUpdatedAt).toBe('2026-05-01T08:00:00.000Z');
+      expect(
+        (JSON.parse(sent.settings) as StatementsSettings).statements.balanceSheet
+          .slice(1, 3)
+          .map(row => row.label),
+      ).toEqual(['קופה', 'לקוחות של מישהו אחר']);
+      expect(byTestId(el, 'all-saved')).toBeTruthy();
+      expect(el.querySelector('[data-testid="settings-merged"]')).toBeNull();
+    });
 
-    // saved again it is refused again; this time the stored settings are read
-    await click(byTestId(el, 'save-settings'));
-    confirm.mockReturnValue(true);
-    await click(byTestId(el, 'read-stored'));
-    expect(cash().value).toBe('מזומנים של מישהו אחר');
-    expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
-    expect(byTestId(el, 'all-saved')).toBeTruthy();
+    it('shows the other text where both changed the same one, until it is closed', async () => {
+      const el = await refusedSave();
+      someoneElseSaves(theirs => {
+        theirs.statements.balanceSheet[1]!.label = 'מזומנים של מישהו אחר';
+      });
+      await click(byTestId(el, 'merge-stored'));
+      expect(cash(el).value).toBe('קופה');
+      const listed = () => el.querySelector('[data-testid="merge-conflicts"]')?.textContent;
+      expect(listed()).toContain('מזומנים של מישהו אחר');
+      acceptSaves();
+      await click(byTestId(el, 'save-settings'));
+      expect(listed()).toContain('מזומנים של מישהו אחר');
+      await click(byTestId(el, 'close-merged'));
+      expect(listed()).toBeUndefined();
+    });
 
-    // and the next save is a change of what was read now
-    saveMock.mockImplementation(async ({ settings }: { settings: string }) => ({
-      saved: info({ settings, updatedAt: '2026-05-01T09:00:00.000Z' }),
-      refusal: null,
-    }));
-    await typeInto(cash(), 'מזומנים');
-    await click(byTestId(el, 'save-settings'));
-    expect(saveMock.mock.calls.at(-1)![0]).toMatchObject({
-      expectedUpdatedAt: '2026-05-01T08:00:00.000Z',
+    it('drops the draft only when asked to, and after a yes', async () => {
+      window.confirm ??= () => true;
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const el = await refusedSave();
+      someoneElseSaves(theirs => {
+        theirs.statements.balanceSheet[1]!.label = 'מזומנים של מישהו אחר';
+      });
+      await click(byTestId(el, 'read-stored'));
+      expect(confirm.mock.calls[0]![0]).toContain('your unsaved changes are lost');
+      expect(cash(el).value).toBe('קופה');
+
+      confirm.mockReturnValue(true);
+      await click(byTestId(el, 'read-stored'));
+      expect(cash(el).value).toBe('מזומנים של מישהו אחר');
+      expect(el.querySelector('[data-testid="save-conflict"]')).toBeNull();
+      expect(byTestId(el, 'all-saved')).toBeTruthy();
+
+      // and the next save is a change of what was read now
+      acceptSaves();
+      await typeInto(cash(el), 'מזומנים');
+      await click(byTestId(el, 'save-settings'));
+      expect(saveMock.mock.calls.at(-1)![0]).toMatchObject({
+        expectedUpdatedAt: '2026-05-01T08:00:00.000Z',
+      });
     });
   });
 

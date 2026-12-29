@@ -240,12 +240,15 @@ test('financial statements settings: started from annual audit step 12, linked, 
   await expect(page.getByTestId('note-text-general-0')).toHaveValue(NOTE_TEXT);
 
   // Two pages on the same year: the second saves first, so the first page's save would write
-  // over it. The server refuses it, nothing is lost, and reading the stored settings recovers.
+  // over it. The server refuses it, and the first page adds what the second saved to its own:
+  // both notes are kept, and of the one that both typed in, the other text is shown.
   const other = await context.newPage();
   await other.goto(`/reports/financial-statements?year=${earlierYear}`);
   await other.getByRole('tab', { name: 'Settings' }).click();
   await other.getByRole('tab', { name: 'Notes' }).click();
+  const secondTitle = (on: Page) => on.locator('[data-testid^="note-title-"]').nth(1);
   await other.getByTestId('note-text-general-0').fill(OTHER_PAGE_TEXT);
+  await secondTitle(other).fill('כותרת מדף אחר');
   await saves(other, 'UseSaveFinancialStatementsSettingsMutation', () =>
     other.getByTestId('save-settings').click(),
   );
@@ -265,20 +268,22 @@ test('financial statements settings: started from annual audit step 12, linked, 
   // the draft is still there, unsaved
   await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
   await expect(page.getByTestId('unsaved')).toBeVisible();
-  // reading the stored settings drops it, so the app asks first
-  await conflict.getByTestId('read-stored').click();
-  await page.getByRole('button', { name: 'Discard changes' }).click();
-  // the editor opens anew on what was read, at its first section
+  await conflict.getByTestId('merge-stored').click();
   await expect(conflict).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Notes' }).click();
-  await expect(page.getByTestId('note-text-general-0')).toHaveValue(OTHER_PAGE_TEXT);
-  await expect(page.getByTestId('all-saved')).toBeVisible();
-  // and a save from here goes through again
-  await page.getByTestId('note-text-general-0').fill(NOTE_TEXT);
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
+  await expect(secondTitle(page)).toHaveValue('כותרת מדף אחר');
+  await expect(page.getByTestId('merge-conflicts')).toContainText(OTHER_PAGE_TEXT);
+  await expect(page.getByTestId('unsaved')).toBeVisible();
+  // and the save goes through with both
   await saves(page, 'UseSaveFinancialStatementsSettingsMutation', () =>
     page.getByTestId('save-settings').click(),
   );
   await expect(page.getByTestId('all-saved')).toBeVisible();
+  await page.reload();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByTestId('note-text-general-0')).toHaveValue('טקסט שנכתב על עותק ישן.');
+  await expect(secondTitle(page)).toHaveValue('כותרת מדף אחר');
   await other.close();
 
   expect(await errorToasts(page)).toEqual([]);

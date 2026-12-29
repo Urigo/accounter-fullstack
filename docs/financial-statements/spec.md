@@ -789,9 +789,14 @@ table ("-500", "6%-7%") is set left to right inside its cell. When the document 
 again, the earlier read stays on screen, marked as such, and cannot be printed. The finalize dialog
 reads the checks again when it opens, and asks for the reason also when the year has not ended.
 Every save sends the `updatedAt` its draft started from; when the server refuses it because the
-settings changed since, the screen keeps the draft and offers to read the stored settings, after
-asking, or to keep editing. With several businesses, the screen names the one the statements belong
-to.
+settings changed since, the screen keeps the draft and offers to add the saved changes to it, or to
+discard the draft, after asking. Adding them merges by row, note, paragraph and table cell, against
+the settings both people started from (`settings-merge.ts`): what only one of them changed is taken
+from that one, two notes or rows added under one key both stay, and what one removed and the other
+edited stays. Where both changed the same text the draft's stays and the other one is listed until
+the person closes the list. Nothing is sent until they save. A note whose text came out of the merge
+different from the one that was marked reviewed is not reviewed. With several businesses, the screen
+names the one the statements belong to.
 
 The company's name on top of each printed page, the page numbers and the draft mark on every page of
 a draft are CSS page margin boxes, which Chromium browsers (Chrome, Edge) draw and others may not:
