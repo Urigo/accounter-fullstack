@@ -900,6 +900,154 @@ describe('report1214', () => {
     }
   });
 
+  it('answers 862 and 848 from the books, and lets a stored no replace them', async () => {
+    const dividendId = makeUUID('tax-category', 'report-1214-dividends');
+    const assetId = makeUUID('tax-category', 'report-1214-deferred-asset');
+    const otherId = makeUUID('tax-category', 'report-1214-declarations-other');
+    const chargeId = makeUUID('charge', 'report-1214-declarations-books');
+    const entityIds = [dividendId, assetId, otherId];
+    const SORT_CODE = 111;
+    const removeBooks = async (client: PoolClient) => {
+      await client.query(
+        `UPDATE ${qualifyTable('businesses_admin')} admin
+            SET dividend_tax_category_id = seeded.dividend_tax_category_id,
+                deferred_tax_asset_tax_category_id = seeded.deferred_tax_asset_tax_category_id
+           FROM ${qualifyTable('businesses_admin')} seeded
+          WHERE admin.id = $1 AND seeded.id = $2`,
+        [OWNER_ID, SEEDED_ADMIN_ID],
+      );
+      await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE owner_id = $1`, [
+        OWNER_ID,
+      ]);
+      await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [chargeId]);
+      for (const table of ['tax_categories', 'financial_entities']) {
+        await client.query(`DELETE FROM ${qualifyTable(table)} WHERE id = ANY($1::uuid[])`, [
+          entityIds,
+        ]);
+      }
+      await client.query(
+        `DELETE FROM ${qualifyTable('sort_codes')} WHERE key = $1 AND owner_id = $2`,
+        [SORT_CODE, OWNER_ID],
+      );
+    };
+    await withSuperuserClient(async client => {
+      await removeBooks(client);
+      await client.query(
+        `INSERT INTO ${qualifyTable('sort_codes')} (key, name, owner_id) VALUES ($1, $2, $3)`,
+        [SORT_CODE, 'Report 1214 declarations', OWNER_ID],
+      );
+      for (const id of entityIds) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code)
+           VALUES ($1, 'Report 1214 declarations', 'tax_category', $2, $3)`,
+          [id, OWNER_ID, SORT_CODE],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('tax_categories')} (id, owner_id) VALUES ($1, $2)`,
+          [id, OWNER_ID],
+        );
+      }
+      await client.query(
+        `UPDATE ${qualifyTable('businesses_admin')}
+            SET dividend_tax_category_id = $2, deferred_tax_asset_tax_category_id = $3
+          WHERE id = $1`,
+        [OWNER_ID, dividendId, assetId],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
+        [chargeId, OWNER_ID, 'Report 1214 declarations'],
+      );
+      // invented amounts: a loss year's deferred tax asset, and a dividend in the report's year
+      for (const [debit, amount, date] of [
+        [assetId, 2300, `${YEAR - 1}-12-31`],
+        [dividendId, 5000, `${YEAR}-06-30`],
+      ]) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('ledger_records')}
+             (owner_id, charge_id, debit_entity1, debit_local_amount1, credit_entity1,
+              credit_local_amount1, currency, invoice_date, value_date)
+           VALUES ($1, $2, $3, $4, $5, $4, 'ILS', $6, $6)`,
+          [OWNER_ID, chargeId, debit, amount, otherId, date],
+        );
+      }
+    });
+
+    try {
+      const read = async (year: number) => {
+        const { report1214: report } = await execute<{
+          report1214: {
+            declarationDefaults: Record<string, boolean | null>;
+            validation: { warnings: Array<{ ruleId: string; path: string }> };
+            file: { encodedContent: string } | null;
+          };
+        }>(
+          /* GraphQL */ `
+            query Report1214BookDeclarationsTest($ownerId: UUID, $year: Int!) {
+              report1214(ownerId: $ownerId, year: $year) {
+                id
+                declarationDefaults {
+                  dividendDistributed
+                  form1344Attached
+                }
+                validation {
+                  warnings {
+                    ruleId
+                    path
+                  }
+                }
+                file {
+                  encodedContent
+                }
+              }
+            }
+          `,
+          { ownerId: OWNER_ID, year },
+        );
+        return {
+          defaults: report.declarationDefaults,
+          notes: report.validation.warnings
+            .filter(({ ruleId }) => ruleId.startsWith('accounter.declarations.books') || ruleId === 'accounter.declarations.fromBooks')
+            .map(({ ruleId, path }) => [ruleId, path]),
+          filed: report.file
+            ? parse1214(new Uint8Array(Buffer.from(report.file.encodedContent, 'base64'))).report
+                .declarations
+            : null,
+        };
+      };
+      const {
+        dividendDistributed: _862,
+        form1344Attached: _848,
+        ...unanswered
+      } = completeProfile.declarations as Record<string, unknown>;
+
+      await updateProfile({ ...completeProfile, declarations: unanswered });
+      await setShareholders(shareholdersInput);
+      const fromBooks = await read(YEAR);
+      expect(fromBooks.defaults).toEqual({ dividendDistributed: true, form1344Attached: true });
+      expect(fromBooks.notes).toEqual([
+        ['accounter.declarations.fromBooks', 'declarations.dividendDistributed'],
+        ['accounter.declarations.fromBooks', 'declarations.form1344Attached'],
+      ]);
+      expect(fromBooks.filed).toMatchObject({ dividendDistributed: true, form1344Attached: true });
+
+      await updateProfile({
+        ...completeProfile,
+        declarations: { ...unanswered, dividendDistributed: false, form1344Attached: false },
+      });
+      const byHand = await read(YEAR);
+      // the books' answer stays visible next to the stored one
+      expect(byHand.defaults).toEqual(fromBooks.defaults);
+      expect(byHand.notes).toEqual([
+        ['accounter.declarations.booksConflict', 'declarations.dividendDistributed'],
+        ['accounter.declarations.booksConflict', 'declarations.form1344Attached'],
+      ]);
+      expect(byHand.filed?.dividendDistributed).toBeFalsy();
+      expect(byHand.filed?.form1344Attached).toBeFalsy();
+    } finally {
+      await withSuperuserClient(removeBooks);
+    }
+  });
+
   it('lets an override replace the computed amount, and still shows the computed one', async () => {
     await updateProfile({
       ...completeProfile,

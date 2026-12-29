@@ -14,8 +14,8 @@ import {
 import { isOperation, onBlocked } from './helpers.js';
 
 /**
- * Signing in with Accounter's own sessions, in the build that has them, from the email the server
- * sends to the page the person wanted. The other tests run under dev auth.
+ * Signing in, from the email the server sends to the page the person wanted. The other tests run in
+ * a build of their own, under dev auth.
  */
 
 test.use({ baseURL: SESSION_CLIENT_URL });

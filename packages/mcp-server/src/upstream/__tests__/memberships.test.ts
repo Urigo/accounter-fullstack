@@ -4,7 +4,7 @@ import { createUpstreamMembershipSource, MY_MEMBERSHIPS_QUERY } from '../members
 
 const PRINCIPAL = {
   subject: 'user-1',
-  issuer: 'https://tenant.auth0.com/',
+  issuer: 'https://api.example.com',
   audience: 'aud',
   scopes: [],
   email: null,

@@ -32,7 +32,6 @@ export type AuditAction =
 export interface AuditEvent {
   ownerId?: string;
   userId?: string;
-  auth0UserId?: string;
   action: AuditAction;
   entity?: string;
   entityId?: string;

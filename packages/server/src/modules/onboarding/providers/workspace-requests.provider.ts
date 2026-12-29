@@ -1,14 +1,11 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { DBProvider } from '../../app-providers/db.provider.js';
-import { normalizeEmail, resolveCallerEmail } from '../../auth/helpers/caller-email.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
-import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
-import { UserAccountsProvider } from '../../auth/providers/user-accounts.provider.js';
 import {
   toWorkspaceRequest,
   validateWorkspaceRequestInput,
-  workspaceRequestEmailNotVerifiedError,
+  workspaceRequestNeedsEmailError,
   workspaceRequestUnauthenticatedError,
   type WorkspaceRequestDetailsInput,
   type WorkspaceRequestRecord,
@@ -62,17 +59,14 @@ export class WorkspaceRequestsProvider {
   constructor(
     private dbProvider: DBProvider,
     private authContextProvider: AuthContextProvider,
-    private auth0ManagementProvider: Auth0ManagementProvider,
-    private accounts: UserAccountsProvider,
   ) {}
 
   /**
    * Stores the caller's request for a workspace. A caller with an open request replaces its
    * details; one whose last request was approved or declined opens a new one.
    *
-   * The requester is the person who is signed in and their verified email, read the way `viewer`
-   * and `claimInvitation` read it, so the request, the invitation an approval creates and the
-   * claim of that invitation all agree on the address.
+   * The requester is the person who is signed in and the main address of their account, as `viewer`
+   * shows it. An approval invites that address, and the account can claim what is sent there.
    */
   public async requestWorkspace(
     input: WorkspaceRequestDetailsInput,
@@ -82,17 +76,14 @@ export class WorkspaceRequestsProvider {
       throw workspaceRequestUnauthenticatedError();
     }
 
-    const { email, emailVerified } = await resolveCallerEmail(this.auth0ManagementProvider, caller);
-    const verifiedEmail = emailVerified ? normalizeEmail(email) : null;
-    if (!verifiedEmail) {
-      throw workspaceRequestEmailNotVerifiedError();
+    const { userId, email } = caller;
+    if (!email) {
+      throw workspaceRequestNeedsEmailError();
     }
 
     const details = validateWorkspaceRequestInput(input);
-    const userId = await this.accounts.openForCaller(caller, verifiedEmail);
-
     const [row] = await upsertOpenWorkspaceRequest.run(
-      { userId, email: verifiedEmail, ...details },
+      { userId, email, ...details },
       this.dbProvider.pool,
     );
     if (!row) {
@@ -107,7 +98,7 @@ export class WorkspaceRequestsProvider {
    */
   public async getOwnLatestRequest(): Promise<WorkspaceRequestRecord | null> {
     const caller = await this.authContextProvider.getCallerIdentity();
-    if (!caller?.userId) {
+    if (!caller) {
       return null;
     }
     const [row] = await getLatestWorkspaceRequestOfUser.run(

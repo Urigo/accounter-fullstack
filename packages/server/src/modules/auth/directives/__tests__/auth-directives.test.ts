@@ -7,12 +7,7 @@ import type { CallerIdentity } from '../../helpers/caller-email.helper.js';
 import { AuthContextProvider } from '../../providers/auth-context.provider.js';
 import { authDirectiveTransformer } from '../auth-directives.js';
 
-const PERSON: CallerIdentity = {
-  userId: 'user-1',
-  auth0UserId: null,
-  email: 'new@example.com',
-  emailVerified: true,
-};
+const PERSON: CallerIdentity = { userId: 'user-1', email: 'new@example.com' };
 
 /** A schema asked by a member with this role (null: no member), who is this person (null: none). */
 function createUnitYoga(

@@ -229,7 +229,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
           ...API_FETCH_OPTIONS,
           method: 'POST',
           headers: {
-            ...(await getAuthHeaders({ unscoped, businessId })),
+            ...getAuthHeaders({ unscoped, businessId }),
             ...headers,
             accept: INCREMENTAL_ACCEPT,
           },
@@ -253,7 +253,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig, upl
           for await (const received of readParts(response)) {
             const part = mapErrors(received, translateErrors);
             const errors = errorsOf(part);
-            // The session or its token ended: renew it and send the operation again, once. Nothing
+            // The session ended: have them sign in and send the operation again, once. Nothing
             // has been handed to Relay yet, since the server refuses before it executes anything.
             if (!emitted && !reauthenticated && hasUnauthenticatedError(errors)) {
               reauthenticated = true;

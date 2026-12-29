@@ -17,7 +17,7 @@
  * - The SQL of `AdminBusinessesProvider.insertAdminBusiness`, `BusinessUsersProvider` and
  *   `ApiKeysProvider.generateApiKey` (key format, SHA-256 hash, audit entry). Those providers need
  *   an authenticated GraphQL operation (`ApiKeysProvider` requires a business owner,
- *   `bootstrapNewClient` a super-admin and Auth0), so the script issues the same statements itself.
+ *   `bootstrapNewClient` a super-admin), so the script issues the same statements itself.
  *
  * Idempotent: every insert is keyed by a deterministic id or `ON CONFLICT DO NOTHING`, and an
  * active API key is reported, not replaced (its value cannot be shown again), unless
@@ -185,8 +185,8 @@ async function createTenant(
       const row = inserted.rows[0];
       await client.query(
         `INSERT INTO accounter_schema.audit_logs
-           (business_id, user_id, auth0_user_id, action, entity, entity_id, details, ip_address)
-         VALUES ($1, $2, NULL, 'API_KEY_CREATED', 'ApiKey', $3, $4::jsonb, NULL)`,
+           (business_id, user_id, action, entity, entity_id, details, ip_address)
+         VALUES ($1, $2, 'API_KEY_CREATED', 'ApiKey', $3, $4::jsonb, NULL)`,
         [
           businessId,
           ownerUserId,

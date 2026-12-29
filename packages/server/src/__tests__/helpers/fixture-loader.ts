@@ -145,7 +145,7 @@ export async function insertFixture(
       `SELECT
         set_config('app.current_business_id', $1, true),
         set_config('app.current_user_id', $1, true),
-        set_config('app.auth_type', 'jwt', true)`,
+        set_config('app.auth_type', 'session', true)`,
       [contextBusinessId],
     );
   }

@@ -154,7 +154,6 @@ export class Shaam6111SettingsProvider {
         {
           ownerId,
           userId: authContext?.user?.userId,
-          auth0UserId: authContext?.user?.auth0UserId ?? undefined,
           action: 'SHAAM6111_SETTINGS_UPDATED',
           entity: 'Shaam6111Settings',
           entityId: `${ownerId}:${year}`,

@@ -10,6 +10,7 @@ import {
   isBoldLine,
   isFigureCell,
   keepAbbreviationStops,
+  leadsIntoNext,
   noteHeading,
   notEndedUntil,
   referencedFootnotes,
@@ -192,8 +193,16 @@ describe('bold text', () => {
   it('knows a line that is all bold: a sub-heading', () => {
     expect(isBoldLine('**1. כללי**')).toBe(true);
     expect(isBoldLine('  **1. כללי** ')).toBe(true);
+    expect(isBoldLine('**1. כללי**:')).toBe(true);
     expect(isBoldLine('**1.** כללי')).toBe(false);
     expect(isBoldLine('כללי')).toBe(false);
+    expect(isBoldLine(':')).toBe(false);
+  });
+
+  it('knows a paragraph that leads into the next: a sub-heading, or a line ending in a colon', () => {
+    expect(leadsIntoNext('**1. כללי**')).toBe(true);
+    expect(leadsIntoNext('הרכב הרכוש הקבוע: ')).toBe(true);
+    expect(leadsIntoNext('המטבע: שקל חדש.')).toBe(false);
   });
 });
 

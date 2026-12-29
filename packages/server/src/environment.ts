@@ -300,7 +300,7 @@ const LoggingModel = zod.object({
 });
 
 // Local-development escape hatch: lets a request authenticate with `X-Dev-Auth: <user-id>` instead
-// of a JWT. Validated so that a value like `true` fails startup instead of silently leaving the
+// of a sign-in. Validated so that a value like `true` fails startup instead of silently leaving the
 // bypass off.
 const DevAuthModel = zod.object({
   ALLOW_DEV_AUTH: emptyString(
@@ -366,50 +366,11 @@ const EodhdModel = zod.object({
   EODHD_ON_DEMAND_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(20)),
 });
 
-// The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
-// `ManagementClient` constructor when it carries a scheme, path, query string or
-// fragment. The rest of the codebase already assumes a bare hostname too (it builds
-// `https://${domain}/...` for the JWKS and issuer URLs), so validate it here: a bad
-// value fails at startup with an actionable message instead of throwing later from
-// inside the DI container.
-const Auth0DomainModel = zod
-  .string()
-  .min(1)
-  .refine(value => !/^[a-z][a-z\d+\-.]*:\/\//i.test(value), {
-    message:
-      'AUTH0_DOMAIN must not include a scheme (use "tenant.us.auth0.com", not "https://tenant.us.auth0.com")',
-  })
-  .refine(value => !/[/?#]/.test(value), {
-    message: 'AUTH0_DOMAIN must be a bare hostname, without a path, query string or fragment',
-  });
-
-const Auth0Model = zod.union([
-  zod.object({
-    AUTH0_DOMAIN: Auth0DomainModel,
-    AUTH0_AUDIENCE: zod.string().min(1),
-    AUTH0_CLIENT_ID: zod.string().min(1),
-    AUTH0_CLIENT_SECRET: zod.string().min(1),
-    AUTH0_MANAGEMENT_AUDIENCE: zod.string().min(1),
-    AUTH0_FRONTEND_CLIENT_ID: emptyString(zod.string().trim().min(1).optional()),
-  }),
-  // If no Auth0 variables are provided, validation passes (optional configuration)
-  // We use a looser object check here because process.env is always an object
-  zod
-    .object({
-      AUTH0_DOMAIN: zod.literal('').optional(),
-      AUTH0_AUDIENCE: zod.literal('').optional(),
-      AUTH0_CLIENT_ID: zod.literal('').optional(),
-      AUTH0_CLIENT_SECRET: zod.literal('').optional(),
-      AUTH0_MANAGEMENT_AUDIENCE: zod.literal('').optional(),
-    })
-    .transform(() => undefined),
-]);
-
 const httpUrl = emptyString(zod.url({ protocol: /^https?$/ }).optional());
 const optionalString = emptyString(zod.string().trim().min(1).optional());
 
-// Signing in without Auth0. `AUTH_PUBLIC_URL` turns it on; how the values must fit together is
-// checked in `src/auth/config.ts`. See docs/architecture/authentication.md.
+// How people sign in. `AUTH_PUBLIC_URL` turns it on; how the values must fit together is checked in
+// `src/auth/config.ts`. See docs/architecture/authentication.md.
 const SignInModel = zod
   .object({
     AUTH_PUBLIC_URL: httpUrl,
@@ -467,7 +428,6 @@ const models = {
   cloudinary: CloudinaryModel,
   hive: HiveModel,
   googleDrive: GoogleDriveModel,
-  auth0: Auth0Model,
   credentials: CredentialsModel,
   general: GeneralModel,
   signIn: SignInModel,
@@ -506,7 +466,6 @@ const configs = {
   cloudinary: models.cloudinary.safeParse(process.env),
   hive: models.hive.safeParse(process.env),
   googleDrive: models.googleDrive.safeParse(process.env),
-  auth0: models.auth0.safeParse(process.env),
   credentials: models.credentials.safeParse(process.env),
   general: models.general.safeParse(process.env),
   signIn: models.signIn.safeParse(process.env),
@@ -555,7 +514,6 @@ const longQueryFloorMs = postgres.POSTGRES_STATEMENT_TIMEOUT_MS + 30_000;
 const cloudinary = extractConfig(configs.cloudinary);
 const hive = extractConfig(configs.hive);
 const googleDrive = extractConfig(configs.googleDrive);
-const auth0 = extractConfig(configs.auth0);
 const credentials = extractConfig(configs.credentials);
 const general = extractConfig(configs.general);
 const signIn = extractConfig(configs.signIn);
@@ -618,22 +576,11 @@ export const env = {
       }
     : undefined,
   credentialsEncryptionKey: credentials.CREDENTIALS_ENCRYPTION_KEY,
-  auth0: auth0
-    ? {
-        domain: auth0.AUTH0_DOMAIN,
-        audience: auth0.AUTH0_AUDIENCE,
-        clientId: auth0.AUTH0_CLIENT_ID,
-        clientSecret: auth0.AUTH0_CLIENT_SECRET,
-        managementAudience: auth0.AUTH0_MANAGEMENT_AUDIENCE,
-        /** The web app's client ID, which tells its tokens from those of AI assistants. */
-        webClientId: auth0.AUTH0_FRONTEND_CLIENT_ID,
-      }
-    : undefined,
   general: {
     frontendUrl: general?.FRONTEND_URL,
     serverPort: general?.SERVER_PORT ?? 4000,
   },
-  /** Signing in without Auth0; null when it is off. */
+  /** How people sign in; null when nobody can. */
   signIn: toSignInConfig(signIn),
   /** How the server sends email; null when it sends none. */
   email: email.EMAIL_PROVIDER

@@ -169,7 +169,7 @@ export function validateDeclineReason(reason: string | null | undefined): string
   return text;
 }
 
-/** A request with no verified sign-in behind it. */
+/** A request with no sign-in behind it. */
 export function workspaceRequestUnauthenticatedError(): GraphQLError {
   return new GraphQLError('Sign in to request a workspace', {
     extensions: { code: 'UNAUTHENTICATED' },
@@ -177,14 +177,12 @@ export function workspaceRequestUnauthenticatedError(): GraphQLError {
 }
 
 /**
- * The caller's email is not verified. An approval invites the requester's address, and an
- * invitation is only ever matched to a verified one, so an unverified address could never accept
- * what it asked for. It would also let anyone file a request in the name of an address they do
- * not own.
+ * The caller's account has no address, as when only a passkey is left on it. An approval invites
+ * the requester's address, so there is nobody to answer.
  */
-export function workspaceRequestEmailNotVerifiedError(): GraphQLError {
+export function workspaceRequestNeedsEmailError(): GraphQLError {
   return new GraphQLError(
-    'Your email address is not verified yet, so a workspace cannot be requested for it. Open the verification link that was sent to it, reload the page, then send the request again.',
+    'Your account has no email address, and the answer to a workspace request is sent to one. Sign out, sign in with your email address, then send the request again.',
     { extensions: { code: 'EMAIL_NOT_VERIFIED' } },
   );
 }

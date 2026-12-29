@@ -40,24 +40,14 @@ export const envSchema = zod
     // --- Required (no safe default) ---
     MCP_PUBLIC_BASE_URL: zod.url({ message: 'MCP_PUBLIC_BASE_URL must be a valid URL' }),
     GRAPHQL_UPSTREAM_URL: zod.url({ message: 'GRAPHQL_UPSTREAM_URL must be a valid URL' }),
-
-    // --- Where people sign in: at least one of the two pairs is required ---
-    // At Accounter. The same two values as the API's own variables of these names.
-    AUTH_PUBLIC_URL: emptyStringAsUndefined(
-      zod.url({ message: 'AUTH_PUBLIC_URL must be a valid URL' }).optional(),
-    ),
-    MCP_SERVER_SECRET: emptyStringAsUndefined(
-      zod
-        .string()
-        .min(32, { message: 'MCP_SERVER_SECRET must have at least 32 characters' })
-        .optional(),
-    ),
-    // At Auth0. With both pairs set, new connections go to Accounter, and the tokens of Auth0
-    // that assistants already have keep working.
-    AUTH0_ISSUER_URL: emptyStringAsUndefined(
-      zod.url({ message: 'AUTH0_ISSUER_URL must be a valid URL' }).optional(),
-    ),
-    AUTH0_AUDIENCE: emptyStringAsUndefined(zod.string().optional()),
+    // Where people sign in to connect an assistant, and what this server proves itself with there.
+    // The same two values as the API's own variables of these names.
+    AUTH_PUBLIC_URL: zod.url({
+      message: "AUTH_PUBLIC_URL must be a valid URL: the API's address, where people sign in",
+    }),
+    MCP_SERVER_SECRET: zod
+      .string({ message: 'MCP_SERVER_SECRET must be set, to the same value as on the API' })
+      .min(32, { message: 'MCP_SERVER_SECRET must have at least 32 characters' }),
 
     // --- Optional with secure defaults ---
     MCP_SERVER_PORT: emptyStringAsUndefined(
@@ -76,9 +66,6 @@ export const envSchema = zod
     // MCP_TOOL_ALLOWLIST — turning writes on still respects a narrowed allowlist,
     // and a write tool named in the allowlist stays hidden while this is off.
     MCP_ENABLE_WRITE_TOOLS: booleanFlag('0'),
-    AUTH0_JWKS_URL: emptyStringAsUndefined(
-      zod.url({ message: 'AUTH0_JWKS_URL must be a valid URL' }).optional(),
-    ),
     GRAPHQL_UPSTREAM_TIMEOUT_MS: emptyStringAsUndefined(
       zod.coerce.number().int().positive().max(120_000).optional().default(10_000),
     ),
@@ -130,21 +117,6 @@ export const envSchema = zod
     OTEL_STARTUP_STRICT: emptyStringAsUndefined(
       zod.union([zod.literal('true'), zod.literal('false')]).optional(),
     ),
-  })
-  .refine(data => !!data.AUTH_PUBLIC_URL || !!data.AUTH0_ISSUER_URL, {
-    // Also when something else is missing, so that one start reports everything.
-    when: () => true,
-    path: ['AUTH_PUBLIC_URL'],
-    message:
-      'Set AUTH_PUBLIC_URL and MCP_SERVER_SECRET (people sign in at Accounter), AUTH0_ISSUER_URL and AUTH0_AUDIENCE (at Auth0), or all four.',
-  })
-  .refine(data => !!data.AUTH_PUBLIC_URL === !!data.MCP_SERVER_SECRET, {
-    path: ['MCP_SERVER_SECRET'],
-    message: 'AUTH_PUBLIC_URL and MCP_SERVER_SECRET must be set together.',
-  })
-  .refine(data => !!data.AUTH0_ISSUER_URL === !!data.AUTH0_AUDIENCE, {
-    path: ['AUTH0_AUDIENCE'],
-    message: 'AUTH0_ISSUER_URL and AUTH0_AUDIENCE must be set together.',
   })
   .superRefine((data, ctx) => {
     if (data.OTEL_ENABLED === '1' && !data.OTEL_EXPORTER_OTLP_ENDPOINT) {
@@ -199,20 +171,14 @@ export interface AppConfig {
    * set, requests are not authenticated: each acts as `userId`. See `auth/local-dev-auth.ts`.
    */
   localDevAuth: { userId: string } | null;
-  /** Accounter's own OAuth server, or `null` while people connect with Auth0 only. */
-  accounterAuth: {
+  /** The API's OAuth server, which issues the tokens that assistants connect with. */
+  auth: {
     /** The API's public origin. Where clients send people to sign in, and the tokens' issuer. */
     issuerUrl: string;
     jwksUrl: string;
     /** What this server proves itself with to the API (`upstream/fetch.ts`). */
     serverSecret: string;
-  } | null;
-  /** Auth0, or `null` where its tokens are no longer accepted. */
-  auth0: {
-    issuerUrl: string;
-    audience: string;
-    jwksUrl: string;
-  } | null;
+  };
   upstream: {
     graphqlUrl: string;
     timeoutMs: number;
@@ -261,11 +227,6 @@ export class EnvValidationError extends Error {
 
 const stripTrailingSlash = (url: string): string => url.replace(/\/+$/, '');
 
-const ensureTrailingSlash = (url: string): string => `${stripTrailingSlash(url)}/`;
-
-const deriveJwksUrl = (issuerUrl: string): string =>
-  new URL('.well-known/jwks.json', ensureTrailingSlash(issuerUrl)).toString();
-
 /**
  * Validate a raw environment source and build the typed config. Throws
  * {@link EnvValidationError} on any validation failure. Pure and side-effect
@@ -304,22 +265,11 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppConfig {
       raw.MCP_LOCAL_DEV_AUTH_USER_ID === undefined
         ? null
         : { userId: raw.MCP_LOCAL_DEV_AUTH_USER_ID.toLowerCase() },
-    accounterAuth:
-      raw.AUTH_PUBLIC_URL && raw.MCP_SERVER_SECRET
-        ? {
-            issuerUrl: new URL(raw.AUTH_PUBLIC_URL).origin,
-            jwksUrl: new URL('/oauth/jwks', raw.AUTH_PUBLIC_URL).toString(),
-            serverSecret: raw.MCP_SERVER_SECRET,
-          }
-        : null,
-    auth0:
-      raw.AUTH0_ISSUER_URL && raw.AUTH0_AUDIENCE
-        ? {
-            issuerUrl: ensureTrailingSlash(raw.AUTH0_ISSUER_URL),
-            audience: raw.AUTH0_AUDIENCE,
-            jwksUrl: raw.AUTH0_JWKS_URL ?? deriveJwksUrl(raw.AUTH0_ISSUER_URL),
-          }
-        : null,
+    auth: {
+      issuerUrl: new URL(raw.AUTH_PUBLIC_URL).origin,
+      jwksUrl: new URL('/oauth/jwks', raw.AUTH_PUBLIC_URL).toString(),
+      serverSecret: raw.MCP_SERVER_SECRET,
+    },
     upstream: {
       graphqlUrl: raw.GRAPHQL_UPSTREAM_URL,
       timeoutMs: raw.GRAPHQL_UPSTREAM_TIMEOUT_MS,

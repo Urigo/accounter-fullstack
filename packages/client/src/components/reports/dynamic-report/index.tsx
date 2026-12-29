@@ -529,6 +529,7 @@ export function DynamicReport() {
     owners,
     reviewVisibility,
   });
+  const { renameUnsent, dropUnsent } = comments;
 
   // ── Sort codes and IRS codes ──────────────────────────────────────────────
   // Hidden by default. A changed code is written to the entity straight away, like a comment: it is
@@ -932,6 +933,7 @@ export function DynamicReport() {
         name: template.name,
         newName,
       });
+      if (result) renameUnsent(template.name, result.name);
       if (result && template.id === currentTemplate?.id) {
         setCurrentTemplate(prev => (prev ? { ...prev, id: result.id, name: result.name } : null));
         setSelectedTemplateName(result.name);
@@ -945,6 +947,7 @@ export function DynamicReport() {
       updateDynamicReportTemplateName,
       setSelectedTemplateName,
       refetchAllTemplates,
+      renameUnsent,
     ],
   );
 
@@ -1174,6 +1177,7 @@ export function DynamicReport() {
         refetchAllTemplates={refetchAllTemplates}
         currentTemplate={currentTemplate}
         setCurrentTemplate={setCurrentTemplate}
+        onRenamed={renameUnsent}
       />
 
       <DeleteTemplateConfirmation
@@ -1182,6 +1186,7 @@ export function DynamicReport() {
         refetchAllTemplates={refetchAllTemplates}
         currentTemplate={currentTemplate}
         setCurrentTemplate={setCurrentTemplateAfterDelete}
+        onDeleted={dropUnsent}
       />
     </div>
   );

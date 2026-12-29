@@ -7,11 +7,6 @@ import type { BusinessMembership } from '../../../shared/types/auth.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { insertAuditLog } from '../../common/providers/insert-audit-log.provider.js';
 import type { AuditAction } from '../../common/types/audit-events.js';
-import {
-  isGmailAddress,
-  normalizeEmail,
-  type CallerIdentity,
-} from '../helpers/caller-email.helper.js';
 import type {
   IAddImpliedLoginsQuery,
   ICompleteAccountQuery,
@@ -28,7 +23,6 @@ import type {
   IIsAddressInUseQuery,
   IListAddressesQuery,
   IListLoginsQuery,
-  IListMembershipsByLoginQuery,
   IListMembershipsQuery,
   IListPasskeysQuery,
   IListSignInsQuery,
@@ -36,7 +30,6 @@ import type {
   ILockSignInsQuery,
   IRemoveLoginQuery,
   IRenamePasskeyQuery,
-  IReuseLoginQuery,
   ISaveLoginQuery,
   IUnlinkAuth0IdQuery,
   IUpdateMainAddressQuery,
@@ -45,7 +38,10 @@ import type {
 
 type Queryable = Parameters<typeof insertAuditLog.run>[1];
 
-/** Auth0's id for a login with Google is this and the `sub` Google itself gives. */
+/**
+ * An account from when people signed in with Auth0 has the id that Auth0 gave them. For a login with
+ * Google that is this and the `sub` Google itself gives, so the login still finds the account.
+ */
 const AUTH0_GOOGLE_PREFIX = 'google-oauth2|';
 
 const lockSignIns = sql<ILockSignInsQuery>`
@@ -57,7 +53,7 @@ const lockAccount = sql<ILockAccountQuery>`
 `;
 
 const getAccount = sql<IGetAccountQuery>`
-  SELECT id, email, display_name, auth0_user_id
+  SELECT id, email, display_name
   FROM accounter_schema.user_accounts
   WHERE id = $userId!;
 `;
@@ -77,22 +73,6 @@ const listMemberships = sql<IListMembershipsQuery>`
   SELECT business_id, role_id
   FROM accounter_schema.business_users
   WHERE user_id = $userId!
-  ORDER BY updated_at DESC;
-`;
-
-// In one statement because it runs with every request of someone signed in with Auth0.
-const listMembershipsByLogin = sql<IListMembershipsByLoginQuery>`
-  SELECT user_id, business_id, role_id
-  FROM accounter_schema.business_users
-  WHERE user_id = COALESCE(
-    (
-      SELECT ui.user_id FROM accounter_schema.user_identities ui
-      WHERE ui.provider = $provider!
-        AND ui.subject = $subject!
-        AND ui.removed_at IS NULL
-    ),
-    (SELECT ua.id FROM accounter_schema.user_accounts ua WHERE ua.auth0_user_id = $auth0UserId!)
-  )
   ORDER BY updated_at DESC;
 `;
 
@@ -181,13 +161,6 @@ const saveLogin = sql<ISaveLoginQuery>`
   RETURNING id;
 `;
 
-const reuseLogin = sql<IReuseLoginQuery>`
-  UPDATE accounter_schema.user_identities
-  SET user_id = $userId!, last_used_at = NOW(), removed_at = NULL
-  WHERE provider = $provider!
-    AND subject = $subject!;
-`;
-
 const unlinkAuth0Id = sql<IUnlinkAuth0IdQuery>`
   UPDATE accounter_schema.user_accounts
   SET auth0_user_id = NULL
@@ -196,49 +169,28 @@ const unlinkAuth0Id = sql<IUnlinkAuth0IdQuery>`
 `;
 
 // Fills in what the account does not know yet and leaves the rest. A member from before logins were
-// kept here gets the address they were known by, from Auth0 or from the invitation they accepted, so
-// that a link sent there finds them. The Auth0 id is kept for a login with Google too, so that going
-// back to Auth0 would find the same account.
+// kept here gets the address of the login even when it may not be theirs any more: it is what the
+// business knows them by, and a link sent there finds them.
 const completeAccount = sql<ICompleteAccountQuery>`
   UPDATE accounter_schema.user_accounts ua
   SET email = COALESCE(
         ua.email,
         $ownEmail,
-        (
-          SELECT COALESCE(
-            $earlierEmail,
-            (
-              SELECT LOWER(i.email) FROM accounter_schema.invitations i
-              JOIN accounter_schema.business_users inviter
-                ON inviter.user_id = i.user_id AND inviter.business_id = i.business_id
-              WHERE i.user_id = ua.id AND i.accepted_at IS NOT NULL
-              ORDER BY i.accepted_at
-              LIMIT 1
-            )
-          )
-          WHERE ua.opened_at IS NULL
+        CASE
+          WHEN ua.opened_at IS NULL
             AND EXISTS (
               SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
             )
-        )
+          THEN $email!
+        END
       ),
       opened_at = COALESCE(ua.opened_at, NOW()),
-      display_name = COALESCE(ua.display_name, $displayName),
-      auth0_user_id = COALESCE(
-        ua.auth0_user_id,
-        (
-          SELECT $auth0UserId::text
-          WHERE NOT EXISTS (
-            SELECT 1 FROM accounter_schema.user_accounts other
-            WHERE other.auth0_user_id = $auth0UserId::text
-          )
-        )
-      )
+      display_name = COALESCE(ua.display_name, $displayName)
   WHERE ua.id = $userId!;
 `;
 
-// The account's main address and its first Auth0 login open it whether or not they were used here.
-// Listing them is what lets the person see that, and remove them.
+// The account's main address and the login with Google it had at Auth0 open it whether or not they
+// were used here. Listing them is what lets the person see that, and remove them.
 const addImpliedLogins = sql<IAddImpliedLoginsQuery>`
   INSERT INTO accounter_schema.user_identities (user_id, provider, subject, email, email_confirmed)
   SELECT ua.id, 'EMAIL', ua.email, ua.email, TRUE
@@ -246,25 +198,20 @@ const addImpliedLogins = sql<IAddImpliedLoginsQuery>`
   WHERE ua.id = $userId!
     AND ua.email IS NOT NULL
   UNION ALL
-  SELECT ua.id,
-    CASE WHEN STARTS_WITH(ua.auth0_user_id, 'google-oauth2|') THEN 'GOOGLE' ELSE 'AUTH0' END,
-    CASE
-      WHEN STARTS_WITH(ua.auth0_user_id, 'google-oauth2|') THEN SPLIT_PART(ua.auth0_user_id, '|', 2)
-      ELSE ua.auth0_user_id
-    END,
-    ua.email,
-    FALSE
+  SELECT ua.id, 'GOOGLE', SPLIT_PART(ua.auth0_user_id, '|', 2), ua.email, FALSE
   FROM accounter_schema.user_accounts ua
   WHERE ua.id = $userId!
     AND ua.email IS NOT NULL
-    AND ua.auth0_user_id IS NOT NULL
+    AND STARTS_WITH(ua.auth0_user_id, 'google-oauth2|')
   ON CONFLICT (provider, subject) DO NOTHING;
 `;
 
+// A login of the provider AUTH0 is from when people signed in there. It opens nothing any more.
 const listLogins = sql<IListLoginsQuery>`
   SELECT id, provider, email, created_at, last_used_at
   FROM accounter_schema.user_identities
   WHERE user_id = $userId!
+    AND provider <> 'AUTH0'
     AND removed_at IS NULL
   ORDER BY created_at;
 `;
@@ -374,22 +321,21 @@ const deletePasskey = sql<IDeletePasskeyQuery>`
   RETURNING name;
 `;
 
-export type LoginProvider = 'GOOGLE' | 'EMAIL' | 'AUTH0';
+export type LoginProvider = 'GOOGLE' | 'EMAIL';
 
 /**
  * How sure it is that the address of a login belongs to whoever signed in with it:
  * - `CURRENT`: they opened a link sent there, or signed in at Google, which runs the mailbox.
  * - `EARLIER`: they could read its mail when they made the login. By now somebody else may.
- * - `NONE`: nobody checked.
  */
-export type EmailProof = 'CURRENT' | 'EARLIER' | 'NONE';
+export type EmailProof = 'CURRENT' | 'EARLIER';
 
 /** A login that was just proven to belong to whoever is asking. */
 export type ProvenLogin = {
   provider: LoginProvider;
-  /** Google's `sub`, the email address itself, or an Auth0 user id. */
+  /** Google's `sub`, or the email address itself. */
   subject: string;
-  email: string | null;
+  email: string;
   emailProof: EmailProof;
   displayName?: string | null;
 };
@@ -398,10 +344,9 @@ type Login = {
   provider: LoginProvider;
   subject: string;
   displayName: string | null;
-  /** The id Auth0 has, or would have, for this login. */
+  /** The id that an account from before may have for this login. See {@link AUTH0_GOOGLE_PREFIX}. */
   auth0UserId: string | null;
-  email: string | null;
-  emailProof: EmailProof;
+  email: string;
   /**
    * The address, when it is certainly theirs now. Two logins with the same one are the same person's.
    * Any other login opens only the account it already belongs to.
@@ -409,39 +354,19 @@ type Login = {
   ownEmail: string | null;
 };
 
-/**
- * A Google account is the same login whether Google or Auth0 vouches for it. Were they two, removing
- * one from an account would leave the other as a way in.
- */
-export function fromAuth0Id(auth0UserId: string): { provider: LoginProvider; subject: string } {
-  return auth0UserId.startsWith(AUTH0_GOOGLE_PREFIX)
-    ? { provider: 'GOOGLE', subject: auth0UserId.slice(AUTH0_GOOGLE_PREFIX.length) }
-    : { provider: 'AUTH0', subject: auth0UserId };
-}
-
 function toAuth0Id(provider: LoginProvider, subject: string): string | null {
-  const ids = { GOOGLE: `${AUTH0_GOOGLE_PREFIX}${subject}`, AUTH0: subject, EMAIL: null };
-  return ids[provider];
+  return provider === 'GOOGLE' ? `${AUTH0_GOOGLE_PREFIX}${subject}` : null;
 }
 
-function toLogin(proven: ProvenLogin): Login {
-  const { provider, subject } = proven.provider === 'AUTH0' ? fromAuth0Id(proven.subject) : proven;
-  const email = normalizeEmail(proven.email);
-  const isTheirs =
-    proven.emailProof === 'CURRENT' ||
-    // A mailbox that Google runs, and Google said that it is theirs.
-    (proven.emailProof === 'EARLIER' &&
-      provider === 'GOOGLE' &&
-      email !== null &&
-      isGmailAddress(email));
+function toLogin({ provider, subject, emailProof, ...proven }: ProvenLogin): Login {
+  const email = proven.email.trim().toLowerCase();
   return {
     provider,
     subject,
     displayName: proven.displayName?.trim().slice(0, 200) || null,
     auth0UserId: toAuth0Id(provider, subject),
     email,
-    emailProof: proven.emailProof,
-    ownEmail: isTheirs ? email : null,
+    ownEmail: emailProof === 'CURRENT' ? email : null,
   };
 }
 
@@ -489,15 +414,6 @@ export class UserAccountsProvider {
     return rows.map(({ email }) => email);
   }
 
-  /** Whose Auth0 login this is, with their businesses. Null for whoever belongs to none. */
-  public async findMemberByAuth0Login(
-    auth0UserId: string,
-  ): Promise<{ userId: string; memberships: BusinessMembership[] } | null> {
-    const login = fromAuth0Id(auth0UserId);
-    const rows = await listMembershipsByLogin.run({ ...login, auth0UserId }, this.db);
-    return rows.length ? { userId: rows[0].user_id, memberships: rows.map(toMembership) } : null;
-  }
-
   /**
    * The account a login opens. One nobody used before is connected to the account that has the same
    * address, or gets an account of its own. Null when nobody used it before and its address may not
@@ -507,44 +423,11 @@ export class UserAccountsProvider {
   public open(
     proven: ProvenLogin,
     from: ClientInfo,
-    client?: PoolClient,
+    outer?: PoolClient,
   ): Promise<OpenedAccount | null> {
     const login = toLogin(proven);
-    return this.findOrCreate(login, { create: login.ownEmail !== null, from, client });
-  }
-
-  /** Like {@link open}, but makes no account. */
-  public find(proven: ProvenLogin): Promise<OpenedAccount | null> {
-    return this.findOrCreate(toLogin(proven), { create: false });
-  }
-
-  /**
-   * The account of someone who is signed in. Whoever came with Auth0 for the first time gets one,
-   * so call this only when there is something to keep for them.
-   */
-  public async openForCaller(caller: CallerIdentity, verifiedEmail: string): Promise<string> {
-    if (caller.userId !== null) {
-      return caller.userId;
-    }
-    const login = toLogin({
-      provider: 'AUTH0',
-      subject: caller.auth0UserId,
-      email: verifiedEmail,
-      emailProof: 'EARLIER',
-    });
-    const opened = await this.findOrCreate(login, { create: true });
-    if (!opened) {
-      throw new Error('An Auth0 login opened no account');
-    }
-    return opened.userId;
-  }
-
-  private findOrCreate(
-    login: Login,
-    options: { create: boolean; from?: ClientInfo; client?: PoolClient },
-  ): Promise<OpenedAccount | null> {
-    const { ownEmail, displayName, auth0UserId } = login;
-    return this.inTransaction(options.client, async client => {
+    const { ownEmail, displayName } = login;
+    return this.inTransaction(outer, async client => {
       await this.lockSignIns(login, client);
       const known = await this.lockOwner(login, client);
       if (known?.removed) {
@@ -561,7 +444,7 @@ export class UserAccountsProvider {
         }
       }
       if (!userId) {
-        if (!options.create) {
+        if (!ownEmail) {
           return null;
         }
         const [created] = await insertAccount.run({ email: ownEmail, displayName }, client);
@@ -573,8 +456,7 @@ export class UserAccountsProvider {
       await this.connect(login, userId, known?.userId ?? null, client);
       if (connected) {
         await this.audit(client, 'SIGN_IN_METHOD_ADDED', userId, {
-          client: options.from,
-          auth0UserId,
+          client: from,
           details: {
             method: login.provider,
             reason: 'same_verified_email',
@@ -606,7 +488,6 @@ export class UserAccountsProvider {
       await this.connect(login, userId, previous, client);
       await this.audit(client, 'SIGN_IN_METHOD_ADDED', userId, {
         client: from,
-        auth0UserId: login.auth0UserId,
         details: {
           method: login.provider,
           reason: 'added_while_signed_in',
@@ -850,20 +731,15 @@ export class UserAccountsProvider {
     previousUserId: string | null,
     client: PoolClient,
   ): Promise<void> {
-    const { provider, subject, auth0UserId, email, emailProof, ownEmail, displayName } = login;
+    const { provider, subject, auth0UserId, email, ownEmail, displayName } = login;
     if (previousUserId && previousUserId !== userId && auth0UserId) {
       await unlinkAuth0Id.run({ userId: previousUserId, auth0UserId }, client);
     }
-    if (email) {
-      await saveLogin.run(
-        { userId, provider, subject, email, emailConfirmed: ownEmail !== null },
-        client,
-      );
-    } else {
-      await reuseLogin.run({ userId, provider, subject }, client);
-    }
-    const earlierEmail = emailProof === 'EARLIER' ? email : null;
-    await completeAccount.run({ userId, ownEmail, earlierEmail, displayName, auth0UserId }, client);
+    await saveLogin.run(
+      { userId, provider, subject, email, emailConfirmed: ownEmail !== null },
+      client,
+    );
+    await completeAccount.run({ userId, ownEmail, email, displayName }, client);
     await addImpliedLogins.run({ userId }, client);
   }
 
@@ -871,18 +747,12 @@ export class UserAccountsProvider {
     client: Queryable,
     action: AuditAction,
     userId: string,
-    event: {
-      client?: ClientInfo;
-      auth0UserId?: string | null;
-      entityId?: string;
-      details?: Record<string, unknown>;
-    },
+    event: { client?: ClientInfo; entityId?: string; details?: Record<string, unknown> },
   ): Promise<void> {
     await insertAuditLog.run(
       {
         ownerId: null,
         userId,
-        auth0UserId: event.auth0UserId ?? null,
         action,
         entity: 'UserAccount',
         entityId: event.entityId ?? userId,

@@ -10,6 +10,7 @@ import {
   type StatementsTitles,
 } from './statements-model.helper.js';
 import { presentStatements } from './statements-presentation.helper.js';
+import { fillWording, variablesOf } from './statements-wording.helper.js';
 
 export type { AccountSums, StatementsInput } from './statements-computation.helper.js';
 
@@ -23,9 +24,11 @@ export type { AccountSums, StatementsInput } from './statements-computation.help
  * the books with this year's templates and settings.
  */
 export function buildStatements(input: StatementsInput): StatementsModel {
-  const computation = computeStatements(input);
+  // Before anything reads a label, so that the document and the checks name a row the same way.
+  const settings = fillWording(input.settings, variablesOf(input));
+  const computation = computeStatements({ ...input, settings });
   const presentation = presentStatements(computation);
-  const { settings, year } = input;
+  const { year } = input;
   const { hasComparatives, auditorReport, notes } = presentation;
 
   // A caption of the settings replaces the document's own; a blank one does not.
@@ -75,6 +78,6 @@ export function buildStatements(input: StatementsInput): StatementsModel {
     },
     footnotes: presentation.footnotes,
     integralNotesLine: integralNotesLine || null,
-    checks: checkStatements(computation, presentation),
+    checks: checkStatements(computation, presentation, input.settings),
   };
 }

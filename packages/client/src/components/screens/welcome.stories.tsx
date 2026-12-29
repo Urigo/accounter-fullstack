@@ -1,7 +1,6 @@
 import { Route, Routes } from 'react-router';
 import { CombinedError, Provider as UrqlProvider, type Client, type OperationResult } from 'urql';
 import { fromValue, merge, never } from 'wonka';
-import { Auth0Context, initialContext, type Auth0ContextInterface } from '@auth0/auth0-react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ROUTES } from '../../router/routes.js';
 import { WelcomePage } from './welcome.js';
@@ -75,13 +74,6 @@ function makeViewerClient(
   } as unknown as Client;
 }
 
-const authenticated = {
-  ...initialContext,
-  isAuthenticated: true,
-  isLoading: false,
-  logout: async () => void 0,
-} as unknown as Auth0ContextInterface;
-
 const invitation = {
   id: 'inv-1',
   businessId: 'biz-1',
@@ -105,7 +97,7 @@ const workspaceRequest: WorkspaceRequestState = {
 };
 
 /**
- * The screen under its own urql client and a signed-in Auth0 context.
+ * The screen under its own urql client. Stories open as somebody's (`.storybook/main.ts`).
  *
  * No `MemoryRouter` here: `.storybook/preview.tsx` provides the only Router —
  * react-router throws when one is nested inside another — so the entry point
@@ -118,17 +110,11 @@ function renderWelcome(
 ) {
   return (
     <UrqlProvider value={makeViewerClient(viewer, options)}>
-      <Auth0Context.Provider value={authenticated}>
-        <Routes>
-          <Route path={ROUTES.WELCOME} element={<WelcomePage />} />
-          {/* An ACTIVE viewer is redirected away, so give the target a home. */}
-          <Route
-            path={ROUTES.APP_HOME}
-            element={<div className="p-8">Redirected to the app</div>}
-          />
-          <Route path={ROUTES.LOGIN} element={<div className="p-8">Redirected to login</div>} />
-        </Routes>
-      </Auth0Context.Provider>
+      <Routes>
+        <Route path={ROUTES.WELCOME} element={<WelcomePage />} />
+        {/* An ACTIVE viewer is redirected away, so give the target a home. */}
+        <Route path={ROUTES.APP_HOME} element={<div className="p-8">Redirected to the app</div>} />
+      </Routes>
     </UrqlProvider>
   );
 }
@@ -146,7 +132,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * The dead end: a verified account with no membership and nothing waiting for
+ * The dead end: an account with no membership and nothing waiting for
  * it. Accounter is invitation-only, so this explains the situation instead of
  * dropping the user on an empty dashboard, and has the form that asks for a
  * workspace. Sending the form goes through Relay to the server: run
@@ -227,20 +213,6 @@ export const WorkspaceRequestApprovedInvitationGone: Story = {
     }),
 };
 
-/** An unverified account with nothing waiting for its address. */
-export const EmailUnverified: Story = {
-  render: () =>
-    renderWelcome({
-      email: 'new.user@example.com',
-      emailVerified: false,
-      status: 'EMAIL_UNVERIFIED',
-      isSuperAdmin: false,
-      hasPendingInvitation: false,
-      pendingInvitations: [],
-      workspaceRequest: null,
-    }),
-};
-
 /** A login we know no address of, so nothing can belong to it. */
 export const NoEmailAddress: Story = {
   render: () =>
@@ -256,16 +228,15 @@ export const NoEmailAddress: Story = {
 };
 
 /**
- * An invitation is waiting, but the address is unproven, so the server lists nothing
- * to accept here: matching on an unverified email would hand someone else's invitation
- * to whoever signed up with their address first. The screen points at the link instead.
+ * An invitation is waiting, but the server could not list it to be accepted here. The screen
+ * points at the link instead.
  */
-export const InvitationEmailUnverified: Story = {
+export const InvitationNotListed: Story = {
   render: () =>
     renderWelcome({
       email: 'new.user@example.com',
-      emailVerified: false,
-      status: 'EMAIL_UNVERIFIED',
+      emailVerified: true,
+      status: 'NO_WORKSPACE',
       isSuperAdmin: false,
       hasPendingInvitation: true,
       pendingInvitations: [],

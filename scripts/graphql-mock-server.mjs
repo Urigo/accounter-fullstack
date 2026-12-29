@@ -3,7 +3,7 @@
  *
  * Serves the generated root schema.graphql on the same port/path the client
  * targets in dev (http://localhost:4000/graphql), with every field resolved
- * to plausible fake data. No DB, no Auth0, no backend build required.
+ * to plausible fake data. No DB, no sign-in, no backend build required.
  *
  * Usage:
  *   yarn mock:server            # or: node scripts/graphql-mock-server.mjs

@@ -20,7 +20,6 @@ export class AuditLogsProvider {
       {
         ownerId: event.ownerId ?? null,
         userId: event.userId ?? null,
-        auth0UserId: event.auth0UserId ?? null,
         action: event.action,
         entity: event.entity ?? null,
         entityId: event.entityId ?? null,

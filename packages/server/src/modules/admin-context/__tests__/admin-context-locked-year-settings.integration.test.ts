@@ -68,7 +68,6 @@ function createContext(options: { failingAudit?: boolean } = {}): { injector: In
         tenant: { businessId: OWNER },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'business_owner',
           permissions: [],

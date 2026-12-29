@@ -4,6 +4,7 @@ import {
   Report1214Form6111Obligation,
 } from '../../../../../gql/schema-types.js';
 import {
+  BOOK_ANSWERED_DECLARATIONS,
   booleanToTriState,
   companyFormSchema,
   companyFormToInput,
@@ -134,6 +135,7 @@ describe('declarations form', () => {
     const keys = [
       ...REQUIRED_DECLARATIONS,
       ...OPTIONAL_YES_NO_DECLARATIONS,
+      ...BOOK_ANSWERED_DECLARATIONS,
       ...OPTIONAL_FLAG_DECLARATIONS,
     ].map(item => item.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -205,6 +207,16 @@ describe('declarations form', () => {
         'claimsCapitalInvestmentLawBenefits',
       ]);
     });
+  });
+
+  it('keeps yes, no and no answer apart for the items the books answer', () => {
+    for (const { key } of BOOK_ANSWERED_DECLARATIONS) {
+      expect(declarationsToForm(null).answers[key]).toBe('');
+      expect(declarationsFormToInput(declarationsToForm({ [key]: null }))).toBeNull();
+      for (const stored of [{ [key]: true }, { [key]: false }]) {
+        expect(declarationsFormToInput(declarationsToForm(stored))).toEqual(stored);
+      }
+    }
   });
 
   it('round-trips a full block', () => {

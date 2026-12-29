@@ -218,7 +218,6 @@ export class DepreciationCategoryAccountsProvider {
       {
         ownerId,
         userId: authContext?.user?.userId,
-        auth0UserId: authContext?.user?.auth0UserId ?? undefined,
         action: 'DEPRECIATION_CATEGORY_ACCOUNT_CHANGED',
         entity: 'DepreciationCategoryAccount',
         entityId: `${ownerId}:${categoryId}:${effectiveFromYear}`,

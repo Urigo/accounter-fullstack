@@ -1,15 +1,13 @@
 /**
  * The first segment of every address the app's router answers, apart from the landing page's own.
  * The host needs the list: it serves the app at these and answers 404 at anything else (see
- * `landing-head.ts`). Some exist only with one way of signing in (`src/lib/auth-mode.ts`), and are
- * listed all the same. `app-paths.test.ts` fails when a route is missing from it.
+ * `landing-head.ts`). `app-paths.test.ts` fails when a route is missing from it.
  */
 export const APP_PATHS = [
   'accept-invitation',
   'account',
   'accountant-approvals',
   'admin',
-  'auth',
   'bank-deposits',
   'business-trips',
   'businesses',

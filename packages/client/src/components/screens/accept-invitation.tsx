@@ -2,11 +2,11 @@ import type { ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useAcceptInvitation } from '@/hooks/use-accept-invitation.js';
 import { useLogin } from '@/hooks/use-login.js';
-import { useLogout } from '@/hooks/use-logout.js';
-import { useSession } from '@/hooks/use-session.js';
 import { ROUTES } from '@/router/routes.js';
 import type { ResponseError } from '../../helpers/response-error.js';
 import { t } from '../../i18n/index.js';
+import { opensSignedIn } from '../../lib/cookie-session.js';
+import { signOut } from '../../lib/sign-out.js';
 import { Button } from '../ui/button.js';
 
 type AcceptInvitationError = Partial<Pick<ResponseError, 'graphQLErrors'>>;
@@ -29,7 +29,7 @@ export function describeAcceptInvitationError(error: AcceptInvitationError): {
     INVITATION_EMAIL_MISMATCH: t(
       'You are signed in with a different email address than the one this invitation was sent to.',
     ),
-    EMAIL_NOT_VERIFIED: t('Your sign-in email address is not verified.'),
+    EMAIL_NOT_VERIFIED: t('Your account has no email address.'),
     TOKEN_INVALID: t('This invitation link is not valid. Check that you used the full link.'),
   };
   return {
@@ -40,11 +40,9 @@ export function describeAcceptInvitationError(error: AcceptInvitationError): {
 
 export function AcceptInvitationPage(): ReactElement {
   const { token } = useParams<{ token: string }>();
-  const { status } = useSession();
   const login = useLogin();
   const navigate = useNavigate();
   const { fetching, error, acceptInvitation } = useAcceptInvitation();
-  const handleLogout = useLogout();
 
   if (!token) {
     return (
@@ -59,22 +57,8 @@ export function AcceptInvitationPage(): ReactElement {
     );
   }
 
-  // While Auth0 is resolving authentication state, show a loading/skeleton view.
-  if (status === 'loading') {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center max-w-sm space-y-4">
-          <h1 className="text-2xl font-bold">{t('Loading invitation...')}</h1>
-          <p className="text-muted-foreground">
-            {t('Please wait while we check your authentication status.')}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   // Unauthenticated users must log in first, then return to this tokenized route.
-  if (status === 'signed-out') {
+  if (!opensSignedIn) {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
@@ -98,7 +82,7 @@ export function AcceptInvitationPage(): ReactElement {
   }
 
   const describedError = error ? describeAcceptInvitationError(error) : null;
-  // Signing in again is the fix for both: the right address, or one whose email is verified.
+  // Signing in again is the fix for both: with the address the invitation was sent to.
   const canSwitchAccount =
     describedError?.code === 'INVITATION_EMAIL_MISMATCH' ||
     describedError?.code === 'EMAIL_NOT_VERIFIED';
@@ -124,7 +108,7 @@ export function AcceptInvitationPage(): ReactElement {
             {fetching ? t('Accepting...') : t('Accept Invitation')}
           </Button>
           {canSwitchAccount && (
-            <Button variant="outline" onClick={handleLogout}>
+            <Button variant="outline" onClick={signOut}>
               {t('Sign out')}
             </Button>
           )}

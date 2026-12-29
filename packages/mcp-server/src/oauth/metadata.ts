@@ -8,8 +8,8 @@
  */
 
 /**
- * What a client can ask for at Accounter's own authorization server. The person who connects it
- * decides which they allow. Mirrors `packages/server/src/auth/oauth/scopes.ts`.
+ * What a client can ask for at the API's authorization server. The person who connects it decides
+ * which they allow. Mirrors `packages/server/src/auth/oauth/scopes.ts`.
  */
 export const ACCOUNTER_SCOPES = ['accounter:read', 'accounter:write'] as const;
 
@@ -23,17 +23,15 @@ export const MCP_RESOURCE_PATH = '/mcp';
 export interface ProtectedResourceMetadataConfig {
   /** Canonical resource identifier, including the MCP path (for example `<origin>/mcp`). */
   resource: string;
-  /** Authorization server issuer URLs. */
-  authorizationServers: readonly string[];
-  /** What a client can ask for there, when that is known. */
-  scopes?: readonly string[];
+  /** Issuer URL of the authorization server. */
+  authorizationServer: string;
 }
 
 /** Shape of the served metadata document (RFC 9728 subset). */
 export interface ProtectedResourceMetadata {
   resource: string;
   authorization_servers: string[];
-  scopes_supported?: string[];
+  scopes_supported: string[];
   bearer_methods_supported: string[];
 }
 
@@ -46,8 +44,8 @@ export function buildProtectedResourceMetadata(
 ): ProtectedResourceMetadata {
   return {
     resource: config.resource,
-    authorization_servers: [...config.authorizationServers],
-    ...(config.scopes && { scopes_supported: [...config.scopes] }),
+    authorization_servers: [config.authorizationServer],
+    scopes_supported: [...ACCOUNTER_SCOPES],
     // Tokens are accepted only in the Authorization header, never query params.
     bearer_methods_supported: ['header'],
   };

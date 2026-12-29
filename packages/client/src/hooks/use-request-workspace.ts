@@ -50,7 +50,7 @@ export const useRequestWorkspace = (): UseRequestWorkspace => {
     errorMessage: MESSAGE,
     select: data => data.requestWorkspace,
     successToast: { description: t('Request sent') },
-    // The server says why (an unverified email, a missing detail): show that, not a generic line.
+    // The server says why (no email address, a missing detail): show that, not a generic line.
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),
     errorToast: { duration: 10_000 },
   });

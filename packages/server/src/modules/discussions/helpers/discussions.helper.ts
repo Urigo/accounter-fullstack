@@ -18,7 +18,7 @@ import {
 } from '../../auth/providers/business-users.provider.js';
 import { escapeLikePattern } from '../../charges/providers/charges.provider.js';
 
-/** Stored as the author's name when the member has none: no Auth0 profile and no invitation. */
+/** Stored as the author's name when the member has none: no name, no address and no invitation. */
 export const UNKNOWN_MEMBER_NAME = 'Unknown member';
 
 /**

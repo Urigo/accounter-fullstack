@@ -36,8 +36,7 @@ const insertSession = sql<IInsertSessionQuery>`
 
 // Signed out on the server too after a week without a request.
 const getSessionByToken = sql<IGetSessionByTokenQuery>`
-  SELECT s.id, s.user_id, s.method, s.created_at, s.last_seen_at, s.expires_at,
-    ua.email, ua.auth0_user_id
+  SELECT s.id, s.user_id, s.method, s.created_at, s.last_seen_at, s.expires_at, ua.email
   FROM accounter_schema.user_sessions s
   JOIN accounter_schema.user_accounts ua ON ua.id = s.user_id
   WHERE s.token_hash = $tokenHash!
@@ -95,7 +94,7 @@ const deleteEndedSessions = sql<IDeleteEndedSessionsQuery>`
      OR last_seen_at < NOW() - INTERVAL '14 days';
 `;
 
-export type SignInMethod = 'GOOGLE' | 'EMAIL' | 'PASSKEY' | 'AUTH0';
+export type SignInMethod = 'GOOGLE' | 'EMAIL' | 'PASSKEY';
 
 /** A signed-in browser. */
 export type UserSession = {
@@ -106,7 +105,6 @@ export type UserSession = {
   expiresAt: Date;
   /** The person's main address, verified. */
   email: string | null;
-  auth0UserId: string | null;
 };
 
 const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
@@ -158,7 +156,6 @@ export class UserSessionsProvider {
       createdAt: row.created_at,
       expiresAt: row.expires_at,
       email: row.email,
-      auth0UserId: row.auth0_user_id,
     };
   }
 

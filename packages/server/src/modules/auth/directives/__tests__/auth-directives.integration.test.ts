@@ -41,7 +41,7 @@ function createTestYoga(roleId: string | null) {
               return null;
             }
             return {
-              authType: 'jwt',
+              authType: 'session',
               user: {
                 roleId,
               },
@@ -76,7 +76,7 @@ function createTestYoga(roleId: string | null) {
                 return null;
               }
               return {
-                authType: 'jwt',
+                authType: 'session',
                 user: { roleId },
                 tenant: { businessId: 'biz-1' },
               };

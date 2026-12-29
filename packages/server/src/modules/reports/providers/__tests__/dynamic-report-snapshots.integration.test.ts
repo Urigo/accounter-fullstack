@@ -6,7 +6,6 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
-import type { Auth0ManagementProvider } from '../../../auth/providers/auth0-management.provider.js';
 import { BusinessUsersProvider } from '../../../auth/providers/business-users.provider.js';
 import { dynamicReportResolver } from '../../resolvers/dynamic-report.resolver.js';
 import type { IInsertSnapshotParams } from '../../types.js';
@@ -29,7 +28,6 @@ function createMockAuthContextProvider(businessId: string): AuthContextProvider 
         tenant: { businessId },
         user: {
           userId: 'api-key:test',
-          auth0UserId: null,
           email: '',
           roleId: 'admin',
           permissions: [],
@@ -99,15 +97,19 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
-  // Members of the tenant, whose ids approval stamps resolve to display names. USER_1 has an Auth0
-  // identity; USER_2 only has the email they were invited with.
+  // Members of the tenant, whose ids approval stamps resolve to display names. USER_1's
+  // account has a name; USER_2 only has the email they were invited with.
   await pool.query(
     `INSERT INTO accounter_schema.businesses_admin (id, owner_id)
      VALUES ($1, $1)
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
-  await ensureUserAccount(pool, USER_1, USER_1_AUTH0_ID);
+  await ensureUserAccount(pool, USER_1);
+  await pool.query('UPDATE accounter_schema.user_accounts SET display_name = $2 WHERE id = $1', [
+    USER_1,
+    USER_1_NAME,
+  ]);
   await ensureUserAccount(pool, USER_2);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
@@ -256,7 +258,6 @@ const USER_1 = '00000000-0000-4000-8000-0000000007b1';
 const USER_2 = '00000000-0000-4000-8000-0000000007b2';
 // Stamped by a user who has since left the business: no membership row.
 const FORMER_USER = '00000000-0000-4000-8000-0000000007b3';
-const USER_1_AUTH0_ID = 'auth0|dynamic-report-snapshots-user-1';
 const USER_1_NAME = 'Ada Lovelace';
 const USER_2_EMAIL = 'dynamic-report-snapshots-user-2@example.com';
 
@@ -296,12 +297,6 @@ function snapshotInput(
 
 /** One simulated GraphQL request, acting as `userId`. */
 function createContext(userId: string | null) {
-  const auth0 = {
-    getUserProfileById: (auth0UserId: string) =>
-      Promise.resolve(
-        auth0UserId === USER_1_AUTH0_ID ? { name: USER_1_NAME, email: 'ada@example.com' } : null,
-      ),
-  } as unknown as Auth0ManagementProvider;
   const dbClient = new TenantAwareDBClient(
     new DBProvider(pool),
     createMockAuthContextProvider(TEST_OWNER_ID),
@@ -309,7 +304,7 @@ function createContext(userId: string | null) {
   dbClients.push(dbClient);
   const services = new Map<unknown, unknown>([
     [DynamicReportProvider, createProvider()],
-    [BusinessUsersProvider, new BusinessUsersProvider(dbClient, {} as never, auth0, {} as never)],
+    [BusinessUsersProvider, new BusinessUsersProvider(dbClient, {} as never, {} as never)],
     [AdminContextProvider, createMockAdminContextProvider(TEST_OWNER_ID)],
     [
       AuthContextProvider,
@@ -599,7 +594,7 @@ describe('dynamic report approvals read path', () => {
       setBy: null,
       isSystem: true,
     });
-    // No Auth0 identity: falls back to the invitation email.
+    // No name on the account: falls back to the invitation email.
     expect(approvals.get(LEAF_C)).toMatchObject({
       status: 'APPROVED',
       setBy: USER_2_EMAIL,

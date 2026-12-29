@@ -266,7 +266,6 @@ export const ROUTES = {
    */
   APP_HOME: '/charges',
   LOGIN: '/login',
-  AUTH_CALLBACK: '/auth/callback',
   /** Where an emailed sign-in link leads. The server writes the address: `email.provider.ts`. */
   SIGN_IN_EMAIL: '/sign-in/email',
   /** The end of a sign-in made in a tab of its own, for a page that waits in another. */

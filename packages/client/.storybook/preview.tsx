@@ -15,7 +15,6 @@ import { UserContext, type UserInfo } from '../src/providers/user-context.js';
  * the nearest provider wins.
  */
 const STORYBOOK_USER: UserInfo = {
-  username: 'storybook',
   context: {
     memberships: [{ businessId: 'owner-1', role: 'ADMIN', businessName: 'The Guild' }],
     activeReadScope: ['owner-1'],

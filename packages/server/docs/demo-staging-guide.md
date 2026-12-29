@@ -152,19 +152,21 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo && yarn validate:demo
 ✅ Demo data validation passed
 ```
 
-### Local Development (No Auth0)
+### Signing in to the demo company
 
-Use this flow when you want to run the app locally without logging in through Auth0.
+Whoever signs in with the address in `DEMO_OWNER_EMAIL` is the owner of the demo business. Set it in
+the environment of the deployment, before the seed runs. Someone who signed in there before keeps
+their account, and the demo business is added to it.
 
-1. Before seeding, configure the root `.env` (the server, the client and the seed script all read
-   it). `DEMO_AUTH0_USER_ID` is read when the seed runs, so set it now if you want one:
+### Local Development (without signing in)
+
+Use this flow when you want to run the app locally as a demo user, without signing in.
+
+1. Before seeding, turn on dev auth in the root `.env` (the server and the client both read it):
 
 ```bash
 # Bypass toggle (server + client)
 ALLOW_DEV_AUTH=1
-
-# Optional: attach real Auth0 id to seeded demo admin user
-DEMO_AUTH0_USER_ID=
 ```
 
 2. Seed demo data and copy the printed demo user ids:

@@ -20,7 +20,7 @@ import {
 } from '../payroll-loaders.js';
 
 const { canSendMock, prefetchMock } = vi.hoisted(() => ({
-  canSendMock: vi.fn<() => Promise<boolean>>(),
+  canSendMock: vi.fn<() => boolean>(),
   prefetchMock: vi.fn<(...args: unknown[]) => void>(),
 }));
 
@@ -39,7 +39,7 @@ async function sent(result: null): Promise<unknown[] | undefined> {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ['Date'] });
-  canSendMock.mockReset().mockResolvedValue(true);
+  canSendMock.mockReset().mockReturnValue(true);
   prefetchMock.mockReset();
 });
 afterEach(() => {
@@ -111,7 +111,7 @@ describe('payroll loaders', () => {
   });
 
   it('send nothing without a session', async () => {
-    canSendMock.mockResolvedValue(false);
+    canSendMock.mockReturnValue(false);
     workersLoader();
     payrollAuditLoader(args('/payroll/audit'));
     await new Promise(resolve => setTimeout(resolve, 50));

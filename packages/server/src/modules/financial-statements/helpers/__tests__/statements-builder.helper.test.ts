@@ -224,7 +224,7 @@ describe('buildStatements: the whole document', () => {
       {
         type: 'text',
         paragraphs: [
-          'Example Software Ltd נוסדה בשנת 2023.',
+          'Example Software Ltd נוסדה בשנת 2012.',
           'הדוחות ליום 31 בדצמבר 2025 אושרו ביום 31 במרץ 2026.\nמספרי ההשוואה הם ליום 31 בדצמבר 2024 (2024).',
         ],
       },
