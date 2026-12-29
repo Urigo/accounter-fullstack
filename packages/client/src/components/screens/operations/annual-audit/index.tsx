@@ -15,6 +15,7 @@ import { useQuery } from 'urql';
 import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-context.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -117,6 +118,7 @@ export const AnnualAuditFlow = (): ReactNode => {
   // Track step statuses to avoid double counting
   const stepStatusesRef = useRef<Map<string, StepStatus>>(new Map());
   const [completedSteps, setCompletedSteps] = useState(0);
+  const [form901aNote, setForm901aNote] = useState<string | null>(null);
   const [step7Status, setStep7Status] = useState<StepStatus>('pending');
 
   const calculateStep7Status = useCallback(() => {
@@ -219,6 +221,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               )}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
+              onForm901aNote={setForm901aNote}
             />
 
             {/* Step 1 - Charges Validation */}
@@ -429,6 +432,7 @@ export const AnnualAuditFlow = (): ReactNode => {
             <SimpleStep
               id="15"
               title={t('Generate Tax Compliance Report')}
+              description={form901aNote ? serverText(form901aNote) : undefined}
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}

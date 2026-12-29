@@ -392,11 +392,11 @@ export function Toolbar({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onSaveAsNew}>
               <Save className="size-4 me-2" />
-              {t('Save as new')}
+              {t('Save as a new template')}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onResave} disabled={!actions.resaveEnabled}>
               <Save className="size-4 me-2" />
-              {t('Resave')}
+              {t('Update this template')}
             </DropdownMenuItem>
             {actions.showSaveReviewItem && (
               // Writes a snapshot only, never the template row, so a locked draft's sign-off still

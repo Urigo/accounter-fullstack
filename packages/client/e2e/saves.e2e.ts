@@ -168,7 +168,7 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
   await page.goto('/reports/dynamic-report');
   await report.getByRole('switch', { name: 'Edit Mode' }).click();
   await addBranch('First branch');
-  await choose('No template', 'Save as new');
+  await choose('No template', 'Save as a new template');
   await dialog(page).getByRole('textbox').fill(name);
   await saves(page, 'UseInsertDynamicReportTemplateMutation', () =>
     dialog(page).getByRole('button', { name: 'Save', exact: true }).click(),
@@ -189,7 +189,9 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
   await page.keyboard.press('Escape');
   await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();
 
-  await saves(page, 'UseUpdateDynamicReportTemplateMutation', () => choose(name, 'Resave'));
+  await saves(page, 'UseUpdateDynamicReportTemplateMutation', () =>
+    choose(name, 'Update this template'),
+  );
   await page.reload();
   await expect(report.getByText('First branch', { exact: true })).toBeVisible();
   await expect(report.getByText('Unsaved branch', { exact: true })).toBeVisible();

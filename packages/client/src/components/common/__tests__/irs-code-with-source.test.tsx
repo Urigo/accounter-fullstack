@@ -43,17 +43,17 @@ describe('IrsCodeWithSource', () => {
     expect(container.querySelector('[data-irs-code-source="derived"]')).not.toBeNull();
   });
 
-  it("marks an IRS code equal to the sort code's default as redundant", () => {
+  it("marks an IRS code equal to the sort code's default as not in use", () => {
     render(2400, 2400);
 
-    expect(container.textContent).toBe(`${formatIrsCode(2400)}Redundant`);
+    expect(container.textContent).toBe(`${formatIrsCode(2400)}Not in use`);
   });
 
   it('shows an overriding IRS code as is', () => {
     render(2300, 2400);
 
     expect(container.textContent).toBe(formatIrsCode(2300));
-    expect(container.textContent).not.toContain('Redundant');
+    expect(container.textContent).not.toContain('Not in use');
   });
 
   it('shows an em dash when there is neither, or the label given for that', () => {
