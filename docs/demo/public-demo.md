@@ -260,9 +260,9 @@ What step 1 does not cover:
   a session's or a token's last use, signing in and out, and connecting an AI assistant. Those
   belong to the person and not to a business's books, and an assistant connected this way acts with
   the same role.
-- Calls to outside services from a query: the last three rows of the table in "What exists today",
-  as far as an accountant can reach them (`listBusinessUsers` is the owner's). Section 2c is the
-  answer to those, and it is step 2.
+- Calls to outside services from a query: the last two rows of the table in "What exists today",
+  which run for the member as for an accountant. Section 2c is the answer to those, and it is
+  step 2.
 - Row-level security is unchanged: the member sees its tenant as an accountant does.
 - The role is the one of the membership a request acts in, as for the directives. A user who is a
   read-only member of one business and an accountant of another is read-only while acting in the
