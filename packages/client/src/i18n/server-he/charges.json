@@ -174,7 +174,7 @@
   "Failed to fetch VAT amount": "טעינת סכום המע\"מ נכשלה",
   "Failed to fetch total amount": "טעינת הסכום הכולל נכשלה",
   "Failed to fetch depreciation records": "טעינת רשומות הפחת נכשלה",
-  "A category of the statutory depreciation list is read-only. Add a category of your own for another name or rate.": "קטגוריה מרשימת שיעורי הפחת שבתקנות היא לקריאה בלבד. לשם או לשיעור אחר, הוסיפו קטגוריה משלכם.",
+  "Depreciation categories cannot be added, changed or deleted here: they are one list of rates shared by all businesses. Ask for a missing category to be added to the list.": "לא ניתן להוסיף, לשנות או למחוק כאן קטגוריות פחת: זוהי רשימת שיעורים אחת המשותפת לכל העסקים. אם חסרה קטגוריה, בקשו להוסיף אותה לרשימה.",
   "Failed to fetch charge transactions meta": "טעינת נתוני התנועות של החיוב נכשלה",
   "Failed to fetch min debit date": "טעינת תאריך החיוב המוקדם ביותר נכשלה",
   "Failed to fetch min documents date": "טעינת תאריך המסמכים המוקדם ביותר נכשלה",

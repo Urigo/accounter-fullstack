@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { depreciationCategoryRow } from '../../../../test-utils/depreciation-category-row.js';
-import { DepreciationCategoriesProvider } from '../../providers/depreciation-categories.provider.js';
 import { DepreciationProvider } from '../../providers/depreciation.provider.js';
 import { depreciationResolvers } from '../depreciation.resolver.js';
 
@@ -8,102 +7,50 @@ import { depreciationResolvers } from '../depreciation.resolver.js';
 
 const CATEGORY_ID = 'category-computers';
 
-type UpdateResolver = (
-  parent: unknown,
-  args: { input: { id: string; name?: string | null; percentage?: number | null } },
-  context: { injector: { get: (token: unknown) => unknown } },
-) => Promise<unknown>;
+type MutationResolver = (parent: unknown, args: unknown, context: unknown) => unknown;
 
-const update = depreciationResolvers.Mutation!.updateDepreciationCategory as unknown as UpdateResolver;
+const mutations = depreciationResolvers.Mutation as unknown as Record<string, MutationResolver>;
 
-const OFFICIAL_ID = 'category-official-computers';
-
-type DeleteResolver = (
-  parent: unknown,
-  args: { depreciationCategoryId: string },
-  context: { injector: { get: (token: unknown) => unknown } },
-) => Promise<unknown>;
-
-const remove = depreciationResolvers.Mutation!
-  .deleteDepreciationCategory as unknown as DeleteResolver;
-
-function makeContext(rows: unknown[], deleted: unknown[] = []) {
-  const updateDepreciationCategory = vi.fn(async () => rows);
-  const deleteDepreciationCategory = vi.fn(async () => deleted);
-  const getAllDepreciationCategories = vi.fn(async () => [
-    depreciationCategoryRow({ id: CATEGORY_ID, name: 'Computers', percentage: '33.0000' }),
-    depreciationCategoryRow({
-      id: OFFICIAL_ID,
-      name: 'Electronics: personal computers',
-      percentage: '33.0000',
-      is_system: true,
-    }),
-  ]);
-  const injector = {
+// A context whose injector fails the test when a blocked mutation reaches for a provider.
+const context = {
+  injector: {
     get: (token: unknown) => {
-      if (token === DepreciationCategoriesProvider) {
-        return {
-          updateDepreciationCategory,
-          deleteDepreciationCategory,
-          getAllDepreciationCategories,
-        };
-      }
       throw new Error(`Unexpected provider token: ${String(token)}`);
     },
-  };
-  return { context: { injector }, updateDepreciationCategory, deleteDepreciationCategory };
-}
+  },
+};
 
-describe('updateDepreciationCategory', () => {
-  it('updates the category the input names by its id', async () => {
-    const updated = { id: CATEGORY_ID, name: 'Computers', percentage: '25' };
-    const { context, updateDepreciationCategory } = makeContext([updated]);
-
-    const result = await update({}, { input: { id: CATEGORY_ID, percentage: 25 } }, context);
-
-    expect(updateDepreciationCategory).toHaveBeenCalledWith({
-      depreciationCategoryId: CATEGORY_ID,
-      name: undefined,
-      percentage: 25,
-    });
-    expect(result).toBe(updated);
-  });
-
-  it('returns an error when no category has that id', async () => {
-    const { context } = makeContext([]);
-
-    const result = await update({}, { input: { id: 'missing', name: 'Vehicles' } }, context);
-
-    expect(result).toEqual({
-      __typename: 'CommonError',
-      message: 'Error updating depreciation category',
-    });
-  });
-
-  it('refuses to change a category of the statutory list, and does not try', async () => {
-    const { context, updateDepreciationCategory } = makeContext([]);
-
-    const result = await update({}, { input: { id: OFFICIAL_ID, percentage: 50 } }, context);
+describe('the depreciation category mutations are blocked', () => {
+  it('updateDepreciationCategory returns an error and reaches no provider', async () => {
+    const result = await mutations.updateDepreciationCategory!(
+      {},
+      { input: { id: CATEGORY_ID, percentage: 25 } },
+      context,
+    );
 
     expect(result).toMatchObject({
       __typename: 'CommonError',
-      message: expect.stringContaining('read-only'),
+      message: expect.stringContaining('cannot be added, changed or deleted'),
     });
-    expect(updateDepreciationCategory).not.toHaveBeenCalled();
-  });
-});
-
-describe('deleteDepreciationCategory', () => {
-  it('returns true when the category was deleted', async () => {
-    const { context } = makeContext([], [{ id: CATEGORY_ID }]);
-
-    expect(await remove({}, { depreciationCategoryId: CATEGORY_ID }, context)).toBe(true);
   });
 
-  it('returns false when nothing was deleted, as for a category of the statutory list', async () => {
-    const { context } = makeContext([], []);
+  it('insertDepreciationCategory returns an error and reaches no provider', async () => {
+    const result = await mutations.insertDepreciationCategory!(
+      {},
+      { input: { name: 'Vehicles', percentage: 15 } },
+      context,
+    );
 
-    expect(await remove({}, { depreciationCategoryId: OFFICIAL_ID }, context)).toBe(false);
+    expect(result).toMatchObject({
+      __typename: 'CommonError',
+      message: expect.stringContaining('cannot be added, changed or deleted'),
+    });
+  });
+
+  it('deleteDepreciationCategory fails and reaches no provider', () => {
+    expect(() =>
+      mutations.deleteDepreciationCategory!({}, { depreciationCategoryId: CATEGORY_ID }, context),
+    ).toThrow('cannot be added, changed or deleted');
   });
 });
 

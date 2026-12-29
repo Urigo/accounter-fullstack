@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Every depreciation category, each with its annual rate, in no fixed order: the statutory list of the Israeli Income Tax (Depreciation) Regulations 1941 (about 150 asset kinds, isSystem true, each with its legal reference) and the categories users added. The list is shared by all businesses, not owned by one; inUse tells which ones this business has assets in. Use a category's ID as categoryId when recording an asset "
+    " Every depreciation category, each with its annual rate, in no fixed order: the statutory list of the Israeli Income Tax (Depreciation) Regulations 1941 (about 150 asset kinds, isSystem true, each with its legal reference) and the few categories that were there before it (isSystem false). The list is shared by all businesses, not owned by one, and cannot be changed through the API; inUse tells which ones this business has assets in. Use a category's ID as categoryId when recording an asset "
     depreciationCategories: [DepreciationCategory!]!
     " The depreciation records (fixed assets) bought with one charge; an empty list when the charge has none. For all the assets of the business use depreciationRecords, and for the yearly figures depreciationReport "
     depreciationRecordsByCharge(
@@ -120,19 +120,19 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Renames a depreciation category that a user added, or changes its rate. Categories are shared by all businesses and depreciation is computed from the current rate, so a new rate changes the depreciation of every asset in the category, for every business and every year. A category of the statutory list (isSystem) is read-only: it returns a CommonError and changes nothing "
+    " Blocked: always returns a CommonError and changes nothing. Depreciation categories are one list of statutory rates shared by all businesses, and it changes only through a migration "
     updateDepreciationCategory(
       input: UpdateDepreciationCategoryInput!
     ): UpdateDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Adds a depreciation category. Categories are shared by all businesses, so the new one appears for every business "
+    " Blocked: always returns a CommonError and adds nothing. Depreciation categories are one list of statutory rates shared by all businesses, and it changes only through a migration "
     insertDepreciationCategory(
       input: InsertDepreciationCategoryInput!
     ): InsertDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Deletes a depreciation category that a user added, for all businesses. Returns true when it was deleted, and false when nothing was: no category has that ID, or it is a category of the statutory list (isSystem), which is never deleted "
+    " Blocked: always fails and deletes nothing. Depreciation categories are one list of statutory rates shared by all businesses, and it changes only through a migration "
     deleteDepreciationCategory(" the category's ID " depreciationCategoryId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

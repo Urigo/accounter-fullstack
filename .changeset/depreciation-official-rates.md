@@ -9,5 +9,6 @@ row carries its legal reference, a Hebrew name, notes and an asset class; `Depre
 exposes them, with `isSystem`, `inUse` and the Form 6111 lines of the class (`form6111CostCode`,
 `form6111AccumulatedDepreciationCode`). Rates are held with four decimals. Existing categories keep
 their id, name and rate. The category picker lists the categories in use first, then by asset class,
-and its search also reads the Hebrew name. Official rows are read-only: `updateDepreciationCategory` returns a
-`CommonError` for one, and `deleteDepreciationCategory` returns false when it deleted nothing.
+and its search also reads the Hebrew name. The category mutations are blocked: `insertDepreciationCategory`
+and `updateDepreciationCategory` return a `CommonError` and `deleteDepreciationCategory` fails. The
+list is shared by all businesses and changes only through a migration.

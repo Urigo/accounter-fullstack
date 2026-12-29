@@ -81,8 +81,6 @@
   "The disposal is dated {0}, in the locked period ({1}), and can't be deleted": "תאריך המימוש הוא {0}, בתקופה הנעולה ({1}), ולכן לא ניתן למחוק אותו",
   "Error updating depreciation record": "שגיאה בעדכון רשומת הפחת",
   "Error inserting depreciation record": "שגיאה בהוספת רשומת הפחת",
-  "Error updating depreciation category": "שגיאה בעדכון קטגוריית הפחת",
-  "Error inserting depreciation category": "שגיאה בהוספת קטגוריית הפחת",
   "Error calculating amount for depreciation record id {0}": "שגיאה בחישוב הסכום של רשומת הפחת עם מזהה {0}",
   "Tax category with id {0} not found": "קטגוריית מס עם מזהה {0} לא נמצאה",
   "Conversion charges must have at least two ledger records": "בחיובי המרה חייבות להיות לפחות שתי פקודות יומן",
