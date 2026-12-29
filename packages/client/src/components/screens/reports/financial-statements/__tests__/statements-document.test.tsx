@@ -330,6 +330,31 @@ describe('StatementsDocument', () => {
     expect(kept).toEqual([false, true, true, true, false, false]);
   });
 
+  it('prints a text all in English left to right, and one with any Hebrew right to left', async () => {
+    const el = await renderDocument({
+      company: { name: 'Example (UK) Ltd.', registrationNumber: '515000000' },
+      notes: [
+        {
+          key: 'mixed',
+          number: 1,
+          title: 'כללי',
+          blocks: [
+            {
+              __typename: 'FinancialStatementsTextBlock',
+              paragraphs: ['Example (UK) Ltd. sells software.', 'Example Ltd. היא חברה פרטית.'],
+            },
+          ],
+        },
+      ],
+    });
+    const [english, hebrew] = [...byTestId(el, 'note-mixed').querySelectorAll('p')];
+    expect(english!.getAttribute('dir')).toBe('ltr');
+    expect(hebrew!.getAttribute('dir')).toBe('rtl');
+    const name = byTestId(el, 'cover-company').querySelector('bdi')!;
+    expect(name.getAttribute('dir')).toBe('ltr');
+    expect(name.textContent).toBe('Example (UK) Ltd.');
+  });
+
   it('lets a long note flow over pages, and keeps its heading and its tables together', async () => {
     const el = await renderDocument();
     const notes = byTestId(el, 'section-notes');

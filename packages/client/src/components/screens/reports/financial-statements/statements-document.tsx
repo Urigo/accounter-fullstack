@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { Printer } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import type { StatementsDocument_statements$key } from '../../../../relay/__generated__/StatementsDocument_statements.graphql.js';
 import { Button } from '../../../ui/button.js';
@@ -256,7 +257,7 @@ export function StatementsDocument({
         <DocumentSection testId="section-cover" first {...section}>
           <div className="flex min-h-[120mm] flex-col items-center justify-center gap-4 text-center">
             <h2 className="text-3xl font-bold" data-testid="cover-company">
-              {company.name}
+              <bdi dir={textDirection(company.name, 'rtl')}>{company.name}</bdi>
             </h2>
             {company.registrationNumber && (
               <p dir="rtl" data-testid="registration-number">
@@ -290,7 +291,11 @@ export function StatementsDocument({
           <DocumentSection testId="section-auditorReport" title={auditorReport.title} {...section}>
             <div className="flex flex-col gap-3">
               {auditorReport.paragraphs.map((paragraph, index) => (
-                <p key={index} dir="rtl" className="whitespace-pre-line text-justify">
+                <p
+                  key={index}
+                  dir={textDirection(paragraph, 'rtl')}
+                  className="whitespace-pre-line text-justify"
+                >
                   {keepAbbreviationStops(paragraph)}
                 </p>
               ))}
@@ -302,8 +307,16 @@ export function StatementsDocument({
                   <Blank className="w-full" />
                 </div>
               )}
-              <p className="font-bold">{auditorReport.signerName}</p>
-              <p>{auditorReport.signerTitle}</p>
+              <p className="font-bold">
+                <bdi dir={textDirection(auditorReport.signerName, 'rtl')}>
+                  {auditorReport.signerName}
+                </bdi>
+              </p>
+              <p>
+                <bdi dir={textDirection(auditorReport.signerTitle, 'rtl')}>
+                  {auditorReport.signerTitle}
+                </bdi>
+              </p>
               {reportDate && (
                 <p className="mt-2">
                   {DOCUMENT_CAPTIONS.date}: {reportDate}
@@ -341,8 +354,12 @@ export function StatementsDocument({
                 {approval.signatories.map((signatory, index) => (
                   <div key={index} className="w-48 text-center" data-testid="signatory">
                     <Blank className="w-full" />
-                    <p className="font-bold">{signatory.name}</p>
-                    <p>{signatory.title}</p>
+                    <p className="font-bold">
+                      <bdi dir={textDirection(signatory.name, 'rtl')}>{signatory.name}</bdi>
+                    </p>
+                    <p>
+                      <bdi dir={textDirection(signatory.title, 'rtl')}>{signatory.title}</bdi>
+                    </p>
                   </div>
                 ))}
               </div>

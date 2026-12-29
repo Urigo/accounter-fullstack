@@ -1,5 +1,6 @@
 import { useContext, useState, type ReactElement } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { ConfirmationModal } from '../../../common/modals/confirmation-modal.js';
 import { Badge } from '../../../ui/badge.js';
@@ -126,7 +127,7 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
           // oxlint-disable-next-line react/no-array-index-key
           <div key={at} className="flex items-center gap-2" data-header-group={at}>
             <Input
-              dir="rtl"
+              dir={textDirection(group.label, 'rtl')}
               value={group.label}
               aria-label={t('Caption of group {number}', { number: at + 1 })}
               onChange={event => setGroup(at, { label: event.target.value })}
@@ -184,6 +185,7 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
                 <th key={column} className="font-normal">
                   <div className="flex items-center gap-1">
                     <Input
+                      dir={textDirection(name, 'rtl')}
                       value={name}
                       aria-label={t('Name of column {number}', { number: column + 1 })}
                       onChange={event =>
@@ -213,6 +215,7 @@ function TableEditor({ table, onChange }: TableEditorProps): ReactElement {
                   // oxlint-disable-next-line react/no-array-index-key
                   <td key={column}>
                     <Input
+                      dir={textDirection(cells[column], 'rtl')}
                       value={cells[column] ?? ''}
                       aria-label={t('Row {row}, column {column}', {
                         row: row + 1,

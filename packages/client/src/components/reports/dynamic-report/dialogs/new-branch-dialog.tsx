@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { type CustomData, type FlatNode } from '../utils/types.js';
 
@@ -91,6 +92,7 @@ export const NewBranchDialog = forwardRef<NewBranchDialogRef, Props>(function Ne
             <Label htmlFor="new-branch-name">{t('Branch Name')}</Label>
             <Input
               id="new-branch-name"
+              dir={textDirection(newBranchName, undefined)}
               value={newBranchName}
               onChange={e => setNewBranchName(e.target.value)}
               className="mt-2"

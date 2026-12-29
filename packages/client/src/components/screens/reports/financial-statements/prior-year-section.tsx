@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
+import { textDirection } from '../../../../helpers/text-direction.js';
 import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Badge } from '../../../ui/badge.js';
@@ -212,7 +213,10 @@ export function PriorYearSection({ settings, onChange }: Props): ReactElement {
                     </TableCell>
                     <TableCell>
                       <Input
-                        dir="rtl"
+                        dir={textDirection(
+                          override ? override.remark : keptRemarks[row.key],
+                          'rtl',
+                        )}
                         // of a row with no amount: the remark that comes back with one
                         value={(override ? override.remark : keptRemarks[row.key]) ?? ''}
                         disabled={!override}
