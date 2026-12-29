@@ -55,6 +55,7 @@ import { salariesModule } from './modules/salaries/index.js';
 import { scraperIngestionModule } from './modules/scraper-ingestion/index.js';
 import { sortCodesModule } from './modules/sort-codes/index.js';
 import { tagsModule } from './modules/tags/index.js';
+import { taxAdjustmentDocumentModule } from './modules/tax-adjustment-document/index.js';
 import { taxIncentivesModule } from './modules/tax-incentives/index.js';
 import { transactionsModule } from './modules/transactions/index.js';
 import { vatModule } from './modules/vat/index.js';
@@ -101,6 +102,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       financialStatementsModule,
+      taxAdjustmentDocumentModule,
       report1214Module,
       report973Module,
       taxIncentivesModule,

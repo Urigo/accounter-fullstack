@@ -349,6 +349,9 @@ export const ROUTES = {
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/tax', year, referenceYears),
+    /** The tax adjustment report as the document that is signed: covering letter and table */
+    TAX_DOCUMENT: (year?: number) =>
+      year ? `/reports/tax/document?year=${year}` : '/reports/tax/document',
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',

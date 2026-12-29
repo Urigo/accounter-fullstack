@@ -1,0 +1,504 @@
+import { describe, expect, it } from 'vitest';
+import { buildDocument, rateText, type DocumentModel } from '../document-builder.helper.js';
+import { AMOUNTS, documentInput, NO_AMOUNTS, readySettings } from './document-fixture.js';
+
+const printed = (model: DocumentModel) =>
+  model.table.rows.map(row => [row.key, row.kind, row.figure?.text ?? null]);
+const check = (model: DocumentModel, key: string) => model.checks.find(c => c.key === key)!;
+const failing = (model: DocumentModel) =>
+  model.checks.filter(c => c.status === 'FAIL').map(c => c.key);
+
+describe('buildDocument: the table', () => {
+  it('prints the profit, the two groups with their subtotals, the taxable income and its split', () => {
+    const model = buildDocument(documentInput());
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '1,000,000'],
+      ['addHeading', 'heading', null],
+      ['rndByRecords', 'item', '300,000'],
+      ['fines', 'item', '1,500'],
+      ['businessTripsExcess', 'item', '2,500'],
+      ['addTotal', 'subtotal', '304,000'],
+      ['deductHeading', 'heading', null],
+      // a deduction prints as the amount deducted
+      ['rndForTax', 'item', '200,000'],
+      ['reserves', 'item', '4,000'],
+      ['deductTotal', 'subtotal', '204,000'],
+      ['taxableIncome', 'total', '1,100,000'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '1,060,000'],
+      ['incomeAtSpecialTaxRate', 'split', '40,000'],
+    ]);
+    expect(failing(model)).toEqual([]);
+  });
+
+  it('keeps the exact amount beside the whole shekels', () => {
+    const model = buildDocument(documentInput());
+    const trips = model.table.rows.find(row => row.key === 'businessTripsExcess')!;
+    expect(trips.figure).toEqual({ exact: 2500.4, shown: 2500, text: '2,500' });
+    const reserves = model.table.rows.find(row => row.key === 'reserves')!;
+    expect(reserves.figure).toEqual({ exact: 4000.4, shown: 4000, text: '4,000' });
+  });
+
+  it('places an adjustment by its sign: reserves that grew are added', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: 100, reserves: 50, taxableIncome: 150 },
+      }),
+    );
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '100'],
+      ['addHeading', 'heading', null],
+      ['reserves', 'item', '50'],
+      ['addTotal', 'subtotal', '50'],
+      ['taxableIncome', 'total', '150'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '150'],
+    ]);
+  });
+
+  it('prints no zero row, no empty group and no zero part of the split', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: 5000, fines: 0.3, taxableIncome: 5000.3 },
+      }),
+    );
+    // 0.30 of fines rounds to nothing: no row, and so no group
+    expect(printed(model)).toEqual([
+      ['profit', 'opening', '5,000'],
+      ['taxableIncome', 'total', '5,000'],
+      ['splitHeading', 'heading', null],
+      ['incomeAtTaxRate', 'split', '5,000'],
+    ]);
+    expect(check(model, 'adds-up').status).toBe('PASS');
+  });
+
+  it('names a loss as one, in brackets', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: { ...NO_AMOUNTS, profitBeforeTax: -8000, fines: 500, taxableIncome: -7500 },
+      }),
+    );
+    const [profit] = model.table.rows;
+    expect(profit?.label).toBe('הפסד לפי דוח רווח והפסד');
+    expect(profit?.figure?.text).toBe('(8,000)');
+    const total = model.table.rows.find(row => row.key === 'taxableIncome')!;
+    expect(total.label).toBe('הפסד לצורכי מס');
+    expect(total.figure?.text).toBe('(7,500)');
+  });
+
+  it('names each rate in the split, and takes the captions the settings give', () => {
+    const settings = readySettings();
+    settings.table.labels = {
+      incomeAtTaxRate: 'הכנסה ממפעל לדוגמה ({{rate}}%)',
+      fines: 'קנסות ועיצומים',
+    };
+    settings.table.title = 'דוח התאמה למס לשנת {{year}}';
+    const model = buildDocument(documentInput({ settings }));
+    const label = (key: string) => model.table.rows.find(row => row.key === key)?.label;
+    expect(label('incomeAtTaxRate')).toBe('הכנסה ממפעל לדוגמה (7.5%)');
+    expect(label('incomeAtSpecialTaxRate')).toBe('הכנסה חייבת בשיעור מס של 23%');
+    expect(label('fines')).toBe('קנסות ועיצומים');
+    expect(model.table.title).toBe('דוח התאמה למס לשנת 2025');
+    expect(model.table.subtitle).toBe('לשנה שהסתיימה ביום 31 בדצמבר 2025');
+  });
+
+  it('prints one part when both incomes are taxed at the same rate', () => {
+    const model = buildDocument(
+      documentInput({
+        amounts: {
+          ...NO_AMOUNTS,
+          profitBeforeTax: 1000,
+          taxableIncome: 700,
+          specialTaxableIncome: 300,
+        },
+      }),
+    );
+    const parts = model.table.rows.filter(row => row.key.startsWith('incomeAt'));
+    expect(parts.map(row => [row.key, row.label, row.figure?.text])).toEqual([
+      ['incomeAtTaxRate', 'הכנסה חייבת בשיעור מס של 23%', '1,000'],
+    ]);
+  });
+
+  it('prints rates without a trailing zero', () => {
+    expect(rateText(0.23)).toBe('23');
+    expect(rateText(0.075)).toBe('7.5');
+    expect(rateText(0.12)).toBe('12');
+  });
+});
+
+describe('buildDocument: the letter', () => {
+  it('fills the company, the year and the period end', () => {
+    const model = buildDocument(documentInput());
+    expect(model.letter.title).toBe('דוח התאמה לצורכי מס לשנת המס 2025');
+    expect(model.letter.addressee).toEqual(['לכבוד', 'חברה לדוגמה בע"מ']);
+    expect(model.letter.paragraphs).toHaveLength(3);
+    expect(model.letter.paragraphs[0]).toContain('חברה לדוגמה בע"מ');
+    expect(model.letter.paragraphs[0]).toContain('31 בדצמבר 2025');
+    expect(model.letter.paragraphs.join(' ')).not.toContain('{{');
+  });
+
+  it('follows the year when the same text is used for the next one', () => {
+    const next = buildDocument(documentInput({ year: 2026 }));
+    expect(next.letter.paragraphs[0]).toContain('31 בדצמבר 2026');
+    expect(next.letter.paragraphs[0]).not.toContain('2025');
+  });
+});
+
+describe('buildDocument: the checks', () => {
+  it('passes a document that is reviewed, signed and dated', () => {
+    const model = buildDocument(documentInput());
+    expect(model.checks.map(c => [c.key, c.status])).toEqual([
+      ['letter-reviewed', 'PASS'],
+      ['letter-text', 'PASS'],
+      ['stale-dates', 'PASS'],
+      ['signing', 'PASS'],
+      ['company', 'PASS'],
+      ['report-warnings', 'PASS'],
+      ['loss-presentation', 'PASS'],
+      ['adds-up', 'PASS'],
+      ['shown-sums', 'PASS'],
+    ]);
+  });
+
+  it('fails a letter nobody reviewed this year', () => {
+    const settings = readySettings();
+    settings.letter.reviewed = false;
+    const model = buildDocument(documentInput({ settings }));
+    expect(failing(model)).toEqual(['letter-reviewed']);
+    expect(check(model, 'letter-reviewed').details).toEqual([
+      'The covering letter and the captions of the table are not marked as reviewed for 2025.',
+    ]);
+  });
+
+  it('names what is missing to sign', () => {
+    const settings = readySettings();
+    settings.letter.signerName = ' ';
+    settings.letter.signerTitle = '';
+    settings.letter.date = null;
+    settings.signature = { date: null, signatories: [] };
+    const model = buildDocument(documentInput({ settings }));
+    expect(check(model, 'signing')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        'The name of who signs the covering letter is missing.',
+        'The title of who signs the covering letter is missing.',
+        'The date of the covering letter is missing.',
+        'The date of the signature under the table is missing.',
+        'Nobody is set to sign under the table.',
+      ],
+    });
+  });
+
+  it('refuses a date that is not after the year, and a signatory with no role', () => {
+    const settings = readySettings();
+    settings.letter.date = '2025-03-15';
+    settings.signature = {
+      date: '2025-12-31',
+      signatories: [
+        { name: 'Dana Example', title: '' },
+        { name: '', title: 'מנהל' },
+      ],
+    };
+    const model = buildDocument(documentInput({ settings }));
+    expect(check(model, 'signing').details).toEqual([
+      'The date of the covering letter (2025-03-15) is not after the end of the year it reports on (2025-12-31).',
+      'The date of the signature under the table (2025-12-31) is not after the end of the year it reports on (2025-12-31).',
+      'The signatory "Dana Example" has no role.',
+      'A signatory with the role "מנהל" has no name.',
+    ]);
+  });
+
+  it('flags a year typed into a copied text', () => {
+    const settings = readySettings(2025);
+    settings.letter.body = 'בדקנו את הדוח של {{company}} לשנה שהסתיימה ביום 31 בדצמבר 2024.';
+    settings.table.labels = { taxableIncome: 'הכנסה חייבת 31.12.24' };
+    const model = buildDocument(documentInput({ settings }));
+    expect(check(model, 'stale-dates')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        `The text names "31.12.24", which is not of the report's year 2025; write {{year}} or {{periodEnd}} instead, so the text follows the year.`,
+        `The text names "2024", which is not of the report's year 2025; write {{year}} or {{periodEnd}} instead, so the text follows the year.`,
+      ],
+    });
+  });
+
+  it('fails an empty letter, an unknown variable and a variable with no value', () => {
+    const settings = readySettings();
+    settings.letter.body = '  ';
+    settings.letter.title = 'מכתב מיום {{letterDate}} אל {{nobody}}';
+    settings.letter.date = null;
+    const model = buildDocument(documentInput({ settings }));
+    expect(check(model, 'letter-text').details).toEqual([
+      'The covering letter has no text.',
+      'The document uses {{letterDate}}, which has no value.',
+      'The document uses {{nobody}}, which has no value.',
+    ]);
+  });
+
+  it('fails when the company has no name', () => {
+    const model = buildDocument(
+      documentInput({ company: { name: '', registrationNumber: null } }),
+    );
+    expect(failing(model)).toEqual(['letter-text', 'company']);
+  });
+
+  it("fails on the tax report's own warnings", () => {
+    const warning = 'The excess expenses of 2025 may be too low.';
+    const model = buildDocument(documentInput({ warnings: [warning] }));
+    expect(check(model, 'report-warnings')).toMatchObject({ status: 'FAIL', details: [warning] });
+  });
+
+  describe('losses the tax is not computed together with', () => {
+    const lossCheck = (amounts: Partial<typeof NO_AMOUNTS>) =>
+      check(
+        buildDocument(documentInput({ amounts: { ...NO_AMOUNTS, ...amounts } })),
+        'loss-presentation',
+      );
+
+    it('fails on a capital loss, at one rate as well', () => {
+      expect(
+        lossCheck({
+          profitBeforeTax: 500,
+          taxableIncome: 1000,
+          specialTaxableIncome: -500,
+          capitalResult: -500,
+        }),
+      ).toMatchObject({
+        status: 'FAIL',
+        message:
+          'The taxable income printed here nets a loss against income the tax is not computed together with; the accountant has to decide how the losses are presented on this page.',
+        details: [
+          'The year has a capital loss of 500.00, which is set off against capital gains and securities income only.',
+        ],
+      });
+    });
+
+    it('fails on a loss at one rate beside income at the other', () => {
+      expect(
+        lossCheck({
+          profitBeforeTax: 500,
+          taxableIncome: -500,
+          taxRate: 0.075,
+          specialTaxableIncome: 1000,
+        }),
+      ).toMatchObject({
+        status: 'FAIL',
+        details: [
+          'The income at one tax rate is a loss (-500.00) while the income at the other is a profit (1,000.00).',
+        ],
+      });
+    });
+
+    it('passes a loss beside income at the same rate, a capital gain, and losses at both rates', () => {
+      expect(
+        lossCheck({ profitBeforeTax: 500, taxableIncome: -500, specialTaxableIncome: 1000 }).status,
+      ).toBe('PASS');
+      expect(
+        lossCheck({
+          profitBeforeTax: 1500,
+          taxableIncome: 1000,
+          specialTaxableIncome: 500,
+          capitalResult: 500,
+        }).status,
+      ).toBe('PASS');
+      expect(
+        lossCheck({
+          profitBeforeTax: -1500,
+          taxableIncome: -1000,
+          taxRate: 0.075,
+          specialTaxableIncome: -500,
+        }).status,
+      ).toBe('PASS');
+    });
+  });
+
+  it('fails when the tax report has an adjustment the table does not print', () => {
+    // the report's taxable income holds 700 the rows do not explain
+    const model = buildDocument(
+      documentInput({ amounts: { ...AMOUNTS, taxableIncome: AMOUNTS.taxableIncome + 700 } }),
+    );
+    expect(check(model, 'adds-up')).toMatchObject({
+      status: 'FAIL',
+      details: [
+        "The profit with the adjustments printed here differs from the tax report's taxable income by -700.00: the tax report has an adjustment this document does not print.",
+      ],
+    });
+  });
+
+  describe('whole shekels that add up', () => {
+    const rowsOf = (amounts: Partial<typeof NO_AMOUNTS>) =>
+      buildDocument(documentInput({ amounts: { ...NO_AMOUNTS, ...amounts } }));
+    const shownOf = (model: ReturnType<typeof buildDocument>) =>
+      Object.fromEntries(
+        model.table.rows.filter(row => row.figure).map(row => [row.key, row.figure!.shown]),
+      );
+
+    it('gives the shekel left over to the row with the largest remainder', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000,
+        fines: 10.3,
+        untaxableGifts: 10.5,
+        salaryExcess: 10.4,
+        taxableIncome: 1031.2,
+      });
+      // each rounded on its own would print 10 + 11 + 10 = 31 as well; here by the remainder
+      expect(shownOf(model)).toMatchObject({
+        profit: 1000,
+        fines: 10,
+        untaxableGifts: 11,
+        salaryExcess: 10,
+        addTotal: 31,
+        taxableIncome: 1031,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('gives it to the earlier row when two remainders are equal', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000,
+        fines: 10.4,
+        untaxableGifts: 10.4,
+        salaryExcess: 10.4,
+        taxableIncome: 1031.2,
+      });
+      // 31.20 prints as 31: on their own the rows would print 10 + 10 + 10
+      expect(shownOf(model)).toMatchObject({
+        fines: 11,
+        untaxableGifts: 10,
+        salaryExcess: 10,
+        addTotal: 31,
+      });
+      expect(failing(model)).toEqual([]);
+    });
+
+    it('never gives a shekel to an amount of whole shekels', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1000.4,
+        fines: 500,
+        untaxableGifts: 10.2,
+        taxableIncome: 1510.6,
+      });
+      // 1,000 + added = 1,511, so the added print 511: the shekel goes to the 10.20, not the 500
+      expect(shownOf(model)).toMatchObject({
+        profit: 1000,
+        fines: 500,
+        untaxableGifts: 11,
+        addTotal: 511,
+        taxableIncome: 1511,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('keeps the profit and the taxable income as they round on their own', () => {
+      const model = rowsOf({
+        profitBeforeTax: 99_999.5,
+        fines: 0.6,
+        reserves: -0.7,
+        taxableIncome: 99_999.4,
+      });
+      const shown = shownOf(model);
+      expect(shown['profit']).toBe(100_000);
+      expect(shown['taxableIncome']).toBe(99_999);
+      // 100,000 + added - deducted = 99,999: the groups take the difference
+      expect((shown['addTotal'] ?? 0) - (shown['deductTotal'] ?? 0)).toBe(-1);
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('makes the amounts deducted add up to their total as well', () => {
+      const model = rowsOf({
+        profitBeforeTax: 5000,
+        researchAndDevelopmentForTax: -100.5,
+        reserves: -200.5,
+        nontaxableLinkage: -50,
+        taxableIncome: 4649,
+      });
+      expect(shownOf(model)).toMatchObject({
+        rndForTax: 101,
+        reserves: 200,
+        nontaxableLinkage: 50,
+        deductTotal: 351,
+        taxableIncome: 4649,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('makes the parts of the split add up to the taxable income', () => {
+      const model = rowsOf({
+        profitBeforeTax: 1001,
+        taxableIncome: 600.5,
+        taxRate: 0.075,
+        specialTaxableIncome: 400.5,
+      });
+      // on their own the parts would print 601 + 401 = 1,002
+      expect(shownOf(model)).toMatchObject({
+        taxableIncome: 1001,
+        incomeAtTaxRate: 601,
+        incomeAtSpecialTaxRate: 400,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('shares out a loss the same way', () => {
+      const model = rowsOf({ profitBeforeTax: -2000.6, fines: 0.2, taxableIncome: -2000.4 });
+      // -2,001 + added = -2,000: the 0.20 of fines prints as 1
+      expect(shownOf(model)).toMatchObject({
+        profit: -2001,
+        fines: 1,
+        addTotal: 1,
+        taxableIncome: -2000,
+        incomeAtTaxRate: -2000,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('shares out a split whose parts have opposite signs', () => {
+      const model = rowsOf({
+        profitBeforeTax: 799.6,
+        taxableIncome: 1000.4,
+        taxRate: 0.075,
+        specialTaxableIncome: -200.8,
+      });
+      // on their own the parts would print 1,000 and (201), which is 799 against 800
+      expect(shownOf(model)).toMatchObject({
+        taxableIncome: 800,
+        incomeAtTaxRate: 1001,
+        incomeAtSpecialTaxRate: -201,
+      });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('rounds a half below zero up, as form 6111 does', () => {
+      const model = rowsOf({ profitBeforeTax: -100.5, taxableIncome: -100.5 });
+      expect(shownOf(model)).toMatchObject({ profit: -100, taxableIncome: -100 });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('adds up when the profit and the taxable income have opposite signs', () => {
+      const model = rowsOf({
+        profitBeforeTax: 100.5,
+        securitiesFairValue: -201,
+        taxableIncome: -100.5,
+      });
+      // 101 less 201 is -100, the way form 6111 rounds -100.50
+      expect(shownOf(model)).toMatchObject({ profit: 101, deductTotal: 201, taxableIncome: -100 });
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('prints no negative zero', () => {
+      const model = rowsOf({ profitBeforeTax: -0.4, fines: 10, taxableIncome: 9.6 });
+      expect(Object.is(shownOf(model).profit, -0)).toBe(false);
+      expect(check(model, 'shown-sums').status).toBe('PASS');
+    });
+
+    it('fails, naming the total, when the amounts themselves do not add up', () => {
+      const model = rowsOf({ profitBeforeTax: 1000, fines: 10.4, taxableIncome: 1500 });
+      expect(check(model, 'adds-up').status).toBe('FAIL');
+      expect(check(model, 'shown-sums')).toMatchObject({
+        status: 'FAIL',
+        details: [
+          '"הכנסה חייבת": the printed rows add up to 1,010 and the printed figure is 1,500, a difference of 490.',
+        ],
+      });
+    });
+  });
+});

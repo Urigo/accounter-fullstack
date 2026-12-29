@@ -33,6 +33,7 @@ import {
   reportPlacementProblem,
   RETAINED_EARNINGS_CODE,
   reportIrsCodesAt,
+  shaam6111MappingIssues,
   taxAdjustmentIssues,
   taxAdjustmentWithOverrides,
   unplacedReportBalances,
@@ -570,13 +571,160 @@ describe('unplacedReportBalances', () => {
       ['summary-code', 1000],
       ['not-a-code', 100],
     ]);
-    expect(unplacedReportBalances(cumulative, irsCodes)).toEqual(
+    expect(
+      unplacedReportBalances(
+        { yearNetByEntity: new Map(), cumulativeNetByEntity: cumulative },
+        irsCodes,
+      ),
+    ).toEqual(
       new Map([
-        ['no-code', { amount: -300, problem: 'NO_IRS_CODE' }],
-        ['summary-code', { amount: 40, problem: 'NOT_A_REPORT_LINE' }],
-        ['not-a-code', { amount: 10, problem: 'NOT_A_REPORT_LINE' }],
+        ['no-code', { amount: -300, yearAmount: 0, problem: 'NO_IRS_CODE' }],
+        ['summary-code', { amount: 40, yearAmount: 0, problem: 'NOT_A_REPORT_LINE' }],
+        ['not-a-code', { amount: 10, yearAmount: 0, problem: 'NOT_A_REPORT_LINE' }],
       ]),
     );
+  });
+
+  it('also returns an entity whose year postings bring it back to zero by year end', () => {
+    // opening balance -1,000, +1,000 in the year: nothing at year end, 1,000 in the year
+    const yearNetByEntity = new Map([
+      ['year-only', 1000],
+      ['year-only-bad-code', -250],
+      ['year-only-placed', 700],
+      ['year-rounds-to-zero', 0.3],
+    ]);
+    const cumulativeNetByEntity = new Map([
+      ['year-only', 0],
+      ['year-only-bad-code', 0.1],
+      ['year-only-placed', 0],
+      ['year-rounds-to-zero', 0],
+    ]);
+    const irsCodes = new Map([
+      ['year-only-bad-code', 6666],
+      ['year-only-placed', 1010],
+    ]);
+    expect(unplacedReportBalances({ yearNetByEntity, cumulativeNetByEntity }, irsCodes)).toEqual(
+      new Map([
+        ['year-only', { amount: 0, yearAmount: 1000, problem: 'NO_IRS_CODE' }],
+        ['year-only-bad-code', { amount: 0.1, yearAmount: -250, problem: 'NOT_A_REPORT_LINE' }],
+      ]),
+    );
+  });
+});
+
+describe('shaam6111MappingIssues', () => {
+  const entities = new Map([
+    ['acme', { name: 'Acme Widgets', sort_code: 900 }],
+    ['globex', { name: 'Globex Supplies', sort_code: 900 }],
+    ['initech', { name: 'Initech Services', sort_code: null }],
+    ['umbrella', { name: 'Umbrella Rentals', sort_code: 700 }],
+    ['hooli', { name: 'Hooli Hosting', sort_code: 700 }],
+  ]);
+  const sortCodeNames = new Map([[900, 'Suppliers']]);
+
+  it('keeps the year end message when every unplaced entity has a closing balance', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([['acme', 200]]),
+        cumulativeNetByEntity: new Map([['acme', -1500]]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues).toEqual([
+      {
+        severity: 'WARNING',
+        path: 'mapping',
+        message:
+          '1 entity in sort code 900 (Suppliers) with a balance of -1,500 (credit − debit, up to year end) have no IRS code and are left out of the report: Acme Widgets',
+      },
+    ]);
+  });
+
+  it("warns on an entity without an IRS code whose year nets an opening balance to zero", () => {
+    // Globex opened the year at -1,000 and had +1,000 in it: zero at year end
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([['globex', 1000]]),
+        cumulativeNetByEntity: new Map([['globex', 0]]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues).toEqual([
+      {
+        severity: 'WARNING',
+        path: 'mapping',
+        message:
+          "1 entity in sort code 900 (Suppliers) with 1,000 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Globex Supplies",
+      },
+    ]);
+  });
+
+  it('warns on an entity with a non-line IRS code whose year nets to zero', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([
+          ['umbrella', -400],
+          ['hooli', 30],
+        ]),
+        cumulativeNetByEntity: new Map([
+          ['umbrella', 0],
+          ['hooli', 30],
+        ]),
+      },
+      entities,
+      new Map([
+        ['umbrella', 6666],
+        ['hooli', 100],
+      ]),
+      sortCodeNames,
+    );
+    expect(issues.map(issue => issue.message)).toEqual([
+      'Entities mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed) are left out of the report: Hooli Hosting (100)',
+      "Entities with amounts in the year (credit − debit) and no balance at year end, mapped to an IRS code that is not a 6111 P&L or balance sheet line (or is a total, which is always computed), are left out of the year's profit and loss: Umbrella Rentals (6666): -400",
+    ]);
+  });
+
+  it('reports year-only and year end balances separately, per sort code', () => {
+    const issues = shaam6111MappingIssues(
+      {
+        yearNetByEntity: new Map([
+          ['acme', 100],
+          ['globex', 1000],
+          ['initech', -50],
+        ]),
+        cumulativeNetByEntity: new Map([
+          ['acme', 600],
+          ['globex', 0],
+          ['initech', 0],
+        ]),
+      },
+      entities,
+      new Map(),
+      sortCodeNames,
+    );
+    expect(issues.map(issue => issue.message)).toEqual([
+      '1 entity in sort code 900 (Suppliers) with a balance of 600 (credit − debit, up to year end) have no IRS code and are left out of the report: Acme Widgets',
+      "1 entity without a sort code with -50 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Initech Services",
+      "1 entity in sort code 900 (Suppliers) with 1,000 in the year (credit − debit) and no balance at year end have no IRS code, so the year's amounts are left out of the profit and loss: Globex Supplies",
+    ]);
+  });
+
+  it('raises nothing when the year and the year end both round to zero', () => {
+    expect(
+      shaam6111MappingIssues(
+        {
+          yearNetByEntity: new Map([['acme', 0.4]]),
+          cumulativeNetByEntity: new Map([['acme', -0.2]]),
+        },
+        entities,
+        new Map(),
+        sortCodeNames,
+      ),
+    ).toEqual([]);
   });
 });
 

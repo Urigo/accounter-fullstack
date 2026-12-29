@@ -303,7 +303,8 @@ import migration_2026_12_27T18_00_00_financial_statements_replaced_finals from '
 import migration_2026_12_28T10_00_00_form_973_tools_in_israel from './actions/2026-12-28T10-00-00.form-973-tools-in-israel.js';
 import migration_2026_12_28T12_00_00_depreciation_category_accounts from './actions/2026-12-28T12-00-00.depreciation-category-accounts.js';
 import migration_2026_12_28T14_00_00_poalim_securities_commissions_are_fees from './actions/2026-12-28T14-00-00.poalim-securities-commissions-are-fees.js';
-import migration_2026_12_28T16_45_00_tax_profile_credit_point_facts from './actions/2026-12-28T16-45-00.tax-profile-credit-point-facts.js';
+import migration_2026_12_28T20_00_00_tax_adjustment_documents from './actions/2026-12-28T20-00-00.tax-adjustment-documents.js';
+import migration_2026_12_29T10_15_00_tax_profile_credit_point_facts from './actions/2026-12-29T10-15-00.tax-profile-credit-point-facts.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -611,7 +612,8 @@ export const MIGRATIONS = [
   migration_2026_12_24T15_10_00_access_tokens,
   migration_2026_12_24T15_20_00_oauth_server,
   migration_2026_12_24T15_30_00_people_by_account,
-  migration_2026_12_28T16_45_00_tax_profile_credit_point_facts,
+  migration_2026_12_28T20_00_00_tax_adjustment_documents,
+  migration_2026_12_29T10_15_00_tax_profile_credit_point_facts,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
