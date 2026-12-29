@@ -13,7 +13,8 @@ People sign in to the connector in one of two ways:
 - [With Auth0](#with-auth0): each assistant needs an Auth0 application that an operator creates.
 
 `https://mcp.accounter.tax/mcp` was [moved over](#moving-over-from-auth0) from Auth0 to Accounter on
-2026-12-29. Connections made before that keep working while the server still accepts Auth0's tokens.
+2026-12-29, and Auth0's tokens are no longer accepted there. A connector that was added with a
+client ID before that has to be removed and added again without one.
 
 For running the server locally see [`local-development.md`](./local-development.md); for incidents
 see [`operations-runbook.md`](./operations-runbook.md).
@@ -43,7 +44,8 @@ they disconnect the app on their account page.
 
 Clients that prefer Client ID Metadata Documents (CIMD), as the MCP specification now does, fall
 back to registering: the authorization server does not advertise CIMD, which the library it is built
-on has only as an experiment.
+on has only as an experiment. Where a person can choose, as in Claude's dialog, it has to be
+**Automatic registration (DCR)**.
 
 ### Settings
 
@@ -101,7 +103,7 @@ that signed in at Accounter then have to connect again.
 
 | Symptom                                                                                  | Cause                                                                                                                                              | Fix                                                                                                                                                                                                         |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Accounter shows a page that the app is not known                                         | The client sent a client ID of Auth0, or one that was deleted because nobody connected with it for 30 days.                                        | Remove the connector and add it again without a client ID.                                                                                                                                                  |
+| Accounter shows a page that the app is not known                                         | The client sent a client ID of Auth0, a CIMD address, or an ID that was deleted because nobody connected with it for 30 days.                      | Remove the connector and add it again without a client ID, in Claude with **Automatic registration (DCR)**.                                                                                                 |
 | `invalid_redirect_uri` when registering                                                  | The redirect URI is plain `http` on another host, has a fragment, or uses a short scheme that is not on our list.                                  | The client has to use `https`, localhost, or a scheme that is a domain name in reverse. For an app that people do use, add its scheme to `APP_SCHEMES` in `packages/server/src/auth/oauth/registration.ts`. |
 | `429` when registering, or "Too many attempts" when connecting                           | More than 200 registrations, or 100 connections started, in an hour from one network, which many people may share when a service does it for them. | Wait. If it is not abuse, raise the limit in `packages/server/src/auth/oauth/server.ts`.                                                                                                                    |
 | The client reports `invalid_target`, or sign-in succeeds and every call fails with `401` | `MCP_RESOURCE_URL` on the GraphQL server is not the connector's address.                                                                           | Set it to `<MCP_PUBLIC_BASE_URL>/mcp`.                                                                                                                                                                      |
@@ -112,9 +114,9 @@ that signed in at Accounter then have to connect again.
 
 ## With Auth0
 
-For a server whose assistants sign in with Auth0. New connections to `https://mcp.accounter.tax/mcp`
-have not been made this way since 2026-12-29. Its address and client IDs below are the record of the
-Auth0 applications that earlier connections still use.
+For a server whose assistants sign in with Auth0. `https://mcp.accounter.tax/mcp` has not been one
+since 2026-12-29. Its address and client IDs below no longer work together: they are the record of
+the Auth0 applications it used.
 
 ### How it works
 
