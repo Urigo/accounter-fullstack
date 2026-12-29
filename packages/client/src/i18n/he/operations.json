@@ -618,6 +618,8 @@
   "1 warning": "אזהרה אחת",
   "{count} warnings": "{count} אזהרות",
   "Recheck": "בדיקה מחדש",
+  "The step was not changed": "השלב לא שונה",
+  "Its saved status and note could not be read. Try again.": "לא ניתן היה לקרוא את הסטטוס וההערה השמורים שלו. נסו שוב.",
   "Could not check the company and year setup": "לא ניתן לבדוק את הגדרות החברה והשנה",
   "Every company and year fact the annual forms need is in place.": "כל נתוני החברה והשנה שהטפסים השנתיים דורשים קיימים.",
   "Checking the company and year setup…": "בודק את הגדרות החברה והשנה…",
