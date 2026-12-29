@@ -241,9 +241,28 @@ const INITIALIZE = /* GraphQL */ `
   }
 `;
 
+const READ_UPDATED_AT = /* GraphQL */ `
+  query FinancialStatementsIntegrationUpdatedAt($year: Int!, $ownerId: UUID) {
+    financialStatementsSettings(year: $year, ownerId: $ownerId) {
+      id
+      updatedAt
+    }
+  }
+`;
+
 const SAVE = /* GraphQL */ `
-  mutation FinancialStatementsIntegrationSave($year: Int!, $ownerId: UUID, $settings: String!) {
-    saveFinancialStatementsSettings(year: $year, ownerId: $ownerId, settings: $settings) {
+  mutation FinancialStatementsIntegrationSave(
+    $year: Int!
+    $ownerId: UUID
+    $settings: String!
+    $expectedUpdatedAt: DateTime
+  ) {
+    saveFinancialStatementsSettings(
+      year: $year
+      ownerId: $ownerId
+      settings: $settings
+      expectedUpdatedAt: $expectedUpdatedAt
+    ) {
       ${SETTINGS_FIELDS}
     }
   }
@@ -421,10 +440,14 @@ async function statementsOf(year: number): Promise<Statements> {
 }
 
 async function saveSettings(year: number, settings: StatementsSettings): Promise<SettingsInfo> {
+  const { financialStatementsSettings: stored } = await execute<{
+    financialStatementsSettings: { updatedAt: string | null };
+  }>(READ_UPDATED_AT, { year, ownerId: OWNER_ID });
   const data = await execute<{ saveFinancialStatementsSettings: SettingsInfo }>(SAVE, {
     year,
     ownerId: OWNER_ID,
     settings: JSON.stringify(settings),
+    expectedUpdatedAt: stored.updatedAt,
   });
   return data.saveFinancialStatementsSettings;
 }

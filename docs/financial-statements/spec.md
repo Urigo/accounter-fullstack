@@ -177,14 +177,15 @@ the finalized copy.
 ### Saving over someone else's change
 
 `saveFinancialStatementsSettings` replaces the whole settings, so of two people who edit the same
-year the last to save wins, and the other's change is gone without a word. A save may therefore say
-what it started from: `expectedUpdatedAt`, the `updatedAt` the settings were read with. When it is
-given and the stored row was changed since (or the year has no row), the save is refused: "The
-settings of the financial statements of 2025 were changed since they were read; read them again and
-make your change to what they are now." The row is locked, compared and written in one transaction,
-so two saves that start from the same settings cannot both pass. Every save returns the new
-`updatedAt`, to chain the next one from. Without the argument a save replaces whatever is stored, as
-before. The comparison is to the millisecond, which is what a client reads.
+year the last to save would win, and the other's change would be gone without a word. A save of a
+year that has settings must therefore say what it started from: `expectedUpdatedAt`, the `updatedAt`
+the settings were read with. When it is given and the stored row was changed since (or the year has
+no row), the save is refused: "The settings of the financial statements of 2025 were changed since
+they were read; read them again and make your change to what they are now." The row is locked,
+compared and written in one transaction, so two saves that start from the same settings cannot both
+pass. Every save returns the new `updatedAt`, to chain the next one from. Without the argument only
+a year that has no settings can be saved; a save over stored settings is refused, and the sentence
+asks for it. The comparison is to the millisecond, which is what a client reads.
 
 ### What an AI agent may not change
 

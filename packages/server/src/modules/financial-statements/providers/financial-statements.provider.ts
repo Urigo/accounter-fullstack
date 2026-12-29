@@ -233,7 +233,8 @@ export class FinancialStatementsProvider {
    * row: what `settings` is given (the row as stored, undefined for a year with none) is what
    * they replace. The finalized copy is not touched.
    *
-   * With `expectedUpdatedAt` the save is refused unless the stored row was last changed at that
+   * A year that has settings is saved only with `expectedUpdatedAt`, so that no save replaces a
+   * change its sender has not seen. With it the save is refused unless the stored row was last changed at that
    * moment, to the millisecond a client reads it with: two saves that start from the same
    * settings cannot both pass, since the second waits for the first and then finds its change.
    */
@@ -246,6 +247,12 @@ export class FinancialStatementsProvider {
     const { ownerId, year, expectedUpdatedAt } = params;
     return this.db.transaction(async client => {
       const stored = await this.getByYearForUpdate(ownerId, year, client);
+      if (stored && expectedUpdatedAt == null) {
+        throw new GraphQLError(
+          `The financial statements of ${year} already have settings, so a save must say which ones it changes; read them, make your change to what they are now, and send their updatedAt as expectedUpdatedAt.`,
+          { extensions: { code: 'BAD_USER_INPUT' } },
+        );
+      }
       if (
         expectedUpdatedAt != null &&
         stored?.updated_at.getTime() !== expectedUpdatedAt.getTime()
