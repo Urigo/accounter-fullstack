@@ -17,12 +17,16 @@ const OWNER_ROLE = `drop_auth0_user_id_owner_${Date.now()}`;
 
 // Synthetic fixtures only.
 const BUSINESS = '00000000-0000-4000-8000-000000000001';
+const OTHER_BUSINESS = '00000000-0000-4000-8000-000000000002';
 const MEMBER = '00000000-0000-4000-8000-000000000011';
 const NEW_MEMBER = '00000000-0000-4000-8000-000000000012';
+/** The account of an invitation, which the member accepted on the server from before the accounts. */
+const INVITED = '00000000-0000-4000-8000-000000000013';
 
 describe('drop business_users.auth0_user_id migration', () => {
   let rootPool: DatabasePool;
   let testPool: DatabasePool;
+  let refusal: unknown;
 
   beforeAll(async () => {
     assertLocalDatabase({ ...env.postgres }, 'the drop business_users.auth0_user_id suite');
@@ -41,16 +45,33 @@ describe('drop business_users.auth0_user_id migration', () => {
       // Skips the parents of a business, which play no part here.
       await connection.query(sql.unsafe`SET LOCAL session_replication_role = replica`);
       await connection.query(sql.unsafe`
-        INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES (${BUSINESS}, ${BUSINESS})
+        INSERT INTO accounter_schema.businesses_admin (id, owner_id)
+        VALUES (${BUSINESS}, ${BUSINESS}), (${OTHER_BUSINESS}, ${OTHER_BUSINESS})
       `);
     });
-    // With the triggers on: this one creates the account and copies the Auth0 id to it.
+    // With the triggers on: this one creates the accounts, and copies the Auth0 id to the first.
     await testPool.query(sql.unsafe`
       INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
       VALUES (${MEMBER}, 'auth0|alice', ${BUSINESS}, 'business_owner')
     `);
+    await testPool.query(sql.unsafe`
+      INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
+      VALUES (${INVITED}, 'auth0|alice', ${OTHER_BUSINESS}, 'accountant')
+    `);
 
     await giveSchemaToRole(testPool, OWNER_ROLE);
+    refusal = await runMigrationAs(testPool, OWNER_ROLE, dropAuth0UserId).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    // The repair that the migration describes.
+    await testPool.query(sql.unsafe`
+      UPDATE accounter_schema.business_users bu
+      SET user_id = ua.id
+      FROM accounter_schema.user_accounts ua
+      WHERE ua.auth0_user_id = bu.auth0_user_id
+        AND ua.id <> bu.user_id
+    `);
     await runMigrationAs(testPool, OWNER_ROLE, dropAuth0UserId);
   }, 180_000);
 
@@ -63,6 +84,12 @@ describe('drop business_users.auth0_user_id migration', () => {
       await dropRole(rootPool, OWNER_ROLE);
       await rootPool.end();
     }
+  });
+
+  it('refuses to run while a membership names its person only in the column', () => {
+    expect(refusal).toMatchObject({
+      message: expect.stringContaining('1 membership(s) name their person only in'),
+    });
   });
 
   it('removes the column, its index, the trigger and the function', async () => {
@@ -90,10 +117,12 @@ describe('drop business_users.auth0_user_id migration', () => {
         SELECT bu.user_id, bu.role_id, ua.auth0_user_id
         FROM accounter_schema.business_users bu
         JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
+        ORDER BY bu.business_id
       `,
     );
     expect(members).toEqual([
       { user_id: MEMBER, role_id: 'business_owner', auth0_user_id: 'auth0|alice' },
+      { user_id: MEMBER, role_id: 'accountant', auth0_user_id: 'auth0|alice' },
     ]);
   });
 
