@@ -196,6 +196,17 @@ export async function prepareClone(
        ON CONFLICT (id) DO NOTHING`,
       [owners],
     );
+    // A membership belongs to an account. A clone migrated by an older version of the code may not
+    // have the accounts table yet.
+    const { rows: accounts } = await client.query<{ exists: boolean }>(
+      `SELECT to_regclass('accounter_schema.user_accounts') IS NOT NULL AS exists`,
+    );
+    if (accounts[0]?.exists) {
+      await client.query(
+        `INSERT INTO accounter_schema.user_accounts (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`,
+        [REPLAY_USER_ID],
+      );
+    }
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        SELECT $1::uuid, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner

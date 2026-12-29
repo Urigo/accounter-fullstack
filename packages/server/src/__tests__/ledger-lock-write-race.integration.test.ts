@@ -29,6 +29,7 @@ import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 import { queryPastLedgerLockTrigger } from './helpers/locked-ledger-records.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * A ledger write and a move of the ledger lock take turns (#5742, gap 5). Every write reads the
@@ -378,6 +379,7 @@ beforeAll(async () => {
       [OWNER_ID],
     );
     await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,

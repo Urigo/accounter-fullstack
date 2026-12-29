@@ -13,6 +13,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
@@ -382,6 +383,8 @@ beforeAll(async () => {
   await withSuperuserClient(async client => {
     await seedOwner(client, OWNER_ID, 'Depreciation category accounts owner');
     await seedOwner(client, OTHER_OWNER_ID, 'Depreciation category accounts other owner');
+    await ensureUserAccount(client, USER_ID);
+    await ensureUserAccount(client, OTHER_USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner'), ($3, $4, 'business_owner')`,
