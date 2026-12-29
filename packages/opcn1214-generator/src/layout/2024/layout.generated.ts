@@ -6972,6 +6972,7 @@ export const LAYOUT_2024 = {
       codes: [],
     },
   },
+  form6111TurnoverThreshold: 256410,
   countries: new Map<string, string>([
     ['-88', 'מדינה לא ידועה'],
     ['004', 'אפגניסטן'],

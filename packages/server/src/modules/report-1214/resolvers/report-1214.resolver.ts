@@ -12,6 +12,7 @@ import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incen
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
+import { form6111TurnoverThreshold } from '../helpers/report-1214-defaults.helper.js';
 import {
   buildReport1214Input,
   resolveReport1214CompanyDbValues,
@@ -78,6 +79,7 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         .getProfileByOwnerAndYearLoader.load({ ownerId: report.ownerId, year: report.year });
       return mapReport1214ProfileRow(row, report.ownerId, report.year);
     },
+    form6111TurnoverThreshold: report => form6111TurnoverThreshold(report.year) ?? null,
     declarationDefaults: async (report, _, { injector }) => {
       try {
         const regimeRows = await injector

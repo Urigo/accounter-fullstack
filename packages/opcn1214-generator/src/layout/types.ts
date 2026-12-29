@@ -118,6 +118,12 @@ export interface RecordDef {
 export interface YearLayout {
   readonly taxYear: number;
   readonly records: Readonly<Record<RecordType, RecordDef>>;
+  /**
+   * The turnover (₪, without VAT) above which form 6111 is due in this tax year, as the form
+   * prints it at declaration 834 (`declarations.form6111Obligation`, SPEC §14). The package does
+   * not validate against it (it has no turnover input): it is here for the caller, who has.
+   */
+  readonly form6111TurnoverThreshold: number;
   /** Country code (3 digits, or `-88`; see `countryKey`) → Hebrew name (record 2200). */
   readonly countries: ReadonlyMap<string, string>;
   /** Fixed limits of the 1214 file (SPEC §3.1, §3.5–§3.7). */
