@@ -68,6 +68,7 @@ export {
   annualCreditPoints,
   catchUpCreditPoints,
   childPoints,
+  combatReservistPoints,
   creditPointsFromForm101,
   degreePoints,
   dischargedSoldierPoints,

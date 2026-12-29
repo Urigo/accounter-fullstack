@@ -48,9 +48,11 @@ past month can be recalculated exactly as it was:
 - **Funds** (`employee_fund_accounts` + terms): pension fund and policy, training fund and policy,
   employee / employer / severance percentages, section 14, fund start dates.
 - **Tax profile per year** (`employee_tax_profiles`, Form 101 facts): marital status, children with
-  birth dates and custody, disabled children, single parent, degrees, discharged soldier, new
-  immigrant, eligible town, other income and tax coordination (תיאום מס) certificates, credit points
-  granted by the Tax Authority, signed Form 101 document.
+  birth dates and custody, disabled children, single parent, sole parent, share in the cost of
+  children who live with the other parent, combat reserve days in the previous year, alimony to a
+  former spouse, degrees, discharged soldier, new immigrant, eligible town, other income and tax
+  coordination (תיאום מס) certificates, credit points granted by the Tax Authority, signed Form 101
+  document.
 - **Monthly inputs** (`payroll_month_inputs`): work days, vacation, sickness and reserve-duty days
   (submitted by the employee, approved by the owner), one-off payments (bonus, differences), benefit
   values, other-employer salary for coordination, reserve-duty pay from Bituach Leumi.
@@ -128,6 +130,13 @@ does not change and the months after it continue from its amounts, so a month st
 of them all; and a month that was finalized without one of its workers takes no more records. Then
 the owner finalizes the rest of the year by hand, which is not held back, and the audit reports
 those payslips.
+
+The payroll run page tells the owner and the accountant before that, while the month can still be
+recalculated: which earlier months of the year are missing and for whom, and which finalized
+payslips the amounts continue from although they leave one out (`PayrollPreview.missingMonths` and
+`incompletePayslips`). The preview is calculated when the page opens, for a stored run too, so a
+month entered after the run was calculated is in the preview and not in the run. The page compares
+the two and asks to recalculate the run.
 
 ### Expenses refunded with the salary
 

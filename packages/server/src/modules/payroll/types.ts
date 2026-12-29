@@ -1,5 +1,9 @@
 import type { InvitationPayload } from '../../__generated__/types.js';
-import type { PayrollTotalsValue, WorkerDiff } from './helpers/payroll-calculation.helper.js';
+import type {
+  PayrollTotalsValue,
+  WorkerDiff,
+  WorkersOfMonth,
+} from './helpers/payroll-calculation.helper.js';
 import type { AuditFinding, PayslipResult, YtdState } from './helpers/payroll-engine.js';
 import type { SkippedRunFile } from './helpers/payroll-forms.js';
 import type {
@@ -50,6 +54,7 @@ export type PayrollRunCommentProto = StoredRunComment;
 export type PayrollReconciliationProto = Reconciliation;
 export type PayrollReconciliationLineProto = ReconciliationLine;
 export type PayrollWorkerDiffProto = WorkerDiff;
+export type PayrollEarlierMonthProto = WorkersOfMonth;
 export type PayrollTotalsProto = PayrollTotalsValue;
 export type PayslipYtdProto = YtdState;
 
@@ -81,6 +86,8 @@ export interface PayrollPreviewProto {
   payslips: PayslipProto[];
   totals: PayrollTotalsValue;
   skippedWorkers: PayrollSkippedWorkerProto[];
+  missingMonths: PayrollEarlierMonthProto[];
+  incompletePayslips: PayrollEarlierMonthProto[];
   unapprovedInputs: MonthInputsRow[];
   previousMonthDiff: WorkerDiff[];
 }

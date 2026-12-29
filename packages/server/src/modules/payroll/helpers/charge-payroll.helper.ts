@@ -14,7 +14,6 @@ import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import {
   PayrollCalculationProvider,
   type MonthCalculation,
-  type MonthOfWorker,
 } from '../providers/payroll-calculation.provider.js';
 import {
   PayrollRunsProvider,
@@ -28,9 +27,14 @@ import {
   type FinalizeWorkerContext,
   type SalaryRecordFromPayslip,
 } from './finalize-mapping.helper.js';
-import { monthOfDate, pickEffective, previousMonth, type YearMonth } from './month.helper.js';
+import { pickEffective, previousMonth, type YearMonth } from './month.helper.js';
 import { canAttachPayroll, canReadPayroll, type PayrollCaller } from './payroll-access.helper.js';
-import { fundAccountInMonth, workerName } from './payroll-calculation.helper.js';
+import {
+  fundAccountInMonth,
+  workerName,
+  workersByMonth,
+  type MonthOfWorker,
+} from './payroll-calculation.helper.js';
 import type { PayslipResult } from './payroll-engine.js';
 import {
   reconcileSalaryCharge,
@@ -387,15 +391,12 @@ async function describeMonths(
   payroll: MonthCalculation['workerMonths'],
 ): Promise<string> {
   const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
-  const months = [...new Set(list.map(({ month }) => month))].sort();
   const described = await Promise.all(
-    months.map(async month => {
-      const listed = list.filter(item => item.month === month);
-      const workedInIt = payroll.filter(({ startDate }) => monthOfDate(startDate) <= month);
-      if (listed.length === workedInIt.length) {
+    workersByMonth(list, payroll).map(async ({ month, workerIds, allWorkers }) => {
+      if (allWorkers) {
         return month;
       }
-      const rows = await Promise.all(listed.map(({ workerId }) => workers.load(workerId)));
+      const rows = await Promise.all(workerIds.map(workerId => workers.load(workerId)));
       return `${month} (${rows.map(row => row && workerName(row)).join(', ')})`;
     }),
   );

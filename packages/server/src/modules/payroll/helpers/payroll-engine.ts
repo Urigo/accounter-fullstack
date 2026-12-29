@@ -104,6 +104,12 @@ export interface EngineTaxProfile {
   maritalStatus: string | null;
   spouseHasIncome: boolean | null;
   singleParent: boolean;
+  /** the other parent died or is not registered */
+  soleParent: boolean;
+  /** share in the cost of children who live with the other parent, percent */
+  childMaintenancePercent: number | null;
+  /** days of reserve duty as a combat soldier in the year before the tax year */
+  combatReserveDaysPreviousYear: number | null;
   children: TaxProfileChild[];
   disabled: boolean;
   newImmigrantSince: string | null;
@@ -113,6 +119,7 @@ export interface EngineTaxProfile {
   degrees: TaxProfileDegree[];
   eligibleTown: string | null;
   eligibleTownSince: string | null;
+  /** alimony to a former spouse, not child support */
   paysAlimony: boolean;
   mainEmployer: boolean;
   hasOtherIncome: boolean;
@@ -415,6 +422,16 @@ const DEGREE_KIND: Record<AcademicDegreeKind, { kind: DegreeFact['kind']; studyY
   PROFESSIONAL_CERTIFICATE: { kind: 'bachelor', studyYears: 1 },
 };
 
+/**
+ * Whether alimony gives a credit point (section 40א): only to a divorced employee who has married
+ * someone else, so an employee who pays a former spouse and is married now.
+ */
+export function alimonyGivesPoint(
+  profile: Pick<EngineTaxProfile, 'paysAlimony' | 'maritalStatus'>,
+): boolean {
+  return profile.paysAlimony && profile.maritalStatus === 'MARRIED';
+}
+
 /** Form 101 facts of a tax profile, for the credit points. */
 export function form101FactsOf(params: {
   gender: 'male' | 'female';
@@ -436,7 +453,16 @@ export function form101FactsOf(params: {
   if (profile.singleParent) {
     facts.singleParent = true;
   }
-  if (profile.paysAlimony) {
+  if (profile.soleParent) {
+    facts.soleParent = true;
+  }
+  if (profile.childMaintenancePercent) {
+    facts.childMaintenanceShare = profile.childMaintenancePercent / 100;
+  }
+  if (profile.combatReserveDaysPreviousYear) {
+    facts.combatReserveDaysPreviousYear = profile.combatReserveDaysPreviousYear;
+  }
+  if (alimonyGivesPoint(profile)) {
     facts.paysAlimonyRemarried = true;
   }
   if (profile.degrees.length) {
@@ -653,6 +679,11 @@ export function buildPayslipInput(worker: EngineWorkerMonth, ytdBefore: YtdState
       israelResident: worker.israelResident,
       taxProfile,
     });
+    if (taxProfile?.paysAlimony && !alimonyGivesPoint(taxProfile)) {
+      warnings.push(
+        'Alimony gives no credit point here: the law gives it only to an employee who has remarried, and the marital status is not married',
+      );
+    }
   }
   if (taxProfile?.eligibleTown) {
     warnings.push(

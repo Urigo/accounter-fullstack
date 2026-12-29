@@ -345,6 +345,15 @@ export default gql`
     reason: String!
   }
 
+  " an earlier month of the tax year, and the workers on a month's payroll it is listed for "
+  type PayrollEarlierMonth {
+    " YYYY-MM "
+    month: String!
+    workers: [Worker!]!
+    " whether the workers are everyone on the payroll who was employed in the month "
+    allWorkers: Boolean!
+  }
+
   " a month's payroll, calculated but not stored "
   type PayrollPreview {
     id: ID!
@@ -354,6 +363,10 @@ export default gql`
     payslips: [Payslip!]!
     totals: PayrollTotals!
     skippedWorkers: [PayrollSkippedWorker!]!
+    " earlier months of the tax year that a worker was employed in and has no payslip or salary record of, oldest first; empty when none is missing. The payslips' year-to-date amounts leave them out, so the cumulative income tax counts them as months without income. Generate the ledgers of the salary charges oldest month first, or enter the missing salary records (insertOrUpdateSalaryRecords) "
+    missingMonths: [PayrollEarlierMonth!]!
+    " finalized payslips, by their month, that the year-to-date amounts continue from although they leave out an earlier month of the tax year; empty when there are none. Finalized payslips do not change, so storing the earlier month now does not add it to the amounts "
+    incompletePayslips: [PayrollEarlierMonth!]!
     " workers whose inputs for the month are submitted but not approved yet "
     unapprovedInputs: [PayrollMonthInputs!]!
     " changes per worker against the previous month's finalized run "
