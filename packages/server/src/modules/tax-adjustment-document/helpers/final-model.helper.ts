@@ -93,3 +93,18 @@ export function differsFromFinal(live: DocumentModel, final: DocumentModel): boo
 export function documentId(ownerId: string, year: number, status: 'DRAFT' | 'FINAL'): string {
   return status === 'FINAL' ? `${ownerId}:${year}:final` : `${ownerId}:${year}`;
 }
+
+/**
+ * What changed in a year between reading it, to compute the document, and locking it, to store the
+ * document: the settings the document was computed from, or the final copy, which another request
+ * stored meanwhile. Null when the year is as it was read.
+ */
+export function finalizeConflict(
+  read: { settings: unknown; finalId: string | null },
+  locked: { settings: unknown; finalId: string | null },
+): 'settings' | 'finalized' | null {
+  if (!isDeepStrictEqual(locked.settings, read.settings)) {
+    return 'settings';
+  }
+  return locked.finalId === read.finalId ? null : 'finalized';
+}

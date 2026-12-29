@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildDocument } from '../document-builder.helper.js';
-import { differsFromFinal, documentId, parseStoredModel } from '../final-model.helper.js';
+import {
+  differsFromFinal,
+  documentId,
+  finalizeConflict,
+  parseStoredModel,
+} from '../final-model.helper.js';
 import { AMOUNTS, documentInput, readySettings } from './document-fixture.js';
 
 describe('the final copy', () => {
@@ -50,5 +55,27 @@ describe('the final copy', () => {
   it('gives the draft and the final copy two ids', () => {
     expect(documentId('owner', 2025, 'DRAFT')).toBe('owner:2025');
     expect(documentId('owner', 2025, 'FINAL')).toBe('owner:2025:final');
+  });
+});
+
+describe('finalizeConflict', () => {
+  const read = { settings: { version: 1, letter: { body: 'א' } }, finalId: null };
+
+  it('finds none when the year is as it was read', () => {
+    expect(finalizeConflict(read, structuredClone(read))).toBeNull();
+    const replaced = { ...read, finalId: '00000000-0000-0000-0000-00000000000a' };
+    expect(finalizeConflict(replaced, structuredClone(replaced))).toBeNull();
+  });
+
+  it('refuses settings that were changed meanwhile', () => {
+    const locked = { settings: { version: 1, letter: { body: 'ב' } }, finalId: null };
+    expect(finalizeConflict(read, locked)).toBe('settings');
+  });
+
+  it('refuses a year another request finalized meanwhile, the first time and a later one', () => {
+    const first = { ...read, finalId: '00000000-0000-0000-0000-00000000000a' };
+    expect(finalizeConflict(read, first)).toBe('finalized');
+    const second = { ...read, finalId: '00000000-0000-0000-0000-00000000000b' };
+    expect(finalizeConflict(first, second)).toBe('finalized');
   });
 });

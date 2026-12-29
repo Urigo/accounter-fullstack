@@ -61,13 +61,20 @@ export function readySettings(year = 2025): DocumentSettings {
 
 export function documentInput(overrides: Partial<DocumentInput> = {}): DocumentInput {
   const year = overrides.year ?? 2025;
+  const amounts = overrides.amounts ?? AMOUNTS;
   return {
     ownerId: '00000000-0000-0000-0000-000000000001',
     year,
     settings: readySettings(year),
     company: { name: 'חברה לדוגמה בע"מ', registrationNumber: '500000000' },
-    amounts: AMOUNTS,
+    amounts,
     warnings: [],
+    // a form 6111 that reports the same two figures, unless a test gives another
+    form6111: {
+      profit: Math.round(amounts.profitBeforeTax) || 0,
+      taxableIncome: Math.round(amounts.taxableIncome + amounts.specialTaxableIncome) || 0,
+      donations: 0,
+    },
     ...overrides,
   };
 }
