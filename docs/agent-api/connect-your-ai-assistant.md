@@ -13,48 +13,43 @@ connector, a custom MCP server, a custom app.
 - **An Accounter account.** The assistant signs in as you, through the same sign-in page as the app,
   and can work in the businesses you are a member of, with your role.
 - **The connector address:** `https://mcp.accounter.tax/mcp`
-- **A client ID for your assistant.** Accounter lets only known applications sign in, so each
-  assistant has an ID of its own. It is not a password and can be shared. Where Accounter signs you
-  in itself, [none is needed](#where-no-client-id-is-needed).
 
-| Assistant                                          | Status                                                | Client ID                          |
-| -------------------------------------------------- | ----------------------------------------------------- | ---------------------------------- |
-| [Claude](#claude) (web, desktop, mobile, Cowork)   | Works                                                 | `YHHwkpmelOQBnQw4WLctlIBcBsWrcuis` |
-| [Claude Code](#claude-code)                        | Works, through the connector added in Claude          | none needed                        |
-| [Cursor](#cursor)                                  | Works                                                 | `gcOHgI2VxNcwLPmmBZwIG93GKHTLw5G5` |
-| [ChatGPT](#chatgpt)                                | [Not set up yet](#assistants-that-are-not-set-up-yet) | not issued                         |
-| [Gemini](#gemini)                                  | [Not set up yet](#assistants-that-are-not-set-up-yet) | not issued                         |
-| [Microsoft Copilot, VS Code and others](#the-rest) | [Not set up yet](#assistants-that-are-not-set-up-yet) | not issued                         |
+That is all. An assistant registers itself with Accounter when you connect it, so leave every field
+for a client ID or a client secret empty.
 
-If you run your own Accounter, the address and the client IDs are your deployment's own. The
-operator guide, [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md),
-says how they are created.
+| Assistant                                        | Status                                        |
+| ------------------------------------------------ | --------------------------------------------- |
+| [Claude](#claude) (web, desktop, mobile, Cowork) | Works                                         |
+| [Claude Code](#claude-code)                      | Works, through the connector added in Claude  |
+| [Cursor](#cursor)                                | Not tried yet without a client ID             |
+| [ChatGPT](#chatgpt)                              | [Not tried yet](#other-assistants)            |
+| [Gemini](#gemini)                                | [Not tried yet](#other-assistants)            |
+| [VS Code and others](#the-rest)                  | [Not tried yet](#other-assistants)            |
+| [Microsoft Copilot](#the-rest)                   | Cannot connect: it insists on a client secret |
 
-## Where no client ID is needed
+If you run your own Accounter, the address is your deployment's own. The operator guide,
+[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md), says how to set up
+the sign-in, and what is different where assistants still sign in with Auth0.
 
-Accounter is getting a sign-in of its own, in place of Auth0. Where it is on, an assistant registers
-itself with Accounter, so nobody has to set it up first. That goes for the ones listed as not set up
-yet too. You can tell by the menu under your initials in Accounter: it has an **Account** page.
+### If you connected with a client ID before
 
-1. Add the connector with its address alone, and leave the client ID and the secret empty:
-   - **Claude:** as [below](#claude), but keep the option it preselects under **OAuth client**.
-   - **Claude Code:** `claude mcp add --transport http accounter https://mcp.accounter.tax/mcp`,
-     then `/mcp` in a session.
-   - **Cursor:** as [below](#cursor), without the `auth` part.
-   - **Others:** as in [the list below](#assistants-that-are-not-set-up-yet).
-2. Connect, and sign in to Accounter in the window that opens. It asks for that even if you are
-   signed in already, unless you did so in the last 15 minutes.
-3. Accounter shows the name the app gives itself and where your answer goes. Choose **Only read** or
-   **Read and make changes**. Select **Allow** only if you have just started this yourself.
+Until 2026-12-29 each assistant needed a client ID from this guide. A connector added that way works
+until your assistant has to sign in again. Then Accounter says that it does not know the app. Remove
+the connector and add it again without a client ID. You can do that at any time.
 
-If you connected the assistant earlier with a client ID, remove that connector first.
+## What happens when you connect
 
-An assistant that insists on a client secret, as Microsoft Copilot Studio does, cannot connect.
+1. Accounter opens in your browser, and you sign in. It asks for that even if you are signed in
+   already, unless you did so in the last 15 minutes.
+2. It shows where your answer goes, such as `claude.ai`, and the name the app gives itself. Choose
+   **Only read** or **Read and make changes**.
+3. Select **Allow** only if you have just started this yourself.
 
 **A program that cannot open a sign-in page**, such as a script, can use an access token. Make one
-on your **Account** page and have the program send it as `Authorization: Bearer …`. It only reads
-unless you choose otherwise, can be limited to some of your businesses, and has an end date. Whoever
-holds it can do what it allows, so treat it like a password.
+on your **Account** page, in the menu under your initials, and have the program send it as
+`Authorization: Bearer …`. It only reads unless you choose otherwise, can be limited to some of your
+businesses, and has an end date. Whoever holds it can do what it allows, so treat it like a
+password.
 
 ## Claude
 
@@ -65,19 +60,14 @@ desktop app; once added, it is available on your phone too.
 2. Select **Add**, then **Add custom connector**.
 3. Enter `https://mcp.accounter.tax/mcp` and select **Continue**.
 4. Check the name (`Accounter`) and that the sign-in method is **OAuth**.
-5. Under **OAuth client**, choose **Your own OAuth client** and enter the client ID
-   `YHHwkpmelOQBnQw4WLctlIBcBsWrcuis`. Leave the client secret empty.
-
-   Claude preselects another option here. With it, sign-in succeeds and the connector then answers
-   "not authorized".
-
-6. Select **Add**, then **Connect**, and sign in to Accounter in the window that opens.
+5. Under **OAuth client**, keep the option that Claude preselects.
+6. Select **Add**, then **Connect**, and [sign in to Accounter](#what-happens-when-you-connect).
 7. In a chat, turn the connector on and ask: _Which businesses can I work in on Accounter?_
 
 Good to know:
 
-- **You cannot change the sign-in settings of a connector you already added.** If you added it
-  without the client ID, remove it and add it again.
+- **You cannot change the sign-in settings of a connector you already added.** Remove it and add it
+  again.
 - **Plans.** Every plan can add a custom connector; the Free plan allows one. On Team and Enterprise
   an owner adds it under **Organization settings → Connectors**, and each member then selects
   **Connect**.
@@ -90,8 +80,12 @@ Good to know:
 If you sign in to Claude Code with your Claude account, the connector you added in [Claude](#claude)
 is available there as well. Run `/mcp` to see it.
 
-Adding the server to Claude Code directly, with `claude mcp add`, is
-[not set up yet](#assistants-that-are-not-set-up-yet): that path needs a client ID of its own.
+To add the server to Claude Code directly, which nobody has tried yet, run this and then sign in
+with `/mcp` in a session:
+
+```bash
+claude mcp add --transport http accounter https://mcp.accounter.tax/mcp
+```
 
 ## Cursor
 
@@ -104,35 +98,22 @@ Cursor's documentation now calls the product Grok Build. The file and its keys a
    {
      "mcpServers": {
        "accounter": {
-         "url": "https://mcp.accounter.tax/mcp",
-         "auth": {
-           "CLIENT_ID": "gcOHgI2VxNcwLPmmBZwIG93GKHTLw5G5",
-           "scopes": ["openid", "profile", "email", "offline_access"]
-         }
+         "url": "https://mcp.accounter.tax/mcp"
        }
      }
    }
    ```
 
-   There is no client secret. `offline_access` keeps you signed in between sessions.
-
-3. Connect and sign in. You are asked once to approve access.
+3. Connect, and [sign in to Accounter](#what-happens-when-you-connect).
 4. Ask the agent: _Which businesses can I work in on Accounter?_
 
-This is the desktop app. Cursor's web and cloud agents sign in through a different address, which is
-[not set up yet](#assistants-that-are-not-set-up-yet).
+## Other assistants
 
-## Assistants that are not set up yet
-
-The assistants in this section cannot connect today. Each one needs a client ID of its own, and an
-Accounter operator creates it once. Until then, a connection attempt ends in one of two ways: the
-sign-in page reports a callback URL mismatch, or sign-in succeeds and the connector answers "not
-authorized".
-
-The steps are here so that connecting takes a minute once the ID exists. They come from each
-product's documentation and have not been run against Accounter. What an operator has to do first is
-in
-[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#not-yet-configured).
+Nobody has connected these to Accounter yet. The steps come from each product's documentation and
+have not been run against Accounter. One that can register itself (its documentation may call this
+dynamic client registration) should connect. One that insists on a client ID needs one from your
+Accounter operator, who finds the steps in
+[`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#clients-that-do-not-register-themselves).
 
 ### ChatGPT
 
@@ -143,7 +124,7 @@ workspaces get reading and changing, and there an admin or owner adds it. Pro ge
 2. Select the plus button, then **Add custom MCP server**.
 3. Enter a name (`Accounter`) and, under **Connection**, the address
    `https://mcp.accounter.tax/mcp`.
-4. For authentication choose **OAuth** and enter the client ID.
+4. For authentication choose **OAuth**, and leave the client ID empty.
 5. Tick **I understand and want to continue**, then select **Create as a plugin**.
 6. Install the plugin. In a new chat, type `@` and pick Accounter.
 
@@ -155,20 +136,20 @@ over, in English, with History turned on. Add it on the web; it then works in th
 1. On gemini.google.com open **Settings → Connected Apps**.
 2. Under **Custom apps**, select **Add a custom app**.
 3. Enter `https://mcp.accounter.tax/mcp`.
-4. Next to **Advanced features** select **Show more** and enter the client ID.
-5. Select **Next** and follow the sign-in.
+4. Select **Next** and follow the sign-in.
 
 ### The rest
 
-| Assistant                         | Where a custom server is added                                                             | What stands in the way today                                                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Microsoft Copilot                 | In Copilot Studio, per agent: **Tools → Add a tool → New tool → Model Context Protocol**   | Built by whoever makes the agent, not added by its users. It asks for a client secret.   |
-| VS Code with GitHub Copilot       | `~/.copilot/mcp-config.json`, with the client ID as `oauthClientId`                        | No client ID yet                                                                         |
-| Claude Code, added directly       | `claude mcp add --transport http --client-id … --callback-port …`                          | No client ID yet                                                                         |
-| Perplexity                        | **Plugins → Add custom → Add MCP connector → Remote**; the client ID is under **Advanced** | No client ID yet                                                                         |
-| Gemini CLI, Antigravity           | Their MCP settings file, with the client ID under `oauth`                                  | No client ID yet                                                                         |
-| Devin Desktop (formerly Windsurf) | `~/.config/devin/mcp_config.json`, with the client ID as `oauthClientId`                   | No client ID yet                                                                         |
-| Mistral Vibe (formerly Le Chat)   | **Connectors → Add Connector → Custom MCP Connector**                                      | It has no place to enter a client ID, so it cannot connect while Accounter requires one. |
+| Assistant                         | Where a custom server is added                        |
+| --------------------------------- | ----------------------------------------------------- |
+| VS Code with GitHub Copilot       | `~/.copilot/mcp-config.json`                          |
+| Perplexity                        | **Plugins → Add custom → Add MCP connector → Remote** |
+| Gemini CLI, Antigravity           | Their MCP settings file                               |
+| Devin Desktop (formerly Windsurf) | `~/.config/devin/mcp_config.json`                     |
+| Mistral Vibe (formerly Le Chat)   | **Connectors → Add Connector → Custom MCP Connector** |
+
+Microsoft Copilot cannot connect. A server is added to it in Copilot Studio, per agent, by whoever
+makes the agent, and it insists on a client secret, which Accounter does not give out.
 
 ## What the assistant can do
 
@@ -221,8 +202,8 @@ every send, sign and pay button yourself.
   can see in the app. It cannot reach another tenant's books.
 - **Only what was opened to assistants.** Accounter decides, change by change, what an assistant may
   do. Anything not opened is refused, whichever assistant asks.
-- **Reading alone, if you prefer.** Where [no client ID is needed](#where-no-client-id-is-needed),
-  you choose when you connect an assistant whether it may change anything at all.
+- **Reading alone, if you prefer.** You choose when you connect an assistant whether it may change
+  anything at all.
 - **Deletes and merges need your word.** A change that cannot be put back does not run when the
   assistant asks for it. Accounter returns a preview of what would happen, and the change runs only
   when the assistant sends it again after you agree. Read the preview.
@@ -247,25 +228,22 @@ it ran into and never the contents of your books.
 
 - **Claude:** open **Customize → Connectors**, select Accounter, and disconnect or remove it.
 - **Cursor:** remove the `accounter` entry from `~/.cursor/mcp.json`.
-- **Any of them, from Accounter:** where [no client ID is needed](#where-no-client-id-is-needed),
-  your **Account** page lists the assistants you connected. Disconnect one there and it stops
-  working at once, wherever it runs.
+- **Any of them, from Accounter:** your **Account** page lists the assistants you connected.
+  Disconnect one there and it stops working at once, wherever it runs.
 
-A sign-in lasts 30 days, or 15 days without use. After that the assistant asks you to connect again.
-That is expected. Without a client ID it is 180 days, or 30 days without use.
+A connection lasts 180 days, or 30 days without use. After that the assistant asks you to connect
+again. That is expected.
 
 ## When something goes wrong
 
-| What you see                                   | Why                                                                                                                  | What to do                                                                           |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Sign-in works, then "not authorized"           | The assistant connected without the client ID.                                                                       | Remove the connector and add it again with the client ID from this guide.            |
-| The sign-in page says "Callback URL mismatch"  | The assistant is [not set up yet](#assistants-that-are-not-set-up-yet).                                              | Tell your Accounter operator which assistant you tried.                              |
-| "Accounter does not know this app any more"    | The assistant uses a client ID where [none is needed](#where-no-client-id-is-needed), or was connected too long ago. | Remove the connector and add it again without a client ID.                           |
-| "This access is only for reading"              | You chose **Only read** when you connected it.                                                                       | Connect it again and choose **Read and make changes**.                               |
-| Signed in, but the assistant finds no business | Your account is not a member of a business.                                                                          | Ask the person who manages your business in Accounter to invite you.                 |
-| The assistant asks you to connect again        | The sign-in ran out.                                                                                                 | Connect again.                                                                       |
-| The assistant says it cannot make a change     | Changes are turned off, or that change is not open to assistants.                                                    | Make the change in Accounter. Ask the assistant to report it with the feedback tool. |
-| It asks you to confirm a delete or a merge     | This is the preview step.                                                                                            | Read what it will do. Agree only if it is what you meant.                            |
+| What you see                                   | Why                                                                                                                       | What to do                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| "Accounter does not know this app any more"    | The connector was added [with a client ID](#if-you-connected-with-a-client-id-before), or nobody used it for a long time. | Remove the connector and add it again without a client ID.                           |
+| "This access is only for reading"              | You chose **Only read** when you connected it.                                                                            | Connect it again and choose **Read and make changes**.                               |
+| Signed in, but the assistant finds no business | Your account is not a member of a business.                                                                               | Ask the person who manages your business in Accounter to invite you.                 |
+| The assistant asks you to connect again        | The sign-in ran out.                                                                                                      | Connect again.                                                                       |
+| The assistant says it cannot make a change     | Changes are turned off, or that change is not open to assistants.                                                         | Make the change in Accounter. Ask the assistant to report it with the feedback tool. |
+| It asks you to confirm a delete or a merge     | This is the preview step.                                                                                                 | Read what it will do. Agree only if it is what you meant.                            |
 
 For anything else, operators have a longer table in
 [`connecting-clients.md`](../../packages/mcp-server/docs/connecting-clients.md#troubleshooting).
