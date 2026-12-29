@@ -44,7 +44,11 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { DocumentType } from '@/gql/graphql.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { pcn874RecordEnum } from '@/helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
+import {
+  formatIrsCode,
+  shouldClearIrsCodeOnSortCodeChange,
+  toOwnIrsCode,
+} from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   hasNoDuplicateEmails,
@@ -624,7 +628,11 @@ function DefaultsSection({ form }: SectionProps) {
                 <IrsCodeSelect
                   value={field.value}
                   // The schema takes `undefined`, not `null`, for "no IRS code".
-                  onChange={value => field.onChange(value ?? undefined)}
+                  onChange={value =>
+                    field.onChange(
+                      toOwnIrsCode(value, selectedSortCode?.defaultIrsCode) ?? undefined,
+                    )
+                  }
                   onBlur={field.onBlur}
                   ref={field.ref}
                   formPart

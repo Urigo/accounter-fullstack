@@ -240,6 +240,15 @@ async function auditEntries(): Promise<AuditEntry[]> {
   return rows;
 }
 
+/** Stores an own IRS code directly, as an older version did for a copy of the default. */
+const storeIrsCode = (key: EntityKey, irsCode: number) =>
+  withSuperuserClient(client =>
+    client.query(`UPDATE ${qualifyTable('financial_entities')} SET irs_code = $1 WHERE id = $2`, [
+      irsCode,
+      ids[key],
+    ]),
+  );
+
 const setLedgerLock = (date: string | null, ownerId = OWNER_ID) =>
   withSuperuserClient(client =>
     client.query(`UPDATE ${qualifyTable('businesses_admin')} SET ledger_lock = $1 WHERE id = $2`, [
@@ -924,16 +933,21 @@ describe("a change of an entity's own IRS code", () => {
     expect(await auditEntries()).toEqual([]);
   });
 
-  it('passes and is logged when the entity gets the code it already inherits: no report changes', async () => {
+  it('passes, stores nothing and is not logged when the entity gets the code it already inherits', async () => {
     const result = await updateTaxCategory('locked', { irsCode: 1000 });
 
     expect(result.errors).toBeUndefined();
-    expect((await stored('locked')).irs_code).toBe(1000);
-    expect((await auditEntries()).map(entry => entry.details.irsCode)).toEqual([
-      { from: null, to: 1000 },
-    ]);
+    expect((await stored('locked')).irs_code).toBeNull();
+    expect(await auditEntries()).toEqual([]);
+  });
 
-    // and back: clearing a code equal to the default changes no report either
+  it('keeps a copy of the default that is already stored until it is cleared, which changes no report', async () => {
+    await storeIrsCode('locked', 1000);
+
+    const resent = await updateTaxCategory('locked', { name: 'Renamed', irsCode: 1000 });
+    expect(resent.errors).toBeUndefined();
+    expect((await stored('locked')).irs_code).toBe(1000);
+
     expect((await updateTaxCategory('locked', { irsCode: null })).errors).toBeUndefined();
     expect((await stored('locked')).irs_code).toBeNull();
   });
@@ -997,8 +1011,8 @@ describe("a change of an entity's own IRS code", () => {
     });
 
     expect(result.errors).toBeUndefined();
-    expect((await stored('businessLocked')).irs_code).toBe(1000);
-    expect(await auditEntries()).toHaveLength(2);
+    expect((await stored('businessLocked')).irs_code).toBeNull();
+    expect(await auditEntries()).toEqual([]);
   });
 
   it('is refused to an agent as to a person', async () => {

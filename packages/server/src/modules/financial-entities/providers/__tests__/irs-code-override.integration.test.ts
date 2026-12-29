@@ -15,13 +15,16 @@ import { ClassificationHistoryProvider } from '../classification-history.provide
 /**
  * A financial entity's own IRS code against a real database: an update that leaves it out keeps
  * it, a new one replaces it, and `clearIrsCode` drops it, so the entity follows its sort code's
- * default IRS code again.
+ * default IRS code again. A new code that only repeats that default is not stored.
  */
 
 let pool: Pool;
 
 const OWNER = randomUUID();
 const ENTITY = randomUUID();
+const SUPPLIES = 9301;
+const TRAVEL = 9302;
+const DATED = 9303;
 
 function createProvider(): FinancialEntitiesProvider {
   const authContextProvider = {
@@ -66,7 +69,13 @@ async function storedIrsCode(): Promise<number | null> {
 }
 
 async function cleanUp() {
+  await pool.query('DELETE FROM accounter_schema.sort_code_classification_history WHERE owner_id = $1', [OWNER]);
+  await pool.query(
+    'DELETE FROM accounter_schema.financial_entity_classification_history WHERE owner_id = $1',
+    [OWNER],
+  );
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE owner_id = $1', [OWNER]);
+  await pool.query('DELETE FROM accounter_schema.sort_codes WHERE owner_id = $1', [OWNER]);
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [OWNER]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [OWNER]);
 }
@@ -85,6 +94,18 @@ beforeAll(async () => {
   await pool.query('INSERT INTO accounter_schema.businesses (id, owner_id) VALUES ($1, $1)', [
     OWNER,
   ]);
+  await pool.query(
+    `INSERT INTO accounter_schema.sort_codes (key, name, default_irs_code, owner_id)
+     VALUES ($2, 'Supplies', 2400, $1), ($3, 'Travel', 2500, $1), ($4, 'Dated', 2600, $1)`,
+    [OWNER, SUPPLIES, TRAVEL, DATED],
+  );
+  // DATED had another default IRS code through 2023
+  await pool.query(
+    `INSERT INTO accounter_schema.sort_code_classification_history
+       (owner_id, sort_code_key, field, until_year, int_value)
+     VALUES ($1, $2, 'DEFAULT_IRS_CODE', 2023, 2700)`,
+    [OWNER, DATED],
+  );
   await pool.query(
     `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id, irs_code)
      VALUES ($1, 'Office supplies', 'tax_category', $2, 2300)`,
@@ -124,5 +145,95 @@ describe('FinancialEntitiesProvider.updateFinancialEntity IRS code', () => {
       clearIrsCode: true,
     });
     expect(await storedIrsCode()).toBeNull();
+  });
+});
+
+describe("an IRS code that repeats the sort code's default", () => {
+  const store = (sortCode: number | null, irsCode: number | null) =>
+    pool.query(
+      'UPDATE accounter_schema.financial_entities SET sort_code = $2, irs_code = $3 WHERE id = $1',
+      [ENTITY, sortCode, irsCode],
+    );
+
+  const update = async (
+    fields: Omit<
+      Parameters<FinancialEntitiesProvider['updateFinancialEntity']>[0],
+      'financialEntityId'
+    >,
+  ) => {
+    const [updated] = await createProvider().updateFinancialEntity({
+      financialEntityId: ENTITY,
+      ...fields,
+    });
+    return updated;
+  };
+
+  const insert = async (sortCode: number | null, irsCode: number | null) => {
+    const [inserted] = await createProvider().insertFinancialEntity({
+      ownerId: OWNER,
+      name: `New ${randomUUID()}`,
+      type: 'tax_category',
+      sortCode,
+      irsCode,
+      isActive: true,
+    });
+    return inserted;
+  };
+
+  it('is not stored on an update', async () => {
+    await store(SUPPLIES, 2300);
+
+    expect((await update({ irsCode: 2400 }))?.irs_code).toBeNull();
+    expect(await storedIrsCode()).toBeNull();
+    // and not when it already follows its sort code
+    expect((await update({ irsCode: 2400 }))?.irs_code).toBeNull();
+  });
+
+  it('is judged by the sort code the same update moves the entity to', async () => {
+    await store(SUPPLIES, null);
+    expect(await update({ sortCode: TRAVEL, irsCode: 2500 })).toMatchObject({
+      sort_code: TRAVEL,
+      irs_code: null,
+    });
+
+    await store(SUPPLIES, null);
+    expect(await update({ sortCode: TRAVEL, irsCode: 2400 })).toMatchObject({
+      sort_code: TRAVEL,
+      irs_code: 2400,
+    });
+  });
+
+  it('stays when it was stored before and is only sent again', async () => {
+    await store(SUPPLIES, 2400);
+
+    expect((await update({ name: 'Renamed again', irsCode: 2400 }))?.irs_code).toBe(2400);
+  });
+
+  it('is stored when the default was another code in some year the update reaches', async () => {
+    await store(DATED, null);
+    expect((await update({ irsCode: 2600 }))?.irs_code).toBe(2600);
+
+    await store(DATED, 2300);
+    expect((await update({ irsCode: 2600, fromYear: 2024 }))?.irs_code).toBeNull();
+  });
+
+  it('is not stored on an insert', async () => {
+    expect((await insert(SUPPLIES, 2400))?.irs_code).toBeNull();
+    expect((await insert(SUPPLIES, null))?.irs_code).toBeNull();
+    expect((await insert(SUPPLIES, 2300))?.irs_code).toBe(2300);
+    expect((await insert(null, 2400))?.irs_code).toBe(2400);
+    expect((await insert(DATED, 2600))?.irs_code).toBe(2600);
+  });
+
+  it('is not stored by the batching loader', async () => {
+    const inserted = await createProvider().insertFinancialEntitiesLoader.load({
+      ownerId: OWNER,
+      name: `New ${randomUUID()}`,
+      type: 'business',
+      sortCode: SUPPLIES,
+      irsCode: 2400,
+      isActive: true,
+    });
+    expect(inserted?.irs_code).toBeNull();
   });
 });

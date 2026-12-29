@@ -281,7 +281,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D; DEFAULT clears the recorded role, omitted keeps it "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default: a new code equal to that default is not stored, and the business follows its sort code instead (irsCode reads null). Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
@@ -343,7 +343,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D (Form 973 R&D classification). Default DEFAULT: derived from the sort code and the country "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the business follows the default IRS code of its sortCode "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the business follows the default IRS code of its sortCode. A code equal to that default is not stored: the business follows its sort code and irsCode reads null "
     irsCode: Int
     " default true "
     isActive: Boolean
@@ -361,7 +361,7 @@ export default gql`
     classificationFromYear: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID
-    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default: a new code equal to that default is not stored, and the business follows its sort code instead (irsCode reads null). Null clears it, so the business follows its sort code's default; omitted keeps it. A change that moves the business to another line of the statutory reports (the code it has or inherits becomes another one) is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because form 6111 of those closed years would change; the error says how far a person has to reopen the ledger first "
     irsCode: Int
     " PCN874 record type to force for these businesses in the VAT report "
     pcn874RecordType: Pcn874RecordType

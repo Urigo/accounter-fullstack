@@ -13,6 +13,7 @@ import {
   getIrsCodeName,
   getIrsCodeSource,
   shouldClearIrsCodeOnSortCodeChange,
+  toOwnIrsCode,
   getIrsCodeOptions,
   isIrsSummaryCode,
 } from '../irs-codes.js';
@@ -153,11 +154,34 @@ describe('getIrsCodeSource', () => {
   });
 });
 
+describe('toOwnIrsCode', () => {
+  it("keeps no code of its own for the sort code's default", () => {
+    expect(toOwnIrsCode(2400, 2400)).toBeNull();
+  });
+
+  it('keeps any other code', () => {
+    expect(toOwnIrsCode(2300, 2400)).toBe(2300);
+    expect(toOwnIrsCode(2300, null)).toBe(2300);
+    expect(toOwnIrsCode(null, 2400)).toBeNull();
+    expect(toOwnIrsCode(null, undefined)).toBeNull();
+  });
+});
+
 describe('shouldClearIrsCodeOnSortCodeChange', () => {
-  it('clears the own IRS code when the new sort code has a default', () => {
+  it('keeps an override when the new sort code has another default', () => {
     expect(
       shouldClearIrsCodeOnSortCodeChange({
         irsCode: 2300,
+        previousDefaultIrsCode: 2400,
+        nextDefaultIrsCode: 2500,
+      }),
+    ).toBe(false);
+  });
+
+  it("clears a code equal to the new sort code's default", () => {
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: 2500,
         previousDefaultIrsCode: 2400,
         nextDefaultIrsCode: 2500,
       }),

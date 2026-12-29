@@ -180,20 +180,20 @@ describe('ConfigurationsSection IRS code', () => {
     );
   });
 
-  it("drops the business's own IRS code when a sort code with a default is picked", async () => {
+  it("keeps the business's own IRS code when a sort code with another default is picked", async () => {
     render(2300);
 
     act(() =>
       container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
     );
 
-    expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+    expect(note()?.dataset.source).toBe('override');
+    expect(note()?.textContent).toContain(formatIrsCode(2500));
     await submit();
-    expect(updateBusinessMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
-      }),
-    );
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 900 });
+    // untouched, so the update leaves it out and the server keeps it
+    expect(fields.irsCode).toBeUndefined();
   });
 
   it("drops a copy of the previous sort code's default when the new sort code has none", async () => {

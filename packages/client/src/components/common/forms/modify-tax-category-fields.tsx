@@ -2,7 +2,11 @@ import { type ReactElement } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/schema-types.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
+import {
+  formatIrsCode,
+  shouldClearIrsCodeOnSortCodeChange,
+  toOwnIrsCode,
+} from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import { t } from '../../../i18n/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -109,7 +113,9 @@ export function ModifyTaxCategoryFields({
             <FormControl>
               <IrsCodeSelect
                 value={field.value}
-                onChange={field.onChange}
+                onChange={value =>
+                  field.onChange(toOwnIrsCode(value, selectedSortCode?.defaultIrsCode))
+                }
                 onBlur={field.onBlur}
                 ref={field.ref}
                 formPart

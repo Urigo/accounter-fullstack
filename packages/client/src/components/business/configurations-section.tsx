@@ -40,7 +40,11 @@ import {
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
-import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
+import {
+  formatIrsCode,
+  shouldClearIrsCodeOnSortCodeChange,
+  toOwnIrsCode,
+} from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
@@ -584,7 +588,9 @@ function DefaultSettingsSubSection({
               <FormControl>
                 <IrsCodeSelect
                   value={field.value}
-                  onChange={field.onChange}
+                  onChange={value =>
+                    field.onChange(toOwnIrsCode(value, selectedSortCode?.defaultIrsCode))
+                  }
                   onBlur={field.onBlur}
                   ref={field.ref}
                   formPart
