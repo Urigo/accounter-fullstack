@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { useSetAnnualAuditStepStatus } from '@/hooks/use-set-annual-audit-step-status.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
@@ -57,6 +57,7 @@ export function ApprovalControl({
   year: number;
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
+  /** After a save. The caller reads the statuses again: they are what the step card shows */
   onSaved: (status: StepStatus) => void;
   /** set while the step may not be marked as done: COMPLETED cannot be chosen, and this says why */
   completionBlockedReason?: string | null;
@@ -81,14 +82,25 @@ export function ApprovalControl({
     t('You have an unsaved accountant approval. Discard it and leave?'),
   );
 
+  // The statuses are read again after each save, here or in another step. What was stored before
+  // tells a field nobody touched, which follows the new value, from one with an unsaved change,
+  // which stays as it was typed.
+  const storedRef = useRef(saved);
+
   useEffect(() => {
-    setSelectedStatus(initialStatus ?? AnnualAuditStepStatus.Pending);
-    setSaved(current => ({ ...current, status: initialStatus ?? AnnualAuditStepStatus.Pending }));
+    const status = initialStatus ?? AnnualAuditStepStatus.Pending;
+    const before = storedRef.current.status;
+    storedRef.current = { ...storedRef.current, status };
+    setSelectedStatus(current => (current === before ? status : current));
+    setSaved(current => ({ ...current, status }));
   }, [initialStatus]);
 
   useEffect(() => {
-    setNotes(initialNotes ?? '');
-    setSaved(current => ({ ...current, notes: initialNotes ?? '' }));
+    const stored = initialNotes ?? '';
+    const before = storedRef.current.notes;
+    storedRef.current = { ...storedRef.current, notes: stored };
+    setNotes(current => (current === before ? stored : current));
+    setSaved(current => ({ ...current, notes: stored }));
   }, [initialNotes]);
 
   const handleSave = useCallback(async () => {
@@ -102,8 +114,10 @@ export function ApprovalControl({
       input: { ownerId, year, status: selectedStatus, notes: savedNotes || null, stepId },
     });
     if (result) {
-      setNotes(savedNotes);
-      setSaved({ status: selectedStatus, notes: savedNotes });
+      storedRef.current = { status: selectedStatus, notes: savedNotes };
+      // the completion note is shown as saved, unless the notes were edited during the save
+      setNotes(current => (current === notes ? savedNotes : current));
+      setSaved(storedRef.current);
       onSaved(gqlStatusToStepStatus(result.status));
     }
   }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved, completionNote]);

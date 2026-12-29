@@ -10,6 +10,7 @@ import { useSetAnnualAuditStepStatus } from './use-set-annual-audit-step-status.
       id
       stepId
       status
+      notes
     }
   }
 `;
@@ -49,6 +50,8 @@ export function useAnnualAuditStep({
     [statusData, stepId],
   );
 
+  const storedNotes = stepRecord?.notes ?? null;
+
   useEffect(() => {
     if (!adminBusinessId) {
       setStatus('blocked');
@@ -69,10 +72,12 @@ export function useAnnualAuditStep({
         year,
         stepId,
         status: AnnualAuditStepStatus.Completed,
+        // the server erases a note that is not sent
+        notes: storedNotes,
       },
     });
     if (result) refetchStatus();
-  }, [adminBusinessId, year, stepId, setStepStatus, refetchStatus]);
+  }, [adminBusinessId, year, stepId, storedNotes, setStepStatus, refetchStatus]);
 
   const handleUnmark = useCallback(async () => {
     if (!adminBusinessId) return;
@@ -82,10 +87,12 @@ export function useAnnualAuditStep({
         year,
         stepId,
         status: AnnualAuditStepStatus.Pending,
+        // the server erases a note that is not sent
+        notes: storedNotes,
       },
     });
     if (result) refetchStatus();
-  }, [adminBusinessId, year, stepId, setStepStatus, refetchStatus]);
+  }, [adminBusinessId, year, stepId, storedNotes, setStepStatus, refetchStatus]);
 
   return { status, saving, fetchingStatus, handleMarkDone, handleUnmark };
 }

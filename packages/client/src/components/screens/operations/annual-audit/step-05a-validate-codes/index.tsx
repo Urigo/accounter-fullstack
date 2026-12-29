@@ -19,10 +19,11 @@ import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { Spinner } from '../../../../ui/spinner.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -171,7 +172,7 @@ export function Step05aValidateCodes({
   year,
   ...props
 }: Step05aProps): ReactElement {
-  const { id, onStatusChange, manualData } = props;
+  const { id, onStatusChange, manualData, refetchManualData } = props;
   const [isExpanded, setIsExpanded] = useState(true);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -252,6 +253,15 @@ export function Step05aValidateCodes({
     { label: t('Classification'), href: ROUTES.CLASSIFICATION },
   ];
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setOverriddenStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <BaseStepCard
       {...props}
@@ -279,7 +289,7 @@ export function Step05aValidateCodes({
     >
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent>
+          <StepDetails open={isExpanded}>
             <CardContent className="pt-0 border-t space-y-4">
               <p className="mt-3 text-xs text-muted-foreground">
                 {t(
@@ -484,10 +494,10 @@ export function Step05aValidateCodes({
                   (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
                 }
                 initialNotes={persistedStepRecord?.notes ?? null}
-                onSaved={savedStatus => setOverriddenStatus(savedStatus)}
+                onSaved={onApprovalSaved}
               />
             </div>
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </BaseStepCard>

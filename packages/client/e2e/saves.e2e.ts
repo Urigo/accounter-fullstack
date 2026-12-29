@@ -207,3 +207,42 @@ test('a report template: an unsaved branch outlives a comment, is saved, and the
   );
   await expect(dialog(page).getByRole('row').filter({ hasText: name })).toHaveCount(0);
 });
+
+test('an annual audit step: its note is the saved one, on the page and after a reload', async ({
+  page,
+}) => {
+  // The second step: the wrapper of its card holds the card, the form and its note
+  const step = page
+    .getByText('2. Check Pending Ledger Changes', { exact: true })
+    .locator('xpath=ancestor::*[@data-slot="card" or contains(@class, "mb-4")][1]');
+  const toggle = step.getByRole('button').first();
+  const note = step.getByRole('textbox');
+  const saveNote = async (text: string): Promise<void> => {
+    await note.fill(text);
+    await saves(page, 'UseSetAnnualAuditStepStatusMutation', () =>
+      step.getByRole('button', { name: 'Save Approval' }).click(),
+    );
+    await expect(step.getByText(`Notes: ${text}`, { exact: true })).toBeVisible();
+  };
+
+  await page.goto('/workflows/annual-audit/2025');
+  await toggle.click();
+  await saveNote(`first note ${run}`);
+  await saveNote(`second note ${run}`);
+  await toggle.click();
+  await expect(note).toBeHidden();
+  await toggle.click();
+  await expect(note).toHaveValue(`second note ${run}`);
+
+  // What is typed and not saved outlives closing the step
+  await note.fill(`third note ${run}`);
+  await toggle.click();
+  await toggle.click();
+  await expect(note).toHaveValue(`third note ${run}`);
+  await saveNote(`third note ${run}`);
+
+  await page.reload();
+  await expect(step.getByText(`Notes: third note ${run}`, { exact: true })).toBeVisible();
+  await toggle.click();
+  await expect(note).toHaveValue(`third note ${run}`);
+});

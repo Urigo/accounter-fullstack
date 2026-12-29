@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Calculator, Info } from 'lucide-react';
 import { useQuery } from 'urql';
 import {
@@ -8,9 +8,10 @@ import {
 } from '../../../../../gql/graphql.js';
 import { t } from '../../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
+import { Collapsible } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { StepDetails } from '../step-details.js';
 import { ContinuingOpeningBalanceCheck } from './continuing-check.js';
 import { MigratingSubsteps } from './migrating-substep.js';
 
@@ -36,7 +37,7 @@ export function Step03OpeningBalance(props: Step03Props) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<StepStatus | null>(null);
 
-  const { adminBusinessId, id, onStatusChange, year } = props;
+  const { adminBusinessId, id, onStatusChange, year, refetchManualData } = props;
 
   const [{ data, fetching, error }] = useQuery({
     query: AnnualAuditOpeningBalanceStatusDocument,
@@ -77,6 +78,15 @@ export function Step03OpeningBalance(props: Step03Props) {
 
   const statusInfo = data?.annualAuditOpeningBalanceStatus;
 
+  // The step card and this form show what was read with the page: read it again
+  const onApprovalSaved = useCallback(
+    (savedStatus: StepStatus) => {
+      setApprovalStatus(savedStatus);
+      refetchManualData?.();
+    },
+    [refetchManualData],
+  );
+
   return (
     <>
       <BaseStepCard
@@ -89,7 +99,7 @@ export function Step03OpeningBalance(props: Step03Props) {
 
       {adminBusinessId && (
         <Collapsible open={isExpanded}>
-          <CollapsibleContent className="space-y-2 pt-2">
+          <StepDetails open={isExpanded} className="space-y-2 pt-2">
             {/* ── ERROR ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Error && (
               <Alert variant="destructive" className="ms-8">
@@ -141,7 +151,7 @@ export function Step03OpeningBalance(props: Step03Props) {
                     stepId={props.id}
                     initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
                     initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
+                    onSaved={onApprovalSaved}
                   />
                 </div>
               </>
@@ -155,10 +165,11 @@ export function Step03OpeningBalance(props: Step03Props) {
                 stepId={props.id}
                 initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
                 initialNotes={persistedManualNotes}
-                onSaved={setApprovalStatus}
+                onSaved={onApprovalSaved}
+                isOpen={isExpanded}
               />
             )}
-          </CollapsibleContent>
+          </StepDetails>
         </Collapsible>
       )}
     </>
