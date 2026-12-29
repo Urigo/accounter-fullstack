@@ -124,16 +124,25 @@ export default gql`
     updateDepreciationCategory(
       input: UpdateDepreciationCategoryInput!
     ): UpdateDepreciationCategoryResult!
+      @deprecated(
+        reason: "Blocked: depreciation categories are a fixed list shared by all businesses, changed only through a migration. Read them with depreciationCategories"
+      )
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Blocked: always returns a CommonError and adds nothing. Depreciation categories are one list of statutory rates shared by all businesses, and it changes only through a migration "
     insertDepreciationCategory(
       input: InsertDepreciationCategoryInput!
     ): InsertDepreciationCategoryResult!
+      @deprecated(
+        reason: "Blocked: depreciation categories are a fixed list shared by all businesses, changed only through a migration. Read them with depreciationCategories"
+      )
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Blocked: always fails and deletes nothing. Depreciation categories are one list of statutory rates shared by all businesses, and it changes only through a migration "
     deleteDepreciationCategory(" the category's ID " depreciationCategoryId: UUID!): Boolean!
+      @deprecated(
+        reason: "Blocked: depreciation categories are a fixed list shared by all businesses, changed only through a migration. Read them with depreciationCategories"
+      )
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
