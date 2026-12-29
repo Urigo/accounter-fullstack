@@ -172,7 +172,9 @@ clone is made.
 
 - An error the server does not spell out reaches the replay as `Unexpected error.`. The cause is in
   that side's log (`base.log`, `head.log`). Two different causes behind that same message read as
-  `fails on both, the same way`.
+  `fails on both, the same way`. The uniform format export spells its refusals out: each names the
+  accounts, charges or settings to fix, so those lines hold real names and ids like the rest of the
+  output.
 - Reports that depend on the day they are made are made on the same day by both sides, minutes
   apart. A replay that runs across midnight can show a difference that is only the date.
 - A year with nothing set up for it (no tax rate, no financial statements settings) fails or comes
