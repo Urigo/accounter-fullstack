@@ -1,3 +1,4 @@
+import { depreciationCategoryRow } from '../../../../test-utils/depreciation-category-row.js';
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { IGetDepreciationDisposalsByIdsResult } from '../../../depreciation/types.js';
@@ -120,7 +121,7 @@ function report(
 ): RoundedDepreciationReportData {
   const groups = categories.map(({ id, name, percentage, records }) => ({
     id: `entity-${id}-${YEAR}`,
-    category: { id, name, percentage },
+    category: depreciationCategoryRow({ id, name, percentage }),
     records,
     summary: summary(`entity-${id}-${YEAR}`, records),
   }));
