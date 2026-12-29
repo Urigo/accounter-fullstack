@@ -16,8 +16,9 @@ const { log } = getLogger(import.meta.url);
  *   takes its adjustment lines from and form 1214 its taxable income;
  * - the company: `loadCompanyIdentity`, the name and file number of the financial statements and
  *   of form 1214;
- * - the tax report's warnings about the business trips behind the excess expenses: trips that
- *   could not be summarised, and trips crossing the year end whose part a locked year leaves out;
+ * - the tax report's warnings: about the business trips behind the excess expenses (trips that
+ *   could not be summarised, and trips crossing the year end whose part a locked year leaves out),
+ *   and about donations that earn no tax credit;
  * - lines 100 and 500 of the year's form 6111, to compare the printed figures with.
  *
  * The year is the caller's to validate (2000 to 2100).
@@ -60,7 +61,10 @@ export async function loadDocumentInput(
       specialTaxRate: taxAmounts.specialTaxRate,
       capitalResult: taxAmounts.securitiesCapitalResult.amount,
     },
-    warnings: businessTripsExcessExpensesWarnings(year, taxAmounts),
+    warnings: [
+      ...businessTripsExcessExpensesWarnings(year, taxAmounts),
+      ...taxAmounts.donationsTaxCredit.warnings,
+    ],
     form6111,
   };
 }

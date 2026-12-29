@@ -202,4 +202,21 @@ describe('calculateTaxAmounts with donations', () => {
     expect(result.donations.amount).toBeCloseTo(200, 6);
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
   });
+
+  it('moves no income between the two rates for donations on a regular-rate sort code', async () => {
+    // 100,000 at the preferred rate, 50,000 at the regular one, and a donation booked on 991
+    const at991 = { ...record(BANK, 'regular-income', 50_000), credit_entity_sort_code1: 991 };
+    const donation = { ...record(DONATIONS, BANK, 10_000), debit_entity_sort_code1: 991 };
+    const result = await calculateTaxAmounts(
+      mockInjector(adminContext(DONATIONS), '7.5'),
+      2025,
+      [record(BANK, INCOME, 100_000), at991, donation],
+      0,
+      0,
+      140_000,
+    );
+    expect(result.taxableIncomeAmount).toBeCloseTo(100_000, 6);
+    expect(result.specialTaxableIncome.amount).toBeCloseTo(50_000, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(7500 + 11_500 - 2300, 6);
+  });
 });

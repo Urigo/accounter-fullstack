@@ -9,4 +9,5 @@ document, form 973 and the year-end tax charge when it is next generated. The ta
 donations (section 46) is computed at the regular corporate tax rate, up to the year's ceiling and
 the tax due: it has a row of its own on the tax report and in its Excel file, and the annual tax and
 the year-end tax charge are after it. Donations that earn no credit in the year are shown with a
-warning and are not carried forward. A year without donations does not change.
+warning, also in the checks of the printed document, and are not carried forward. The year-end tax
+charge warns when a carried loss makes it book a smaller credit than the tax report shows. A year without donations does not change.

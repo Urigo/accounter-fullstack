@@ -267,6 +267,8 @@ export default gql`
     proposedRecords: [ProposedLedgerRecord!]!
     " problems the generation reported, such as an unbalanced business or missing information, plus an invoice / payment currency mismatch. Empty when the generation fails outright "
     errors: [String!]!
+    " what to know about the ledger although nothing is wrong with it, each a whole sentence, such as a year-end tax charge that books a smaller donations tax credit than the tax report shows. They do not make the ledger invalid and do not stop locking it. Null or empty when there are none "
+    warnings: [String!]
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
     " admin context tax categories the tenant has yet to configure, or must change, to generate this ledger (such as the deferred tax categories of a tax-loss year); set them with updateAdminContext "

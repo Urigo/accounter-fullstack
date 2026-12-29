@@ -173,10 +173,12 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       taxBaskets,
       foreignTaxCreditByTaxCategory = [],
       donations,
+      donationsTaxCredit: reportedDonationsTaxCredit,
       specialTaxRate: corporateTaxRate,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, undefined, adminContext);
 
     const errors = new Set<string>();
+    const warnings: string[] = [];
     // the settings to configure, for the charge's error section to offer setting them
     const missingAdminContextTaxCategories = new Set<AdminContextTaxCategoryRole>();
     const ledgerEntries: LedgerProto[] = [];
@@ -279,6 +281,12 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       for (const warning of donationsTaxCredit.warnings) {
         errors.add(warning);
       }
+    }
+    // a warning and not an error: the charge is right, and an error would stop locking the ledger
+    if (reportedDonationsTaxCredit.credit - donationsTaxCredit.credit >= 0.01) {
+      warnings.push(
+        `The tax report of ${year} shows a tax credit of ${reportedDonationsTaxCredit.credit} for donations, and ${donationsTaxCredit.credit} of it is booked: a loss carried from earlier years is used first, and leaves less income and tax to credit`,
+      );
     }
     const currentTaxExpense =
       donationsTaxCredit.credit > 0
@@ -409,6 +417,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
         financialEntities: [],
       },
       errors: Array.from(errors),
+      warnings,
       missingAdminContextTaxCategories: Array.from(missingAdminContextTaxCategories),
     };
   } catch (e) {

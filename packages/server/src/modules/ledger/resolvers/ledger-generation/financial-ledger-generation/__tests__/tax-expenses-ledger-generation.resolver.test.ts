@@ -84,9 +84,12 @@ async function generate({
   sortCodes = {},
   foreignTaxCreditByTaxCategory,
   donations = 0,
+  reportedCredit = 0,
 }: {
   /** The year's donations, credited at 23% */
   donations?: number;
+  /** The credit for them on the tax report, which knows of no carried loss */
+  reportedCredit?: number;
   /** The year's foreign tax credit, by the withholding tax category it is booked on */
   foreignTaxCreditByTaxCategory?: { taxCategoryId: string; amount: number }[];
   /** The tax of a year with one rate; negative in a loss year */
@@ -102,6 +105,7 @@ async function generate({
     currentTaxExpense: taxBaskets.reduce((total, { tax }) => total + tax, 0),
     foreignTaxCreditByTaxCategory,
     donations: { amount: donations, records: [] },
+    donationsTaxCredit: { credit: reportedCredit },
     specialTaxRate: 0.23,
   } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
@@ -298,8 +302,13 @@ describe('generateLedgerRecordsForTaxExpenses with donations', () => {
     sides(result).map(({ debit, credit, amount }) => [debit, credit, amount]);
 
   it('books the tax after the credit for donations', async () => {
-    const { result } = await generate({ taxBaskets: profit, donations: 10_000 });
+    const { result } = await generate({
+ taxBaskets: profit,
+ donations: 10_000,
+ reportedCredit: 2300,
+ });
     expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
     expect(booked(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 20_700]]);
   });
 
@@ -308,11 +317,16 @@ describe('generateLedgerRecordsForTaxExpenses with donations', () => {
     const { result } = await generate({
       taxBaskets: profit,
       donations: 20_000,
+      reportedCredit: 4600,
       assetRecords: [assetRecord(11_500, 0)],
     });
     expect(booked(result)).toEqual([
       [TAX_EXPENSES, TAX_BUSINESS, 11_500 - 3450],
       [DEFERRED_EXPENSES, DEFERRED_ASSET, 11_500],
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('a tax credit of 4600 for donations, and 3450 of it is booked'),
     ]);
   });
 
@@ -320,8 +334,12 @@ describe('generateLedgerRecordsForTaxExpenses with donations', () => {
     const { result } = await generate({
       taxBaskets: profit,
       donations: 10_000,
+      reportedCredit: 2300,
       assetRecords: [assetRecord(50_000, 0)],
     });
+    // a warning, never an error: an error would stop locking the ledger
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining('2300 for donations, and 0 of it')]);
     expect(booked(result)).toEqual([[DEFERRED_EXPENSES, DEFERRED_ASSET, 23_000]]);
   });
 

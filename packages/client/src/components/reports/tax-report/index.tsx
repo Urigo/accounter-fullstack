@@ -697,6 +697,9 @@ const TaxReportScreen = (): ReactElement => {
                       <div className="max-w-sm text-xs whitespace-normal text-muted-foreground">
                         {t(
                           'At the special tax rate, already taken off the annual tax. All booked donations are taken as given to approved institutions: check the receipts.',
+                        )}{' '}
+                        {t(
+                          'The year-end tax charge uses losses carried from earlier years first, so the credit it books can be smaller.',
                         )}
                       </div>
                     </TableCell>

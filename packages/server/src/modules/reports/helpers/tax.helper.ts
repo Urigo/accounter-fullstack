@@ -367,10 +367,11 @@ export async function calculateTaxAmounts(
   // reduced `tax_rate` the rest of the income gets, and so is the result of securities sales. The
   // unrealized securities amounts above are not income of either rate, so they are left out here:
   // `securitiesFairValue` takes them out of the profit, and counting them here too would move
-  // them into the income taxed at `tax_rate`
+  // them into the income taxed at `tax_rate`. Donations on such a sort code are left out too: they
+  // are not deductible from either income, and the add-back takes them out of the profit
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      (regularRateIncomeSortCodes.has(sortCode) ||
+      ((regularRateIncomeSortCodes.has(sortCode) && !isDonations(taxCategoryId)) ||
         securitiesCapitalTaxCategoryIds.has(taxCategoryId)) &&
       !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
     negate: false,
