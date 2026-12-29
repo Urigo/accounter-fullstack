@@ -71,6 +71,9 @@ function Form1344ReportScreen(): ReactElement {
   // The previous result stays while another year loads: never show one year as another
   const report = data?.report1344.year === year ? data.report1344 : undefined;
 
+  // A loss that no column takes leaves the form empty, but the year is not free of losses
+  const lossNotPlaced = report?.issues.some(({ code }) => code === 'REGULAR_RATE_LOSS_NOT_PLACED');
+
   const selectYear = useCallback(
     (next: number) => navigate(ROUTES.REPORTS.FORM_1344(next), { replace: true }),
     [navigate],
@@ -105,12 +108,12 @@ function Form1344ReportScreen(): ReactElement {
     >
       {report && (
         <>
-          {!report.required && (
+          {!report.required && !lossNotPlaced && (
             <NotRequiredBanner
               title={t('Form 1344 is not required for {year}', { year: report.year })}
             >
               {t(
-                'The tax report has no loss for {year}, and no losses of earlier years are entered. If there are any, type them in row 1.',
+                'The form shows no loss for {year}. If there are losses of earlier years, type them in row 1.',
                 { year: report.year },
               )}
             </NotRequiredBanner>

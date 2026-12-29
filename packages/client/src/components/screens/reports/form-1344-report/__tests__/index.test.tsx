@@ -241,8 +241,45 @@ describe('Form1344Report', () => {
     const el = await render(report());
     const target = cell(el, 2, 'BUSINESS');
     await click(byTestId(target, 'cell-edit')!);
+    await type(target.querySelector('input')!, '1700');
     await click(button(target, 'Save')!);
+    expect(updateMock).toHaveBeenCalledTimes(1);
     expect(byTestId(target, 'amount-form')).not.toBeNull();
+  });
+
+  it('does not store a computed amount that nobody changed', async () => {
+    const el = await render(report());
+    const target = cell(el, 2, 'BUSINESS');
+    await click(byTestId(target, 'cell-edit')!);
+    await click(button(target, 'Save')!);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(byTestId(target, 'amount-form')).toBeNull();
+  });
+
+  it('stores a computed amount that a person typed again', async () => {
+    const el = await render(report());
+    const target = cell(el, 2, 'BUSINESS');
+    await click(byTestId(target, 'cell-edit')!);
+    await type(target.querySelector('input')!, '');
+    await type(target.querySelector('input')!, '1500');
+    await click(button(target, 'Save')!);
+    expect(updateMock).toHaveBeenCalledWith({
+      year: 2024,
+      input: { cells: [{ column: 'BUSINESS', row: 'CURRENT_YEAR', amount: 1500 }] },
+    });
+  });
+
+  it('does not call the form unneeded while a loss of the year has no column', async () => {
+    const el = await render(
+      report({
+        required: false,
+        issues: [
+          { id: 'i', code: 'REGULAR_RATE_LOSS_NOT_PLACED', severity: 'WARNING', message: 'A loss' },
+        ],
+      }),
+    );
+    expect(byTestId(el, 'not-required-banner')).toBeNull();
+    expect(byTestId(el, 'form-1344-issues')!.textContent).toContain('A loss');
   });
 
   it("clears a typed amount, and offers last year's form 1214", async () => {

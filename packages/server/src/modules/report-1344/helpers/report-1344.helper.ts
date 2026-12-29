@@ -21,10 +21,8 @@ import { Report1344ProfileProvider } from '../providers/report-1344-profile.prov
 import { mapReport1344ProfileRow } from './report-1344-profile.helper.js';
 
 /**
- * The year's figures the form needs, from the tax report's own computation.
- *
- * TODO(form 1344, #6135): the loss is read as the tax report has it. Donations are not added back
- * to it there yet; once they are, the form follows with no change here.
+ * The year's figures the form needs, from the tax report's own computation: the loss has whatever
+ * the report adds back, donations included.
  */
 export function form1344BooksOf(
   taxAmounts: Pick<TaxAmounts, 'taxBaskets' | 'securitiesCapitalResult' | 'capitalLossOffset'>,

@@ -81,7 +81,7 @@ export default gql`
     ownerId: UUID!
     " The tax year "
     year: Int!
-    " Whether the form has to be filed: the year has a loss, or losses of earlier years are entered "
+    " Whether the form has to be filed: one of its columns has a loss, of the year or of earlier years "
     required: Boolean!
     " The company name printed on the form "
     companyName: String

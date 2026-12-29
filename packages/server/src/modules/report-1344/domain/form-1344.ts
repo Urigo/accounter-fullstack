@@ -195,7 +195,8 @@ function utilizedLosses(
 
   if (books.capitalResult < 0) {
     if (totals.CAPITAL !== null) {
-      result.CAPITAL = shekels(books.capitalLossOffset);
+      // row 2 may be typed lower than the books' loss, and no more than row 3 can be offset
+      result.CAPITAL = Math.min(totals.CAPITAL, shekels(books.capitalLossOffset));
     }
   } else {
     use('CAPITAL', 'gainPool', shekels(books.capitalResult));

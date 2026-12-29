@@ -55,6 +55,7 @@ const PROFIT = 40_000;
 const id = (name: string) => makeUUID('report-1344-test', name);
 const REVENUE_ENTITY = id('revenue');
 const DEFERRED_TAX_ENTITY = id('deferred-tax-asset');
+const DONATIONS_ENTITY = id('donations');
 const CUSTOMER_ENTITY = id('customer');
 const CHARGE = id('charge');
 
@@ -220,20 +221,21 @@ async function removeAnswers() {
     }
     await client.query(
       `UPDATE ${qualifyTable('businesses_admin')}
-       SET deferred_tax_asset_tax_category_id = NULL WHERE id = $1`,
+       SET deferred_tax_asset_tax_category_id = NULL, donations_tax_category_id = NULL
+       WHERE id = $1`,
       [OWNER_ID],
     );
     await client.query(
       `DELETE FROM ${qualifyTable('ledger_records')}
-       WHERE charge_id = $1 AND (debit_entity1 = $2 OR credit_entity1 = $2)`,
-      [CHARGE, DEFERRED_TAX_ENTITY],
+       WHERE charge_id = $1 AND debit_entity1 = ANY($2)`,
+      [CHARGE, [DEFERRED_TAX_ENTITY, DONATIONS_ENTITY]],
     );
   });
 }
 
 async function removeAll() {
   await removeAnswers();
-  const entities = [REVENUE_ENTITY, DEFERRED_TAX_ENTITY, CUSTOMER_ENTITY];
+  const entities = [REVENUE_ENTITY, DEFERRED_TAX_ENTITY, CUSTOMER_ENTITY, DONATIONS_ENTITY];
   await withOwnerClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
       CHARGE,
@@ -249,8 +251,8 @@ async function removeAll() {
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = ANY($1)`, [
       OWNERS,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('tax_categories')} WHERE id = $1`, [
-      DEFERRED_TAX_ENTITY,
+    await client.query(`DELETE FROM ${qualifyTable('tax_categories')} WHERE id = ANY($1)`, [
+      [DEFERRED_TAX_ENTITY, DONATIONS_ENTITY],
     ]);
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
       entities,
@@ -325,7 +327,7 @@ async function seed() {
       [OWNER_ID],
     );
     await client.query(
-      `INSERT INTO ${qualifyTable('sort_codes')} (key, name, owner_id) VALUES (810, 'Revenue', $1)
+      `INSERT INTO ${qualifyTable('sort_codes')} (key, name, owner_id) VALUES (810, 'Revenue', $1), (940, 'General', $1)
        ON CONFLICT (key, owner_id) DO NOTHING`,
       [OWNER_ID],
     );
@@ -333,12 +335,13 @@ async function seed() {
       `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code, irs_code)
        VALUES ($1, 'Form 1344 test revenue', 'tax_category', $4, 810, 1010),
               ($2, 'Form 1344 test deferred tax', 'tax_category', $4, NULL, NULL),
-              ($3, 'Form 1344 test customer', 'tax_category', $4, NULL, NULL)`,
-      [REVENUE_ENTITY, DEFERRED_TAX_ENTITY, CUSTOMER_ENTITY, OWNER_ID],
+              ($3, 'Form 1344 test customer', 'tax_category', $4, NULL, NULL),
+              ($5, 'Form 1344 test donations', 'tax_category', $4, 940, NULL)`,
+      [REVENUE_ENTITY, DEFERRED_TAX_ENTITY, CUSTOMER_ENTITY, OWNER_ID, DONATIONS_ENTITY],
     );
     await client.query(
-      `INSERT INTO ${qualifyTable('tax_categories')} (id, owner_id) VALUES ($1, $2)`,
-      [DEFERRED_TAX_ENTITY, OWNER_ID],
+      `INSERT INTO ${qualifyTable('tax_categories')} (id, owner_id) VALUES ($1, $2), ($3, $2)`,
+      [DEFERRED_TAX_ENTITY, OWNER_ID, DONATIONS_ENTITY],
     );
     await client.query(
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description)
@@ -400,6 +403,22 @@ describe('report1344', () => {
     expect(result.columns).toHaveLength(7);
     expect(rows(result, 'BUSINESS')).toEqual([null, LOSS, LOSS, 0, LOSS]);
     expect(rows(result, 'TECHNOLOGY_ENTERPRISE')).toEqual([null, null, null, null, null]);
+  });
+
+  it('leaves donations out of the loss, as the tax report does', async () => {
+    await withOwnerClient(client =>
+      insertLedger(client, `${LOSS_YEAR}-05-10`, DONATIONS_ENTITY, CUSTOMER_ENTITY, 10_000),
+    );
+    // an expense like any other until the business says which category its donations are in
+    expect(rows(await report(), 'BUSINESS')[1]).toBe(LOSS + 10_000);
+
+    await withOwnerClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('businesses_admin')} SET donations_tax_category_id = $2 WHERE id = $1`,
+        [OWNER_ID, DONATIONS_ENTITY],
+      ),
+    );
+    expect(rows(await report(), 'BUSINESS')).toEqual([null, LOSS, LOSS, 0, LOSS]);
   });
 
   it('moves the loss to the technology column under a technology regime', async () => {

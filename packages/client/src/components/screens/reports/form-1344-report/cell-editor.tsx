@@ -95,7 +95,9 @@ function AmountForm({
   onSave: (amount: number | null) => Promise<boolean>;
   onClose: () => void;
 }): ReactElement {
-  const [draft, setDraft] = useState(cell.amount == null ? '' : String(cell.amount));
+  // null until the person changes the amount
+  const [typedDraft, setTypedDraft] = useState<string | null>(null);
+  const draft = typedDraft ?? (cell.amount == null ? '' : String(cell.amount));
   const [invalid, setInvalid] = useState(false);
   const { computedAmount, suggestedAmount } = cell;
 
@@ -105,6 +107,12 @@ function AmountForm({
     }
   };
   const submit = () => {
+    // Saving a computed amount nobody changed would freeze it: later corrections in the books would
+    // no longer reach the form. Typing the same amount is a choice, and is saved.
+    if (typedDraft === null && cell.source === 'COMPUTED') {
+      onClose();
+      return;
+    }
     const amount = parseLossAmount(draft);
     setInvalid(amount === null);
     if (amount !== null) {
@@ -135,7 +143,7 @@ function AmountForm({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setDraft(String(suggestedAmount))}
+            onClick={() => setTypedDraft(String(suggestedAmount))}
           >
             {t('Use this amount')}
           </Button>
@@ -147,7 +155,7 @@ function AmountForm({
         inputMode="numeric"
         value={draft}
         aria-invalid={invalid}
-        onChange={event => setDraft(event.target.value)}
+        onChange={event => setTypedDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !saving) {
             submit();

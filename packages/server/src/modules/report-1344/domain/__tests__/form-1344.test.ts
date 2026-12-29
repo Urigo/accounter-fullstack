@@ -107,6 +107,15 @@ describe('computeForm1344', () => {
       expect(codes(result)).toEqual([]);
     });
 
+    it('offsets no more than the loss when it is typed lower than in the books', () => {
+      const result = form(
+        { income: { all: 0 }, capitalResult: -100, capitalLossOffset: 40 },
+        { 'CAPITAL.CURRENT_YEAR': 30 },
+      );
+      expect(rows(result, 'CAPITAL')).toEqual([null, 30, 30, 30, 0]);
+      expect(codes(result)).toEqual([]);
+    });
+
     it('proposes a carried capital loss against a capital gain only', () => {
       const result = form(
         { income: { all: 1000 }, capitalResult: 200 },
