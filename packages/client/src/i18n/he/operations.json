@@ -872,5 +872,11 @@
   "To check": "לבדיקה",
   "Present": "קיים",
   "Inputs missing": "חסרים נתונים",
-  "Could not check what the charges are computed from: {message}": "לא ניתן היה לבדוק את הנתונים שמהם מחושבים החיובים: {message}"
+  "Could not check what the charges are computed from: {message}": "לא ניתן היה לבדוק את הנתונים שמהם מחושבים החיובים: {message}",
+  "Estimated from the latest known values:": "אומדן לפי הערכים הידועים האחרונים:",
+  "Estimated": "אומדן",
+  "Estimate": "אומדן",
+  "Estimates, as the year had not ended: {charges}.": "אומדנים, כי השנה טרם הסתיימה: {charges}.",
+  "{year} has not ended, so a charge generated now is an estimate: what is only known at the end of the year is taken at its latest known value. Regenerate the charges after the year ends; until then the step stays open.": "שנת {year} טרם הסתיימה, ולכן חיוב שנוצר כעת הוא אומדן: נתון שיהיה ידוע רק בסוף השנה נלקח לפי הערך הידוע האחרון שלו. יש ליצור מחדש את החיובים אחרי סוף השנה; עד אז השלב נשאר פתוח.",
+  "Still an estimate: its period has not ended, or data from the end of the period is missing": "עדיין אומדן: התקופה שלו טרם הסתיימה, או שחסרים נתונים מסוף התקופה"
 }

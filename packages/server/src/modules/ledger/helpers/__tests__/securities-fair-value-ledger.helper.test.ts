@@ -455,6 +455,25 @@ describe("the market-data provider's close", () => {
     });
   });
 
+  it('takes any earlier price for an estimate, the later of the two, before the year ends', () => {
+    const old = '2024-08-15';
+    const older = '2024-07-15';
+    const picked = (marketDate: string, eodDate: string, estimate: boolean) =>
+      pickFairValuePrice(
+        input({
+          marketPrice: bank({ date: marketDate as never }),
+          eodPrice: eod({ date: eodDate as never }),
+        }),
+        YEAR_END,
+        { estimate },
+      );
+    expect(picked(old, older, true)).toMatchObject({ source: 'MARKET', date: old });
+    expect(picked(older, old, true)).toMatchObject({ source: 'EOD', date: old });
+    expect(picked(old, old, true)).toMatchObject({ source: 'MARKET' });
+    // the same prices are no year-end price once the year ended
+    expect(picked(old, older, false)).toHaveProperty('issue');
+  });
+
   it('takes a close up to a week old, and a fund NAV up to two', () => {
     const usable = (eodPrice: SecurityEodPriceInput) => {
       const price = usableEodPrice(input({ eodPrice }), YEAR_END);

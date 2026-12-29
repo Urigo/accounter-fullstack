@@ -1,5 +1,5 @@
 import type { Injector } from 'graphql-modules';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
 import type { AdminContext } from '../../../admin-context/types.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
@@ -230,5 +230,35 @@ describe('assessSecuritiesFairValueCharge', () => {
     prices.set(ALPHA.id, { price: '80', currency: 'USD' });
 
     expect(await assess()).toMatchObject({ upToDate: false, locked: true });
+  });
+});
+
+describe('a charge generated before its year ended', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is an estimate, and out of date once the year ends even at the same price', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2024-09-15T10:00:00Z') });
+    await generateCharge();
+    // the measurement and its reversal both say so
+    expect(storedRecords.map(({ description }) => description)).toEqual([
+      expect.stringMatching(/ \(estimate\)$/),
+      expect.stringMatching(/ \(estimate\)$/),
+    ]);
+    expect(await assess()).toMatchObject({ upToDate: true, estimate: true, final: false });
+
+    vi.setSystemTime(new Date('2025-01-01T10:00:00Z'));
+    expect(await assess()).toMatchObject({
+      upToDate: false,
+      estimate: false,
+      final: false,
+      addedSecurities: [],
+      removedSecurities: [],
+      changedSecurities: ['Alpha Fund'],
+    });
+
+    await generateCharge();
+    expect(await assess()).toMatchObject({ upToDate: true, estimate: false, final: true });
   });
 });

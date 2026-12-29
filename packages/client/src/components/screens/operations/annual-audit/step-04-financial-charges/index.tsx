@@ -43,7 +43,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../..
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { StepDetails } from '../step-details.js';
-import { MissingYearEndInputs, useYearEndInputs, YearEndInputsList } from './year-end-inputs.js';
+import {
+  EstimatedYearEndInputs,
+  MissingYearEndInputs,
+  useYearEndInputs,
+  YearEndInputsList,
+} from './year-end-inputs.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -180,6 +185,8 @@ type ChargeState = {
   notFinal: boolean;
   /** A required input is missing, so the charge cannot be generated */
   inputsMissing: boolean;
+  /** The period has not ended, so the charge is an estimate and not final */
+  estimate: boolean;
   /** Its check against the current data is running */
   checking: boolean;
 };
@@ -424,6 +431,7 @@ export function Step04FinancialCharges(props: Step04Props) {
         inputs: inputs?.inputs ?? [],
         // a required input is missing: the server refuses to generate the charge
         inputsMissing: !!inputs?.blocked,
+        estimate: !!inputs?.estimate,
         required:
           typeof item.required === 'function' ? !!result && item.required(result) : item.required,
         chargeId,
@@ -478,8 +486,16 @@ export function Step04FinancialCharges(props: Step04Props) {
         item.ledger === 'locked-differs' ||
         item.outOfDate),
   );
-  const lockedDifferenceNote =
+  // the charges that are only an estimate so far: approving the step now says so too
+  const estimates = useMemo(
+    () => chargeRows.filter(item => item.exists && item.estimate).map(item => item.label),
+    [chargeRows],
+  );
+  const completionNote =
     [
+      estimates.length > 0
+        ? t('Estimates, as the year had not ended: {charges}.', { charges: estimates.join(', ') })
+        : null,
       lockedDiffering.length > 0
         ? t('The locked ledger differs from a fresh generation of: {charges}.', {
             charges: lockedDiffering.join(', '),
@@ -526,11 +542,12 @@ export function Step04FinancialCharges(props: Step04Props) {
     }
 
     // a charge is done by its ledger, not by existing: one that is out of date, failed, not
-    // checked, leaves out a holding with no price or lacks a required input is not done
+    // checked, leaves out a holding with no price, lacks a required input or is an estimate is not
     const isDone = (item: (typeof chargeRows)[number]) =>
       item.exists &&
       !item.notFinal &&
       !item.inputsMissing &&
+      !item.estimate &&
       (item.ledger === null || item.ledger === 'done');
     const requiredRows = chargeRows.filter(item => item.required);
     const requiredCompleted = requiredRows.filter(isDone).length;
@@ -638,7 +655,7 @@ export function Step04FinancialCharges(props: Step04Props) {
     }
     if (
       item.unassigned.length > 0 ||
-      (item.exists && (item.notFinal || item.inputsMissing)) ||
+      (item.exists && (item.notFinal || item.inputsMissing || item.estimate)) ||
       (item.ledger !== null && item.ledger !== 'done')
     ) {
       return <AlertCircle className="h-4 w-4 text-orange-600" />;
@@ -661,6 +678,15 @@ export function Step04FinancialCharges(props: Step04Props) {
     }
     if (item.exists && item.outOfDate) {
       return <Badge variant="destructive">{t('Out of date')}</Badge>;
+    }
+    if (
+      item.exists &&
+      item.estimate &&
+      !item.checking &&
+      !item.inputsMissing &&
+      (item.ledger === null || item.ledger === 'done')
+    ) {
+      return <Badge variant="outline">{t('Estimate')}</Badge>;
     }
     if (item.exists && item.notFinal && !item.checking) {
       return <Badge variant="outline">{t('Incomplete')}</Badge>;
@@ -733,6 +759,14 @@ export function Step04FinancialCharges(props: Step04Props) {
                   'Each charge is booked on 31/12 of the year, and its ledger also includes any misc expenses added to it. Open a charge to see how it is calculated and what it books to.',
                 )}
               </p>
+              {chargeRows.some(item => item.estimate) && (
+                <p className="mt-2 text-xs text-amber-800">
+                  {t(
+                    '{year} has not ended, so a charge generated now is an estimate: what is only known at the end of the year is taken at its latest known value. Regenerate the charges after the year ends; until then the step stays open.',
+                    { year },
+                  )}
+                </p>
+              )}
               {inputsError && (
                 <div className="mt-2 flex items-center gap-2 text-xs text-orange-700">
                   <span>
@@ -855,6 +889,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                         year={year}
                         onCheckAgain={refetchInputs}
                       />
+                      <EstimatedYearEndInputs inputs={item.inputs} year={year} />
                       {item.roundingOnly && (
                         <p
                           className="pt-2 ps-6 text-xs text-muted-foreground"
@@ -976,7 +1011,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                     (persistedStepRecord?.status as AnnualAuditStepStatus | undefined) ?? undefined
                   }
                   initialNotes={persistedManualNotes}
-                  completionNote={lockedDifferenceNote}
+                  completionNote={completionNote}
                   completionBlockedReason={approvalBlockedReason}
                   onSaved={onApprovalSaved}
                 />

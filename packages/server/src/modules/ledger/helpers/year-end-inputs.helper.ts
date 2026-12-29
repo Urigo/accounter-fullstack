@@ -2,11 +2,7 @@ import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import type { YearEndFinancialChargeInputKind } from '../../../__generated__/types.js';
 import type { Currency } from '../../../shared/enums.js';
-import {
-  compareTimelessDates,
-  getTimelessDateYear,
-  todayTimelessDate,
-} from '../../../shared/helpers/index.js';
+import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
@@ -37,8 +33,12 @@ import {
   pickFairValuePrice,
   type YearEndHolding,
 } from './securities-fair-value-ledger.helper.js';
-import { buildVacationReserveSchedule } from './vacation-reserve.helper.js';
-import { yearEndRateIssue } from './year-end-rate.helper.js';
+import {
+  buildVacationReserveSchedule,
+  type VacationReserveLineProto,
+} from './vacation-reserve.helper.js';
+import { isYearEndEstimate } from './year-end-estimate.helper.js';
+import { yearEndRateIssue, type YearEndValueIssue } from './year-end-rate.helper.js';
 
 /** The `extensions.code` of the refusal to generate an entry that lacks a required input */
 export const YEAR_END_INPUTS_MISSING_CODE = 'YEAR_END_INPUTS_MISSING';
@@ -56,6 +56,11 @@ export type YearEndInput = {
   subjectId: string | null;
   /** What is missing, a sentence for the user; null when the input is there */
   issue: string | null;
+  /**
+   * It cannot be there yet, as the period has not ended, and the latest known value stands in for
+   * it: the issue says which. Never refused, required or not
+   */
+  estimated: boolean;
 };
 
 /** A business's year-end slot, as far as its inputs go */
@@ -67,7 +72,9 @@ export type YearEndInputsSlot = {
 };
 
 /**
- * The inputs a year-end entry of a business needs, each with what is missing of it.
+ * The inputs a year-end entry of a business needs, each with what is missing of it. Until the
+ * period ends, a value that is only known at its end is estimated from the latest known one; it is
+ * missing only when nothing can stand in for it.
  *
  * Empty for a kind the business has not set up (its tax categories are not set): it has no such
  * entry, and generating one is refused for the settings.
@@ -100,9 +107,12 @@ export async function yearEndInputs(
   }
 }
 
-/** The required inputs that are missing: with any, the entry is not to be generated */
+/**
+ * The required inputs that are missing: with any, the entry is not to be generated. One that is only
+ * estimated is not missing: the entry is then an estimate.
+ */
 export function missingRequiredInputs(inputs: readonly YearEndInput[]): YearEndInput[] {
-  return inputs.filter(input => input.required && input.issue);
+  return inputs.filter(input => input.required && input.issue && !input.estimated);
 }
 
 /**
@@ -162,6 +172,11 @@ const EMPLOYEE_INPUT_KINDS: ReadonlySet<YearEndFinancialChargeInputKind> = new S
 // Exchange rates
 // ---------------------------------------------------------------------------------------------
 
+/** The issue of an input that is there, missing or estimated, as its fields */
+function inputIssue(issue: YearEndValueIssue): Pick<YearEndInput, 'issue' | 'estimated'> {
+  return issue ?? { issue: null, estimated: false };
+}
+
 /** The rate of each foreign currency on the date, in the currencies' order */
 function exchangeRateInputs(
   injector: Injector,
@@ -179,7 +194,7 @@ function exchangeRateInputs(
         required: true,
         subject: currency,
         subjectId: null,
-        issue: await yearEndRateIssue(injector, currency, date, adminContext),
+        ...inputIssue(await yearEndRateIssue(injector, currency, date, adminContext)),
       })),
   );
 }
@@ -253,7 +268,9 @@ async function securitiesInputs(
     return [];
   }
   const holdings = assessYearEndHoldings(
-    await loadSecuritiesFairValueInputs(injector, ownerId, date),
+    await loadSecuritiesFairValueInputs(injector, ownerId, date, {
+      estimate: isYearEndEstimate(date),
+    }),
     date,
   );
   const inputs = holdings.flatMap((holding): YearEndInput[] => {
@@ -265,6 +282,7 @@ async function securitiesInputs(
       kind: 'SECURITY_COST',
       required: false,
       issue: holdingCostIssue(holding),
+      estimated: false,
     };
     // without a currency there is no telling whether any units are held
     return holding.currency
@@ -274,7 +292,7 @@ async function securitiesInputs(
             id: `price-${securityBusinessId}`,
             kind: 'SECURITY_PRICE',
             required: true,
-            issue: yearEndPriceIssue(holding, date),
+            ...inputIssue(yearEndPriceIssue(holding, date)),
           },
           cost,
         ]
@@ -289,21 +307,47 @@ async function securitiesInputs(
   return [...inputs, ...rates];
 }
 
+function noPriceIssue(date: TimelessDateString, reason: string): string {
+  return `No price is set for ${date}, and ${reason}. Set it on the year-end prices screen`;
+}
+
+function priceCurrencyIssue(
+  date: TimelessDateString,
+  priceCurrency: string,
+  holdingCurrency: string | null,
+): string {
+  return `Its price for ${date} is in ${priceCurrency}, but the holding is in ${holdingCurrency}. Set it on the year-end prices screen`;
+}
+
+function estimatedPriceIssue(date: TimelessDateString, usedDate: string): string {
+  return `There is no price for ${date} yet: the one of ${usedDate} is used`;
+}
+
 function holdingCostIssue({ issue }: YearEndHolding): string | null {
   return issue ? `It is left out of the entry: ${issue}` : null;
 }
 
 /** Why the holding has no price for the date, or null when it has one */
-function yearEndPriceIssue(holding: YearEndHolding, date: TimelessDateString): string | null {
-  const price = pickFairValuePrice(holding.input, date);
+function yearEndPriceIssue(holding: YearEndHolding, date: TimelessDateString): YearEndValueIssue {
+  const estimate = isYearEndEstimate(date);
+  const price = pickFairValuePrice(holding.input, date, { estimate });
   if ('issue' in price) {
-    return `No price is set for ${date}, and ${price.issue}. Set it on the year-end prices screen`;
+    return {
+      issue: noPriceIssue(date, price.issue),
+      estimated: false,
+    };
   }
   if (price.currency !== holding.currency) {
-    return `Its price for ${date} is in ${price.currency}, but the holding is in ${holding.currency}. Set it on the year-end prices screen`;
+    return {
+      issue: priceCurrencyIssue(date, price.currency, holding.currency),
+      estimated: false,
+    };
   }
-  if (price.source !== 'MANUAL' && compareTimelessDates(date, todayTimelessDate()) >= 0) {
-    return `There is no market price for ${date} yet: the latest one is of ${price.date}`;
+  if (estimate && price.date !== date) {
+    return {
+      issue: estimatedPriceIssue(date, price.date),
+      estimated: true,
+    };
   }
   return null;
 }
@@ -329,6 +373,7 @@ async function vacationInputs(
   }
   const year = getTimelessDateYear(date);
   const december = `${year}-12`;
+  const estimate = isYearEndEstimate(date);
   const [schedule, employees] = await Promise.all([
     buildVacationReserveSchedule(injector, year, adminContext),
     injector.get(EmployeesProvider).getEmployeesByEmployerLoader.load(ownerId),
@@ -349,17 +394,49 @@ async function vacationInputs(
         ...of,
         id: `vacation-balance-${line.employeeId}`,
         kind: 'VACATION_BALANCE',
-        issue: isRecorded ? null : vacationBalanceIssue(december, line.anchor?.month),
+        ...inputIssue(
+          isRecorded
+            ? null
+            : estimate && line.days !== null
+              ? {
+                  issue: estimatedBalanceIssue(december, lastKnownMonth(line)),
+                  estimated: true,
+                }
+              : { issue: vacationBalanceIssue(december, line.anchor?.month), estimated: false },
+        ),
       },
       {
         ...of,
         id: `wage-${line.employeeId}`,
         kind: 'DECEMBER_WAGE',
-        // the wage's problem is the last one listed
-        issue: line.dailyWage === null ? (line.problems.at(-1) ?? null) : null,
+        ...inputIssue(
+          line.dailyWage === null
+            ? // the wage's problem is the last one listed
+              { issue: line.problems.at(-1) ?? wageIssue(december), estimated: false }
+            : line.wageMonth && line.wageMonth !== december
+              ? { issue: estimatedWageIssue(december, line.wageMonth), estimated: true }
+              : null,
+        ),
       },
     ];
   });
+}
+
+/** The month a running year's balance is known up to: its latest salary record or opening balance */
+function lastKnownMonth({ anchor, wageMonth }: VacationReserveLineProto): string {
+  return [anchor?.month ?? '', wageMonth ?? ''].sort().at(-1)!;
+}
+
+function estimatedBalanceIssue(december: string, month: string): string {
+  return `There is no vacation balance for ${december} yet: the one at the end of ${month} is used`;
+}
+
+function wageIssue(december: string): string {
+  return `The daily wage of ${december} cannot be calculated`;
+}
+
+function estimatedWageIssue(december: string, month: string): string {
+  return `There is no salary record for ${december} yet: the wage of ${month} is used`;
 }
 
 function vacationBalanceIssue(december: string, anchorMonth: string | undefined): string {
@@ -375,6 +452,7 @@ async function recoveryInputs(
 ): Promise<YearEndInput[]> {
   const year = getTimelessDateYear(date);
   const december = `${year}-12`;
+  const estimate = isYearEndEstimate(date);
   const [allEmployees, salaries, dayValues] = await Promise.all([
     injector.get(EmployeesProvider).getEmployeesByEmployerLoader.load(ownerId),
     injector
@@ -388,7 +466,8 @@ async function recoveryInputs(
       .map(employee => [employee.business_id, employee]),
   );
 
-  const withDecember = new Set<string>();
+  /** The latest month with a salary record, per employee */
+  const lastMonths = new Map<string, string>();
   const valueYears = new Map<number, ReturnType<typeof recoveryDayValueOfMonth>>();
   for (const { employee_id, month } of salaries) {
     const employee = employees.get(employee_id);
@@ -398,8 +477,8 @@ async function recoveryInputs(
     ) {
       continue;
     }
-    if (month === december) {
-      withDecember.add(employee_id);
+    if (month > (lastMonths.get(employee_id) ?? '')) {
+      lastMonths.set(employee_id, month);
     }
     const [salaryYear, salaryMonth] = month.split('-').map(Number);
     const value = recoveryDayValueOfMonth(dayValues, salaryYear!, salaryMonth!);
@@ -417,7 +496,16 @@ async function recoveryInputs(
       required: true,
       subject: employeeName(employee) ?? employee.business_id,
       subjectId: employee.business_id,
-      issue: withDecember.has(employee.business_id) ? null : decemberSalaryIssue(december),
+      ...inputIssue(
+        lastMonths.get(employee.business_id) === december
+          ? null
+          : estimate
+            ? {
+                issue: estimatedSalaryIssue(december, lastMonths.get(employee.business_id)),
+                estimated: true,
+              }
+            : { issue: decemberSalaryIssue(december), estimated: false },
+      ),
     })),
     ...[...valueYears.values()]
       .sort((a, b) => a.valueYear - b.valueYear)
@@ -429,12 +517,19 @@ async function recoveryInputs(
         subject: String(value.valueYear),
         subjectId: null,
         issue: recoveryDayValueIssue(value),
+        estimated: estimate && !!value.dayValue && value.fallbackYear !== null,
       })),
   ];
 }
 
 function decemberSalaryIssue(december: string): string {
   return `There is no salary record for ${december}, so the month would not be counted`;
+}
+
+function estimatedSalaryIssue(december: string, lastMonth: string | undefined): string {
+  return lastMonth
+    ? `There is no salary record for ${december} yet: the months up to ${lastMonth} are counted`
+    : `There is no salary record for ${december} yet, nor for an earlier month, so nothing is counted`;
 }
 
 function recoveryDayValueIssue({
@@ -466,6 +561,7 @@ function assetRegisterInput(date: TimelessDateString): YearEndInput {
     subject: null,
     subjectId: null,
     issue: assetRegisterIssue(getTimelessDateYear(date)),
+    estimated: false,
   };
 }
 
@@ -499,6 +595,7 @@ async function taxExpensesInputs(
       subject: String(year),
       subjectId: null,
       issue: rate ? null : corporateTaxRateIssue(year),
+      estimated: false,
     },
     ...otherKinds.map((kind): YearEndInput => ({
       id: `charge-${kind}`,
@@ -507,6 +604,7 @@ async function taxExpensesInputs(
       subject: financialChargeName(kind, date),
       subjectId: null,
       issue: registered[kind] ? null : otherChargeIssue(),
+      estimated: false,
     })),
   ];
 }

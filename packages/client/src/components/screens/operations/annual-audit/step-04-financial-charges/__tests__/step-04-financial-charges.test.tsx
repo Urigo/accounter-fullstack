@@ -85,6 +85,7 @@ type Charges = {
 type FairValueStatus = {
   id: string;
   upToDate: boolean;
+  estimate: boolean;
   final: boolean;
   addedSecurities: string[];
   removedSecurities: string[];
@@ -98,6 +99,7 @@ type FairValueStatus = {
 const FINAL_STATUS: FairValueStatus = {
   id: 'fair-value-securities-fair-value-status',
   upToDate: true,
+  estimate: false,
   final: true,
   addedSecurities: [],
   removedSecurities: [],
@@ -133,7 +135,12 @@ type FairValueCheck = { status?: FairValueStatus; error?: string };
 
 /** What the inputs query answers; by default, that no charge needs anything */
 type InputsCheck = {
-  slots?: { kind: YearEndFinancialChargeKind; locked?: boolean; inputs: YearEndInput[] }[];
+  slots?: {
+    kind: YearEndFinancialChargeKind;
+    locked?: boolean;
+    estimate?: boolean;
+    inputs: YearEndInput[];
+  }[];
   fetching?: boolean;
   error?: string;
 };
@@ -162,6 +169,7 @@ function render(
                 slots: (inputsCheck.slots ?? []).map(slot => ({
                   id: `${slot.kind}-slot`,
                   locked: false,
+                  estimate: false,
                   ...slot,
                 })),
               },
@@ -743,6 +751,15 @@ describe('Step04FinancialCharges, a booked fair value charge checked against the
     expect(row.textContent).not.toContain('Regenerate the charge');
   });
 
+  it('keeps the step from done while the charge is an estimate, and says so', () => {
+    const { lastStatus } = render(WITH_FAIR_VALUE, undefined, {
+      status: { ...FINAL_STATUS, estimate: true, final: false },
+    });
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(container!.textContent).toContain('It is an estimate: 2024 has not ended');
+  });
+
   it('offers no regeneration once the year is locked', () => {
     render(WITH_FAIR_VALUE, undefined, {
       status: { ...FINAL_STATUS, upToDate: false, final: false, locked: true },
@@ -1153,6 +1170,37 @@ describe('Step04FinancialCharges, what the charges are computed from', () => {
 
     // a locked year stays as it was reported
     expect(render(DONE, undefined, {}, {}, revaluation(true)).lastStatus()).toBe('completed');
+  });
+
+  it('offers an estimate before the year ends, saying what it is made of, and stays open', () => {
+    const estimated = input({
+      kind: 'EXCHANGE_RATE',
+      subject: 'USD',
+      subjectId: null,
+      state: 'ESTIMATED',
+      issue: 'There is no USD exchange rate for 2024-12-31 yet: the one of 2024-08-15 is used',
+    });
+    const { lastStatus } = render(DONE, undefined, {}, {}, {
+      slots: [
+        { kind: YearEndFinancialChargeKind.Revaluation, estimate: true, inputs: [estimated] },
+        {
+          kind: YearEndFinancialChargeKind.VacationReserve,
+          estimate: true,
+          inputs: [{ ...estimated, id: 'balance-e1', kind: 'VACATION_BALANCE' } as YearEndInput],
+        },
+      ],
+    });
+    // the revaluation charge exists and its ledger is up to date
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(approvalMock.mock.lastCall![0].completionNote).toContain('Revaluation Charge');
+    expect(container!.textContent).toContain('2024 has not ended');
+    const row = rowOf('Revaluation Charge');
+    expect(row.textContent).toContain('Estimate');
+    expect(row.textContent).toContain('the one of 2024-08-15 is used');
+    expect(row.textContent).not.toContain('Inputs missing');
+    expect(generateButton().disabled).toBe(false);
+    expect(openRow('Revaluation Charge').querySelector('[aria-label="Estimated"]')).not.toBeNull();
   });
 
   it('does not hold the step back for an optional charge that does not exist', () => {

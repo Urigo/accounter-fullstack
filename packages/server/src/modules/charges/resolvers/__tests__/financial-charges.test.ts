@@ -628,13 +628,18 @@ describe('generateFinancialCharges', () => {
 });
 
 describe('a charge whose inputs are missing', () => {
-  const input = (issue: string | null, required = true): YearEndInput => ({
+  const input = (
+    issue: string | null,
+    required = true,
+    estimated = false,
+  ): YearEndInput => ({
     id: 'price-a',
     kind: 'SECURITY_PRICE',
     required,
     subject: 'Security A',
     subjectId: 'a0000000-0000-4000-8000-0000000000aa',
     issue,
+    estimated,
   });
   /** Only this kind lacks its input */
   const missingFor = (kind: FinancialChargeKind) =>
@@ -664,6 +669,24 @@ describe('a charge whose inputs are missing', () => {
       expect(charges).toHaveLength(1);
     },
   );
+
+  it('is created, one by one and in bulk, when its inputs are only estimated', async () => {
+    vi.mocked(yearEndInputs).mockResolvedValue([input('The one of August is used', true, true)]);
+    await mutations.generateVacationReserveCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    );
+    expect(charges).toHaveLength(1);
+    await mutations.generateFinancialCharges!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    );
+    expect(charges).toHaveLength(7);
+  });
 
   it('is created when what is missing is not required', async () => {
     vi.mocked(yearEndInputs).mockResolvedValue([input('Check it', false)]);

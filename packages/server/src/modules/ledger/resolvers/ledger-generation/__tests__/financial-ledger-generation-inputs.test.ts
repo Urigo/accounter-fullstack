@@ -86,7 +86,7 @@ function generate(params: LedgerGenerationParams, charge: Record<string, unknown
   return generateLedger(storedCharge, params, context, info);
 }
 
-function price(issue: string | null, required = true): YearEndInput {
+function price(issue: string | null, required = true, estimated = false): YearEndInput {
   return {
     id: 'price-a',
     kind: 'SECURITY_PRICE',
@@ -94,6 +94,7 @@ function price(issue: string | null, required = true): YearEndInput {
     subject: 'Security A',
     subjectId: 'a',
     issue,
+    estimated,
   };
 }
 
@@ -114,6 +115,11 @@ describe.each([
   ['storing a first ledger', STORE],
   ['regenerating', REGENERATE],
 ])('%s', (_, params) => {
+  it('runs on an estimated price, though a price is required', async () => {
+    vi.mocked(yearEndInputs).mockResolvedValue([price('The one of August is used', true, true)]);
+    expect(await generate(params)).toBe(GENERATED);
+  });
+
   it('is refused while a holding has no year-end price, and runs once it has', async () => {
     vi.mocked(yearEndInputs).mockResolvedValue([price('No price is set')]);
     expect(await generate(params)).toEqual({

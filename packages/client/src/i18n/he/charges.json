@@ -808,5 +808,8 @@
   "Other side of a transfer between your accounts": "הצד השני של העברה בין החשבונות שלך",
   "Why this match is suggested": "למה ההתאמה הזו מוצעת",
   "In common": "במשותף",
-  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה."
+  "No charge looks like a match for this one.": "לא נמצא חיוב שנראה כהתאמה לחיוב הזה.",
+  "An estimate, not the final entry": "אומדן, לא הפקודה הסופית",
+  "The period of this charge ends on {date}. Until then it is computed from the latest known values. Regenerate it after that date to book the real figures.": "התקופה של החיוב הזה מסתיימת ב-{date}. עד אז הוא מחושב לפי הערכים הידועים האחרונים. יש ליצור אותו מחדש אחרי תאריך זה כדי לרשום את הנתונים האמיתיים.",
+  "It is an estimate: {year} has not ended, so the latest known prices and exchange rates are used. Regenerate it after the year ends.": "זהו אומדן: שנת {year} טרם הסתיימה, ולכן נעשה שימוש במחירים ובשערי החליפין הידועים האחרונים. יש ליצור אותו מחדש אחרי סוף השנה."
 }

@@ -287,7 +287,7 @@ describe('securities fair value', () => {
     );
   });
 
-  it('takes a market price only once the date has passed', async () => {
+  it('takes the latest price as an estimate until the date has passed, however old', async () => {
     const marketPrice = {
       price: 110,
       currency: Currency.Usd,
@@ -297,10 +297,30 @@ describe('securities fair value', () => {
     holds(security('a', { marketPrice }));
     expect(missingIds(await read('securitiesFairValue'))).toEqual([]);
 
+    // months old: no price of the year end, on either side of it
+    holds(security('a', { marketPrice: { ...marketPrice, date: '2024-08-15' as never } }));
+    expect(missingIds(await read('securitiesFairValue'))).toEqual(['price-a']);
+
     vi.setSystemTime(new Date('2024-12-30T10:00:00Z'));
-    expect(byId(await read('securitiesFairValue'), 'price-a').issue).toBe(
-      'There is no market price for 2024-12-31 yet: the latest one is of 2024-12-30',
+    const inputs = await read('securitiesFairValue');
+    expect(byId(inputs, 'price-a')).toMatchObject({
+      required: true,
+      estimated: true,
+      issue: 'There is no price for 2024-12-31 yet: the one of 2024-08-15 is used',
+    });
+    expect(missingIds(inputs)).not.toContain('price-a');
+    expect(vi.mocked(loadSecuritiesFairValueInputs)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      OWNER,
+      YEAR_END,
+      { estimate: true },
     );
+  });
+
+  it('still needs a price before the date when none is known at all', async () => {
+    vi.setSystemTime(new Date('2024-08-30T10:00:00Z'));
+    holds(security('a'));
+    expect(missingIds(await read('securitiesFairValue'))).toContain('price-a');
   });
 
   it('points out a holding whose currency is unknown, without requiring it', async () => {
@@ -351,9 +371,38 @@ describe('exchange rates', () => {
     expect(await rateOf()).toBe('No USD exchange rate is stored for 2024-12-31');
   });
 
-  it('is missing before the date', async () => {
-    vi.setSystemTime(new Date('2024-12-30T10:00:00Z'));
-    expect(await rateOf()).toContain('the date has not passed');
+  it('is estimated from the latest one through the date itself, and needed the day after', async () => {
+    data.rates = [{ exchange_date: '2024-08-15', usd: '3.6' }];
+    for (const now of ['2024-08-30T10:00:00Z', '2024-12-31T10:00:00Z']) {
+      vi.setSystemTime(new Date(now));
+      const inputs = await read('bankDepositsRevaluation');
+      expect(byId(inputs, 'rate-USD')).toMatchObject({
+        estimated: true,
+        issue: 'There is no USD exchange rate for 2024-12-31 yet: the one of 2024-08-15 is used',
+      });
+      expect(missingIds(inputs)).toEqual([]);
+    }
+    vi.setSystemTime(new Date('2025-01-01T10:00:00Z'));
+    const inputs = await read('bankDepositsRevaluation');
+    expect(byId(inputs, 'rate-USD').estimated).toBe(false);
+    expect(missingIds(inputs)).toEqual(['rate-USD']);
+  });
+
+  it('is missing before the date too when no rate can stand in', async () => {
+    vi.setSystemTime(new Date('2024-08-30T10:00:00Z'));
+    data.rates = [{ exchange_date: '2024-08-15', eur: '3.8' }];
+    expect(missingIds(await read('bankDepositsRevaluation'))).toEqual(['rate-USD']);
+  });
+
+  it('is estimated for a crypto currency at today’s rate', async () => {
+    vi.setSystemTime(new Date('2024-08-30T10:00:00Z'));
+    data.deposits[0]!.currency = 'ETH';
+    data.cryptoRates = { [Currency.Eth]: 2500 };
+    data.rates = [{ exchange_date: '2024-08-29', usd: '3.6' }];
+    expect(byId(await read('bankDepositsRevaluation'), 'rate-ETH')).toMatchObject({
+      estimated: true,
+      issue: 'There is no ETH exchange rate for 2024-12-31 yet: the one of 2024-08-30 is used',
+    });
   });
 });
 
@@ -461,6 +510,40 @@ describe('vacation reserve', () => {
     expect(byId(inputs, 'wage-employee-1').issue).toContain('no salary record for 2024-12');
   });
 
+  it('is estimated from the latest salary record while the year is running', async () => {
+    data.salaries = salaryYear().slice(0, 8);
+    vi.setSystemTime(new Date('2024-09-15T10:00:00Z'));
+    const running = await read('vacationReserve');
+    expect(running.map(({ id, estimated, issue }) => [id, estimated, issue])).toEqual([
+      [
+        'vacation-balance-employee-1',
+        true,
+        'There is no vacation balance for 2024-12 yet: the one at the end of 2024-08 is used',
+      ],
+      [
+        'wage-employee-1',
+        true,
+        'There is no salary record for 2024-12 yet: the wage of 2024-08 is used',
+      ],
+    ]);
+    expect(missingIds(running)).toEqual([]);
+
+    // the same data after the year ended
+    vi.setSystemTime(new Date('2025-01-01T10:00:00Z'));
+    expect(missingIds(await read('vacationReserve'))).toEqual([
+      'vacation-balance-employee-1',
+      'wage-employee-1',
+    ]);
+  });
+
+  it('is missing in a running year with nothing to estimate from', async () => {
+    vi.setSystemTime(new Date('2024-09-15T10:00:00Z'));
+    expect(missingIds(await read('vacationReserve'))).toEqual([
+      'vacation-balance-employee-1',
+      'wage-employee-1',
+    ]);
+  });
+
   it('leaves out an employee who left by the year end', async () => {
     data.employees = [{ ...EMPLOYEE, end_work_date: '2024-10-31' }];
     expect(await read('vacationReserve')).toEqual([]);
@@ -488,6 +571,28 @@ describe('recovery reserve', () => {
 
   it('misses the December record', async () => {
     data.salaries = salaryYear().slice(0, -1);
+    expect(missingIds(await read('recoveryReserve'))).toEqual(['salary-employee-1']);
+  });
+
+  it('is estimated from the months so far while the year is running', async () => {
+    data.salaries = salaryYear().slice(0, 8);
+    // July and August need the value of 2025, which is not published yet
+    data.recoveryDayValues = [{ year: 2024, day_value: '418' }];
+    vi.setSystemTime(new Date('2024-09-15T10:00:00Z'));
+    const running = await read('recoveryReserve');
+    expect(byId(running, 'salary-employee-1')).toMatchObject({
+      estimated: true,
+      issue: 'There is no salary record for 2024-12 yet: the months up to 2024-08 are counted',
+    });
+    expect(byId(running, 'recovery-day-value-2025').estimated).toBe(true);
+    expect(missingIds(running)).toEqual([]);
+
+    data.salaries = [];
+    expect(byId(await read('recoveryReserve'), 'salary-employee-1').issue).toContain(
+      'nothing is counted',
+    );
+
+    vi.setSystemTime(new Date('2025-01-01T10:00:00Z'));
     expect(missingIds(await read('recoveryReserve'))).toEqual(['salary-employee-1']);
   });
 

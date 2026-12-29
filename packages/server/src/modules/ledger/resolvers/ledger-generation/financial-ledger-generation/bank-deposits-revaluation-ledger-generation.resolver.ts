@@ -11,6 +11,7 @@ import { ledgerErrorTextForUser } from '../../../helpers/ledger-error-text.helpe
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import { yearEndRecordDescription } from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION = 'Bank deposits revaluation of currency';
@@ -106,7 +107,10 @@ export const generateLedgerRecordsForBankDepositsRevaluation: LedgerGenerator = 
         creditAccountID1: isUp ? exchangeRevaluationTaxCategoryId : bankDepositBusinessId,
         localCurrencyCreditAmount1: amount,
         localCurrencyDebitAmount1: amount,
-        description: `${BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION} "${timeline.currency}" (${deposit.name})`,
+        description: yearEndRecordDescription(
+          `${BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION} "${timeline.currency}" (${deposit.name})`,
+          revaluationDate,
+        ),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate: yearEnd.rate,

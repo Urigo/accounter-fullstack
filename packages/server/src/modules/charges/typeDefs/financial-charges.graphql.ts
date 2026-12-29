@@ -13,7 +13,7 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
   extend type Mutation {
-    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date, or has charges that look like one waiting to be assigned (extensions.unassigned, their ids in extensions.chargeIds; see assignYearEndFinancialCharge); nothing is created then. Refused with extensions.code YEAR_END_INPUTS_MISSING, creating nothing, when data the entry is computed from is missing: the message names each, and annualFinancialCharges.slots.inputs lists them before you generate. The new charge is registered for its slot, as annualFinancialCharges reads it. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. When generating the ledger fails, the charge is still created and returned: select yearEndSlot { status generatedWithErrors failureReasons } on the result, which then reads FAILED with the reasons; generatedWithErrors tells a ledger that was stored but is incomplete from one that was not generated at all. "
+    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date, or has charges that look like one waiting to be assigned (extensions.unassigned, their ids in extensions.chargeIds; see assignYearEndFinancialCharge); nothing is created then. Refused with extensions.code YEAR_END_INPUTS_MISSING, creating nothing, when data the entry is computed from is missing: the message names each, and annualFinancialCharges.slots.inputs lists them before you generate. Until the period has ended, what is only known at its end is not missing: the latest known value is used and the charge is an estimate (yearEndSlot.estimate), to be regenerated once the period ends. The new charge is registered for its slot, as annualFinancialCharges reads it. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. When generating the ledger fails, the charge is still created and returned: select yearEndSlot { status generatedWithErrors failureReasons } on the result, which then reads FAILED with the reasons; generatedWithErrors tells a ledger that was stored but is incomplete from one that was not generated at all. "
     generateRevaluationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -189,6 +189,8 @@ export default gql`
     locked: Boolean!
     " FAILED only, one sentence each: why generating the ledger failed, or, when generatedWithErrors is true, what the generated ledger leaves out. Empty for every other status "
     failureReasons: [String!]!
+    " true until the period has ended (its last day included): the charge generated now is an estimate for a simulation, not the year's final entry. What is only known at the period's end is taken at its latest known value; inputs lists each such value (state ESTIMATED) and its date, and every ledger record the charge computes ends with '(estimate)'. A DONE slot with an estimate is not finished: once the period ends it turns STALE, and it is regenerated from the real figures "
+    estimate: Boolean!
     " FAILED only: true when the generation produced a ledger and also reported errors (failureReasons), as when a tax category is not set or one deposit or security cannot be computed. A generate...Charge mutation and regenerateLedgerRecords do store that ledger, so the charge has records, but it is incomplete: fix what the reasons name and regenerate. False when nothing was generated at all "
     generatedWithErrors: Boolean!
     " true for a locked slot that is DONE although its stored ledger differs from a fresh generation: no account would move by a whole unit of the local currency, as with a ledger stored before a calculation moved to whole shekels. Nothing needs to be done about it. Never true for a slot the lock does not cover: there a rounding difference is STALE and is fixed by regenerateLedgerRecords "
@@ -197,7 +199,7 @@ export default gql`
     surplusRecordsCount: Int!
     " STALE only: how many records a fresh generation produces that are not stored, which regenerateLedgerRecords would add. For a locked slot they include the reversals of frozen records "
     missingRecordsCount: Int!
-    " What the entry is computed from that someone has to have entered: the year-end price of each security, the December vacation balance of each employee, the exchange rate of each currency and so on, each present or missing. Generating or regenerating the charge is refused while a required one is missing. Empty for a kind whose tax categories are not set. Does not depend on the charge: a slot that is DONE can have a missing input, when it was generated before the input was checked. Costly for SECURITIES_FAIR_VALUE, which values every holding. Writes nothing "
+    " What the entry is computed from that someone has to have entered: the year-end price of each security, the December vacation balance of each employee, the exchange rate of each currency and so on, each present, missing, or estimated while the period has not ended. Generating or regenerating the charge is refused while a required one is missing; an estimated one is not refused. Empty for a kind whose tax categories are not set. Does not depend on the charge: a slot that is DONE can have a missing input, when it was generated before the input was checked. Costly for SECURITIES_FAIR_VALUE, which values every holding. Writes nothing "
     inputs: [YearEndFinancialChargeInput!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -217,7 +219,7 @@ export default gql`
     subjectId: UUID
     " whether it is there "
     state: YearEndFinancialChargeInputState!
-    " MISSING only: what exactly is missing, in a sentence for the user "
+    " what exactly is missing (MISSING), or what stands in for it and of which date (ESTIMATED), in a sentence for the user; null when PRESENT "
     issue: String
   }
 
@@ -227,6 +229,8 @@ export default gql`
     PRESENT
     " it is not there, or nothing records that it is: see issue "
     MISSING
+    " it cannot be there yet, because the period has not ended: the latest known value is used in its place, and issue says of which date. Never refused. Turns MISSING once the period ends without it "
+    ESTIMATED
   }
 
   " The kinds of input of the year-end charges "
@@ -294,7 +298,9 @@ export default gql`
     id: ID!
     " the stored ledger matches a fresh generation record for record. False means the charge is out of date "
     upToDate: Boolean!
-    " up to date, and every holding is measured (none lacks a 31/12 price or has another issue): the charge is final "
+    " true until the year has ended: the charge is booked at the latest known prices and rates, so it is an estimate "
+    estimate: Boolean!
+    " the year has ended, the charge is up to date, and every holding is measured (none lacks a 31/12 price or has another issue): the charge is final "
     final: Boolean!
     " securities a fresh generation would book that the stored ledger leaves out, by name: a holding added or a price entered since the charge was generated "
     addedSecurities: [String!]!

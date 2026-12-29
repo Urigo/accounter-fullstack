@@ -1,5 +1,5 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { useQuery } from 'urql';
 import { serverText } from '@/i18n/server-text.js';
 import { ROUTES } from '@/router/routes.js';
@@ -24,6 +24,7 @@ import { Button } from '../../../../ui/button.js';
         id
         kind
         locked
+        estimate
         inputs {
           id
           kind
@@ -41,10 +42,14 @@ import { Button } from '../../../../ui/button.js';
 type InputsSlot = AnnualFinancialChargeInputsQuery['annualFinancialCharges']['slots'][number];
 export type YearEndInput = InputsSlot['inputs'][number];
 
+const isEstimated = (input: YearEndInput) => input.state === 'ESTIMATED';
 const isMissing = (input: YearEndInput) => input.state === 'MISSING';
 const isBlocking = (input: YearEndInput) => input.required && isMissing(input);
 
-/** The inputs of the year's charges, by kind, and whether a required one is missing */
+/**
+ * The inputs of the year's charges, by kind, whether a required one is missing, and whether a charge
+ * generated now is an estimate, because the period has not ended
+ */
 export function useYearEndInputs(ownerId: string | undefined, year: TimelessDateString) {
   const [{ data, fetching, error }, refetchQuery] = useQuery({
     query: AnnualFinancialChargeInputsDocument,
@@ -59,11 +64,14 @@ export function useYearEndInputs(ownerId: string | undefined, year: TimelessDate
   const slots = data?.annualFinancialCharges.slots;
   const byKind = useMemo(
     () =>
-      new Map<YearEndFinancialChargeKind, { inputs: readonly YearEndInput[]; blocked: boolean }>(
-        slots?.map(({ kind, inputs, locked }) => [
+      new Map<
+        YearEndFinancialChargeKind,
+        { inputs: readonly YearEndInput[]; blocked: boolean; estimate: boolean }
+      >(
+        slots?.map(({ kind, inputs, locked, estimate }) => [
           kind,
           // a locked year is as it was reported: nothing is generated in it any more
-          { inputs, blocked: !locked && inputs.some(isBlocking) },
+          { inputs, blocked: !locked && inputs.some(isBlocking), estimate },
         ]),
       ),
     [slots],
@@ -194,7 +202,40 @@ export function MissingYearEndInputs({
   );
 }
 
-/** Everything the charge is computed from, present or missing */
+/** The inputs that are not known before the period ends, each with the value used in its place */
+export function EstimatedYearEndInputs({
+  inputs,
+  year,
+}: {
+  inputs: readonly YearEndInput[];
+  year: number;
+}): ReactElement | null {
+  const estimated = inputs.filter(isEstimated);
+  if (estimated.length === 0) {
+    return null;
+  }
+  return (
+    <div className="pt-2 ps-6 text-xs text-amber-800">
+      <p>{t('Estimated from the latest known values:')}</p>
+      <ul className="list-disc ps-4">
+        {estimated.slice(0, MISSING_SHOWN).map(input => (
+          <li key={input.id}>
+            <InputText input={input} year={year} />
+          </li>
+        ))}
+      </ul>
+      {estimated.length > MISSING_SHOWN && (
+        <p className="ps-4">
+          {t('And {count} more: open the charge to see them all.', {
+            count: estimated.length - MISSING_SHOWN,
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Everything the charge is computed from: present, missing or estimated */
 export function YearEndInputsList({
   inputs,
   year,
@@ -215,6 +256,11 @@ export function YearEndInputsList({
               <AlertCircle
                 className={`mt-0.5 h-3 w-3 shrink-0 ${input.required ? 'text-orange-600' : 'text-gray-400'}`}
                 aria-label={input.required ? t('Missing') : t('To check')}
+              />
+            ) : isEstimated(input) ? (
+              <Clock
+                className="mt-0.5 h-3 w-3 shrink-0 text-amber-600"
+                aria-label={t('Estimated')}
               />
             ) : (
               <CheckCircle2

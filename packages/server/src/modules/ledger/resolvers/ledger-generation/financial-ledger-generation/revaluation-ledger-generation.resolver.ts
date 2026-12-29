@@ -19,6 +19,10 @@ import {
   loadRevaluedEntities,
 } from '../../../helpers/revalued-entities.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import {
+  latestKnownDate,
+  yearEndRecordDescription,
+} from '../../../helpers/year-end-estimate.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 export const REVALUATION_LEDGER_DESCRIPTION = 'Revaluation of account';
@@ -141,7 +145,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
         try {
           const rates = await injector
             .get(ExchangeProvider)
-            .getExchangeRates(currency, defaultLocalCurrency, revaluationDate);
+            .getExchangeRates(currency, defaultLocalCurrency, latestKnownDate(revaluationDate));
           exchangeRates.set(currency, rates);
         } catch (e) {
           // an account's currency must have a rate, as before; a currency only a revalued tax
@@ -190,7 +194,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
             }),
         localCurrencyCreditAmount1: Math.abs(revaluationDiff),
         localCurrencyDebitAmount1: Math.abs(revaluationDiff),
-        description,
+        description: yearEndRecordDescription(description, revaluationDate),
         ownerId: charge.owner_id,
         chargeId: charge.id,
         currencyRate,

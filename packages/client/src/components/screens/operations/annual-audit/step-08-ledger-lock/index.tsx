@@ -60,6 +60,9 @@ const BLOCKER_REASONS: Record<LedgerLockBlockerReason, string> = {
   NO_LEDGER: t('No ledger records'),
   STALE_LEDGER: t('Ledger differs from what the charge would generate now'),
   GENERATION_FAILED: t('Ledger fails to generate or does not balance'),
+  ESTIMATE: t(
+    'Still an estimate: its period has not ended, or data from the end of the period is missing',
+  ),
 };
 
 /** The most charges a list in the lock dialog shows; the rest are counted. */

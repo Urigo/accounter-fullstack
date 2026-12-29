@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import type { AdminContext } from '../../admin-context/types.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { getMinDate } from '../../ledger/helpers/ledger-lock.js';
+import { isYearEndEstimate } from '../../ledger/helpers/year-end-estimate.helper.js';
 import { YEAR_END_INPUTS_MISSING_CODE } from '../../ledger/helpers/year-end-inputs.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
@@ -335,6 +336,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
     charge: ({ charge }) => charge,
     required: ({ required }) => required,
     locked: (slot, _, { injector }) => isYearEndFinancialChargeSlotLocked(slot, injector),
+    estimate: ({ period }) => isYearEndEstimate(period),
     status: async (slot, _, context, info) =>
       (await yearEndFinancialChargeSlotAssessment(slot, context, info)).status,
     failureReasons: async (slot, _, context, info) =>
@@ -364,12 +366,13 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
     required: ({ required }) => required,
     subject: ({ subject }) => subject,
     subjectId: ({ subjectId }) => subjectId,
-    state: ({ issue }) => (issue ? 'MISSING' : 'PRESENT'),
+    state: ({ issue, estimated }) => (estimated ? 'ESTIMATED' : issue ? 'MISSING' : 'PRESENT'),
     issue: ({ issue }) => issue,
   },
   SecuritiesFairValueChargeStatus: {
     id: ({ chargeId }) => `${chargeId}-securities-fair-value-status`,
     upToDate: ({ upToDate }) => upToDate,
+    estimate: ({ estimate }) => estimate,
     final: ({ final }) => final,
     addedSecurities: ({ addedSecurities }) => addedSecurities,
     removedSecurities: ({ removedSecurities }) => removedSecurities,
