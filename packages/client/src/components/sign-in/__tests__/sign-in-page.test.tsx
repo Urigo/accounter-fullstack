@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -86,6 +87,22 @@ describe('the ways in', () => {
     await clickOn(container, 'Try again');
 
     expect(control(container, 'Email me a sign-in link')).not.toBeNull();
+  });
+
+  it('come with a word about the wait when the server is slow to answer', async () => {
+    vi.useFakeTimers();
+    const answer = Promise.withResolvers<SignInMethods>();
+    api.fetchSignInMethods.mockReturnValue(answer.promise);
+    const container = await open();
+    const note = 'The server has not answered yet.';
+    expect(container.textContent).not.toContain(note);
+
+    await act(async () => vi.advanceTimersByTime(4000));
+    expect(container.textContent).toContain(note);
+
+    await act(async () => answer.resolve(EVERY_WAY));
+    expect(container.textContent).not.toContain(note);
+    expect(control(container, 'Continue with Google')).not.toBeNull();
   });
 });
 
