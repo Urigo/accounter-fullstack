@@ -45,6 +45,8 @@ const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
 /** The header's business description comes from the year's form 1214 profile */
 const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
+/** The company's registered name, in Hebrew, as the year's form 1214 profile overrides it */
+const REGISTERED_NAME = 'דוגמה לבדיקות בע"מ';
 /** The industry code (מספר ענף) set on the admin business */
 const INDUSTRY_CODE = '6201';
 
@@ -80,6 +82,7 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
   query Shaam6111Integration($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
       year
+      companyName
       data {
         individualOrCompany
         header {
@@ -148,6 +151,7 @@ type Entry = { code: number; amount: number };
 type Shaam6111Response = {
   shaam6111: {
     year: number;
+    companyName: string;
     data: {
       individualOrCompany: string;
       header: {
@@ -316,7 +320,10 @@ async function seedFixture() {
        VALUES ($1, 2025, $2, $3)`,
       [
         ADMIN_ID,
-        JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION }),
+        JSON.stringify({
+          occupationDescription: BUSINESS_DESCRIPTION,
+          registeredName: REGISTERED_NAME,
+        }),
         JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
       ],
     );
@@ -480,6 +487,8 @@ describe('SHAAM 6111 report', () => {
       validation.issues.filter(issue => issue.severity !== 'INFO' && !isAboutOtherSuites(issue)),
     ).toEqual([]);
     expect(validation.isValid).toBe(true);
+    // the registered name of the year's 1214 profile, as the statements and form 1214 print it
+    expect(shaam6111.companyName).toBe(REGISTERED_NAME);
     expect(data.individualOrCompany).toBe('COMPANY');
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);

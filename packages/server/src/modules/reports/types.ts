@@ -241,6 +241,8 @@ export type VatReportResultProto = VatReportRecords & {
 export type Shaam6111ReportProto = {
   reportData: Shaam6111Data;
   businessId: string;
+  /** The registered name the form shows (the company identity's name) */
+  companyName: string;
   /** Diagnostics found while computing the report (mapping gaps, missing header data) */
   issues: Shaam6111Issue[];
   /** The year's manual tax-adjustment amounts, by line code */

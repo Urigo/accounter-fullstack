@@ -45,7 +45,7 @@ import {
   type Shaam6111HeaderSettings,
 } from '../providers/shaam6111-settings.provider.js';
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
-import { loadCompanyIdentity } from './company-identity.helper.js';
+import { loadCompanyIdentity, type CompanyIdentity } from './company-identity.helper.js';
 import { calculateDepreciationAmount } from './depreciation-report.helper.js';
 import { splitReportBySign } from './dynamic-report-sign-split.helper.js';
 import type { DynamicReportNodeType } from './dynamic-report.helper.js';
@@ -1007,8 +1007,20 @@ export function taxAdjustmentIssues(
   return issues;
 }
 
+/**
+ * Whether the registered name fell back to the name of the books: no Hebrew name on the business
+ * and no registered name in the year's form 1214 profile.
+ */
+export function isMissingHebrewCompanyName(
+  identity: Pick<CompanyIdentity, 'companyName' | 'hebrewName' | 'name'>,
+): boolean {
+  return !identity.hebrewName && (identity.companyName ?? '') === (identity.name?.trim() ?? '');
+}
+
 export type Shaam6111ComputedReport = {
   reportData: SchemaTypes.Shaam6111Data;
+  /** The registered name the form shows: the company identity's name, as on the other annual forms */
+  companyName: string;
   issues: Shaam6111Issue[];
   taxAdjustmentOverrides: Record<string, number>;
 };
@@ -1280,6 +1292,16 @@ export async function getShaam6111Data(
       message: `No business description (תאור העסק) for ${year}: it is taken from the occupation description of the year's form 1214 profile. Set it there.`,
     });
   }
+  // The registered name is the company identity's, like the financial statements and form 1214. It
+  // is shown on the form only: the 6111 file has no name field.
+  const companyName = companyIdentity.companyName ?? business.name;
+  if (isMissingHebrewCompanyName(companyIdentity)) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.companyName',
+      message: `No Hebrew name is set for the company, so the registered name (השם הרשום) shows "${companyName}". Set it in the business details (Contact Information → Local Name), or set the registered name in the form 1214 profile of ${year}.`,
+    });
+  }
   // the file numbers come from the company identity, like forms 1214, 1342, 901א and 973
   const fileNumber = companyIdentity.fileNumber ?? business.vat_number;
   const header: SchemaTypes.Shaam6111Header = {
@@ -1306,7 +1328,12 @@ export async function getShaam6111Data(
     balanceSheet,
     individualOrCompany: isCompany ? 'COMPANY' : 'INDIVIDUAL',
   };
-  return { reportData, issues, taxAdjustmentOverrides: settings.taxAdjustmentOverrides };
+  return {
+    reportData,
+    companyName,
+    issues,
+    taxAdjustmentOverrides: settings.taxAdjustmentOverrides,
+  };
 }
 
 /**

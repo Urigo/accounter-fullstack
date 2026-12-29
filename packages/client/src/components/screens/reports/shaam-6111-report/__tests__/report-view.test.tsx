@@ -12,7 +12,6 @@ import {
   IFRSReportingOption as FileIfrsReportingOption,
   ReportingMethod as FileReportingMethod,
 } from '../../../../../../../shaam6111-generator/src/types/header.js';
-import type { HeaderTab_business$key } from '../../../../../relay/__generated__/HeaderTab_business.graphql.js';
 import type { HeaderTab_data$key } from '../../../../../relay/__generated__/HeaderTab_data.graphql.js';
 import { fragmentKey } from '../../../../../relay/testing.js';
 import {
@@ -219,13 +218,19 @@ describe('the identification tab', () => {
     <MemoryRouter>
       <HeaderTab
         data={fragmentKey<HeaderTab_data$key>({ id: 'data', header })}
-        businessInfo={fragmentKey<HeaderTab_business$key>({ id: BUSINESS_ID, name: 'דוגמה בע"מ' })}
+        companyName={'דוגמה בע"מ'}
         businessId={BUSINESS_ID}
         year={2025}
         warnings={[]}
       />
     </MemoryRouter>
   );
+
+  it("shows the report's company name as the registered name", () => {
+    const container = render(tab(serverDefaultHeader));
+    expect(container.textContent).toContain('השם הרשום');
+    expect(container.textContent).toContain('דוגמה בע"מ');
+  });
 
   it('ticks "no" where the header carries the file\'s "no" values', () => {
     const container = render(tab(serverDefaultHeader));
