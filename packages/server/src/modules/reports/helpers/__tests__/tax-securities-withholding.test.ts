@@ -1,0 +1,578 @@
+import type { Injector } from 'graphql-modules';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SecuritiesTaxCategoryKey } from '../../../../__generated__/types.js';
+import { Currency } from '../../../../shared/enums.js';
+import type { LedgerRecordsProto, TimelessDateString } from '../../../../shared/types/index.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
+import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
+import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
+import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
+import { EMPTY_CLASSIFICATION_TIMELINE } from '../../../financial-entities/helpers/classification-history.helper.js';
+import { ClassificationHistoryProvider } from '../../../financial-entities/providers/classification-history.provider.js';
+import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
+import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { securityExecutionEventDate } from '../../../foreign-securities/helpers/security-event-date.helper.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
+import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
+import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
+import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import {
+  buildTransaction,
+  expectGeneratedRecords,
+  makeExchangeProvider,
+  makeFinancialEntitiesProvider,
+  makeInjector,
+} from '../../../ledger/resolvers/ledger-generation/__tests__/helpers/ledger-generation-mocks.js';
+import { generateLedgerRecordsForTaxExpenses } from '../../../ledger/resolvers/ledger-generation/financial-ledger-generation/tax-expenses-ledger-generation.resolver.js';
+import { generateLedgerRecordsForForeignSecurities } from '../../../ledger/resolvers/ledger-generation/foreign-securities-ledger-generation.resolver.js';
+import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
+import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
+import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
+import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
+import { decorateLedgerRecords } from '../profit-and-loss.helper.js';
+import { calculateYearTax } from '../tax.helper.js';
+
+vi.mock('../../../charges/helpers/common.helper.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../charges/helpers/common.helper.js')>()),
+  getChargeBusinesses: vi.fn(),
+}));
+
+/*
+ * Tax withheld on foreign securities, from the bank's executions to the year's tax: the real ledger
+ * generator books the payments, the real tax computation reads those records, and the real tax
+ * expenses charge books the year's tax. Only foreign tax withheld on dividends and interest is a
+ * foreign tax credit; Israeli tax the bank withheld is a payment on account.
+ *
+ * All ids, amounts, rates and dates are made up. USD is 3.5 ILS throughout.
+ */
+
+const OWNER = 'owner-business';
+const CHARGE = 'charge-foreign-securities';
+const YEAR = 2025;
+const DAY: TimelessDateString = '2025-03-12';
+const PURCHASE_DAY: TimelessDateString = '2025-01-10';
+const USD_LABEL = 'דולר ארה"ב';
+
+const TAX_BUSINESS = 'tax-authority';
+const TAX_EXPENSES = 'tax-category-tax-expenses';
+const DEFERRED_ASSET = 'tax-category-deferred-tax-asset';
+const DEFERRED_EXPENSES = 'tax-category-deferred-tax-expenses';
+const BANK = 'account-bank';
+const SECURITIES = 'account-foreign-securities';
+const REVENUE = 'tax-category-revenue';
+
+const CATEGORIES = {
+  FOREIGN_DIVIDEND_INCOME: 'tax-category-dividend-income',
+  FOREIGN_BOND_INTEREST_INCOME: 'tax-category-interest-income',
+  FOREIGN_DIVIDEND_WITHHOLDING_TAX: 'tax-category-dividend-withholding',
+  FOREIGN_BOND_WITHHOLDING_TAX: 'tax-category-bond-withholding',
+  FOREIGN_SECURITIES_SALE_GAIN: 'tax-category-sale-gain',
+  FOREIGN_SECURITIES_SALE_LOSS: 'tax-category-sale-loss',
+} as const satisfies Partial<Record<SecuritiesTaxCategoryKey, string>>;
+const DIVIDEND_WITHHOLDING = CATEGORIES.FOREIGN_DIVIDEND_WITHHOLDING_TAX;
+
+/** The regular-rate income of the standard chart */
+const REGULAR_RATE_SORT_CODE = 991;
+const SORT_CODES: Record<string, number> = {
+  [CATEGORIES.FOREIGN_DIVIDEND_INCOME]: REGULAR_RATE_SORT_CODE,
+  [CATEGORIES.FOREIGN_BOND_INTEREST_INCOME]: REGULAR_RATE_SORT_CODE,
+  [CATEGORIES.FOREIGN_SECURITIES_SALE_GAIN]: REGULAR_RATE_SORT_CODE,
+  [CATEGORIES.FOREIGN_SECURITIES_SALE_LOSS]: REGULAR_RATE_SORT_CODE,
+  [REVENUE]: 800,
+  [TAX_EXPENSES]: 999,
+  [DEFERRED_EXPENSES]: 999,
+};
+const BALANCE_SHEET_SORT_CODE = 100;
+
+const ONE_RATE = { tax_rate: '23', original_tax_rate: '23' };
+/** A business under a tax incentive regime: its business income and its securities income apart */
+const PREFERRED_RATE = { tax_rate: '7.5', original_tax_rate: '23' };
+
+type Payment = { execution: SecurityExecutionRow; transaction: IGetTransactionsByChargeIdsResult };
+
+function buildExecution(
+  overrides: Partial<SecurityExecutionRow> & Pick<SecurityExecutionRow, 'id' | 'trade_type'>,
+): SecurityExecutionRow {
+  return {
+    owner_id: OWNER,
+    security: '7654321',
+    bank_number: 12,
+    branch_number: 600,
+    account_number: 123456,
+    trade_date: DAY,
+    value_date: overrides.trade_date ?? DAY,
+    settlement_date: overrides.trade_date ?? DAY,
+    payment_date: null,
+    transaction_type: 'תשלומים ואירועי חברה',
+    nv: '0',
+    trade_price: '0',
+    net_value_nis: '0',
+    trade_currency: USD_LABEL,
+    settlement_currency: USD_LABEL,
+    trade_commission_value_trade_currency: '0',
+    management_fees_value_trade_currency: '0',
+    israe_tax_value: '0',
+    nominal_profit_loss_nis: '0',
+    real_profit_loss_nis: '0',
+    payment_type: null,
+    symbol: 'MOCK',
+    isin: 'US0000000001',
+    issuer_country_code: 'US',
+    foreign_tax_value_settlement_currency: '0',
+    israel_tax_value_by_payments_settlement_currency: '0',
+    capital_tax_value_settlement_currency: '0',
+    is_cancel_transaction: 'לא',
+    ...overrides,
+  } as SecurityExecutionRow;
+}
+
+const TRADE_TYPES = {
+  dividend: 'דבידנד תשלום',
+  interest: 'ריבית תשלום',
+  redemption: 'פדיון',
+  sale: 'מכירה',
+} as const;
+
+let paymentId = 0;
+/** A payment of the bank in dollars: `gross` less the tax withheld from it */
+function payment(
+  kind: keyof typeof TRADE_TYPES,
+  gross: number,
+  { foreign = 0, israeli = 0 }: { foreign?: number; israeli?: number } = {},
+  overrides: Partial<SecurityExecutionRow> = {},
+): Payment {
+  const id = `${kind}-${++paymentId}`;
+  const net = String(gross - foreign - israeli);
+  return {
+    execution: buildExecution({
+      id: `execution-${id}`,
+      security: id,
+      trade_type: TRADE_TYPES[kind],
+      trade_gross_value_trade_currency: String(gross),
+      net_value_trade_currency: net,
+      net_value_settlement_currency: net,
+      foreign_tax_value_settlement_currency: String(foreign),
+      israel_tax_value_by_payments_settlement_currency: String(israeli),
+      ...overrides,
+    }),
+    transaction: buildTransaction({
+      id: `transaction-${id}`,
+      chargeId: CHARGE,
+      ownerId: OWNER,
+      accountId: BANK,
+      businessId: 'business-security',
+      currency: Currency.Usd,
+      debitDate: DAY,
+      amount: net,
+    }),
+  };
+}
+
+const DISPOSED_UNITS = 10;
+/** A sale or a redemption of units that cost `cost` dollars */
+function disposal(
+  kind: 'sale' | 'redemption',
+  gross: number,
+  cost: number,
+  tax?: { foreign?: number; israeli?: number },
+): Payment & { purchase: SecurityExecutionRow } {
+  const sold = payment(kind, gross, tax, { nv: String(DISPOSED_UNITS) });
+  return {
+    ...sold,
+    purchase: buildExecution({
+      id: `purchase-of-${sold.execution.id}`,
+      security: sold.execution.security,
+      trade_type: 'קניה',
+      transaction_type: 'קניה',
+      trade_date: PURCHASE_DAY,
+      nv: String(DISPOSED_UNITS),
+      trade_gross_value_trade_currency: String(cost),
+      net_value_trade_currency: String(-cost),
+      net_value_settlement_currency: String(-cost),
+    }),
+  };
+}
+
+type Books = {
+  payments: (Payment & { purchase?: SecurityExecutionRow })[];
+  /** Business income in shekels, outside the securities */
+  revenue?: number;
+  rates?: typeof ONE_RATE;
+  /** Records booked by hand, as [debit, credit, shekels] */
+  manual?: [debit: string, credit: string, amount: number][];
+  ledgerLock?: TimelessDateString;
+  /** The executions are no longer matched to the bank's rows when the tax is computed */
+  untraceable?: boolean;
+  /** Other sort codes than the standard ones, by entity */
+  sortCodes?: Record<string, number>;
+};
+
+function handBooked(
+  debit: string,
+  credit: string,
+  amount: number,
+  index: number,
+): IGetLedgerRecordsByDatesResult {
+  return {
+    id: `manual-${index}`,
+    charge_id: 'charge-manual',
+    owner_id: OWNER,
+    reference1: null,
+    invoice_date: DAY,
+    value_date: DAY,
+    debit_entity1: debit,
+    debit_local_amount1: String(amount),
+    debit_entity2: null,
+    debit_local_amount2: null,
+    credit_entity1: credit,
+    credit_local_amount1: String(amount),
+    credit_entity2: null,
+    credit_local_amount2: null,
+  } as unknown as IGetLedgerRecordsByDatesResult;
+}
+
+function booksInjector(books: Books, ledger: IGetLedgerRecordsByDatesResult[]): Injector {
+  const { payments, rates = ONE_RATE } = books;
+  const portfolio = payments.flatMap(({ execution, purchase }) =>
+    purchase ? [purchase, execution] : [execution],
+  );
+  const adminContext = {
+    ownerId: OWNER,
+    defaultLocalCurrency: Currency.Ils,
+    locality: 'ISR',
+    ledgerLock: books.ledgerLock,
+    authorities: {
+      taxBusinessId: TAX_BUSINESS,
+      taxExpensesTaxCategoryId: TAX_EXPENSES,
+      deferredTaxAssetTaxCategoryId: DEFERRED_ASSET,
+      deferredTaxExpensesTaxCategoryId: DEFERRED_EXPENSES,
+    },
+    general: { taxCategories: { exchangeRateTaxCategoryId: 'tax-category-exchange-rate' } },
+    foreignSecurities: { taxCategories: CATEGORIES },
+    financialAccounts: { internalWalletsIds: ['business-security'], swiftBusinessId: null },
+  };
+  const executionOf = new Map(payments.map(row => [row.transaction.id, row.execution]));
+  const accountCategory = async (key: { financialAccountId: string }) => ({
+    id: key.financialAccountId,
+  });
+  const entityIds = new Set(
+    ledger.flatMap(record =>
+      [
+        record.debit_entity1,
+        record.debit_entity2,
+        record.credit_entity1,
+        record.credit_entity2,
+      ].filter(id => id !== null),
+    ),
+  );
+  for (const id of [TAX_EXPENSES, DEFERRED_EXPENSES]) {
+    entityIds.add(id);
+  }
+
+  return makeInjector(
+    new Map<unknown, unknown>([
+      [
+        AdminContextProvider,
+        {
+          getVerifiedAdminContext: async () => adminContext,
+          adminContextByOwnerIdLoader: { load: async () => adminContext },
+        },
+      ],
+      [
+        TransactionsProvider,
+        {
+          transactionsByChargeIDLoader: {
+            load: async (chargeId: string) =>
+              chargeId === CHARGE ? payments.map(({ transaction }) => transaction) : [],
+          },
+        },
+      ],
+      [
+        ForeignSecuritiesProvider,
+        {
+          getChargeExecutionsByTransactionId: async () =>
+            books.untraceable && ledger.length > 0 ? new Map() : executionOf,
+          getSecurityOwnerHistory: async ({ security }: SecurityExecutionRow) =>
+            portfolio.filter(row => row.security === security),
+          getOwnerExecutionsByTradeDates: async () => portfolio,
+          executionsByChargeIdLoader: { load: async () => [] },
+        },
+      ],
+      [
+        SecurityEventDatesProvider,
+        {
+          getEventDate: async (execution: SecurityExecutionRow) =>
+            securityExecutionEventDate(execution),
+          getEventDateProblems: async () => [],
+        },
+      ],
+      [
+        SecurityBusinessesProvider,
+        { getSecurityBusinessOfExecution: async () => ({ is_tradable: true }) },
+      ],
+      [
+        FinancialAccountsProvider,
+        {
+          getFinancialAccountsByOwnerIdLoader: {
+            load: async () => [
+              { id: BANK, type: 'BANK_ACCOUNT' },
+              { id: SECURITIES, type: 'FOREIGN_SECURITIES' },
+            ],
+          },
+          getFinancialAccountByAccountIDLoader: {
+            load: async (id: string) => ({ id, account_number: 'foreign_securities' }),
+          },
+          getFinancialAccountByAccountNumberLoader: { load: async () => ({ id: SECURITIES }) },
+        },
+      ],
+      [
+        ExchangeProvider,
+        makeExchangeProvider([
+          [Currency.Usd, DAY, 3.5],
+          [Currency.Usd, PURCHASE_DAY, 3.5],
+        ]),
+      ],
+      [
+        TaxCategoriesProvider,
+        {
+          taxCategoryByFinancialAccountIdsAndCurrenciesLoader: { load: accountCategory },
+          getAllTaxCategories: async () => [],
+        },
+      ],
+      [MiscExpensesProvider, { getExpensesByChargeIdLoader: { load: async () => [] } }],
+      [
+        FinancialEntitiesProvider,
+        {
+          ...makeFinancialEntitiesProvider(),
+          getAllFinancialEntities: async () =>
+            [...entityIds].map(id => ({
+              id,
+              sort_code: books.sortCodes?.[id] ?? SORT_CODES[id] ?? BALANCE_SHEET_SORT_CODE,
+            })),
+        },
+      ],
+      [ClassificationHistoryProvider, { getTimeline: async () => EMPTY_CLASSIFICATION_TIMELINE }],
+      [
+        SortCodesProvider,
+        {
+          getSortCodesByOwnerIdLoader: {
+            load: async () => [
+              { key: REGULAR_RATE_SORT_CODE, tax_treatment: 'REGULAR_RATE_INCOME' },
+            ],
+          },
+        },
+      ],
+      [CorporateTaxesProvider, { getCorporateTaxByCorporateIdAndDate: async () => rates }],
+      [
+        BusinessTripsProvider,
+        {
+          getBusinessTripsByDates: async () => [],
+          getUndatedBusinessTripsWithLedgerByDates: async () => [],
+          getBusinessTripsCrossingDates: async () => [],
+        },
+      ],
+      [
+        LedgerProvider,
+        {
+          getLedgerRecordsByDates: async () => ledger,
+          // no deferred tax asset from earlier years
+          getLedgerRecordsByFilters: async () => [],
+        },
+      ],
+    ]),
+  );
+}
+
+/** The year's ledger, as the securities generator books the payments, with the records by hand */
+async function bookLedger(books: Books): Promise<IGetLedgerRecordsByDatesResult[]> {
+  const result = await generateLedgerRecordsForForeignSecurities(
+    { id: CHARGE, owner_id: OWNER, type: 'FOREIGN_SECURITIES', tax_category_id: null } as never,
+    { insertLedgerRecordsIfNotExists: false },
+    { injector: booksInjector(books, []) } as never,
+    {} as never,
+  );
+  const { records, errors } = expectGeneratedRecords(result as LedgerRecordsProto);
+  expect(errors).toEqual([]);
+  return [
+    ...(records as unknown as IGetLedgerRecordsByDatesResult[]).map((record, index) => ({
+      ...record,
+      id: `generated-${index}`,
+      charge_id: CHARGE,
+    })),
+    ...(books.manual ?? []).map((row, index) => handBooked(...row, index)),
+    ...(books.revenue ? [handBooked(BANK, REVENUE, books.revenue, -1)] : []),
+  ];
+}
+
+/** The year's tax computation, as the tax report and the tax expenses charge run it */
+async function yearTax(books: Books) {
+  const ledger = await bookLedger(books);
+  const injector = booksInjector(books, ledger);
+  const entities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
+  const decorated = decorateLedgerRecords(
+    ledger,
+    new Map(entities.map(entity => [entity.id, entity])),
+  );
+  return calculateYearTax(injector, YEAR, new Map([[YEAR, decorated]]));
+}
+
+/** What the year-end tax expenses charge books, as [debit, credit, shekels, description] */
+async function yearEndCharge(books: Books) {
+  const ledger = await bookLedger(books);
+  const result = await generateLedgerRecordsForTaxExpenses(
+    { id: 'charge-tax', owner_id: OWNER, user_description: `Tax expenses for ${YEAR}` } as never,
+    { insertLedgerRecordsIfNotExists: false },
+    { injector: booksInjector(books, ledger) } as never,
+    {} as never,
+  );
+  const { records, errors } = expectGeneratedRecords(result as LedgerRecordsProto);
+  expect(errors).toEqual([]);
+  return records.map(record => [
+    record.debit_entity1,
+    record.credit_entity1,
+    Number(record.debit_local_amount1),
+    record.description,
+  ]);
+}
+
+const TAX_LABEL = `Tax expenses for ${YEAR}`;
+const CREDIT_LABEL = `Foreign tax credit for ${YEAR}`;
+
+beforeEach(() => {
+  vi.mocked(getChargeBusinesses).mockResolvedValue({
+    mainBusinessId: 'business-security',
+  } as never);
+});
+
+describe.each([
+  ['one rate', ONE_RATE],
+  ['a preferred rate apart from the regular one', PREFERRED_RATE],
+])('tax withheld on a foreign dividend, with %s', (_name, rates) => {
+  const books = (tax: { foreign?: number; israeli?: number }): Books => ({
+    payments: [payment('dividend', 1000, tax)],
+    rates,
+  });
+
+  it('credits the foreign tax', async () => {
+    const result = await yearTax(books({ foreign: 150 }));
+
+    expect(result.currentTaxExpense).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+  });
+
+  it('credits the foreign tax only, when the bank withheld Israeli tax too', async () => {
+    const result = await yearTax(books({ foreign: 150, israeli: 80 }));
+
+    expect(result.currentTaxExpense).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(525, 6);
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([
+      { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 525 },
+    ]);
+  });
+
+  it('credits nothing when only Israeli tax was withheld', async () => {
+    const result = await yearTax(books({ israeli: 230 }));
+
+    expect(result.currentTaxExpense).toBeCloseTo(805, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(0, 6);
+    expect(result.foreignTaxCreditByTaxCategory).toEqual([]);
+  });
+});
+
+describe('tax withheld on a bond redemption', () => {
+  it.each([
+    ['Israeli', { israeli: 100 }],
+    ['foreign', { foreign: 100 }],
+  ])('is not credited against the interest, when it is %s tax', async (_name, tax) => {
+    const result = await yearTax({
+      payments: [payment('interest', 1000), disposal('redemption', 1500, 1000, tax)],
+    });
+
+    // interest of 3,500 and a gain of 1,750, at 23%
+    expect(result.currentTaxExpense).toBeCloseTo(1207.5, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(0, 6);
+  });
+
+  it('leaves the foreign tax withheld on the interest credited', async () => {
+    const result = await yearTax({
+      payments: [
+        payment('interest', 1000, { foreign: 50 }),
+        disposal('redemption', 1500, 1000, { israeli: 100 }),
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(175, 6);
+  });
+});
+
+describe.each([
+  ['one rate', ONE_RATE, 0],
+  ['a preferred rate apart from the regular one', PREFERRED_RATE, 750],
+])('Israeli tax withheld in a year with a capital loss, with %s', (_name, rates, businessTax) => {
+  const books = (tax: { foreign?: number; israeli?: number }): Books => ({
+    payments: [payment('dividend', 1000, tax), disposal('sale', 1000, 2000)],
+    rates,
+    // with one rate the business income would only add its own tax: keep the two rates' case apart
+    revenue: rates === PREFERRED_RATE ? 10_000 : 0,
+  });
+
+  it('offsets the loss against the dividend, as when nothing was withheld', async () => {
+    const withheld = await yearTax(books({ israeli: 230 }));
+    const nothingWithheld = await yearTax(books({}));
+
+    for (const result of [withheld, nothingWithheld]) {
+      expect(result.currentTaxExpense).toBeCloseTo(businessTax, 6);
+      expect(result.capitalLossOffset).toBeCloseTo(3500, 6);
+      expect(result.capitalLoss).toBeCloseTo(0, 6);
+      expect(result.taxableLoss).toBeCloseTo(0, 6);
+      expect(result.foreignTaxCredit).toBeCloseTo(0, 6);
+    }
+  });
+
+  it('spares only the income the foreign tax covers', async () => {
+    // $115 of foreign tax is the tax on $500
+    const result = await yearTax(books({ foreign: 115, israeli: 80 }));
+
+    expect(result.capitalLossOffset).toBeCloseTo(1750, 6);
+    expect(result.capitalLoss).toBeCloseTo(1750, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(businessTax + 402.5, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(402.5, 6);
+  });
+});
+
+describe('the year-end tax expenses charge', () => {
+  it('moves only the foreign tax to the tax authority as a foreign tax credit', async () => {
+    expect(
+      await yearEndCharge({ payments: [payment('dividend', 1000, { foreign: 150, israeli: 80 })] }),
+    ).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 805, TAX_LABEL],
+      [TAX_BUSINESS, DIVIDEND_WITHHOLDING, 525, CREDIT_LABEL],
+    ]);
+  });
+
+  it('leaves the Israeli tax on its withholding category', async () => {
+    expect(
+      await yearEndCharge({ payments: [payment('dividend', 1000, { israeli: 230 })] }),
+    ).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 805, TAX_LABEL]]);
+  });
+
+  it('moves no tax withheld on a redemption', async () => {
+    expect(
+      await yearEndCharge({
+        payments: [payment('interest', 1000), disposal('redemption', 1500, 1000, { israeli: 100 })],
+      }),
+    ).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 1207.5, TAX_LABEL]]);
+  });
+
+  it('books no tax and no carried loss when the loss covers the dividend', async () => {
+    expect(
+      await yearEndCharge({
+        payments: [payment('dividend', 1000, { israeli: 230 }), disposal('sale', 1000, 2000)],
+      }),
+    ).toEqual([]);
+  });
+});
