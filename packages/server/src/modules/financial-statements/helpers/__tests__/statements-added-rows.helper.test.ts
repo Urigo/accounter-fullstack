@@ -26,7 +26,10 @@ const LOAN: Entry = { year: 2025, debit: 'bank', credit: 'loan', amount: 700 };
 const GRANT: Entry = { year: 2025, debit: 'bank', credit: 'grant', amount: 90 };
 
 /** The statements of the company with a loan and a grant in its books. */
-const build = (changed: StatementsSettings): StatementsModel => {
+const build = (
+  changed: StatementsSettings,
+  profitAndLossNodes: ReturnType<typeof heading>[] = [],
+): StatementsModel => {
   expect(validateStatementsSettings(changed).errors).toEqual([]);
   return buildStatements(
     input({
@@ -47,6 +50,7 @@ const build = (changed: StatementsSettings): StatementsModel => {
             ...PROFIT_AND_LOSS_NODES,
             heading('pl-grants', 'pl-before-tax'),
             account('grant', 'pl-grants'),
+            ...profitAndLossNodes,
           ],
         },
       },
@@ -155,5 +159,44 @@ describe('a row added to a section', () => {
         '"רווח לתקופה" leaves out "מענקים", which has 90.00: neither it nor a subtotal it counts has this row among its terms.',
       ],
     });
+  });
+
+  const profitCheck = (model: StatementsModel) =>
+    model.checks.find(check => check.key === 'profit-equals-ledger')!;
+
+  it('is not said to be left out when the terms that count it cancel out', () => {
+    const changed = settings();
+    const netProfit = changed.statements.profitAndLoss.find(row => row.key === 'netProfit');
+    if (netProfit?.kind === 'total') {
+      // counted already, through the profit before tax
+      netProfit.terms.push({ key: 'revenues', sign: -1 });
+    }
+    addGrants(changed);
+    expect(profitCheck(build(changed))).toMatchObject({ status: 'FAIL', details: [] });
+  });
+
+  it('is not named when counting it would not bring the result to the ledger', () => {
+    const changed = settings();
+    addGrants(changed);
+    const { profitAndLoss } = changed.statements;
+    const beforeTax = profitAndLoss.find(row => row.key === 'beforeTax');
+    if (beforeTax?.kind === 'subtotal') {
+      beforeTax.terms.pop();
+    }
+    // a row no total counts, with an account that is not of the profit and loss
+    profitAndLoss.unshift({
+      kind: 'item',
+      key: 'misplaced',
+      label: 'הלוואות',
+      side: 'credit',
+      nodeIds: ['pl-misplaced'],
+    });
+    const details = profitCheck(
+      build(changed, [heading('pl-misplaced', 'pl-before-tax'), account('loan', 'pl-misplaced')]),
+    ).details;
+    expect(details).toEqual([
+      expect.stringContaining('leaves out "מענקים", which has 90.00'),
+      '"Account loan" sits under a row of the profit and loss statement with a movement of -700.00, and its sort code is not a profit and loss one.',
+    ]);
   });
 });

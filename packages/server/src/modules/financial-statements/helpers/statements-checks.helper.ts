@@ -688,10 +688,15 @@ function checkProfitEqualsLedger({ computation }: Context): ModelCheck {
   const resultRow = rows.find(row => row.key === resultKey);
   if (differs && (resultRow?.kind === 'subtotal' || resultRow?.kind === 'total')) {
     // A row that was added to the statement and to none of the sums that lead to the result.
+    // One whose terms cancel out is among them, and is not named here; nor is one that holds no
+    // profit and loss account, because counting it would not bring the result to the ledger.
     const counted = coefficientsOf(rows, resultRow);
     for (const row of rows.filter(isItem)) {
       const amount = profitAndLoss.amounts.get(row.key) ?? 0;
-      if (!counted.get(row.key) && !isNothing(amount)) {
+      const ofLedger = [row, ...(row.noteRows ?? [])]
+        .flatMap(({ key }) => profitAndLoss.accounts.get(key) ?? [])
+        .some(account => isProfitLoss(account.accountId) && !isNothing(account.amount));
+      if (!counted.has(row.key) && ofLedger && !isNothing(amount)) {
         problems.push(
           `"${resultRow.label}" leaves out "${row.label}", which has ${exactText(amount)}: neither it nor a subtotal it counts has this row among its terms.`,
         );
